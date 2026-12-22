@@ -344,7 +344,7 @@ struct ProjectStoreTests {
         let project = await harness.open()
         harness.locator.missing.withLock { $0 = true }
         let tab = project.tabState.newTab(.claude)
-        #expect(await eventually { tab.agentPane?.agentMissing != nil })
+        #expect(await eventually { tab.agentPane?.launch.agentMissing != nil })
         #expect(tab.agentPane?.statusWord == "not found")
         #expect(tab.agentPane?.displayStatus.isFailure == true)
         harness.locator.missing.withLock { $0 = false }
@@ -408,7 +408,7 @@ struct ProjectStoreTests {
         let harness = Harness(repository: FakeRepository(workspaces: ["ws-1"]))
         let project = await harness.open()
         let workspace = try #require(project.workspaces.first)
-        workspace.createdBy = .agent
+        workspace.record.createdBy = .agent
         harness.store.appWindows.closeProject(project)
         project.removals.scheduleMergeChecks(after: [workspace])
         project.agentCopies.scheduleAgentFileChecks(after: [workspace])

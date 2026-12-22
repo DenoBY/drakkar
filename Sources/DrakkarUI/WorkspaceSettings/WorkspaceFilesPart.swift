@@ -173,7 +173,7 @@ struct WorkspaceFilesPart: View {
             }
             let icon = row.title.hasSuffix("/") ? FileIconContent.folder : FileIconContent(fileName: row.title)
             item.makeLeading = { FileIconView(icon, outlineColor: Theme.Color.textMuted) }
-            item.monoTitle = true
+            item.titleLook.isMono = true
             item.tag = row.preset?.agent
             entries.append(.item(item))
         }

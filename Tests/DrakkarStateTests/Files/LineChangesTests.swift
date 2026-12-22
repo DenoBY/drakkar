@@ -106,15 +106,15 @@ struct LineChangesTests {
         let url = project.main.path.appending(path: "a.py")
         files.put(url, "one\ntwo\nthree\n")
         let document = store.open("a.py", in: project.main.path)
-        #expect(await eventually { document.changes?.against == "uncommitted" })
-        #expect(document.changes?.lines.isEmpty == true)
+        #expect(await eventually { document.gitChanges.summary?.against == "uncommitted" })
+        #expect(document.gitChanges.summary?.lines.isEmpty == true)
         let reads = harness.git.repository.withLock { $0.blobReads }
 
         store.edited(document, text: "one\nTWO\nthree\n")
         store.edited(document, text: "one\nTWO\nthree\nfour\n")
-        #expect(await eventually { document.changes?.additions == 2 })
+        #expect(await eventually { document.gitChanges.summary?.additions == 2 })
         #expect(
-            document.changes?.lines == [
+            document.gitChanges.summary?.lines == [
                 LineChange(lines: 2...2, kind: .changed),
                 LineChange(lines: 4...4, kind: .added),
             ]
@@ -124,7 +124,7 @@ struct LineChangesTests {
 
         // A stale run started before the last edit must not bring back its older bars.
         try? await Task.sleep(for: .milliseconds(100))
-        #expect(document.changes?.additions == 2)
+        #expect(document.gitChanges.summary?.additions == 2)
     }
 
     @Test("An ignored file compares with nothing: no count and no bars, even when HEAD lacks it")
@@ -142,10 +142,10 @@ struct LineChangesTests {
         await store.refresh(project.main.path)
 
         let ignored = store.open("vendor/a.php", in: project.main.path)
-        #expect(await eventually { ignored.changeBase == .ignored })
+        #expect(await eventually { ignored.gitChanges.base == .ignored })
         store.edited(ignored, text: "one\ntwo\nthree\n")
         try? await Task.sleep(for: .milliseconds(100))
-        #expect(ignored.changes == nil)
+        #expect(ignored.gitChanges.summary == nil)
     }
 
     @Test("A refresh of the tree reads a tab's base again only when the commit moves; a rewrite lists no files")
@@ -162,7 +162,7 @@ struct LineChangesTests {
         files.put(copy.appending(path: "a.py"), "one\n")
         await store.refresh(copy)
         let document = store.open("a.py", in: copy)
-        try #require(await eventually { document.changes?.against == "uncommitted" })
+        try #require(await eventually { document.gitChanges.summary?.against == "uncommitted" })
         let reads = harness.git.repository.withLock { $0.blobReads }
         // The base read at open counts for the tree: its next refresh, on the same commit, reads none.
         await store.refresh(copy)
@@ -179,7 +179,7 @@ struct LineChangesTests {
         }
         await store.refresh(copy, names: false)
         #expect(harness.git.repository.withLock { $0.blobReads } == reads + 1)
-        #expect(document.changes?.deletions == 1)
+        #expect(document.gitChanges.summary?.deletions == 1)
         withExtendedLifetime(harness) {}
     }
 
@@ -203,7 +203,7 @@ struct LineChangesTests {
         await store.refresh(project.main.path)
         await store.refresh(copy)
         let document = store.open("a.py", in: copy)
-        try #require(await eventually { document.changes != nil && document.changeBaseCommits != nil })
+        try #require(await eventually { document.gitChanges.summary != nil && document.gitChanges.baseCommits != nil })
         let reads = harness.git.repository.withLock { $0.blobReads }
 
         harness.git.repository.withLock {
@@ -216,7 +216,7 @@ struct LineChangesTests {
         #expect(harness.git.repository.withLock { $0.blobReads } == reads)
         await store.refresh(project.main.path, names: false)
         #expect(harness.git.repository.withLock { $0.blobReads } == reads + 1)
-        #expect(document.changes?.deletions == 1)
+        #expect(document.gitChanges.summary?.deletions == 1)
         withExtendedLifetime(harness) {}
     }
 

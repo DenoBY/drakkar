@@ -128,6 +128,7 @@ extension ReviewView {
         if let offline { lines += " · kept on this Mac until \(offline.name) is back" }
         let editor = NoteEditorView(
             text: text,
+            // swiftlint:disable:next default_agent_fallback - no agent runs in it: the one that would take the note
             agent: target.isMain && store.targetAgent == nil ? nil : store.targetAgent?.kind ?? .defaultAgent,
             lines: lines,
             commit: store.shownCommit.map { NoteCommit(copy: store.name(of: target), hash: GitText.short($0.hash)) },

@@ -263,7 +263,7 @@ extension ProjectStore {
         return AgentWorkspace(
             project: project.root.path(percentEncoded: false),
             folder: tab.workspacePath.path(percentEncoded: false),
-            id: workspace(of: tab).markerID?.uuidString,
+            id: workspace(of: tab).record.id?.uuidString,
             addedFolders: added.isEmpty ? nil : added,
             projectName: project.name
         )

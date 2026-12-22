@@ -107,7 +107,7 @@ package final class ConnectionDialogActions {
             guard try await store.add([addition], while: isWanted) else { return nil }
             state.select(server.name)
             // A host nobody trusted yet asks for its key now, while the user is here, not on an automation's first call.
-            store.test(server.name)
+            store.testing.test(server.name)
             return Note(title: "\(server.name) added", detail: Self.noticeOfTools)
         }
     }
@@ -146,7 +146,7 @@ package final class ConnectionDialogActions {
     /// - Returns: Why it could not, `nil` once trusted.
     package func trust(_ key: SSHHostKey, of server: SSHServer) -> String? {
         do throws(AutomationActionError) {
-            try store.trust(key, of: server)
+            try store.testing.trust(key, of: server)
             return nil
         } catch {
             return ErrorText.of(error)
@@ -211,7 +211,7 @@ package final class ConnectionDialogActions {
     /// Trust of the question about the host of `connection`; why it failed shows in its panel.
     package func trustHost(of connection: String) {
         do throws(AutomationActionError) {
-            try store.trustHost(of: connection)
+            try store.testing.trustHost(of: connection)
         } catch {
             state.changeProblems[connection] = ErrorText.of(error)
         }

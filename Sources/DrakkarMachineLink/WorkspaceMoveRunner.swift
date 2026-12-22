@@ -173,6 +173,7 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
             closed.map { $0.map(\.kind) }
             ?? route.source?.tabs(for: route.workspace).flatMap { $0.orderedPanes.map(\.kind) } ?? []
         return kinds.first(where: \.isAgent) ?? route.source?.tabState.agentToResume(in: route.workspace)
+            // swiftlint:disable:next default_agent_fallback - no agent tab is open and none ran before
             ?? .defaultAgent
     }
 

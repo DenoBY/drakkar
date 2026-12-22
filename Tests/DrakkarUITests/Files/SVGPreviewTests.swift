@@ -62,7 +62,7 @@ struct SVGPreviewTests {
         let viewer = try #require(opened.pane.svgViewer)
         #expect(opened.pane.markdownMode == .preview)
         #expect(await eventually { viewer.showsPicture })
-        #expect(opened.document.viewerFacts == .size(width: 56, height: 40))
+        #expect(opened.document.facts.picture == .size(width: 56, height: 40))
         #expect(opened.pane.keyView === viewer.keyView)
     }
 
@@ -85,7 +85,7 @@ struct SVGPreviewTests {
         #expect(viewer.showsPicture)
         #expect(await eventually { !viewer.showsPicture })
         #expect(!opened.pane.svgProblemWaits)
-        #expect(opened.document.viewerFacts == nil)
+        #expect(opened.document.facts.picture == nil)
         type(mark, in: opened.pane)
         #expect(await eventually { viewer.showsPicture })
     }

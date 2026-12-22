@@ -62,7 +62,7 @@ struct ConnectionsStoreTestTests {
     /// Seeds `connections` and waits until this Mac's host told the journal of calls as it stands.
     private func seedReadingCalls(_ connections: [Connection], in fixture: AutomationsFixture) async throws {
         try await seed(connections, in: fixture)
-        #expect(await eventually { fixture.connections.callsRead })
+        #expect(await eventually { fixture.connections.callLog.isRead })
     }
 
     private func scans(_ fixture: AutomationsFixture) -> Int {
@@ -89,7 +89,7 @@ struct ConnectionsStoreTestTests {
     }
 
     private func failure(of name: String, in store: ConnectionsStore) -> ConnectionFailure? {
-        if case .failed(let failure) = store.tests[name] { failure } else { nil }
+        if case .failed(let failure) = store.testing.states[name] { failure } else { nil }
     }
 
     // MARK: - Nothing by itself
@@ -114,8 +114,8 @@ struct ConnectionsStoreTestTests {
 
         #expect(scans(fixture) == 0)
         #expect(starts(of: "tracker", in: fixture) == 0)
-        #expect(store.tests.isEmpty)
-        #expect(store.statuses.isEmpty)
+        #expect(store.testing.states.isEmpty)
+        #expect(store.listings.statuses.isEmpty)
         store.stop()
     }
 
@@ -127,12 +127,12 @@ struct ConnectionsStoreTestTests {
         let store = fixture.connections
         try await seed([Self.host], in: fixture)
 
-        store.test("prod-logs")
-        #expect(store.tests["prod-logs"] == .running)
-        #expect(await eventually { store.hostQuestions["prod-logs"] != nil })
-        #expect(store.tests["prod-logs"] == .running)
+        store.testing.test("prod-logs")
+        #expect(store.testing.states["prod-logs"] == .running)
+        #expect(await eventually { store.testing.hostQuestions["prod-logs"] != nil })
+        #expect(store.testing.states["prod-logs"] == .running)
 
-        store.declineHost(of: "prod-logs")
+        store.testing.declineHost(of: "prod-logs")
         #expect(failure(of: "prod-logs", in: store)?.short == "Server not trusted")
         store.stop()
     }
@@ -142,13 +142,13 @@ struct ConnectionsStoreTestTests {
         let fixture = try fixture()
         let store = fixture.connections
         try await seed([Self.host], in: fixture)
-        store.test("prod-logs")
-        #expect(await eventually { store.hostQuestions["prod-logs"] != nil })
+        store.testing.test("prod-logs")
+        #expect(await eventually { store.testing.hostQuestions["prod-logs"] != nil })
 
-        try store.trustHost(of: "prod-logs")
+        try store.testing.trustHost(of: "prod-logs")
 
-        #expect(await eventually { if case .passed = store.tests["prod-logs"] { true } else { false } })
-        guard case .passed(let pass) = store.tests["prod-logs"] else { return }
+        #expect(await eventually { if case .passed = store.testing.states["prod-logs"] { true } else { false } })
+        guard case .passed(let pass) = store.testing.states["prod-logs"] else { return }
         #expect(pass.words.hasPrefix("Connected · "))
         #expect(pass.words.hasSuffix(" s"))
         // Once trusted, the host is not scanned again: ssh checks its key as it signs in.
@@ -175,13 +175,13 @@ struct ConnectionsStoreTestTests {
         }
         let store = fixture.connections
         try await seed([Self.host], in: fixture)
-        try store.confirmHost([Self.key])
+        try store.testing.confirmHost([Self.key])
 
-        store.test("prod-logs")
+        store.testing.test("prod-logs")
 
         #expect(await eventually { failure(of: "prod-logs", in: store) != nil })
         #expect(failure(of: "prod-logs", in: store)?.cause == .keyChanged)
-        let question = try #require(store.hostQuestions["prod-logs"])
+        let question = try #require(store.testing.hostQuestions["prod-logs"])
         #expect(question.key.line == "[example.com]:2222 ssh-ed25519 newkey")
         #expect(question.was == "SHA256:firstkey")
         let scanned = fixture.processes.requests.filter { $0.executable.hasSuffix("ssh-keyscan") }
@@ -198,9 +198,9 @@ struct ConnectionsStoreTestTests {
         let fixture = try fixture(signIn: refused)
         let store = fixture.connections
         try await seed([Self.host], in: fixture)
-        try store.confirmHost([Self.key])
+        try store.testing.confirmHost([Self.key])
 
-        store.test("prod-logs")
+        store.testing.test("prod-logs")
 
         #expect(await eventually { failure(of: "prod-logs", in: store) != nil })
         let shown = try #require(failure(of: "prod-logs", in: store))
@@ -218,9 +218,9 @@ struct ConnectionsStoreTestTests {
         let fixture = try fixture(signIn: timedOut)
         let store = fixture.connections
         try await seed([Self.host], in: fixture)
-        try store.confirmHost([Self.key])
+        try store.testing.confirmHost([Self.key])
 
-        store.test("prod-logs")
+        store.testing.test("prod-logs")
 
         #expect(await eventually { failure(of: "prod-logs", in: store) != nil })
         #expect(failure(of: "prod-logs", in: store)?.short == "Timed out after 15 s")
@@ -234,15 +234,15 @@ struct ConnectionsStoreTestTests {
         let fixture = try fixture(gate: gate)
         let store = fixture.connections
         try await seed([Self.host], in: fixture)
-        store.test("prod-logs")
+        store.testing.test("prod-logs")
         #expect(await eventually { scans(fixture) == 1 })
 
-        store.forgetTest("prod-logs")
+        store.testing.forget("prod-logs")
         await gate.open()
         try await Task.sleep(for: .milliseconds(200))
 
-        #expect(store.tests["prod-logs"] == nil)
-        #expect(store.hostQuestions["prod-logs"] == nil)
+        #expect(store.testing.states["prod-logs"] == nil)
+        #expect(store.testing.hostQuestions["prod-logs"] == nil)
         store.stop()
     }
 
@@ -252,19 +252,19 @@ struct ConnectionsStoreTestTests {
         let fixture = try fixture(gate: gate)
         let store = fixture.connections
         try await seed([Self.host], in: fixture)
-        store.test("prod-logs")
+        store.testing.test("prod-logs")
         #expect(await eventually { scans(fixture) == 1 })
 
         try await store.rename("prod-logs", to: "edge-logs")
-        #expect(store.tests.isEmpty)
-        store.test("edge-logs")
+        #expect(store.testing.states.isEmpty)
+        store.testing.test("edge-logs")
         #expect(await eventually { scans(fixture) == 2 })
         _ = try await store.delete("edge-logs")
         await gate.open()
         try await Task.sleep(for: .milliseconds(200))
 
-        #expect(store.tests.isEmpty)
-        #expect(store.hostQuestions.isEmpty)
+        #expect(store.testing.states.isEmpty)
+        #expect(store.testing.hostQuestions.isEmpty)
         store.stop()
     }
 
@@ -276,7 +276,7 @@ struct ConnectionsStoreTestTests {
         let store = fixture.connections
         try await seed([server("tracker", in: fixture)], in: fixture)
 
-        store.test("tracker")
+        store.testing.test("tracker")
 
         #expect(await eventually { failure(of: "tracker", in: store) != nil })
         let shown = try #require(failure(of: "tracker", in: store))
@@ -293,7 +293,7 @@ struct ConnectionsStoreTestTests {
         let missing = Connection(name: "logs", kind: .mcpStdio(MCPStdioServer(command: "no-such-mcp-here")))
         try await seed([missing], in: fixture)
 
-        store.test("logs")
+        store.testing.test("logs")
 
         #expect(await eventually { failure(of: "logs", in: store) != nil })
         #expect(failure(of: "logs", in: store)?.short == "Didn't start: no-such-mcp-here not found")
@@ -307,14 +307,14 @@ struct ConnectionsStoreTestTests {
         let secret = Connection(name: "TELEGRAM_TOKEN", kind: .secret)
         try await seed([server("tracker", in: fixture), Self.host, secret], in: fixture)
 
-        store.listToolsOnce()
+        store.listings.listOnce()
 
-        #expect(await eventually { if case .failed = store.statuses["tracker"] { true } else { false } })
-        #expect(store.statuses["prod-logs"] == nil)
-        #expect(store.statuses["TELEGRAM_TOKEN"] == nil)
+        #expect(await eventually { if case .failed = store.listings.statuses["tracker"] { true } else { false } })
+        #expect(store.listings.statuses["prod-logs"] == nil)
+        #expect(store.listings.statuses["TELEGRAM_TOKEN"] == nil)
         #expect(scans(fixture) == 0)
-        #expect(store.tests.isEmpty)
-        store.listToolsOnce()
+        #expect(store.testing.states.isEmpty)
+        store.listings.listOnce()
         try await Task.sleep(for: .milliseconds(200))
         #expect(starts(of: "tracker", in: fixture) == 1)
         store.stop()
@@ -347,16 +347,16 @@ struct ConnectionsStoreTestTests {
         )
 
         await journal.note("prod-logs", failure: timedOut, caller: "claude in shop")
-        #expect(await eventually { store.failedCalls["prod-logs"]?.caller == "claude in shop" })
-        #expect(store.failedCalls["prod-logs"]?.failure == timedOut)
+        #expect(await eventually { store.callLog.failed["prod-logs"]?.caller == "claude in shop" })
+        #expect(store.callLog.failed["prod-logs"]?.failure == timedOut)
         #expect(toldCalls(fixture) == ["prod-logs"])
 
         await journal.note("prod-logs", failure: timedOut, caller: "an automation")
-        #expect(await eventually { store.failedCalls["prod-logs"]?.caller == "an automation" })
+        #expect(await eventually { store.callLog.failed["prod-logs"]?.caller == "an automation" })
         #expect(toldCalls(fixture) == ["prod-logs"])
 
         await journal.note("prod-logs", failure: nil, caller: "claude in shop")
-        #expect(await eventually { store.failedCalls["prod-logs"] == nil })
+        #expect(await eventually { store.callLog.failed["prod-logs"] == nil })
 
         await journal.note("prod-logs", failure: timedOut, caller: "claude in shop")
         #expect(await eventually { toldCalls(fixture) == ["prod-logs", "prod-logs"] })
@@ -375,32 +375,32 @@ struct ConnectionsStoreTestTests {
             ["prod-logs": ConnectionCallRecord(at: start + seconds, failure: failure, caller: "claude in shop")]
         }
 
-        await store.noteServerCalls(call(.keyChanged, after: 1), on: "HardBox")
-        #expect(store.failedCalls["prod-logs"]?.failure == .keyChanged)
-        #expect(store.failedCalls["prod-logs"]?.caller == "claude in shop on HardBox")
+        await store.callLog.noteServerCalls(call(.keyChanged, after: 1), on: "HardBox")
+        #expect(store.callLog.failed["prod-logs"]?.failure == .keyChanged)
+        #expect(store.callLog.failed["prod-logs"]?.caller == "claude in shop on HardBox")
         #expect(toldCalls(fixture) == ["prod-logs"])
 
         // The same call again, as a snapshot after a reconnect brings it, and the next failure: no second notice.
-        await store.noteServerCalls(call(.keyChanged, after: 1), on: "HardBox")
-        await store.noteServerCalls(call(.keyChanged, after: 2), on: "HardBox")
+        await store.callLog.noteServerCalls(call(.keyChanged, after: 1), on: "HardBox")
+        await store.callLog.noteServerCalls(call(.keyChanged, after: 2), on: "HardBox")
         #expect(toldCalls(fixture) == ["prod-logs"])
-        #expect(store.failedCalls["prod-logs"]?.failingSince == start + 1)
+        #expect(store.callLog.failed["prod-logs"]?.failingSince == start + 1)
 
         // A call that gets through on this Mac ends it, and older news of the server does not bring it back.
         await journal.note("prod-logs", failure: nil, caller: "claude in shop", at: start + 3)
-        #expect(await eventually { store.failedCalls["prod-logs"] == nil })
-        await store.noteServerCalls(call(.keyChanged, after: 2), on: "HardBox")
-        #expect(store.failedCalls["prod-logs"] == nil)
+        #expect(await eventually { store.callLog.failed["prod-logs"] == nil })
+        await store.callLog.noteServerCalls(call(.keyChanged, after: 2), on: "HardBox")
+        #expect(store.callLog.failed["prod-logs"] == nil)
 
         // The next failure there is told again; one that gets through there ends it.
-        await store.noteServerCalls(call(.keyChanged, after: 4), on: "HardBox")
+        await store.callLog.noteServerCalls(call(.keyChanged, after: 4), on: "HardBox")
         #expect(toldCalls(fixture) == ["prod-logs", "prod-logs"])
-        await store.noteServerCalls(call(nil, after: 5), on: "HardBox")
-        #expect(store.failedCalls["prod-logs"] == nil)
+        await store.callLog.noteServerCalls(call(nil, after: 5), on: "HardBox")
+        #expect(store.callLog.failed["prod-logs"] == nil)
         #expect(journal.records()["prod-logs"]?.caller == "claude in shop on HardBox")
         // This Mac's host tells the same calls from its journal: none of them is told again.
         await journal.note("prod-logs", failure: nil, caller: "claude in shop", at: start + 6)
-        #expect(await eventually { store.calls["prod-logs"]?.at == start + 6 })
+        #expect(await eventually { store.callLog.calls["prod-logs"]?.at == start + 6 })
         #expect(toldCalls(fixture) == ["prod-logs", "prod-logs"])
         store.stop()
     }
@@ -412,10 +412,10 @@ struct ConnectionsStoreTestTests {
         try await seedReadingCalls([Self.host], in: fixture)
         let call = ConnectionCallRecord(at: Date() - 3600, failure: .keyChanged, caller: "an automation")
 
-        await store.noteServerCalls(["prod-logs": call, "gone": call], on: "HardBox")
+        await store.callLog.noteServerCalls(["prod-logs": call, "gone": call], on: "HardBox")
 
-        #expect(store.failedCalls["prod-logs"]?.caller == "an automation on HardBox")
-        #expect(store.failedCalls["gone"] == nil)
+        #expect(store.callLog.failed["prod-logs"]?.caller == "an automation on HardBox")
+        #expect(store.callLog.failed["gone"] == nil)
         #expect(toldCalls(fixture).isEmpty)
         store.stop()
     }
@@ -428,7 +428,7 @@ struct ConnectionsStoreTestTests {
 
         try await seedReadingCalls([Self.host], in: fixture)
 
-        #expect(await eventually { store.failedCalls["prod-logs"]?.failure == .keyChanged })
+        #expect(await eventually { store.callLog.failed["prod-logs"]?.failure == .keyChanged })
         #expect(toldCalls(fixture).isEmpty)
         store.stop()
     }
@@ -438,14 +438,14 @@ struct ConnectionsStoreTestTests {
         let fixture = try fixture()
         let store = fixture.connections
         try await seedReadingCalls([Self.host], in: fixture)
-        try store.confirmHost([Self.key])
+        try store.testing.confirmHost([Self.key])
         let journal = ConnectionServices.callJournal(of: fixture.support)
         await journal.note("prod-logs", failure: .keyChanged, caller: nil)
         #expect(await eventually { toldCalls(fixture).count == 1 })
 
-        store.test("prod-logs")
+        store.testing.test("prod-logs")
 
-        #expect(await eventually { store.failedCalls["prod-logs"] == nil })
+        #expect(await eventually { store.callLog.failed["prod-logs"] == nil })
         #expect(journal.records()["prod-logs"]?.failure == nil)
         await journal.note("prod-logs", failure: .keyChanged, caller: nil)
         #expect(await eventually { toldCalls(fixture).count == 2 })
@@ -459,11 +459,11 @@ struct ConnectionsStoreTestTests {
         try await seedReadingCalls([Self.host], in: fixture)
         let journal = ConnectionServices.callJournal(of: fixture.support)
         await journal.note("prod-logs", failure: .keyChanged, caller: nil)
-        #expect(await eventually { store.failedCalls["prod-logs"] != nil })
+        #expect(await eventually { store.callLog.failed["prod-logs"] != nil })
 
         _ = try await store.delete("prod-logs")
 
-        #expect(store.failedCalls.isEmpty)
+        #expect(store.callLog.failed.isEmpty)
         #expect(journal.records().isEmpty)
         store.stop()
     }

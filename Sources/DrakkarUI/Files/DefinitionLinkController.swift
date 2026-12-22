@@ -17,7 +17,7 @@ final class DefinitionLinkController {
 
     /// Only a ready server that finds definitions is asked; otherwise nothing becomes a link.
     private var canAsk: Bool {
-        guard let pane, case .ready = pane.document.languageStatus else { return false }
+        guard let pane, case .ready = pane.document.languageServer.status else { return false }
         return pane.store.languages.languageFeatures(of: pane.document)?.hasDefinition == true
     }
 

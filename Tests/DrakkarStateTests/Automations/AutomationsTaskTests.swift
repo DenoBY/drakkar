@@ -48,7 +48,7 @@ struct AutomationsTaskTests {
         #expect(queued.workspace == nil)
         #expect(fixture.inbox.tasks(startedBy: run.id).count == 4)
         // No agent's pane stands behind them.
-        #expect(project.workspaces.allSatisfy { $0.createdBy == .agent })
+        #expect(project.workspaces.allSatisfy { $0.record.createdBy == .agent })
         #expect(fixture.harness.worktrees.createdOptions.withLock { $0.count } == 3)
 
         let finished = try #require(project.workspaces.first)

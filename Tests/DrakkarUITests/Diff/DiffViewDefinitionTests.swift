@@ -60,7 +60,7 @@ private final class Definitions: DiffDefinitionProvider {
 /// The middle of the word at UTF-16 `range` of a line's row, in the content's points.
 @MainActor
 private func point(of line: DiffLineID, _ range: Range<Int>, in view: DiffView) throws -> NSPoint {
-    let row = try #require(view.rowIndexByID[line])
+    let row = try #require(view.table.index(of: line))
     let span = try #require(view.content.codeSpan(row: row, range: range))
     return NSPoint(
         x: (span.lowerBound + span.upperBound) / 2,
@@ -105,7 +105,7 @@ struct DiffViewDefinitionTests {
 
         view.hoverDefinition(at: stop, flags: .command)
         #expect(await eventually { view.content.definitionLink != nil })
-        #expect(view.content.definitionLink?.row == view.rowIndexByID[.new(51)])
+        #expect(view.content.definitionLink?.row == view.table.index(of: .new(51)))
         #expect(view.content.definitionLink?.range == 4..<8)
         #expect(definitions.asked == [BufferPosition(line: 50, column: 4)])
 
@@ -113,7 +113,7 @@ struct DiffViewDefinitionTests {
         #expect(definitions.opened.map(\.position) == [BufferPosition(line: 50, column: 4)])
         #expect(definitions.opened.first?.quietly == false)
         #expect(view.drag == nil)
-        #expect(view.cursor == nil)
+        #expect(view.picks.cursor == nil)
         #expect(view.content.definitionLink == nil)
     }
 
@@ -134,7 +134,7 @@ struct DiffViewDefinitionTests {
         view.handleMouse(.down, try commandClick(at: stop, in: view))
         #expect(definitions.opened.isEmpty)
         #expect(definitions.asked.isEmpty)
-        #expect(view.cursor == nil)
+        #expect(view.picks.cursor == nil)
 
         definitions.wait = nil
         view.hoverDefinition(at: stop, flags: .command)
@@ -187,7 +187,7 @@ struct DiffViewDefinitionTests {
         #expect(view.content.definitionLink == nil)
 
         view.hoverDefinition(at: stop, flags: .command)
-        #expect(await eventually { view.content.definitionLink?.row == view.rowIndexByID[.new(51)] })
+        #expect(await eventually { view.content.definitionLink?.row == view.table.index(of: .new(51)) })
 
         view.hoverDefinition(at: done, flags: .command)
         #expect(view.content.definitionLink == nil)
@@ -195,6 +195,6 @@ struct DiffViewDefinitionTests {
         // A word answered "nothing" stays a plain click.
         view.handleMouse(.down, try commandClick(at: done, in: view))
         #expect(definitions.opened.isEmpty)
-        #expect(view.cursor != nil)
+        #expect(view.picks.cursor != nil)
     }
 }

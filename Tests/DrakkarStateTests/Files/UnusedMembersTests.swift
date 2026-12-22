@@ -49,7 +49,7 @@ struct UnusedMembersTests {
         )
         files.put(project.main.path.appending(path: "a.py"), Self.text)
         let document = store.open("a.py", in: project.main.path)
-        #expect(await eventually { document.languageStatus == .ready("pyright") })
+        #expect(await eventually { document.languageServer.status == .ready("pyright") })
         return (store, document)
     }
 
@@ -70,21 +70,21 @@ struct UnusedMembersTests {
         try? await Task.sleep(for: FileLanguageServers.scrollUsageDelay * 2)
         #expect(asked.isEmpty)
         store.languages.editorShows(document, lines: 0...20)
-        #expect(await eventually { document.unusedMembers.count == 2 })
+        #expect(await eventually { document.members.unused.count == 2 })
         #expect(
-            document.unusedMembers.map(\.message) == [
+            document.members.unused.map(\.message) == [
                 "Constant 'LIMIT' is never used in the project", "Constant 'LATE' is never used in the project",
             ]
         )
-        #expect(document.unusedMembers.map(\.tags) == [[.unnecessary], [.unnecessary]])
-        #expect(document.unusedMembers.map(\.severity) == [.hint, .hint])
+        #expect(document.members.unused.map(\.tags) == [[.unnecessary], [.unnecessary]])
+        #expect(document.members.unused.map(\.severity) == [.hint, .hint])
         #expect(asked.sorted() == ["LATE", "LIMIT", "USED"])
 
         // A scroll finds the answers there already: nothing is asked again.
         store.languages.editorShows(document, lines: 30...44)
         try? await Task.sleep(for: FileLanguageServers.scrollUsageDelay * 2)
         #expect(asked.count == 3)
-        #expect(document.unusedMembers.count == 2)
+        #expect(document.members.unused.count == 2)
     }
 
     @Test("Members on screen go first, then the nearest off screen; an old off-screen answer only if the edit named it")
@@ -105,18 +105,18 @@ struct UnusedMembersTests {
             return names
         }
         #expect(order().isEmpty)
-        document.visibleLines = 20...30
+        document.members.visibleLines = 20...30
         #expect(order() == ["SHOWN", "BELOW", "NEAR", "TOP", "FAR"])
 
         for declaration in declarations {
-            document.usage[declaration.key] = false
-            document.freshUsage.insert(declaration.key)
+            document.members.answers[declaration.key] = false
+            document.members.fresh.insert(declaration.key)
         }
         #expect(order().isEmpty)
-        document.outdateUsage()
-        document.editedWords = ["FAR"]
+        document.members.outdate()
+        document.members.editedWords = ["FAR"]
         #expect(order() == ["SHOWN", "FAR"])
-        document.outdateUsage(everywhere: true)
+        document.members.outdate(everywhere: true)
         #expect(order() == ["SHOWN", "BELOW", "NEAR", "TOP", "FAR"])
     }
 
@@ -128,23 +128,23 @@ struct UnusedMembersTests {
             used: []
         )
         store.languages.editorShows(document, lines: 0...20)
-        #expect(await eventually { document.unusedMembers.count == 2 })
+        #expect(await eventually { document.members.unused.count == 2 })
         let session = servers.current
         session?.holdsReferences.withLock { $0 = true }
         store.edited(document, text: Self.text + "\n")
         #expect(await eventually { asked.count == 3 })
         #expect(asked.last == "LIMIT")
-        #expect(document.unusedMembers.count == 2)
+        #expect(document.members.unused.count == 2)
         session?.releaseReferences()
         try? await Task.sleep(for: .milliseconds(100))
         #expect(asked.count == 3)
-        #expect(document.unusedMembers.count == 2)
+        #expect(document.members.unused.count == 2)
 
         session?.used.withLock { $0 = ["LATE"] }
         store.edited(document, text: Self.text + "\n    print(LATE)\n")
         #expect(
             await eventually {
-                document.unusedMembers.map(\.message) == ["Constant 'LIMIT' is never used in the project"]
+                document.members.unused.map(\.message) == ["Constant 'LIMIT' is never used in the project"]
             }
         )
         #expect(asked.dropFirst(3).sorted() == ["LATE", "LIMIT"])
@@ -157,9 +157,9 @@ struct UnusedMembersTests {
         harness.settings.current.withLock { $0.autosave = false }
         let (store, document) = await openReady([Self.constant("LIMIT", line: 1)], used: [])
         store.languages.editorShows(document, lines: 0...20)
-        #expect(await eventually { document.unusedMembers.count == 1 })
+        #expect(await eventually { document.members.unused.count == 1 })
         store.edited(document, text: "\n" + Self.text)
-        #expect(document.unusedMembers.first?.start.line == 2)
+        #expect(document.members.unused.first?.start.line == 2)
         #expect(await eventually { asked.count == 2 })
         await store.save(document)
         #expect(await eventually { asked.count == 3 })
@@ -172,14 +172,14 @@ struct UnusedMembersTests {
         store.languages.editorShows(document, lines: 0...20)
         #expect(await eventually { asked.count == 1 })
         try? await Task.sleep(for: .milliseconds(100))
-        #expect(document.unusedMembers.isEmpty)
+        #expect(document.members.unused.isEmpty)
 
         servers.current?.used.withLock { $0 = [] }
         store.edited(document, text: Self.text + "\n")
         #expect(await eventually { asked.count == 2 })
         #expect(
             await eventually {
-                document.unusedMembers.map(\.message) == ["Constant 'LIMIT' is never used in the project"]
+                document.members.unused.map(\.message) == ["Constant 'LIMIT' is never used in the project"]
             }
         )
         #expect(document.isDirty)
@@ -189,7 +189,7 @@ struct UnusedMembersTests {
     func diskChange() async {
         let (store, document) = await openReady([Self.constant("LIMIT", line: 1)], used: [])
         store.languages.editorShows(document, lines: 0...20)
-        #expect(await eventually { document.unusedMembers.count == 1 })
+        #expect(await eventually { document.members.unused.count == 1 })
         store.languages.projectFilesChanged([
             FileEvent(path: "/p/.git/index.py", flags: .modified),
             FileEvent(path: "/p/build/a.o", flags: .created),
@@ -210,7 +210,7 @@ struct UnusedMembersTests {
         store.languages.editorShows(document, lines: 0...20)
         #expect(await eventually { asked.count == 2 })
         try? await Task.sleep(for: .milliseconds(100))
-        #expect(document.unusedMembers.isEmpty)
+        #expect(document.members.unused.isEmpty)
     }
 
     @Test("sourcekit-lsp without an index finds no references even inside the file: its Swift file marks nothing")
@@ -285,16 +285,16 @@ struct UnusedMembersTests {
         )
         files.put(project.main.path.appending(path: "Job.swift"), Self.text)
         let document = store.open("Job.swift", in: project.main.path)
-        #expect(await eventually { document.languageStatus == .ready("pyright") })
+        #expect(await eventually { document.languageServer.status == .ready("pyright") })
         store.languages.editorShows(document, lines: 0...20)
         let asked = { servers.current?.referenceRequests.withLock { $0 } ?? [] }
         if indexed {
-            #expect(await eventually { document.unusedMembers.count == 1 })
+            #expect(await eventually { document.members.unused.count == 1 })
             #expect(asked() == ["LIMIT"])
         } else {
             try? await Task.sleep(for: FileLanguageServers.scrollUsageDelay * 2)
             #expect(asked().isEmpty)
-            #expect(document.unusedMembers.isEmpty)
+            #expect(document.members.unused.isEmpty)
         }
     }
 
@@ -320,10 +320,10 @@ struct UnusedMembersTests {
         store.languages.editorShows(document, lines: 0...20)
         #expect(await eventually { asked == ["run"] })
         if faded {
-            #expect(await eventually { document.unusedMembers.count == 1 })
+            #expect(await eventually { document.members.unused.count == 1 })
         } else {
             try? await Task.sleep(for: .milliseconds(100))
-            #expect(document.unusedMembers.isEmpty)
+            #expect(document.members.unused.isEmpty)
         }
     }
 
@@ -331,8 +331,8 @@ struct UnusedMembersTests {
     func revokeClears() async {
         let (store, document) = await openReady([Self.constant("LIMIT", line: 1)], used: [])
         store.languages.editorShows(document, lines: 0...20)
-        #expect(await eventually { document.unusedMembers.count == 1 })
+        #expect(await eventually { document.members.unused.count == 1 })
         await store.languages.languageServersRevoked()
-        #expect(document.unusedMembers.isEmpty)
+        #expect(document.members.unused.isEmpty)
     }
 }

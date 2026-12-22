@@ -7,6 +7,7 @@ import Foundation
 /// worktree as that store lists it.
 struct GroupMember {
     var place: CopyProject
+    // swiftlint:disable:next whole_store_carried - carries a repository's store to its merge
     var store: ProjectStore
     var worktree: WorkspaceModel
 }
@@ -110,7 +111,7 @@ extension ReviewGroupFinish {
         return GroupMergeRequest(
             delete: try await groupDeleteRequest(of: workspace, group: group, caller: caller),
             names: names,
-            sessionTitle: project.workspaceTabs.tab(for: workspace)?.agentPane?.sessionTitle,
+            sessionTitle: project.workspaceTabs.tab(for: workspace)?.agentPane?.names.title,
             projects: project.projects(of: workspace).map {
                 GroupMergeRequest.NamedProject(project: $0.root, name: $0.name)
             }

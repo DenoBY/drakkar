@@ -23,6 +23,8 @@ enum SetupStopScenario {
         covers: ScenarioPaths(
             "Sources/DrakkarUI/WorkspaceSettings/SetupStrip.swift",
             "Sources/DrakkarUI/Workspaces/WorkspacesSidebar.swift",
+            "Sources/DrakkarUI/Workspaces/SidebarParts.swift",
+            "Sources/DrakkarUI/Workspaces/WorkspacesSidebar+Menus.swift",
             "Sources/DrakkarServices/Worktree/GitWorktreeManager.swift",
             "Sources/DrakkarHost/Workspaces/DiskWorkspaceMaker+Scripts.swift",
             "Sources/DrakkarHost/Workspaces/ScriptRuns.swift",

@@ -17,6 +17,8 @@ enum MultiRepoLeftBehindScenario {
         block: .workspaces,
         covers: ScenarioPaths(
             "Sources/DrakkarUI/Workspaces/WorkspacesSidebar.swift",
+            "Sources/DrakkarUI/Workspaces/SidebarParts.swift",
+            "Sources/DrakkarUI/Workspaces/WorkspacesSidebar+Menus.swift",
             "Sources/DrakkarUI/Workspaces/WorkspaceErrorCard.swift",
             "Sources/DrakkarState/Project/Groups/ProjectStore+Members.swift",
         ),

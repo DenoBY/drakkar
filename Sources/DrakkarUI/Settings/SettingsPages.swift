@@ -841,6 +841,7 @@ private struct TerminalPreview: View {
     }
 
     var body: some View {
+        // swiftlint:disable:next font_mixed_by_hand - shows the font the user picks
         let font = NSFont(name: family, size: size) ?? NSFont.monospacedSystemFont(ofSize: size, weight: .regular)
         let natural = font.ascender - font.descender + font.leading
         VStack(alignment: .leading, spacing: max(0, size * SettingsMetrics.previewLineHeight - natural)) {

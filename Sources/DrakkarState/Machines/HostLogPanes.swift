@@ -100,9 +100,9 @@ package final class HostLogPanes {
 
     /// Retry of a pane whose session did not start: its session there is asked for again.
     package func retry(_ server: String) {
-        guard let pane = panes[server], pane.startFailure != nil else { return }
-        pane.startFailure = nil
-        pane.serverStartFailure = nil
+        guard let pane = panes[server], pane.launch.failure != nil else { return }
+        pane.launch.failure = nil
+        pane.launch.serverFailure = nil
         start(pane, on: server)
     }
 
@@ -160,8 +160,8 @@ package final class HostLogPanes {
 
     /// The pane's session did not start: the window says why, with Retry.
     private func failed(_ pane: PaneModel, _ failure: ServerStartFailure?) {
-        pane.startFailure = Date()
-        pane.serverStartFailure = failure
+        pane.launch.failure = Date()
+        pane.launch.serverFailure = failure
         pane.generation += 1
     }
 

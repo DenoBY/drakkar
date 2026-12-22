@@ -186,6 +186,7 @@ extension ServerAgents {
 
     /// The workspaces one agent created that the window shows together.
     private struct CreatedBatch {
+        // swiftlint:disable:next whole_store_carried - carries the project the batch shows in
         let store: ProjectStore
         var names: [String] = []
         /// The pane of the agent that created them.

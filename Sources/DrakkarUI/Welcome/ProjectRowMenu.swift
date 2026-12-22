@@ -126,29 +126,8 @@ final class ProjectRowMenu {
         return item
     }
 
-    /// Why the project cannot go now, `nil` when it can.
     private func refusal(_ root: URL, server: String?) -> String? {
-        if let server, machines?.machine(named: server)?.health.isReachable != true {
-            return "\(server) is offline"
-        }
-        if let open = app.rowWindows.project(at: root), !open.setups.running.isEmpty || !open.setups.runningFull.isEmpty
-        {
-            return "Its setup is running; try again once it ends"
-        }
-        // The user's own work on it that can still be stopped, such as Add to or a Move of its workspace: the purge
-        // would pull the folder from under it.
-        let name = app.rowProjects.knownProject(at: root)?.name
-        if let name,
-            let running = app.activities.activities.first(where: {
-                $0.place == name && $0.starter == .user && $0.cancel != nil
-            })
-        {
-            return "\(running.title) runs; try again once it ends"
-        }
-        if !app.rowGroups.workspaceGroups(of: root).isEmpty {
-            return "Delete its workspaces of several repositories first"
-        }
-        return nil
+        app.removalRefusal(ofProjectAt: root, onlyOn: server, machines: machines)
     }
 
     // MARK: - Actions

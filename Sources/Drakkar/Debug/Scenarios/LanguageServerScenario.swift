@@ -131,6 +131,9 @@ enum LanguageServerScenario {
             "Sources/DrakkarUI/Files/FilesBars.swift",
             "Sources/DrakkarUI/Files/FilesStatusBar.swift",
             "Sources/DrakkarUI/Files/CodeTextView.swift",
+            "Sources/DrakkarUI/Files/CodeTextView+Drawing.swift",
+            "Sources/DrakkarUI/Files/CodeTextView+Menu.swift",
+            "Sources/DrakkarUI/Files/CodeTextViewCommands.swift",
             "Sources/DrakkarUI/Files/CodeGuides.swift",
             "Sources/DrakkarCore/Highlight/Queries/SyntaxQueries+PHP.swift",
             "Sources/DrakkarCore/Highlight/Queries/SyntaxQueries+Docs.swift",
@@ -140,6 +143,11 @@ enum LanguageServerScenario {
             "Sources/DrakkarUI/Files/CodeGutter.swift",
             "Sources/DrakkarState/Files/EditorDocument.swift",
             "Sources/DrakkarUI/Components/PopupMenu.swift",
+            "Sources/DrakkarUI/Components/MenuItem.swift",
+            "Sources/DrakkarUI/Components/MenuOutline.swift",
+            "Sources/DrakkarUI/Components/MenuParts.swift",
+            "Sources/DrakkarUI/Components/MenuRowView.swift",
+            "Sources/DrakkarUI/Components/MenuSearchRow.swift",
             "Sources/DrakkarState/Files/FilesStore.swift",
             "Sources/DrakkarState/Files/FileLanguageServers.swift",
             "Sources/DrakkarState/Files/FileLanguageServers+Usage.swift",
@@ -184,7 +192,7 @@ enum LanguageServerScenario {
         } expect: {
             let active = try s.found(mode.active, "a file open")
             try ScenarioCheckFailure.requireEqual(active.path, file, "the open file")
-            try ScenarioCheckFailure.requireEqual(active.languageStatus, .off("pyright"), "the server's state")
+            try ScenarioCheckFailure.requireEqual(active.languageServer.status, .off("pyright"), "the server's state")
             _ = try s.ui.serverQuestion(in: window)
             _ = try s.ui.label("pyright · off", in: window)
         }
@@ -195,7 +203,7 @@ enum LanguageServerScenario {
         } expect: {
             try s.check((try? s.ui.serverQuestion(in: window)) == nil, "the question gone", got: "still asked")
             let active = try s.found(mode.active, "the open file")
-            try ScenarioCheckFailure.requireEqual(active.languageStatus, .ready("pyright"), "the server's state")
+            try ScenarioCheckFailure.requireEqual(active.languageServer.status, .ready("pyright"), "the server's state")
             _ = try s.ui.label("pyright", in: window)
         }
         await s.shot("started", of: window)
@@ -317,7 +325,11 @@ enum LanguageServerScenario {
         } expect: {
             let active = try s.found(mode.active, "a file open")
             try ScenarioCheckFailure.requireEqual(active.path, phpFile, "the open file")
-            try ScenarioCheckFailure.requireEqual(active.languageStatus, .ready("intelephense"), "the server's state")
+            try ScenarioCheckFailure.requireEqual(
+                active.languageServer.status,
+                .ready("intelephense"),
+                "the server's state"
+            )
             let editor = try s.ui.editorText(in: window)
             for expected in phpLooks {
                 let (piece, after, role, style) = (expected.piece, expected.after, expected.role, expected.style)

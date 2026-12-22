@@ -220,6 +220,7 @@ private final class ReviewModeProvider: WorkAreaProvider {
     private var parked: [ObjectIdentifier: (project: WeakProject, list: ReviewFileList)] = [:]
 
     struct WeakProject {
+        // swiftlint:disable:previous ui_logic_whole_store - only tells whose list is parked
         weak var value: ProjectStore?
     }
 
@@ -267,6 +268,7 @@ private final class ReviewModeProvider: WorkAreaProvider {
 /// Shows the dialogs and notices of one project's review in its window.
 @MainActor
 private final class Presenter {
+    // swiftlint:disable:previous ui_logic_whole_store - opens the dialogs of the project its window holds
     private static let log = DrakkarLog(.git)
     private(set) weak var project: ProjectStore?
     private weak var store: ReviewStore?
@@ -380,6 +382,6 @@ extension ReviewCoordinator: ReviewCenterDelegate {
 
     package func foregrounds(in tabs: [TabModel]) -> [UUID: PaneForeground] {
         // A server's session not asked about yet keeps its workspace: what runs there is not known.
-        pool.foregrounds(in: tabs, unasked: .serverProgram(nil))
+        pool.foregrounds.known(in: tabs, unasked: .serverProgram(nil))
     }
 }

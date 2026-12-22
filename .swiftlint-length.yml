@@ -11,16 +11,6 @@ excluded:
   - Sources/DrakkarCore/Design/DesignTokens+Generated.swift
   # Scenarios and harnesses are tests: long by their steps.
   - Sources/Drakkar/Debug
-  - Sources/Drakkar/AppDelegate.swift
-  - Sources/Drakkar/MainMenu.swift
-  - Sources/DrakkarModel/MCP/AutomationMCPTools.swift
-  - Sources/DrakkarModel/MCP/WorkspaceSettingsMCPTools.swift
-  - Sources/DrakkarState/Agents/WorkspaceSettingsToolBroker.swift
-  - Sources/DrakkarState/Automations/ConnectionsStore.swift
-  - Sources/DrakkarUI/Components/PopupMenu.swift
-  - Sources/DrakkarUI/Files/CodeTextView.swift
-  - Sources/DrakkarUI/Window/TitleBarView.swift
-  - Sources/DrakkarUI/Workspaces/WorkspacesSidebar.swift
 
 file_length:
   warning: 1000

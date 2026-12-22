@@ -40,7 +40,7 @@ struct ServerStartActivityTests {
         opened.stores.append(store)
         files.put(project.main.path.appending(path: "a.py"), "x = 1\n")
         let document = store.open("a.py", in: project.main.path)
-        #expect(await eventually { document.languageStatus == .ready("pyright") })
+        #expect(await eventually { document.languageServer.status == .ready("pyright") })
         return Tab(store: store, project: project, document: document)
     }
 
@@ -48,9 +48,9 @@ struct ServerStartActivityTests {
 
     /// Waits until the store handled every event sent before: they are handled in order.
     private func handled(_ document: EditorDocument) async {
-        document.diagnostics = []
+        document.languageServer.diagnostics = []
         servers.publishDiagnostic(for: document.url)
-        #expect(await eventually { !document.diagnostics.isEmpty })
+        #expect(await eventually { !document.languageServer.diagnostics.isEmpty })
     }
 
     private func send(_ state: LanguageServerState, serial: Int = 1, key: LanguageServerKey? = nil) {

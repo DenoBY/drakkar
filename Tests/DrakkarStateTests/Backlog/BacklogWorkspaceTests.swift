@@ -193,7 +193,7 @@ struct BacklogWorkspaceTests {
         )
         #expect(root.creations.error == nil)
         for member in root.members { await member.refreshGit() }
-        let model = try #require(root.workspaces.first { $0.groupID != nil })
+        let model = try #require(root.workspaces.first { $0.record.groupID != nil })
         return Group(disk: disk, root: root, model: model)
     }
 
@@ -294,7 +294,7 @@ struct BacklogWorkspaceTests {
             )
         )
         #expect(root.creations.error == nil)
-        let model = try #require(root.workspaces.first { $0.groupID != nil })
+        let model = try #require(root.workspaces.first { $0.record.groupID != nil })
         #expect(backlog.task(1)?.status == .inProgress)
         #expect(backlog.task(1)?.link == root.backlogLink(of: model))
     }
@@ -364,7 +364,7 @@ struct BacklogWorkspaceTests {
         try await disk.app.inbox.startAgent(id, point: 0, in: .newWorkspace)
         let taken = try #require(try point(id, disk).taken)
         for member in root.members { await member.refreshGit() }
-        let model = try #require(root.workspaces.first { $0.groupID != nil })
+        let model = try #require(root.workspaces.first { $0.record.groupID != nil })
         #expect(PathKey.normalized(URL(filePath: try #require(taken.workspacePath))) == PathKey.normalized(model.path))
 
         let review = disk.center.store(for: root)
@@ -576,7 +576,7 @@ struct BacklogWorkspaceTests {
             )
         )
         for member in root.members { await member.refreshGit() }
-        let model = try #require(root.workspaces.first { $0.groupID != nil })
+        let model = try #require(root.workspaces.first { $0.record.groupID != nil })
         let id = try await report(takenIn: model.path, root: disk.repo("ivroshe"), disk: disk)
         let api = try #require(root.groups.workspaceGroup(of: model)?.member(of: disk.repo("ivroshe/api"))?.worktree)
         try disk.write("count.txt", "count\n", in: api)

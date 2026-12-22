@@ -189,7 +189,7 @@ struct SetupAssistantEndToEndTests {
                 ]
             )
         )
-        let model = try #require(folder.workspaces.first { $0.groupID != nil })
+        let model = try #require(folder.workspaces.first { $0.record.groupID != nil })
         let workspaceTab = try #require(folder.tabState.tab(for: model))
         let fix = try #require(folder.setups.setupFix(at: model.path))
         #expect(fix.workspace == folder.toolName(of: model))
@@ -222,7 +222,7 @@ struct SetupAssistantEndToEndTests {
         disk.locator.missing.withLock { $0 = true }
 
         let pane = project.tabState.startSetupAssistant(prompt: Self.hostilePrompt)
-        #expect(await eventually { pane.agentMissing != nil })
+        #expect(await eventually { pane.launch.agentMissing != nil })
         #expect(pane.command == nil)
 
         disk.locator.missing.withLock { $0 = false }
@@ -242,7 +242,7 @@ struct SetupAssistantEndToEndTests {
         let project = await disk.open(disk.repo())
         disk.locator.missing.withLock { $0 = true }
         let pane = project.tabState.startSetupAssistant(prompt: "set up")
-        #expect(await eventually { pane.agentMissing != nil })
+        #expect(await eventually { pane.launch.agentMissing != nil })
 
         disk.locator.missing.withLock { $0 = false }
         project.panePrograms.restart(pane)

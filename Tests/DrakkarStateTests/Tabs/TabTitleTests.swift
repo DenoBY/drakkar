@@ -100,7 +100,7 @@ struct TabTitleTests {
         setup.harness.sessions.titles.withLock { $0[session] = SessionTitle(text: "Fix login", source: .firstPrompt) }
         store.handle(hook(.stop, pane))
         #expect(await eventually { project.tabState.title(of: tab) == "Fix login" })
-        #expect(pane.transcriptTitle == nil)
+        #expect(pane.names.transcriptTitle == nil)
     }
 
     @Test("/clear starts a session of its own: the tab forgets the names of the one before")
@@ -152,7 +152,7 @@ struct TabTitleTests {
 
         pane.terminalTitle = "~/drakkar"
         #expect(project.tabState.title(of: tab) == "shell")
-        pane.promptShownAt = Date(timeIntervalSinceNow: -5)
+        pane.shell.promptShownAt = Date(timeIntervalSinceNow: -5)
         pane.terminalTitle = "npm run dev"
         #expect(project.tabState.title(of: tab) == "npm run dev")
         #expect(project.tabState.title(of: other) == "shell")

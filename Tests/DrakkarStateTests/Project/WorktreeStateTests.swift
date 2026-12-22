@@ -512,7 +512,7 @@ struct WorkspaceEnvironmentTests {
     func portEnvironment() async {
         let harness = Harness(repository: FakeRepository(workspaces: ["ws-3"]))
         let project = await harness.open()
-        #expect(await eventually { project.workspaces.first?.ports != nil })
+        #expect(await eventually { project.workspaces.first?.record.ports != nil })
         let shell = project.tabState.addTab(in: project.workspaces[0].path, kind: .shell, start: nil).orderedPanes.first
         #expect(shell?.command?.environment["PORT"] == "41010")
         #expect(shell?.command?.environment["DRAKKAR_PORT_BASE"] == "41010")
@@ -527,15 +527,15 @@ struct WorkspaceEnvironmentTests {
     func lazyPorts() async {
         let harness = Harness(repository: FakeRepository(workspaces: ["ws-1", "ws-2"]))
         let project = await harness.open()
-        #expect(await eventually { project.workspaces.allSatisfy { $0.ports != nil } })
-        #expect(project.workspaces.map(\.ports?.base) == [41010, 41020])
-        #expect(project.main.ports == nil)
+        #expect(await eventually { project.workspaces.allSatisfy { $0.record.ports != nil } })
+        #expect(project.workspaces.map(\.record.ports?.base) == [41010, 41020])
+        #expect(project.main.record.ports == nil)
         let asked = harness.worktrees.portRuns.withLock { $0 }
         #expect(asked == [project.workspaces.map(\.path)])
 
         await project.refreshGit()
         #expect(harness.worktrees.portRuns.withLock { $0.count } == 1)
-        #expect(project.workspaces.map(\.ports?.base) == [41010, 41020])
+        #expect(project.workspaces.map(\.record.ports?.base) == [41010, 41020])
     }
 }
 

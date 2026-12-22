@@ -151,7 +151,7 @@ enum DeleteDialogIconsScenario {
             try s.user.press(try s.ui.button("Create workspace", in: window, inside: dialog))
         } expect: {
             try s.check(s.ui.dialog(title, in: window) == nil, "the form closed", got: "still open")
-            let made = try s.found(project.workspaces.first { $0.groupID != nil }, "a workspace of the folder")
+            let made = try s.found(project.workspaces.first { $0.record.groupID != nil }, "a workspace of the folder")
             try s.check(!project.isPreparing(made), "\(made.name) made", got: "still being made")
             let row = try s.ui.workspaceRow(made.name, in: window)
             try s.check(UIProbe.isOnScreen(row), "the \(made.name) row laid out", got: "not yet")

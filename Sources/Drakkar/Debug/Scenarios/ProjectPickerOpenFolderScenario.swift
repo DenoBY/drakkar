@@ -12,6 +12,10 @@ enum ProjectPickerOpenFolderScenario {
         covers: ScenarioPaths(
             "Sources/DrakkarUI/Window/ProjectPickerMenu.swift",
             "Sources/DrakkarUI/Window/TitleBarView.swift",
+            "Sources/DrakkarUI/Window/BranchButton.swift",
+            "Sources/DrakkarUI/Window/BranchMenu.swift",
+            "Sources/DrakkarUI/Window/NotificationsBell.swift",
+            "Sources/DrakkarUI/Window/ProjectTabButton.swift",
             "Sources/DrakkarUI/Window/WindowCoordinator.swift",
             "Sources/DrakkarUI/Components/FinderPaths.swift",
         ),

@@ -758,7 +758,7 @@ package final class ReviewStore {
             workspace.isMain
             ? project.mainTabs.flatMap(\.orderedPanes).filter { $0.kind.isAgent }
             : project.tabs(for: workspace).compactMap(\.agentPane)
-        return agents.filter { $0.command != nil && $0.exit == nil && $0.agentMissing == nil }
+        return agents.filter { $0.command != nil && $0.exit == nil && $0.launch.agentMissing == nil }
     }
 
     /// Closes the dialog shown as `generation`; a dialog opened since stays.

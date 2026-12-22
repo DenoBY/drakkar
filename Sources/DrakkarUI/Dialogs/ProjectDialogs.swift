@@ -42,6 +42,7 @@ enum ProjectDialogs {
         guard let entry = request.tabIDs.first.flatMap(project.stripTab(id:)) else { return nil }
         let tab = entry.tab
         let pane = request.paneID.flatMap { tab.panes[$0] } ?? tab.statusPane
+        // swiftlint:disable:next default_agent_fallback - the tab's agent pane went meanwhile
         let agent = pane?.kind ?? .defaultAgent
         let name = entry.store.tabState.title(of: tab)
         let isWorkspace = !entry.store.workspace(of: tab).isMain

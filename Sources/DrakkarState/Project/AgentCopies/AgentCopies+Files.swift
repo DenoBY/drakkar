@@ -83,11 +83,11 @@ extension AgentCopies: WorkspaceHoldsDelegate {
     /// files go where it merges now; `nil` for one made from the main checkout or whose parent may come
     /// back: a row kept while its folder is missing, or a Delete that still offers Undo.
     private func goneParent(of copy: WorkspaceModel) -> URL? {
-        guard let parent = copy.markerParent else { return nil }
+        guard let parent = copy.record.parent else { return nil }
         let key = PathKey.normalized(parent)
         let listed = model.workspaces.contains { workspace in
             PathKey.normalized(workspace.path) == key
-                && (copy.markerParentID == nil || workspace.markerID == copy.markerParentID)
+                && (copy.record.parentID == nil || workspace.record.id == copy.record.parentID)
         }
         guard !listed, app?.trash.offersUndo(of: parent) != true else { return nil }
         return parent

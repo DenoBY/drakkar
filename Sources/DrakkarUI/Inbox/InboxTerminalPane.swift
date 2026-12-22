@@ -63,11 +63,11 @@ final class InboxTerminalPane: Surface {
     }
 
     private func showBody(of pane: PaneModel, item id: UUID) {
-        if let missing = pane.agentMissing {
+        if let missing = pane.launch.agentMissing {
             body.show(
                 .message(id: missing) { [weak self] in self?.notFound(pane, missing) ?? EmptyStateView(title: "") }
             )
-        } else if pane.startFailure != nil || (pane.command == nil && pane.status == .error) {
+        } else if pane.launch.failure != nil || (pane.command == nil && pane.status == .error) {
             body.show(
                 .message(id: "didNotStart") { [weak store] in
                     EmptyStateView(

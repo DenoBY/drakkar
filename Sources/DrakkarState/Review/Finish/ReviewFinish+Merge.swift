@@ -68,7 +68,7 @@ extension ReviewFinish {
             workspace: delete.workspace,
             caller: caller,
             told: delete.told,
-            sessionTitle: project?.finishTabs.tab(for: workspace)?.agentPane?.sessionTitle,
+            sessionTitle: project?.finishTabs.tab(for: workspace)?.agentPane?.names.title,
             names: project?.mergePlaceNames() ?? [:],
             parentName: project?.mergeParent(of: workspace)?.name
         )

@@ -6,8 +6,10 @@ enum SyntaxAttributes {
     /// Returns `font` in the bold and italic of `style` at its own size, upright and regular for neither.
     static func font(_ font: NSFont, in style: SyntaxStyle) -> NSFont {
         let fonts = NSFontManager.shared
+        // swiftlint:disable:next font_weight_by_hand - a trait of the font the user chose
         var result = fonts.convert(font, toNotHaveTrait: .boldFontMask)
         result = fonts.convert(result, toNotHaveTrait: .italicFontMask)
+        // swiftlint:disable:next font_weight_by_hand - a trait of the font the user chose
         if style.contains(.bold) { result = fonts.convert(result, toHaveTrait: .boldFontMask) }
         if style.contains(.italic) { result = fonts.convert(result, toHaveTrait: .italicFontMask) }
         return result

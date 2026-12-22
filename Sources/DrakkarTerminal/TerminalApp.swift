@@ -48,6 +48,7 @@ package final class TerminalApp {
     package init(configuration: TerminalConfiguration, resourcesDirectory: URL) throws(TerminalError) {
         // Shell integration and terminfo are found through this variable, so it must be
         // set before libghostty reads its environment.
+        // swiftlint:disable:next process_environment - right before libghostty starts
         setenv("GHOSTTY_RESOURCES_DIR", resourcesDirectory.path, 1)
         guard Self.libraryReady else { throw .libraryInitFailed }
 

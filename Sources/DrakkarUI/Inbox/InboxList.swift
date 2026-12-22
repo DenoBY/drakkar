@@ -251,10 +251,10 @@ final class InboxListColumn: Surface {
             item.tick = isOn
             item.note = "\(choice.count)"
             item.noteColor = isOn ? Theme.Color.textBody : Theme.Color.textMuted
-            item.monoTitle = mono
+            item.titleLook.isMono = mono
             // swiftlint:disable:next empty_count
             let hasNone = choice.count == 0
-            item.titleColor = hasNone && !isOn ? Theme.Color.textMuted : Theme.Color.textBody
+            item.titleLook.color = hasNone && !isOn ? Theme.Color.textMuted : Theme.Color.textBody
             return .item(item)
         }
         let any = choices.filter { $0.filter == .any }.map { entry($0, mono: false) }

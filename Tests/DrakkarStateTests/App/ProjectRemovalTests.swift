@@ -52,6 +52,31 @@ struct ProjectRemovalTests {
         #expect(harness.store.knownProjects.knownProject(at: harness.root) == nil)
     }
 
+    @Test("A project cannot go while the user's own work on it runs, or while the only server it is on is silent")
+    func removalRefusals() async {
+        let harness = Harness()
+        await harness.store.start(launchDirectory: nil)
+        let store = harness.store
+        let root = folder("/p/a")
+        store.knownProjects.all = [Project(root: root)]
+        #expect(store.removalRefusal(ofProjectAt: root, onlyOn: nil, machines: nil) == nil)
+        #expect(store.removalRefusal(ofProjectAt: root, onlyOn: "HardBox", machines: nil) == "HardBox is offline")
+        let move = store.activities.begin(
+            "Moving a",
+            on: .thisMac,
+            place: "a",
+            by: .user,
+            afterQuit: .startsOver,
+            cancel: ActivityCancel(title: "Move cancelled") {}
+        )
+        #expect(
+            store.removalRefusal(ofProjectAt: root, onlyOn: nil, machines: nil)
+                == "Moving a runs; try again once it ends"
+        )
+        move.end()
+        #expect(store.removalRefusal(ofProjectAt: root, onlyOn: nil, machines: nil) == nil)
+    }
+
     @Test("Move to Trash hides the row and keeps a record for the purge; Undo gives it back whole")
     func trashAndUndo() async throws {
         let harness = Harness()

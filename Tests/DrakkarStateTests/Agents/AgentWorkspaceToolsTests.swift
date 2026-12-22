@@ -798,7 +798,7 @@ struct AgentWorkspaceToolsTests {
         )
         await project.refreshGit()
         let child = try #require(project.children(of: fixture.parent).first)
-        #expect(child.createdBy == .user)
+        #expect(child.record.createdBy == .user)
         // Without its shell, which would keep any child, only who made it keeps it.
         for tab in project.tabs(for: child) {
             project.tabState.removeTab(tab)

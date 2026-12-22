@@ -43,6 +43,7 @@ enum InboxScenario {
             "Sources/DrakkarUI/Sidebar/ModeRail.swift",
             "Sources/DrakkarUI/Window/ProjectView.swift",
             "Sources/DrakkarUI/Window/WindowCoordinator.swift",
+            "Sources/DrakkarState/App/InboxOpening.swift",
             "Sources/DrakkarServices/Claude/ClaudeLauncher.swift",
             "Sources/DrakkarServices/Automations/AutomationSessionFiles.swift",
             "Sources/Drakkar/Debug/InboxSample.swift"

@@ -50,6 +50,7 @@ package struct Automation: Sendable, Hashable, Codable {
         runFirst: String? = nil,
         runAfter: String? = nil,
         showInInbox: AutomationInboxRule = .whenSomethingToDo,
+        // swiftlint:disable:next default_agent_fallback - a file without the key names the default agent
         agent: AgentKind = .defaultAgent,
         model: String? = nil,
         tools: [String] = [],

@@ -404,11 +404,12 @@ package final class AppStore {
         await appSettings.save(updated)
         await services.adapters[kind]?.locator.forget()
         for project in appWindows.projects {
-            for pane in project.tabs.flatMap(\.orderedPanes) where pane.kind == kind && pane.agentMissing != nil {
+            for pane in project.tabs.flatMap(\.orderedPanes) where pane.kind == kind && pane.launch.agentMissing != nil
+            {
                 project.panePrograms.restart(pane)
             }
         }
-        if let pane = scratch.pane, pane.kind == kind, pane.agentMissing != nil { scratch.retry() }
+        if let pane = scratch.pane, pane.kind == kind, pane.launch.agentMissing != nil { scratch.retry() }
         inboxPanes.retryMissing(kind)
     }
 
@@ -426,6 +427,7 @@ package final class AppStore {
 
     /// Where an agent runs: its project, tab and pane.
     struct AgentPlace {
+        // swiftlint:disable:next whole_store_carried - carries the project an agent runs in
         let project: ProjectStore
         let tab: TabModel
         let pane: PaneModel

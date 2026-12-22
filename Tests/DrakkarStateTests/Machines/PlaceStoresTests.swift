@@ -583,11 +583,11 @@ struct PlaceStoresTests {
         place.panePrograms.paneExited(lost, code: 1)
         place.panePrograms.paneExited(ended, code: 0)
         #expect(await eventually { lost.exit != nil && ended.exit != nil })
-        #expect(lost.endedWithMachine == restart)
-        #expect(ended.endedWithMachine == nil)
+        #expect(lost.launch.endedWithMachine == restart)
+        #expect(ended.launch.endedWithMachine == nil)
         // A new start forgets it.
         lost.prepareForStart()
-        #expect(lost.endedWithMachine == nil)
+        #expect(lost.launch.endedWithMachine == nil)
         await server.client.disconnect()
     }
 
@@ -619,7 +619,7 @@ struct PlaceStoresTests {
         #expect(!cached.places.isLive)
         let waiting = try #require(cached.tabs.first?.orderedPanes.first)
         #expect(reopened.strip.tabs.map(\.tab).count == 1)
-        #expect(waiting.waitingStart != nil)
+        #expect(waiting.launch.waiting != nil)
         #expect(waiting.command == nil)
         // Quit now: the tab is saved as it was.
         #expect(reopened.layout().places?.first?.workspaces == saved.workspaces)
@@ -628,7 +628,7 @@ struct PlaceStoresTests {
         // It answers: the pane starts in a session there.
         server.answers(relaunch, result)
         #expect(await eventually { waiting.command != nil })
-        #expect(waiting.waitingStart == nil)
+        #expect(waiting.launch.waiting == nil)
         #expect(server.terminals.opened.withLock { $0.count } == opened + 1)
         await server.client.disconnect()
     }

@@ -53,7 +53,7 @@ struct GroupRowsTests {
     func groupRowAndAddable() async throws {
         let (disk, root) = try await plainRoot()
         await root.creations.newWorkspace(request(disk, ["api", "web", "docs"]))
-        let model = try #require(root.workspaces.first { $0.groupID != nil })
+        let model = try #require(root.workspaces.first { $0.record.groupID != nil })
         let row = try #require(root.groups.groupRow(of: model))
         // In the folder's order.
         #expect(row.projects.shown == ["api", "docs"])

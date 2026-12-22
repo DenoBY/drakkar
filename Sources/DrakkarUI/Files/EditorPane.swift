@@ -136,12 +136,12 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
         if let replacement = document.replacement {
             load(replacement)
         }
-        let changes = document.changes?.lines ?? []
+        let changes = document.gitChanges.summary?.lines ?? []
         if gutter.changes != changes { gutter.changes = changes }
         if changeMap.changes != changes { changeMap.changes = changes }
         updateChangeMap()
         codeView.indentUnit = document.format.indentUnit
-        let semantic = document.semanticTokens
+        let semantic = document.languageServer.semanticTokens
         if loaded, semantic != coloring.semantic, let storage = codeView.textStorage {
             coloring.apply(to: storage, language: document.language, semantic: semantic, edited: nil)
         }
@@ -195,7 +195,7 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
         gutter.lines = lines
         needsLayout = true
         updateChangeMap()
-        coloring.reset(storage, language: document.language, semantic: document.semanticTokens)
+        coloring.reset(storage, language: document.language, semantic: document.languageServer.semanticTokens)
         if loaded {
             let length = storage.length
             codeView.setSelectedRange(NSRange(location: min(selection.location, length), length: 0))
@@ -226,7 +226,7 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
         codeView.breakUndoCoalescing()
         codeView.selectedRanges = selections.map { NSValue(range: cleanup.moved($0)) }
         // The range noted for the colours covers one edit, in the old text.
-        coloring.reset(storage, language: document.language, semantic: document.semanticTokens)
+        coloring.reset(storage, language: document.language, semantic: document.languageServer.semanticTokens)
     }
 
     private func show(_ reveal: TextReveal) {
@@ -263,7 +263,7 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
     /// Marks the server's diagnostics, then the members nothing in the project uses: one place with
     /// both lists the server's messages first.
     private func updateMarks() {
-        let diagnostics = document.diagnostics + document.unusedMembers
+        let diagnostics = document.languageServer.diagnostics + document.members.unused
         guard loaded else { return }
         codeView.marks = diagnostics.map { CodeMark($0, in: lines) }
     }
@@ -405,7 +405,12 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
             store.edited(document, text: text, fromHistory: fromHistory)
         }
         // After the store: it moves the server's colours onto the new text.
-        coloring.apply(to: storage, language: document.language, semantic: document.semanticTokens, edited: edited)
+        coloring.apply(
+            to: storage,
+            language: document.language,
+            semantic: document.languageServer.semanticTokens,
+            edited: edited
+        )
         // Marks are text offsets: an edit above one moves its text even when the diagnostic's
         // line and column stay, so they are placed again on every edit, not only when the
         // diagnostics change.
@@ -518,7 +523,8 @@ extension EditorPane: CodeTextViewCommands {
         let review: CodeMenuContext.Review
         if !store.isInRepository(document.path, in: document.copy) {
             review = .unavailable
-        } else if let changes = document.changes, changes.isNew || changes.additions + changes.deletions > 0 {
+        } else if let changes = document.gitChanges.summary, changes.isNew || changes.additions + changes.deletions > 0
+        {
             review = .changed
         } else {
             review = .unchanged

@@ -101,6 +101,7 @@ package struct AgentSetupParams: Codable, Hashable, Sendable {
     package init(from decoder: any Decoder) throws {
         call = try AgentSetupCall(from: decoder)
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        // swiftlint:disable:next default_agent_fallback - an older peer names no agent
         agent = try container.decodeIfPresent(AgentKind.self, forKey: .agent) ?? .defaultAgent
     }
 

@@ -84,7 +84,7 @@ enum ReviewGroupDefinitionScenario {
         try await s.prepare("The workspace's claude changes backend's main.py and models.py") {
             for (file, text) in changed { try s.disk.write(text, to: file, in: backend) }
         }
-        let workspace = try s.found(project.workspaces.first { $0.groupID != nil }, "the workspace")
+        let workspace = try s.found(project.workspaces.first { $0.record.groupID != nil }, "the workspace")
         try await s.step("Right-click the \(workspace.name) row") {
             try s.user.rightClick(try s.ui.workspaceRow(workspace.name, in: window))
         } expect: {
@@ -174,7 +174,10 @@ enum ReviewGroupDefinitionScenario {
             try s.user.press(try s.ui.button("Create workspace", in: window, inside: dialog))
         } expect: {
             try s.check(s.ui.dialog(title, in: window) == nil, "the form closed", got: "still open")
-            let workspace = try s.found(project.workspaces.first { $0.groupID != nil }, "a workspace of the folder")
+            let workspace = try s.found(
+                project.workspaces.first { $0.record.groupID != nil },
+                "a workspace of the folder"
+            )
             try s.check(!project.isPreparing(workspace), "\(workspace.name) made", got: "still being made")
             let group = try s.found(project.groups.workspaceGroup(of: workspace), "its record")
             let member = try s.found(group.members.first { $0.project.lastPathComponent == "backend" }, "backend")

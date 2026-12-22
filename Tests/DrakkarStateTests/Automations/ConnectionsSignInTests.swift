@@ -221,7 +221,7 @@ struct ConnectionsSignInTests {
         #expect(!setup.store.showsGroup(of: Self.name))
         #expect(!setup.store.needsSignIn(Self.name))
 
-        connections.show(
+        connections.testing.show(
             .failed(ConnectionFailure(.needsSignIn, detail: "The server asks you to sign in.", fix: "Sign in.")),
             of: Self.name
         )
@@ -236,7 +236,7 @@ struct ConnectionsSignInTests {
             kind: .mcpHTTP(MCPHTTPServer(url: Self.url, headers: ["Authorization": "Bearer ${CHATS_KEY}"]))
         )
         try await connections.save(keyed, replacing: nil)
-        connections.show(
+        connections.testing.show(
             .failed(ConnectionFailure(.needsSignIn, detail: "The server asks you to sign in.", fix: "Sign in.")),
             of: "chats"
         )
@@ -258,8 +258,8 @@ struct ConnectionsSignInTests {
 
         try await connections.save(org, replacing: nil)
         try await connections.save(keyed, replacing: nil)
-        connections.show(.failed(asks), of: "org")
-        connections.show(.failed(asks), of: "keyed")
+        connections.testing.show(.failed(asks), of: "org")
+        connections.testing.show(.failed(asks), of: "keyed")
 
         #expect(setup.store.showsGroup(of: "org"))
         #expect(!setup.store.showsGroup(of: "keyed"))
@@ -281,7 +281,7 @@ struct ConnectionsSignInTests {
         #expect(await eventually { isSignedIn(setup.row(.thisMac)) })
         #expect(setup.row(.thisMac)?.action == .signOut)
         #expect(setup.signIns.calls == [FakeSignIns.Call(connection: Self.name, place: .thisMac)])
-        #expect(setup.fixture.connections.tests[Self.name] != nil)
+        #expect(setup.fixture.connections.testing.states[Self.name] != nil)
         #expect(!store.needsSignIn(Self.name))
         #expect(store.isSignedInAnywhere(Self.name))
         setup.fixture.connections.stop()
@@ -408,7 +408,7 @@ struct ConnectionsSignInTests {
         let setup = try await setup()
         let connections = setup.fixture.connections
         let journal = ConnectionServices.callJournal(of: setup.fixture.support)
-        #expect(await eventually { connections.callsRead })
+        #expect(await eventually { connections.callLog.isRead })
         setup.signIns.setRecord(FakeSignIns.record(resource: Self.url).expiring(), of: Self.name)
         let needsSignIn = ConnectionFailure(.needsSignIn, detail: "The server asks you to sign in.", fix: "Sign in.")
 
@@ -421,7 +421,7 @@ struct ConnectionsSignInTests {
         #expect(setup.store.needsSignIn(Self.name))
 
         await journal.note(Self.name, failure: needsSignIn, caller: "claude in shop")
-        #expect(await eventually { connections.calls[Self.name]?.caller == "claude in shop" })
+        #expect(await eventually { connections.callLog.calls[Self.name]?.caller == "claude in shop" })
         #expect(setup.expiries == [Self.mac])
 
         setup.store.signIn(Self.name, on: .thisMac)

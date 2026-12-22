@@ -74,7 +74,7 @@ struct TableViewTests {
             isDetected: true
         )
         store.tableShowed(facts, in: orders)
-        #expect(orders.tableFacts == facts)
+        #expect(orders.facts.table == facts)
         store.goToNextMalformedRow(in: orders)
         #expect(store.markdownMode(of: orders) == .editor)
         #expect(orders.reveal?.place == .line(9, column: 0, length: 0))

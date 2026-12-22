@@ -23,8 +23,8 @@ extension SettingsModel {
     /// What the test row of `name` shows: a test of the user's comes first, a failed last call after it.
     func testShown(of name: String) -> ConnectionTestShown {
         let store = app.connections
-        if let test = store.tests[name] { return .test(test) }
-        if let record = store.failedCalls[name], record.failure != nil { return .lastCall(record) }
+        if let test = store.testing.states[name] { return .test(test) }
+        if let record = store.callLog.failed[name], record.failure != nil { return .lastCall(record) }
         return .none
     }
 }
@@ -71,7 +71,7 @@ struct ConnectionTestRow: View {
         if shown == .test(.running) {
             Text(title).font(fonts.field).foregroundStyle(Theme.Color.textDisabled.color)
         } else {
-            SettingsLink(title: title, font: fonts.field, hovers: true) { store.test(entry.name) }
+            SettingsLink(title: title, font: fonts.field, hovers: true) { store.testing.test(entry.name) }
                 .accessibilityLabel(title)
         }
     }
@@ -119,7 +119,7 @@ struct ConnectionTestRow: View {
             KitButton(title: "Trust the new key…") { model.connectionsPage.dialog = .trust(connection: entry.name) }
         case .notTrusted:
             // A test asks about the server's key, as the first one did.
-            KitButton(title: "Trust this server…") { store.test(entry.name) }
+            KitButton(title: "Trust this server…") { store.testing.test(entry.name) }
         case .keyNotAccepted:
             if let secret = ConnectionsPage.version(of: entry)?.secretNames.first {
                 SettingsLink(title: "Change key…", font: fonts.field, hovers: true) {

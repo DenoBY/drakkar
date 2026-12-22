@@ -14,19 +14,19 @@ extension FileLanguageServers {
 
     /// Notes the lines an editor shows; the declarations on them are asked about first.
     package func editorShows(_ document: EditorDocument, lines: ClosedRange<Int>) {
-        guard document.visibleLines != lines else { return }
-        document.visibleLines = lines
+        guard document.members.visibleLines != lines else { return }
+        document.members.visibleLines = lines
         // A look under way picks its next declarations by the lines shown now.
-        guard !document.isLookingForUnusedMembers else { return }
+        guard !document.members.isLooking else { return }
         lookForUnusedMembers(in: document, after: Self.scrollUsageDelay)
     }
 
     /// Asks again, after `delay`, which members of the file the project uses; a look still pending
     /// or under way is cancelled.
     func lookForUnusedMembers(in document: EditorDocument, after delay: Duration = .zero) {
-        guard document.server != nil else { return }
-        document.usageTask?.cancel()
-        document.usageTask = Task { [weak self, weak document] in
+        guard document.languageServer.current != nil else { return }
+        document.members.task?.cancel()
+        document.members.task = Task { [weak self, weak document] in
             if delay > .zero { try? await Task.sleep(for: delay) }
             guard !Task.isCancelled, let self, let document else { return }
             await self.findUnusedMembers(of: document)
@@ -39,7 +39,7 @@ extension FileLanguageServers {
     /// Only files of a language whose members are checked count: a build's output or a change in
     /// `.git` asks nothing again.
     func projectFilesChanged(_ events: [FileEvent]) {
-        guard tabs.contains(where: { $0.server != nil }) else { return }
+        guard tabs.contains(where: { $0.languageServer.current != nil }) else { return }
         let code = events.contains { event in
             if event.flags.contains(.mustRescan) { return true }
             guard !event.flags.contains(.isDirectory), !event.path.split(separator: "/").contains(".git"),
@@ -53,20 +53,15 @@ extension FileLanguageServers {
     /// Forgets every answer of the project's files after a save, which may add or remove a use
     /// anywhere, and asks again.
     func projectFileSaved() {
-        for document in tabs where document.server != nil {
-            document.outdateUsage()
+        for document in tabs where document.languageServer.current != nil {
+            document.members.outdate()
             lookForUnusedMembers(in: document, after: Self.scrollUsageDelay)
         }
     }
 
     /// Forgets the unused members of a file whose server went away.
     func forgetUnusedMembers(of document: EditorDocument) {
-        document.usageTask?.cancel()
-        document.usage = [:]
-        document.freshUsage = []
-        document.editedWords = []
-        document.rechecksAllUsage = false
-        if !document.unusedMembers.isEmpty { document.unusedMembers = [] }
+        document.members.forget()
     }
 
     /// Asks the file's ready server about its declarations without a current answer, and marks the
@@ -81,15 +76,15 @@ extension FileLanguageServers {
     /// server without the index it finds references in: references from a half-read project would
     /// fade members that are used.
     private func findUnusedMembers(of document: EditorDocument) async {
-        guard case .ready = document.languageStatus, document.visibleLines != nil,
-            document.server?.findsProjectReferences == true,
+        guard case .ready = document.languageServer.status, document.members.visibleLines != nil,
+            document.languageServer.current?.findsProjectReferences == true,
             let language = document.language, ProjectUsage.supports(language),
             let server = await runningServer(of: document), server.capabilities.hasReferences,
             server.capabilities.hasDocumentSymbol
         else { return }
-        let look = document.usageLooks.start()
-        document.isLookingForUnusedMembers = true
-        defer { if document.usageLooks.isNewest(look) { document.isLookingForUnusedMembers = false } }
+        let look = document.members.looks.start()
+        document.members.isLooking = true
+        defer { if document.members.looks.isNewest(look) { document.members.isLooking = false } }
         let path = Self.serverPath(of: document)
         do {
             try await server.session.synchronize(path: path, text: document.buffer)
@@ -98,7 +93,7 @@ extension FileLanguageServers {
             // server may serve the file now.
             guard isCurrent(found, of: document, on: server) else { return }
             let keys = Set(found.declarations.map(\.key))
-            document.usage = document.usage.filter { keys.contains($0.key) }
+            document.members.answers = document.members.answers.filter { keys.contains($0.key) }
             showUnusedMembers(found, in: document)
             try await ask(about: found, of: document, on: server, path: path)
         } catch is CancellationError {
@@ -131,8 +126,7 @@ extension FileLanguageServers {
                     }
                 }
                 if asking.isEmpty {
-                    document.editedWords = []
-                    document.rechecksAllUsage = false
+                    document.members.allAsked()
                     return
                 }
                 guard let answer = try await group.next() else { return }
@@ -141,8 +135,7 @@ extension FileLanguageServers {
                     return
                 }
                 asking.remove(answer.key)
-                document.usage[answer.key] = answer.used
-                document.freshUsage.insert(answer.key)
+                document.members.take(answer.used, for: answer.key)
                 showUnusedMembers(found, in: document)
             }
         }
@@ -161,16 +154,16 @@ extension FileLanguageServers {
         in document: EditorDocument,
         skipping asking: Set<String>
     ) -> MemberDeclaration? {
-        guard let lines = document.visibleLines else { return nil }
+        guard let lines = document.members.visibleLines else { return nil }
         var best: (declaration: MemberDeclaration, distance: Int)?
         for declaration in declarations where declaration.verdict == .check {
             let key = declaration.key
-            guard !asking.contains(key), !document.freshUsage.contains(key) else { continue }
+            guard !asking.contains(key), !document.members.fresh.contains(key) else { continue }
             let line = declaration.start.line
             let distance = line < lines.lowerBound ? lines.lowerBound - line : max(0, line - lines.upperBound)
             let due =
-                distance == 0 || document.usage[key] == nil || document.rechecksAllUsage
-                || document.editedWords.contains(declaration.bareName)
+                distance == 0 || document.members.answers[key] == nil || document.members.rechecksAll
+                || document.members.editedWords.contains(declaration.bareName)
             guard due, distance < best?.distance ?? .max else { continue }
             best = (declaration, distance)
         }
@@ -203,14 +196,14 @@ extension FileLanguageServers {
 
     /// Marks the declarations whose last answer found no uses.
     private func showUnusedMembers(_ found: MemberDeclarationsResult, in document: EditorDocument) {
-        let marks = Self.unusedMembers(found.declarations, usage: document.usage)
-        if marks != document.unusedMembers { document.unusedMembers = marks }
+        let marks = Self.unusedMembers(found.declarations, usage: document.members.answers)
+        if marks != document.members.unused { document.members.unused = marks }
     }
 
     private func isCurrent(_ found: MemberDeclarationsResult, of document: EditorDocument, on server: DocumentServer)
         -> Bool
     {
-        !Task.isCancelled && document.server?.id == server.id && document.buffer == found.text
+        !Task.isCancelled && document.languageServer.current?.id == server.id && document.buffer == found.text
     }
 
     /// Whether anything in the project may use `declaration`: references to it, or something it

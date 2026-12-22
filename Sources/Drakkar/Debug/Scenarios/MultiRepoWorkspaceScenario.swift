@@ -231,7 +231,7 @@ enum MultiRepoWorkspaceScenario {
             let use = UIProbe.subtree(card).compactMap { $0 as? ChromeButton }.first { $0.title.hasPrefix("Use ") }
             try s.check(use == nil, "no Use … on the card", got: use?.title ?? "")
             _ = try s.ui.button("Show folder", in: window, inside: card)
-            try s.check(!project.workspaces.contains { $0.groupID != nil }, "no workspace made", got: "one made")
+            try s.check(!project.workspaces.contains { $0.record.groupID != nil }, "no workspace made", got: "one made")
             for repo in projects.map({ root.appending(path: $0, directoryHint: .isDirectory) }) {
                 let live = try await s.disk.worktrees(of: repo).filter { !$0.isPrunable }
                 try s.check(
@@ -252,7 +252,7 @@ enum MultiRepoWorkspaceScenario {
             try s.user.press(try s.ui.button("Try again", in: window, inside: card))
         } expect: {
             let workspace = try s.found(
-                project.workspaces.first { $0.groupID != nil },
+                project.workspaces.first { $0.record.groupID != nil },
                 "a workspace of several repositories",
                 got: "workspaces: \(project.workspaces.map(\.name))"
             )

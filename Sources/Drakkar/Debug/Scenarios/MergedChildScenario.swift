@@ -124,7 +124,7 @@ enum MergedChildScenario {
             s.user.type("mcp \(DrakkarMCPTools.createWorkspaces) \(task)\n", in: window)
         } expect: {
             let child = try s.found(
-                project.workspaces.first { $0.name == name && $0.createdBy == .agent },
+                project.workspaces.first { $0.name == name && $0.record.createdBy == .agent },
                 "the child workspace \(name)"
             )
             try ScenarioCheckFailure.requireEqual(try s.disk.read(skill, in: child.path), agreed, "\(name)'s skill")

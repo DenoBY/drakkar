@@ -37,6 +37,7 @@ struct TranscriptStyle {
         let font = terminal.nsFont
         let fonts = NSFontManager.shared
         self.font = font
+        // swiftlint:disable:next font_weight_by_hand - a trait of the font the user chose
         boldFont = fonts.convert(font, toHaveTrait: .boldFontMask)
         italicFont = fonts.convert(font, toHaveTrait: .italicFontMask)
         boldItalicFont = fonts.convert(boldFont, toHaveTrait: .italicFontMask)

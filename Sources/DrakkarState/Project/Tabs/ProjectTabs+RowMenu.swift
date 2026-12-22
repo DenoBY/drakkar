@@ -39,6 +39,7 @@ extension ProjectTabs {
 
     /// The agent the row menu's Resume item of `workspace` names and starts.
     package func agentToResume(in workspace: WorkspaceModel) -> AgentKind {
+        // swiftlint:disable:next default_agent_fallback - no agent ran in it yet
         workspace.lastAgent.flatMap { $0.isAgent ? $0 : nil } ?? .defaultAgent
     }
 

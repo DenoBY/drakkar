@@ -88,14 +88,16 @@ struct MissingServerTests {
         )
         files.put(project.main.path.appending(path: "a.py"), "x = 1\n")
         let document = store.open("a.py", in: project.main.path)
-        #expect(await eventually { document.languageStatus.isNotInstalled })
+        #expect(await eventually { document.languageServer.status.isNotInstalled })
         store.languages.recheckMissingServers()
         try? await Task.sleep(for: .milliseconds(50))
-        #expect(document.languageStatus.isNotInstalled)
+        #expect(document.languageServer.status.isNotInstalled)
         server.install()
         store.languages.recheckMissingServers()
         store.languages.recheckMissingServers()
-        #expect(await eventually { !document.languageStatus.isNotInstalled && server.starts.withLock { $0 } > 0 })
+        #expect(
+            await eventually { !document.languageServer.status.isNotInstalled && server.starts.withLock { $0 } > 0 }
+        )
         try? await Task.sleep(for: .milliseconds(50))
         #expect(server.starts.withLock { $0 } == 1)
     }

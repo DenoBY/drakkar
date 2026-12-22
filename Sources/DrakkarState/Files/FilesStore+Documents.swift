@@ -140,11 +140,11 @@ extension FilesStore {
             document.content = content
         case .missing:
             document.picture = nil
-            document.forgetViewerFacts()
+            document.facts.forgetViewed()
             document.content = .unreadable("\(document.name) is not on disk")
         case .tooLarge(let bytes):
             document.picture = nil
-            document.forgetViewerFacts()
+            document.facts.forgetViewed()
             let reason = UnreadableText.tooLarge(bytes: bytes).sentence(name: document.name, use: "show")
             document.content = .unreadable(reason)
         }
@@ -173,9 +173,9 @@ extension FilesStore {
                 document.content = .loading
                 document.picture = nil
                 document.measured = nil
-                document.forgetViewerFacts()
-                document.changes = nil
-                document.diagnostics = []
+                document.facts.forgetViewed()
+                document.gitChanges.summary = nil
+                document.languageServer.diagnostics = []
                 await self.load(document)
             }
         }
@@ -229,8 +229,7 @@ extension FilesStore {
         guard text != document.buffer else { return }
         if !fromHistory { document.savesAsIs = false }
         languages.moveDiagnostics(of: document, to: text)
-        document.moveSemanticTokens(to: text)
-        document.moveUnusedMembers(to: text)
+        document.moveMarks(to: text)
         document.buffer = text
         countConflicts(in: document)
         let dirty = text != document.savedText
@@ -595,25 +594,25 @@ extension FilesStore {
     /// changed (commit, checkout, rollback, a change on disk), and diffs the buffer against it.
     func refreshChanges(_ document: EditorDocument) async {
         guard let project, let place = place(of: document.path, in: document.copy) else { return }
-        let read = document.changeBaseReads.start()
+        let read = document.gitChanges.baseReads.start()
         // Taken with every read, the one at open too: a tree refresh that comes after it has
         // nothing to read again, whichever of the two ran first.
         let commits = changeBaseCommits(of: document)
         let base = await changeBase(of: document, at: place, in: project)
         // A newer read started while git ran; its base wins.
-        guard document.changeBaseReads.isNewest(read) else { return }
-        document.changeBase = base
-        document.changeBaseCommits = commits
-        document.changesTask?.cancel()
+        guard document.gitChanges.baseReads.isNewest(read) else { return }
+        document.gitChanges.base = base
+        document.gitChanges.baseCommits = commits
+        document.gitChanges.task?.cancel()
         await updateChanges(document)
     }
 
     /// Diffs the buffer against its base after a burst of typing settles: the gutter bars follow
     /// the text without a save or a git run.
     func bufferChanged(_ document: EditorDocument) {
-        document.changesTask?.cancel()
-        guard document.changeBase != nil else { return }
-        document.changesTask = Task { [weak self, weak document] in
+        document.gitChanges.task?.cancel()
+        guard document.gitChanges.base != nil else { return }
+        document.gitChanges.task = Task { [weak self, weak document] in
             try? await Task.sleep(for: Self.changesDelay)
             guard !Task.isCancelled, let self, let document else { return }
             await self.updateChanges(document)
@@ -621,15 +620,15 @@ extension FilesStore {
     }
 
     func updateChanges(_ document: EditorDocument) async {
-        guard let base = document.changeBase, base != .ignored else {
-            document.changes = nil
+        guard let base = document.gitChanges.base, base != .ignored else {
+            document.gitChanges.summary = nil
             return
         }
-        let run = document.changeRuns.start()
+        let run = document.gitChanges.runs.start()
         let summary = await LineChanges.computed(base, buffer: document.buffer)
         // A later edit or base started its own run, or this one was cancelled: the result is stale.
-        guard !Task.isCancelled, document.changeRuns.isNewest(run) else { return }
-        if document.changes != summary { document.changes = summary }
+        guard !Task.isCancelled, document.gitChanges.runs.isNewest(run) else { return }
+        if document.gitChanges.summary != summary { document.gitChanges.summary = summary }
     }
 
     /// The file at the revision the copy is compared with: HEAD for the main copy, the fork

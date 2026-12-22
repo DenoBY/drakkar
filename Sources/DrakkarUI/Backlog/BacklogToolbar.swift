@@ -111,8 +111,8 @@ final class BacklogFilterChips {
             item.tick = isOn
             item.note = "\(count)"
             item.noteColor = isOn ? Theme.Color.textBody : Theme.Color.textMuted
-            item.monoTitle = mono
-            item.titleColor = count == 0 && !isOn ? Theme.Color.textMuted : color
+            item.titleLook.isMono = mono
+            item.titleLook.color = count == 0 && !isOn ? Theme.Color.textMuted : color
             return .item(item)
         }
         let first: MenuEntry

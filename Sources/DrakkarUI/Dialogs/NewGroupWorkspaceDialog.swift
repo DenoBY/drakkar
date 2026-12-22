@@ -37,8 +37,6 @@ final class NewGroupWorkspaceDialog {
     private let create = ChromeButton("Create workspace", style: .primary)
     /// The caller does not hold the dialog, yet its buttons and resizing run through it.
     private var openSelf: NewGroupWorkspaceDialog?
-    /// Create waits for the branch check; a second ↵ meanwhile does nothing.
-    private var isSubmitting = false
 
     /// Creates the form on `form`; `request` fills its agent and branch, as Try again… does.
     init(
@@ -98,15 +96,8 @@ final class NewGroupWorkspaceDialog {
     }
 
     private func submit() {
-        guard project != nil, !isSubmitting, body.form.canCreate else { return }
-        isSubmitting = true
         Task { [weak self] in
-            // A branch still being checked is checked first: a taken name keeps the form open with what was typed.
-            let request = await self?.body.checkedRequest()
-            // Re-check after await: the form may have closed meanwhile.
-            guard let self, self.openSelf != nil else { return }
-            self.isSubmitting = false
-            guard let request, let project = self.project else { return }
+            guard let request = await self?.body.checkedRequest(), let self, let project = self.project else { return }
             self.close()
             await project.creations.newWorkspace(request)
         }
@@ -150,9 +141,11 @@ final class GroupWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelegate {
     private let typeButton = FormSelect()
     private let slash = TextLabel("/", font: Typography.monoRow, color: Theme.Color.textMuted)
     private let noName = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted).wraps()
-    private let problemDot = StatusDotView(.error, diameter: NewWorkspaceMetrics.errorDot)
-    private let problemText = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.statusError)
-    private let useFree = RichLink()
+    private lazy var problemLine = BranchProblemLine { [weak self] in
+        guard let self, let suggestion = self.branchCheck.suggestion else { return }
+        self.nameField.field.stringValue = suggestion
+        self.nameDidChange()
+    }
 
     private let projectsLabel = TextLabel("Projects", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
     private let projectsCount = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
@@ -171,10 +164,8 @@ final class GroupWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelegate {
         self.project = project
         self.form = form
         self.suggestedName = suggestedName
-        let types = project.windowApp?.settings.branchTypes ?? BranchName.defaultTypes
-        branchTypes = types
-        // The last type chosen for this project, while it is still in the list.
-        branchType = project.creations.lastBranchType.flatMap { types.contains($0) ? $0 : nil } ?? types.first
+        branchTypes = project.newBranchTypes
+        branchType = project.creations.firstBranchType(of: project.newBranchTypes)
         super.init(frame: .zero)
         nameField.field.delegate = self
         branchNote.alignment = .right
@@ -187,11 +178,6 @@ final class GroupWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelegate {
         }
         typeButton.onPress = { [weak self] in self?.showTypeMenu() }
         typeButton.setAccessibilityLabel("Branch type")
-        useFree.onPress = { [weak self] in
-            guard let self, let suggestion = self.branchCheck.suggestion else { return }
-            self.nameField.field.stringValue = suggestion
-            self.nameDidChange()
-        }
         projectRows = form.projects.enumerated().map { index, formProject in
             let row = GroupProjectRow(formProject, isFirst: index == 0)
             row.onToggle = { [weak self] in self?.toggle(formProject.name) }
@@ -204,8 +190,8 @@ final class GroupWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelegate {
         }
         projectRows.forEach(projectsBox.addSubview)
         [
-            agentLabel, agents, branchLabel, branchNote, typeButton, slash, nameField, noName, problemDot, problemText,
-            useFree, projectsLabel, projectsCount, projectsBox, projectsHint, folderLabel, folderPath,
+            agentLabel, agents, branchLabel, branchNote, typeButton, slash, nameField, noName, problemLine,
+            projectsLabel, projectsCount, projectsBox, projectsHint, folderLabel, folderPath,
         ]
         .forEach(addSubview)
         update()
@@ -293,7 +279,7 @@ final class GroupWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelegate {
     /// The request once the branch in the fields is checked; `nil` while it cannot be used, with its
     /// problem shown, or when the fields changed meanwhile.
     func checkedRequest() async -> NewWorkspaceRequest? {
-        guard await branchCheck.checkNow(), branchCheck.problem == nil, form.canCreate else { return nil }
+        guard form.canCreate, await branchCheck.submit(), form.canCreate else { return nil }
         return NewWorkspaceRequest(
             branchType: branchType,
             branchName: nameField.typedName,
@@ -317,14 +303,10 @@ final class GroupWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelegate {
         let problem = branchCheck.problem
         nameField.isInvalid = problem != nil
         noName.isHidden = nameField.typedName != nil || problem != nil
-        [problemDot, problemText].forEach { $0.isHidden = problem == nil }
-        useFree.isHidden = problem?.suggestion == nil
-        if let problem {
-            problemText.attributedStringValue = Self.problemText(problem.problem)
-            if let suggestion = problem.suggestion {
-                useFree.show([("Use ", false), (BranchName.compose(type: branchType, name: suggestion), true)])
-            }
-        }
+        problemLine.show(
+            problem?.problem,
+            freeBranch: problem?.suggestion.map { BranchName.compose(type: branchType, name: $0) }
+        )
         projectsCount.stringValue = form.countNote
         for row in projectRows {
             guard let formProject = form.projects.first(where: { $0.name == row.name }) else { continue }
@@ -372,23 +354,6 @@ final class GroupWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelegate {
                 )
             )
             text.append(NSAttributedString(string: " \(dirty).", attributes: muted))
-        }
-        return text
-    }
-
-    private static func problemText(_ problem: BranchNameProblem) -> NSAttributedString {
-        let color = Theme.Color.statusError.nsColor
-        let parts: [(String, Bool)]
-        switch problem {
-        case .taken(let branch): parts = [("Taken: branch ", false), (branch, true), (" exists", false)]
-        case .takenIn(let branch, let repository):
-            parts = [("Taken in \(repository): branch ", false), (branch, true), (" exists", false)]
-        case .noLetters, .invalid: parts = [(problem.message, false)]
-        }
-        let text = NSMutableAttributedString()
-        for (part, mono) in parts {
-            let font = mono ? DesignTokens.Text.monoSmall.nsFont : DesignTokens.Text.small.nsFont
-            text.append(NSAttributedString(string: part, attributes: [.font: font, .foregroundColor: color]))
         }
         return text
     }
@@ -475,13 +440,7 @@ final class GroupWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelegate {
         y += field
         if branchCheck.problem != nil {
             y += Dims.labelGap
-            set(problemDot, NSRect(x: inset, y: y + Dims.errorDotTop, width: Dims.errorDot, height: Dims.errorDot))
-            let textX = inset + Dims.errorTextOffset
-            let textWidth = min(problemText.fittingWidth, inner - Dims.errorTextOffset)
-            set(problemText, NSRect(x: textX, y: y, width: textWidth, height: Dims.line))
-            let linkX = textX + textWidth + Dims.errorLinkGap
-            let linkWidth = max(0, min(useFree.fittingWidth, width - inset - linkX))
-            set(useFree, NSRect(x: linkX, y: y, width: linkWidth, height: Dims.line))
+            set(problemLine, NSRect(x: inset, y: y, width: inner, height: Dims.line))
             y += Dims.line
         } else if !noName.isHidden {
             y += Dims.labelGap

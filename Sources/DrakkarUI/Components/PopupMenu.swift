@@ -2,89 +2,6 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// The search row of a menu, as the branch menu has it: a muted magnifier, then a borderless field.
-enum MenuSearchRow {
-    /// The row's height, the icon and where the field starts.
-    static let height: CGFloat = DesignTokens.Size.s32
-    static let icon: CGFloat = 14
-    static let iconX: CGFloat = DesignTokens.Space.s8
-    static let iconTop = ((height - icon) / 2).rounded()
-    static let fieldX = iconX + icon + DesignTokens.Space.s8
-
-    /// Makes the field, `placeholder` muted in it.
-    static func field(placeholder: String) -> NSTextField {
-        let field = NSTextField()
-        field.placeholderAttributedString = NSAttributedString(
-            string: placeholder,
-            attributes: [.foregroundColor: Theme.Color.textMuted.nsColor, .font: DesignTokens.Text.body.nsFont]
-        )
-        field.font = DesignTokens.Text.body.nsFont
-        field.textColor = Theme.Color.textPrimary.nsColor
-        field.isBordered = false
-        field.drawsBackground = false
-        field.focusRingType = .none
-        return field
-    }
-
-    /// Makes the magnifier before the field.
-    static func iconView() -> IconView {
-        IconView(.search, size: icon, color: Theme.Color.textMuted)
-    }
-
-    /// Lays out `icon` and `field` in the row whose top left is `origin`, the field ending at `right`.
-    static func place(icon: NSView?, field: NSTextField, at origin: NSPoint, right: CGFloat) {
-        icon?.frame = NSRect(x: origin.x + iconX, y: origin.y + iconTop, width: Self.icon, height: Self.icon)
-        let fieldHeight = field.fittingSize.height
-        field.frame = NSRect(
-            x: origin.x + fieldX,
-            y: origin.y + (height - fieldHeight) / 2,
-            width: max(0, right - origin.x - fieldX),
-            height: fieldHeight
-        )
-    }
-}
-
-/// Sizes of menus: row menu, tab menu, "+" menu, branch menu.
-private enum MenuMetrics {
-    /// Room the branch menu's search field leaves at the right of the row.
-    static let searchFieldRight = Scale.length(38)
-    /// Gap between the anchor and the menu.
-    static let anchorGap: CGFloat = DesignTokens.Space.s4
-    /// Gap between a split button and the menu of its `⌄` above it.
-    static let splitGap: CGFloat = DesignTokens.Space.s6
-    /// The left column of a row: icon or glyph.
-    static let iconColumn: CGFloat = 16
-    static let icon: CGFloat = 14
-    /// Between a folder's chevron and its icon: with the glyphs' own margins, as wide as from the icon to the name.
-    static let disclosureGap: CGFloat = DesignTokens.Space.s4
-    /// The `›` column of rows that lead further.
-    static let moreColumn: CGFloat = 12
-    /// Room always kept for the title when a note is long.
-    static let titleReserve: CGFloat = DesignTokens.Size.s40
-    /// Icon in a header row.
-    static let headerIcon: CGFloat = 12
-    /// The tag on the right of a row: `height: 18px; padding: 0 6px`.
-    static let tagHeight: CGFloat = DesignTokens.Size.s18
-    static let tagPadding: CGFloat = DesignTokens.Space.s6
-    /// The key hint line at the bottom: 24 tall, 5 below the rows, reaching the menu's edges;
-    /// `padding: 0 14px`.
-    static let hintsHeight: CGFloat = DesignTokens.Size.s24
-    static let hintsGap: CGFloat = DesignTokens.Space.s5
-    static let hintsPadding: CGFloat = DesignTokens.Space.s14
-    /// The footnote of the compare base list: `margin: 6px 0 2px; padding: 6px 8px 0` under a divider.
-    static let footnoteGap: CGFloat = DesignTokens.Space.s6
-    static let footnoteInset: CGFloat = DesignTokens.Space.s8
-    static let footnoteBottom: CGFloat = DesignTokens.Space.s2
-    /// How long the pointer rests on a row before its submenu opens, or an open one gives way to it.
-    static let submenuHoverDelay: Duration = .milliseconds(200)
-    /// A row with a second line: `padding: 6px 8px`, the title's line, 1, the caption's line.
-    static let twoLineTop: CGFloat = DesignTokens.Space.s6
-    static let twoLineTitle: CGFloat = DesignTokens.Size.s18
-    static let twoLineGap: CGFloat = 1
-    static let twoLineSubtitle: CGFloat = DesignTokens.Space.s16
-    static let twoLineRowHeight = twoLineTop * 2 + twoLineTitle + twoLineGap + twoLineSubtitle
-}
-
 private enum KeyCode {
     static let down: UInt16 = 125
     static let up: UInt16 = 126
@@ -93,185 +10,6 @@ private enum KeyCode {
     static let escape: UInt16 = 53
     static let left: UInt16 = 123
     static let right: UInt16 = 124
-}
-
-/// One choice in a ``PopupMenu``.
-package struct MenuItem {
-    package var title: String
-    /// Icon in the 16-point column on the left.
-    package var icon: Icon?
-    /// A text glyph instead of an icon, such as an agent's mark (drawn, as ``TextLabel/showMarked(_:)``) or `↻`.
-    package var glyph: String?
-    package var iconColor: RGBA = Theme.Color.textBody
-    /// A star that takes the icon's place while on or under the pointer; a click on it toggles it
-    /// without picking the row, as favourite branches have.
-    package var star: MenuStar?
-    /// A count after the title, in mono and its own colour: `↓3` of Update project.
-    package var titleCount: (text: String, color: RGBA)?
-    /// Shortcut on the right, in mono: `⌘K`.
-    package var key: String?
-    /// Note on the right in mono, coloured: `origin/main`, `in workspace ring-buffer`.
-    package var note: String?
-    package var noteColor: RGBA = Theme.Color.textMuted
-    /// ``note`` in runs of their own colours, such as `+38 −6` in the diff's; ``note`` still sizes the menu.
-    package var noteRuns: NSAttributedString?
-    /// A grey tag on the right, before the note: the agent, such as `claude`, of a synced file it reads.
-    package var tag: String?
-    /// A ✓ column before the icon and title: `true` shows the check, `false` keeps its room so titles line
-    /// up.
-    package var tick: Bool?
-    /// `›` at the far right: the row leads to more choices.
-    package var showsMore = false
-    /// Tooltip.
-    package var hint: String?
-    /// Red text and icon: Delete.
-    package var isDestructive = false
-    package var isEnabled = true
-    /// Colour of a disabled row in place of the disabled text colour: a line that tells something rather than a
-    /// choice that is off, such as No earlier sessions.
-    package var disabledColor: RGBA?
-    /// Picked by ↵ while no row is highlighted, in place of the first enabled row; the first ↓ or ↑
-    /// highlights it, so the keyboard starts where ↵ would go.
-    package var isReturnDefault = false
-    /// Semibold title, for group rows in the branch menu.
-    package var isGroup = false
-    /// Extra left padding for nested rows.
-    package var indent: CGFloat = 0
-    /// A click folds or unfolds the rows nested under it, and the menu stays open.
-    ///
-    /// Nested rows are the next rows with a larger indent, up to a divider or header.
-    package var isCollapsible = false
-    package var isCollapsed = false
-    /// A chevron before the icon that shows whether the row is folded, for groups and folders.
-    package var showsDisclosure = false
-    /// Text the search matches instead of the title, such as `feature/bots` for a row titled `bots`.
-    package var searchText: String?
-    /// Shown only while a search matches it, such as the branch of an agent's copy.
-    package var isSearchOnly = false
-    /// The part of the title a filter found, on `search-match`.
-    package var titleMatch: Range<String.Index>?
-    /// Title in mono, as branch names are.
-    package var monoTitle = false
-    /// Makes the view of the left column in place of an icon or glyph, such as a project's status
-    /// dot or a file's type icon.
-    package var makeLeading: (() -> NSView)?
-    /// Makes what the row shows over its whole width in place of the icon, title and right columns, such as a
-    /// workspace's row of the sidebar; the ✓ column stays, and VoiceOver reads ``title``.
-    package var makeContent: (() -> any MenuRowContent)?
-    /// A status dot right after the title, as on a tab.
-    package var titleDot: DotStyle?
-    /// A status at the far right, its word, when it says one, before its dot: an agent's in Send to.
-    package var status: (word: String?, dot: DotStyle)?
-    /// Small muted text after the title and its dot: `3 panes`, a file's copy.
-    package var detail: String?
-    /// ``detail`` in mono, as copy names are.
-    package var monoDetail = false
-    /// A second line under the title, in caption `text-muted` (`text-body` while lit).
-    ///
-    /// It says what the row means, such as `Own copy and branch — merge when it's done`; the row grows to hold it.
-    package var subtitle: String?
-    /// The current one of a list, such as the active tab: drawn as the others, as every menu marks only the
-    /// row under the pointer; ↑↓ start from it, ↵ picks it while nothing is lit, VoiceOver reads it selected.
-    package var isCurrent = false
-    /// Colour of an enabled title in place of the primary text colour, such as the body colour of
-    /// All N sessions….
-    package var titleColor: RGBA?
-    /// A key that picks the item while the menu is open, such as `1`.
-    package var accessKey: Character?
-    /// A shortcut that picks the item while the menu is open, such as ⌘2; without it the shortcut
-    /// closes the menu and runs as usual.
-    package var commandKey: Shortcut?
-    /// Runs after the menu closed.
-    package var action: (() -> Void)?
-    /// Makes a menu that opens beside this one, level with the item, where
-    /// ``PopupMenu/submenuPlacement`` says, instead of running ``action``; this menu stays open with the item
-    /// highlighted, and a pick in the submenu closes both.
-    ///
-    /// The submenu has a window of its own (``SubmenuPanel``), so it may reach past the window's edge.
-    /// A click, ↩, → or, unless ``PopupMenu/opensSubmenusOnHover`` is off, the pointer resting on the item
-    /// opens it; a second click keeps it. After a click or a key the keys go to the submenu; after the
-    /// pointer they stay with this menu, where ↩ on the item closes the submenu again. Esc and ← close only the submenu; a click outside both menus, or
-    /// the window resizing or changing screen, closes both.
-    package var submenu: (() -> PopupMenu)?
-    /// Picked in a submenu, closes only the submenu and leaves the menu it opened from open, its stars
-    /// read again: Add to favourites in a branch's actions.
-    package var keepsParentMenuOpen = false
-    /// Runs instead of ``action`` when the item is picked with ⇧ held (⇧↩ or ⇧-click); without it
-    /// ⇧ picks as usual.
-    package var shiftAction: (() -> Void)?
-
-    /// Creates an item that runs `action`.
-    package init(
-        _ title: String,
-        icon: Icon? = nil,
-        glyph: String? = nil,
-        key: String? = nil,
-        hint: String? = nil,
-        action: (() -> Void)? = nil
-    ) {
-        self.title = title
-        self.icon = icon
-        self.glyph = glyph
-        self.key = key
-        self.hint = hint
-        self.action = action
-    }
-}
-
-/// The star of a menu row (``MenuItem/star``).
-package struct MenuStar {
-    /// What the icon column of a row with a star shows.
-    enum Mark: Equatable {
-        /// The item's own icon.
-        case icon
-        /// An outline star under the pointer, offering to star the row.
-        case offer
-        /// A filled star: the row is on.
-        case starred
-        /// An outline tag: the current branch.
-        case current
-        /// A filled tag: the current branch, starred.
-        case currentStarred
-    }
-
-    /// Whether the star is on; asked again whenever a star of the menu was clicked, as one branch
-    /// can show in Recent and in Local.
-    package var isOn: () -> Bool
-    /// Whether the row is the current branch, marked with a tag in place of the item's icon.
-    package var isCurrent: Bool
-    /// Puts the star on or takes it off.
-    package var toggle: () -> Void
-
-    package init(isOn: @escaping () -> Bool, isCurrent: Bool, toggle: @escaping () -> Void) {
-        self.isOn = isOn
-        self.isCurrent = isCurrent
-        self.toggle = toggle
-    }
-
-    /// The mark of a row whose star is `isOn`, while `offers` says the pointer or the keyboard is on it.
-    static func mark(isOn: Bool, isCurrent: Bool, offers: Bool) -> Mark {
-        switch (isOn, isCurrent) {
-        case (true, true): .currentStarred
-        case (true, false): .starred
-        case (false, _) where offers: .offer
-        case (false, true): .current
-        case (false, false): .icon
-        }
-    }
-}
-
-/// A row of a ``PopupMenu``.
-package enum MenuEntry {
-    case item(MenuItem)
-    case divider
-    /// Caps label with an optional glyph and mono name on the right: `TAB ✻ fix-reattach`.
-    case header(
-        String,
-        trailingGlyph: String? = nil,
-        glyphColor: RGBA = Theme.Color.textMuted,
-        trailingIcon: Icon? = nil,
-        trailing: String? = nil
-    )
 }
 
 /// A menu drawn in the Drakkar style: 10-point corners, 28-point rows, icons, shortcuts and notes.
@@ -312,7 +50,7 @@ package final class PopupMenu: Surface, OverlayMenu {
     /// only a click, ↩ and → open a submenu, and the pointer leaves an open one where it is.
     package var opensSubmenusOnHover = true
 
-    private var entries: [MenuEntry]
+    private var outline: MenuOutline
     private let menuWidth: CGFloat
     private let searchField: NSTextField?
     private let scrollView = ChromeScrollView()
@@ -361,7 +99,7 @@ package final class PopupMenu: Surface, OverlayMenu {
         keyHints: [KeyHint] = [],
         footnote: String? = nil
     ) {
-        self.entries = entries
+        outline = MenuOutline(entries)
         let hintLine = keyHints.isEmpty ? nil : MenuHintLine(keyHints)
         self.hintLine = hintLine
         menuWidth = max(width, hintLine?.fittingWidth ?? 0)
@@ -734,11 +472,11 @@ package final class PopupMenu: Surface, OverlayMenu {
         // Rows resize with the list: it must already have their width, or the first resize doubles them.
         list.setFrameSize(NSSize(width: width, height: list.frame.height))
         var y: CGFloat = 0
-        let visible = visibleEntries(query: query)
+        let visible = outline.visible(query: query)
         for index in visible {
-            switch entries[index] {
+            switch outline.entries[index] {
             case .item(var item):
-                if !query.isEmpty { item.isCollapsed = false }
+                if !query.isEmpty { item.nesting.isCollapsed = false }
                 let row = rowView(item, entryIndex: index, width: width)
                 row.frame.origin = NSPoint(x: 0, y: y)
                 row.autoresizingMask = .width
@@ -768,17 +506,6 @@ package final class PopupMenu: Surface, OverlayMenu {
         updateCursor()
     }
 
-    /// The entries shown, top to bottom: while searching, the matching items and the groups and
-    /// folders they sit in; otherwise every entry outside a folded group but the search-only ones.
-    private func visibleEntries(query: String) -> [Int] {
-        let parents = foldingParents()
-        guard !query.isEmpty else {
-            return entries.indices.filter { !parents[$0].contains(where: isCollapsed) && !isSearchOnly($0) }
-        }
-        let matches = searchMatches(query, parents: parents)
-        return entries.indices.filter { matches.contains($0) }
-    }
-
     /// The view of a divider or header, made the first time it shows.
     private func view(at index: Int, make: () -> NSView) -> NSView {
         if let view = made[index] { return view }
@@ -790,7 +517,9 @@ package final class PopupMenu: Surface, OverlayMenu {
 
     /// The row of an item, made the first time it shows, and again when it folds or unfolds.
     private func rowView(_ item: MenuItem, entryIndex: Int, width: CGFloat) -> MenuRowView {
-        if let row = made[entryIndex] as? MenuRowView, row.item.isCollapsed == item.isCollapsed { return row }
+        if let row = made[entryIndex] as? MenuRowView, row.item.nesting.isCollapsed == item.nesting.isCollapsed {
+            return row
+        }
         made[entryIndex]?.removeFromSuperview()
         let row = MenuRowView(item: item, entryIndex: entryIndex)
         row.frame = NSRect(x: 0, y: 0, width: width, height: MenuRowView.height(of: item))
@@ -815,59 +544,11 @@ package final class PopupMenu: Surface, OverlayMenu {
         made.values.forEach { ($0 as? MenuRowView)?.showStar() }
     }
 
-    /// The entries a search shows: matching rows and every group and folder they sit in.
-    private func searchMatches(_ query: String, parents: [[Int]]) -> Set<Int> {
-        var matches = Set<Int>()
-        for (index, entry) in entries.enumerated() {
-            guard case .item(let item) = entry, !item.isCollapsible,
-                (item.searchText ?? item.title).localizedCaseInsensitiveContains(query)
-            else { continue }
-            matches.insert(index)
-            matches.formUnion(parents[index])
-        }
-        return matches
-    }
-
-    /// For each entry, the foldable rows it is nested under: earlier rows with a smaller indent,
-    /// back to the last divider or header.
-    private func foldingParents() -> [[Int]] {
-        var result: [[Int]] = []
-        var open: [(index: Int, indent: CGFloat)] = []
-        for (index, entry) in entries.enumerated() {
-            guard case .item(let item) = entry else {
-                open = []
-                result.append([])
-                continue
-            }
-            while let last = open.last, last.indent >= item.indent { open.removeLast() }
-            result.append(open.map(\.index))
-            if item.isCollapsible { open.append((index, item.indent)) }
-        }
-        return result
-    }
-
-    private func isCollapsed(_ index: Int) -> Bool {
-        guard case .item(let item) = entries[index] else { return false }
-        return item.isCollapsed
-    }
-
-    private func isCollapsible(_ index: Int) -> Bool {
-        guard case .item(let item) = entries[index] else { return false }
-        return item.isCollapsible
-    }
-
-    private func isSearchOnly(_ index: Int) -> Bool {
-        guard case .item(let item) = entries[index] else { return false }
-        return item.isSearchOnly
-    }
-
     /// Folds or unfolds a group, keeping it highlighted and the menu's top where it is.
     private func toggle(_ index: Int) {
-        guard case .item(var item) = entries[index] else { return }
         // Rows below move or hide, its row among them.
         openSubmenu?.close()
-        item.isCollapsed.toggle()
-        entries[index] = .item(item)
+        outline.toggle(index)
         buildRows(query: query)
         fitHeight()
         highlight(rows.firstIndex { $0.entryIndex == index })
@@ -884,18 +565,11 @@ package final class PopupMenu: Surface, OverlayMenu {
     /// or its own rows no longer fit its window, it closes.
     package func refresh(_ newEntries: [MenuEntry]) {
         guard isShown else { return }
-        let oldKeys = entryKeys()
-        let foldable = Set(entries.indices.filter(isCollapsible).map { oldKeys[$0] })
-        let folded = Set(entries.indices.filter(isCollapsed).map { oldKeys[$0] })
+        let oldKeys = outline.keys
         let highlightedKey = highlighted.flatMap { $0 < rows.count ? oldKeys[rows[$0].entryIndex] : nil }
         let submenuKey = openSubmenu?.ownerRow.map { oldKeys[$0.entryIndex] }
-        entries = newEntries
-        let keys = entryKeys()
-        for index in entries.indices {
-            guard case .item(var item) = entries[index], foldable.contains(keys[index]) else { continue }
-            item.isCollapsed = folded.contains(keys[index])
-            entries[index] = .item(item)
-        }
+        outline.replace(with: newEntries)
+        let keys = outline.keys
         made.values.forEach { $0.removeFromSuperview() }
         made = [:]
         buildRows(query: query)
@@ -908,7 +582,7 @@ package final class PopupMenu: Surface, OverlayMenu {
         }
         highlight(index)
         openSubmenu.ownerRow = rows[index]
-        openSubmenu.refreshAsSubmenu(make().entries)
+        openSubmenu.refreshAsSubmenu(make().outline.entries)
     }
 
     /// ``refresh(_:)`` of a submenu, whose window keeps its size: rows of another height close it instead.
@@ -916,18 +590,6 @@ package final class PopupMenu: Surface, OverlayMenu {
         let height = contentHeight
         refresh(newEntries)
         if contentHeight != height { close() }
-    }
-
-    /// What finds each entry again in other entries: the titles of the groups and folders it sits in, then
-    /// its own; empty for a divider or header.
-    private func entryKeys() -> [[String]] {
-        let titles = entries.map { entry -> String? in
-            guard case .item(let item) = entry else { return nil }
-            return item.searchText ?? item.title
-        }
-        return zip(titles, foldingParents()).map { title, parents in
-            title.map { parents.compactMap { titles[$0] } + [$0] } ?? []
-        }
     }
 
     /// Fits the menu in its window to its rows, its top where it is; a submenu's window keeps its size.
@@ -986,7 +648,7 @@ package final class PopupMenu: Surface, OverlayMenu {
     private func pick(_ row: MenuRowView, shifted: Bool = false, byKeyboard: Bool = false) {
         let item = row.item
         guard item.isEnabled else { return }
-        if item.isCollapsible {
+        if item.nesting.isCollapsible {
             // A search shows every group open; folding there would hide nothing.
             if query.isEmpty { toggle(row.entryIndex) }
             return
@@ -1175,506 +837,5 @@ extension PopupMenu: NSTextFieldDelegate {
     /// Whether the caret sits after the whole query with nothing selected, where → has nothing to move.
     private func caretAtEnd(of textView: NSTextView) -> Bool {
         textView.selectedRange() == NSRange(location: (textView.string as NSString).length, length: 0)
-    }
-}
-
-package protocol MenuRowContent: NSView {
-    func show(isLit: Bool)
-}
-
-/// One clickable row of a menu.
-final class MenuRowView: Surface {
-    let item: MenuItem
-    /// Where the item sits in the menu's entries.
-    let entryIndex: Int
-    var onHover: (() -> Void)?
-    /// Called on a click, with whether ⇧ was held.
-    var onPick: ((Bool) -> Void)?
-    /// Called after a click on the row's star toggled it.
-    var onStarToggle: (() -> Void)?
-    var isHighlighted = false {
-        didSet {
-            background = isLit ? Theme.Color.surfaceSelected : nil
-            subtitle?.color = isLit ? Theme.Color.textBody : Theme.Color.textMuted
-            showStar()
-            content?.show(isLit: isLit)
-        }
-    }
-    /// Whether the row shows the selected fill: only while highlighted, under the pointer or the keys; a
-    /// choice's current value has its ✓ instead.
-    var isLit: Bool { isHighlighted }
-    private let disclosure: IconView?
-    private let iconView: NSView?
-    private let title: TextLabel
-    private let titleDot: StatusDotView?
-    private let statusWord: TextLabel?
-    private let statusDot: StatusDotView?
-    private let detail: TextLabel?
-    private let note: TextLabel?
-    private let tagView: MenuTagView?
-    private let more: TextLabel?
-    private let tick: TextLabel?
-    private let subtitle: TextLabel?
-    private let content: (any MenuRowContent)?
-    /// The tooltip over the star.
-    private var starTip = ""
-    private var starTipTag: NSView.ToolTipTag?
-
-    init(item: MenuItem, entryIndex: Int) {
-        self.item = item
-        self.entryIndex = entryIndex
-        // A disabled row is one colour from icon to shortcut, so it reads as one thing that cannot run.
-        let disabled = item.isEnabled ? nil : item.disabledColor ?? Theme.Color.textDisabled
-        disclosure =
-            item.showsDisclosure
-            ? IconView(
-                item.isCollapsed ? .chevronRight : .chevronDown,
-                size: MenuMetrics.icon,
-                color: disabled ?? Theme.Color.textMuted
-            )
-            : nil
-        let foreground =
-            disabled ?? (item.isDestructive ? Theme.Color.statusError : item.titleColor ?? Theme.Color.textPrimary)
-        let iconColor = disabled ?? (item.isDestructive ? Theme.Color.statusError : item.iconColor)
-        if let makeLeading = item.makeLeading {
-            iconView = makeLeading()
-        } else if let icon = item.icon {
-            iconView = IconView(icon, size: MenuMetrics.icon, color: iconColor)
-        } else if let glyph = item.glyph {
-            let label = TextLabel(marked: glyph, font: Typography.glyph, color: iconColor)
-            label.alignment = .center
-            iconView = label
-        } else {
-            iconView = nil
-        }
-        let font: NSFont =
-            item.monoTitle
-            ? Typography.monoRow
-            : (item.isGroup
-                ? DesignTokens.Text.bodySemibold.nsFont : DesignTokens.Text.body.nsFont)
-        title = TextLabel(item.title, font: font, color: foreground)
-        if let count = item.titleCount {
-            let text = NSMutableAttributedString(
-                string: item.title + " ",
-                attributes: [.font: font, .foregroundColor: foreground.nsColor]
-            )
-            text.append(
-                NSAttributedString(
-                    string: count.text,
-                    attributes: [
-                        .font: DesignTokens.Text.monoSmall.nsFont,
-                        .foregroundColor: (disabled ?? count.color).nsColor,
-                    ]
-                )
-            )
-            title.attributedStringValue = text
-        } else if let match = item.titleMatch {
-            let text = NSMutableAttributedString(
-                string: item.title,
-                attributes: [.font: font, .foregroundColor: foreground.nsColor]
-            )
-            text.addAttribute(
-                .backgroundColor,
-                value: Theme.Color.searchMatch.nsColor,
-                range: NSRange(match, in: item.title)
-            )
-            title.attributedStringValue = text
-        }
-        titleDot = item.titleDot.map { StatusDotView($0, diameter: Metrics.dotMedium) }
-        let quiet = disabled ?? Theme.Color.textMuted
-        statusWord = item.status?.word.map { TextLabel($0, style: DesignTokens.Text.small, color: quiet) }
-        statusDot = item.status.map { StatusDotView($0.dot, diameter: Metrics.dotMedium) }
-        detail = item.detail.map {
-            TextLabel(
-                $0,
-                style: item.monoDetail ? DesignTokens.Text.monoSmall : DesignTokens.Text.caption,
-                color: quiet
-            )
-        }
-        let noteText = item.key ?? item.note
-        note = noteText.map {
-            TextLabel(
-                $0,
-                style: DesignTokens.Text.monoSmall,
-                color: item.key != nil ? quiet : disabled ?? item.noteColor
-            )
-        }
-        if item.key == nil, disabled == nil, let runs = item.noteRuns { note?.attributedStringValue = runs }
-        tagView = item.tag.map { MenuTagView($0, color: disabled ?? Theme.Color.textMuted) }
-        more =
-            item.showsMore
-            ? TextLabel("›", style: DesignTokens.Text.body, color: disabled ?? Theme.Color.textMuted) : nil
-        subtitle = item.subtitle.map {
-            TextLabel($0, style: DesignTokens.Text.caption, color: disabled ?? Theme.Color.textMuted)
-        }
-        tick = item.tick.map { MenuTick.label($0, color: disabled ?? Theme.Color.textBody) }
-        content = item.makeContent?()
-        super.init(cornerRadius: DesignTokens.Radius.sm)
-        toolTip = item.hint
-        let columns: [NSView?] =
-            content.map { [tick, $0] }
-            ?? [
-                disclosure, iconView, title, titleDot, statusWord, statusDot, detail, note, tagView, more, tick,
-                subtitle,
-            ]
-        columns.compactMap(\.self).forEach(addSubview)
-        background = isLit ? Theme.Color.surfaceSelected : nil
-        showsPointingHand = item.isEnabled
-        showStar()
-    }
-
-    /// The icon column of a row with a star: its star or current-branch tag, or the star offered under
-    /// the pointer; otherwise the item's icon.
-    func showStar() {
-        guard let star = item.star, let icon = iconView as? IconView else { return }
-        let isOn = star.isOn()
-        let accent = item.isEnabled ? Theme.Color.accentText : Theme.Color.textDisabled
-        icon.fill = nil
-        switch MenuStar.mark(isOn: isOn, isCurrent: star.isCurrent, offers: isHighlighted && item.isEnabled) {
-        case .icon:
-            icon.icon = item.icon ?? .star
-            icon.color = item.isEnabled ? item.iconColor : Theme.Color.textDisabled
-        case .offer:
-            icon.icon = .star
-            icon.color = Theme.Color.textBody
-        case .starred:
-            icon.icon = .star
-            icon.color = accent
-            icon.fill = accent
-        case .current:
-            icon.icon = .currentBranch
-            icon.color = accent
-        case .currentStarred:
-            icon.icon = .currentBranchFavourite
-            icon.color = accent
-        }
-        starTip = isOn ? "Remove from favourites" : "Add to favourites"
-    }
-
-    /// Where a click toggles the star: the icon column, a little wider, the row's full height.
-    private var starArea: NSRect? {
-        guard item.star != nil, item.isEnabled, let iconView else { return nil }
-        let slack = DesignTokens.Space.s4
-        return NSRect(
-            x: iconView.frame.minX - slack,
-            y: 0,
-            width: iconView.frame.width + slack * 2,
-            height: bounds.height
-        )
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) is not supported")
-    }
-
-    /// The height of the row of `item`: taller with a second line.
-    static func height(of item: MenuItem) -> CGFloat {
-        item.subtitle == nil ? Metrics.menuRowHeight : MenuMetrics.twoLineRowHeight
-    }
-
-    override func layout() {
-        super.layout()
-        if let content { layOut(content) } else { layOutColumns() }
-    }
-
-    private func layOut(_ content: any MenuRowContent) {
-        if let tick { place(tick, x: MenuTick.left, height: bounds.height, width: MenuTick.column) }
-        content.frame = bounds
-        // The content sets its tooltip in its layout, and the pointer is over the row, not over it.
-        content.layoutSubtreeIfNeeded()
-        toolTip = content.toolTip ?? item.hint
-    }
-
-    private func layOutColumns() {
-        // A row with a second line keeps the rest on the title's line at its top.
-        let top = subtitle == nil ? 0 : MenuMetrics.twoLineTop
-        let height = subtitle == nil ? bounds.height : MenuMetrics.twoLineTitle
-        var x = DesignTokens.Space.s8 + item.indent
-        if let tick {
-            place(tick, x: x, top: top, height: height, width: MenuTick.column)
-            x += MenuTick.column + DesignTokens.Space.s8
-        }
-        if let disclosure {
-            let side = MenuMetrics.iconColumn
-            disclosure.frame = NSRect(x: x, y: top + (height - side) / 2, width: side, height: side)
-            x += side + (iconView == nil ? DesignTokens.Space.s8 : MenuMetrics.disclosureGap)
-        }
-        if let iconView {
-            let side = MenuMetrics.iconColumn
-            iconView.frame = NSRect(x: x, y: top + (height - side) / 2, width: side, height: side)
-            if let label = iconView as? TextLabel {
-                let labelHeight = label.fittingSize.height
-                label.frame = NSRect(x: x, y: top + (height - labelHeight) / 2, width: side, height: labelHeight)
-            }
-        }
-        if iconView != nil { x += MenuMetrics.iconColumn + DesignTokens.Space.s8 }
-        var right = bounds.width - DesignTokens.Space.s8
-        if let more {
-            place(more, x: right - MenuMetrics.moreColumn, top: top, height: height, width: MenuMetrics.moreColumn)
-            right -= MenuMetrics.moreColumn + DesignTokens.Space.s8
-        }
-        right = layoutStatus(right: right, top: top, height: height)
-        if let note {
-            // A long note gives way to a title up to half the row: `Delete  checked out in a wor…`, not `De…`.
-            let titleRoom = max(MenuMetrics.titleReserve, min(title.fittingWidth, (right - x) / 2))
-            let width = min(note.fittingWidth, max(0, right - x - titleRoom - DesignTokens.Space.s8))
-            place(note, x: right - width, top: top, height: height, width: width)
-            right -= width + DesignTokens.Space.s8
-        }
-        if let tagView {
-            let width = tagView.fittingSize.width
-            tagView.frame = NSRect(
-                x: right - width,
-                y: top + ((height - MenuMetrics.tagHeight) / 2).rounded(),
-                width: width,
-                height: MenuMetrics.tagHeight
-            )
-            right -= width + DesignTokens.Space.s8
-        }
-        layoutTitle(from: x, to: right, top: top, height: height)
-        if let subtitle {
-            let width = max(0, bounds.width - DesignTokens.Space.s8 - x)
-            subtitle.frame = NSRect(
-                x: x,
-                y: top + height + MenuMetrics.twoLineGap,
-                width: width,
-                height: MenuMetrics.twoLineSubtitle
-            )
-        }
-        if let starTipTag { removeToolTip(starTipTag) }
-        starTipTag = starArea.map { addToolTip($0, owner: self, userData: nil) }
-    }
-
-    /// Lays out the status at the far right, its word before its dot.
-    ///
-    /// - Returns: Where the room left of it ends.
-    private func layoutStatus(right: CGFloat, top: CGFloat, height: CGFloat) -> CGFloat {
-        guard let statusDot else { return right }
-        let side = Metrics.dotMedium
-        statusDot.frame = NSRect(x: right - side, y: top + (height - side) / 2, width: side, height: side)
-        let left = right - side - DesignTokens.Space.s6
-        guard let statusWord else { return left - DesignTokens.Space.s2 }
-        let width = statusWord.fittingWidth
-        place(statusWord, x: left - width, top: top, height: height, width: width)
-        return left - width - DesignTokens.Space.s8
-    }
-
-    /// The title, then its dot and detail right after it; a long title gives way to them.
-    private func layoutTitle(from start: CGFloat, to right: CGFloat, top: CGFloat, height: CGFloat) {
-        let gap = DesignTokens.Space.s8
-        let dotRoom = titleDot == nil ? 0 : gap + Metrics.dotMedium
-        let detailRoom = detail.map { gap + $0.fittingWidth } ?? 0
-        guard dotRoom + detailRoom > 0 else {
-            place(title, x: start, top: top, height: height, width: max(0, right - start))
-            return
-        }
-        let titleWidth = min(title.fittingWidth, max(0, right - start - dotRoom - detailRoom))
-        place(title, x: start, top: top, height: height, width: titleWidth)
-        var x = start + titleWidth
-        if let titleDot {
-            x += gap
-            titleDot.frame = NSRect(
-                x: x,
-                y: top + (height - Metrics.dotMedium) / 2,
-                width: Metrics.dotMedium,
-                height: Metrics.dotMedium
-            )
-            x += Metrics.dotMedium
-        }
-        if let detail {
-            x += gap
-            place(detail, x: x, top: top, height: height, width: min(detail.fittingWidth, max(0, right - x)))
-        }
-    }
-
-    override func updateTrackingAreas() {
-        resetTrackingArea([.mouseEnteredAndExited, .cursorUpdate, .activeAlways, .inVisibleRect])
-        super.updateTrackingAreas()
-    }
-
-    // The click catcher under the menu shows the arrow over the whole window, and overlapping cursor
-    // rects leave the winner undefined; a cursor update goes to the view on top, which is the row.
-    override func cursorUpdate(with event: NSEvent) {
-        (item.isEnabled ? NSCursor.pointingHand : NSCursor.arrow).set()
-    }
-
-    override func mouseEntered(with event: NSEvent) {
-        if item.isEnabled { onHover?() }
-    }
-
-    override func mouseUp(with event: NSEvent) {
-        let point = convert(event.locationInWindow, from: nil)
-        guard bounds.contains(point) else { return }
-        if let star = item.star, starArea?.contains(point) == true {
-            star.toggle()
-            onStarToggle?()
-            return
-        }
-        onPick?(event.modifierFlags.contains(.shift))
-    }
-
-    override func mouseDown(with event: NSEvent) {}
-
-    // A submenu's window never becomes key: its rows take the first click.
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-
-    override func isAccessibilityElement() -> Bool { true }
-
-    override func accessibilityRole() -> NSAccessibility.Role? { .menuItem }
-
-    override func accessibilityLabel() -> String? { item.title }
-
-    override func isAccessibilityEnabled() -> Bool { item.isEnabled }
-
-    /// The current tab or branch of a list, which the menu shows highlighted as it opens, or a ticked row.
-    override func isAccessibilitySelected() -> Bool { item.isCurrent || item.tick == true }
-
-    /// Picks the item as a click without ⇧ does.
-    override func accessibilityPerformPress() -> Bool {
-        guard item.isEnabled, let onPick else { return false }
-        onPick(false)
-        return true
-    }
-}
-
-extension MenuRowView: NSViewToolTipOwner {
-    func view(
-        _ view: NSView,
-        stringForToolTip tag: NSView.ToolTipTag,
-        point: NSPoint,
-        userData data: UnsafeMutableRawPointer?
-    ) -> String {
-        starTip
-    }
-}
-
-/// The grey tag of a menu row (``MenuItem/tag``).
-private final class MenuTagView: Surface {
-    private let label: TextLabel
-
-    init(_ text: String, color: RGBA) {
-        label = TextLabel(text, style: DesignTokens.Text.caption, color: color)
-        super.init(background: Theme.Color.borderDivider, cornerRadius: DesignTokens.Radius.xs)
-        addSubview(label)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) is not supported")
-    }
-
-    override var fittingSize: NSSize {
-        NSSize(width: label.fittingWidth + MenuMetrics.tagPadding * 2, height: MenuMetrics.tagHeight)
-    }
-
-    override func layout() {
-        super.layout()
-        place(label, x: MenuMetrics.tagPadding, height: bounds.height, width: label.fittingWidth)
-    }
-}
-
-/// The ✓ of the current choice in a menu or list: caption `text-body` centred in a column as wide as an icon's, 8 in
-/// from the row's left; the other rows keep the column empty, so their titles stay in one column.
-enum MenuTick {
-    static let left = DesignTokens.Space.s8
-    static let column: CGFloat = 16
-
-    /// The ✓ when `isOn`, an empty column otherwise.
-    static func label(_ isOn: Bool, color: RGBA = Theme.Color.textBody) -> TextLabel {
-        let tick = TextLabel(isOn ? "✓" : "", style: DesignTokens.Text.caption, color: color)
-        tick.alignment = .center
-        return tick
-    }
-}
-
-/// The line between groups of a menu: `border-divider`, `height: 1px; margin: 5px 4px`.
-enum MenuDivider {
-    static let inset: CGFloat = DesignTokens.Space.s4
-    static let margin: CGFloat = DesignTokens.Space.s5
-    /// The room it takes in the list, its margins included.
-    static var height: CGFloat { margin * 2 + 1 }
-
-    static func view() -> Surface {
-        Surface(background: Theme.Color.borderDivider)
-    }
-
-    /// The line's frame in a list `width` wide, its room starting at `top`.
-    static func frame(top: CGFloat, width: CGFloat) -> NSRect {
-        NSRect(x: inset, y: top + margin, width: width - inset * 2, height: 1)
-    }
-}
-
-/// The caps header of a menu.
-final class MenuHeaderView: FlippedView {
-    private let title: TextLabel
-    private let glyph: TextLabel?
-    private let icon: IconView?
-    private let trailing: TextLabel?
-
-    init(title: String, glyph: String?, glyphColor: RGBA, icon: Icon?, trailing: String?) {
-        self.title = TextLabel(title, style: DesignTokens.Text.labelCaps, color: Theme.Color.textMuted)
-        self.glyph = glyph.map { TextLabel(marked: $0, style: DesignTokens.Text.body, color: glyphColor) }
-        self.icon = icon.map { IconView($0, size: MenuMetrics.headerIcon, color: Theme.Color.statusRemote) }
-        self.trailing = trailing.map { TextLabel($0, style: DesignTokens.Text.monoSmall, color: Theme.Color.textBody) }
-        super.init(frame: .zero)
-        [self.title, self.glyph, self.icon, self.trailing].compactMap(\.self).forEach(addSubview)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) is not supported")
-    }
-
-    override func layout() {
-        super.layout()
-        let height = bounds.height
-        var right = bounds.width - DesignTokens.Space.s8
-        if let trailing {
-            // A long name, such as a tab's first prompt, ends in "…" before it reaches the caps.
-            var others = DesignTokens.Space.s8 + title.fittingWidth + DesignTokens.Space.s8
-            if icon != nil { others += MenuMetrics.headerIcon + DesignTokens.Space.s6 }
-            if let glyph { others += glyph.fittingWidth + DesignTokens.Space.s6 }
-            let width = min(trailing.fittingWidth, max(0, right - others))
-            place(trailing, x: right - width, height: height, width: width)
-            right -= width + DesignTokens.Space.s6
-        }
-        if let icon {
-            let side = MenuMetrics.headerIcon
-            icon.frame = NSRect(x: right - side, y: (height - side) / 2, width: side, height: side)
-            right -= side + DesignTokens.Space.s6
-        }
-        if let glyph {
-            let width = glyph.fittingWidth
-            place(glyph, x: right - width, height: height, width: width)
-            right -= width + DesignTokens.Space.s6
-        }
-        place(title, x: DesignTokens.Space.s8, height: height, width: max(0, right - DesignTokens.Space.s8))
-    }
-}
-
-/// The key hint line at the bottom of a menu, under a divider that reaches the menu's edges.
-private final class MenuHintLine: Surface {
-    private let line: KeyHintLine
-
-    init(_ hints: [KeyHint]) {
-        line = KeyHintLine(hints)
-        super.init(background: nil)
-        dividers = [.top]
-        addSubview(line)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) is not supported")
-    }
-
-    /// The width the line needs between its paddings.
-    var fittingWidth: CGFloat { ceil(line.fittingWidth + MenuMetrics.hintsPadding * 2) }
-
-    override func layout() {
-        super.layout()
-        let padding = MenuMetrics.hintsPadding
-        place(line, x: padding, height: bounds.height, width: max(0, bounds.width - padding * 2))
     }
 }

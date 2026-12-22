@@ -87,8 +87,8 @@ enum ConnectionSignInsHarness {
 
     /// Shows what This Mac's test found and the tools a signed-in machine listed, and tells an expiry.
     static func settle(_ store: AppStore, stage: Stage) {
-        store.connections.show(stage.listsTools ? .connected(tools: tools) : .needsSignIn, of: connection)
-        store.connections.show(stage.test, of: connection)
+        store.connections.listings.show(stage.listsTools ? .connected(tools: tools) : .needsSignIn, of: connection)
+        store.connections.testing.show(stage.test, of: connection)
         guard stage.tellsExpiry else { return }
         let key = ConnectionSignInKey(connection: connection, machine: .thisMac)
         store.noticeCenter.post(.automation(.signInExpired(key, users: [user])), category: nil, in: .settings)

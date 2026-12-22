@@ -657,7 +657,7 @@ struct WorkspaceWaitTests {
                 creator.harness.worktrees.requesters.withLock { $0[workspace.path]?.sessionID } == clearedSession
             }
         )
-        #expect(workspace.requester == AgentRequester(pane: creator.pane.agentID, session: clearedSession))
+        #expect(workspace.record.requester == AgentRequester(pane: creator.pane.agentID, session: clearedSession))
 
         let resumed = try await relaunch(creator, session: clearedSession)
         creator.send(.userPromptSubmit, session: clearedSession, source: "user", to: resumed)

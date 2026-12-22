@@ -396,14 +396,14 @@ extension PaneModel {
             if reason == .resume || reason == .compact { hasTranscript = true }
             // `/clear` and `/resume` go on in another conversation; a compaction or a fork in the same one.
             let otherConversation = [.startup, .clear, .resume].contains(reason)
-            if otherConversation, sessionBefore != nil, sessionID != sessionBefore { forgetSessionName() }
+            if otherConversation, sessionBefore != nil, sessionID != sessionBefore { names.forget() }
         case .promptSubmitted(by: .user, _, let line):
             hasTranscript = true
-            if firstPrompt == nil { firstPrompt = line }
+            if names.firstPrompt == nil { names.firstPrompt = line }
         case .promptSubmitted: hasTranscript = true
         default: break
         }
-        if let title = event.sessionTitle, !title.isEmpty { sessionTitle = title }
+        if let title = event.sessionTitle, !title.isEmpty { names.title = title }
     }
 }
 

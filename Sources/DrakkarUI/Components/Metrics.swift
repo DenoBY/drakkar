@@ -133,10 +133,12 @@ package enum Typography {
     /// ``row`` with digits of one width, so dates and times stack in an even column.
     package static var rowDigits: NSFont {
         let font = row
+        // swiftlint:disable:next font_mixed_by_hand - a style's size with digits of one width
         return .monospacedDigitSystemFont(ofSize: font.pointSize, weight: .regular)
     }
     /// The caption (11 pt) with digits of one width, so a number that changes in place does not jump.
     package static var captionDigits: NSFont {
+        // swiftlint:disable:next font_mixed_by_hand - a style's size with digits of one width
         .monospacedDigitSystemFont(ofSize: DesignTokens.Text.caption.nsFont.pointSize, weight: .regular)
     }
     /// Branch names and other mono text in chrome (12.5 pt); code itself keeps ``DesignTokens/Text/code``.

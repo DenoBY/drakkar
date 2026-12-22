@@ -16,6 +16,19 @@ extension AppStore: PaneTerminalsApp {
     package var terminalNotices: any TerminalNotices { appNotices }
 }
 
+extension PaneTerminalsApp {
+    /// The panes whose terminals go on: those of the open projects, the tabs of their places on servers too, the
+    /// current one of the Scratch agent, the Inbox's sessions and the hosts' logs and shells.
+    package var livePaneIDs: Set<UUID> {
+        var alive = Set(windowsApp.projects.flatMap(\.placeGroup).flatMap(\.tabs).flatMap(\.orderedPanes).map(\.id))
+        if let scratch = scratchTerminal.pane { alive.insert(scratch.id) }
+        alive.formUnion(inboxTerminals.allPanes.map(\.id))
+        alive.formUnion(hostTerminals.hostLogs.allPanes.map(\.id))
+        alive.formUnion(hostTerminals.hostShells.allPanes.map(\.id))
+        return alive
+    }
+}
+
 @MainActor
 package protocol TerminalPastesApp: AnyObject {
     var activitiesApp: any ProjectActivitiesApp { get }

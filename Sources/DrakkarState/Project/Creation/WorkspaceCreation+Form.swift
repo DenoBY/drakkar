@@ -3,6 +3,12 @@ import DrakkarModel
 import Foundation
 
 extension WorkspaceCreation {
+    /// The branch type a New workspace form starts with: the last one chosen for this project, while it is still in
+    /// `types`, else their first.
+    package func firstBranchType(of types: [String]) -> String? {
+        lastBranchType.flatMap { types.contains($0) ? $0 : nil } ?? types.first
+    }
+
     /// The folder a new workspace named `name` gets, for the preview in the New workspace form.
     ///
     /// - Returns: `nil` until a refresh has read where the project's workspaces live.

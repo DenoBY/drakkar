@@ -110,7 +110,7 @@ final class ReviewFind {
             if case .found(let ranges) = outcome { found = ranges }
             matches = text.matches(found)
             searched = Search(query: query, text: text, file: file)
-            current = Self.current(in: matches, rows: diff.rowIndexByID, from: place)
+            current = Self.current(in: matches, row: diff.table.index(of:), from: place)
             let moved = current.map { matches[$0] } != previous
             show(reveals: isOtherFile || moved)
         }
@@ -118,11 +118,10 @@ final class ReviewFind {
 
     /// Where the next search looks from: the current match, else text picked in a row, else the line cursor.
     private func place() -> Place? {
-        let rows = diff.rowIndexByID
-        if let current, matches.indices.contains(current), let row = rows[matches[current].line] {
+        if let current, matches.indices.contains(current), let row = diff.table.index(of: matches[current].line) {
             return (row, matches[current].range.lowerBound)
         }
-        if let pick = diff.textPick, let row = rows[pick.line] {
+        if let pick = diff.picks.text, let row = diff.table.index(of: pick.line) {
             return (row, pick.range.lowerBound)
         }
         return diff.cursorIndex().map { ($0, 0) }
@@ -139,14 +138,14 @@ final class ReviewFind {
     ///
     /// - Parameters:
     ///   - matches: The matches, top to bottom.
-    ///   - rows: The row of each line on screen.
+    ///   - row: Tells the row of a line on screen.
     ///   - place: Where to look from; `nil` for the first match.
     /// - Returns: The index of the match; `nil` without matches.
-    static func current(in matches: [DiffTextMatch], rows: [DiffLineID: Int], from place: Place?) -> Int? {
+    static func current(in matches: [DiffTextMatch], row: (DiffLineID) -> Int?, from place: Place?) -> Int? {
         guard !matches.isEmpty else { return nil }
         guard let place else { return 0 }
         let after = matches.firstIndex { match in
-            guard let row = rows[match.line] else { return false }
+            guard let row = row(match.line) else { return false }
             return (row, match.range.lowerBound) >= place
         }
         return after ?? 0

@@ -218,7 +218,7 @@ struct ProjectChoiceMenuTests {
         #expect(Self.rows(of: menu).map(\.item.title) == ["No project", "apex_lap", "radar-reports"])
         let apex = try #require(Self.rows(of: menu).first { $0.item.title == "apex_lap" })
         #expect(apex.isLit)
-        #expect(apex.item.titleMatch.map { apex.item.title[$0] } == "a")
+        #expect(apex.item.titleLook.match.map { apex.item.title[$0] } == "a")
         try Self.type("zzz", in: menu)
         let rows = Self.rows(of: menu)
         #expect(rows.map(\.item.title) == ["No project", "No projects match"])

@@ -34,14 +34,14 @@ package final class ConnectionAddForm {
     package private(set) var keys: [SSHKeyFile] = []
     package private(set) var key: ConnectionKeyChoice?
     package private(set) var environment: ServerEnvironment?
-    package private(set) var test: ConnectionsStore.DraftResult?
+    package private(set) var test: ConnectionTester.DraftResult?
 
     private var saveProblem: Problem?
     private var testedServer: SSHServer?
     @ObservationIgnored private(set) var testing: Task<Void, Never>?
     @ObservationIgnored private var testRun = 0
     private let naming: () -> ConnectionNaming
-    private let runTest: (ConnectionsStore.Draft) async -> ConnectionsStore.DraftResult
+    private let runTest: (ConnectionTester.Draft) async -> ConnectionTester.DraftResult
     private let runTrust: (SSHHostKey, SSHServer) -> String?
 
     /// - Parameters:
@@ -54,7 +54,7 @@ package final class ConnectionAddForm {
         draft: ConnectionAddDraft,
         changesKeyOf connection: String?,
         naming: @escaping () -> ConnectionNaming,
-        test: @escaping (ConnectionsStore.Draft) async -> ConnectionsStore.DraftResult,
+        test: @escaping (ConnectionTester.Draft) async -> ConnectionTester.DraftResult,
         trust: @escaping (SSHHostKey, SSHServer) -> String?
     ) {
         mode = draft.mode
@@ -159,7 +159,7 @@ package final class ConnectionAddForm {
     }
 
     /// What the test tries, `nil` until Host, User and Key are there, or JSON that reads as servers.
-    package var draft: ConnectionsStore.Draft? {
+    package var draft: ConnectionTester.Draft? {
         switch mode {
         case .mcp:
             guard case .servers(let servers, _) = reading else { return nil }
@@ -288,7 +288,7 @@ package final class ConnectionAddForm {
         testRun += 1
         let run = testRun
         if case .ssh(let server, _, _) = draft { testedServer = server } else { testedServer = nil }
-        test = ConnectionsStore.DraftResult(state: .running)
+        test = ConnectionTester.DraftResult(state: .running)
         testing = Task { [weak self, runTest] in
             let result = await runTest(draft)
             // Re-check after await: a newer test or an edit meanwhile owns the row now.
@@ -301,7 +301,7 @@ package final class ConnectionAddForm {
     package func trust() {
         guard let key = test?.hostKey, let server = testedServer else { return }
         if let refused = runTrust(key, server) {
-            test = ConnectionsStore.DraftResult(
+            test = ConnectionTester.DraftResult(
                 state: .failed(ConnectionFailure(.other("Not trusted"), detail: refused))
             )
             return

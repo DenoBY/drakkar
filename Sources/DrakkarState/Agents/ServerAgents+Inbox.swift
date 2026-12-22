@@ -23,7 +23,7 @@ extension ServerAgents {
         pane.sessionID = session
         runs?.agentStarts(in: pane)
         let attempt = UUID()
-        pane.agentStartAttempt = attempt
+        pane.launch.attempt = attempt
         followServerAgents(of: host, client: client)
         let server = InboxServerPane(pane: pane, host: host, client: client)
         Task { [weak self] in
@@ -58,19 +58,19 @@ extension ServerAgents {
             opened = id
         } catch {
             inboxServerLog.error("The server did not start an Inbox session", error: error)
-            if runs?.runningAgent(pane.agentID) != nil, pane.agentStartAttempt == attempt {
+            if runs?.runningAgent(pane.agentID) != nil, pane.launch.attempt == attempt {
                 runs?.cannotLaunchAgent(in: pane, start: start)
             }
             return
         }
         // Re-check after await: the pane may have closed, or its agent started again, meanwhile.
-        guard runs?.runningAgent(pane.agentID) != nil, pane.agentStartAttempt == attempt,
+        guard runs?.runningAgent(pane.agentID) != nil, pane.launch.attempt == attempt,
             let command = await terminals.attach(pane: pane.id, to: opened, on: client, size: size)
         else {
             PanePrograms.close(opened, on: client)
             return
         }
-        guard runs?.runningAgent(pane.agentID) != nil, pane.agentStartAttempt == attempt else {
+        guard runs?.runningAgent(pane.agentID) != nil, pane.launch.attempt == attempt else {
             await terminals.release(pane: pane.id)
             PanePrograms.close(opened, on: client)
             return

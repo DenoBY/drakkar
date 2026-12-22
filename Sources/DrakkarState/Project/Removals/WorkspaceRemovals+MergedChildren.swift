@@ -10,7 +10,7 @@ extension WorkspaceRemovals {
     /// parents: `refreshed` itself, its children, and for the main checkout the workspaces that merge
     /// into it.
     ///
-    /// A child its agent asked for (``WorkspaceModel/createdBy``) whose branch got commits of its own
+    /// A child its agent asked for (``WorkspaceRecord/createdBy``) whose branch got commits of its own
     /// and is now wholly in its parent's branch, or whose changes are there, shows "merged". When it is
     /// also clean, on its own branch and its tabs hold only agents that do not work, this Mac's host removes
     /// it as Delete would, with Undo (SEC-5's exception to GIT-3); once the user brought it back from the
@@ -65,8 +65,8 @@ extension WorkspaceRemovals {
     /// A workspace of a folder of several repositories is checked whole by the folder's store: one
     /// project's worktree removed alone would leave the workspace without that project.
     private func isMergeCandidate(_ workspace: WorkspaceModel) -> Bool {
-        guard workspace.createdBy == .agent else { return false }
-        return workspace.groupID == nil ? workspace.isWorkspace : groups.workspaceGroup(of: workspace) != nil
+        guard workspace.record.createdBy == .agent else { return false }
+        return workspace.record.groupID == nil ? workspace.isWorkspace : groups.workspaceGroup(of: workspace) != nil
     }
 
     /// True when the tabs of `workspace` hold only what Drakkar may close by itself: agents that
@@ -86,12 +86,12 @@ extension WorkspaceRemovals {
     /// marks what it found; the host removes the child when it may go and tells how that ended.
     private func checkMerged(_ child: WorkspaceModel) async {
         let key = PathKey.normalized(child.path)
-        guard let delegate, let review = delegate.openReview(), child.createdBy == .agent,
+        guard let delegate, let review = delegate.openReview(), child.record.createdBy == .agent,
             child.availability == .present, !finishingByUser.contains(key)
         else { return }
         let group = groups.workspaceGroup(of: child)
         // A project's worktree of a workspace of several repositories goes only with the whole workspace.
-        guard group != nil || (child.isWorkspace && child.groupID == nil && child.branch != nil) else { return }
+        guard group != nil || (child.isWorkspace && child.record.groupID == nil && child.branch != nil) else { return }
         let request: MergedChildrenRequest
         do {
             if let group {

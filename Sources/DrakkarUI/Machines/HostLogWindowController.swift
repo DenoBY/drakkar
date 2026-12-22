@@ -109,9 +109,9 @@ package final class HostLogWindowController: NSWindowController, NSWindowDelegat
             content.title = title
         }
         _ = pane.generation
-        if let failure = pane.startFailure {
+        if let failure = pane.launch.failure {
             content.body.show(.caret)
-            content.showFailure(at: failure, because: pane.serverStartFailure.flatMap { reason(of: $0) })
+            content.showFailure(at: failure, because: pane.launch.serverFailure.flatMap { reason(of: $0) })
             if window?.isKeyWindow == true { window?.makeFirstResponder(content) }
             return
         }

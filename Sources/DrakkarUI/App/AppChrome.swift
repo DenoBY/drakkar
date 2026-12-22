@@ -24,6 +24,7 @@ package final class AppTitleBar: Surface {
             font: DesignTokens.Text.bodySemibold.nsFont,
             color: Theme.Color.textPrimary
         )
+        // swiftlint:disable:next empty_state_by_hand - the title of a window's bar
         self.title.alignment = .center
         super.init(background: Theme.Color.surfaceTitlebar)
         dividers = [.bottom]
@@ -158,9 +159,12 @@ package final class MarkView: NSView {
     /// The mark's own box in SVG units (`viewBox="4 12 56 40"`).
     private static let box = CGRect(x: 4, y: 12, width: 56, height: 40)
     private static let stroke: CGFloat = 5
+    // swiftlint:disable:next icon_path_literal - the app's own mark
     private static let hull = SVGPath.path(
+        // swiftlint:disable:next icon_path_literal - the app's own mark
         "M7 32C7 39 12 42 18 42H26C29 42 31 44 32 48C33 44 35 42 38 42H46C52 42 57 39 57 32"
     )
+    // swiftlint:disable:next icon_path_literal - the app's own mark
     private static let prompt = SVGPath.path("M21 16L32 24L21 32")
     private static let cursor = CGPath(
         roundedRect: CGRect(x: 35, y: 29, width: 10, height: 4.4),

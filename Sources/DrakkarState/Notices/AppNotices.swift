@@ -193,6 +193,7 @@ extension AppNotices {
         else {
             return
         }
+        // swiftlint:disable:next default_agent_fallback - the tab has no agent pane left
         let agent = tab.agentPane?.kind ?? .defaultAgent
         let notice = AgentStateNotice(
             kind: .workspacesCreated,

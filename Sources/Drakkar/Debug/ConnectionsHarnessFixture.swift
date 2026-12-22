@@ -307,22 +307,25 @@ final class ConnectionsHarnessFixture {
 
     private func showStatuses(of store: ConnectionsStore) {
         // What tracker listed before its key went wrong stays in its panel.
-        store.show(
+        store.listings.show(
             .connected(tools: [MCPTool(name: "create", description: "create a ticket", inputSchema: [:])]),
             of: "tracker"
         )
         for seed in seeds() where store.entry(named: seed.connection.name) != nil {
-            store.show(seed.status, of: seed.connection.name)
+            store.listings.show(seed.status, of: seed.connection.name)
         }
         if variant == "signin" {
-            store.show(.needsSignIn, of: "chats")
-            store.show(.failed(ConnectionFailure(.needsSignIn, detail: "The server asks you to sign in.")), of: "chats")
+            store.listings.show(.needsSignIn, of: "chats")
+            store.testing.show(
+                .failed(ConnectionFailure(.needsSignIn, detail: "The server asks you to sign in.")),
+                of: "chats"
+            )
         }
         if variant == "failed" {
-            store.show(.failed(.keyNotAccepted), of: "tracker")
+            store.testing.show(.failed(.keyNotAccepted), of: "tracker")
         }
         if variant == "editfail" {
-            store.show(
+            store.testing.show(
                 .failed(ConnectionFailure(.notMCP, detail: "The server answered with HTTP 404.")),
                 of: "metrics"
             )
@@ -338,7 +341,7 @@ final class ConnectionsHarnessFixture {
                     npm error code 1
                     """
             )
-            store.show(.failed(failure), of: "logs")
+            store.testing.show(.failed(failure), of: "logs")
         }
     }
 
@@ -379,19 +382,19 @@ final class ConnectionsHarnessFixture {
                 )
             )
         case "trust":
-            store.show(.running, of: "prod-logs")
+            store.testing.show(.running, of: "prod-logs")
             page.select("prod-logs")
-            store.show(SSHHostQuestion(server: server, key: key), of: "prod-logs")
+            store.testing.show(SSHHostQuestion(server: server, key: key), of: "prod-logs")
         case "sshok":
-            store.show(.passed(.connected(seconds: 0.4)), of: "prod-logs")
+            store.testing.show(.passed(.connected(seconds: 0.4)), of: "prod-logs")
         case "sshchanged":
-            store.show(.failed(.keyChanged), of: "prod-logs")
-            store.show(SSHHostQuestion(server: server, key: key, was: Self.oldFingerprint), of: "prod-logs")
+            store.testing.show(.failed(.keyChanged), of: "prod-logs")
+            store.testing.show(SSHHostQuestion(server: server, key: key, was: Self.oldFingerprint), of: "prod-logs")
         case "lastcall":
             let failure = ConnectionFailure.timedOut(SSHConnectionRunner.place(of: server), seconds: 15)
             let at = Date(timeIntervalSinceNow: -300)
             let record = ConnectionCallRecord(at: at, failure: failure, failingSince: at, caller: "claude in Drakkar")
-            store.show(record, of: "prod-logs")
+            store.callLog.show(record, of: "prod-logs")
         default:
             break
         }

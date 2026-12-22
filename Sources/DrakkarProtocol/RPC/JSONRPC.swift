@@ -213,6 +213,7 @@ package enum RPCCoding {
     /// 1970, as a `Timestamp`.
     package static var encoder: JSONEncoder {
         let encoder = JSONEncoder()
+        // swiftlint:disable:next json_quote_by_hand - whole messages, not one string
         encoder.outputFormatting = [.withoutEscapingSlashes]
         encoder.dateEncodingStrategy = .custom { date, encoder in
             var container = encoder.singleValueContainer()

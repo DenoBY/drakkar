@@ -50,6 +50,9 @@ enum MergeInsertionScrollScenario {
             "Sources/DrakkarUI/Files/MergeEditorLayout.swift",
             "Sources/DrakkarUI/Files/MergeControls.swift",
             "Sources/DrakkarUI/Files/CodeTextView.swift",
+            "Sources/DrakkarUI/Files/CodeTextView+Drawing.swift",
+            "Sources/DrakkarUI/Files/CodeTextView+Menu.swift",
+            "Sources/DrakkarUI/Files/CodeTextViewCommands.swift",
             "Sources/DrakkarState/Files/MergeEditorModel.swift"
         ),
         summary:

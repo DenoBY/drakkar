@@ -96,7 +96,7 @@ struct ClosedTabServerTests {
         )
         files.put(project.main.path.appending(path: "a.py"), "x = 1\n")
         let document = store.open("a.py", in: project.main.path)
-        try #require(await eventually { document.languageStatus == .ready("pyright") })
+        try #require(await eventually { document.languageServer.status == .ready("pyright") })
         return (store, document)
     }
 
@@ -125,7 +125,7 @@ struct ClosedTabServerTests {
         servers.duringCapabilities.withLock { $0 = { await store.rename("a.py", to: "b.py") } }
         await store.languages.openLanguageServer(for: document)
         #expect(document.path == "b.py")
-        #expect(document.languageStatus == .ready("pyright"))
+        #expect(document.languageServer.status == .ready("pyright"))
         let started = try #require(servers.sessions.withLock { $0.last })
         #expect(servers.sessions.withLock { $0.count } == 3)
         #expect(started.opened.withLock { $0 }.allSatisfy { $0.hasSuffix("/b.py") })

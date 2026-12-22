@@ -17,10 +17,18 @@ enum NewWorkspaceLinksScenario {
         block: .workspaces,
         covers: ScenarioPaths(
             "Sources/DrakkarUI/Dialogs/NewWorkspaceDialog.swift",
+            "Sources/DrakkarState/Project/Creation/NewWorkspaceForm.swift",
+            "Sources/DrakkarUI/Dialogs/NewWorkspaceFormLines.swift",
+            "Sources/DrakkarState/Project/Creation/BranchCheck.swift",
             "Sources/DrakkarUI/Dialogs/NewWorkspaceParts.swift",
             "Sources/DrakkarUI/WorkspaceSettings/WorkspaceSettingsSheet.swift",
             "Sources/DrakkarUI/Settings/SettingsWindowController.swift",
             "Sources/DrakkarUI/Components/PopupMenu.swift",
+            "Sources/DrakkarUI/Components/MenuItem.swift",
+            "Sources/DrakkarUI/Components/MenuOutline.swift",
+            "Sources/DrakkarUI/Components/MenuParts.swift",
+            "Sources/DrakkarUI/Components/MenuRowView.swift",
+            "Sources/DrakkarUI/Components/MenuSearchRow.swift",
             "Sources/DrakkarUI/Components/Dialog.swift",
         ),
         summary:

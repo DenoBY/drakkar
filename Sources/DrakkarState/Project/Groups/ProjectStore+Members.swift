@@ -193,6 +193,7 @@ extension ProjectStore {
 package struct MainStop {
     /// The repository's store: the folder's own, or a member's.
     package var store: ProjectStore
+    // swiftlint:disable:previous whole_store_carried - carries a repository's store to the views that list it
     package var operation: GitOperation
     /// The repository's name in a folder of several; `nil` for the folder's own.
     package var project: String?
@@ -203,6 +204,7 @@ package struct RootRepository {
     package var project: RootProject
     /// The folder's own store for the root, a hidden member for the others.
     package var store: ProjectStore
+    // swiftlint:disable:previous whole_store_carried - carries a repository's store to the views that list it
 
     /// Where its paths start in the folder: `web/`, empty for the root itself.
     package var prefix: String {
@@ -222,6 +224,7 @@ package struct WorkspaceSettingsChoice {
     package var name: String
     /// The store whose settings the entry shows: the folder's own for the folder and a root repository.
     package var store: ProjectStore
+    // swiftlint:disable:previous whole_store_carried - carries a repository's store to the views that list it
     package var kind: Kind
 
     package init(name: String, store: ProjectStore, kind: Kind) {

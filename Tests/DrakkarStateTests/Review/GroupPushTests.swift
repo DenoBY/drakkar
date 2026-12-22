@@ -53,7 +53,7 @@ struct GroupPushTests {
             )
         )
         #expect(root.creations.error == nil)
-        let model = try #require(root.workspaces.first { $0.groupID != nil })
+        let model = try #require(root.workspaces.first { $0.record.groupID != nil })
         let unnamed = try #require(model.branch)
         #expect(ReviewFinish.isUnnamed(unnamed))
         for name in ["api", "web"] {
