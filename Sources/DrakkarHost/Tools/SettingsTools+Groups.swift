@@ -313,7 +313,7 @@ extension SettingsTools {
             return WorkspaceSettingsWords.groupAlreadyRunning(id, full: running.isFull)
         }
         if row?.setup == .waitingForApproval
-            || group.members.contains(where: { engine.childStarts.waiting[PathKey.normalized($0.worktree)] != nil })
+            || group.members.contains(where: { engine.creations.starts.waiting[PathKey.normalized($0.worktree)] != nil })
         {
             return WorkspaceSettingsWords.waitsForAnswer(id)
         }
@@ -537,7 +537,7 @@ extension SettingsTools {
                     )
                 )
             } catch {
-                let words = HostEngine.creationFailure(DiskWorkspaceMaker.worktreeError(error))
+                let words = WorkspaceCreations.creationFailure(DiskWorkspaceMaker.worktreeError(error))
                 return AgentToolAnswer(
                     text: WorkspaceSettingsWords.trialNotMade(name, "\(target.name): \(words)"),
                     isError: true

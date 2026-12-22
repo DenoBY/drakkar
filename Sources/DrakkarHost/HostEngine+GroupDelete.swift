@@ -276,8 +276,14 @@ extension HostEngine {
     /// - Returns: Why it may not go now, `nil` once claimed: a project an agent adds now would go with the folder and
     ///   leave its worktree registered in git.
     func claimGroupRemoval(of folder: String) -> WorkspaceHold? {
-        if childStarts.adding.contains(where: { $0.hasPrefix(folder + "\n") }) { return .addingProject }
+        if creations.starts.adding.contains(where: { $0.hasPrefix(folder + "\n") }) { return .addingProject }
         return claimRemoval(of: folder) ? nil : .beingFinished
+    }
+
+    /// Keeps the record of a workspace the engine made and tells the clients.
+    func keepGroup(_ group: WorkspaceGroup) async {
+        await groups.apply(WorkspaceGroupsChange(put: [group]))
+        publish(.changed(.workspaces, kind: Self.groupsChangeKind, origin: nil), key: group.id.uuidString)
     }
 
     /// The kind of the event that tells the clients the records of workspaces of several repositories changed.

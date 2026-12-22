@@ -143,7 +143,7 @@ struct WaitingChild: Sendable, Codable {
     var start: ChildStart
 }
 
-/// The workspaces the engine's agents create and the agents the engine starts in them (`HostEngine+WorkspaceCreate`).
+/// The workspaces the engine's agents create and the agents the engine starts in them (`WorkspaceCreations`).
 ///
 /// A server keeps the agents started and the setups waiting in `agent-starts.json` of its data folder, 0600:
 /// `{"version": 1, "started": [HostStartedAgent], "waiting": [{"wait": HostSetupWait, "start": ChildStart}]}`, so a
@@ -183,7 +183,7 @@ struct EngineChildStarts {
     static let retryWindow = Duration.seconds(600)
 
     /// Drops the engine's own calls answered longer than ``retryWindow`` ago; a window's call is kept while its
-    /// children are made, which only the window's rows tell (``HostEngine/forgetOldWindowCalls(rows:)``).
+    /// children are made, which only the window's rows tell (``WorkspaceCreations/forgetOldWindowCalls(rows:on:)``).
     mutating func forgetOldCalls() {
         let now = ContinuousClock.now
         calls = calls.filter { _, call in

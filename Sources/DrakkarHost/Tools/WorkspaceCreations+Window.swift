@@ -42,7 +42,7 @@ private struct WindowTaken {
     var branches: [String: Set<String>] = [:]
     /// The branch of the main checkout by the project's normalized root; none while detached.
     var mains: [String: String] = [:]
-    /// The deleted workspaces whose worktrees, in the trash, hold branches (``HostEngine/trashedHolders(of:in:)``).
+    /// The deleted workspaces whose worktrees, in the trash, hold branches (`trashedHolders`).
     var trashed: [String: TrashedBranchHolder] = [:]
 }
 
@@ -54,15 +54,16 @@ private struct WindowTaken {
 // again for a child whose creation fails after its add (`childFailed`). The engine keeps the call: the same call again
 // gets the same children with their status now, by the window's rows, while they are made and for ten minutes after
 // their setups ended.
-extension HostEngine {
+extension WorkspaceCreations {
     /// `create_workspaces` for the agent of `window`: refused, answered from an earlier same call, or the children for
     /// the window to make.
-    func createForWindow(
+    func createForWindow(  // swiftlint:disable:this function_parameter_count
         _ arguments: [String: JSONValue],
         from caller: ToolWorkspace,
         in project: ToolProject,
         at place: AgentWorkspace,
-        window: CreationWindow
+        window: CreationWindow,
+        on engine: isolated HostEngine
     ) async -> AgentToolAnswer {
         let refuse = { (text: String) in AgentToolAnswer(text: text, isError: true) }
         if let refusal = Self.windowCreationRefusal(window.facts, from: caller, in: project) { return refuse(refusal) }
@@ -71,29 +72,39 @@ extension HostEngine {
         case .success(let parsed): tasks = parsed
         case .failure(let error): return refuse(error.message)
         }
-        childStarts.forgetOldCalls()
-        await forgetOldWindowCalls(rows: window.call.rows)
+        starts.forgetOldCalls()
+        await forgetOldWindowCalls(rows: window.call.rows, on: engine)
         let key = CreationCallKey(agentID: window.call.agentID, parent: caller.key, tasks: tasks)
-        if let earlier = childStarts.calls[key], earlier.origin == window.call.origin,
-            let answer = await repeated(earlier, key: key, in: project, rows: window.call.rows)
+        if let earlier = starts.calls[key], earlier.origin == window.call.origin,
+            let answer = await repeated(earlier, key: key, in: project, rows: window.call.rows, on: engine)
         {
             return answer
         }
         let (reports, report) = AsyncStream.makeStream(of: ChildrenReport.self)
         let words = CreateWords(key: key, apply: UUID(), report: report)
-        let planned = Task { await self.windowPlan(tasks, from: caller, in: project, at: place, window: window) }
+        let planned = Task {
+            await engine.creations.windowPlan(tasks, from: caller, in: project, at: place, window: window, on: engine)
+        }
         let call = CreationCall(
-            made: Task { await self.madeByWindow(await planned.value, reports, tasks: tasks, in: project) },
+            made: Task {
+                await engine.creations.madeByWindow(
+                    await planned.value,
+                    reports,
+                    tasks: tasks,
+                    in: project,
+                    on: engine
+                )
+            },
             origin: window.call.origin,
             apply: words.apply
         )
         // Kept before the first await: the same call arriving meanwhile joins this one.
-        childStarts.calls[key] = call
+        starts.calls[key] = call
         guard case .orders(let orders, _) = await planned.value else {
             report.finish()
             let made = await call.made.value
             call.answered()
-            if childStarts.calls[key] === call { childStarts.calls[key] = nil }
+            if starts.calls[key] === call { starts.calls[key] = nil }
             return made.answer
         }
         let apply = WorkspaceToolApply.CreateChildren(
@@ -101,14 +112,17 @@ extension HostEngine {
             parent: caller.key,
             children: orders.compactMap { try? $0.get() }
         )
-        return tools.applies.applying(.createChildren(apply), words: .create(words), for: window.call)
+        return engine.tools.applies.applying(.createChildren(apply), words: .create(words), for: window.call)
     }
 
     /// The answer to the window's report of the children it made for the call `words` tells of.
-    func createReported(_ words: CreateWords, _ outcome: WorkspaceToolApplied.Outcome, rows: WorkspaceRowsFacts?) async
-        -> AgentToolAnswer
-    {
-        guard case .children(let children) = outcome, let call = childStarts.calls[words.key],
+    func createReported(
+        _ words: CreateWords,
+        _ outcome: WorkspaceToolApplied.Outcome,
+        rows: WorkspaceRowsFacts?,
+        on engine: isolated HostEngine
+    ) async -> AgentToolAnswer {
+        guard case .children(let children) = outcome, let call = starts.calls[words.key],
             call.apply == words.apply
         else {
             return AgentToolAnswer(text: WorkspaceToolAction.callForgotten, isError: true)
@@ -118,8 +132,8 @@ extension HostEngine {
         let made = await call.made.value
         call.answered()
         // A call that made nothing is tried again when repeated, as after a passing failure.
-        if made.entries?.contains(where: { $0["status"] != "failed" }) != true, childStarts.calls[words.key] === call {
-            childStarts.calls[words.key] = nil
+        if made.entries?.contains(where: { $0["status"] != "failed" }) != true, starts.calls[words.key] === call {
+            starts.calls[words.key] = nil
         }
         return made.answer
     }
@@ -127,18 +141,18 @@ extension HostEngine {
     /// Keeps why the creation of the child at `path` failed after the window `origin` reported it added under
     /// `apply`: the same call again answers it.
     func createFailedLate(_ apply: UUID, path: URL, reason: String, origin: String?) -> AgentToolAnswer {
-        let call = childStarts.calls.values.first { $0.apply == apply && $0.origin == origin }
+        let call = starts.calls.values.first { $0.apply == apply && $0.origin == origin }
         call?.failures.note(reason, at: PathKey.normalized(path))
         return AgentToolAnswer(text: "")
     }
 
     /// Ends the calls whose children the client `origin`, gone, was making: nothing reports them any more, and a call
     /// waiting for them gets that its workspaces were not created.
-    func createsClientGone(_ origin: String) {
-        for pending in tools.applies.pending.values where pending.origin == origin {
+    func createsClientGone(_ origin: String, on engine: isolated HostEngine) {
+        for pending in engine.tools.applies.pending.values where pending.origin == origin {
             if case .create(let words) = pending.words { words.report.finish() }
         }
-        childStarts.calls = childStarts.calls.filter { $0.value.origin != origin }
+        starts.calls = starts.calls.filter { $0.value.origin != origin }
     }
 
     /// Why the window's agent gets no workspace whatever it asks: Settings forbid it, or it works in no workspace;
@@ -165,35 +179,46 @@ extension HostEngine {
 
     /// The window's call checked: its backlog tasks, then each task's name and branch past what the project, its
     /// trash and the window hold.
-    private func windowPlan(
+    private func windowPlan(  // swiftlint:disable:this function_parameter_count
         _ tasks: [WorkspaceTaskArguments],
         from caller: ToolWorkspace,
         in project: ToolProject,
         at place: AgentWorkspace,
-        window: CreationWindow
+        window: CreationWindow,
+        on engine: isolated HostEngine
     ) async -> WindowPlan {
         let refused = { (text: String) in
             WindowPlan.answered(CreationMade(answer: AgentToolAnswer(text: text, isError: true)))
         }
-        if let refusal = await backlogRefusal(of: tasks, in: project) { return refused(refusal) }
-        let leftBehind = await uncommittedNote(of: caller, in: project, tasks: tasks)
+        if let refusal = await backlogRefusal(of: tasks, in: project, on: engine) { return refused(refusal) }
+        let leftBehind = await uncommittedNote(of: caller, in: project, tasks: tasks, on: engine)
         let roots = project.rootProjects?.map(\.path) ?? [project.root]
         var taken = WindowTaken()
         for root in roots {
             let key = PathKey.normalized(root)
-            let refs = (try? await deleter.git.refs(in: root)) ?? []
+            let refs = (try? await engine.deleter.git.refs(in: root)) ?? []
             taken.branches[key] = Set(refs.filter { $0.kind == .local }.map(\.name))
-            taken.mains[key] = await lists.current(of: root)?.entries.first { $0.kind == .main }?.worktree.branch
+            taken.mains[key] = await engine.lists.current(of: root)?.entries.first { $0.kind == .main }?.worktree
+                .branch
         }
-        taken.trashed = await trashedHolders(of: roots, in: project.root)
+        taken.trashed = await trashedHolders(of: roots, in: project.root, on: engine)
         // Re-check after await: the pane may have been forgotten, retired or moved meanwhile.
-        guard toolPlace(of: window.call.agentID) == place else { return refused(Self.unknownPane(window.call.agentID)) }
+        guard engine.toolPlace(of: window.call.agentID) == place else {
+            return refused(HostEngine.unknownPane(window.call.agentID))
+        }
         let orders = Self.windowOrders(tasks, in: project, window: window, taken: taken)
         guard orders.contains(where: { (try? $0.get()) != nil }) else {
             let entries = orders.map { order in
                 if case .failure(let refusal) = order { ChildEntry.failed(refusal.message) } else { JSONValue.null }
             }
-            let answer = await creationAnswer(entries, leftBehind: nil, tasks: tasks, in: project, byWindow: true)
+            let answer = await creationAnswer(
+                entries,
+                leftBehind: nil,
+                tasks: tasks,
+                in: project,
+                byWindow: true,
+                on: engine
+            )
             return .answered(CreationMade(answer: answer, entries: entries))
         }
         return .orders(orders, leftBehind: leftBehind)
@@ -272,7 +297,8 @@ extension HostEngine {
         _ plan: WindowPlan,
         _ reports: AsyncStream<ChildrenReport>,
         tasks: [WorkspaceTaskArguments],
-        in project: ToolProject
+        in project: ToolProject,
+        on engine: isolated HostEngine
     ) async -> CreationMade {
         let orders: [Result<WorkspaceTaskArguments, WorkspaceToolRefusal>]
         let leftBehind: String?
@@ -313,7 +339,14 @@ extension HostEngine {
                 entries.append(ChildEntry.failed("The workspace was not created."))
             }
         }
-        let answer = await creationAnswer(entries, leftBehind: leftBehind, tasks: tasks, in: project, byWindow: true)
+        let answer = await creationAnswer(
+            entries,
+            leftBehind: leftBehind,
+            tasks: tasks,
+            in: project,
+            byWindow: true,
+            on: engine
+        )
         return CreationMade(answer: answer, entries: entries, leftBehind: leftBehind, waits: waits)
     }
 
@@ -323,7 +356,8 @@ extension HostEngine {
         _ call: CreationCall,
         key: CreationCallKey,
         in project: ToolProject,
-        rows: WorkspaceRowsFacts
+        rows: WorkspaceRowsFacts,
+        on engine: isolated HostEngine
     ) async -> AgentToolAnswer? {
         guard let answeredAt = call.answeredAt else { return await call.made.value.answer }
         let made = await call.made.value
@@ -340,25 +374,31 @@ extension HostEngine {
             }
             return .object(object)
         }
-        guard await isGoing(now, answeredAt: answeredAt) else {
-            if childStarts.calls[key] === call { childStarts.calls[key] = nil }
+        guard await isGoing(now, answeredAt: answeredAt, on: engine) else {
+            if starts.calls[key] === call { starts.calls[key] = nil }
             return nil
         }
-        return await creationAnswer(now, leftBehind: made.leftBehind, tasks: key.tasks, in: project, byWindow: true)
+        return await creationAnswer(
+            now,
+            leftBehind: made.leftBehind,
+            tasks: key.tasks,
+            in: project,
+            byWindow: true,
+            on: engine
+        )
     }
 
     /// Forgets the window's calls that are over: answered longer than ``EngineChildStarts/retryWindow`` ago, with no
     /// child the window's `rows` show still made or waiting, and no setup of theirs running or ended within it.
-    func forgetOldWindowCalls(rows: WorkspaceRowsFacts) async {
-        for (key, call) in childStarts.calls where call.origin != nil {
+    func forgetOldWindowCalls(rows: WorkspaceRowsFacts, on engine: isolated HostEngine) async {
+        for (key, call) in starts.calls where call.origin != nil {
             guard let answeredAt = call.answeredAt, ContinuousClock.now - answeredAt >= EngineChildStarts.retryWindow
             else { continue }
             let made = await call.made.value
-            guard await !isGoing(Self.shown(made, failures: call.failures, in: rows), answeredAt: answeredAt) else {
-                continue
-            }
+            let shown = Self.shown(made, failures: call.failures, in: rows)
+            guard await !isGoing(shown, answeredAt: answeredAt, on: engine) else { continue }
             // Re-check after await: the same call may have started again meanwhile.
-            if childStarts.calls[key] === call { childStarts.calls[key] = nil }
+            if starts.calls[key] === call { starts.calls[key] = nil }
         }
     }
 
@@ -383,14 +423,18 @@ extension HostEngine {
 
     /// True while a child of the call is still made, or its setup runs, or its call was answered, or its last setup
     /// ended, within ``EngineChildStarts/retryWindow``.
-    private func isGoing(_ entries: [JSONValue], answeredAt: ContinuousClock.Instant) async -> Bool {
+    private func isGoing(
+        _ entries: [JSONValue],
+        answeredAt: ContinuousClock.Instant,
+        on engine: isolated HostEngine
+    ) async -> Bool {
         let going: Set<JSONValue> = ["setting_up", "waiting_for_setup_approval"]
         if entries.contains(where: { $0["status"].map(going.contains) == true }) { return true }
         let window = EngineChildStarts.retryWindow
         if ContinuousClock.now - answeredAt < window { return true }
-        let runs = await runLog.load()
-        let groups = await groups.load()
-        let running = tools.settings.runningSetups()
+        let runs = await engine.runLog.load()
+        let groups = await engine.groups.load()
+        let running = engine.tools.settings.runningSetups()
         let now = Date()
         for path in entries.compactMap({ $0["path"]?.stringValue }) {
             let folder = PathKey.normalized(path)

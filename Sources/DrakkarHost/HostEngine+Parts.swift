@@ -425,7 +425,7 @@ extension HostEngine {
             for await agentID in forgottenPanes {
                 self?.queueForget(agent: agentID)
                 self?.removeAutomationSessionFiles(ofAgent: agentID)
-                await self?.forgetStartedAgent(agentID)
+                await self?.isolated { $0.creations.forgetStartedAgent(agentID, on: $0) }
             }
         }
         background.follow { [weak self] in
@@ -447,7 +447,7 @@ extension HostEngine {
         // A workspace that came or went may be a child that holds its agent.
         if news.kind == .removed {
             forgetSetup(of: news.event.workspace)
-            forgetWaitingSetup(at: news.event.workspace)
+            creations.forgetWaitingSetup(at: news.event.workspace, on: self)
         }
         scheduleCount()
         let key = news.event.workspace.path(percentEncoded: false)

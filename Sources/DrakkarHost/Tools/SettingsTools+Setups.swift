@@ -353,7 +353,7 @@ extension SettingsTools {
         let asked = name.lowercased()
         if let rows { return rows.creating.contains { $0.name.lowercased() == asked } }
         let named = project.key + "\n" + asked
-        return engine.childStarts.reserved.contains(named) || engine.childStarts.made[named] != nil
+        return engine.creations.starts.reserved.contains(named) || engine.creations.starts.made[named] != nil
     }
 
     /// Why the setup, or the full setup with `full`, must not run in `workspace` of the project `project` names now,
@@ -384,7 +384,7 @@ extension SettingsTools {
             return WorkspaceSettingsWords.alreadyRunning(id, full: true)
         }
         if row?.setup == .running || running != nil { return WorkspaceSettingsWords.alreadyRunning(id, full: false) }
-        if row?.setup == .waitingForApproval || engine.childStarts.waiting[key] != nil {
+        if row?.setup == .waitingForApproval || engine.creations.starts.waiting[key] != nil {
             return WorkspaceSettingsWords.waitsForAnswer(id)
         }
         guard (full ? facts.settings.fullSetup : facts.settings.setup) != nil else {

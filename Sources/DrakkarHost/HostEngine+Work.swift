@@ -388,7 +388,7 @@ extension HostEngine {
     /// True while the workspace whose folder has the key `folder` waits for the user's "Run this setup?" before the
     /// engine starts its agent: kept with the waits, so it holds its creator after the daemon restarted too.
     private func waitsForSetupAnswer(_ folder: String) -> Bool {
-        childStarts.waiting.values.contains { PathKey.normalized($0.start.workspace.path) == folder }
+        creations.starts.waiting.values.contains { PathKey.normalized($0.start.workspace.path) == folder }
     }
 
     /// Whether the workspace of several repositories at the folder `folder` that `creation` made awaits its agent.

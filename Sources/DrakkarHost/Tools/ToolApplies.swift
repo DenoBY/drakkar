@@ -50,7 +50,7 @@ struct WindowCall: Sendable {
 /// repeated report, as after a lost answer, gets the same answer; a report of an apply the engine no longer keeps, after
 /// its lifetime or once its client went, gets `callForgotten`. A trial reports that it still runs, and again once it is
 /// made: its apply is kept until then (`SettingsTools+Trials`), and so are the children of `create_workspaces` until
-/// the window tells how each got on (`HostEngine+CreateApply`).
+/// the window tells how each got on (`WorkspaceCreations+Window`).
 ///
 /// It lives on its engine's actor: what reads or changes it takes that engine.
 final class ToolApplies {
@@ -84,7 +84,7 @@ final class ToolApplies {
     ) async -> AgentToolAnswer {
         forgetOld()
         if case .childFailed(let path, let reason) = applied.outcome {
-            return engine.createFailedLate(applied.id, path: path, reason: reason, origin: origin)
+            return engine.creations.createFailedLate(applied.id, path: path, reason: reason, origin: origin)
         }
         let forgotten = AgentToolAnswer(text: WorkspaceToolAction.callForgotten, isError: true)
         if let answered = answered[applied.id] {
@@ -114,15 +114,15 @@ final class ToolApplies {
     ) async -> AgentToolAnswer {
         switch words {
         case .runSetup(let run): await engine.tools.settings.runSetupAnswer(run, outcome, on: engine)
-        case .addProject(let add): await engine.addProjectAnswer(add, outcome)
+        case .addProject(let add): await engine.creations.addProjectAnswer(add, outcome, on: engine)
         case .trial(let trial): await engine.tools.settings.trialReported(trial, outcome, on: engine)
-        case .create(let create): await engine.createReported(create, outcome, rows: rows)
+        case .create(let create): await engine.creations.createReported(create, outcome, rows: rows, on: engine)
         }
     }
 
     /// Forgets the applies and answers of the client `origin`, gone: none of its windows reports any more.
     func clientGone(_ origin: String, on engine: isolated HostEngine) {
-        engine.createsClientGone(origin)
+        engine.creations.createsClientGone(origin, on: engine)
         pending = pending.filter { $0.value.origin != origin }
         answered = answered.filter { $0.value.origin != origin }
         engine.tools.settings.trialsClientGone(origin)

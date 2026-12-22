@@ -103,8 +103,7 @@ package actor HostEngine {
     var mergeChecks = EngineMergedChildren()
     /// Makes the workspaces of the machine's projects.
     let maker: DiskWorkspaceMaker
-    /// The workspaces the agents create and the agents the engine starts in them (`HostEngine+WorkspaceCreate`).
-    var childStarts: EngineChildStarts
+    let creations: WorkspaceCreations
     /// The merges whose askers no longer wait for them.
     nonisolated let mergeStops = MergeStops()
     /// The last runs of the projects' setup and teardown.
@@ -276,7 +275,7 @@ package actor HostEngine {
         self.flowFold = flowFold ?? { $0.lowercased() }
         flowChecks = folders.flowChecks
         places = folders.places
-        childStarts = folders.childStarts
+        creations = WorkspaceCreations(kept: folders.childStarts)
         agentCopies = folders.agentCopies
         lists = folders.lists
         groups = folders.groups
@@ -804,7 +803,7 @@ package actor HostEngine {
         case .notices: (try? JSONValue(encoding: notices.page(after: nil))) ?? .null
         case .machine: .object([AwakeStatus.eventKey: (try? JSONValue(encoding: awakeStatus)) ?? .null])
         case .flows: flows.snapshot
-        case .agentStarts: agentStartsSnapshot()
+        case .agentStarts: creations.agentStartsSnapshot(on: self)
         case .connections: connections.callsSnapshot(on: self)
         case .connectionSignIns: connections.signInsSnapshot
         case .connectionBook: connections.bookSnapshot

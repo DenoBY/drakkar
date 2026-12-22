@@ -213,7 +213,13 @@ extension HostEngine {
             let window = origin.flatMap { origin in
                 params.context.rows.map { WindowCall(origin: origin, agentID: params.agentID, rows: $0) }
             }
-            return await addWorkspaceProject(params.arguments, from: caller, in: project, window: window)
+            return await creations.addWorkspaceProject(
+                params.arguments,
+                from: caller,
+                in: project,
+                window: window,
+                on: self
+            )
         case DrakkarMCPTools.deleteWorkspace:
             return await deleteWorkspace(params, from: caller, in: project, at: place, origin: origin)
         default:
@@ -231,19 +237,27 @@ extension HostEngine {
         origin: String?
     ) async -> AgentToolAnswer {
         guard let origin else {
-            return await createWorkspaces(
+            return await creations.createWorkspaces(
                 params.arguments,
                 from: caller,
                 in: project,
                 at: place,
-                agentID: params.agentID
+                agentID: params.agentID,
+                on: self
             )
         }
         guard case .pane(.creation(let facts, let rows)) = params.context else {
             return AgentToolAnswer(text: DrakkarMCPTools.noTool(params.tool), isError: true)
         }
         let window = CreationWindow(call: WindowCall(origin: origin, agentID: params.agentID, rows: rows), facts: facts)
-        return await createForWindow(params.arguments, from: caller, in: project, at: place, window: window)
+        return await creations.createForWindow(
+            params.arguments,
+            from: caller,
+            in: project,
+            at: place,
+            window: window,
+            on: self
+        )
     }
 
     /// Whether the window asks for a Merge or Delete it holds the workspace for.
@@ -371,6 +385,26 @@ extension HostEngine {
         guard let stopped = try? await deleter.git.operationInProgress(in: entry.worktree.path), stopped.isRebase
         else { return nil }
         return stopped.branch
+    }
+
+    /// The branch of the main checkout of the project at `root`, `HEAD` when it is detached or cannot be read.
+    func mainBranch(of root: URL) async -> String {
+        let listed = await lists.current(of: root)?.entries.first { $0.kind == .main }?.worktree.branch
+        if let listed { return listed }
+        return (try? await deleter.git.status(in: root))?.branch ?? "HEAD"
+    }
+
+    /// Where the workspaces of the project at `root` of a folder live: as a client laid it out, else as the folder's.
+    func memberLayout(of root: URL, folder: WorktreeLayout) async throws -> WorktreeLayout {
+        if let known = await lists.layout(of: root) { return known }
+        let layout = try await maker.layout(
+            for: root,
+            root: folder.root,
+            inRepositoryFolder: folder.inRepositoryFolder,
+            isRepository: true
+        )
+        await lists.laidOut(root, as: layout)
+        return layout
     }
 
     /// The block of ports of the workspace of several repositories `group`, as the markers of its projects' worktrees
@@ -634,7 +668,7 @@ extension HostEngine {
             )
         }
         let named = project.key + "\n" + asked
-        guard childStarts.reserved.contains(named) || childStarts.made[named] != nil else { return nil }
+        guard creations.starts.reserved.contains(named) || creations.starts.made[named] != nil else { return nil }
         return WorkspaceToolFacts.creating(name, createdBy: .agent, copiedFiles: nil)
     }
 
@@ -747,7 +781,7 @@ extension HostEngine {
         }.first
         let running = tools.settings.runningSetups()
         let setup: WorkspaceToolFacts.Setup =
-            if keys.contains(where: { childStarts.waiting[$0] != nil }) || childStarts.waiting[workspace.key] != nil {
+            if keys.contains(where: { creations.starts.waiting[$0] != nil }) || creations.starts.waiting[workspace.key] != nil {
                 .waitingForApproval
             } else if keys.contains(where: { running[$0]?.isFull == false }) {
                 .running
