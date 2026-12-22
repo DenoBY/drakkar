@@ -17,7 +17,10 @@ struct Spinner: View {
                 .rotationEffect(.degrees(turning ? 360 : 0))
                 // Only the turn animates: a transaction around the start would also move the ring with its line's
                 // layout, off the middle of the text.
-                .animation(.linear(duration: SpinnerMetrics.secondsPerTurn).repeatForever(autoreverses: false), value: turning)
+                .animation(
+                    .linear(duration: SpinnerMetrics.secondsPerTurn).repeatForever(autoreverses: false),
+                    value: turning
+                )
         }
         .frame(width: SpinnerMetrics.diameter, height: SpinnerMetrics.diameter)
         .onAppear { turning = true }
