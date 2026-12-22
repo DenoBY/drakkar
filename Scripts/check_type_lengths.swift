@@ -42,7 +42,8 @@ func lengths(in file: URL) -> [String: Int] {
         }
         let name = String(line[range])
         var end = index
-        while end < lines.count, !lines[end].hasPrefix("}"), !lines[end].hasSuffix("{}") { end += 1 }
+        let endsOnItsLine = line.hasSuffix("{}") || line.hasSuffix("}")
+        while !endsOnItsLine, end < lines.count, !lines[end].hasPrefix("}") { end += 1 }
         found[name, default: 0] += lines[index...min(end, lines.count - 1)].filter(isCode).count
         index = end + 1
     }
