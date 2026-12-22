@@ -1,10 +1,27 @@
 import CoreServices
 import DrakkarModel
 import Foundation
+import Synchronization
 
 /// ``FolderWatcher`` on FSEvents: how this Mac's host follows folders.
 package struct FSEventsWatcher: FolderWatcher {
-    package init() {}
+    private static let log = DrakkarLog(.host)
+    private static let longestRetry = Duration.seconds(5)
+
+    /// Whether FSEvents may be asked for a stream now; a test refuses in its place.
+    private let mayStart: @Sendable () -> Bool
+    private let firstRetry: Duration
+
+    package init() {
+        self.init(firstRetry: .milliseconds(100)) { true }
+    }
+
+    /// Creates a watcher that asks FSEvents for a stream only when `mayStart` allows, as FSEvents itself refuses a
+    /// process that runs too many, and tries again after `firstRetry`, twice as long after each refusal.
+    package init(firstRetry: Duration, mayStart: @escaping @Sendable () -> Bool) {
+        self.firstRetry = firstRetry
+        self.mayStart = mayStart
+    }
 
     /// A duration in seconds, as FSEvents takes its latency.
     private static func seconds(_ duration: Duration) -> CFTimeInterval {
@@ -17,47 +34,97 @@ package struct FSEventsWatcher: FolderWatcher {
         // later on a loaded Mac, and what changed meanwhile comes from its history. So the tree is followed from the
         // moment this returns, as ``FolderWatcher`` promises.
         let since = FSEventsGetCurrentEventId()
+        let path = root.path(percentEncoded: false)
+        let (mayStart, firstRetry) = (mayStart, firstRetry)
         return AsyncStream { continuation in
-            let info = Unmanaged.passRetained(EventSink(continuation)).toOpaque()
-            var context = FSEventStreamContext(
-                version: 0,
-                info: info,
-                retain: nil,
-                release: { info in
-                    if let info { Unmanaged<EventSink>.fromOpaque(info).release() }
-                },
-                copyDescription: nil
-            )
-            let flags = FSEventStreamCreateFlags(
-                kFSEventStreamCreateFlagUseCFTypes | kFSEventStreamCreateFlagFileEvents
-                    | kFSEventStreamCreateFlagWatchRoot
-            )
-            guard
-                let stream = FSEventStreamCreate(
-                    nil,
-                    { _, info, count, paths, flags, _ in
-                        guard let info else { return }
-                        Unmanaged<EventSink>.fromOpaque(info).takeUnretainedValue()
-                            .deliver(count: count, paths: paths, flags: flags)
-                    },
-                    &context,
-                    [root.path(percentEncoded: false)] as CFArray,
-                    since,
-                    Self.seconds(latency),
-                    flags
-                )
-            else {
-                // The context's release callback is not called when creation fails.
-                Unmanaged<EventSink>.fromOpaque(info).release()
-                continuation.finish()
+            let start = { mayStart() ? Self.start(path, since: since, latency: latency, into: continuation) : nil }
+            if let stream = start() {
+                continuation.onTermination = { _ in stream.stop() }
                 return
             }
-            let handle = EventStream(stream)
-            FSEventStreamSetDispatchQueue(stream, handle.queue)
-            FSEventStreamStart(stream)
-            continuation.onTermination = { _ in handle.stop() }
+            // FSEvents starts 512 streams a process and refuses the next until one stops: the watch starts once it
+            // can, and its history since the call tells what changed meanwhile.
+            Self.log.error("FSEvents started no stream; trying again", detail: path)
+            let late = Mutex(LateStart())
+            let retry = Task {
+                var pause = firstRetry
+                while (try? await Task.sleep(for: pause)) != nil {
+                    if let stream = start() {
+                        let endedMeanwhile = late.withLock { late in
+                            late.stream = stream
+                            return late.ended
+                        }
+                        if endedMeanwhile { stream.stop() }
+                        return
+                    }
+                    pause = min(pause * 2, Self.longestRetry)
+                }
+            }
+            continuation.onTermination = { _ in
+                retry.cancel()
+                late.withLock { late in
+                    late.ended = true
+                    return late.stream
+                }?.stop()
+            }
         }
     }
+
+    /// Starts a stream of the changes under `path` since `since`, `nil` when FSEvents makes or starts none.
+    private static func start(
+        _ path: String,
+        since: FSEventStreamEventId,
+        latency: Duration,
+        into continuation: AsyncStream<[FileEvent]>.Continuation
+    ) -> EventStream? {
+        let info = Unmanaged.passRetained(EventSink(continuation)).toOpaque()
+        var context = FSEventStreamContext(
+            version: 0,
+            info: info,
+            retain: nil,
+            release: { info in
+                if let info { Unmanaged<EventSink>.fromOpaque(info).release() }
+            },
+            copyDescription: nil
+        )
+        let flags = FSEventStreamCreateFlags(
+            kFSEventStreamCreateFlagUseCFTypes | kFSEventStreamCreateFlagFileEvents
+                | kFSEventStreamCreateFlagWatchRoot
+        )
+        guard
+            let stream = FSEventStreamCreate(
+                nil,
+                { _, info, count, paths, flags, _ in
+                    guard let info else { return }
+                    Unmanaged<EventSink>.fromOpaque(info).takeUnretainedValue()
+                        .deliver(count: count, paths: paths, flags: flags)
+                },
+                &context,
+                [path] as CFArray,
+                since,
+                Self.seconds(latency),
+                flags
+            )
+        else {
+            // The context's release callback is not called when creation fails.
+            Unmanaged<EventSink>.fromOpaque(info).release()
+            return nil
+        }
+        let handle = EventStream(stream)
+        FSEventStreamSetDispatchQueue(stream, handle.queue)
+        guard FSEventStreamStart(stream) else {
+            FSEventStreamInvalidate(stream)
+            FSEventStreamRelease(stream)
+            return nil
+        }
+        return handle
+    }
+}
+
+/// A stream that started after its watch was asked for, and whether the watch ended before it did.
+private struct LateStart {
+    var stream: EventStream?
+    var ended = false
 }
 
 /// Target of the FSEvents callback.
