@@ -158,6 +158,11 @@ package final class WorkspaceGroups {
         entry.marker?.groupID.map { app?.groupsApp.isBeingRestored($0) == true } ?? false
     }
 
+    func isRowBeingRestored(_ entry: ClassifiedWorktree) -> Bool {
+        let isShownInAWindow = owner == nil
+        return isShownInAWindow && isBeingRestored(entry)
+    }
+
     /// The branch of a project's main checkout, as its store last read it: a new worktree's default base.
     func mainBranch(of root: URL) -> String {
         if PathKey.normalized(root) == PathKey.normalized(model.project.root) { return model.main.branch ?? "HEAD" }

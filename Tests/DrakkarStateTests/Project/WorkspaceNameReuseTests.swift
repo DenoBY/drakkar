@@ -144,6 +144,7 @@ struct WorkspaceNameReuseTests {
         await running.undo.value
         let model = try groupModel(in: root)
         #expect(root.groups.workspaceGroup(of: model)?.members.count == repositories.count)
+        #expect(root.groupMembers(of: model).count == repositories.count)
     }
 
     @Test("Undo that brings back a part of a workspace of several repositories leaves no record of it")
