@@ -9,7 +9,6 @@ package final class SessionsMode: WorkAreaProvider {
     /// One store per project, shared by its work area and status bar; the work area keeps it alive.
     private let stores = NSMapTable<ProjectStore, SessionsStore>.weakToWeakObjects()
 
-    /// Creates the provider for ``WindowHooks/sessions``.
     package init() {}
 
     /// The machines of the sessions, for their labels and the Machine filter; `nil` lists this Mac's alone.
