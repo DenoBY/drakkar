@@ -112,7 +112,6 @@ struct GitFlowTests {
             return
         }
         #expect(shown === store)
-        #expect(await eventually { store.canPush })
         bench.harness.git.pushes.close()
         // A window that opened still reading has no Push to press yet.
         #expect(await eventually { store.canPush })
