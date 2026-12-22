@@ -11,7 +11,8 @@ HEAVY_RUNS=1
 # The user's own temporary folder, not TMPDIR: site_shots.sh and promo.sh run with TMPDIR=/tmp, and a lock there
 # would not see a normal run's.
 locks_folder() {
-    ml_folder=$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null)
+    # Linux has no such variable: getconf fails there, which under set -e would end this with no folder printed.
+    ml_folder=$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null) || ml_folder=""
     ml_folder=${ml_folder:-/tmp}
     printf '%s' "${ml_folder%/}"
 }
@@ -58,13 +59,21 @@ release_lock_folder() {
 }
 
 # wait_for_lock <what is waited for> <owner> <lock…>: takes the first free lock, waiting while live runs hold them all,
-# and sets taken_lock. Says whom it waits for, again when they change, and how long it waited.
+# and sets taken_lock; ends the script where no lock can be made. Says whom it waits for, again when they change, and
+# how long it waited.
 wait_for_lock() {
     ml_what=$1
     ml_owner=$2
     shift 2
     ml_told=""
     ml_since=$(date +%s)
+    for ml_lock in "$@"; do
+        # mkdir fails there forever, which looks like a lock another run holds.
+        [ -w "${ml_lock%/*}/" ] || {
+            echo "Cannot make the lock $ml_lock: its folder is not writable." >&2
+            exit 1
+        }
+    done
     while :; do
         for ml_lock in "$@"; do
             if take_lock "$ml_lock" "$ml_owner"; then

@@ -315,8 +315,14 @@ extension CLIGitClient {
     private func restore(_ stash: String, in repository: URL) async throws -> UncommittedRestore {
         // Something else may have stashed meanwhile; then ours is not stash@{0} and pop would take theirs.
         guard try await stashTop(in: repository) == stash else { return .keptInStash(commit: stash) }
-        let pop = try await git(["stash", "pop", "--index", "--quiet"], in: repository, accepting: [0, 1])
-        return pop.succeeded ? .restored : .keptInStash(commit: stash)
+        // Changes that cannot come back end git with 1 up to 2.54 and with 128 in 2.56, and the merge is in by now: an
+        // error here would say it is not.
+        let pop = try await git(["stash", "pop", "--index", "--quiet"], in: repository, accepting: [0, 1, 128])
+        guard pop.succeeded else {
+            log.error("git stash pop failed: the changes stay in the stash", detail: Self.tail(pop.stderrText))
+            return .keptInStash(commit: stash)
+        }
+        return .restored
     }
 
     /// Puts the uncommitted changes in `stash` back after a merge that changed nothing.

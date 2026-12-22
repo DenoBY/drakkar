@@ -12,29 +12,30 @@ struct ServerGatewayConformanceTests {
     func theGatewayDoesAsOnEveryMachine(_ check: GatewayCheck) async throws {
         try await check.run(on: ServerGatewayMachine())
     }
+
+    @Test(.enabled(if: LoopbackHTTPServer.curlAvailable, "curl is not installed"), arguments: GatewayCheck.http)
+    func theGatewayDoesSoOverRealHTTP(_ check: GatewayCheck) async throws {
+        try await check.run(on: ServerGatewayMachine(realHTTP: true))
+    }
 }
 
 private struct ServerGatewayMachine: GatewayMachine {
-    /// Runs `ssh` as the check plays it, `curl` as ``FakeCurl`` does and a server as the tests run programs.
     private struct Processes: ProcessRunner {
         let ssh: any ProcessRunner
-        let curl: FakeCurl
+        let curl: any ProcessRunner
 
         func stream(_ request: ProcessRequest) -> AsyncThrowingStream<ProcessEvent, any Error> {
             request.arguments.first == "ssh" ? ssh.stream(request) : curl.stream(request)
         }
     }
 
+    var realHTTP = false
+
     func stand(_ setup: GatewaySetup) async throws -> GatewayStand {
         let store = ConnectionStore(folder: nil, log: .silent)
         let journal = ConnectionCallJournal(inMachineFolder: setup.folder, log: .silent)
-        let curl = FakeCurl { request in
-            let message = try? JSONDecoder().decode(JSONValue.self, from: Data(request.body.utf8))
-            let reply = setup.http(
-                GatewaySetup.HTTPAsk(authorization: request.headers["Authorization"], message: message)
-            )
-            return FakeCurl.Answer(status: reply.status, headers: reply.headers, body: reply.body)
-        }
+        let server = try realHTTP ? LoopbackHTTPServer { Self.reply(to: $0, by: setup) } : nil
+        let curl: any ProcessRunner = server == nil ? Self.fakeCurl(setup) : TestProcesses()
         let gateway = MachineConnectionGateway.server(
             connections: ServerAutomationConnections(store: store, program: "/bin/false", log: .silent),
             processes: Processes(ssh: setup.ssh, curl: curl),
@@ -45,8 +46,12 @@ private struct ServerGatewayMachine: GatewayMachine {
             callLimit: setup.callLimit,
             idleLimit: setup.idleLimit
         )
-        let address = "https://mcp.example.test/mcp"
-        return GatewayStand(gateway: gateway, journal: journal, address: address) { connection, values, binding in
+        return GatewayStand(
+            gateway: gateway,
+            journal: journal,
+            address: server?.address ?? "https://mcp.example.test/mcp",
+            kept: server
+        ) { connection, values, binding in
             var synced = try connection.synced(binding: binding)
             if case .ssh(let server) = connection.kind {
                 synced.keyPath = "~/.ssh/app_ed25519"
@@ -62,5 +67,26 @@ private struct ServerGatewayMachine: GatewayMachine {
                 )
             }
         }
+    }
+
+    private static func fakeCurl(_ setup: GatewaySetup) -> FakeCurl {
+        FakeCurl { request in
+            let reply = setup.http(ask(authorization: request.headers["Authorization"], body: Data(request.body.utf8)))
+            return FakeCurl.Answer(status: reply.status, headers: reply.headers, body: reply.body)
+        }
+    }
+
+    private static func reply(to request: LoopbackHTTPServer.Request, by setup: GatewaySetup)
+        -> LoopbackHTTPServer.Reply
+    {
+        let reply = setup.http(ask(authorization: request.headersByLowercaseName["authorization"], body: request.body))
+        return LoopbackHTTPServer.Reply(status: reply.status, headers: reply.headers, body: reply.body)
+    }
+
+    private static func ask(authorization: String?, body: Data) -> GatewaySetup.HTTPAsk {
+        GatewaySetup.HTTPAsk(
+            authorization: authorization,
+            message: try? JSONDecoder().decode(JSONValue.self, from: body)
+        )
     }
 }
