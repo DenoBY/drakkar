@@ -69,6 +69,32 @@ struct ConnectionSignInTests {
 
     // MARK: - What the Mac asks
 
+    @Test("A client its authorization server forgot is offered no more, after a restart of the host too")
+    func clientUnknown() async throws {
+        let temp = try TempFolder()
+        let folder = temp.url.appending(path: ConnectionStore.folderName)
+        let first = InProcessHost(role: .server, connections: ConnectionStore(folder: folder, log: .silent))
+        let connections = HostConnections(client: try await Self.client(of: first))
+        try await connections.put(Self.atlassian)
+        try await connections.putSignIn(Self.record(), of: "atlassian")
+
+        try await connections.noteClientUnknown("client-of-another-sign-in", of: "atlassian")
+        #expect(try await connections.signIns().first?.client?.clientId == "client-1")
+
+        try await connections.noteClientUnknown("client-1", of: "atlassian")
+        let restarted = InProcessHost(role: .server, connections: ConnectionStore(folder: folder, log: .silent))
+        for host in [first, restarted] {
+            let kept = try #require(try await HostConnections(client: Self.client(of: host)).signIns().first)
+            #expect(kept.client == nil)
+            #expect(kept.status == .signedIn(at: Self.now))
+        }
+
+        try await connections.noteClientUnknown("client-1", of: "none-kept")
+        await #expect(throws: HostError.refused(.invalidName)) {
+            try await connections.noteClientUnknown("client-1", of: "../atlassian")
+        }
+    }
+
     @Test("A sync leaves the sign-in be; rename moves it; Sign out and delete revoke it and keep the client")
     func keptApart() async throws {
         let temp = try TempFolder()

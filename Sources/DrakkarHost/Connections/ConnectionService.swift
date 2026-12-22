@@ -51,7 +51,7 @@ struct ConnectionService: CallService {
             try await store.deleteSecrets(keys)
         case .checkKey(let path):
             return .value(Self.checkKey(at: path, home: home))
-        case .signInList, .signInPut, .signInDelete, .signInRename:
+        case .signInList, .signInPut, .signInDelete, .signInRename, .signInClientUnknown:
             return try await answerSignIn(request)
         }
         return .value(Empty())
@@ -71,6 +71,9 @@ struct ConnectionService: CallService {
         case .signInRename(let from, let to):
             try Self.checkNames([from, to])
             try await signIns.rename(from: from, to: to)
+        case .signInClientUnknown(let connection, let clientId):
+            try Self.checkNames([connection])
+            try await signIns.noteClientUnknown(clientId, of: connection)
         default:
             break
         }

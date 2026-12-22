@@ -40,6 +40,7 @@ struct ConnectionSignInCallTests {
             .signInPut(connection: "atlassian", record: record): "connection.signIn.put",
             .signInDelete(connection: "atlassian"): "connection.signIn.delete",
             .signInRename(from: "atlassian", to: "work.atlassian"): "connection.signIn.rename",
+            .signInClientUnknown(connection: "atlassian", clientId: "client-1"): "connection.signIn.clientUnknown",
         ]
         for (call, method) in methods {
             #expect(call.method == method)

@@ -48,6 +48,7 @@ package struct SignInStand: Sendable {
     package let record: @Sendable (String) async throws -> MCPSignIn?
     package let authorization: Authorization
     package let signOut: @Sendable (String) async throws -> Void
+    package let noteClientUnknown: @Sendable (_ clientId: String, _ connection: String) async throws -> Void
     package let rename: @Sendable (_ from: String, _ to: String) async throws -> Void
     package let deleteAndAwaitRevocation: @Sendable (String) async throws -> Void
     private let keptWhileTheTestRuns: any Sendable
@@ -63,6 +64,7 @@ package struct SignInStand: Sendable {
         record: @escaping @Sendable (String) async throws -> MCPSignIn?,
         authorization: @escaping Authorization,
         signOut: @escaping @Sendable (String) async throws -> Void,
+        noteClientUnknown: @escaping @Sendable (_ clientId: String, _ connection: String) async throws -> Void,
         rename: @escaping @Sendable (_ from: String, _ to: String) async throws -> Void,
         delete: @escaping @Sendable (String) async throws -> Void
     ) {
@@ -76,6 +78,7 @@ package struct SignInStand: Sendable {
         self.record = record
         self.authorization = authorization
         self.signOut = signOut
+        self.noteClientUnknown = noteClientUnknown
         self.rename = rename
         deleteAndAwaitRevocation = delete
     }

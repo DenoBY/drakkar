@@ -36,6 +36,9 @@ package enum ConnectionCall: Codable, Hashable, Sendable {
     case signInDelete(connection: String)
     /// Moves the sign-in of a connection the user renamed; one the host does not keep is no failure.
     case signInRename(from: String, to: String)
+    /// Has the host offer the client `clientId`, which its authorization server forgot, to no sign-in again; one it
+    /// does not keep is no failure.
+    case signInClientUnknown(connection: String, clientId: String)
 
     /// The method's name.
     package var method: String {
@@ -51,6 +54,7 @@ package enum ConnectionCall: Codable, Hashable, Sendable {
         case .signInPut: "connection.signIn.put"
         case .signInDelete: "connection.signIn.delete"
         case .signInRename: "connection.signIn.rename"
+        case .signInClientUnknown: "connection.signIn.clientUnknown"
         }
     }
 
@@ -58,7 +62,8 @@ package enum ConnectionCall: Codable, Hashable, Sendable {
     package var changesState: Bool {
         switch self {
         case .list, .secretList, .checkKey, .signInList: false
-        case .put, .delete, .secretPut, .secretDelete, .signInPut, .signInDelete, .signInRename: true
+        case .put, .delete, .secretPut, .secretDelete, .signInPut, .signInDelete, .signInRename, .signInClientUnknown:
+            true
         }
     }
 }
@@ -173,6 +178,10 @@ package struct HostConnections: Sendable {
     /// Moves the host's sign-in to a renamed connection.
     package func renameSignIn(from: String, to: String) async throws(HostError) {
         _ = try await call(.signInRename(from: from, to: to), as: Empty.self)
+    }
+
+    package func noteClientUnknown(_ clientId: String, of connection: String) async throws(HostError) {
+        _ = try await call(.signInClientUnknown(connection: connection, clientId: clientId), as: Empty.self)
     }
 
     private func call<Result: Codable & Sendable>(_ call: ConnectionCall, as type: Result.Type) async throws(HostError)

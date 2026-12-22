@@ -439,27 +439,58 @@ package final class ConnectionSignInsStore {
                 note(status, of: key, tellsExpiry: false)
                 connections?.testing.test(key.connection)
             case .server(let name):
-                guard client(of: name) != nil else { throw Self.unanswered(name) }
-                let place = MCPSignInPlace.server(name: name, previous: servers[name]?[key.connection]?.client)
-                let record = try await signIn(key, server: server, place: place, id: id, services: services)
-                // Re-check after await: the server may have stopped answering while the browser was open.
-                guard attempts[key]?.id == id else { return }
-                guard let client = client(of: name) else { throw Self.unanswered(name) }
-                do throws(HostError) {
-                    try await HostConnections(client: client).putSignIn(record, of: key.connection)
-                } catch {
-                    Self.log.error("A server did not keep its sign-in", error: error, context: name)
-                    throw Self.unanswered(name)
-                }
-                guard end(key, id: id) else { return }
-                take(
-                    .changed(ConnectionSignInState(connection: key.connection, record: record, serverURL: server.url)),
-                    from: name
-                )
+                try await signIn(key, onServer: name, server: server, id: id, services: services)
             }
         } catch {
             guard end(key, id: id) else { return }
             failures[key] = error
+        }
+    }
+
+    private func signIn(
+        _ key: ConnectionSignInKey,
+        onServer name: String,
+        server: MCPHTTPServer,
+        id: UUID,
+        services: AutomationServices
+    ) async throws(ConnectionSignInFailure) {
+        guard client(of: name) != nil else { throw Self.unanswered(name) }
+        let previous = servers[name]?[key.connection]?.client
+        let place = MCPSignInPlace.server(name: name, previous: previous)
+        let record: MCPSignIn
+        do throws(ConnectionSignInFailure) {
+            record = try await signIn(key, server: server, place: place, id: id, services: services)
+        } catch {
+            if let previous, services.signIns.wasForgotten(previous) {
+                tellForgotten(previous, of: key.connection, to: name)
+            }
+            throw error
+        }
+        // Re-check after await: the server may have stopped answering while the browser was open.
+        guard attempts[key]?.id == id else { return }
+        guard let client = client(of: name) else { throw Self.unanswered(name) }
+        do throws(HostError) {
+            try await HostConnections(client: client).putSignIn(record, of: key.connection)
+        } catch {
+            Self.log.error("A server did not keep its sign-in", error: error, context: name)
+            throw Self.unanswered(name)
+        }
+        guard end(key, id: id) else { return }
+        take(
+            .changed(ConnectionSignInState(connection: key.connection, record: record, serverURL: server.url)),
+            from: name
+        )
+    }
+
+    /// Not waited for: a host too old for the call, or one that went away, must not hold up the sign-in.
+    private func tellForgotten(_ client: MCPOAuthClient, of connection: String, to server: String) {
+        guard let host = self.client(of: server) else { return }
+        Task {
+            do throws(HostError) {
+                try await HostConnections(client: host).noteClientUnknown(client.clientId, of: connection)
+            } catch {
+                Self.log.error("A server did not mark its client as unknown", error: error, context: server)
+            }
         }
     }
 

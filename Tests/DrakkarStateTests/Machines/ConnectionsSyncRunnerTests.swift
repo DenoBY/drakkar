@@ -31,8 +31,14 @@ struct SyncServer {
     ///   - machines: The machines.
     ///   - name: Its name.
     ///   - syncs: Whether the user agreed to sync connections to it.
+    ///   - log: Keeps the calls its client sends, and has the host refuse some.
     /// - Throws: `HostError` when its client does not connect.
-    init(adding machines: MachineStore, named name: String = "dev-1", syncs: Bool = true) async throws {
+    init(
+        adding machines: MachineStore,
+        named name: String = "dev-1",
+        syncs: Bool = true,
+        log: HostCallLog? = nil
+    ) async throws {
         self.name = name
         host = LocalHost.inProcess(connections: ConnectionStore(folder: nil, log: DrakkarLog.silent))
         client = HostClient(
@@ -42,7 +48,8 @@ struct SyncServer {
                 requiresExactBuild: true
             )
         )
-        let result = try await client.connect(over: await host.connect())
+        let transport = await host.connect()
+        let result = try await client.connect(over: log?.wrap(transport) ?? transport)
         hostId = result.hostId
         var saved = SavedServer(name: name, address: "dev@\(name)", syncConnections: syncs, setupFinished: true)
         saved.hostId = result.hostId.rawValue
