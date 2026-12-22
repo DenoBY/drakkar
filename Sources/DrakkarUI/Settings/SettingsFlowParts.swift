@@ -143,7 +143,7 @@ enum FlowIcon {
         case .skill: .book
         case .role: .person
         case .roleDone: .circleCheck
-        case .messageCommand: .flowPrompt
+        case .messageCommand: .terminal
         case .toolCheck: .shieldCheck
         case .finishCheck: .flag
         case .rawHook: .plug
@@ -437,8 +437,7 @@ struct FlowFileIcon: View {
                 SettingsIcon(.terminal)
                     .icon(
                         size: lineIcon,
-                        color: Theme.Color.textMuted.color,
-                        lineWidth: Icon.terminal.strokeWidth
+                        color: Theme.Color.textMuted.color
                     )
             } else if let type = FileType.of(path), let image = FileIcon.image(type, scale: 2) {
                 Image(nsImage: image).resizable()

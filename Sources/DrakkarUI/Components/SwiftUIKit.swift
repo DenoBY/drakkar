@@ -129,15 +129,14 @@ private struct KitButtonLabel: View {
         HStack(spacing: isRow ? DesignTokens.Space.s10 : DesignTokens.Space.s6) {
             if let icon = button.icon {
                 SettingsIcon(icon)
-                    .icon(size: ButtonMetrics.labelIcon, color: foreground, lineWidth: icon.strokeWidth)
+                    .icon(size: ButtonMetrics.labelIcon, color: foreground)
             }
             title(foreground)
             if button.opensMenu {
                 SettingsIcon(.chevronDown)
                     .icon(
                         size: ButtonMetrics.trailingIcon,
-                        color: Theme.Color.textMuted.color,
-                        lineWidth: Icon.chevronDown.strokeWidth
+                        color: Theme.Color.textMuted.color
                     )
             }
         }
@@ -341,8 +340,7 @@ struct KitCloseButton: View {
             SettingsIcon(.close)
                 .icon(
                     size: StripMetrics.closeIcon,
-                    color: (hovering ? Theme.Color.textPrimary : Theme.Color.textMuted).color,
-                    lineWidth: Icon.close.strokeWidth
+                    color: (hovering ? Theme.Color.textPrimary : Theme.Color.textMuted).color
                 )
                 .frame(width: Self.side, height: Self.side)
                 .background(
@@ -372,7 +370,7 @@ struct KitWarning: View {
         let shape = RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
         HStack(alignment: .firstTextBaseline, spacing: DesignTokens.Space.s8) {
             SettingsIcon(icon)
-                .icon(size: KitWarningMetrics.icon, color: Theme.Color.statusWaiting.color, lineWidth: icon.strokeWidth)
+                .icon(size: KitWarningMetrics.icon, color: Theme.Color.statusWaiting.color)
                 .alignmentGuide(.firstTextBaseline) { $0[.bottom] - KitWarningMetrics.iconDrop }
             Text(text)
                 .font(fonts.body)
@@ -595,7 +593,6 @@ private struct OutputBlock: View {
 /// middle of the area.
 struct KitEmptyState<Actions: View>: View {
     var icon: Icon?
-    var iconLineWidth = Metrics.iconStroke
     var title: String
     var message: String?
     /// The widest the text column gets.
@@ -609,8 +606,7 @@ struct KitEmptyState<Actions: View>: View {
                 SettingsIcon(icon)
                     .icon(
                         size: EmptyStateMetrics.icon,
-                        color: Theme.Color.borderControl.color,
-                        lineWidth: iconLineWidth
+                        color: Theme.Color.borderControl.color
                     )
                     .padding(.bottom, EmptyStateMetrics.iconGap)
             }

@@ -201,7 +201,6 @@ struct SettingsMachinesPage: View {
     private func empty(_ machines: MachinesModel) -> some View {
         KitEmptyState(
             icon: .server,
-            iconLineWidth: Icon.server.strokeWidth,
             title: "No servers yet",
             message:
                 "Connect a Linux server you can ssh into. Drakkar sets it up, and agents there keep working while "

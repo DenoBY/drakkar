@@ -427,7 +427,7 @@ package class ChromeButton: NSControl {
     }
 
     private func drawIcon(_ icon: Icon, in rect: NSRect) {
-        icon.draw(in: rect, color: foreground.nsColor, lineWidth: icon.strokeWidth)
+        icon.draw(in: rect, color: foreground.nsColor)
     }
 
     // MARK: - Mouse

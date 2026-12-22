@@ -20,7 +20,6 @@ enum FavouriteStar {
         Icon.star.draw(
             in: rect,
             color: color,
-            lineWidth: Icon.star.strokeWidth,
             fill: isFavourite ? color : nil,
             fillRule: .winding
         )

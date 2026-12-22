@@ -7,7 +7,6 @@ extension PathButton {
     /// selected-surface square while hovered; `×` of a joined conflict on the result's band only changes colour.
     static func mergeRow(_ icon: Icon, color: RGBA = Theme.Color.textBody, fillsOnHover: Bool = true) -> PathButton {
         let look = Look(
-            lineWidth: nil,
             fill: fillsOnHover ? .whileHovered : .never,
             fillRadius: CGFloat(DesignTokens.Radius.xs),
             hoverColor: Theme.Color.textPrimary

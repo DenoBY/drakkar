@@ -53,8 +53,7 @@ package enum FileIcon {
             guard let image = image(type, scale: scale) else {
                 Icon.file.draw(
                     in: centred(min(outlineSize, rect.width), in: rect, scale: 1),
-                    color: outlineColor.nsColor,
-                    lineWidth: Icon.file.strokeWidth
+                    color: outlineColor.nsColor
                 )
                 return
             }

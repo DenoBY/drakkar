@@ -333,7 +333,7 @@ private final class CheckoutRowPainter {
         let muted = isSelected ? Theme.Color.textBody : Theme.Color.textMuted
         var x = rect.minX + DesignTokens.Space.s8
         GitIconView.draw(
-            target.kind == .tag ? .gitTag : (target.kind == .commit ? .commit : .branch),
+            target.kind == .tag ? .tag : (target.kind == .commit ? .commit : .branch),
             color: isRef ? Theme.Color.statusRemote : muted,
             in: NSRect(x: x, y: rect.minY + (rect.height - size) / 2, width: size, height: size)
         )

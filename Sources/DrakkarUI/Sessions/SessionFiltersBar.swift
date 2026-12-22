@@ -25,8 +25,7 @@ final class SessionFiltersBar: Panel, NSTextFieldDelegate {
     private let queryIcon = PathIconView(
         .search,
         size: SessionListMetrics.queryIcon,
-        color: Theme.Color.textMuted,
-        lineWidth: SessionGlyph.lineWidth
+        color: Theme.Color.textMuted
     )
     private let query = PlainField(font: Typography.row, placeholder: "Filter by title or branch")
     private let clear = SessionButton(look: .icon, glyph: .close, glyphSize: SessionListMetrics.clearIcon)
@@ -319,6 +318,7 @@ private final class FilterToggle: Panel {
     /// What shows the toggle is on: a ticked box, or a star filled in accent text.
     enum Mark {
         case checkbox
+        case star
 
         var side: CGFloat {
             switch self {
@@ -326,7 +326,6 @@ private final class FilterToggle: Panel {
             case .star: SessionListMetrics.toggleStar
             }
         }
-        case star
     }
 
     var onFlip: (() -> Void)?

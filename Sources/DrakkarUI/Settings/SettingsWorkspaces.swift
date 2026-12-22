@@ -13,7 +13,6 @@ enum WorkspacesSettingsMetrics {
     static let chipTrailing: CGFloat = DesignTokens.Space.s6
     static let chipsWidth = Scale.length(560)
     static let chipClose: CGFloat = 11
-    static let chipCloseStroke: CGFloat = 2
     static let addWidth = Scale.length(120)
     static let rowIcon: CGFloat = 13
 }
@@ -74,8 +73,7 @@ struct BranchTypesField: View {
                 SettingsIcon(.close)
                     .icon(
                         size: WorkspacesSettingsMetrics.chipClose,
-                        color: Theme.Color.textMuted.color,
-                        lineWidth: WorkspacesSettingsMetrics.chipCloseStroke
+                        color: Theme.Color.textMuted.color
                     )
                     .contentShape(Rectangle())
             }

@@ -39,8 +39,7 @@ final class SessionScreen: Panel, TranscriptViewDelegate, NSTextFieldDelegate {
     private let findIcon = PathIconView(
         .search,
         size: SessionListMetrics.queryIcon,
-        color: Theme.Color.textMuted,
-        lineWidth: SessionGlyph.lineWidth
+        color: Theme.Color.textMuted
     )
     private let findField = PlainField(font: Typography.monoRow, placeholder: "Find")
     private let matchLabel = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textBody)
@@ -574,7 +573,7 @@ private final class BackLink: PressControl {
             width: Dims.backChevron,
             height: Dims.backChevron
         )
-        Icon.chevronLeft.draw(in: chevron, color: color, lineWidth: SessionGlyph.lineWidth)
+        Icon.chevronLeft.draw(in: chevron, color: color)
         let size = (title as NSString).size(withAttributes: attributes)
         (title as NSString).draw(
             at: NSPoint(x: chevron.maxX + Dims.backGap, y: (bounds.height - size.height) / 2),

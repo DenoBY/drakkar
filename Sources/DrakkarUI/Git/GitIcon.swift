@@ -39,7 +39,6 @@ final class GitIconView: NSView {
         icon.draw(
             in: rect,
             color: color.nsColor,
-            lineWidth: Metrics.iconStroke,
             fill: fill?.nsColor,
             fillRule: .winding
         )
