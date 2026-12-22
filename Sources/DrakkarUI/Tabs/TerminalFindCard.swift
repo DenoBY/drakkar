@@ -95,8 +95,8 @@ package final class TerminalFindCard: Surface, NSTextFieldDelegate {
         font: DesignTokens.Text.monoHint.nsFont,
         color: Theme.Color.textBody
     )
-    private let older = PathButton(path: FilesIcon.chevronUp, iconSize: FilesMetrics.tabIcon)
-    private let newer = PathButton(path: FilesIcon.chevronDown, iconSize: FilesMetrics.tabIcon)
+    private let older = PathButton(.chevronUp, iconSize: FilesMetrics.tabIcon)
+    private let newer = PathButton(.chevronDown, iconSize: FilesMetrics.tabIcon)
     private let close = ChromeButton(icon: .close, style: .toolbar)
 
     init() {

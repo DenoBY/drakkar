@@ -123,7 +123,7 @@ private struct ProxyListRow: View {
             HStack(spacing: DesignTokens.Space.s10) {
                 MachineIcon(icon: machine.icon, color: isSelected ? Theme.Color.textBody : Theme.Color.textMuted)
                 VStack(alignment: .leading, spacing: ConnectionsMetrics.rowLineGap) {
-                    Text(machine.name).font(fonts.body).fontWeight(.medium)
+                    Text(machine.name).font(fonts.font(DesignTokens.Text.bodyStrong))
                         .foregroundStyle((isSelected ? Theme.Color.textPrimary : Theme.Color.textBody).color)
                         .lineLimit(1)
                     // `· loopback` stays whole: the address before it gives way.
@@ -301,7 +301,7 @@ struct ProxyWarning: View {
     var body: some View {
         VStack(alignment: .leading, spacing: DesignTokens.Space.s4) {
             HStack(alignment: .firstTextBaseline, spacing: DesignTokens.Space.s4) {
-                Text("!").fontWeight(.bold).foregroundStyle(Theme.Color.statusWaiting.color)
+                KitAlertMark()
                 Text(title).foregroundStyle(Theme.Color.textPrimary.color)
             }
             .font(fonts.field)
@@ -335,11 +335,11 @@ struct ProxyFields: View {
     var body: some View {
         let value = editor.value
         VStack(alignment: .leading, spacing: layout == .panel ? DesignTokens.Space.s12 : DesignTokens.Space.s8) {
-            row("Address") {
+            row(SettingsKey.proxyAddress.label) {
                 ProxyField(
                     editor: editor,
                     field: \.address,
-                    label: "Address",
+                    label: SettingsKey.proxyAddress.label,
                     placeholder: ProxyWords.addressPlaceholder,
                     width: ProxySettingsMetrics.wideField,
                     layout: layout,
@@ -351,11 +351,11 @@ struct ProxyFields: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            row("User") {
+            row(SettingsKey.proxySignIn.label) {
                 ProxyField(
                     editor: editor,
                     field: \.user,
-                    label: "User",
+                    label: SettingsKey.proxySignIn.label,
                     placeholder: ProxyWords.optional,
                     width: ProxySettingsMetrics.narrowField,
                     layout: layout
@@ -373,11 +373,11 @@ struct ProxyFields: View {
                 )
                 hint(layout == .panel ? ProxyWords.passwordHint(server: server) : ProxyWords.keychain)
             }
-            row("Bypass") {
+            row(SettingsKey.proxyBypass.label) {
                 ProxyField(
                     editor: editor,
                     field: \.bypass,
-                    label: "Bypass",
+                    label: SettingsKey.proxyBypass.label,
                     placeholder: ProxyWords.bypassPlaceholder,
                     width: ProxySettingsMetrics.wideField,
                     layout: layout
@@ -480,11 +480,11 @@ struct ProxyCheckRow: View {
         let why = says ?? blocker
         HStack(spacing: DesignTokens.Space.s8) {
             if why != nil || status?.dot == .working {
-                Text("Check").font(fonts.field).foregroundStyle(Theme.Color.textDisabled.color)
+                Text(SettingsKey.proxyCheck.label).font(fonts.field).foregroundStyle(Theme.Color.textDisabled.color)
                     .help(why ?? "")
             } else {
-                SettingsLink(title: "Check", font: fonts.field, hovers: true, action: check)
-                    .accessibilityLabel("Check")
+                SettingsLink(title: SettingsKey.proxyCheck.label, font: fonts.field, hovers: true, action: check)
+                    .accessibilityLabel(SettingsKey.proxyCheck.label)
             }
             if let says {
                 Text(says).font(fonts.small).foregroundStyle(Theme.Color.textMuted.color)

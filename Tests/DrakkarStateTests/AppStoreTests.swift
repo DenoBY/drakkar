@@ -712,7 +712,7 @@ struct WorkspaceRaceTests {
     func emptySlugRefused() async {
         let harness = Harness()
         let project = await harness.open()
-        await project.creations.newWorkspace(NewWorkspaceRequest(branchName: "!!!"))
+        await project.creations.newWorkspace(NewWorkspaceRequest(branchName: "!!!", agent: .claude))
         #expect(project.workspaces.isEmpty)
         #expect(harness.worktrees.createdOptions.withLock { $0.isEmpty })
         #expect(project.creations.pending.isEmpty)
@@ -841,9 +841,10 @@ struct PaneTreeTests {
             )
         }
         let projects = [GroupProject(projectRoot: URL(filePath: "/tmp/ivroshe/api"))]
-        #expect(error(NewWorkspaceRequest(branchName: "Refunds", projects: projects)).shownName == "refunds")
+        let named = NewWorkspaceRequest(branchName: "Refunds", agent: .claude, projects: projects)
+        #expect(error(named).shownName == "refunds")
         // Nothing typed: the folder's name, as the row would read.
-        #expect(error(NewWorkspaceRequest(projects: projects)).shownName == "ws-1")
-        #expect(error(NewWorkspaceRequest(branchName: "refunds")).shownName == "ws-1")
+        #expect(error(NewWorkspaceRequest(agent: .claude, projects: projects)).shownName == "ws-1")
+        #expect(error(NewWorkspaceRequest(branchName: "refunds", agent: .claude)).shownName == "ws-1")
     }
 }

@@ -86,7 +86,7 @@ extension ServerMachinesTests {
     private func go(_ machines: ServerMachines, _ name: String, through statuses: [RemoteHostClient.Status]) {
         var before: RemoteHostClient.Status?
         for status in statuses {
-            machines.tellLink(of: name, from: before, to: status)
+            machines.linkNews.tell(of: name, from: before, to: status)
             before = status
         }
     }

@@ -4,6 +4,14 @@ import DrakkarServices
 import Foundation
 import Observation
 
+@MainActor
+package protocol CommitFileDiffProject: AnyObject {
+    var gitClient: any GitClient { get }
+    func repositoryFolder(of name: String?) -> URL?
+}
+
+extension ProjectStore: CommitFileDiffProject {}
+
 /// What the tab of a file of a commit shows: the commit and the file's diff in it, read once.
 ///
 /// A commit does not change, so nothing reads it again; a tab brought back after a launch finds its commit gone when
@@ -34,11 +42,11 @@ package final class CommitFileDiff {
 
     package let file: CommitFileTab
     package private(set) var phase = Phase.loading
-    private weak var project: ProjectStore?
+    private weak var project: (any CommitFileDiffProject)?
     @ObservationIgnored private var loadTask: Task<Void, Never>?
 
     /// Creates the diff of `file`, read from the repository of `project` that holds its commit.
-    package init(_ file: CommitFileTab, project: ProjectStore) {
+    package init(_ file: CommitFileTab, project: any CommitFileDiffProject) {
         self.file = file
         self.project = project
     }
@@ -58,7 +66,7 @@ package final class CommitFileDiff {
             phase = .missing
             return
         }
-        let git = project.services.git
+        let git = project.gitClient
         let file = file
         do {
             guard try await git.revision("\(file.hash)^{commit}", in: folder) != nil else {

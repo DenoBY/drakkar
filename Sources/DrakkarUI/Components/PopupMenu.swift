@@ -155,6 +155,9 @@ package struct MenuItem {
     /// Makes the view of the left column in place of an icon or glyph, such as a project's status
     /// dot or a file's type icon.
     package var makeLeading: (() -> NSView)?
+    /// Makes what the row shows over its whole width in place of the icon, title and right columns, such as a
+    /// workspace's row of the sidebar; the ✓ column stays, and VoiceOver reads ``title``.
+    package var makeContent: (() -> any MenuRowContent)?
     /// A status dot right after the title, as on a tab.
     package var titleDot: DotStyle?
     /// A status at the far right, its word, when it says one, before its dot: an agent's in Send to.
@@ -1175,6 +1178,10 @@ extension PopupMenu: NSTextFieldDelegate {
     }
 }
 
+package protocol MenuRowContent: NSView {
+    func show(isLit: Bool)
+}
+
 /// One clickable row of a menu.
 final class MenuRowView: Surface {
     let item: MenuItem
@@ -1190,6 +1197,7 @@ final class MenuRowView: Surface {
             background = isLit ? Theme.Color.surfaceSelected : nil
             subtitle?.color = isLit ? Theme.Color.textBody : Theme.Color.textMuted
             showStar()
+            content?.show(isLit: isLit)
         }
     }
     /// Whether the row shows the selected fill: only while highlighted, under the pointer or the keys; a
@@ -1207,6 +1215,7 @@ final class MenuRowView: Surface {
     private let more: TextLabel?
     private let tick: TextLabel?
     private let subtitle: TextLabel?
+    private let content: (any MenuRowContent)?
     /// The tooltip over the star.
     private var starTip = ""
     private var starTipTag: NSView.ToolTipTag?
@@ -1299,10 +1308,16 @@ final class MenuRowView: Surface {
             TextLabel($0, style: DesignTokens.Text.caption, color: disabled ?? Theme.Color.textMuted)
         }
         tick = item.tick.map { MenuTick.label($0, color: disabled ?? Theme.Color.textBody) }
+        content = item.makeContent?()
         super.init(cornerRadius: DesignTokens.Radius.sm)
         toolTip = item.hint
-        [disclosure, iconView, title, titleDot, statusWord, statusDot, detail, note, tagView, more, tick, subtitle]
-            .compactMap(\.self).forEach(addSubview)
+        let columns: [NSView?] =
+            content.map { [tick, $0] }
+            ?? [
+                disclosure, iconView, title, titleDot, statusWord, statusDot, detail, note, tagView, more, tick,
+                subtitle,
+            ]
+        columns.compactMap(\.self).forEach(addSubview)
         background = isLit ? Theme.Color.surfaceSelected : nil
         showsPointingHand = item.isEnabled
         showStar()
@@ -1360,6 +1375,18 @@ final class MenuRowView: Surface {
 
     override func layout() {
         super.layout()
+        if let content { layOut(content) } else { layOutColumns() }
+    }
+
+    private func layOut(_ content: any MenuRowContent) {
+        if let tick { place(tick, x: MenuTick.left, height: bounds.height, width: MenuTick.column) }
+        content.frame = bounds
+        // The content sets its tooltip in its layout, and the pointer is over the row, not over it.
+        content.layoutSubtreeIfNeeded()
+        toolTip = content.toolTip ?? item.hint
+    }
+
+    private func layOutColumns() {
         // A row with a second line keeps the rest on the title's line at its top.
         let top = subtitle == nil ? 0 : MenuMetrics.twoLineTop
         let height = subtitle == nil ? bounds.height : MenuMetrics.twoLineTitle

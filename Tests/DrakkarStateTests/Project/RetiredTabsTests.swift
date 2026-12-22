@@ -112,7 +112,7 @@ struct RetiredTabsTests {
         let window = try #require(app.appWindows.window(of: fixture.project))
         let notifier = try #require(app.services.notifier as? FakeNotifier)
         app.noticeCenter.post(
-            .agent(AgentStateNotice(kind: .finished, place: "p · docs", body: "b")),
+            .agent(AgentStateNotice(kind: .finished, agent: .claude, place: "p · docs", body: "b")),
             category: .finished,
             from: NoticeSource(tab: tab.id),
             in: .project(window.id)

@@ -77,58 +77,24 @@ enum RunSetupDialog {
     /// agent's, moved from the repository's file, or allowed with scripts since changed), Run or Skip;
     /// one question for every workspace of a batch.
     static func make(_ approval: SetupApproval, project: ProjectStore) -> RunSetupSheet {
-        let intro = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textBody).wraps()
+        let intro = introLabel()
         let batch = DialogBox(padding: RunSetupMetrics.batchInsets)
-        let accessory = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textBody)
+        let accessory = accessoryLabel("")
         fill(intro: intro, batch: batch, accessory: accessory, approval: approval, project: project)
-        // The commands Run approves, not ones read later: the file may have changed since. A question
-        // of Run full setup may have no setup.
-        let setupCommand = approval.commands.setup ?? (approval.runs == .setup ? approval.command : nil)
-        let codes = [
-            ("Setup", setupCommand), ("Full setup", approval.commands.fullSetup),
-            ("Teardown", approval.commands.teardown),
-        ]
-        .compactMap { label, code in Self.nonEmpty(code).map { LabeledCode(label: label, code: $0) } }
-        var parts: [NSView] = [batch, intro] + codes
-        if !approval.changedFiles.isEmpty {
-            parts.append(
-                TextLabel(
-                    WorkspaceSettingsForm.changedScriptsNote(approval.changedFiles),
-                    style: DesignTokens.Text.monoSmall,
-                    color: Theme.Color.statusWaiting
-                )
-                .wraps()
-            )
-        }
-        parts.append(
-            TextLabel(
-                "Remembered for \(project.project.name). Ask again when the commands or the files in .drakkar/workspace/ change.",
-                style: DesignTokens.Text.small,
-                color: Theme.Color.textMuted
-            )
-            .wraps()
-        )
-        let skip = ChromeButton("Skip", style: .plain)
-        let run = ChromeButton("Run", style: .primary)
-        run.toolTip = "Runs them now and next time without asking"
-        let dialog = DialogView(
-            title: "Run this setup?",
-            accessory: accessory,
-            width: RunSetupMetrics.width,
-            body: SetupDialogBody(parts, stretching: codes.first),
-            hint: [.confirm("run"), .keys("Esc", "skip")],
-            buttons: [skip, run],
-            sizeKey: .runSetup
-        )
+        let codes = codes(approval.shownCommands, labelColor: Theme.Color.textMuted)
+        let parts: [NSView] =
+            [batch, intro] + codes + changedNotes(approval.changedFiles)
+            + [rememberedNote(for: project.project.name)]
         let hash = approval.hash
-        let approve = { [weak project] in
-            guard let project else { return }
-            Task { await project.setups.approveSetup(hash: hash) }
-        }
-        run.onPress = approve
-        dialog.onDefault = approve
-        skip.onPress = { [weak project] in project?.setups.skipSetup(hash: hash) }
-        dialog.onCancel = { [weak project] in project?.setups.skipSetup(hash: hash) }
+        let dialog = question(
+            accessory: accessory,
+            body: SetupDialogBody(parts, stretching: codes.first),
+            onRun: { [weak project] in
+                guard let project else { return }
+                Task { await project.setups.approveSetup(hash: hash) }
+            },
+            onSkip: { [weak project] in project?.setups.skipSetup(hash: hash) }
+        )
         return RunSetupSheet(
             dialog: dialog,
             approval: approval,
@@ -153,7 +119,6 @@ enum RunSetupDialog {
         let name = names.first ?? ""
         intro.attributedStringValue = introText(for: approval, runs: runsText(for: approval, in: isBatch ? nil : name))
         accessory.stringValue = "\(project.project.name) · " + (isBatch ? "\(count) new workspaces" : name)
-        accessory.font = DesignTokens.Text.monoLabel.nsFont
         batch.isHidden = !isBatch
         guard isBatch else { return }
         let under = creator(of: approval, project: project).map { " under \($0)" } ?? ""
@@ -168,28 +133,18 @@ enum RunSetupDialog {
     /// The intro's sentence on when each command runs, after a space: in `workspace`, or in each new
     /// workspace of a batch when `nil`; the full setup only when there is one.
     static func runsText(for approval: SetupApproval, in workspace: String?) -> String {
-        let hasFull = nonEmpty(approval.commands.fullSetup) != nil
-        let teardown = "the teardown before Delete."
+        let teardown = RunSetupWords.teardown
         let agent = AgentKind.defaultAgent.name
+        let full = RunSetupWords.fullSetupOnRequest(approval.hasFullSetup)
         guard let workspace else {
-            let full = hasFull ? " the full setup only when you or \(agent) ask," : ""
             return " Drakkar runs them in each new workspace before its \(agent) starts,\(full) and \(teardown)"
         }
         if approval.runs == .fullSetup {
-            let setup =
-                nonEmpty(approval.commands.setup) == nil
-                ? "" : " the setup in each new workspace before its \(agent) starts,"
+            let setup = approval.hasSetup ? " the setup in each new workspace before its \(agent) starts," : ""
             return " Drakkar runs the full setup in \(workspace) now, while \(agent) runs,\(setup) and \(teardown)"
         }
         let when = approval.startsAgent ? "before \(agent) starts" : "now, while \(agent) runs"
-        let full = hasFull ? " the full setup only when you or \(agent) ask," : ""
         return " Drakkar runs them in \(workspace) \(when),\(full) and \(teardown)"
-    }
-
-    /// `command` without surrounding blanks, `nil` when nothing is left.
-    static func nonEmpty(_ command: String?) -> String? {
-        let trimmed = command?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return trimmed.isEmpty ? nil : command
     }
 
     /// The workspace the batch was made from, `ws-3`; `nil` when a person or an agent of the main
@@ -228,8 +183,7 @@ enum RunSetupDialog {
     static func output(_ output: String, title: String, emptyText: String, workspace: String) -> DialogView {
         let text = output.isEmpty ? emptyText : output
         let close = ChromeButton("Close", style: .primary)
-        let accessory = TextLabel(workspace, style: DesignTokens.Text.monoSmall, color: Theme.Color.textBody)
-        accessory.font = DesignTokens.Text.monoLabel.nsFont
+        let accessory = accessoryLabel(workspace)
         let lineCount = output.split(separator: "\n").count
         let outputView = OutputView(text)
         let dialog = DialogView(
@@ -251,15 +205,13 @@ enum RunSetupDialog {
     /// The intro's first sentence, naming the file only when the commands are read from it, then `runs`.
     static func introText(for approval: SetupApproval, runs: String) -> NSAttributedString {
         switch approval.origin {
-        case .repository:
-            introText(
-                "These commands come from ",
-                WorkspaceConfig.relativePath,
-                " in the repository, not from you." + runs
-            )
-        case .agent, .projectFile, .thisMac:
-            introText("Check these commands before they run." + runs)
+        case .repository: introText(fromFileOf: "the repository", runs: runs)
+        case .agent, .projectFile, .thisMac: introText(RunSetupWords.check + runs)
         }
+    }
+
+    static func introText(fromFileOf place: String, runs: String) -> NSAttributedString {
+        introText("These commands come from ", WorkspaceConfig.relativePath, " in \(place), not from you." + runs)
     }
 
     /// `before`, then `path` in mono, then `after`, in the intro's style.
@@ -274,6 +226,79 @@ enum RunSetupDialog {
         text.append(NSAttributedString(string: path, attributes: mono))
         text.append(NSAttributedString(string: after, attributes: body))
         return text
+    }
+
+    // MARK: - Parts of both questions
+
+    static func introLabel() -> TextLabel {
+        TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textBody).wraps()
+    }
+
+    static func accessoryLabel(_ text: String) -> TextLabel {
+        TextLabel(text, font: CodeFont.field, color: Theme.Color.textBody)
+    }
+
+    static func codes(_ commands: [SetupQuestionCommand], labelColor: RGBA) -> [LabeledCode] {
+        commands.map { LabeledCode(label: $0.label, code: $0.text, labelColor: labelColor) }
+    }
+
+    static func changedNotes(_ files: [String]) -> [NSView] {
+        guard !files.isEmpty else { return [] }
+        return [
+            TextLabel(
+                WorkspaceSettingsForm.changedScriptsNote(files),
+                style: DesignTokens.Text.monoSmall,
+                color: Theme.Color.statusWaiting
+            )
+            .wraps()
+        ]
+    }
+
+    static func rememberedNote(for owner: String) -> TextLabel {
+        TextLabel(RunSetupWords.remembered(for: owner), style: DesignTokens.Text.small, color: Theme.Color.textMuted)
+            .wraps()
+    }
+
+    static func question(
+        accessory: NSView,
+        body: SetupDialogBody,
+        onRun: @escaping () -> Void,
+        onSkip: @escaping () -> Void
+    ) -> DialogView {
+        let skip = ChromeButton(RunSetupWords.skip, style: .plain)
+        let run = ChromeButton(RunSetupWords.run, style: .primary)
+        run.toolTip = RunSetupWords.runTooltip
+        let dialog = DialogView(
+            title: RunSetupWords.title,
+            accessory: accessory,
+            width: RunSetupMetrics.width,
+            body: body,
+            hint: [.confirm("run"), .keys("Esc", "skip")],
+            buttons: [skip, run],
+            sizeKey: .runSetup
+        )
+        run.onPress = onRun
+        dialog.onDefault = onRun
+        skip.onPress = onSkip
+        dialog.onCancel = onSkip
+        return dialog
+    }
+}
+
+enum RunSetupWords {
+    static let title = "Run this setup?"
+    static let run = "Run"
+    static let skip = "Skip"
+    static let runTooltip = "Runs them now and next time without asking"
+    static let check = "Check these commands before they run."
+    static let teardown = "the teardown before Delete."
+
+    static func fullSetupOnRequest(_ hasFullSetup: Bool) -> String {
+        hasFullSetup ? " the full setup only when you or \(AgentKind.defaultAgent.name) ask," : ""
+    }
+
+    static func remembered(for owner: String) -> String {
+        "Remembered for \(owner). Ask again when the commands or the files in .drakkar/workspace/ change."
     }
 }
 
@@ -337,7 +362,7 @@ final class LabeledCode: FlippedView, DialogBody {
     private let code: TextLabel
 
     /// `labelColor` is muted on the dialog's body, body text in a project's box.
-    init(label: String, code: String, labelColor: RGBA = Theme.Color.textMuted) {
+    init(label: String, code: String, labelColor: RGBA) {
         self.label = TextLabel(label, style: DesignTokens.Text.small, color: labelColor)
         self.code = TextLabel(code, font: CodeFont.field, color: Theme.Color.textPrimary).wraps()
         super.init(frame: .zero)

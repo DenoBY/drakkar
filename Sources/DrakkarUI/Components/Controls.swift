@@ -11,6 +11,9 @@ enum ControlMetrics {
     static let tickCorner = CGPoint(x: 0.43, y: 0.32)
     static let tickEnd = CGPoint(x: 0.76, y: 0.70)
     static let tickWidth: CGFloat = 1.8
+    static let filterBoxBorder: CGFloat = 1.5
+    static let filterTickInset: CGFloat = 1.5
+    static let filterTickWidth: CGFloat = 3.5
     /// The dash of a box some of whose items are on, in SwiftUI.
     static let dashStart = CGPoint(x: 0.29, y: 0.5)
     static let dashEnd = CGPoint(x: 0.71, y: 0.5)
@@ -23,6 +26,11 @@ enum ControlMetrics {
     /// Labels in segments sit a little left of the padding.
     static let segmentPull: CGFloat = DesignTokens.Space.s2
     static let segmentTrim: CGFloat = DesignTokens.Space.s4
+    static let floatingSegmentsInset: CGFloat = 2
+    static let floatingSegmentHeight: CGFloat = 22
+    static let floatingSegmentPadding: CGFloat = 7
+    static let iconSegmentWidth: CGFloat = 26
+    static let iconSegmentIcon: CGFloat = 14
     /// Filter chip: `padding: 0 6px`, 18 points tall, × 16 points.
     static let chipPadding: CGFloat = DesignTokens.Space.s6
     static let chipHeight: CGFloat = DesignTokens.Size.s18
@@ -309,31 +317,88 @@ package final class Checkbox: FlippedView {
         weak var owner: Checkbox?
 
         override func draw(_ dirtyRect: NSRect) {
-            let on = owner?.isOn ?? false
-            let enabled = owner?.isEnabled ?? true
-            let radius = DesignTokens.Radius.xs
-            let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: radius, yRadius: radius)
-            if on {
-                (enabled ? Theme.Color.accent : Theme.Color.fillDisabled).nsColor.setFill()
-                path.fill()
-                let tick = NSBezierPath()
-                typealias Dims = ControlMetrics
-                tick.move(to: NSPoint(x: bounds.width * Dims.tickStart.x, y: bounds.height * Dims.tickStart.y))
-                tick.line(to: NSPoint(x: bounds.width * Dims.tickCorner.x, y: bounds.height * Dims.tickCorner.y))
-                tick.line(to: NSPoint(x: bounds.width * Dims.tickEnd.x, y: bounds.height * Dims.tickEnd.y))
-                tick.lineWidth = Dims.tickWidth
-                tick.lineCapStyle = .round
-                tick.lineJoinStyle = .round
-                (enabled ? Theme.Color.onAccent : Theme.Color.textMuted).nsColor.setStroke()
-                tick.stroke()
-            } else {
-                Theme.Color.borderControl.nsColor.setStroke()
-                path.lineWidth = Metrics.borderWidth
-                path.stroke()
-            }
+            Checkbox.drawBox(in: bounds, isOn: owner?.isOn ?? false, isEnabled: owner?.isEnabled ?? true)
         }
 
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+}
+
+extension Checkbox {
+    struct BoxLook {
+        enum Tick {
+            /// A line through three points given as fractions of the box, y up, in a context that is not flipped.
+            case line(start: CGPoint, corner: CGPoint, end: CGPoint, width: CGFloat)
+            /// ``Icon/tick`` inset from the box and stroked `lineWidth` wide on its grid, in a flipped context.
+            case icon(inset: CGFloat, lineWidth: CGFloat)
+        }
+
+        var radius: CGFloat
+        var border: CGFloat
+        var offBorder: RGBA
+        /// Outlines the box in its fill while on: it then covers what its outline covers while off.
+        var outlinesFill: Bool
+        var tick: Tick
+
+        static let control = BoxLook(
+            radius: DesignTokens.Radius.xs,
+            border: Metrics.borderWidth,
+            offBorder: Theme.Color.borderControl,
+            outlinesFill: false,
+            tick: .line(
+                start: ControlMetrics.tickStart,
+                corner: ControlMetrics.tickCorner,
+                end: ControlMetrics.tickEnd,
+                width: ControlMetrics.tickWidth
+            )
+        )
+        static let sessionsFilter = BoxLook(
+            radius: DesignTokens.Radius.s2xs,
+            border: ControlMetrics.filterBoxBorder,
+            offBorder: Theme.Color.statusIdle,
+            outlinesFill: true,
+            tick: .icon(inset: ControlMetrics.filterTickInset, lineWidth: ControlMetrics.filterTickWidth)
+        )
+    }
+
+    static func drawBox(in rect: NSRect, isOn: Bool, isEnabled: Bool = true, look: BoxLook = .control) {
+        let inset = look.border / 2
+        let shape = NSBezierPath(
+            roundedRect: rect.insetBy(dx: inset, dy: inset),
+            xRadius: look.radius,
+            yRadius: look.radius
+        )
+        shape.lineWidth = look.border
+        guard isOn else {
+            look.offBorder.nsColor.setStroke()
+            shape.stroke()
+            return
+        }
+        let fill = (isEnabled ? Theme.Color.accent : Theme.Color.fillDisabled).nsColor
+        fill.setFill()
+        shape.fill()
+        if look.outlinesFill {
+            fill.setStroke()
+            shape.stroke()
+        }
+        let mark = (isEnabled ? Theme.Color.onAccent : Theme.Color.textMuted).nsColor
+        switch look.tick {
+        case .line(let start, let corner, let end, let width):
+            func point(_ fraction: CGPoint) -> NSPoint {
+                NSPoint(x: rect.minX + rect.width * fraction.x, y: rect.minY + rect.height * fraction.y)
+            }
+            let tick = NSBezierPath()
+            tick.move(to: point(start))
+            tick.line(to: point(corner))
+            tick.line(to: point(end))
+            tick.lineWidth = width
+            tick.lineCapStyle = .round
+            tick.lineJoinStyle = .round
+            mark.setStroke()
+            tick.stroke()
+        case .icon(let inset, let lineWidth):
+            Icon.tick.draw(in: rect.insetBy(dx: inset, dy: inset), color: mark, lineWidth: lineWidth)
+        }
     }
 }
 
@@ -349,6 +414,8 @@ package struct Segment: Sendable {
     /// Key label in mono after the title, such as `w`.
     package var key: String?
     package var hint: String?
+    /// An icon in place of the title, which VoiceOver still reads.
+    package var icon: Icon?
 
     package init(
         _ title: String,
@@ -367,10 +434,15 @@ package struct Segment: Sendable {
         self.key = key
         self.hint = hint
     }
+
+    package init(icon: Icon, named title: String, hint: String? = nil) {
+        self.init(title, hint: hint)
+        self.icon = icon
+    }
 }
 
 /// A segmented control: a sunken track with the chosen segment raised.
-package final class SegmentedControl: Surface {
+package class SegmentedControl: SegmentTrack {
     /// How tall the control is and what it is for.
     package enum Size: Sendable {
         /// 34 points tall, for forms: `border-control`, radius 8.
@@ -383,12 +455,16 @@ package final class SegmentedControl: Surface {
         /// 18-point segments in a 1-point inset track, for a choice inside a list's row (`copy | sync` of Workspace
         /// settings): `border-divider`, radius 6, segments 4, no fill of its own, the unchosen labels `text-muted`.
         case row
+        /// 22-point segments in a 2-point inset track, for a group floating over a file (Markdown's modes, the picture
+        /// zoom): `surface-chrome`, `border-control`, radius 8, the unchosen `text-muted`, lit under the pointer.
+        case floating
 
         /// Space between the track's border and the segments.
         package var inset: CGFloat {
             switch self {
             case .large, .medium: DesignTokens.Space.s2
             case .small, .row: ControlMetrics.smallSegmentsInset
+            case .floating: ControlMetrics.floatingSegmentsInset
             }
         }
 
@@ -399,6 +475,7 @@ package final class SegmentedControl: Surface {
             switch self {
             case .large, .medium, .row: DesignTokens.Space.s2
             case .small: ControlMetrics.smallSegmentsInset
+            case .floating: ControlMetrics.floatingSegmentsInset
             }
         }
 
@@ -408,6 +485,7 @@ package final class SegmentedControl: Surface {
             case .medium: DesignTokens.Size.s24 + edge * 2
             case .small: ControlMetrics.smallSegmentsHeight
             case .row: DesignTokens.Size.s18 + edge * 2
+            case .floating: ControlMetrics.floatingSegmentHeight + edge * 2
             }
         }
 
@@ -415,7 +493,7 @@ package final class SegmentedControl: Surface {
         package var segmentHeight: CGFloat { height - edge * 2 }
 
         package var border: RGBA {
-            self == .large ? Theme.Color.borderControl : Theme.Color.borderDivider
+            self == .large || self == .floating ? Theme.Color.borderControl : Theme.Color.borderDivider
         }
 
         package var radius: CGFloat {
@@ -427,29 +505,42 @@ package final class SegmentedControl: Surface {
         package var segmentRadius: CGFloat { self == .row ? DesignTokens.Radius.xs : radius - inset }
 
         /// The track's fill: none for a row, which stands on the row's own.
-        package var track: RGBA? { self == .row ? nil : Theme.Color.surfaceTerminal }
+        package var track: RGBA? {
+            switch self {
+            case .large, .medium, .small: Theme.Color.surfaceTerminal
+            case .row: nil
+            case .floating: Theme.Color.surfaceChrome
+            }
+        }
 
         /// The colour of the labels not chosen.
-        package var unchosenText: RGBA { self == .row ? Theme.Color.textMuted : Theme.Color.textBody }
+        package var unchosenText: RGBA {
+            self == .row || self == .floating ? Theme.Color.textMuted : Theme.Color.textBody
+        }
+
+        /// The fill of a segment under the pointer; `nil` for a size that does not light.
+        package var hoverFill: RGBA? { self == .floating ? Theme.Color.surfaceSelected : nil }
 
         package var segmentPadding: CGFloat {
             switch self {
             case .large: DesignTokens.Space.s12
             case .medium: DesignTokens.Space.s10
             case .small, .row: ControlMetrics.smallSegmentPadding
+            case .floating: ControlMetrics.floatingSegmentPadding
             }
         }
 
         /// How far labels sit left of the padding, and how much the gaps after them give back.
-        fileprivate var pull: CGFloat { self == .medium ? 0 : ControlMetrics.segmentPull }
-        fileprivate var trim: CGFloat { self == .medium ? 0 : ControlMetrics.segmentTrim }
+        fileprivate var pull: CGFloat { self == .medium || self == .floating ? 0 : ControlMetrics.segmentPull }
+        fileprivate var trim: CGFloat { self == .medium || self == .floating ? 0 : ControlMetrics.segmentTrim }
+        fileprivate var centersTitle: Bool { self == .floating }
 
         /// The text style of the labels.
         package var textStyle: TextStyle {
             switch self {
             case .large: DesignTokens.Text.row
             case .medium: DesignTokens.Text.small
-            case .small: DesignTokens.Text.hint
+            case .small, .floating: DesignTokens.Text.hint
             case .row: DesignTokens.Text.caption
             }
         }
@@ -475,11 +566,12 @@ package final class SegmentedControl: Surface {
     }
     /// True when a click on the chosen segment takes the choice off, as Add to Backlog's label.
     package var clearsOnRepeat = false
+    /// False for a switch that shows what its owner holds: a press only reports, and the owner sets the choice.
+    package var choosesOnPress = true
     /// Runs after the user picked another segment.
     package var onChange: ((Int) -> Void)?
     private var buttons: [SegmentButton] = []
-    private let hints: [String?]
-    private let size: Size
+    private var hints: [String?]
 
     /// Creates a control.
     ///
@@ -489,9 +581,8 @@ package final class SegmentedControl: Surface {
     ///   - size: How tall it is; the default is 34 points for forms.
     package init(_ segments: [Segment], selectedIndex: Int?, size: Size = .large) {
         choice = selectedIndex
-        self.size = size
         hints = segments.map(\.hint)
-        super.init(background: size.track, border: size.border, cornerRadius: size.radius)
+        super.init(size: size)
         for (index, segment) in segments.enumerated() {
             let button = SegmentButton(segment: segment, size: size)
             button.toolTip = segment.hint
@@ -501,7 +592,7 @@ package final class SegmentedControl: Surface {
                     if clearsOnRepeat { choice = nil }
                     return
                 }
-                choice = index
+                if choosesOnPress { choice = index }
                 onChange?(index)
             }
             buttons.append(button)
@@ -511,7 +602,7 @@ package final class SegmentedControl: Surface {
     }
 
     @available(*, unavailable)
-    required init?(coder: NSCoder) {
+    package required init?(coder: NSCoder) {
         fatalError("init(coder:) is not supported")
     }
 
@@ -530,6 +621,12 @@ package final class SegmentedControl: Surface {
             button.frame = NSRect(x: x, y: edge, width: width, height: bounds.height - edge * 2)
             x += width + size.gap
         }
+    }
+
+    package func setHint(_ hint: String?, at index: Int) {
+        guard buttons.indices.contains(index) else { return }
+        hints[index] = hint
+        if buttons[index].isEnabled { buttons[index].toolTip = hint }
     }
 
     private func updateSegments() {
@@ -561,46 +658,35 @@ package final class SegmentedControl: Surface {
         button.toolTip = reason ?? hints[index]
     }
 
-    private final class SegmentButton: Surface {
-        var onPress: (() -> Void)?
-        var isEnabled = true {
-            didSet {
-                showsPointingHand = isEnabled
-                updateColors()
-            }
-        }
-        var isSelected = false {
-            didSet {
-                background = isSelected ? Theme.Color.surfacePressed : nil
-                updateColors()
-            }
-        }
+    final class SegmentButton: SegmentCell {
+        var accessibilityName: String?
         private let title: TextLabel
         /// The title's own colour, kept whether chosen or not.
         private let titleColor: RGBA?
+        private let icon: IconView?
         private let glyph: TextLabel?
         private let glyphColor: RGBA
         private let key: TextLabel?
         /// Made on the first number, so a segment without one keeps only its title and key.
         private var count: TextLabel?
-        private let size: Size
 
-        init(segment: Segment, size: Size) {
-            self.size = size
+        init(segment: Segment, size: Size, role: NSAccessibility.Role = .radioButton) {
             glyphColor = segment.glyphColor
             titleColor = segment.titleColor
             title = size.titleLabel(segment.title, font: segment.titleFont)
+            icon = segment.icon.map { IconView($0, size: ControlMetrics.iconSegmentIcon) }
             glyph = segment.glyph.map { text in
                 let label = size.titleLabel("")
                 label.showMarked(text)
                 return label
             }
             key = segment.key.map { TextLabel($0, style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted) }
-            super.init(cornerRadius: size.segmentRadius)
-            showsPointingHand = true
-            addSubview(title)
+            super.init(size: size, role: role)
+            if size.centersTitle { title.alignment = .center }
+            addSubview(icon ?? title)
             if let key { addSubview(key) }
             if let glyph { addSubview(glyph) }
+            restyle()
         }
 
         @available(*, unavailable)
@@ -626,7 +712,7 @@ package final class SegmentedControl: Surface {
                 let label = size.titleLabel(text)
                 addSubview(label)
                 count = label
-                updateColors()
+                restyle()
             }
             needsLayout = true
         }
@@ -636,15 +722,16 @@ package final class SegmentedControl: Surface {
             count.map { DesignTokens.Space.s6 + $0.fittingWidth - size.trim } ?? 0
         }
 
-        private func updateColors() {
+        override func tint(_ color: RGBA) {
+            icon?.color = color
             guard isEnabled else {
-                title.color = Theme.Color.textDisabled
-                glyph?.color = Theme.Color.textDisabled
-                key?.color = Theme.Color.textDisabled
-                count?.color = Theme.Color.textDisabled
+                title.color = color
+                glyph?.color = color
+                key?.color = color
+                count?.color = color
                 return
             }
-            title.color = titleColor ?? (isSelected ? Theme.Color.textPrimary : size.unchosenText)
+            title.color = titleColor ?? color
             glyph?.color = glyphColor
             key?.color = isSelected ? Theme.Color.textBody : Theme.Color.textMuted
             // text-muted on the pressed surface of the chosen one would not read.
@@ -652,6 +739,7 @@ package final class SegmentedControl: Surface {
         }
 
         var fittingWidth: CGFloat {
+            if icon != nil { return ControlMetrics.iconSegmentWidth }
             let glyphWidth = glyph.map { $0.fittingWidth + DesignTokens.Space.s6 - size.trim } ?? 0
             let keyWidth = key.map { DesignTokens.Space.s6 + $0.fittingWidth } ?? 0
             return size.segmentPadding * 2 + glyphWidth + title.fittingWidth - size.trim + countWidth + keyWidth
@@ -659,6 +747,15 @@ package final class SegmentedControl: Surface {
 
         override func layout() {
             super.layout()
+            if let icon {
+                let side = ControlMetrics.iconSegmentIcon
+                let origin = NSPoint(
+                    x: ((bounds.width - side) / 2).rounded(),
+                    y: ((bounds.height - side) / 2).rounded()
+                )
+                icon.frame = NSRect(origin: origin, size: NSSize(width: side, height: side))
+                return
+            }
             var x = size.segmentPadding - size.pull
             if let glyph {
                 let width = glyph.fittingWidth
@@ -666,7 +763,8 @@ package final class SegmentedControl: Surface {
                 x += width + DesignTokens.Space.s6 - size.trim
             }
             guard key != nil || count != nil else {
-                place(title, x: x, height: bounds.height, width: bounds.width - x)
+                let left = glyph == nil && size.centersTitle ? 0 : x
+                place(title, x: left, height: bounds.height, width: bounds.width - left)
                 return
             }
             place(title, x: x, height: bounds.height, width: title.fittingWidth)
@@ -681,24 +779,8 @@ package final class SegmentedControl: Surface {
             place(key, x: x, height: bounds.height, width: key.fittingWidth)
         }
 
-        override func mouseDown(with event: NSEvent) {
-            if isEnabled { onPress?() }
-        }
-
-        override func isAccessibilityElement() -> Bool { true }
-
-        override func accessibilityRole() -> NSAccessibility.Role? { .radioButton }
-
         override func accessibilityLabel() -> String? {
-            count.map { "\(title.stringValue) \($0.stringValue)" } ?? title.stringValue
-        }
-
-        override func accessibilityValue() -> Any? { isSelected }
-
-        override func accessibilityPerformPress() -> Bool {
-            guard isEnabled, let onPress else { return false }
-            onPress()
-            return true
+            accessibilityName ?? count.map { "\(title.stringValue) \($0.stringValue)" } ?? title.stringValue
         }
     }
 }

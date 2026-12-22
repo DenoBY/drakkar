@@ -312,9 +312,7 @@ package final class InboxRefusalLine: FlippedView {
 /// Inline Markdown as attributed text, in a font and on the colours of a card.
 enum InboxInlineText {
     /// Code in a line of text: mono at the size of `small`, in `text-primary`.
-    static var codeFont: NSFont {
-        DesignTokens.Text.monoSmall.nsFont.withSize(DesignTokens.Text.small.nsFont.pointSize)
-    }
+    static var codeFont: NSFont { DesignTokens.Text.monoLabel.nsFont }
 
     /// Returns `runs` in `font` and `color`: bold stands out in `text-primary`, code in ``codeFont``.
     static func attributed(

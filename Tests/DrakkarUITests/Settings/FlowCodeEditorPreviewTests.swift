@@ -456,7 +456,8 @@ struct FlowCodeEditorLinkTests {
             app: app,
             updates: AppUpdates(updater: NoUpdates(), currentVersion: "0.1.0", app: app),
             languages: LanguageServersStore(scanner: FlowCodeEditorNoServers()),
-            settingsPath: "settings.json"
+            settingsPath: "settings.json",
+            actions: .quiet()
         )
         return (SettingsWindowController(model: model), bench)
     }

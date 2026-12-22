@@ -217,7 +217,7 @@ package final class NoteEditorView: Surface, NSTextViewDelegate {
         }
         cancel.toolTip = "Cancel (Esc)"
         save.toolTip = "Save (↵) · new line (⇧↵)"
-        save.textFont = ReviewType.strong.withSize(DesignTokens.Text.small.size)
+        save.textFont = ReviewType.strong12
         cancel.onPress = { [weak self] in self?.onCancel?() }
         save.onPress = { [weak self] in self?.commit() }
         box.addSubview(textView)

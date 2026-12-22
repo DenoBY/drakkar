@@ -64,7 +64,7 @@ struct AutomationRunsTab: View {
         } else {
             AutomationRunRow(model: model, run: run)
                 .contentShape(Rectangle())
-                .pointerStyle(.link)
+                .clickablePointer()
                 .onTapGesture { open(run) }
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isButton)
@@ -220,7 +220,7 @@ struct AutomationLiveOutput: View {
     /// Reads the output as it grows; a line is shown once it is whole.
     private func follow() async {
         let automations = model.app.automations
-        let agent = entry.automation?.agent ?? .defaultAgent
+        let agent = entry.runsAgent
         lines = []
         await Self.follow(automations.outputChunks(of: run)) { line in
             automations.readableLines(of: line, agent: agent)

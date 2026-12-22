@@ -272,33 +272,7 @@ extension GitFeature {
     /// - Returns: The form's model once it is shown, `nil` when it was not shown.
     @discardableResult
     package func showRenameBranch(_ project: ProjectStore, key: BranchKey) async -> BranchRenameStore? {
-        // A remote branch has no Rename. Another Git dialog of the window keeps this one from showing.
-        guard project.repository.hasRepositories, key.ref.hasPrefix("refs/heads/"),
-            !isPresenting(project)
-        else { return nil }
-        let log = log(of: project)
-        let store = BranchRenameStore(log: log, key: key)
-        await store.load()
-        weak var shown: DialogView?
-        let close = { [weak self, weak project] in
-            shown?.close()
-            if let project { self?.dismissed(project) }
-        }
-        let (dialog, focus) = RenameBranchDialog.make(
-            store: store,
-            onRename: { [weak self, weak project] in
-                Task {
-                    guard let self, let project, let result = await store.rename() else { return }
-                    close()
-                    self.report(result, for: project)
-                    await log.reload()
-                }
-            },
-            onCancel: close
-        )
-        shown = dialog
-        guard present(dialog, for: project, focus: focus) else { return nil }
-        return store
+        await flow(of: project).showRenameBranch(project, key: key)
     }
 
     /// Opens Rename branch… for the local branch `ref` of `project`, as its row in the branch menu shows it.
@@ -309,8 +283,6 @@ extension GitFeature {
     /// - Returns: The form's model once it is shown, `nil` when it was not shown.
     @discardableResult
     package func showRenameBranch(_ project: ProjectStore, ref: BranchRef) async -> BranchRenameStore? {
-        let log = log(of: project)
-        let key = BranchKey(project: log.isMultiRepo ? project.repositoryName : nil, ref: ref.fullName)
-        return await showRenameBranch(project, key: key)
+        await showRenameBranch(project, key: flow(of: project).key(of: ref, in: project))
     }
 }

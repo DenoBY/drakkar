@@ -3,23 +3,28 @@ import DrakkarState
 import SwiftUI
 
 /// The sheets of a project's machines a window opens, and what the connection hands over to fill them.
-///
-/// Every factory answers `nil` until the connection sets it: the item that opens the sheet then does nothing.
 @MainActor
 package final class MachineSheets {
     /// The machines `workspace` can move to: Move to › lists them, none hides it.
-    package var moveTargets: (ProjectStore, WorkspaceModel) -> [MoveTarget] = { _, _ in [] }
+    package let moveTargets: (ProjectStore, WorkspaceModel) -> [MoveTarget]
     /// The Move sheet of `workspace` to the machine named.
-    package var move: (ProjectStore, WorkspaceModel, String) -> MoveWorkspaceModel? = { _, _, _ in nil }
-    /// Add <project> to the machine named.
-    package var addTo: (String, String) -> AddToMachineModel? = { _, _ in nil }
+    package let move: (ProjectStore, WorkspaceModel, String) -> MoveWorkspaceModel?
     /// The sheet of the move of the workspace at the path under way, which its row opens again; `nil` for none.
-    package var runningMove: (URL) -> MoveWorkspaceModel? = { _ in nil }
-    /// Open folder on a server…: the picker over the servers, on the one named first when given; `nil` hides the
-    /// item until the connection opens it.
-    package var openFolder: ((_ machine: String?) -> RemoteFolderModel?)?
+    package let runningMove: (URL) -> MoveWorkspaceModel?
+    /// Open folder on a server…: the picker over the servers, on the one named first when given.
+    package let openFolder: (_ machine: String?) -> RemoteFolderModel?
 
-    package init() {}
+    package init(
+        moveTargets: @escaping (ProjectStore, WorkspaceModel) -> [MoveTarget],
+        move: @escaping (ProjectStore, WorkspaceModel, String) -> MoveWorkspaceModel?,
+        runningMove: @escaping (URL) -> MoveWorkspaceModel?,
+        openFolder: @escaping (_ machine: String?) -> RemoteFolderModel?
+    ) {
+        self.moveTargets = moveTargets
+        self.move = move
+        self.runningMove = runningMove
+        self.openFolder = openFolder
+    }
 
     /// Shows the move sheet of `model` over `window`; Cancel and Close take it down.
     package static func present(_ model: MoveWorkspaceModel, over window: NSWindow) {

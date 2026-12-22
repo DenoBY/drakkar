@@ -110,10 +110,12 @@ struct BranchDeletionDialogTests {
         let undo = BranchDeletionUndo(branches: [])
         let result = BranchDeletionResult(plan: plan, deleted: plan.going, failures: [], undo: undo)
         let report = BranchDeletionReport(result: result)
-        #expect(report.dot == .done)
+        #expect(report.tone == .done)
         #expect(report.title == "Deleted 2 branches")
         #expect(report.detail == "All were merged.\nKept: master — current branch")
         #expect(report.alert == nil)
+        let banner = NoticeContent.branchesDeleted(result).words(from: NoticeSource(projectName: "drakkar"))
+        #expect(banner == report.words)
     }
 
     @Test("Locals and remote ones say which come back; a refused branch is a red line")
@@ -127,7 +129,7 @@ struct BranchDeletionDialogTests {
             undo: nil
         )
         let report = BranchDeletionReport(result: result)
-        #expect(report.dot == .waiting)
+        #expect(report.tone == .waiting)
         #expect(report.title == "Deleted 2 branches")
         #expect(report.detail == nil)
         #expect(report.alert == "origin/wf-1: protected branch")

@@ -50,9 +50,9 @@ struct NotificationsPage: View {
     private var header: some View {
         HStack(alignment: .bottom, spacing: 0) {
             Spacer(minLength: 0)
-            caps("IN WINDOW").frame(width: NoticeTableMetrics.switchColumn)
-            caps("MACOS").frame(width: NoticeTableMetrics.switchColumn)
-            caps("SOUND")
+            caps(SettingsWords.inWindow.uppercased()).frame(width: NoticeTableMetrics.switchColumn)
+            caps(SettingsWords.macOS.uppercased()).frame(width: NoticeTableMetrics.switchColumn)
+            caps(SettingsWords.sound.uppercased())
                 .padding(.leading, NoticeTableMetrics.soundLeading)
                 .frame(width: NoticeTableMetrics.soundColumn, alignment: .leading)
         }
@@ -87,8 +87,8 @@ struct NotificationsPage: View {
             .padding(.vertical, NoticeTableMetrics.rowPadding)
             .padding(.trailing, DesignTokens.Space.s16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            toggle(category, "In window", isOn: settings.inWindow) { $0.inWindow.toggle() }
-            toggle(category, "macOS", isOn: settings.macOS) { $0.macOS.toggle() }
+            toggle(category, SettingsWords.inWindow, isOn: settings.inWindow) { $0.inWindow.toggle() }
+            toggle(category, SettingsWords.macOS, isOn: settings.macOS) { $0.macOS.toggle() }
             sound(category, settings: settings, opensAbove: opensAbove)
         }
         .id(key.rawValue)
@@ -98,6 +98,7 @@ struct NotificationsPage: View {
     private func sound(_ category: NoticeCategory, settings: NoticeCategorySettings, opensAbove: Bool) -> some View {
         // A sound plays only with a notification shown somewhere.
         let shown = notifications.isShown(category)
+        let canPlay = shown && settings.sound != .none
         return HStack(alignment: .top, spacing: NoticeTableMetrics.playGap) {
             SettingsSelect(
                 options: soundOptions(selected: settings.sound),
@@ -113,9 +114,17 @@ struct NotificationsPage: View {
                     set: { model.openMenu = $0 ? Self.soundMenu(category) : nil }
                 )
             ) { id in pickSound(id, for: category) }
-            .accessibilityLabel("\(category.settingsTitle): Sound")
-            SoundPlayButton(isEnabled: shown && settings.sound != .none) { model.playSound?(settings.sound) }
-                .accessibilityLabel("\(category.settingsTitle): Play")
+            .accessibilityLabel("\(category.settingsTitle): \(SettingsWords.sound)")
+            SettingsIconButton(
+                icon: .play,
+                name: "Play",
+                isEnabled: canPlay,
+                side: NoticeTableMetrics.play,
+                iconSize: NoticeTableMetrics.playIcon,
+                hasTooltip: canPlay,
+                isSolid: true
+            ) { model.play(settings.sound) }
+            .accessibilityLabel("\(category.settingsTitle): Play")
         }
         .padding(.top, NoticeTableMetrics.soundTop)
         .padding(.leading, NoticeTableMetrics.soundLeading)
@@ -164,7 +173,7 @@ struct NotificationsPage: View {
         options += files.map {
             SettingsOption(id: NotificationSound.file($0).stored, label: ($0 as NSString).lastPathComponent)
         }
-        options.append(SettingsOption(id: Self.chooseFileID, label: "Choose file…"))
+        options.append(SettingsOption(id: Self.chooseFileID, label: SettingsWords.chooseFile))
         return options
     }
 
@@ -197,7 +206,7 @@ struct NotificationsPage: View {
     private var dockBadge: some View {
         VStack(alignment: .leading, spacing: DesignTokens.Space.s4) {
             SettingsSwitch(
-                text: "Count agents that need you on the Dock icon",
+                text: SettingsKey.dock.switchSentence,
                 isOn: model.settings.dockBadge,
                 highlighted: model.isHighlighted(.dock)
             ) {
@@ -234,31 +243,6 @@ private enum NoticeTableMetrics {
     static let rowPadding: CGFloat = DesignTokens.Space.s8
     static let switchTop = Scale.length(9)
     static let soundTop: CGFloat = DesignTokens.Space.s3
-}
-
-/// ▶ after a row's sound: borderless 26×26, the play mark muted, grey with a fill under the pointer, faint when off.
-private struct SoundPlayButton: View {
-    var isEnabled: Bool
-    var play: () -> Void
-    @State private var isHovered = false
-
-    var body: some View {
-        Button(action: play) {
-            SettingsIcon(data: Icon.play.pathData)
-                .fill((isEnabled ? Theme.Color.textMuted : Theme.Color.textFaint).color)
-                .frame(width: NoticeTableMetrics.playIcon, height: NoticeTableMetrics.playIcon)
-                .frame(width: NoticeTableMetrics.play, height: NoticeTableMetrics.play)
-                .background(
-                    RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
-                        .fill(isEnabled && isHovered ? Theme.Color.surfaceSelected.color : .clear)
-                )
-                .contentShape(Rectangle())
-        }
-        .settingsButtonStyle(enabled: isEnabled)
-        .disabled(!isEnabled)
-        .onHover { isHovered = $0 }
-        .help(isEnabled ? "Play" : "")
-    }
 }
 
 extension NoticeCategory {

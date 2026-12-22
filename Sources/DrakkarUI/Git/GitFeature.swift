@@ -7,7 +7,7 @@ import DrakkarState
 /// commits' files open in tabs of their own.
 ///
 /// The composition root creates one and installs it into the window hooks; each project gets
-/// its own log model, made when first needed.
+/// its own scenarios and log model, made when first needed.
 @MainActor
 package final class GitFeature {
     private let services: GitScreenServices
@@ -55,20 +55,21 @@ package final class GitFeature {
         state(of: project).isBusy
     }
 
-    /// The Git models of the window of `project`: a repository of a folder of several shares its folder's,
+    /// The Git screens of the window of `project`: a repository of a folder of several shares its folder's,
     /// so one Git dialog at a time opens in that window and its Git log reads again.
     func state(of project: ProjectStore) -> ProjectGit {
         let project = host(of: project)
-        projects = projects.filter { $0.value.project != nil }
+        projects = projects.filter { $0.value.flow.isOpen }
         if let known = projects[ObjectIdentifier(project)] { return known }
-        let made = ProjectGit(project: project, services: services(for: project))
+        let flow = GitFlow(project: project, services: services, dialogGrace: dialogGrace, window: self)
+        let made = ProjectGit(flow: flow)
         projects[ObjectIdentifier(project)] = made
         return made
     }
 
-    /// What the Git windows of `project` call: its server's, for a place on a server.
-    func services(for project: ProjectStore) -> GitScreenServices {
-        project.placeScreens?.git ?? services
+    /// The git scenarios of the window of `project`.
+    package func flow(of project: ProjectStore) -> GitFlow {
+        state(of: project).flow
     }
 
     /// The window that shows `project`, the key one first.
@@ -85,15 +86,6 @@ package final class GitFeature {
 
     private var candidateWindows: [NSWindow] {
         [NSApp.keyWindow].compactMap(\.self) + NSApp.windows
-    }
-
-    /// Shows a dialog unless another Git dialog of the project is open; returns false when one is.
-    func present(_ dialog: DialogView, for project: ProjectStore, focus: NSView? = nil) -> Bool {
-        let state = state(of: project)
-        guard let window = window(for: project), !state.isBusy else { return false }
-        state.presented = dialog
-        focusDialog(dialog, focus: focus, in: window)
-        return true
     }
 
     /// Shows `dialog` with the window key and `focus` (the dialog itself by default) first responder.
@@ -113,48 +105,6 @@ package final class GitFeature {
                 return
             }
             window.makeFirstResponder(target)
-        }
-    }
-
-    func dismissed(_ project: ProjectStore) {
-        state(of: project).presented = nil
-    }
-
-    // MARK: - Notices
-
-    /// Shows the outcome of a git action at the bottom right of the project's window; one that kept your
-    /// changes in a stash is a yellow warning with Copy for the stash.
-    func report(_ report: GitActionReport, for project: ProjectStore) {
-        post(.gitAction(report), category: .gitReview, for: project)
-    }
-
-    /// Posts a notice of `project` to the stack of the window that shows it.
-    ///
-    /// - Returns: The stack and the notice; `nil` when no window shows the project.
-    @discardableResult
-    func post(
-        _ content: NoticeContent,
-        category: NoticeCategory?,
-        for project: ProjectStore,
-        lifetime: NoticeLifetime? = nil
-    ) -> (stack: NoticeStack, id: UUID)? {
-        guard let stack = NoticeStack.of(noticeWindow(for: project)) else { return nil }
-        let id = stack.post(content, category: category, from: host(of: project).noticeSource, lifetime: lifetime)
-        return (stack, id)
-    }
-
-    /// Undo on the notice of deleted branches: brings the local ones back and closes the notice.
-    ///
-    /// What git refused gets a notice of its own. An Undo while another deletion runs is ignored, and the
-    /// notice stays.
-    private func undoBranchDeletion(_ undo: BranchDeletionUndo, in project: ProjectStore, notice: UUID) {
-        let log = state(of: project).log
-        Task { [weak self] in
-            guard let restored = await log.undoDeletion(undo) else { return }
-            guard let self, let stack = NoticeStack.of(self.noticeWindow(for: project)) else { return }
-            stack.store.noticeCenter.acted(on: notice, undone: true)
-            guard !restored.failureLines.isEmpty else { return }
-            stack.post(.branchesRestored(restored), category: nil, from: self.host(of: project).noticeSource)
         }
     }
 
@@ -193,21 +143,7 @@ package final class GitFeature {
         let window = host(of: project)
         if !window.viewState.isGitLogOpen { window.viewState.toggleGitLog() }
         focusCommits(of: project)
-        let log = state(of: project).log
-        if case .commit(let hash, let name) = focus {
-            log.reveal(hash, in: name)
-            return
-        }
-        if case .branch(let branch) = focus {
-            var filters = LogFilters()
-            filters.branches = [LogBranch(ref: branch)]
-            var gitSide = log.filters
-            gitSide.text = ""
-            log.filters = filters
-            // Filters git applies read the log again by themselves; a cleared search text does not.
-            if gitSide != filters { return }
-        }
-        Task { await log.reload() }
+        flow(of: project).showLog(focus)
     }
 
     /// Gives the keyboard to the commit list of the Git log of `project`, now or once its panel is in the window.
@@ -227,79 +163,21 @@ package final class GitFeature {
         return state.focusesCommitsWhenShown
     }
 
-    // MARK: - Commit
+    // MARK: - Windows
 
     /// Opens the Commit window; resolves to its model once it is shown, `nil` when it is not.
     ///
     /// A copy with nothing to commit gets the notice Nothing to commit instead of the window.
     @discardableResult
     package func showCommit(_ project: ProjectStore, request: CommitRequest) async -> CommitStore? {
-        guard project.repository.hasRepositories, !state(of: project).isBusy else {
-            request.completion(false)
-            return nil
-        }
-        let store = CommitStore(
-            project: project,
+        await flow(of: project).showCommit(
+            project,
             copy: request.copy,
-            services: services(for: project),
             allFiles: request.allFiles,
-            message: request.message
+            message: request.message,
+            completion: request.completion
         )
-        // Opened once read, so it never shows empty lists that fill a moment later.
-        await store.load()
-        // Re-check after await: a commit, push or dialog that started meanwhile keeps the project; taking
-        // `actions.commit` from a running commit would let the next git action race it.
-        guard !state(of: project).isBusy else {
-            request.completion(false)
-            return nil
-        }
-        state(of: project).actions.commit = store
-        guard !store.hasNothingToCommit else {
-            request.completion(false)
-            let message = NoticeMessage(.done, title: "Nothing to commit", detail: "No changes on \(store.branch)")
-            post(.message(message), category: nil, for: project)
-            return nil
-        }
-        let made = CommitDialog.make(store: store) { [weak self, weak project] committed, push in
-            guard let self, let project else { return }
-            self.dismissed(project)
-            request.completion(committed)
-            guard committed else { return }
-            // The window may have switched copies since it opened.
-            let copy = store.copy
-            Task { await self.state(of: project).log.reload() }
-            self.hooks?.perform(.committed(self.host(of: project), copy))
-            self.showCommits(store.projectCommits, for: project)
-            guard push else { return }
-            switch store.pushAfterCommit {
-            case .push(let force): Task { await self.showPush(project, copy: copy, force: force) }
-            case .firstPushOfWorkspace: self.hooks?.perform(.pushWorkspace(project, copy))
-            }
-        }
-        guard present(made.dialog, for: project, focus: made.focus) else {
-            request.completion(false)
-            return nil
-        }
-        return store
     }
-
-    /// Tells what a commit across the projects of a folder of several made, a line per project:
-    /// `api · 3 files · 4f2a91c`.
-    private func showCommits(_ commits: [ProjectCommit], for project: ProjectStore) {
-        guard !commits.isEmpty else { return }
-        let lines = commits.map { commit in
-            ([commit.project, plural(commit.files, "file")] + (commit.hash.map { [GitText.short($0)] } ?? []))
-                .joined(separator: " · ")
-        }
-        let message = NoticeMessage(
-            .done,
-            title: "Committed in \(plural(commits.count, "project"))",
-            detail: lines.joined(separator: "\n")
-        )
-        post(.message(message), category: .gitReview, for: project)
-    }
-
-    // MARK: - Branch actions
 
     /// Opens Push….
     ///
@@ -316,189 +194,28 @@ package final class GitFeature {
         force: Bool = false,
         onEnd: (() -> Void)? = nil
     ) async -> PushStore? {
-        let state = state(of: project)
-        guard project.repository.isGit, !state.isBusy else { return nil }
-        let store = PushStore(
-            project: project,
-            copy: copy,
-            details: services(for: project).details,
-            force: force,
-            updateMode: state.actions.updateMode
-        )
-        // Made once the commits are read: shown before, it would grow as they came in.
-        await DialogOpening.wait(for: Task { await store.load() }, upTo: dialogGrace)
-        weak var shown: DialogView?
-        var closed = false
-        // Esc while the push runs closes the window, and the push closes it again when it ends: `onEnd` runs once.
-        let close = { [weak self, weak project] in
-            guard !closed else { return }
-            closed = true
-            store.stopReadingSpans()
-            shown?.close()
-            if let project { self?.dismissed(project) }
-            state.actions.pushWindowClosed(store)
-            onEnd?()
-        }
-        let (dialog, focus) = PushDialogs.push(
-            store: store,
-            onPush: { [weak self, weak project] in
-                Task {
-                    guard let self, let project, let end = await state.actions.push(store) else { return }
-                    switch end {
-                    case .pushed(let report):
-                        close()
-                        self.report(report, for: project)
-                        await self.state(of: project).log.reload()
-                    case .rejected:
-                        // The same window turns into Push rejected; closed with Esc, it already ran `onEnd`.
-                        shown?.close()
-                        self.showRejected(store, project: project, onEnd: closed ? nil : onEnd)
-                    case .failed:
-                        break
-                    }
-                }
-            },
-            onCancel: close
-        )
-        shown = dialog
-        guard present(dialog, for: project, focus: focus) else { return nil }
-        return store
+        await flow(of: project).showPush(project, copy: copy, force: force, onEnd: onEnd)
     }
 
-    private func showRejected(_ store: PushStore, project: ProjectStore, onEnd: (() -> Void)?) {
-        weak var shown: DialogView?
-        let close = { [weak self, weak project] in
-            shown?.close()
-            if let project { self?.dismissed(project) }
-            onEnd?()
-        }
-        let dialog = PushDialogs.rejected(
-            store: store,
-            onUpdate: { [weak self, weak project] andPush in
-                Task {
-                    guard let self, let project else { return }
-                    let state = self.state(of: project)
-                    guard let report = await state.actions.update(rejected: store, andPush: andPush) else { return }
-                    close()
-                    self.report(report, for: project)
-                    await state.log.reload()
-                }
-            },
-            onCancel: close
-        )
-        shown = dialog
-        guard let window = window(for: project) else {
-            dismissed(project)
-            onEnd?()
-            return
-        }
-        // It stands in for Push: the project's other Git dialogs and actions wait for it.
-        state(of: project).presented = dialog
-        focusDialog(dialog, focus: nil, in: window)
-    }
-
-    /// Update project ⌥⌘T: fetches, then moves a branch with no commits of its own to its upstream at once, or opens
-    /// the window to choose Merge or Rebase when both sides have commits, a commit of its own came before the
-    /// fast-forward, or to say why Update cannot run.
+    /// Update project ⌥⌘T: updates at once, or opens the window to choose Merge or Rebase or to say why Update
+    /// cannot run.
     ///
-    /// The fetch, and the update with no window, run in the corner of the status bar and end in a notice. Update in
-    /// the window closes it at once, and the update runs the same way. While one runs ⌥⌘T does nothing.
     /// - Returns: The window's model once it is shown, `nil` when the update ran without it or nothing was shown.
     @discardableResult
     package func showUpdate(_ project: ProjectStore) async -> UpdateStore? {
-        let state = state(of: project)
-        guard project.repository.isGit, !state.isBusy else { return nil }
-        let store = UpdateStore(
-            project: project,
-            details: services(for: project).details,
-            mode: state.actions.updateMode
-        )
-        if case .ran(let report) = await state.actions.start(store) {
-            await finishUpdate(project, of: store, report: report)
-            return nil
-        }
-        weak var shown: DialogView?
-        let close = { [weak self, weak project] in
-            shown?.close()
-            if let project { self?.dismissed(project) }
-        }
-        let dialog = UpdateDialog.make(
-            store: store,
-            onUpdate: { [weak self, weak project] in
-                guard let self, let project else { return }
-                // Started before the window closes: ⌥⌘T pressed before the update starts must not open another.
-                let running = state.actions.run(store) { [weak self] report in
-                    await self?.finishUpdate(project, of: store, report: report)
-                }
-                guard running != nil else { return }
-                close()
-            },
-            onCancel: close
-        )
-        shown = dialog
-        guard present(dialog, for: project) else { return nil }
-        return store
-    }
-
-    /// Tells the outcome of an update, `report` or the failure ``UpdateStore/error`` says.
-    private func finishUpdate(_ project: ProjectStore, of store: UpdateStore, report: GitActionReport?) async {
-        let state = state(of: project)
-        let outcome: NoticeContent =
-            if let report {
-                .gitAction(report)
-            } else {
-                .message(
-                    NoticeMessage(
-                        .error,
-                        title: "Update failed",
-                        // A long refusal of git stands whole in red lines; its first line would repeat it.
-                        detail: store.errorOutput.isEmpty ? store.error : nil,
-                        alert: store.errorOutput.isEmpty ? nil : store.errorOutput.joined(separator: "\n")
-                    )
-                )
-            }
-        post(outcome, category: .gitReview, for: project)
-        await state.log.reload()
+        await flow(of: project).showUpdate(project)
     }
 
     /// Opens New branch…, starting from `base` when given.
     @discardableResult
     package func showNewBranch(_ project: ProjectStore, base: String? = nil) async -> NewBranchStore? {
-        guard project.repository.isGit, !state(of: project).isBusy else { return nil }
-        return await presentNewBranch(NewBranchStore(project: project, base: base))
+        await flow(of: project).showNewBranch(project, base: base)
     }
 
     /// Opens New branch in all projects… of a folder of several repositories.
     @discardableResult
     package func showNewBranchInAllProjects(_ root: ProjectStore) async -> NewBranchStore? {
-        guard root.repository.isMultiRepo, !state(of: root).isBusy else { return nil }
-        return await presentNewBranch(NewBranchStore(allProjectsOf: root))
-    }
-
-    /// Loads New branch and shows it over the window of the store's project.
-    private func presentNewBranch(_ store: NewBranchStore) async -> NewBranchStore? {
-        guard let project = store.project else { return nil }
-        await store.load()
-        weak var shown: DialogView?
-        let close = { [weak self, weak project] in
-            shown?.close()
-            if let project { self?.dismissed(project) }
-        }
-        let (dialog, focus) = NewBranchDialog.make(
-            store: store,
-            onCreate: { [weak self, weak project] in
-                Task {
-                    guard let self, let project, let report = await store.create() else { return }
-                    close()
-                    self.report(report, for: project)
-                    await self.state(of: project).log.reload()
-                }
-            },
-            onCancel: close
-        )
-        shown = dialog
-        guard present(dialog, for: project, focus: focus) else { return nil }
-        return store
+        await flow(of: root).showNewBranchInAllProjects(root)
     }
 
     /// Opens Checkout tag or revision….
@@ -507,95 +224,15 @@ package final class GitFeature {
     /// - Returns: The window's model once it is shown and loading, `nil` when it was not shown.
     @discardableResult
     package func showCheckout(_ project: ProjectStore) async -> CheckoutStore? {
-        guard project.repository.isGit, !state(of: project).isBusy else { return nil }
-        let store = CheckoutStore(project: project, details: services(for: project).details)
-        weak var shown: DialogView?
-        let close = { [weak self, weak project] in
-            shown?.close()
-            if let project { self?.dismissed(project) }
-        }
-        let (dialog, focus) = CheckoutDialog.make(
-            store: store,
-            onCheckout: { [weak self, weak project] in
-                Task {
-                    guard let self, let project, let report = await store.checkout() else { return }
-                    close()
-                    self.report(report, for: project)
-                    await self.state(of: project).log.reload()
-                }
-            },
-            onCancel: close
-        )
-        shown = dialog
-        guard present(dialog, for: project, focus: focus) else { return nil }
-        Task { await store.load() }
-        return store
+        await flow(of: project).showCheckout(project)
     }
 
-    // MARK: - All projects of a folder of several
-
-    /// Update all projects ⌥⌘T: Update project in each repository, in the corner of the status bar while it runs, then
-    /// a notice with a line per project.
-    ///
-    /// Branches with no commits of their own fast-forward at once; those with commits on both sides wait for one
-    /// Update window that asks Merge or Rebase for all of them.
+    /// Update all projects ⌥⌘T of a folder of several, then a notice with a line per project.
     package func updateAllProjects(_ root: ProjectStore) async {
-        let git = state(of: root)
-        let details = services(for: root).details
-        let report = await git.actions.updateAllProjects(of: root, details: details) { [weak self] in
-            await self?.chooseMode(forDiverged: $0, of: root)
-        }
-        guard let report else { return }
-        post(.projectsReport(report), category: .gitReview, for: root)
-        await git.log.reload()
+        await flow(of: root).updateAllProjects(root)
     }
 
-    /// Asks in the Update window how to update the projects of `root` whose branch has diverged.
-    ///
-    /// - Returns: Merge or Rebase; `nil` on Cancel or with no window.
-    private func chooseMode(forDiverged projects: [String], of root: ProjectStore) async -> UpdateMode? {
-        let git = state(of: root)
-        guard let window = window(for: root) else { return nil }
-        let question = DivergedUpdate(projects: projects, mode: git.actions.updateMode)
-        return await withCheckedContinuation { continuation in
-            // Weak: the dialog holds the answer through its buttons.
-            weak var shown: DialogView?
-            let answer = DivergedAnswer(continuation, closingWith: window) { [weak self, weak root] in
-                shown?.close()
-                if let root { self?.dismissed(root) }
-            }
-            let dialog = UpdateDialog.make(
-                question: question,
-                onUpdate: { answer.give(question.mode) },
-                onCancel: { answer.give(nil) }
-            )
-            shown = dialog
-            // Shown while Update all projects runs, which ``present(_:for:focus:)`` refuses as busy.
-            git.presented = dialog
-            focusDialog(dialog, focus: nil, in: window)
-        }
-    }
-
-    /// Push… ⇧⌘K of a folder of several: the Push window of each project with commits to push, one after
-    /// another; Cancel in one goes on to the next.
-    func pushAllProjects(_ root: ProjectStore) {
-        let queue = PushQueue(root.rootRepositories.map(\.store))
-        guard !queue.isEmpty else {
-            let message = NoticeMessage(.done, title: "Nothing to push", detail: "No project is ahead of its upstream")
-            post(.message(message), category: .gitReview, for: root)
-            return
-        }
-        pushInTurn(queue)
-    }
-
-    /// Opens Push of the next project of `queue`, and of the one after once it closes; stops when one does not open.
-    private func pushInTurn(_ queue: PushQueue) {
-        var rest = queue
-        guard let next = rest.next() else { return }
-        Task { [weak self] in
-            await self?.showPush(next) { [weak self] in self?.pushInTurn(rest) }
-        }
-    }
+    // MARK: - Branch menu
 
     /// The menu of one branch: Checkout, New branch from it, Show in Git log, Diff with it, Add to favourites,
     /// Rename… and Delete; the `›` of a branch row in the branch menu and the right click on a branch in the Git
@@ -630,7 +267,7 @@ package final class GitFeature {
         let hint = holder == nil ? "Switch your main checkout to \(ref.name)" : GitText.heldByAnotherWorktree
         var checkout = MenuItem("Checkout", icon: .branch, hint: hint) { [weak self, weak project] in
             guard let self, let project else { return }
-            Task { await self.checkOut(ref, in: project) }
+            Task { await self.flow(of: project).checkOut(ref, in: project) }
         }
         let git = state(of: project)
         checkout.isEnabled = !ref.isCurrent && holder == nil && !git.isBusy
@@ -660,9 +297,7 @@ package final class GitFeature {
             if let diff = diffWith(project, ref: ref, menuWidth: Metrics.rowMenuWidth) { entries.append(.item(diff)) }
             // The log shows its branches and their state already: Delete plans from that, without reading
             // the log again on every right click.
-            delete = Self.deleteItem(log.deletionPlan(for: [key]), picked: 1) { [weak self] plan in
-                self?.deleteBranches(plan, in: log)
-            }
+            delete = deleteItem(log.deletionPlan(for: [key]), picked: 1, of: project)
         }
         entries += [.divider, .item(favourite), .divider]
         if ref.kind == .local { entries.append(.item(renameItem(project, ref: ref))) }
@@ -674,7 +309,7 @@ package final class GitFeature {
     /// (``branchEntries(_:ref:in:)``), or Delete N branches alone for several.
     ///
     /// - Parameters:
-    ///   - log: The Git log panel's store, which deletes the branches.
+    ///   - log: The Git log panel's store, which plans the deletion.
     ///   - keys: The branches picked, the one right-clicked among them.
     ///   - branch: The branch right-clicked.
     ///   - owner: Its repository's store.
@@ -688,10 +323,7 @@ package final class GitFeature {
         if keys.count == 1, let key = keys.first {
             return branchEntries(owner, ref: branch, in: .gitLog(log, key))
         }
-        let delete = Self.deleteItem(log.deletionPlan(for: keys), picked: keys.count) { [weak self] plan in
-            self?.deleteBranches(plan, in: log)
-        }
-        return [.item(delete)]
+        return [.item(deleteItem(log.deletionPlan(for: keys), picked: keys.count, of: owner))]
     }
 
     /// Diff with '<branch>': Review of your branch compared with the branch, as picking it in the base list.
@@ -713,11 +345,7 @@ package final class GitFeature {
     private func showInLog(_ project: ProjectStore, ref: BranchRef) -> MenuItem {
         MenuItem("Show in Git log", icon: .commit) { [weak self, weak project] in
             guard let self, let project else { return }
-            let log = self.state(of: project).log
-            var filters = log.filters
-            // In a folder of several, the branch of this project, not of each one that has it.
-            filters.branches = [LogBranch(ref: ref.name, project: project.repositoryName)]
-            log.filters = filters
+            self.flow(of: project).filterLog(by: ref, of: project)
             self.showLog(project)
         }
     }
@@ -742,27 +370,29 @@ package final class GitFeature {
     /// and Delete reads the log before it plans and asks, as its `…` promised. The current branch and one a
     /// worktree holds stay, as the plan would say.
     private func deleteItem(_ project: ProjectStore, ref: BranchRef, holder: String?) -> MenuItem {
-        let log = state(of: project).log
-        // The log keys a folder of several's branches by project, a single repository's by none.
-        let key = BranchKey(project: log.isMultiRepo ? project.repositoryName : nil, ref: ref.fullName)
-        let plan = log.deletionPlan(for: [key])
-        guard plan.going.isEmpty, plan.kept.isEmpty else {
-            return Self.deleteItem(plan, picked: 1) { [weak self] plan in self?.deleteBranches(plan, in: log) }
-        }
-        Task { await log.reload() }
+        let flow = flow(of: project)
+        let plan = flow.log.deletionPlan(for: [flow.key(of: ref, in: project)])
+        guard plan.going.isEmpty, plan.kept.isEmpty else { return deleteItem(plan, picked: 1, of: project) }
+        Task { await flow.log.reload() }
         let kept: BranchKeptReason? = ref.isCurrent ? .current : holder.map { .checkedOut(in: $0) }
-        var item = MenuItem(kept == nil ? "Delete…" : "Delete", icon: .trash) { [weak self, weak project] in
+        var item = MenuItem(kept == nil ? "Delete…" : "Delete", icon: .trash) { [weak flow, weak project] in
             Task {
-                guard let self, let project else { return }
-                await log.reload()
-                let key = BranchKey(project: log.isMultiRepo ? project.repositoryName : nil, ref: ref.fullName)
-                self.deleteBranches(log.deletionPlan(for: [key]), in: log, asking: true)
+                guard let flow, let project else { return }
+                await flow.deleteBranchOnceRead(ref, of: project)
             }
         }
         item.isDestructive = true
         item.isEnabled = kept == nil
         item.note = kept?.text
         return item
+    }
+
+    /// Delete of the branches of `plan`, picked in the window of `project`.
+    private func deleteItem(_ plan: BranchDeletionPlan, picked: Int, of project: ProjectStore) -> MenuItem {
+        Self.deleteItem(plan, picked: picked) { [weak self, weak project] plan in
+            guard let self, let project else { return }
+            self.flow(of: project).deleteBranches(plan, of: project)
+        }
     }
 
     /// Delete for one branch, `Delete N branches` for several, red with the trash icon: with `…` when it asks
@@ -787,26 +417,6 @@ package final class GitFeature {
         return item
     }
 
-    /// Checks out `ref` in the main checkout, then shows the notice and reads the Git log again.
-    ///
-    /// As in the Checkout window, a refusal shows its reason in a red notice. A second Checkout while one
-    /// runs, or one while a Git dialog is open or an update runs, is ignored: two at once would race for git's
-    /// index lock.
-    private func checkOut(_ ref: BranchRef, in project: ProjectStore) async {
-        let git = state(of: project)
-        let report: GitActionReport?
-        do {
-            report = try await git.actions.checkOut(ref, in: project, details: services(for: project).details)
-        } catch {
-            let message = NoticeMessage(.error, title: "Checkout failed", detail: ErrorText.of(error))
-            post(.message(message), category: .gitReview, for: project)
-            return
-        }
-        guard let report else { return }
-        self.report(report, for: project)
-        await git.log.reload()
-    }
-
     /// Add to favourites or Remove from favourites, the star from the keyboard and the right click.
     static func favouriteItem(_ project: ProjectStore, ref: BranchRef) -> MenuItem {
         let title = project.gitState.isFavourite(ref) ? "Remove from favourites" : "Add to favourites"
@@ -814,13 +424,10 @@ package final class GitFeature {
     }
 }
 
-/// The Git models of one project.
+/// The Git screens of one project window: its scenarios and what the window shows of them.
 @MainActor
 final class ProjectGit {
-    weak var project: ProjectStore?
-    let log: GitLogStore
-    /// The project's git work that runs, and the last Update project choice.
-    let actions = GitActions()
+    let flow: GitFlow
     weak var logPanel: GitLogPanel?
     var focusesCommitsWhenShown = false
     /// The Git dialog open for the project.
@@ -833,45 +440,116 @@ final class ProjectGit {
         guard let presented, presented.superview != nil, let window = presented.window else { return false }
         return window.isVisible
     }
-    /// True while a Git dialog is open or git work runs: see ``GitActions/isBusy``.
-    var isBusy: Bool { actions.isBusy }
+    var log: GitLogStore { flow.log }
+    var actions: GitActions { flow.actions }
+    var isBusy: Bool { flow.isBusy }
 
-    init(project: ProjectStore, services: GitScreenServices) {
-        self.project = project
-        log = GitLogStore(project: project, services: services)
-        actions.dialogs = self
+    init(flow: GitFlow) {
+        self.flow = flow
+        flow.actions.dialogs = self
     }
 }
 
-/// The one answer to the Update window of Update all projects: its buttons', or none once its window closes, since a
-/// window's close leaves its dialogs without their Cancel and the projects' update would wait forever.
-final class DivergedAnswer {
-    private var continuation: CheckedContinuation<UpdateMode?, Never>?
-    private var windowClose: (any NSObjectProtocol)?
-    private let onAnswer: () -> Void
+extension ProjectGit: GitDialogs {}
 
-    init(
-        _ continuation: CheckedContinuation<UpdateMode?, Never>,
-        closingWith window: NSWindow,
-        onAnswer: @escaping () -> Void
-    ) {
-        self.continuation = continuation
-        self.onAnswer = onAnswer
-        windowClose = NotificationCenter.default.addObserver(
+extension DialogView: GitShownDialog {}
+
+extension GitFeature: GitFlowWindow {
+    package func show(_ dialog: GitDialog, for project: ProjectStore) -> (any GitShownDialog)? {
+        guard let window = window(for: project) else { return nil }
+        let (view, focus) = view(of: dialog, in: window)
+        state(of: project).presented = view
+        focusDialog(view, focus: focus, in: window)
+        return view
+    }
+
+    private func view(of dialog: GitDialog, in window: NSWindow) -> (DialogView, focus: NSView?) {
+        switch dialog {
+        case .commit(let store, let onDone):
+            let made = CommitDialog.make(store: store, onDone: onDone)
+            return (made.dialog, made.focus)
+        case .push(let store, let onPush, let onCancel):
+            let made = PushDialogs.push(store: store, onPush: onPush, onCancel: onCancel)
+            return (made.dialog, made.focus)
+        case .pushRejected(let store, let onUpdate, let onCancel):
+            return (PushDialogs.rejected(store: store, onUpdate: onUpdate, onCancel: onCancel), nil)
+        case .update(let store, let onUpdate, let onCancel):
+            return (UpdateDialog.make(store: store, onUpdate: onUpdate, onCancel: onCancel), nil)
+        case .updateAll(let question, let onUpdate, let onCancel):
+            let windowClose = WindowCloseWatch(window, onClose: onCancel)
+            let answering = { (answer: @escaping () -> Void) in
+                {
+                    windowClose.stop()
+                    answer()
+                }
+            }
+            let made = UpdateDialog.make(
+                question: question,
+                onUpdate: answering(onUpdate),
+                onCancel: answering(onCancel)
+            )
+            return (made, nil)
+        case .newBranch(let store, let onCreate, let onCancel):
+            let made = NewBranchDialog.make(store: store, onCreate: onCreate, onCancel: onCancel)
+            return (made.dialog, made.focus)
+        case .checkout(let store, let onCheckout, let onCancel):
+            let made = CheckoutDialog.make(store: store, onCheckout: onCheckout, onCancel: onCancel)
+            return (made.dialog, made.focus)
+        case .renameBranch(let store, let onRename, let onCancel):
+            let made = RenameBranchDialog.make(store: store, onRename: onRename, onCancel: onCancel)
+            return (made.dialog, made.focus)
+        case .deleteBranches(let question, let onDelete, let onCancel):
+            return (BranchDeletionDialog.make(question: question, onDelete: onDelete, onCancel: onCancel), nil)
+        }
+    }
+
+    package func dismissed(_ project: ProjectStore) {
+        state(of: project).presented = nil
+    }
+
+    package func post(_ content: NoticeContent, category: NoticeCategory?, for project: ProjectStore) {
+        NoticeStack.of(noticeWindow(for: project))?
+            .post(content, category: category, from: host(of: project).noticeSource)
+    }
+
+    package func noticeUndone(_ notice: UUID, for project: ProjectStore) -> Bool {
+        guard let stack = NoticeStack.of(noticeWindow(for: project)) else { return false }
+        stack.store.noticeCenter.acted(on: notice, undone: true)
+        return true
+    }
+
+    package func committed(in copy: WorkspaceModel, of project: ProjectStore) {
+        hooks?.perform(.committed(host(of: project), copy))
+    }
+
+    package func pushWorkspace(_ copy: WorkspaceModel, of project: ProjectStore) {
+        hooks?.perform(.pushWorkspace(project, copy))
+    }
+}
+
+/// Tells once that a window closes: its close leaves its dialogs without their Cancel.
+final class WindowCloseWatch {
+    private var observer: (any NSObjectProtocol)?
+    private let onClose: () -> Void
+
+    init(_ window: NSWindow, onClose: @escaping () -> Void) {
+        self.onClose = onClose
+        observer = NotificationCenter.default.addObserver(
             forName: NSWindow.willCloseNotification,
             object: window,
             queue: .main
         ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.give(nil) }
+            MainActor.assumeIsolated {
+                guard let self, self.observer != nil else { return }
+                self.stop()
+                self.onClose()
+            }
         }
     }
 
-    func give(_ mode: UpdateMode?) {
-        guard let continuation else { return }
-        self.continuation = nil
-        if let windowClose { NotificationCenter.default.removeObserver(windowClose) }
-        onAnswer()
-        continuation.resume(returning: mode)
+    func stop() {
+        if let observer { NotificationCenter.default.removeObserver(observer) }
+        observer = nil
     }
 }
 
@@ -891,13 +569,13 @@ extension GitFeature: GitPerformer {
         case .updateAllProjects(let project):
             Task { [weak self] in await self?.updateAllProjects(project) }
         case .pushAllProjects(let project):
-            pushAllProjects(project)
+            flow(of: project).pushAllProjects(project)
         case .newBranchInAllProjects(let project):
             Task { [weak self] in await self?.showNewBranchInAllProjects(project) }
         case .showGitLog(let project, let focus):
             showLog(project, focus: focus)
         case .undoBranchDeletion(let project, let undo, let notice):
-            undoBranchDeletion(undo, in: project, notice: notice)
+            flow(of: project).undoBranchDeletion(undo, in: project, notice: notice)
         }
     }
 
@@ -907,10 +585,12 @@ extension GitFeature: GitPerformer {
 
     package func gitLogPanel(for project: ProjectStore) -> NSView {
         let state = state(of: project)
-        let panel = GitLogPanel(store: state.log, project: project, feature: self)
+        let panel = GitLogPanel(store: state.log, feature: self)
         state.logPanel = panel
         return panel
     }
-}
 
-extension ProjectGit: GitDialogs {}
+    package func retryBranchRename(_ retry: BranchRenameRetry, in project: ProjectStore) async -> Bool {
+        await flow(of: project).retryBranchRename(retry, in: project)
+    }
+}

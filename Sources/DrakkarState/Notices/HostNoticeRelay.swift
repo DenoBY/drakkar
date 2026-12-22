@@ -220,11 +220,13 @@ package final class HostNoticeRelay {
         unplacedOrder.append(tab)
         while unplacedOrder.count > Self.shownLimit { unplaced[unplacedOrder.removeFirst()] = nil }
         let place = [projectName, notice.title ?? folder].compactMap(\.self).joined(separator: " · ")
+        let agent = notice.agent ?? .defaultAgent
         let local = app.noticeCenter.post(
             .agent(
                 AgentStateNotice(
                     kind: kind,
-                    place: place.isEmpty ? (notice.agent ?? .defaultAgent).name : place,
+                    agent: agent,
+                    place: place.isEmpty ? agent.name : place,
                     body: AppNotices.notificationBody(kind, detail: notice.body)
                 )
             ),

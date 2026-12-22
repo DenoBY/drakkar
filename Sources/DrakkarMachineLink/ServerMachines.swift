@@ -118,50 +118,27 @@ package final class ServerMachines {
     var sessions: [String: any ServerSession] = [:]
     /// The name each saved server's ssh asks its questions under, by name: it follows a rename.
     private var promptRoutes: [String: PromptRoute] = [:]
-    private var watches: [String: Task<Void, Never>] = [:]
-    /// Each server's reading of the round trips its connection measures, by name.
-    private var roundTripWatches: [String: Task<Void, Never>] = [:]
-    /// The troubles of each server's standing notices, by its name and the notice: the window's feed of the server's
-    /// notices tells of each one posted or dismissed while connected (``noticesChanged(of:posted:dismissed:)``).
-    private var troubleNotices: [String: [UUID: MachineTrouble]] = [:]
+    private let follower = LinkFollower()
+    let linkNews: LinkNews
+    private let troubleNotices = TroubleNotices()
     var statuses: [String: RemoteHostClient.Status] = [:]
     /// How the attempts to reach each server go, by name: why the last failed, the next one, the one under way.
     private var tries: [String: RemoteHostClient.Tries] = [:]
-    /// Each server's reading of its ``tries``, by name.
-    private var triesWatches: [String: Task<Void, Never>] = [:]
     private var concerns: [String: MachineConcerns] = [:]
     private var facts: [String: MachineDetail] = [:]
     /// What each server's host told of its machine and its start on its last check, by name.
     private var checks: [String: HostCheck] = [:]
-    /// When this Mac connected to each server that answers, by name.
-    private var connectedAt: [String: Date] = [:]
-    /// The agents at work on each server that answers, as its host tells each change, by name.
-    private var working: [String: Int] = [:]
-    private var powerWatches: [String: Task<Void, Never>] = [:]
+    private let answering = AnsweringServers()
     /// The reads again of what each server that came online did not tell, by name.
     private var rereading: [String: Task<Void, Never>] = [:]
-    /// The build each server's host ran before the update under way, by name.
-    private var updatingFrom: [String: String] = [:]
-    /// The activity of each server's host update under way, by name.
-    private var hostUpdates: [String: ActivityHandle] = [:]
-    /// When each server's notice of its Claude Code signed out was posted, by name.
-    private var signedOutAt: [String: Date] = [:]
-    /// The servers that answered this run, by name: a link lost is told only of one that was there.
-    private var answered: Set<String> = []
-    /// The servers whose lost link was told, by name: their return is told once.
-    private var lostTold: Set<String> = []
-    /// The origins of projects placed on each server that its git does not reach, by name, in their order.
-    var deniedOrigins: [String: [String]] = [:]
+    private let hostUpdates: HostUpdateBanners
+    let git = ServerGitAccess()
     /// The version of Claude Code each server is being brought up to, by name.
     var claudeUpdates: [String: ClaudeVersion] = [:]
     /// The version each server was last brought up to this run, by name: a failed update is not tried again for it.
     var claudeUpdatesTried: [String: ClaudeVersion] = [:]
     private var zoneChanges: (any NSObjectProtocol)?
-    private var away: [Away] = []
-    private var gathering: Task<Void, Never>?
-    /// When each server was last seen before it answered this time, by name: what it did since is what this Mac
-    /// missed.
-    private var awaySince: [String: Date] = [:]
+    private let away: AwayGathering
     /// Connect a server while its card is up.
     var connecting: ConnectCard?
     /// The setup while its card is up.
@@ -195,19 +172,8 @@ package final class ServerMachines {
     package var knownPlaces: [URL: [ServerPlaceName]] = [:] {
         didSet { if knownPlaces != oldValue { refresh() } }
     }
-    /// What each server's git has, by its name, as last read: its key and the commits' name and email.
-    var gits: [String: GitAccessStatus] = [:]
-    /// How each server's git reaches each hosting, by the server's name and the hosting, as Check access last found.
-    var hostingAccess: [String: [String: GitHosting.Access]] = [:]
     /// Syncs the connections to the servers: Settings › Machines counts what each holds, Retry runs it again.
     let connectionsSync: ConnectionsSyncRunner?
-
-    /// What a server did while this Mac was away.
-    private struct Away {
-        var machine: String
-        var summary: NoticeSummary
-        var since: Date
-    }
 
     /// Connect a server's card: its model and the connector hold each other weakly, this holds both.
     struct ConnectCard {
@@ -292,6 +258,11 @@ package final class ServerMachines {
         model = MachinesModel(thisMac: thisMac)
         marks = MachineMarks(machines: model)
         bell = MachineBell(machines: model, onRowBegan: kit.tellBellRow, onRowGone: kit.withdrawBellRow)
+        linkNews = LinkNews(post: kit.tell)
+        hostUpdates = HostUpdateBanners(activities: kit.activities, build: kit.build)
+        away = AwayGathering(bell: bell, wait: kit.awayGathering, notify: kit.notify)
+        follower.delegate = self
+        answering.delegate = self
         notices?.delegate = self
         agentProxy?.serverDelegate = self
         connectionsSync?.outcomeDelegate = self
@@ -383,39 +354,15 @@ package final class ServerMachines {
         )
         remotes[saved.name] = remote
         sessions[saved.name] = session
-        follow(saved.name, remote)
+        follower.follow(saved.name, remote)
         return remote
-    }
-
-    private func follow(_ name: String, _ remote: RemoteHostClient) {
-        watches[name]?.cancel()
-        let changes = remote.statusChanges
-        watches[name] = Task { [weak self] in
-            for await status in changes {
-                await self?.changed(remote, to: status)
-            }
-        }
-        triesWatches[name]?.cancel()
-        let triesChanges = remote.triesChanges
-        triesWatches[name] = Task { [weak self] in
-            for await tries in triesChanges {
-                self?.changed(remote, to: tries)
-            }
-        }
-        roundTripWatches[name]?.cancel()
-        let roundTrips = remote.client.roundTrips
-        roundTripWatches[name] = Task { [weak self] in
-            for await roundTrip in roundTrips {
-                self?.measured(roundTrip, by: remote)
-            }
-        }
     }
 
     /// Takes a round trip the heartbeat of `remote` measured.
     ///
     /// The headers of its server's panes show the last one while its host is connected. The first comes before the
     /// handshake's answer, so it is kept until then.
-    private func measured(_ roundTrip: Duration, by remote: RemoteHostClient) {
+    func linkMeasured(_ roundTrip: Duration, by remote: RemoteHostClient) {
         guard let name = currentName(of: remote) else { return }
         model.setRoundTrip(RoundTrip(roundTrip), of: name)
     }
@@ -435,20 +382,12 @@ package final class ServerMachines {
     /// notices posted and dismissed, so one the host posts or drops while connected shows at once.
     package func noticesChanged(of host: HostID, posted: [HostNotice], dismissed: [HostNotice]) {
         guard let name = store.servers.first(where: { $0.hostId == host.rawValue })?.name else { return }
-        var known = troubleNotices[name] ?? [:]
-        for notice in dismissed { known[notice.id] = nil }
-        for notice in posted where notice.kind == .machine {
-            if let trouble = notice.trouble { known[notice.id] = trouble }
-            if notice.trouble == .agentLogin { signedOutAt[name] = notice.at.date }
-        }
-        keepTroubles(known, of: name)
+        keepTroubles(troubleNotices.changed(of: name, posted: posted, dismissed: dismissed), of: name)
     }
 
-    /// Notes the troubles of the server named `name` from its standing notices, by notice.
-    private func keepTroubles(_ notices: [UUID: MachineTrouble], of name: String) {
-        troubleNotices[name] = notices
+    private func keepTroubles(_ troubles: Set<MachineTrouble>, of name: String) {
         var concern = concerns[name] ?? MachineConcerns()
-        concern.troubles = Set(notices.values)
+        concern.troubles = troubles
         guard concern != concerns[name] else { return }
         concerns[name] = concern
         refresh()
@@ -525,23 +464,16 @@ package final class ServerMachines {
         if setup?.name == name { closeSetup(startingLink: false) }
         if let opener = opening, opener.name == name { closeOpening(opener) }
         signingIn[name]?.cancel()
-        watches.removeValue(forKey: name)?.cancel()
-        triesWatches.removeValue(forKey: name)?.cancel()
-        roundTripWatches.removeValue(forKey: name)?.cancel()
+        follower.forget(name)
         model.setRoundTrip(nil, of: name)
-        troubleNotices[name] = nil
-        awaySince[name] = nil
-        powerWatches.removeValue(forKey: name)?.cancel()
+        troubleNotices.forget(name)
+        away.forget(name)
+        answering.went(name)
         rereading.removeValue(forKey: name)?.cancel()
         checks[name] = nil
-        connectedAt[name] = nil
-        working[name] = nil
-        updatingFrom[name] = nil
-        hostUpdates.removeValue(forKey: name)?.end()
-        signedOutAt[name] = nil
-        answered.remove(name)
-        lostTold.remove(name)
-        deniedOrigins[name] = nil
+        hostUpdates.forget(name)
+        linkNews.forget(name)
+        git.forget(name)
         claudeUpdates[name] = nil
         claudeUpdatesTried[name] = nil
         if let remote = remotes[name] { installsGoingOn[ObjectIdentifier(remote)] = nil }
@@ -552,8 +484,6 @@ package final class ServerMachines {
         tries[name] = nil
         concerns[name] = nil
         facts[name] = nil
-        gits[name] = nil
-        hostingAccess[name] = nil
         await store.remove(name)
         refresh()
     }
@@ -561,15 +491,12 @@ package final class ServerMachines {
     /// Forgets what the old install of Drakkar on the server named `name` told, once a new install took its place:
     /// its sign-in, troubles, checks and facts come anew from the new one.
     func forgetInstall(of name: String) {
-        troubleNotices[name] = nil
-        signedOutAt[name] = nil
-        awaySince[name] = nil
+        troubleNotices.forget(name)
+        away.forget(name)
         checks[name] = nil
         concerns[name] = nil
         facts[name] = nil
-        gits[name] = nil
-        hostingAccess[name] = nil
-        deniedOrigins[name] = nil
+        git.forget(name)
         claudeUpdatesTried[name] = nil
     }
 
@@ -590,40 +517,24 @@ package final class ServerMachines {
         move(&sessions)
         move(&promptRoutes)
         promptRoutes[new]?.name = new
-        move(&watches)
-        move(&roundTripWatches)
-        move(&troubleNotices)
+        follower.renamed(name, to: new)
+        troubleNotices.renamed(name, to: new)
         move(&statuses)
         move(&tries)
-        move(&triesWatches)
         move(&concerns)
         move(&facts)
         move(&checks)
-        move(&connectedAt)
+        answering.renamed(name, to: new)
         move(&rereading)
-        move(&working)
-        move(&powerWatches)
-        move(&updatingFrom)
-        if let update = hostUpdates.removeValue(forKey: name) {
-            update.update { activity in
-                activity.title = "Updating Drakkar on \(new)"
-                activity.machine = .server(new)
-            }
-            hostUpdates[new] = update
-        }
-        move(&signedOutAt)
-        move(&deniedOrigins)
+        hostUpdates.renamed(name, to: new)
+        git.renamed(name, to: new)
         move(&claudeUpdates)
         move(&claudeUpdatesTried)
-        move(&awaySince)
+        away.renamed(name, to: new)
         move(&signingIn)
         move(&projects)
-        move(&gits)
-        move(&hostingAccess)
         if restarting.remove(name) != nil { restarting.insert(new) }
-        if answered.remove(name) != nil { answered.insert(new) }
-        if lostTold.remove(name) != nil { lostTold.insert(new) }
-        for index in away.indices where away[index].machine == name { away[index].machine = new }
+        linkNews.renamed(name, to: new)
         if setup?.name == name { setup?.name = new }
         if opening?.name == name { opening?.name = new }
         model.renamed(name, to: new)
@@ -641,19 +552,19 @@ package final class ServerMachines {
 
     // MARK: - Statuses
 
-    private func changed(_ remote: RemoteHostClient, to tries: RemoteHostClient.Tries) {
+    func linkChanged(_ remote: RemoteHostClient, to tries: RemoteHostClient.Tries) {
         guard let name = currentName(of: remote), self.tries[name] != tries else { return }
         self.tries[name] = tries
         refresh()
     }
 
-    private func changed(_ remote: RemoteHostClient, to status: RemoteHostClient.Status) async {
+    func linkChanged(_ remote: RemoteHostClient, to status: RemoteHostClient.Status) async {
         // Re-check after await: the server may have been removed.
         guard let name = currentName(of: remote) else { return }
         let before = statuses[name]
         statuses[name] = status
-        tellLink(of: name, from: before, to: status)
-        showUpdate(of: name, status: status)
+        linkNews.tell(of: name, from: before, to: status)
+        hostUpdates.show(of: name, status: status, hostBuild: facts[name]?.hostVersion)
         if case .online(let result) = status {
             await cameOnline(name, result, remote: remote, wasOnline: before.map(Self.isOnline) ?? false)
             // Re-check after await: the server may have been removed, renamed or gone again.
@@ -674,62 +585,11 @@ package final class ServerMachines {
             if let before, Self.isOnline(before) { store.update(name) { $0.lastSeen = Date() } }
             // A round trip measured before the drop says nothing of the next connection.
             model.setRoundTrip(nil, of: name)
-            connectedAt[name] = nil
-            working[name] = nil
-            powerWatches.removeValue(forKey: name)?.cancel()
+            answering.went(name)
             rereading.removeValue(forKey: name)?.cancel()
-            if case .updating = status, updatingFrom[name] == nil {
-                updatingFrom[name] = facts[name]?.hostVersion.map(Self.version(ofBuild:))
-            }
+            if case .updating = status { hostUpdates.began(of: name, hostBuild: facts[name]?.hostVersion) }
         }
         refresh()
-    }
-
-    /// Tells the news of the link of the server named `name` as its status goes from `before` to `status`.
-    ///
-    /// Once per change: lost once its attempts are past reconnecting or wait for the user's sign-in, back online after
-    /// that, its host's update failed. A link stopped on purpose, as on Remove machine or quit, tells nothing.
-    func tellLink(of name: String, from before: RemoteHostClient.Status?, to status: RemoteHostClient.Status) {
-        switch status {
-        case .online:
-            answered.insert(name)
-            if lostTold.remove(name) != nil { kit.tell(.backOnline(machine: name)) }
-        case .offline, .needsAttention(.ssh):
-            guard answered.contains(name), lostTold.insert(name).inserted else { return }
-            let reconnecting = if case .offline = status { true } else { false }
-            kit.tell(.linkLost(machine: name, reconnecting: reconnecting))
-        case .needsAttention(.install(let failure)):
-            if case .needsAttention(.install) = before { return }
-            kit.tell(.updateFailed(machine: name, reason: ErrorText.of(failure)))
-        case .stopped:
-            lostTold.remove(name)
-        case .connecting, .reconnecting, .updating, .needsAttention:
-            break
-        }
-    }
-
-    /// Shows the update of the host of the server named `name` in the corner of the status bar while its status says
-    /// it runs.
-    private func showUpdate(of name: String, status: RemoteHostClient.Status) {
-        guard case .updating = status else {
-            hostUpdates.removeValue(forKey: name)?.end()
-            return
-        }
-        guard hostUpdates[name] == nil, let activities = kit.activities else { return }
-        let from = updatingFrom[name] ?? facts[name]?.hostVersion.map(Self.version(ofBuild:))
-        let to = Self.version(ofBuild: kit.build)
-        hostUpdates[name] = activities.begin(
-            "Updating Drakkar on \(name)",
-            on: .server(name),
-            detail: (from.map { "\($0) → \(to)" } ?? to) + " · agents keep running",
-            by: .automatic,
-            afterQuit: .resumesOnLaunch
-        )
-    }
-
-    /// `0.1.0` of the build `0.1.0 (1842)`, as the update's banner names it.
-    static func version(ofBuild build: String) -> String {
-        build.split(separator: " ").first.map(String.init) ?? build
     }
 
     static func isOnline(_ status: RemoteHostClient.Status) -> Bool {
@@ -742,7 +602,7 @@ package final class ServerMachines {
         async
     {
         guard !wasOnline, let saved = store.server(named: name) else { return }
-        if let lastSeen = saved.lastSeen { awaySince[name] = lastSeen }
+        if let lastSeen = saved.lastSeen { away.answered(name, lastSeen: lastSeen) }
         store.update(name) { server in
             if server.hostId == nil { server.hostId = result.hostId.rawValue }
             server.lastSeen = Date()
@@ -751,10 +611,9 @@ package final class ServerMachines {
         detail.architecture = result.arch
         detail.hostVersion = result.build
         facts[name] = detail
-        connectedAt[name] = Date()
-        updatingFrom[name] = nil
+        hostUpdates.cameOnline(name)
         tellClock(to: name, remote: remote)
-        followWork(of: name, remote: remote)
+        answering.cameOnline(name, remote: remote)
         rereading.removeValue(forKey: name)?.cancel()
         let missing = await read(Set(HostRead.allCases), of: remote)
         // Re-check after await: the server may have been removed, renamed or gone again.
@@ -833,13 +692,7 @@ package final class ServerMachines {
         if let claude = told.claude { updateClaude(name, claude) }
         if let check = told.check { updateCheck(name, check) }
         guard let standing = told.standing else { return }
-        // Every notice standing: the feed tells only of what comes after the place this Mac read up to.
-        var known: [UUID: MachineTrouble] = [:]
-        for notice in standing.notices where notice.kind == .machine {
-            if let trouble = notice.trouble { known[notice.id] = trouble }
-            if notice.trouble == .agentLogin { signedOutAt[name] = notice.at.date }
-        }
-        keepTroubles(known, of: name)
+        keepTroubles(troubleNotices.read(standing.notices, of: name), of: name)
     }
 
     /// How many times a read of a server that came online is tried in all.
@@ -862,20 +715,8 @@ package final class ServerMachines {
         }
     }
 
-    /// Follows how many agents work on the server named `name` while it answers.
-    private func followWork(of name: String, remote: RemoteHostClient) {
-        powerWatches[name]?.cancel()
-        let statuses = HostPower(client: remote.client).statuses()
-        powerWatches[name] = Task { [weak self] in
-            for await status in statuses {
-                // Re-check after await: the server may have gone, or been renamed.
-                guard let self, let name = self.currentName(of: remote) else { return }
-                if self.working[name] != status.agents {
-                    self.working[name] = status.agents
-                    self.refresh()
-                }
-            }
-        }
+    func workChanged() {
+        refresh()
     }
 
     /// Gives the server's scheduler this Mac's clock: its automations fire by this Mac's time of day.
@@ -903,28 +744,7 @@ package final class ServerMachines {
         guard summary.events > 0, let server = store.servers.first(where: { $0.hostId == host.rawValue }) else {
             return
         }
-        cameBack(server.name, summary, since: awaySince[server.name] ?? server.lastSeen ?? Date())
-    }
-
-    /// Gathers the summaries of the servers that come back together into one row of the bell and one notice.
-    private func cameBack(_ name: String, _ summary: NoticeSummary, since: Date) {
-        away.removeAll { $0.machine == name }
-        away.append(Away(machine: name, summary: summary, since: since))
-        guard gathering == nil else { return }
-        gathering = Task { [weak self, delay = kit.awayGathering] in
-            try? await Task.sleep(for: delay)
-            self?.tellAway()
-        }
-    }
-
-    private func tellAway() {
-        gathering = nil
-        let summaries = away
-        away = []
-        let since = summaries.map(\.since).min() ?? Date()
-        guard let summary = AwaySummary(summaries.map { ($0.machine, $0.summary) }, since: since) else { return }
-        bell.cameBack(summary)
-        kit.notify(summary)
+        away.cameBack(server.name, summary, savedLastSeen: server.lastSeen)
     }
 
     /// Reads the version of the server's Claude Code again, and this Mac's to compare it with.
@@ -1003,7 +823,7 @@ package final class ServerMachines {
                 }
             }
             fillMachine(of: server, health: shown, into: &detail)
-            fillGit(of: server, into: &detail)
+            git.fill(&detail, of: server.name)
             detail.lowDisk = concerns[server.name]?.troubles.contains(.diskSpace) == true
             detail.sandbox = concerns[server.name]?.sandbox.flatMap { sandbox in
                 SandboxWords.reason(sandbox).map { reason in
@@ -1080,12 +900,11 @@ package final class ServerMachines {
         default:
             detail.asOf = nil
             detail.uptime = checks[name]?.startedAt.map { MachineTime.span(from: $0.date, to: now) }
-            detail.workingAgents = working[name] ?? 0
+            detail.workingAgents = answering.agentsWorking(on: name)
         }
-        detail.connectedFor = connectedAt[name].map { MachineTime.span(from: $0, to: now) }
+        detail.connectedFor = answering.connected(name).map { MachineTime.span(from: $0, to: now) }
         if case .updating = health {
-            let from = updatingFrom[name] ?? detail.hostVersion.map(Self.version(ofBuild:)) ?? ""
-            detail.updating = HostUpdate(from: from, to: Self.version(ofBuild: kit.build), share: nil)
+            detail.updating = hostUpdates.update(of: name, hostBuild: detail.hostVersion)
         } else {
             detail.updating = nil
         }
@@ -1104,7 +923,7 @@ package final class ServerMachines {
         switch health {
         case .failed(.signInExpired):
             let ended = [tokenEnd, claude?.expiresAt].compactMap(\.self).filter { $0 <= Date() }.min()
-            facts.expiredOn = (ended ?? signedOutAt[server.name]).map { MachineTime.day($0) }
+            facts.expiredOn = (ended ?? troubleNotices.signedOut(server.name)).map { MachineTime.day($0) }
         case .attention(.signInExpiring(let days, _)) where method == .token:
             facts.daysLeft = days
         default:
@@ -1134,7 +953,7 @@ package final class ServerMachines {
         concerns.tokenSince = server.tokenSince
         concerns.setupFinished = server.setupFinished
         // A project there whose origin its git does not reach: agents work, push and clone do not.
-        if deniedOrigins[server.name]?.isEmpty == false { concerns.troubles.insert(.gitAccess) }
+        if git.deniesAnOrigin(server.name) { concerns.troubles.insert(.gitAccess) }
         return concerns
     }
 
@@ -1219,6 +1038,8 @@ struct UnreachableServer: ServerLink {
 }
 
 extension RemoteHostClient: ServerLink {}
+
+extension ServerMachines: LinkFollowerDelegate, AnsweringServersDelegate {}
 
 extension ServerMachines: HostNoticeRelayDelegate, ServerProxyDelegate, ConnectionsSyncOutcomeDelegate, MachineActing {
     package func connectionsSyncChanged() {

@@ -207,7 +207,7 @@ extension ServerMachines {
         guard isOpen(opener, of: name, remote: remote), let current = currentName(of: remote) else { return }
         name = current
         let model = setter.makeModel()
-        for (hosting, access) in hostingAccess[name] ?? [:] { model.accessChecked(hosting, access) }
+        for (hosting, access) in git.accessChecked(of: name) { model.accessChecked(hosting, access) }
         model.projectsThere = Set((projects[name] ?? []).map(\.name))
         model.delegate = self
         model.offersCancel = store.server(named: name)?.setupFinished == false

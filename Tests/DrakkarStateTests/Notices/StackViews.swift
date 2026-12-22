@@ -49,7 +49,7 @@ struct AgentNotice: Identifiable, Hashable {
                 tabID: tab,
                 windowID: windowID,
                 title: changes.title,
-                body: changes.detail
+                body: "\(changes.place) · \(changes.titles)"
             )
             backlog = changes
         default:

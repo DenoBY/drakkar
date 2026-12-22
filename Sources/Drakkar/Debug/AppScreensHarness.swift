@@ -196,6 +196,11 @@ final class AppScreensHarness {
                 scanner: SystemLanguageServerScanner(locator: languageServers, machine: thisMacServers)
             ),
             settingsPath: "~/Library/Application Support/Drakkar/settings.json",
+            settingsActions: SettingsAppActions(
+                installInTerminal: { _ in nil },
+                showInstallPane: {},
+                playSound: { _ in }
+            ),
             version: "0.1.0"
         )
         screens.settingsModel.shells = InstalledShells.onThisMac()

@@ -44,7 +44,13 @@ final class BacklogToolBroker {
         // Re-check after await: the tab may have closed, or the pane moved, meanwhile.
         if let change = answer.backlog, let place = app.place(ofAgent: agentID) {
             let kind = BacklogNotice.Change(change.kind)
-            app.backlogs.noteBacklog(kind, of: Self.items(of: change), by: place.tab, in: place.project)
+            app.backlogs.noteBacklog(
+                kind,
+                of: Self.items(of: change),
+                by: place.pane.kind,
+                tab: place.tab,
+                in: place.project
+            )
         }
         return answer.result
     }

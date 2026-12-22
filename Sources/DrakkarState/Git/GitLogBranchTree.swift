@@ -74,8 +74,9 @@ package struct BranchMenuTarget {
     package let keys: Set<BranchKey>
     /// The row's branch.
     package let branch: BranchRef
-    /// The store of the branch's project, whose branch menu it shows.
-    package let owner: ProjectStore
+    /// The branch's project in a folder of several repositories, whose store shows its branch menu; `nil` for a
+    /// single repository.
+    package let project: String?
 }
 
 /// The Git log's branches column: its rows, the groups the user opened or closed, and the branches picked.
@@ -148,8 +149,8 @@ package final class GitLogBranchTree {
     package func menuTarget(for row: BranchTreeRow) -> BranchMenuTarget? {
         guard let key = row.key, let branch = row.branch else { return nil }
         if !selection.keys.contains(key) { selection.pick(key) }
-        guard let owner = store.store(of: row.project) else { return nil }
-        return BranchMenuTarget(keys: selection.keys, branch: branch, owner: owner)
+        guard store.store(of: row.project) != nil else { return nil }
+        return BranchMenuTarget(keys: selection.keys, branch: branch, project: row.project)
     }
 
     /// Picks the branch of a Branch filter set anywhere, as the Branch chip or Show in Git log, and drops the
@@ -303,7 +304,7 @@ package final class GitLogBranchTree {
         depth: Int,
         groups: String = "Local",
         project name: String? = nil,
-        owner: ProjectStore? = nil
+        owner: (any GitLogProject)? = nil
     ) -> [BranchTreeRow] {
         var rows: [BranchTreeRow] = []
         var folders: [String: [BranchRef]] = [:]
@@ -340,7 +341,7 @@ package final class GitLogBranchTree {
         title: String,
         depth: Int,
         project name: String? = nil,
-        owner: ProjectStore? = nil
+        owner: (any GitLogProject)? = nil
     ) -> BranchTreeRow {
         var row = BranchTreeRow(title: title, depth: depth, icon: .branch, ref: branch.name)
         row.branch = branch

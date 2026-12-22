@@ -105,7 +105,7 @@ final class InboxReasonBlock: Surface {
             let text = NSMutableAttributedString(
                 string: "What to do: ",
                 attributes: [
-                    .font: NSFontManager.shared.convert(font, toHaveTrait: .boldFontMask),
+                    .font: DesignTokens.Text.bodyBold.nsFont,
                     .foregroundColor: Theme.Color.textPrimary.nsColor,
                 ]
             )

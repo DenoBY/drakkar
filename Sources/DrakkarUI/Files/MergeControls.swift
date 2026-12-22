@@ -2,29 +2,17 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// The icons of the rows' buttons in the Merge… editor, as SVG paths on 14 points: `»` and `«`, `×`, and two nested
-/// right angles of Append to Result, `┘┘` on the left side and `└└` on the right.
-enum MergeIcon {
-    static let takeLeft = "M3.5 3.5L7 7L3.5 10.5M7.25 3.5L10.75 7L7.25 10.5"
-    static let takeRight = "M10.5 3.5L7 7L10.5 10.5M6.75 3.5L3.25 7L6.75 10.5"
-    static let appendLeft = "M10 3.5V10.5H3.5M7.75 3.5V8.25H3.5"
-    static let appendRight = "M4 3.5V10.5H10.5M6.25 3.5V8.25H10.5"
-    static let ignore = "M4.25 4.25L9.75 9.75M9.75 4.25L4.25 9.75"
-    static let viewBox: CGFloat = 14
-}
-
 extension PathButton {
-    /// A button of the Merge… rows: a ``MergeIcon`` on an 18-point square, in the primary colour and on a
+    /// A button of the Merge… rows: a merge ``Icon`` on an 18-point square, in the primary colour and on a
     /// selected-surface square while hovered; `×` of a joined conflict on the result's band only changes colour.
-    static func mergeRow(_ icon: String, color: RGBA = Theme.Color.textBody, fillsOnHover: Bool = true) -> PathButton {
+    static func mergeRow(_ icon: Icon, color: RGBA = Theme.Color.textBody, fillsOnHover: Bool = true) -> PathButton {
         let look = Look(
-            viewBox: MergeIcon.viewBox,
-            stroke: .points(MergeEditorMetrics.rowIconStroke),
+            lineWidth: nil,
             fill: fillsOnHover ? .whileHovered : .never,
             fillRadius: CGFloat(DesignTokens.Radius.xs),
             hoverColor: Theme.Color.textPrimary
         )
-        let button = PathButton(path: icon, iconSize: MergeEditorMetrics.rowIcon, look: look)
+        let button = PathButton(icon, iconSize: MergeEditorMetrics.rowIcon, look: look)
         button.color = color
         return button
     }

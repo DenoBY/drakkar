@@ -357,16 +357,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if machines != nil, let places = servers?.places {
             hooks.places = places
             places.windows = hooks
-            let sheets = MachineSheets()
-            sheets.moveTargets = { [weak places] project, workspace in
-                places?.moveTargets(of: workspace, in: project) ?? []
-            }
-            sheets.move = { [weak places] project, workspace, machine in
-                places?.moveSheet(of: workspace, in: project, to: machine)
-            }
-            sheets.runningMove = { [weak places] path in places?.runningMove(of: path) }
-            sheets.openFolder = { [weak places] machine in places?.openFolder(on: machine) }
-            hooks.machineSheets = sheets
+            hooks.machineSheets = MachineSheets(
+                moveTargets: { [weak places] project, workspace in
+                    places?.moveTargets(of: workspace, in: project) ?? []
+                },
+                move: { [weak places] project, workspace, machine in
+                    places?.moveSheet(of: workspace, in: project, to: machine)
+                },
+                runningMove: { [weak places] path in places?.runningMove(of: path) },
+                openFolder: { [weak places] machine in places?.openFolder(on: machine) }
+            )
         }
         let thisMacServers = HostLanguageServers(client: thisMac.client)
         installFiles(locator: locator, files: thisMacFiles, machine: thisMacServers)
@@ -389,17 +389,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 scanner: SystemLanguageServerScanner(locator: locator, machine: thisMacServers)
             ),
             settingsPath: Self.displayPath(folder.file("settings.json")),
+            settingsActions: SettingsAppActions(
+                installInTerminal: { [weak coordinator] command in coordinator?.installInTerminal(command) },
+                showInstallPane: { [weak coordinator] in coordinator?.showInstallPane() },
+                playSound: environment.playSound { [sounds] in sounds.play($0) }
+            ),
             version: version
         )
         #if DEBUG
             screens.settingsModel.shownPath = environment.officialLook?.shown
         #endif
-        screens.settingsModel.installInTerminal = { [weak coordinator] command in
-            coordinator?.installInTerminal(command)
-        }
-        screens.settingsModel.showInstallPane = { [weak coordinator] in coordinator?.showInstallPane() }
         screens.settingsModel.shells = InstalledShells.onThisMac()
-        screens.settingsModel.playSound = environment.playSound { [sounds] in sounds.play($0) }
         screens.settingsModel.flowsFolder = folder.url.appending(
             path: FileFlowStore.folderName,
             directoryHint: .isDirectory

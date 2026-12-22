@@ -58,6 +58,8 @@ enum ConnectionsSettingsScenario {
             "Sources/DrakkarUI/Settings/ConnectionsPagePointer.swift",
             "Sources/DrakkarUI/Settings/ConnectionsDialogs.swift",
             "Sources/DrakkarState/Automations/ConnectionDialogActions.swift",
+            "Sources/DrakkarState/Automations/ConnectionAddForm.swift",
+            "Sources/DrakkarState/Automations/ConnectionFormReading.swift",
             "Sources/DrakkarUI/Settings/ConnectionAddBody.swift",
             "Sources/DrakkarUI/Settings/ConnectionDialogParts.swift",
             "Sources/DrakkarUI/Settings/SettingsConnectionsPage.swift",

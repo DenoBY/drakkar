@@ -270,8 +270,13 @@ struct NoticeCenterTests {
 
     @Test("An agent's state replaces its previous one in the tab, without ×N")
     func agentStateReplaces() {
-        let asks = AgentStateNotice(kind: .needsYou, place: "drakkar · fix-reattach", body: "Asks to run")
-        let done = AgentStateNotice(kind: .finished, place: "drakkar · fix-reattach", body: "Done")
+        let asks = AgentStateNotice(
+            kind: .needsYou,
+            agent: .claude,
+            place: "drakkar · fix-reattach",
+            body: "Asks to run"
+        )
+        let done = AgentStateNotice(kind: .finished, agent: .claude, place: "drakkar · fix-reattach", body: "Done")
         post(.agent(asks), category: .needsYou)
         post(.agent(done), category: .finished)
         #expect(titles(stack) == ["finished"])
@@ -326,7 +331,10 @@ struct NoticeCenterTests {
 
     @Test("Opening a tab takes off its missed notices but the Undo of a backlog delete")
     func tabSeenClearsMissed() {
-        post(.agent(AgentStateNotice(kind: .needsYou, place: "drakkar", body: "Asks you")), category: .needsYou)
+        post(
+            .agent(AgentStateNotice(kind: .needsYou, agent: .claude, place: "drakkar", body: "Asks you")),
+            category: .needsYou
+        )
         post(backlog(.deleted, "Old task"))
         let other = NoticeSource(project: root, tab: UUID())
         post(undoNotice(), from: other)
@@ -341,7 +349,10 @@ struct NoticeCenterTests {
 
     @Test("Opening a tab takes its agent's state off the stack but the Undo of a backlog delete")
     func tabSeenClearsStack() {
-        post(.agent(AgentStateNotice(kind: .finished, place: "drakkar", body: "Done")), category: .finished)
+        post(
+            .agent(AgentStateNotice(kind: .finished, agent: .claude, place: "drakkar", body: "Done")),
+            category: .finished
+        )
         post(backlog(.deleted, "Old task"))
         center.tabSeen(tab)
         #expect(stack.count == 1)
@@ -355,12 +366,10 @@ struct NoticeCenterTests {
             BacklogNotice.Item(task: BacklogTask(number: index + 1, title: title, createdAt: Date()), index: index)
         }
         let several = NoticeContent.tasksDeleted(items)
-        #expect(several.bannerWords.title == "Tasks deleted: 3")
-        #expect(several.bannerWords.detail == "First, Second, Third")
+        #expect(several.words(from: .app) == NoticeWords("Tasks deleted: 3", "First, Second, Third"))
         #expect(several.isBacklogDeletion)
         let one = NoticeContent.tasksDeleted(Array(items.prefix(1)))
-        #expect(one.bannerWords.title == "Task deleted")
-        #expect(one.bannerWords.detail == "First")
+        #expect(one.words(from: .app) == NoticeWords("Task deleted", "First"))
     }
 
     // MARK: - History
@@ -493,7 +502,7 @@ struct NoticeCenterTests {
         let domain = FakeDomain()
         center.domain = domain
         center.isAppActive = false
-        let asks = AgentStateNotice(kind: .needsYou, place: "drakkar", body: "Asks you")
+        let asks = AgentStateNotice(kind: .needsYou, agent: .claude, place: "drakkar", body: "Asks you")
         let id = post(.agent(asks), category: .needsYou)
         #expect(stack.isEmpty)
         #expect(center.missedCount == 1)

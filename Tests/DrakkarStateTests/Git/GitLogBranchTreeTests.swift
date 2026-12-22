@@ -174,7 +174,6 @@ struct GitLogBranchTreeTests {
     @Test("The menu of a picked row acts on every pick; of another row, on that row alone, now picked")
     func menuTarget() async throws {
         let (log, harness) = await openLog(refs: ["a", "b", "c"].map { Self.local($0) })
-        let project = try #require(log.project)
         let tree = GitLogBranchTree(store: log)
         let rows = tree.rows()
 
@@ -182,7 +181,7 @@ struct GitLogBranchTreeTests {
         tree.click(try Self.row(rows, "b"), .toggle)
         let both = try #require(tree.menuTarget(for: try Self.row(rows, "b")))
         #expect(both.keys == [Self.key("a"), Self.key("b")])
-        #expect(both.branch.name == "b" && both.owner === project)
+        #expect(both.branch.name == "b" && both.project == nil)
         let alone = try #require(tree.menuTarget(for: try Self.row(rows, "c")))
         #expect(alone.keys == [Self.key("c")])
         #expect(tree.selection.keys == [Self.key("c")])

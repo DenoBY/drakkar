@@ -12,7 +12,7 @@ import DrakkarState
 /// ↑↓ move, Return or a click picks, Esc or a click outside closes.
 final class ReviewTargetMenu: Surface, OverlayMenu {
     private let onPick: (WorkspaceModel) -> Void
-    private var rows: [TargetMenuRow] = []
+    private var rows: [MenuRowView] = []
     private var highlighted: Int?
     private var onClose: (() -> Void)?
     private weak var host: OverlayHost?
@@ -62,16 +62,18 @@ final class ReviewTargetMenu: Surface, OverlayMenu {
             content.addSubview(label)
             y += Metrics.menuHeaderHeight
         }
-        func add(_ row: TargetMenuRow, height: CGFloat) {
+        func add(_ workspace: WorkspaceModel, shows shown: any TargetRowContent, height: CGFloat) {
+            var item = MenuItem(shown.spokenLabel)
+            item.tick = workspace === current
+            item.isCurrent = workspace === current
+            item.makeContent = { shown }
+            let row = MenuRowView(item: item, entryIndex: rows.count)
             row.frame = NSRect(x: padding, y: y, width: width, height: height)
             row.onHover = { [weak self, weak row] in
                 guard let self, let row, let index = self.rows.firstIndex(where: { $0 === row }) else { return }
                 self.highlight(index)
             }
-            row.onPick = { [weak self, weak row] in
-                guard let row else { return }
-                self?.pick(row.workspace)
-            }
+            row.onPick = { [weak self] _ in self?.pick(workspace) }
             content.addSubview(row)
             rows.append(row)
             y += height
@@ -79,17 +81,14 @@ final class ReviewTargetMenu: Surface, OverlayMenu {
         func row(_ workspace: WorkspaceModel, depth: Int) {
             var look = ReviewTargetLook(workspace, in: project)
             if workspace === current { look.useCounts(of: store) }
-            let row = TargetRow(workspace: workspace, look: look, isCurrent: workspace === current)
+            let row = TargetRow(look: look)
             row.indent = MenuTick.column + WorkspaceRowContent.indent(ofDepth: depth)
-            add(row, height: Dims.targetRowHeight)
+            add(workspace, shows: row, height: Dims.targetRowHeight)
         }
         func copies(under parent: WorkspaceModel, depth: Int) {
             let (shown, cleanLeftOut) = project.reviewCopies(under: parent, current: current)
             for copy in shown {
-                add(
-                    CopyTargetRow(copy: copy, in: project, depth: depth, isCurrent: copy === current),
-                    height: Dims.targetCopyHeight
-                )
+                add(copy, shows: CopyTargetRow(copy: copy, in: project, depth: depth), height: Dims.targetCopyHeight)
             }
             guard cleanLeftOut > 0 else { return }
             let note = TextLabel(
@@ -134,7 +133,7 @@ final class ReviewTargetMenu: Surface, OverlayMenu {
         y += padding
         contentHeight = y
         content.frame = NSRect(x: 0, y: 0, width: Dims.targetMenuWidth, height: y)
-        highlight(rows.firstIndex { $0.isCurrent } ?? 0)
+        highlight(rows.firstIndex { $0.item.isCurrent } ?? 0)
     }
 
     override func layout() {
@@ -205,7 +204,7 @@ final class ReviewTargetMenu: Surface, OverlayMenu {
             highlight(((highlighted ?? rows.count) - 1 + rows.count) % max(rows.count, 1))
             reveal(highlighted)
         case .carriageReturn?, .enter?:
-            if let highlighted, rows.indices.contains(highlighted) { pick(rows[highlighted].workspace) }
+            if let highlighted, rows.indices.contains(highlighted) { rows[highlighted].onPick?(false) }
         default:
             super.keyDown(with: event)
         }
@@ -216,26 +215,31 @@ final class ReviewTargetMenu: Surface, OverlayMenu {
     }
 }
 
-/// A row of the target menu: highlighted by the pointer or the arrows, picks its target on click; the review's target
-/// has the menu's ✓ in a column before the row of the sidebar.
-private class TargetMenuRow: Surface {
-    let workspace: WorkspaceModel
-    let isCurrent: Bool
-    private let tick: TextLabel
-    var onHover: (() -> Void)?
-    var onPick: (() -> Void)?
-    var isHighlighted = false {
-        didSet { background = isHighlighted ? Theme.Color.surfaceSelected : nil }
-    }
+private protocol TargetRowContent: MenuRowContent {
+    var spokenLabel: String { get }
+}
 
-    init(workspace: WorkspaceModel, isCurrent: Bool) {
-        self.workspace = workspace
-        self.isCurrent = isCurrent
-        tick = MenuTick.label(isCurrent)
-        super.init(cornerRadius: DesignTokens.Radius.sm)
-        showsPointingHand = true
-        setAccessibilityRole(.menuItem)
-        addSubview(tick)
+/// A target: status dot, name over its note and the `+N −M` chip.
+private final class TargetRow: FlippedView, TargetRowContent {
+    /// How far in a child workspace sits.
+    var indent: CGFloat = 0
+    let spokenLabel: String
+    private let dot: StatusDotView
+    private let name: TextLabel
+    private let note: TextLabel
+    private let stat: Surface
+    private let counts = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+
+    init(look: ReviewTargetLook) {
+        dot = StatusDotView(look.dot, diameter: ReviewMetrics.targetDot)
+        name = TextLabel(look.name, font: DesignTokens.Text.bodyStrong.nsFont, color: Theme.Color.textBody)
+        note = TextLabel(look.note, style: DesignTokens.Text.caption, color: look.noteColor)
+        stat = Surface(border: Theme.Color.borderControl, cornerRadius: DesignTokens.Radius.xs)
+        spokenLabel = look.note.isEmpty ? look.name : "\(look.name), \(look.note)"
+        super.init(frame: .zero)
+        counts.attributedStringValue = look.counts(font: DesignTokens.Text.monoSmall.nsFont)
+        stat.addSubview(counts)
+        [dot, name, note, stat].forEach(addSubview)
     }
 
     @available(*, unavailable)
@@ -243,61 +247,8 @@ private class TargetMenuRow: Surface {
         fatalError("init(coder:) is not supported")
     }
 
-    override func layout() {
-        super.layout()
-        place(tick, x: MenuTick.left, height: bounds.height, width: MenuTick.column)
-    }
-
-    override func isAccessibilitySelected() -> Bool { isCurrent }
-
-    override func updateTrackingAreas() {
-        resetTrackingArea([.mouseEnteredAndExited, .cursorUpdate, .activeAlways, .inVisibleRect])
-        super.updateTrackingAreas()
-    }
-
-    // The click catcher under the menu shows the arrow over the whole window; the row on top wins
-    // the cursor update.
-    override func cursorUpdate(with event: NSEvent) {
-        NSCursor.pointingHand.set()
-    }
-
-    override func mouseEntered(with event: NSEvent) {
-        onHover?()
-    }
-
-    override func mouseUp(with event: NSEvent) {
-        guard bounds.contains(convert(event.locationInWindow, from: nil)) else { return }
-        onPick?()
-    }
-
-    override func mouseDown(with event: NSEvent) {}
-}
-
-/// A target: status dot, name over its note and the `+N −M` chip.
-private final class TargetRow: TargetMenuRow {
-    /// How far in a child workspace sits.
-    var indent: CGFloat = 0
-    override var isHighlighted: Bool {
-        didSet { name.color = isHighlighted ? Theme.Color.textPrimary : Theme.Color.textBody }
-    }
-    private let dot: StatusDotView
-    private let name: TextLabel
-    private let note: TextLabel
-    private let stat: Surface
-    private let counts = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
-
-    /// Creates the row of `workspace` with `look`, its name, note, dot and counts; `isCurrent` for the
-    /// review's target.
-    init(workspace: WorkspaceModel, look: ReviewTargetLook, isCurrent: Bool) {
-        dot = StatusDotView(look.dot, diameter: ReviewMetrics.targetDot)
-        name = TextLabel(look.name, font: DesignTokens.Text.bodyStrong.nsFont, color: Theme.Color.textBody)
-        note = TextLabel(look.note, style: DesignTokens.Text.caption, color: look.noteColor)
-        stat = Surface(border: Theme.Color.borderControl, cornerRadius: DesignTokens.Radius.xs)
-        super.init(workspace: workspace, isCurrent: isCurrent)
-        counts.attributedStringValue = look.counts(font: DesignTokens.Text.monoSmall.nsFont)
-        stat.addSubview(counts)
-        setAccessibilityLabel(look.note.isEmpty ? look.name : "\(look.name), \(look.note)")
-        [dot, name, note, stat].forEach(addSubview)
+    func show(isLit: Bool) {
+        name.color = isLit ? Theme.Color.textPrimary : Theme.Color.textBody
     }
 
     override func layout() {
@@ -334,17 +285,25 @@ private final class TargetRow: TargetMenuRow {
 }
 
 /// An agent's copy under its parent: the sidebar's row of the copy, its `⑂` under the parent's name.
-private final class CopyTargetRow: TargetMenuRow {
+private final class CopyTargetRow: FlippedView, TargetRowContent {
     private let row = AgentCopyRow(level: 1, rightPadding: ReviewMetrics.targetRowRight)
+    let spokenLabel: String
 
     /// Creates the row of `copy`, `depth` steps in: one under main or a top workspace.
-    init(copy: WorkspaceModel, in project: ProjectStore, depth: Int, isCurrent: Bool) {
-        super.init(workspace: copy, isCurrent: isCurrent)
+    init(copy: WorkspaceModel, in project: ProjectStore, depth: Int) {
         row.depthIndent = MenuTick.column + WorkspaceRowContent.indent(ofDepth: depth - 1)
         row.show(copy: copy, in: project, state: CopyStateDisplay(copy, in: project))
-        setAccessibilityLabel("\(row.accessibilityLabel() ?? ""), \(row.spokenState)")
+        spokenLabel = "\(row.accessibilityLabel() ?? ""), \(row.spokenState)"
+        super.init(frame: .zero)
         addSubview(row)
     }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    func show(isLit: Bool) {}
 
     override func layout() {
         super.layout()
@@ -354,9 +313,7 @@ private final class CopyTargetRow: TargetMenuRow {
     }
 
     // The menu row takes the clicks and the pointer, not the copy's row inside it.
-    override func hitTest(_ point: NSPoint) -> NSView? {
-        frame.contains(point) ? self : nil
-    }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
     override func accessibilityChildren() -> [Any]? { [] }
 }

@@ -42,14 +42,14 @@ struct FilesPage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: DesignTokens.Space.s24) {
-            SettingsGroup(title: "IN EVERY PROJECT") {
+            SettingsGroup(heading: .everyProject) {
                 VStack(alignment: .leading, spacing: DesignTokens.Space.s8) {
                     everyProject
                     hint
                 }
             }
             .id(SettingsKey.excludedFolders.rawValue)
-            SettingsGroup(title: "IN ONE PROJECT") {
+            SettingsGroup(heading: .oneProject) {
                 oneProject
             }
         }
@@ -97,7 +97,7 @@ struct FilesPage: View {
         let rest = kept.count - names.count
         let summary = showsBuiltIns ? "\(kept.count)" : names.joined(separator: ", ") + (rest > 0 ? " +\(rest)" : "")
         return HStack(spacing: DesignTokens.Space.s8) {
-            SettingsIcon(data: (showsBuiltIns ? Icon.chevronDown : Icon.chevronRight).pathData)
+            SettingsIcon(showsBuiltIns ? .chevronDown : .chevronRight)
                 .icon(
                     size: FilesPageMetrics.chevron,
                     color: Theme.Color.textMuted.color,

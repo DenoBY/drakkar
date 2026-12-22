@@ -333,7 +333,7 @@ private final class CheckoutRowPainter {
         let muted = isSelected ? Theme.Color.textBody : Theme.Color.textMuted
         var x = rect.minX + DesignTokens.Space.s8
         GitIconView.draw(
-            target.kind == .tag ? .tag : (target.kind == .commit ? .commit : .branch),
+            target.kind == .tag ? .gitTag : (target.kind == .commit ? .commit : .branch),
             color: isRef ? Theme.Color.statusRemote : muted,
             in: NSRect(x: x, y: rect.minY + (rect.height - size) / 2, width: size, height: size)
         )
@@ -381,7 +381,7 @@ enum CheckoutText {
     }
 }
 
-extension ProjectStore {
+extension CheckoutProject {
     /// The note of a branch another worktree holds: `in workspace ring-buffer`, or `in agent-31c0` for a
     /// worktree that is not a workspace.
     func checkedOutNote(holder: String) -> String {

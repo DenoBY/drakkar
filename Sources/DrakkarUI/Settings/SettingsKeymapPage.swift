@@ -18,7 +18,7 @@ struct KeymapPage: View {
     var body: some View {
         VStack(alignment: .leading, spacing: DesignTokens.Space.s24) {
             HStack(alignment: .top, spacing: DesignTokens.Space.s16) {
-                Text(SettingsKey.layout.entry.label)
+                Text(SettingsKey.layout.label)
                     .font(fonts.body)
                     .foregroundStyle(Theme.Color.textBody.color)
                     .background(model.isHighlighted(.layout) ? Theme.Color.searchMatch.color : Color.clear)
@@ -26,7 +26,7 @@ struct KeymapPage: View {
                     .frame(width: SettingsMetrics.labelWidth, alignment: .leading)
                 VStack(alignment: .leading, spacing: DesignTokens.Space.s6) {
                     SettingsSwitch(
-                        text: "Shortcuts follow the key, not the letter",
+                        text: SettingsKey.layout.switchSentence,
                         isOn: model.settings.shortcutsFollowKeyPosition
                     ) {
                         let follow = !model.settings.shortcutsFollowKeyPosition
@@ -79,7 +79,7 @@ struct KeymapPage: View {
         let isRecording = model.keySearch.isRecording
         let keys = model.keySearchKeys
         return HStack(spacing: DesignTokens.Space.s8) {
-            SettingsIcon(data: Icon.search.pathData)
+            SettingsIcon(.search)
                 .icon(
                     size: SettingsMetrics.searchIcon,
                     color: Theme.Color.textMuted.color,
@@ -133,7 +133,7 @@ struct KeymapPage: View {
             model.clearKeySearch()
             searchFocused = true
         } label: {
-            SettingsIcon(data: Icon.close.pathData)
+            SettingsIcon(.close)
                 .icon(
                     size: SettingsMetrics.clearKeysIcon,
                     color: (isClearHovered ? Theme.Color.textPrimary : Theme.Color.textMuted).color,
@@ -154,7 +154,7 @@ struct KeymapPage: View {
         return Button {
             model.toggleKeySearch()
         } label: {
-            SettingsIcon(data: SettingsPage.keymap.icon)
+            SettingsIcon(SettingsPage.keymap.icon)
                 .icon(
                     size: SettingsMetrics.keySearchIcon,
                     color: (isRecording || isKeyButtonHovered ? Theme.Color.textPrimary : Theme.Color.textMuted).color

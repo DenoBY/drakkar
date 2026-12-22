@@ -16,11 +16,11 @@ package final class WelcomeSidebar: Surface {
     private let name = TextLabel("Drakkar", style: DesignTokens.Text.title, color: Theme.Color.textPrimary)
     private let version: TextLabel
     private let projects = WelcomeNavRow(
-        icon: PathIconView(Icon.folder.pathData, size: WelcomeMetrics.navIcon, color: Theme.Color.textPrimary),
+        icon: PathIconView(.folder, size: WelcomeMetrics.navIcon, color: Theme.Color.textPrimary),
         title: "Projects"
     )
     private let settings = WelcomeNavRow(
-        icon: PathIconView(Icon.gear.pathData, size: WelcomeMetrics.settingsIcon, color: Theme.Color.textBody),
+        icon: PathIconView(.gear, size: WelcomeMetrics.settingsIcon, color: Theme.Color.textBody),
         title: "Settings"
     )
     private let footerLine = Surface(background: Theme.Color.borderDivider)
@@ -68,7 +68,7 @@ package final class WelcomeSidebar: Surface {
             for machine in machines.all {
                 let row = WelcomeNavRow(
                     icon: PathIconView(
-                        machine.icon.pathData,
+                        machine.icon,
                         size: WelcomeMetrics.navIcon,
                         color: Theme.Color.textBody
                     ),
@@ -85,7 +85,7 @@ package final class WelcomeSidebar: Surface {
             }
         }
         let connect = WelcomeNavRow(
-            icon: PathIconView(Icon.plus.pathData, size: WelcomeMetrics.navIcon, color: Theme.Color.accentText),
+            icon: PathIconView(.plus, size: WelcomeMetrics.navIcon, color: Theme.Color.accentText),
             title: "Connect a server…",
             accent: true
         )

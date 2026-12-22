@@ -12,6 +12,19 @@ package struct BacklogNotice: Identifiable, Sendable, Hashable {
         case done
         /// `backlog_delete`.
         case deleted
+
+        package func words(plural: Bool) -> String {
+            switch self {
+            case .added: plural ? "Tasks added" : "Task added"
+            case .done: plural ? "Tasks done" : "Task done"
+            case .deleted: plural ? "Tasks deleted" : "Task deleted"
+            }
+        }
+
+        /// `Task added`, `Tasks added: 3`, where no ×N follows the words.
+        func words(counting count: Int) -> String {
+            count == 1 ? words(plural: false) : "\(words(plural: true)): \(count)"
+        }
     }
 
     /// A task the notice tells of.
@@ -50,26 +63,13 @@ package struct BacklogNotice: Identifiable, Sendable, Hashable {
         change == .deleted ? undoWindow : .seconds(8)
     }
 
-    /// First line in the window: `Task added`, `Tasks added: 3`.
     package var title: String {
-        let words =
-            switch change {
-            case .added: ("Task added", "Tasks added")
-            case .done: ("Task done", "Tasks done")
-            case .deleted: ("Task deleted", "Tasks deleted")
-            }
-        return items.count == 1 ? words.0 : "\(words.1): \(items.count)"
+        change.words(counting: items.count)
     }
 
     /// The titles of the tasks, in the order the agent changed them.
-    private var titles: String {
+    var titles: String {
         items.map(\.task.title).joined(separator: ", ")
-    }
-
-    /// Second line in the window: where the agent works, then the tasks; the place comes first, so a long title
-    /// cut on the last line never cuts it.
-    package var detail: String {
-        "\(place) · \(titles)"
     }
 
     /// The body of the macOS notification, whose title already names the place.

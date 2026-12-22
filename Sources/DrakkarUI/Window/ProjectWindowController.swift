@@ -386,7 +386,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
             guard var form = await project.groupWorkspaceForm() else { return }
             if let request { form.fill(from: request) }
             let name = await project.creations.suggestedGroupWorkspaceName(
-                for: NewWorkspaceRequest(projects: form.requestProjects)
+                for: NewWorkspaceRequest(agent: .defaultAgent, projects: form.requestProjects)
             )
             // Re-check after await: the project may have closed or another one been selected meanwhile.
             guard let self, let window = self.window, self.project === project else { return }

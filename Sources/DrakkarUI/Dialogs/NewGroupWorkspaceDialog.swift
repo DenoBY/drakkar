@@ -271,7 +271,7 @@ final class GroupWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelegate {
     /// Other projects: the next free `ws-N` and the branch are read again for them.
     private func projectsDidChange() {
         nameTask?.cancel()
-        let request = NewWorkspaceRequest(projects: form.requestProjects)
+        let request = NewWorkspaceRequest(agent: agent, projects: form.requestProjects)
         nameTask = Task { [weak self] in
             guard let project = self?.project else { return }
             let name = await project.creations.suggestedGroupWorkspaceName(for: request)

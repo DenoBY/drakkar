@@ -51,7 +51,7 @@ struct BranchTypesField: View {
                     addFocused = true
                 } label: {
                     HStack(spacing: DesignTokens.Space.s4) {
-                        SettingsIcon(data: Icon.plus.pathData)
+                        SettingsIcon(.plus)
                             .icon(size: WorkspacesSettingsMetrics.chipClose, color: Theme.Color.accentText.color)
                         Text("Add").font(fonts.field).foregroundStyle(Theme.Color.accentText.color)
                     }
@@ -71,7 +71,7 @@ struct BranchTypesField: View {
             Button {
                 save(types.filter { $0 != type })
             } label: {
-                SettingsIcon(data: Icon.close.pathData)
+                SettingsIcon(.close)
                     .icon(
                         size: WorkspacesSettingsMetrics.chipClose,
                         color: Theme.Color.textMuted.color,

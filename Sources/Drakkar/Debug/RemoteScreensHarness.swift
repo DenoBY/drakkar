@@ -43,7 +43,7 @@ import Foundation
 final class RemoteScreensHarness {
     let state: String
     let marks: MachineMarks
-    let sheets = MachineSheets()
+    let sheets: MachineSheets
     let bell: MachineBell
     private let quiet = QuietMachines()
     /// The models the window shows, held while it does.
@@ -58,18 +58,22 @@ final class RemoteScreensHarness {
         machines.servers = Self.servers(for: state)
         marks = MachineMarks(machines: machines)
         bell = MachineBell(machines: machines, onRowBegan: { _ in nil }, onRowGone: { _ in })
-        sheets.moveTargets = { project, workspace in
-            MoveTarget.targets(
-                of: project.project.name,
-                from: "This Mac",
-                machines: machines.servers.filter { $0.name != "dev-2" },
-                places: ["dev-1": "~/projects/\(project.project.name)"]
-            )
-            .filter { _ in !workspace.isMain }
-        }
-        sheets.openFolder = { [quiet] machine in
-            RemoteFolderModel(servers: machines.servers, machine: machine, browser: quiet)
-        }
+        sheets = MachineSheets(
+            moveTargets: { project, workspace in
+                MoveTarget.targets(
+                    of: project.project.name,
+                    from: "This Mac",
+                    machines: machines.servers.filter { $0.name != "dev-2" },
+                    places: ["dev-1": "~/projects/\(project.project.name)"]
+                )
+                .filter { _ in !workspace.isMain }
+            },
+            move: { _, _, _ in nil },
+            runningMove: { _ in nil },
+            openFolder: { [quiet] machine in
+                RemoteFolderModel(servers: machines.servers, machine: machine, browser: quiet)
+            }
+        )
     }
 
     /// The host of dev-1 and of home-server in the samples.

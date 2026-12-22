@@ -23,7 +23,6 @@ private enum ProjectDialogMetrics {
     /// The note under "Don't ask again" lines up with its text: checkbox 14 + gap 8.
     static let noteIndent = Metrics.checkboxSize + DesignTokens.Space.s8
     /// `✻ fix-reattach?` after the title: name in mono 13, 4 points after the glyph, 20 tall.
-    static let nameFont = DesignTokens.Text.body.size
     static let nameGap: CGFloat = DesignTokens.Space.s4
     static let nameHeight: CGFloat = DesignTokens.Size.s20
     /// A tab of Close other tabs: glyph centred in 16 points, name and programs 8 apart, rows 4
@@ -574,8 +573,7 @@ final class TitleName: FlippedView {
 
     init(glyph: String, color: RGBA = Theme.Color.accent, name: String) {
         self.glyph = TextLabel(marked: glyph, style: DesignTokens.Text.title, color: color)
-        let font = NSFont(descriptor: Typography.monoRow.fontDescriptor, size: ProjectDialogMetrics.nameFont)
-        self.name = TextLabel(name, font: font ?? Typography.monoRow, color: Theme.Color.textPrimary)
+        self.name = TextLabel(name, font: DesignTokens.Text.monoBody.nsFont, color: Theme.Color.textPrimary)
         super.init(frame: .zero)
         addSubview(self.glyph)
         addSubview(self.name)

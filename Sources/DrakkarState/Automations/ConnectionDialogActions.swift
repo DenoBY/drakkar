@@ -95,7 +95,7 @@ package final class ConnectionDialogActions {
                         host: input.host,
                         port: input.port,
                         user: input.user,
-                        key: Self.serverKey(key)
+                        key: key.serverKey
                     )
                 }
             )
@@ -130,7 +130,7 @@ package final class ConnectionDialogActions {
     ) async throws(AutomationActionError) {
         let key = input.key ?? .pasted
         var changed = server
-        changed.key = Self.serverKey(key)
+        changed.key = key.serverKey
         let saved = Connection(name: connection, kind: .ssh(changed), environment: shown?.environment)
         _ = try await store.changeKey(
             key == .pasted ? input.keyText : nil,
@@ -150,13 +150,6 @@ package final class ConnectionDialogActions {
             return nil
         } catch {
             return ErrorText.of(error)
-        }
-    }
-
-    private static func serverKey(_ choice: ConnectionKeyChoice) -> SSHServer.Key {
-        switch choice {
-        case .file(let path): .file(path)
-        case .pasted: .stored
         }
     }
 

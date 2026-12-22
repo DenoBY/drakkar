@@ -387,7 +387,7 @@ final class MergeEditorCanvas: FlippedView {
             guard let index = band.kind.change else { continue }
             gutterRows.append(gutterRow(for: index, leftTop: left[place].lowerBound, rightTop: right[place].lowerBound))
             guard model.changes[index].isMerged else { continue }
-            let undo = PathButton.mergeRow(MergeIcon.ignore, color: Theme.Color.textMuted, fillsOnHover: false)
+            let undo = PathButton.mergeRow(.mergeIgnore, color: Theme.Color.textMuted, fillsOnHover: false)
             undo.toolTip = "Undo Resolve simple"
             undo.onPress = { [weak self] in self?.onUndoMerge?(index) }
             controls[.result]?.addSubview(undo)
@@ -424,16 +424,16 @@ final class MergeEditorCanvas: FlippedView {
                 switch action {
                 case .take, .append:
                     let appends = action == .append
-                    let icon =
+                    let icon: Icon =
                         switch side {
-                        case .left: appends ? MergeIcon.appendLeft : MergeIcon.takeLeft
-                        case .right: appends ? MergeIcon.appendRight : MergeIcon.takeRight
+                        case .left: appends ? .mergeAppendLeft : .mergeTakeLeft
+                        case .right: appends ? .mergeAppendRight : .mergeTakeRight
                         }
                     button = PathButton.mergeRow(icon)
                     button.toolTip = appends ? "Append to Result" : "Accept into Result"
                     button.onPress = { [weak self] in self?.onTake?(side, index) }
                 case .ignore:
-                    button = PathButton.mergeRow(MergeIcon.ignore)
+                    button = PathButton.mergeRow(.mergeIgnore)
                     button.toolTip = "Ignore"
                     button.onPress = { [weak self] in self?.onIgnore?(side, index) }
                 }

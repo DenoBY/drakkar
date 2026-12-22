@@ -944,11 +944,10 @@ package final class WorkspaceSettingsForm {
         fieldOrder.first(where: pending.waiting.contains)
     }
 
-    /// Setup, full setup and teardown, as the card shows them top to bottom.
-    private static let fieldOrder: [PendingWorkspaceCommands.Command] = [.setup, .fullSetup, .teardown]
+    private static var fieldOrder: [PendingWorkspaceCommands.Command] { SetupQuestionCommand.order }
 
     private static func label(of command: PendingWorkspaceCommands.Command) -> String {
-        command.pick(setup: "Setup", teardown: "Teardown", fullSetup: "Full setup")
+        SetupQuestionCommand.label(of: command)
     }
 
     /// Allow: applies the commands waiting for it exactly as the box shows them, the user's edits saved

@@ -150,7 +150,7 @@ package final class ScratchWindowController: NSWindowController, NSWindowDelegat
 
     /// Why claude did not start on a server, with Sign in again… and Use This Mac.
     private func machineProblem(_ reason: String, machine: ScratchMachineModel) -> EmptyStateView {
-        let kind = store.scratch.pane?.kind ?? .defaultAgent
+        let kind = store.scratch.agent
         return EmptyStateView(
             glyph: (kind.mark, kind.markColor),
             dot: .error,
@@ -198,7 +198,7 @@ package final class ScratchWindowController: NSWindowController, NSWindowDelegat
         let scratch = store.scratch
         content.header.show(
             ScratchWindowHeader.Content(
-                kind: scratch.pane?.kind ?? .defaultAgent,
+                kind: scratch.agent,
                 status: scratch.status,
                 word: scratch.statusWord,
                 isStarting: isStarting,
@@ -282,7 +282,7 @@ package final class ScratchWindowController: NSWindowController, NSWindowDelegat
     }
 
     private func notFoundMessage(_ missing: AgentMissing) -> EmptyStateView {
-        let kind = store.scratch.pane?.kind ?? .defaultAgent
+        let kind = store.scratch.agent
         return EmptyStateView.agentNotFound(
             kind,
             missing: missing,
@@ -303,7 +303,7 @@ package final class ScratchWindowController: NSWindowController, NSWindowDelegat
             }
             actions.append(settings)
         }
-        let kind = scratch.pane?.kind ?? .defaultAgent
+        let kind = scratch.agent
         return EmptyStateView(
             glyph: (kind.mark, kind.markColor),
             dot: .error,
@@ -438,7 +438,7 @@ package final class ScratchWindowController: NSWindowController, NSWindowDelegat
             action: action,
             extra: [
                 PlaceLine(
-                    agent: scratch.pane?.kind ?? .defaultAgent,
+                    agent: scratch.agent,
                     name: currentTitle,
                     kind: .scratch,
                     status: scratch.status,

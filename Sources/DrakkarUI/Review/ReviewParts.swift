@@ -47,7 +47,7 @@ struct RichText {
 
 /// `[ Uncommitted | feature/payments vs main ▾ ]` in the review header: what the changes are compared with; while
 /// Review shows a commit, its chip `◦ a41c9e2 ×` in the same track instead.
-package final class ReviewCompareSwitch: Surface {
+package final class ReviewCompareSwitch: SegmentTrack {
     /// Uncommitted was pressed.
     var onUncommitted: (() -> Void)?
     /// The "vs" side was pressed; it opens the base list when already on, from the segment given.
@@ -57,16 +57,12 @@ package final class ReviewCompareSwitch: Surface {
         get { commit.onClose }
         set { commit.onClose = newValue }
     }
-    private let uncommitted = Segment(title: "Uncommitted", compares: false)
-    private let base = Segment(title: " vs ", compares: true)
+    private let uncommitted = Side(title: "Uncommitted", compares: false)
+    private let base = Side(title: " vs ", compares: true)
     private let commit = ReviewCommitChip()
 
     init() {
-        super.init(
-            background: Theme.Color.surfaceTerminal,
-            border: SegmentedControl.Size.medium.border,
-            cornerRadius: SegmentedControl.Size.medium.radius
-        )
+        super.init(size: .medium)
         uncommitted.onPress = { [weak self] in self?.onUncommitted?() }
         base.onPress = { [weak self] in
             guard let self else { return }
@@ -94,7 +90,7 @@ package final class ReviewCompareSwitch: Surface {
     }
 
     @available(*, unavailable)
-    required init?(coder: NSCoder) {
+    package required init?(coder: NSCoder) {
         fatalError("init(coder:) is not supported")
     }
 
@@ -125,10 +121,9 @@ package final class ReviewCompareSwitch: Surface {
     }
 
     override package var fittingSize: NSSize {
-        let inset = SegmentedControl.Size.medium.edge
-        let sides = uncommitted.fittingWidth + DesignTokens.Space.s2 + base.fittingWidth
-        let width = (showsCommit ? commit.fittingWidth : sides) + inset * 2
-        return NSSize(width: width, height: SegmentedControl.Size.medium.segmentHeight + inset * 2)
+        let sides = uncommitted.fittingWidth + size.gap + base.fittingWidth
+        let width = (showsCommit ? commit.fittingWidth : sides) + size.edge * 2
+        return NSSize(width: width, height: size.height)
     }
 
     /// The width of the switch with the branch of the "vs" side down to a few characters at each end and the
@@ -140,41 +135,30 @@ package final class ReviewCompareSwitch: Surface {
     /// The narrowest the switch gets in a narrow header: both sides stay, their words down to `…` but the
     /// branch, which keeps a few characters at each end; the commit chip stays whole.
     package var minimumWidth: CGFloat {
-        let inset = SegmentedControl.Size.medium.edge
+        let inset = size.edge
         guard !showsCommit else { return commit.fittingWidth + inset * 2 }
-        return uncommitted.minimumWidth + DesignTokens.Space.s2 + base.minimumWidth + inset * 2
+        return uncommitted.minimumWidth + size.gap + base.minimumWidth + inset * 2
     }
 
     /// Narrower than it wants to be, the "vs" side gives up room first, then Uncommitted.
     override package func layout() {
         super.layout()
-        let inset = SegmentedControl.Size.medium.edge
-        let height = SegmentedControl.Size.medium.segmentHeight
+        let inset = size.edge
         if showsCommit {
-            commit.frame = NSRect(x: inset, y: inset, width: max(0, bounds.width - inset * 2), height: height)
+            commit.frame = segmentFrame(x: inset, width: max(0, bounds.width - inset * 2))
             return
         }
-        let room = bounds.width - inset * 2 - DesignTokens.Space.s2
+        let room = bounds.width - inset * 2 - size.gap
         let excess = max(0, uncommitted.fittingWidth + base.fittingWidth - room)
         let baseWidth = max(base.minimumWidth, base.fittingWidth - excess)
         let uncommittedWidth = max(uncommitted.minimumWidth, min(uncommitted.fittingWidth, room - baseWidth))
-        uncommitted.frame = NSRect(x: inset, y: inset, width: uncommittedWidth, height: height)
-        let baseX = uncommitted.frame.maxX + DesignTokens.Space.s2
-        base.frame = NSRect(x: baseX, y: inset, width: baseWidth, height: height)
+        uncommitted.frame = segmentFrame(x: inset, width: uncommittedWidth)
+        base.frame = segmentFrame(x: uncommitted.frame.maxX + size.gap, width: baseWidth)
     }
 
     /// A side of the switch: its words; for "vs" the branch and the base in mono around them, and a chevron when it
     /// opens the base list.
-    private final class Segment: Surface {
-        var onPress: (() -> Void)?
-        var isSelected = false {
-            didSet {
-                background = isSelected ? Theme.Color.surfacePressed : nil
-                let color = isSelected ? Theme.Color.textPrimary : Theme.Color.textBody
-                [title, branch, base].compactMap(\.self).forEach { $0.color = color }
-                chevron?.color = color
-            }
-        }
+    private final class Side: SegmentCell {
         private let title: TextLabel
         /// The branch of the copy, before the title: it shortens first, in the middle.
         private let branch: TextLabel?
@@ -190,9 +174,8 @@ package final class ReviewCompareSwitch: Surface {
             chevron =
                 compares
                 ? IconView(.chevronDown, size: ReviewMetrics.compareChevron, color: Theme.Color.textBody) : nil
-            super.init(cornerRadius: SegmentedControl.Size.medium.segmentRadius)
+            super.init(size: .medium, role: nil)
             branch?.lineBreakMode = .byTruncatingMiddle
-            showsPointingHand = true
             [branch, title, base, chevron].compactMap(\.self).forEach(addSubview)
             note.isHidden = true
             addSubview(note)
@@ -201,6 +184,11 @@ package final class ReviewCompareSwitch: Surface {
         @available(*, unavailable)
         required init?(coder: NSCoder) {
             fatalError("init(coder:) is not supported")
+        }
+
+        override func tint(_ color: RGBA) {
+            [title, branch, base].compactMap(\.self).forEach { $0.color = color }
+            chevron?.color = color
         }
 
         /// The words of the side as one line: `feature/payments vs main (parent)`.
@@ -254,7 +242,7 @@ package final class ReviewCompareSwitch: Surface {
 
         /// Everything but the words that shorten: the paddings, and for "vs" its title and chevron.
         private var chrome: CGFloat {
-            let left = SegmentedControl.Size.medium.segmentPadding
+            let left = size.segmentPadding
             guard base != nil else { return left * 2 }
             let chevron = showsChevron ? DesignTokens.Space.s6 + ReviewMetrics.compareChevron : 0
             return left + title.fittingWidth + chevron + ReviewMetrics.compareBaseRight
@@ -269,7 +257,7 @@ package final class ReviewCompareSwitch: Surface {
         override func layout() {
             super.layout()
             let room = max(0, bounds.width - chrome)
-            var x = SegmentedControl.Size.medium.segmentPadding
+            var x = size.segmentPadding
             guard let branch, let base, let chevron else {
                 place(title, x: x, height: bounds.height, width: min(title.fittingWidth, room))
                 return
@@ -292,10 +280,6 @@ package final class ReviewCompareSwitch: Surface {
             }
             let chevronX = bounds.width - ReviewMetrics.compareBaseRight - ReviewMetrics.compareChevron
             place(chevron, x: chevronX, height: bounds.height)
-        }
-
-        override func mouseDown(with event: NSEvent) {
-            onPress?()
         }
     }
 }

@@ -69,7 +69,7 @@ struct ProjectNoticeTests {
         let fixture = try Fixture()
         defer { fixture.remove() }
         func face(_ body: String) throws -> NoticeFace {
-            let state = AgentStateNotice(kind: .limit, place: "drakkar · main", body: body)
+            let state = AgentStateNotice(kind: .limit, agent: .claude, place: "drakkar · main", body: body)
             return fixture.presenter.face(of: try #require(fixture.post(.agent(state))))
         }
         let timed = try face("Usage limit · resets at 20:20")
@@ -224,7 +224,9 @@ struct NoticePresenterTests {
     func goToTabWhileTabIsThere() throws {
         let fixture = try Fixture()
         defer { fixture.remove() }
-        let finished = NoticeContent.agent(AgentStateNotice(kind: .finished, place: "drakkar · main", body: "Finished"))
+        let finished = NoticeContent.agent(
+            AgentStateNotice(kind: .finished, agent: .claude, place: "drakkar · main", body: "Finished")
+        )
         let shown = try #require(fixture.post(finished, tab: UUID()))
         #expect(fixture.links(of: shown) == ["Go to tab"])
         let row = try #require(fixture.post(finished, inStack: false, tab: UUID()))
@@ -237,7 +239,7 @@ struct NoticePresenterTests {
         defer { fixture.remove() }
         let ask = AgentAsk(verb: .run, subject: "swift test --filter Notice")
         let content = NoticeContent.agent(
-            AgentStateNotice(kind: .needsYou, place: "drakkar · main", body: ask.line, ask: ask)
+            AgentStateNotice(kind: .needsYou, agent: .claude, place: "drakkar · main", body: ask.line, ask: ask)
         )
         let notice = try #require(fixture.post(content, tab: UUID()))
         let face = fixture.presenter.face(of: notice)
@@ -402,6 +404,49 @@ struct NoticePresenterTests {
         #expect(face.mark == .dot(.error))
         #expect(face.text == reason)
         #expect(fixture.links(of: failed) == ["Retry"])
+    }
+
+    @Test("A card says the words the banner says: the title, the command, the text and the red lines of NoticeWords")
+    func cardSaysTheNoticesWords() throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let failed = SetupFailedNotice(
+            workspace: "fix-login",
+            path: fixture.drakkar.project.root.appending(path: "fix-login"),
+            host: HostID(rawValue: "mac"),
+            command: "npm ci",
+            code: 1,
+            error: "npm ERR! ERESOLVE"
+        )
+        let contents: [NoticeContent] = [
+            .project(.gitInitialized(branch: "main")),
+            .project(.fetchFailed(lines: ["Couldn’t fetch origin: no route"])),
+            .review(.pushed(remoteBranch: "fix", localBranch: "ws-2")),
+            .review(.changedOnDisk(path: "a.swift")),
+            .review(
+                .merged(name: "ws-2", target: "main", commits: 2, files: 3, workspaceDeleted: true, stash: nil)
+            ),
+            .hookServer(.lost(agent: .claude)),
+            .hookServer(.listeningAgain),
+            .hookServer(.toolsUnreachable(agent: .claude, version: nil)),
+            .setupFailed(failed),
+            .command(FinishedCommand(command: "npm test", exitCode: 1, duration: .seconds(48))),
+            .welcome("shop is gone"),
+            .languageServer(.stopped(name: "gopls", reason: "It crashed 3 times")),
+            .agent(
+                AgentStateNotice(kind: .failed, agent: .claude, place: "drakkar · main", body: "Failed · server error")
+            ),
+            .machine(.away(AwaySummary(since: "12:03", events: 2, waiting: 1, machines: ["HardBox"]))),
+            .message(NoticeMessage(.error, title: "Not saved", detail: "The disk is full", alert: "a.swift")),
+        ]
+        for content in contents {
+            let notice = try #require(fixture.post(content))
+            let face = fixture.presenter.face(of: notice)
+            let shown = NoticeWords(face.title, face.text, code: face.code, alert: face.alert)
+            var words = notice.words
+            words.author = nil
+            #expect(shown == words, "\(content)")
+        }
     }
 
     private static let offer = UpdateOffer(

@@ -54,11 +54,19 @@ package struct CheckoutGroup: Sendable, Hashable {
     package var targets: [CheckoutTarget]
 }
 
+@MainActor
+package protocol CheckoutProject: GitWindowProject {
+    var workspaces: [WorkspaceModel] { get }
+    var branchHolders: [String: String] { get }
+}
+
+extension ProjectStore: CheckoutProject {}
+
 /// Checkout tag or revision…: one field over tags, branches and commits.
 @Observable
 package final class CheckoutStore {
     /// The project; weak, so a closed project is freed while its window is still kept.
-    package private(set) weak var project: ProjectStore?
+    package private(set) weak var project: (any CheckoutProject)?
     package var query = "" {
         didSet { refilter() }
     }
@@ -84,7 +92,7 @@ package final class CheckoutStore {
     /// - Parameters:
     ///   - project: The project whose main checkout changes.
     ///   - details: Reads the remotes.
-    package init(project: ProjectStore, details: any GitDetails) {
+    package init(project: any CheckoutProject, details: any GitDetails) {
         self.project = project
         self.details = details
     }
@@ -112,7 +120,7 @@ package final class CheckoutStore {
             return
         }
         let root = project.project.root
-        let git = project.services.git
+        let git = project.gitClient
         do {
             let refs = try await git.refs(in: root)
             remotes = try await details.remotes(in: root)
@@ -250,7 +258,7 @@ package final class CheckoutStore {
     ///   checkout would overwrite.
     package static func checkout(
         _ ref: BranchRef,
-        in project: ProjectStore,
+        in project: any CheckoutProject,
         details: any GitDetails
     ) async throws -> GitActionReport {
         let target = target(for: ref, inWorkspace: project.branchHolders)
@@ -281,10 +289,10 @@ package final class CheckoutStore {
     private static func checkout(
         _ target: CheckoutTarget,
         remotes: [String],
-        in project: ProjectStore
+        in project: any CheckoutProject
     ) async throws -> GitActionReport {
         let root = project.project.root
-        let git = project.services.git
+        let git = project.gitClient
         let report: GitActionReport
         do {
             switch target.kind {

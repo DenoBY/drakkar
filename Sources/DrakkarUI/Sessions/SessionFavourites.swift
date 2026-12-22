@@ -16,24 +16,14 @@ import DrakkarState
 enum FavouriteStar {
     /// Draws the star into `rect`, filled when `isFavourite`.
     static func draw(in rect: NSRect, isFavourite: Bool, outline: RGBA = Theme.Color.textMuted) {
-        guard let context = NSGraphicsContext.current?.cgContext else { return }
-        let icon = Icon.star
-        let scale = min(rect.width, rect.height) / 24
-        let color = (isFavourite ? Theme.Color.accentText : outline).nsColor.cgColor
-        context.saveGState()
-        context.translateBy(x: rect.minX, y: rect.minY)
-        context.scaleBy(x: scale, y: scale)
-        if isFavourite {
-            context.addPath(icon.path)
-            context.setFillColor(color)
-            context.fillPath()
-        }
-        context.addPath(icon.path)
-        context.setStrokeColor(color)
-        context.setLineWidth(icon.strokeWidth)
-        context.setLineJoin(.round)
-        context.strokePath()
-        context.restoreGState()
+        let color = (isFavourite ? Theme.Color.accentText : outline).nsColor
+        Icon.star.draw(
+            in: rect,
+            color: color,
+            lineWidth: Icon.star.strokeWidth,
+            fill: isFavourite ? color : nil,
+            fillRule: .winding
+        )
     }
 
     /// The menu item that stars or unstars a session.

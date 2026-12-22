@@ -9,8 +9,8 @@ final class MachineBannerView: Surface {
     var onAction: (() -> Void)?
     private let dot = StatusDotView(.quiet, diameter: Metrics.dotLarge)
     private let spinner = SpinnerView(
-        diameter: MachineMetrics.spinner,
-        line: MachineMetrics.spinnerLine,
+        diameter: SpinnerMetrics.diameter,
+        line: SpinnerMetrics.line,
         arc: Theme.Color.statusWorking
     )
     private let text = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textBody).wraps()
@@ -96,7 +96,7 @@ final class MachineBannerView: Surface {
             height: Metrics.dotLarge
         )
         // The spinner stands where the dot does, centred on its column.
-        let side = Dims.spinner
+        let side = SpinnerMetrics.diameter
         spinner.frame = NSRect(
             x: padding.width + (Metrics.dotLarge - side) / 2,
             y: padding.height + (line - side) / 2,

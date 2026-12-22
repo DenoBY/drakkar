@@ -22,18 +22,20 @@ extension TextStyle {
             switch weight {
             case ..<450: .regular
             case ..<550: .medium
-            default: .semibold
+            case ..<650: .semibold
+            default: .bold
             }
         // `system-ui` names no family NSFontManager knows; the system font is asked for directly.
         if family == DesignTokens.Font.sans {
             return .systemFont(ofSize: size, weight: systemWeight)
         }
-        // NSFontManager weights run 0...15; 5 is regular, 6 medium, 8 semibold.
+        // NSFontManager weights run 0...15; 5 is regular, 6 medium, 8 semibold, 9 bold.
         let managerWeight =
             switch weight {
             case ..<450: 5
             case ..<550: 6
-            default: 8
+            case ..<650: 8
+            default: 9
             }
         if let font = NSFontManager.shared.font(withFamily: family, traits: [], weight: managerWeight, size: size) {
             return font

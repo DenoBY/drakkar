@@ -60,8 +60,7 @@ struct ConnectionPane: View {
                     // Two `prod` panels are told apart only by their folders.
                     if let folder = ConnectionName.folder(of: entry.name) {
                         Text("\(folder) / ")
-                            .font(fonts.title)
-                            .fontWeight(.regular)
+                            .font(fonts.font(DesignTokens.Text.titleRegular))
                             .foregroundStyle(Theme.Color.textMuted.color)
                             .lineLimit(1)
                             .fixedSize()

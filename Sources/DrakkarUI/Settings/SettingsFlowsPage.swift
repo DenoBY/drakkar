@@ -182,27 +182,27 @@ struct SettingsFlowsPage: View {
                     id: "rename",
                     label: "Rename",
                     startsSection: flow.line(id)?.isSkillFolder == true,
-                    icon: Icon.pencil.pathData
+                    icon: .pencil
                 ),
-                SettingsMenuItem(id: "duplicate", label: "Duplicate", key: "⌘D", icon: Icon.copy.pathData),
-                SettingsMenuItem(id: "reveal", label: "Reveal in Finder", icon: FlowIcon.reveal),
+                SettingsMenuItem(id: "duplicate", label: "Duplicate", key: "⌘D", icon: .copy),
+                SettingsMenuItem(id: "reveal", label: "Reveal in Finder", icon: .flowReveal),
                 SettingsMenuItem(
                     id: "delete",
                     label: "Delete",
                     key: "⌫",
                     isDanger: true,
                     startsSection: true,
-                    icon: Icon.trash.pathData
+                    icon: .trash
                 ),
             ]
         case .set(let id):
             let name = flow.set(id)?.name ?? ""
             return [
-                SettingsMenuItem(id: "rename", label: "Rename", icon: Icon.pencil.pathData),
+                SettingsMenuItem(id: "rename", label: "Rename", icon: .pencil),
                 SettingsMenuItem(
                     id: "add",
                     label: "Add to \(name.isEmpty ? "the set" : name)",
-                    icon: Icon.plus.pathData,
+                    icon: .plus,
                     submenu: FlowAddMenu.items(header: nil, product: dialect.product, withSet: false).map { item in
                         var item = item
                         item.id = addInSetPrefix + item.id
@@ -212,7 +212,7 @@ struct SettingsFlowsPage: View {
                 SettingsMenuItem(
                     id: "export",
                     label: "Export as \(dialect.pluginKind)…",
-                    icon: FlowIcon.exporting
+                    icon: .upload
                 ),
                 SettingsMenuItem(
                     id: "delete",
@@ -220,17 +220,17 @@ struct SettingsFlowsPage: View {
                     note: "lines stay",
                     isDanger: true,
                     startsSection: true,
-                    icon: Icon.trash.pathData
+                    icon: .trash
                 ),
                 SettingsMenuItem(
                     id: "deleteAll",
                     label: "Delete set and its lines…",
                     isDanger: true,
-                    icon: Icon.trash.pathData
+                    icon: .trash
                 ),
             ]
         case .folder:
-            return [newFileItem, SettingsMenuItem(id: "reveal", label: "Reveal in Finder", icon: FlowIcon.reveal)]
+            return [newFileItem, SettingsMenuItem(id: "reveal", label: "Reveal in Finder", icon: .flowReveal)]
         case .file(_, let path):
             let isMain = path == FlowFile.skillFileName
             let note = isMain ? "the skill itself" : nil
@@ -242,10 +242,10 @@ struct SettingsFlowsPage: View {
                     note: note,
                     isEnabled: !isMain,
                     startsSection: true,
-                    icon: Icon.pencil.pathData
+                    icon: .pencil
                 ),
-                SettingsMenuItem(id: "history", label: "History", icon: FlowIcon.history),
-                SettingsMenuItem(id: "reveal", label: "Reveal in Finder", icon: FlowIcon.reveal),
+                SettingsMenuItem(id: "history", label: "History", icon: .history),
+                SettingsMenuItem(id: "reveal", label: "Reveal in Finder", icon: .flowReveal),
                 SettingsMenuItem(
                     id: "delete",
                     label: "Delete",
@@ -253,7 +253,7 @@ struct SettingsFlowsPage: View {
                     isEnabled: !isMain,
                     isDanger: true,
                     startsSection: true,
-                    icon: Icon.trash.pathData
+                    icon: .trash
                 ),
             ]
         case .history:
@@ -261,7 +261,7 @@ struct SettingsFlowsPage: View {
         }
     }
 
-    private static let newFileItem = SettingsMenuItem(id: "newFile", label: "New file", icon: Icon.newFile.pathData)
+    private static let newFileItem = SettingsMenuItem(id: "newFile", label: "New file", icon: .newFile)
 
     /// `New file` for a skill folder, the only line with files of its own.
     private static func newFileItems(of line: FlowLine?) -> [SettingsMenuItem] {
@@ -396,42 +396,19 @@ private struct FlowsPageHead: View {
     private var isDefault: Bool { flow?.slug == flows.defaultFlow?.slug }
 
     private var flowSelect: some View {
-        Button {
-            toggle(FlowMenu.flow)
-        } label: {
-            HStack(spacing: DesignTokens.Space.s6) {
-                Text(flow?.name ?? "No flow")
-                    .font(fonts.field)
-                    .foregroundStyle(Theme.Color.textPrimary.color)
-                    .lineLimit(1)
-                    .layoutPriority(1)
-                if isDefault {
-                    Text("★").font(fonts.font(DesignTokens.Text.caption)).foregroundStyle(Theme.Color.accentText.color)
-                }
-                if let flow {
-                    Text("· " + listNote(of: flow))
-                        .font(fonts.small)
-                        .foregroundStyle(Theme.Color.textMuted.color)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                }
-                Spacer(minLength: 0)
-                FlowChevronDown()
-            }
-            .padding(.horizontal, DesignTokens.Space.s10)
-            .frame(width: FlowsSettingsMetrics.flowSelectWidth, height: DesignTokens.Size.control)
-            .background(
-                RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
-                    .fill(selectFill.color)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: DesignTokens.Radius.sm).strokeBorder(Theme.Color.borderControl.color)
-            )
-            .contentShape(Rectangle())
-        }
-        .settingsButtonStyle()
-        .accessibilityLabel("Flow")
-        .accessibilityValue(flow?.name ?? "")
+        SettingsSelect(
+            options: [],
+            selected: "",
+            width: FlowsSettingsMetrics.flowSelectWidth,
+            fieldLabel: AnyView(flowLabel),
+            fieldSpacing: DesignTokens.Space.s6,
+            matchesSearch: model.isHighlighted(.flowList) || model.isHighlighted(.flowProjects),
+            voiceOverName: SettingsKey.flowList.label,
+            voiceOverValue: flow?.name ?? "",
+            isOpen: .constant(isOpen(FlowMenu.flow)),
+            opensMenu: { _ in toggle(FlowMenu.flow) },
+            pick: { _ in }
+        )
         .settingsMenu(isOpen: isOpen(FlowMenu.flow), alignment: .topTrailing, below: DesignTokens.Size.control) {
             SettingsMenu(
                 items: flowItems,
@@ -461,10 +438,22 @@ private struct FlowsPageHead: View {
         .background(Color.clear.id(SettingsKey.flowProjects.rawValue))
     }
 
-    private var selectFill: RGBA {
-        if isOpen(FlowMenu.flow) { return Theme.Color.surfaceSelected }
-        return model.isHighlighted(.flowList) || model.isHighlighted(.flowProjects)
-            ? Theme.Color.searchMatch : Theme.Color.surfaceTerminal
+    @ViewBuilder private var flowLabel: some View {
+        Text(flow?.name ?? "No flow")
+            .font(fonts.field)
+            .foregroundStyle(Theme.Color.textPrimary.color)
+            .lineLimit(1)
+            .layoutPriority(1)
+        if isDefault {
+            Text("★").font(fonts.font(DesignTokens.Text.caption)).foregroundStyle(Theme.Color.accentText.color)
+        }
+        if let flow {
+            Text("· " + listNote(of: flow))
+                .font(fonts.small)
+                .foregroundStyle(Theme.Color.textMuted.color)
+                .lineLimit(1)
+                .truncationMode(.tail)
+        }
     }
 
     private func isOpen(_ menu: String) -> Bool { model.openMenu == menu }
@@ -495,35 +484,40 @@ private struct FlowsPageHead: View {
                 star: other.slug == defaultSlug
             )
         }
-        items.append(SettingsMenuItem(id: "new", label: "New flow", startsSection: true, icon: Icon.plus.pathData))
+        items.append(SettingsMenuItem(id: "new", label: "New flow", startsSection: true, icon: .plus))
         items.append(
             SettingsMenuItem(
                 id: "import",
                 label: "Import…",
                 note: "plugin, \(flows.dialect.homeFolder)",
-                icon: FlowIcon.importing
+                icon: .download
             )
         )
         guard let flow else { return items }
         items += [
             SettingsMenuItem(id: "head", label: flow.name, startsSection: true, isHeader: true),
-            SettingsMenuItem(id: "projects", label: "Projects…", note: listNote(of: flow), icon: Icon.folder.pathData),
-            SettingsMenuItem(id: "duplicate", label: "Duplicate", icon: Icon.copy.pathData),
-            SettingsMenuItem(id: "rename", label: "Rename…", icon: Icon.pencil.pathData),
+            SettingsMenuItem(
+                id: "projects",
+                label: SettingsKey.flowProjects.label,
+                note: listNote(of: flow),
+                icon: .folder
+            ),
+            SettingsMenuItem(id: "duplicate", label: "Duplicate", icon: .copy),
+            SettingsMenuItem(id: "rename", label: "Rename…", icon: .pencil),
             SettingsMenuItem(
                 id: "default",
                 label: "Set as default",
                 isEnabled: !isDefault,
-                icon: Icon.star.pathData
+                icon: .star
             ),
-            SettingsMenuItem(id: "export", label: "Export as \(flows.dialect.pluginKind)…", icon: FlowIcon.exporting),
+            SettingsMenuItem(id: "export", label: "Export as \(flows.dialect.pluginKind)…", icon: .upload),
             SettingsMenuItem(
                 id: "delete",
                 label: isDefault ? "Delete" : "Delete…",
                 note: isDefault ? "the default flow" : nil,
                 isEnabled: !isDefault,
                 isDanger: true,
-                icon: Icon.trash.pathData
+                icon: .trash
             ),
         ]
         return items

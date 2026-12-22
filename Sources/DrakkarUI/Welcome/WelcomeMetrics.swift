@@ -57,6 +57,7 @@ enum WelcomeMetrics {
     static let primaryHeight = Scale.length(34)
     static let primaryPadding: CGFloat = DesignTokens.Space.s14
     static let primaryIcon: CGFloat = 14
+    static let primaryStroke: CGFloat = 2
     /// Row buttons (Open, …): 28 tall, `padding: 0 12px`.
     static let rowButtonHeight: CGFloat = DesignTokens.Size.s28
 

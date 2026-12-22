@@ -17,7 +17,7 @@ extension WorkspaceCreation {
     /// it takes the projects of `request.projects` (``newGroupWorkspace(_:)``).
     ///
     /// - Parameter request: Branch, base and what starts in the new tab.
-    package func newWorkspace(_ request: NewWorkspaceRequest = NewWorkspaceRequest()) async {
+    package func newWorkspace(_ request: NewWorkspaceRequest) async {
         await makeWorkspace(request)
     }
 

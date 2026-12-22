@@ -198,16 +198,16 @@ enum PopoverRow {
     case divider
     case label(String)
     /// A choice: check mark when on, icon, title, mono note.
-    case option(title: String, icon: GitIcon, iconColor: RGBA, note: String?, isOn: Bool, action: () -> Void)
+    case option(title: String, icon: Icon, iconColor: RGBA, note: String?, isOn: Bool, action: () -> Void)
     /// A choice that changes the popover instead of closing it, such as `Select…` for a range.
-    case expander(title: String, icon: GitIcon, note: String?, isOn: Bool, action: () -> Void)
+    case expander(title: String, icon: Icon, note: String?, isOn: Bool, action: () -> Void)
     /// A choice with a checkbox that keeps the popover open, as several can be on: `☑ 📁 web  4`; without
     /// an icon its column stays empty.
-    case tick(title: String, icon: GitIcon?, note: String?, isOn: Bool, toggle: () -> Void)
+    case tick(title: String, icon: Icon?, note: String?, isOn: Bool, toggle: () -> Void)
     /// A path with a checkbox; folders expand to their files.
     case check(
         title: String,
-        icon: GitIcon,
+        icon: Icon,
         indent: CGFloat,
         state: GroupCheck,
         isOpen: Bool?,
@@ -506,7 +506,7 @@ private enum PopoverLine: Equatable {
     /// `✓ ⎇ main  HEAD`: a choice or an expander.
     struct OptionLook: Equatable {
         var title: String
-        var icon: GitIcon
+        var icon: Icon
         var iconColor: RGBA
         var note: String?
         var isOn: Bool
@@ -515,7 +515,7 @@ private enum PopoverLine: Equatable {
     /// `☑ 📁 web  4`: one of several choices.
     struct TickLook: Equatable {
         var title: String
-        var icon: GitIcon?
+        var icon: Icon?
         var note: String?
         var isOn: Bool
     }
@@ -523,7 +523,7 @@ private enum PopoverLine: Equatable {
     /// `› ☑ 📁 daemon/`: a path of the Paths filter.
     struct CheckLook: Equatable {
         var title: String
-        var icon: GitIcon
+        var icon: Icon
         var indent: CGFloat
         var state: GroupCheck
         var isOpen: Bool?

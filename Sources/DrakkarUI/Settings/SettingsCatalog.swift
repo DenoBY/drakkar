@@ -52,12 +52,27 @@ enum SettingsKey: String, CaseIterable {
     case languageServers
     case layout
 
+    var label: String { entry.label }
+
+    var switchSentence: String { entry.sentence ?? "" }
+
     /// The row as the search sees it.
     var entry: SettingsEntry {
-        func row(_ page: SettingsPage, _ group: String?, _ label: String, _ sentence: String? = nil, words: [String])
-            -> SettingsEntry
-        {
-            SettingsEntry(page: page, id: rawValue, group: group, label: label, sentence: sentence, words: words)
+        func row(
+            _ page: SettingsPage,
+            _ group: SettingsHeading?,
+            _ label: String,
+            _ sentence: String? = nil,
+            words: [String]
+        ) -> SettingsEntry {
+            SettingsEntry(
+                page: page,
+                id: rawValue,
+                group: group?.rawValue,
+                label: label,
+                sentence: sentence,
+                words: words
+            )
         }
         func notice(_ category: NoticeCategory) -> SettingsEntry {
             row(
@@ -65,8 +80,8 @@ enum SettingsKey: String, CaseIterable {
                 nil,
                 category.settingsTitle,
                 words: [
-                    category.settingsExplanation, "notify", "alert", "In window", "macOS", "banner", "Sound",
-                    "Choose file…",
+                    category.settingsExplanation, "notify", "alert", SettingsWords.inWindow, SettingsWords.macOS,
+                    "banner", SettingsWords.sound, SettingsWords.chooseFile,
                 ]
             )
         }
@@ -74,14 +89,14 @@ enum SettingsKey: String, CaseIterable {
         case .start:
             row(
                 .general,
-                "STARTUP",
+                .startup,
                 "On start",
-                words: ["Reopen projects and tabs", "Show Welcome", "startup", "launch", "restore", "resume"]
+                words: SettingsWords.onStart.map(\.label) + ["startup", "launch", "restore", "resume"]
             )
         case .quit:
             row(
                 .general,
-                "CLOSING",
+                .closing,
                 "Quit",
                 "Ask before quitting while agents are working",
                 words: ["confirm", "exit"]
@@ -89,7 +104,7 @@ enum SettingsKey: String, CaseIterable {
         case .pane:
             row(
                 .general,
-                "CLOSING",
+                .closing,
                 "Close pane",
                 "Ask before closing a pane or tab with a running program",
                 words: ["confirm", "split", "shell", "⌘W", "×", "Close other tabs"]
@@ -97,7 +112,7 @@ enum SettingsKey: String, CaseIterable {
         case .tab:
             row(
                 .general,
-                "CLOSING",
+                .closing,
                 "Close tab",
                 "Ask before closing a tab with a working agent",
                 words: ["confirm", "Keep running in the background", AgentKind.defaultAgent.name, "stop"]
@@ -105,7 +120,7 @@ enum SettingsKey: String, CaseIterable {
         case .sleep:
             row(
                 .general,
-                "SLEEP",
+                .sleep,
                 "Sleep",
                 "Keep this Mac awake while its agents work",
                 words: ["awake", "caffeinate", "power", "battery", "lid"]
@@ -113,47 +128,52 @@ enum SettingsKey: String, CaseIterable {
         case .updates:
             row(
                 .general,
-                "UPDATES",
+                .updates,
                 "Updates",
                 "Check for updates automatically",
-                words: ["version", "release", "upgrade", "download", "install", "restart", "Check now"]
+                words: ["version", "release", "upgrade", "download", "install", "restart", SettingsWords.checkNow]
             )
         case .theme:
-            row(.appearance, "THEME", "Theme", words: ["Darcula", "colours", "colors", "dark", "light"])
+            row(
+                .appearance,
+                .theme,
+                "Theme",
+                words: SettingsWords.themes.map(\.label) + ["colours", "colors", "dark", "light"]
+            )
         case .uiSize:
-            row(.appearance, "FONTS", "Interface font size", words: ["text size", "zoom"])
+            row(.appearance, .fonts, "Interface font size", words: ["text size", "zoom"])
         case .font:
-            row(.appearance, "FONTS", "Terminal font", words: ["Monospaced fonts", "JetBrains Mono", "typeface"])
+            row(.appearance, .fonts, "Terminal font", words: ["Monospaced fonts", DesignTokens.Font.mono, "typeface"])
         case .termSize:
-            row(.appearance, "FONTS", "Terminal font size", words: ["text size", "zoom", "⌘+", "⌘-", "⌘0"])
+            row(.appearance, .fonts, "Terminal font size", words: ["text size", "zoom", "⌘+", "⌘-", "⌘0"])
         case .preview:
-            row(.appearance, "FONTS", "Preview", words: ["sample"])
+            row(.appearance, .fonts, "Preview", words: ["sample"])
         case .shell:
-            row(.terminal, nil, "Shell", words: ["Login shell", "zsh", "bash", "fish", "nu"])
+            row(.terminal, nil, "Shell", words: [SettingsWords.loginShell, "zsh", "bash", "fish", "nu"])
         case .scrollback:
-            row(.terminal, nil, "Scrollback", words: ["lines per pane", "history", "buffer"])
+            row(.terminal, nil, "Scrollback", words: [SettingsWords.scrollbackUnit, "history", "buffer"])
         case .cursor:
-            row(.terminal, nil, "Cursor at prompt", words: ["Bar", "Block", "Underline", "caret"])
+            row(.terminal, nil, "Cursor at prompt", words: SettingsWords.cursor.map(\.label) + ["caret"])
         case .option:
             row(
                 .terminal,
                 nil,
                 "Option key",
-                words: ["Types symbols", "Left ⌥ is Meta", "Both are Meta", "Alt", "⌥", "Emacs", "word jumps"]
+                words: SettingsWords.optionKey.map(\.label) + ["Alt", "⌥", "Emacs", "word jumps"]
             )
         case .copy:
             row(.terminal, nil, "Copy on select", "Copy selected text to the clipboard", words: ["selection", "paste"])
         case .agentPath:
             row(
                 .agents,
-                "PROGRAMS",
+                .programs,
                 AgentKind.defaultAgent.name,
-                words: [AgentKind.defaultAgent.productName, "PATH", "Choose…", "binary", "executable"]
+                words: [AgentKind.defaultAgent.productName, "PATH", SettingsWords.choose, "binary", "executable"]
             )
         case .statusBarShow:
             row(
                 .agents,
-                "STATUS BAR",
+                .statusBar,
                 "Show",
                 words: StatusBarPart.allCases.map(\.label)
                     + ["Status bar", "Status line", "statusLine", "usage", "tokens", "model", "limits"]
@@ -164,8 +184,8 @@ enum SettingsKey: String, CaseIterable {
                 nil,
                 "Folder",
                 words: [
-                    "Change…", "Use default", "working directory", "rules", "skills", AgentKind.defaultAgent.name,
-                    AgentKind.defaultAgent.productName,
+                    SettingsWords.change, SettingsWords.useDefault, "working directory", "rules", "skills",
+                    AgentKind.defaultAgent.name, AgentKind.defaultAgent.productName,
                 ]
             )
         case .scratchMode:
@@ -173,7 +193,7 @@ enum SettingsKey: String, CaseIterable {
                 .scratch,
                 nil,
                 "Permission mode",
-                words: AgentPermissionMode.allCases.flatMap { [$0.label, $0.explanation] } + ["unsafe"]
+                words: AgentPermissionMode.allCases.flatMap { [$0.label, $0.explanation] } + [SettingsWords.unsafeMode]
             )
         case .notifyNeedsYou: notice(.needsYou)
         case .notifyFinished: notice(.finished)
@@ -258,7 +278,7 @@ enum SettingsKey: String, CaseIterable {
                 .automations,
                 nil,
                 "Run automations",
-                words: ["Always", "While Drakkar is open", "Off", "schedule", "background", "Login Items", "closed"]
+                words: AutomationRunMode.allCases.map(\.title) + ["schedule", "background", "Login Items", "closed"]
             )
         case .automationList:
             row(
@@ -274,16 +294,19 @@ enum SettingsKey: String, CaseIterable {
         case .worktrees:
             row(
                 .git,
-                "WORKSPACES",
+                .workspaces,
                 "Location",
-                words: ["Worktrees folder", "worktrees", "folder", WorktreeLocation.defaultRoot, "Choose…", "Reset"]
+                words: [
+                    "Worktrees folder", "worktrees", "folder", WorktreeLocation.defaultRoot, SettingsWords.choose,
+                    SettingsWords.reset,
+                ]
             )
         case .branchTypes:
-            row(.git, "WORKSPACES", "Branch types", words: ["feature", "fix", "chore", "branch name", "prefix"])
+            row(.git, .workspaces, "Branch types", words: ["feature", "fix", "chore", "branch name", "prefix"])
         case .deleteBranch:
             row(
                 .git,
-                "WORKSPACES",
+                .workspaces,
                 "Delete workspace",
                 "Delete its branch when it is merged",
                 words: ["merged", "clean up"]
@@ -291,19 +314,25 @@ enum SettingsKey: String, CaseIterable {
         case .agentWorkspaces:
             row(
                 .git,
-                "AGENT WORKSPACES",
+                .agentWorkspaces,
                 "Agents",
                 "Agents can create workspaces",
                 words: ["Drakkar tools", "MCP", "subagents", "parallel"]
             )
         case .fetch:
-            row(.git, "GIT", "Fetch", "Fetch from remotes", words: ["remote", "origin", "pull", "sync"])
+            row(
+                .git,
+                .git,
+                "Fetch",
+                SettingsWords.fetch(everyMinutes: Settings().fetchIntervalMinutes),
+                words: ["remote", "origin", "pull", "sync"]
+            )
         case .review:
-            row(.git, "REVIEW", "Open files as", words: ["Diff", "Final code", "changes"])
+            row(.git, .review, "Open files as", words: SettingsWords.reviewOpenMode.map(\.label) + ["changes"])
         case .excludedFolders:
             row(
                 .files,
-                "IN EVERY PROJECT",
+                .everyProject,
                 "Excluded folders",
                 words: ["exclude", "node_modules", "vendor", "Find in files", "Open file", "Files tree", "ignore"]
             )
@@ -313,8 +342,8 @@ enum SettingsKey: String, CaseIterable {
                 nil,
                 "Language servers",
                 words: [
-                    "LSP", "lsp.json", "Check again", "Install in terminal", "completion", "go to definition",
-                    "errors",
+                    "LSP", "lsp.json", SettingsWords.checkAgain, SettingsWords.installInTerminal, "completion",
+                    "go to definition", "errors",
                 ]
             )
         case .layout:
