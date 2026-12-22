@@ -124,12 +124,15 @@ final class SessionsHarness {
             createFolder: { try FolderMaker().make(at: $0) }
         )
         store = AppStore(services: services, thisMac: thisMac, commandShortcut: Keymap.keys(ofNamed:in:))
-        hooks.sessions = mode
         coordinator = WindowCoordinator(
             store: store,
             pool: TerminalPool(app: terminalApp, store: store, files: LocalMacFiles()),
             hooks: hooks
         )
+        var parts = WindowParts.none
+        parts.sessions = mode
+        parts.windows = coordinator
+        hooks.install(parts)
         try? FileManager.default.removeItem(at: support.url)
         let isDemo = realRoot == nil
         if isDemo, let preferences = Self.favourites(of: root, state: state) {

@@ -257,7 +257,9 @@ struct NotificationsBellTests {
             onRowBegan: { _ in nil },
             onRowGone: { _ in }
         )
-        fixture.hooks.machineBell = bell
+        var parts = WindowParts.none
+        parts.machineBell = bell
+        fixture.hooks.install(parts)
         fixture.app.appWindows.keyWindowID = fixture.model.id
         fixture.app.appSettings.settings.notifications[.needsYou].inWindow = false
         let summary = AwaySummary(since: "12:03", events: 1, waiting: 1, machines: ["HardBox"])

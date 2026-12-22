@@ -373,7 +373,7 @@ private final class FilterToggle: Panel {
         let side = Dims.toggleBox
         let box = NSRect(x: Dims.togglePadding, y: (bounds.height - side) / 2, width: side, height: side)
         switch mark {
-        case .checkbox: Checkbox.drawBox(in: box, isOn: isOn, look: .sessionsFilter)
+        case .checkbox: Checkbox.drawBox(in: box, state: isOn ? .all : .none, look: .sessionsFilter)
         case .star: FavouriteStar.draw(in: box, isFavourite: isOn)
         }
         var x = box.maxX + Dims.toggleGap

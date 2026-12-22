@@ -282,6 +282,12 @@ let appTargets: [Target] = [
         ],
         swiftSettings: mainActor
     ),
+    // What lives in the app itself and no scenario reaches: Sparkle.
+    .testTarget(
+        name: "DrakkarTests",
+        dependencies: ["Drakkar", "DrakkarState", .product(name: "Sparkle", package: "Sparkle")],
+        swiftSettings: mainActor
+    ),
 ]
 
 // A Linux host is built from this same manifest, which on Linux leaves out the app: GhosttyKit is a macOS

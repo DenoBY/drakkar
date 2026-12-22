@@ -268,10 +268,12 @@ struct NoticePresenterTests {
         defer { fixture.remove() }
         let hooks = WindowHooks()
         var retried: [BranchRenameRetry] = []
-        hooks.git = RetrySpy { retry in
+        var parts = WindowParts.none
+        parts.git = RetrySpy { retry in
             retried.append(retry)
             return true
         }
+        hooks.install(parts)
         let presenter = NoticePresenter(store: fixture.app, hooks: hooks, window: nil)
         let result = Self.renamed(.failed(message: "Permission to drakkar.git denied.", pushed: false))
         let notice = try #require(fixture.post(.branchRenamed(result)))
@@ -301,7 +303,9 @@ struct NoticePresenterTests {
         defer { fixture.remove() }
         let hooks = WindowHooks()
         let gate = RetryGate()
-        hooks.git = RetrySpy { _ in await gate.wait() }
+        var parts = WindowParts.none
+        parts.git = RetrySpy { _ in await gate.wait() }
+        hooks.install(parts)
         let presenter = NoticePresenter(store: fixture.app, hooks: hooks, window: nil)
         let result = Self.renamed(.failed(message: "Permission to drakkar.git denied.", pushed: false))
         let notice = try #require(fixture.post(.branchRenamed(result)))

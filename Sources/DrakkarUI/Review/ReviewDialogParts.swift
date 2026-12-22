@@ -17,52 +17,6 @@ package final class FilledButton: ChromeButton {
     }
 }
 
-/// A 14-point check box that can also show a mixed state (`–`), for the Rollback tree.
-final class TickBox: NSView {
-    enum State { case off, on, mixed }
-
-    var state: State = .off {
-        didSet { needsDisplay = true }
-    }
-
-    override var isFlipped: Bool { true }
-
-    override var intrinsicContentSize: NSSize {
-        NSSize(width: Metrics.checkboxSize, height: Metrics.checkboxSize)
-    }
-
-    override var fittingSize: NSSize { intrinsicContentSize }
-
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
-
-    override func draw(_ dirtyRect: NSRect) {
-        let radius = DesignTokens.Radius.xs
-        let box = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: radius, yRadius: radius)
-        guard state != .off else {
-            Theme.Color.borderControl.nsColor.setStroke()
-            box.lineWidth = Metrics.borderWidth
-            box.stroke()
-            return
-        }
-        Theme.Color.accent.nsColor.setFill()
-        box.fill()
-        let mark = NSBezierPath()
-        let width = bounds.width
-        let height = bounds.height
-        let points = (state == .on ? ReviewMetrics.tick : ReviewMetrics.dash).map {
-            NSPoint(x: width * $0.x, y: height * $0.y)
-        }
-        for (index, point) in points.enumerated() {
-            if index == 0 { mark.move(to: point) } else { mark.line(to: point) }
-        }
-        mark.lineWidth = Metrics.iconStroke
-        mark.lineCapStyle = .round
-        mark.lineJoinStyle = .round
-        Theme.Color.onAccent.nsColor.setStroke()
-        mark.stroke()
-    }
-}
-
 /// Views placed in one row left to right, sized to fit: the title accessories of the dialogs.
 final class InlineRow: FlippedView {
     private let parts: [(NSView, CGFloat)]

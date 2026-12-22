@@ -104,7 +104,7 @@ struct SettingsMachinesPage: View {
         SettingsMenuItem(id: "rename", label: "Rename…", icon: .pencil),
         SettingsMenuItem(
             id: "remove",
-            label: "Remove machine…",
+            label: SettingsWords.removeMachine,
             isDanger: true,
             startsSection: true,
             icon: .trash
@@ -517,7 +517,11 @@ private struct MachinePane: View {
             VStack(alignment: .leading, spacing: DesignTokens.Space.s8) {
                 VStack(alignment: .leading, spacing: DesignTokens.Space.s2) {
                     HStack(spacing: DesignTokens.Space.s6) {
-                        SettingsSwitch(text: "Sync connections", isOn: sync.connections, isEnabled: takesActions) {
+                        SettingsSwitch(
+                            text: SettingsWords.syncConnections,
+                            isOn: sync.connections,
+                            isEnabled: takesActions
+                        ) {
                             machines.perform(.setSyncConnections(machine.name, !sync.connections))
                         }
                         if sync.connections, let synced = sync.synced {
@@ -535,7 +539,7 @@ private struct MachinePane: View {
                 }
                 VStack(alignment: .leading, spacing: DesignTokens.Space.s2) {
                     SettingsSwitch(
-                        text: "Sync \(AgentKind.serverAgent.displayName) instructions",
+                        text: SettingsWords.syncInstructions,
                         isOn: sync.instructions,
                         isEnabled: takesActions
                     ) {

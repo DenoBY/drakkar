@@ -92,8 +92,12 @@ final class AgentWorkspacesHarness {
             app: store
         )
         store.reviews = center
-        review = ReviewCoordinator(center: center, pool: pool)
-        review.install(in: hooks)
+        review = ReviewCoordinator(center: center, pool: pool, hooks: hooks)
+        var parts = WindowParts.none
+        parts.review = review
+        parts.reviewMode = review.mode
+        parts.windows = coordinator
+        hooks.install(parts)
     }
 
     /// Creates the harness and shows its window.

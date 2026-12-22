@@ -38,7 +38,7 @@ extension FilesActions {
 /// The files of every project window: the tree of the Files panel (⇧⌘E), the editor of the file tabs, Open file and
 /// Find in files.
 ///
-/// The composition root creates one and puts it into ``WindowHooks/files``.
+/// The composition root creates one and installs it as ``WindowParts/files``.
 package final class FilesWorkAreaProvider: FilesPerformer, FilesActions {
     private let services: FilesServices
     private let videoCopies: any VideoCopies
@@ -53,11 +53,6 @@ package final class FilesWorkAreaProvider: FilesPerformer, FilesActions {
         self.services = services
         self.videoCopies = videoCopies
         self.hooks = hooks
-    }
-
-    /// Puts the files into the window hooks.
-    package func install() {
-        hooks?.files = self
     }
 
     package func perform(_ action: FilesAction) {

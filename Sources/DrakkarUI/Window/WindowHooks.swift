@@ -46,92 +46,61 @@ package struct CommitRequest {
     }
 }
 
-/// Places where later parts of the app plug into the project window.
+/// Where the project window reaches the other parts of the app.
 ///
 /// A window action is a case of ``ReviewAction``, ``GitAction``, ``FilesAction``, ``WindowAction`` or ``AppAction``,
 /// handled in one `perform(_:)` of the part of the app installed for it; while none is, as in a harness or test that
-/// leaves the part out, the action does nothing. The composition root installs the parts when it builds the window.
+/// leaves the part out, the action does nothing. The parts hold these hooks from their own init, so the composition
+/// root installs them once all are made, before any window shows.
 @MainActor
 package final class WindowHooks {
-    // MARK: - Review and workspace actions (U4)
-
-    /// Review, which performs the ``ReviewAction``s; `nil` in a harness or test that leaves Review out.
-    package var review: (any ReviewPerformer)?
-
-    // MARK: - Git (U5)
-
-    /// The Git screens, which perform the ``GitAction``s; `nil` in a harness or test that leaves them out.
-    package var git: (any GitPerformer)?
-
-    // MARK: - Modes and tabs (U6, U7)
-
-    /// The Sessions mode (⌘2).
-    package var sessions: (any WorkAreaProvider)?
-    /// The Files panel (⇧⌘E) and the file tabs of the Workspaces mode: the tree, the editor and its status bar; it
-    /// performs the ``FilesAction``s. `nil` in a harness or test that leaves the files out.
-    package var files: (any FilesPerformer)?
-    /// The Review mode (View › Review).
-    package var reviewMode: (any WorkAreaProvider)?
-    /// The Backlog mode (⌘3).
-    package var backlog: (any WorkAreaProvider)?
-    /// Views of custom tabs by ``CustomTabContent/kind``, for a part of the app that draws a tab of its own.
-    package var tabContent: [String: (ProjectStore, TabModel) -> NSView] = [:]
-    /// Icons of custom tabs by ``CustomTabContent/kind``; a kind without one shows its text glyph.
-    package var tabIcons: [String: Icon] = [:]
-
-    // MARK: - Windows
-
-    /// The coordinator of the windows, which performs the ``WindowAction``s; weak, as it holds these hooks.
-    package weak var windows: (any WindowPerformer)?
-
-    // MARK: - App (U8)
-
-    /// The app, which performs the ``AppAction``s; weak, as it holds these hooks. `nil` in a harness or test.
-    package weak var app: (any AppPerformer)?
+    private var parts = WindowParts.none
     /// False while the app stays behind the user's other apps: in a scenario's launch, and in a launch for a task
     /// until the user comes to it.
     package var activatesApp = true
 
-    // MARK: - Machines
-
-    /// What lives on which machine, for the labels, machine filters and link states of the window; `nil` shows
-    /// nothing of servers.
-    package var machines: MachineMarks?
-    /// The sheets of a project's machines: Add to, Remove from, Open folder on a server, Move to; `nil` hides
-    /// their menu items.
-    package var machineSheets: MachineSheets?
-    /// The machines' problems in the bell and what happened without this Mac; `nil` shows none.
-    package var machineBell: MachineBell?
-    /// The places of projects, for the Machine row of New workspace; weak, as the connection to servers holds them.
-    /// `nil` keeps this Mac alone.
-    package weak var places: (any ProjectPlaces)?
-
     /// Creates hooks with no part installed: every action does nothing.
     package init() {}
 
+    /// Connects the window to `parts`, in place of those installed before.
+    package func install(_ parts: WindowParts) {
+        self.parts = parts
+    }
+
+    package var git: (any GitPerformer)? { parts.git }
+    package var files: (any FilesPerformer)? { parts.files }
+    package var tabContent: [String: (ProjectStore, TabModel) -> NSView] { parts.tabContent }
+    package var backlog: (any WorkAreaProvider)? { parts.backlog }
+    package var windows: (any WindowPerformer)? { parts.windows }
+    package var app: (any AppPerformer)? { parts.app }
+    package var machines: MachineMarks? { parts.machines }
+    package var machineSheets: MachineSheets? { parts.machineSheets }
+    package var machineBell: MachineBell? { parts.machineBell }
+    package var places: (any ProjectPlaces)? { parts.places }
+
     /// Has Review perform `action`; nothing without it.
     package func perform(_ action: ReviewAction) {
-        review?.perform(action)
+        parts.review?.perform(action)
     }
 
     /// Has the Git screens perform `action`; nothing without them.
     package func perform(_ action: GitAction) {
-        git?.perform(action)
+        parts.git?.perform(action)
     }
 
     /// Has the files perform `action`; nothing without them.
     package func perform(_ action: FilesAction) {
-        files?.perform(action)
+        parts.files?.perform(action)
     }
 
     /// Has the coordinator of the windows perform `action`; nothing without it.
     package func perform(_ action: WindowAction) {
-        windows?.perform(action)
+        parts.windows?.perform(action)
     }
 
     /// Has the app perform `action`; nothing without it.
     package func perform(_ action: AppAction) {
-        app?.perform(action)
+        parts.app?.perform(action)
     }
 
     /// Asks macOS to bring the app in front of the user's other apps, unless ``activatesApp`` is off.
@@ -144,9 +113,9 @@ package final class WindowHooks {
     package func provider(for mode: WorkMode) -> (any WorkAreaProvider)? {
         switch mode {
         case .workspaces: nil
-        case .sessions: sessions
-        case .review: reviewMode
-        case .backlog: backlog
+        case .sessions: parts.sessions
+        case .review: parts.reviewMode
+        case .backlog: parts.backlog
         }
     }
 

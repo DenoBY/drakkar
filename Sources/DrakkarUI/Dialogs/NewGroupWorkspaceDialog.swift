@@ -542,6 +542,7 @@ final class GroupProjectRow: Surface {
     private let isRoot: Bool
     private var isChecked = false
     private let box = Surface(cornerRadius: DesignTokens.Radius.xs)
+    // swiftlint:disable:next checkbox_by_hand - the form's box has the root's grey tick and a fill of its own
     private let tick = IconView(.check, size: GroupFormMetrics.tick, color: Theme.Color.onAccent)
     private let icon = IconView(.folder, size: GroupFormMetrics.folderIcon, color: Theme.Color.textMuted)
     private let title: TextLabel

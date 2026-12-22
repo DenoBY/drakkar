@@ -14,20 +14,15 @@ package final class ReviewCoordinator {
     private var presenters: [ObjectIdentifier: Presenter] = [:]
     /// The open Push branch dialog of a `ws-N` workspace; held here, as Review's store does not show it.
     private var pushDialog: PushBranchDialog?
-    private lazy var mode = ReviewModeProvider(coordinator: self)
+    /// The Review mode of the window.
+    package private(set) lazy var mode: any WorkAreaProvider = ReviewModeProvider(coordinator: self)
 
-    /// Creates the coordinator; ``install(in:)`` connects it to the window hooks.
-    package init(center: ReviewCenter, pool: TerminalPool) {
+    /// Creates the coordinator; `hooks` lead to the window's other parts.
+    package init(center: ReviewCenter, pool: TerminalPool, hooks: WindowHooks) {
         self.center = center
         self.pool = pool
-    }
-
-    /// Performs the window's Review actions and registers the Review mode.
-    package func install(in hooks: WindowHooks) {
         self.hooks = hooks
         center.delegate = self
-        hooks.review = self
-        hooks.reviewMode = mode
     }
 
     /// Opens Delete of a workspace of several repositories, or of a subagent's copy of one, once its projects

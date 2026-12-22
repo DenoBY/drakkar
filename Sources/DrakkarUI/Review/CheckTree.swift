@@ -175,7 +175,7 @@ final class CheckTree: FlippedView {
     private func makeRow(_ row: Row) -> CheckTreeRow {
         let mono = DesignTokens.Text.monoSmall
         let view: CheckTreeRow
-        let box = Self.boxState(FileChecks.state(of: paths(of: row), checked: checked))
+        let box = FileChecks.state(of: paths(of: row), checked: checked)
         switch row {
         case .root(let section):
             let isProject = sections[section].project != nil
@@ -236,14 +236,6 @@ final class CheckTree: FlippedView {
             }
         }
         return view
-    }
-
-    private static func boxState(_ check: GroupCheck) -> TickBox.State {
-        switch check {
-        case .all: .on
-        case .some: .mixed
-        case .none: .off
-        }
     }
 
     private func toggle(_ row: Row) {
@@ -372,7 +364,7 @@ private final class CheckTreeRow: Surface {
     var currentColor = Theme.Color.surfaceSelected
     private let depth: Int
     private let chevron: IconView?
-    private let box = TickBox()
+    private let box: TickBox
     private let icon: FileIconView?
     private let name: TextLabel
     private let trailing: TextLabel
@@ -389,7 +381,7 @@ private final class CheckTreeRow: Surface {
     init(
         depth: Int,
         isOpen: Bool?,
-        state: TickBox.State,
+        state: GroupCheck,
         icon: FileIconContent?,
         name: TextLabel,
         trailing: TextLabel,
@@ -399,17 +391,17 @@ private final class CheckTreeRow: Surface {
         chevron = isOpen.map {
             IconView($0 ? .chevronDown : .chevronRight, size: ReviewMetrics.chevron, color: Theme.Color.textMuted)
         }
+        box = TickBox(state, look: .tree)
         self.icon = icon.map { FileIconView($0, outlineSize: ReviewMetrics.treeIcon) }
         self.name = name
         self.trailing = trailing
         self.stretchesName = stretchesName
         super.init(background: nil, cornerRadius: DesignTokens.Radius.sm)
-        box.state = state
         showsPointingHand = true
         [chevron, box, self.icon, name, trailing].compactMap(\.self).forEach(addSubview)
         setAccessibilityRole(.checkBox)
         setAccessibilityLabel(name.stringValue)
-        setAccessibilityValue(state == .on ? 1 : (state == .mixed ? 2 : 0))
+        setAccessibilityValue(state == .all ? 1 : (state == .some ? 2 : 0))
     }
 
     @available(*, unavailable)
