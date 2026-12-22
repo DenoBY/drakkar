@@ -88,6 +88,11 @@ enum FilesCSVTableScenario {
             "Sources/DrakkarUI/Files/FilesWorkArea.swift",
             "Sources/DrakkarUI/Components/CopyNotice.swift",
             "Sources/DrakkarUI/Components/PopupMenu.swift",
+            "Sources/DrakkarUI/Components/MenuItem.swift",
+            "Sources/DrakkarUI/Components/MenuOutline.swift",
+            "Sources/DrakkarUI/Components/MenuParts.swift",
+            "Sources/DrakkarUI/Components/MenuRowView.swift",
+            "Sources/DrakkarUI/Components/MenuSearchRow.swift",
         ),
         summary:
             "CSV as a table: Preview with its size in the bar, sort by the header, ⌘F filter with its count, copy a "

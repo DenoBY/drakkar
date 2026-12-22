@@ -15,6 +15,10 @@ enum NoticeHistoryScenario {
         block: .workspaces,
         covers: ScenarioPaths(
             "Sources/DrakkarUI/Window/TitleBarView.swift",
+            "Sources/DrakkarUI/Window/BranchButton.swift",
+            "Sources/DrakkarUI/Window/BranchMenu.swift",
+            "Sources/DrakkarUI/Window/NotificationsBell.swift",
+            "Sources/DrakkarUI/Window/ProjectTabButton.swift",
             "Sources/DrakkarState/Project/Removals/WorkspaceRemovals+MergedChildren.swift",
             "Sources/DrakkarState/Review/HostDeletes+MergedChildren.swift",
             "Sources/Drakkar/Debug/Scenarios/MergedChildScenario.swift",
