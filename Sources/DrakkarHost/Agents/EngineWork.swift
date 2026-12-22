@@ -48,8 +48,8 @@ struct WorkspaceWorkWaits {
 /// It lives on its engine's actor: what reads or changes it takes that engine.
 final class EngineWork {
     /// What holds each agent, and the reports of the workspaces it created.
-    var kept = WorkspaceWork()
-    var waits = WorkspaceWorkWaits()
+    private(set) var kept = WorkspaceWork()
+    private(set) var waits = WorkspaceWorkWaits()
 
     /// The connection the engine follows its own lists as.
     static let workOrigin = "host:work"
@@ -82,6 +82,10 @@ final class EngineWork {
     func keepAnswerMarks(_ marks: AgentNotices.Marks, of agentID: String) {
         if !marks.answersUser { waits.answeringUser.remove(agentID) }
         if !marks.wokenByReports { waits.wokenByReports.remove(agentID) }
+    }
+
+    func setReportWakeGrace(_ grace: Duration?) {
+        waits.reportWakeGrace = grace
     }
 
     func forgetAnswerMarks(of agentID: String) {

@@ -57,9 +57,9 @@ final class ToolApplies {
     /// How long an apply waits for its window's report, and an answer is kept for a repeat of the report.
     var lifetime: Duration = .seconds(600)
     /// What the engine decided of each apply whose window has not reported yet, by the apply's id.
-    var pending: [UUID: PendingApply] = [:]
+    private(set) var pending: [UUID: PendingApply] = [:]
     /// The answers to the windows' reports, by the apply's id.
-    var answered: [UUID: AnsweredApply] = [:]
+    private(set) var answered: [UUID: AnsweredApply] = [:]
 
     /// The answer that has the window of `window` apply `apply`, kept with `words` until the window reports.
     func applying(_ apply: WorkspaceToolApply, words: ApplyWords, for window: WindowCall) -> AgentToolAnswer {
@@ -130,6 +130,10 @@ final class ToolApplies {
 
     /// Forgets the applies and answers past their lifetime; a trial's apply waits for its window however long the trial
     /// runs, and the children of `create_workspaces` however long their creations take.
+    func forgetLost(_ apply: UUID) {
+        pending[apply] = nil
+    }
+
     private func forgetOld() {
         let now = ContinuousClock.now
         let kept = lifetime

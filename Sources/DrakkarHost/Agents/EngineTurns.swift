@@ -70,7 +70,7 @@ final class EngineTurns {
     /// The turn of each agent pane of the machine.
     var kept = AgentTurns()
     /// The waits and checks under way for the agents' turns.
-    var waits = AgentTurnWaits()
+    private(set) var waits = AgentTurnWaits()
     /// The agents of the machine as their hooks tell, for the `agents` topic.
     var agents: HostAgents
     /// How long the engine waits, and how often it checks, for the agents' turns.

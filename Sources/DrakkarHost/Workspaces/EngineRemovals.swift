@@ -64,16 +64,16 @@ struct RetireWait: Sendable {
 /// It lives on its engine's actor: what reads or changes it takes that engine.
 final class EngineRemovals {
     /// The Delete each agent deferred, by its pane.
-    var deferred: [String: DeferredDelete] = [:]
+    private(set) var deferred: [String: DeferredDelete] = [:]
     /// The Delete of a workspace of several repositories each agent deferred, by its pane, with the workspace's record
     /// at the ask.
-    var deferredGroups: [String: (request: GroupDeleteRequest, group: WorkspaceGroup)] = [:]
+    private(set) var deferredGroups: [String: (request: GroupDeleteRequest, group: WorkspaceGroup)] = [:]
     /// The workspaces each client's Review dialogs are open about, by its connection: normalized path to dialog name.
-    var dialogs: [String: [String: String]] = [:]
+    private(set) var dialogs: [String: [String: String]] = [:]
     /// The asks before a Delete's folders go that wait for the clients' answers, by their id.
-    var asks: [UUID: RetireAsk] = [:]
+    private(set) var asks: [UUID: RetireAsk] = [:]
     /// The normalized paths of the workspaces a Delete runs for now: a second one of the same folders is refused.
-    var removing: Set<String> = []
+    private(set) var removing: Set<String> = []
     /// The checks of the agents' merged children (``mergedChildren(_:on:)``).
     var mergeChecks = MergedChildChecks()
     /// The wait of a Delete for the clients to retire the tabs of its folders, by default ``HostEngine/retireWait``.
@@ -509,6 +509,15 @@ extension EngineRemovals {
         guard !overlaps else { return false }
         removing.insert(key)
         return true
+    }
+
+    func releaseRemoval(of key: String) {
+        removing.remove(key)
+    }
+
+    func deferGroupDelete(_ request: GroupDeleteRequest, of group: WorkspaceGroup) {
+        deferred[request.caller] = nil
+        deferredGroups[request.caller] = (request, group)
     }
 
     /// The dialog a client other than `besides` has open about the workspace at the normalized path `key`, `nil` when

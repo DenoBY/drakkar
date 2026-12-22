@@ -48,7 +48,7 @@ extension EngineRemovals {
         let agents = engine.turns.mergeAgents(on: engine)
         let ran = await engine.merger.run(params, agents: agents) { stops.isStopped(params.id) }
         engine.mergeStops.end(params.id)
-        removing.remove(key)
+        releaseRemoval(of: key)
         // A branch that went in now, not one merged already, moves the tasks worked on there, before a Delete after it
         // sends them back to Todo.
         if case .merged(let went) = ran.done.outcome, let into = ran.done.facts?.into {
@@ -137,7 +137,7 @@ extension EngineRemovals {
     {
         // Written under the claim: a Delete of it meanwhile would remove the folder under the write.
         guard claimRemoval(of: key) else { return nil }
-        defer { removing.remove(key) }
+        defer { releaseRemoval(of: key) }
         guard let read = try? await engine.merger.read(request) else { return nil }
         return await engine.merger.markOpenConflicts(of: request.workspace, read: read)
     }

@@ -149,7 +149,7 @@ extension EngineRemovals {
         else {
             return nil
         }
-        defer { removing.remove(key) }
+        defer { releaseRemoval(of: key) }
         let target = merged.destination.target
         let agents = engine.turns.deleteAgents(on: engine)
         let deleter = engine.deleter
@@ -294,7 +294,7 @@ extension EngineRemovals {
         guard dialog(at: folder) == nil, engine.turns.busyStatuses(in: Self.folders(of: group), besides: nil).isEmpty,
             claimGroupRemoval(of: folder, on: engine) == nil
         else { return }
-        defer { removing.remove(folder) }
+        defer { releaseRemoval(of: folder) }
         let choice = RemovalChoice(deleteBranch: request.told.branchChoice)
         let deleter = engine.deleter
         guard case .success(let read) = await deleter.groupRead(delete, agents: engine.turns.deleteAgents(on: engine)),

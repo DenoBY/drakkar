@@ -65,7 +65,7 @@ extension EngineRemovals {
         if let hold = claimGroupRemoval(of: folder, on: engine) {
             return GroupDeleteDone(outcome: .kept(DeleteRefusal(hold, of: request.told.name)))
         }
-        defer { removing.remove(folder) }
+        defer { releaseRemoval(of: folder) }
         let read: GroupRemovalRead
         switch await readGroup(delete, on: engine) {
         case .success(let found): read = found
@@ -341,8 +341,7 @@ extension EngineRemovals {
         guard engine.places.isPlaced(request.caller) else {
             return GroupDeleteDone(outcome: .kept(DeleteRefusal(reason: "\(request.told.name)'s agent is gone.")))
         }
-        deferred[request.caller] = nil
-        deferredGroups[request.caller] = (request, delete.group)
+        deferGroupDelete(request, of: delete.group)
         let first = read.removals.first?.snapshot
         let keptBranch = first.flatMap { $0.effective(choice).deleteBranch == .keep ? $0.targetMember?.branch : nil }
         return GroupDeleteDone(outcome: .deferred, keptBranch: keptBranch)
@@ -369,7 +368,7 @@ extension EngineRemovals {
         // Re-check after the wait: a dialog may be open about it now.
         if let open = dialog(at: folder) { return keep(DeleteRefusal(.openDialog(open), of: name)) }
         if let hold = claimGroupRemoval(of: folder, on: engine) { return keep(DeleteRefusal(hold, of: name)) }
-        defer { removing.remove(folder) }
+        defer { releaseRemoval(of: folder) }
         let choice = RemovalChoice(deleteBranch: request.told.branchChoice)
         let read: GroupRemovalRead
         switch await engine.deleter.groupRead(delete, agents: engine.turns.deleteAgents(on: engine)) {

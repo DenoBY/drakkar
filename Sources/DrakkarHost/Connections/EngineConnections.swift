@@ -48,7 +48,7 @@ final class EngineConnections {
     /// The deleted connections whose Undo works.
     var deletes: EngineConnectionDeletes
     /// The values forms of Settings › Connections wrote before their save.
-    var stagings = EngineConnectionStagings()
+    private(set) var stagings = EngineConnectionStagings()
     /// The last call of each connection as the clients were last told it.
     var toldCalls: [String: ConnectionCallRecord] = [:]
     /// The server's sign-ins as the clients were last told them, by connection.

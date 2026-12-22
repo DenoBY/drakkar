@@ -95,6 +95,10 @@ final class SettingsTools: ToolService {
 
     var runs = EngineSettingsRuns()
 
+    func setAnswerLimit(_ limit: Duration) {
+        runs.answerLimit = limit
+    }
+
     /// What the window that asks tells of the settings, `nil` for the agent's own call to `/mcp`.
     private static func settingsFacts(of context: ToolContext) -> SettingsToolFacts? {
         if case .pane(.settings(let facts, _)) = context { facts } else { nil }

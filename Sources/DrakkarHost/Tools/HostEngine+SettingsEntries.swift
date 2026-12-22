@@ -5,7 +5,7 @@ extension HostEngine {
     /// Sets how long `run_workspace_setup` and `try_workspace_setup` wait for the setup before they answer that it still
     /// runs.
     package func setSetupAnswerLimit(_ limit: Duration) {
-        tools.settings.runs.answerLimit = limit
+        tools.settings.setAnswerLimit(limit)
     }
 
     /// Sets how long an apply waits for its window's report, and an answer is kept for a repeat of the report.

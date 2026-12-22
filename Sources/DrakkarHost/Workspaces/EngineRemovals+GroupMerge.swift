@@ -62,7 +62,7 @@ extension EngineRemovals {
         }
         guard claimRemoval(of: folder) else { return held(.beingFinished) }
         var done = await mergeGroupClaimed(params, group: group, parts: parts, on: engine)
-        removing.remove(folder)
+        releaseRemoval(of: folder)
         if done.isMerged {
             await engine.noteMergedInBacklog(of: group, commit: done.projects.lazy.compactMap(\.commit).first)
             // What went in may make the targets' other children merged too.
@@ -161,7 +161,7 @@ extension EngineRemovals {
         if let hold = claimGroupRemoval(of: folder, on: engine) {
             return ended(GroupDeleteDone(outcome: .kept(DeleteRefusal(hold, of: request.told.name))))
         }
-        defer { removing.remove(folder) }
+        defer { releaseRemoval(of: folder) }
         let read: GroupRemovalRead
         switch await engine.deleter.groupRead(delete, agents: engine.turns.deleteAgents(on: engine)) {
         case .success(let found): read = found

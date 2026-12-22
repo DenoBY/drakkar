@@ -342,7 +342,7 @@ extension SettingsTools {
         }
         guard now - window.lastShown > engine.tools.applies.lifetime else { return }
         window.report.finish()
-        engine.tools.applies.pending[window.apply] = nil
+        engine.tools.applies.forgetLost(window.apply)
         runs.trials[project.key] = nil
     }
 

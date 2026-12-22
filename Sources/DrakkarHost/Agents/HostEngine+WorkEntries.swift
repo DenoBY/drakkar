@@ -13,7 +13,7 @@ extension HostEngine {
     /// Gives every agent sent the reports of its workspaces `grace` to wake with them, in place of its own wake grace,
     /// for a scenario that needs another pace; `nil` gives each its own again.
     package func setReportWakeGrace(_ grace: Duration?) {
-        childWork.waits.reportWakeGrace = grace
+        childWork.setReportWakeGrace(grace)
     }
 
     // The tests of the window's stores read the engine's count and reports from outside its actor through these.

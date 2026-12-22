@@ -710,6 +710,14 @@ custom_rules:
     excluded_match_kinds: [comment, doccomment, string]
     message: "Only tests build an engine with a test factory; the app, the daemon and the background program use HostEngine.userMac, .server and .scheduler"
     severity: error
+  # `private(set)` reaches one file, and these areas of the engine are several: the rule stands in for it.
+  area_state_write:
+    included: "(Sources/DrakkarHost|Tests)/.*\\.swift"
+    excluded: "Sources/DrakkarHost/(Workspaces/EngineRemovals|Tools/WorkspaceCreations|Tools/SettingsTools|Connections/EngineConnections|Agents/EngineTurns)[^/]*\\.swift"
+    regex: "\\b(removals\\.mergeChecks|creations\\.starts|settings\\.runs|connections\\.(deletes|toldCalls|toldSignIns)|turns\\.(kept|agents))\\b[^\\n;{}]*?(\\s(=|\\+=|-=)\\s|\\.(insert|remove\\w*|append|formUnion|subtract|merge|updateValue)\\()"
+    excluded_match_kinds: [comment, doccomment, string]
+    message: "Only an area of the engine changes its own state (ARCH-22): ask it with a method of the area"
+    severity: error
   # A Task whose handle nobody keeps outlives the engine's stop. The line that starts one names its kind after
   # `swiftlint:disable:next unowned_task - `: a hop into the actor, the connection's or the call's own work, a wait's
   # own timer, or a handle the regex cannot see is kept.
