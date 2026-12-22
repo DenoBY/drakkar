@@ -46,7 +46,7 @@ package enum BranchNameRefusal: UserFacingError, Hashable, Sendable {
     /// The sentence without its full stop, as a line under a form's field has it.
     package var phrase: String {
         switch self {
-        case .invalid(let name): "\(name) is not a usable branch name"
+        case .invalid(let name): "\(name) is not a usable branch name: no spaces, ~ ^ : ? * [ \\ or “..”"
         case .taken(let name, let repository):
             "A branch named \(name) exists already" + (repository.map { " in \($0)" } ?? "")
         }
