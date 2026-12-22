@@ -8,9 +8,17 @@ import DrakkarState
 ///
 /// Whole file, Changes and Final open as Settings › Open files as says, as in Review. No notes, no rollback, no
 /// footer. A tab brought back after a launch whose commit is gone says so, with Close tab.
+@MainActor
+protocol CommitDiffTabProject: CommitFileDiffProject {
+    var windowApp: (any ProjectWindowApp)? { get }
+    var tabState: ProjectTabs { get }
+}
+
+extension ProjectStore: CommitDiffTabProject {}
+
 final class CommitDiffTabView: FlippedView, DiffViewDelegate, CustomTabView {
     private let model: CommitFileDiff
-    private weak var project: ProjectStore?
+    private weak var project: (any CommitDiffTabProject)?
     private weak var tab: TabModel?
     /// Open commit in Review: the whole commit in Review at this file.
     private let openInReview: (Commit, CommitFileTab) -> Void
@@ -32,7 +40,7 @@ final class CommitDiffTabView: FlippedView, DiffViewDelegate, CustomTabView {
     init(
         _ file: CommitFileTab,
         tab: TabModel,
-        project: ProjectStore,
+        project: any CommitDiffTabProject,
         openInReview: @escaping (Commit, CommitFileTab) -> Void
     ) {
         model = CommitFileDiff(file, project: project)
