@@ -291,6 +291,22 @@ struct GitMergeTests {
         try await repo.git("status", "--porcelain", "--untracked-files=all").isEmpty
     }
 
+    @Test("Changes that cannot come back stay in the stash of a merge that went in", arguments: [Int32(1), 128])
+    func changesThatCannotComeBack(popStatus: Int32) async throws {
+        let (repo, _) = try await workspace(changing: "shared.txt", to: "line\nfeature\n")
+        try repo.write("shared.txt", "top\nline\n")
+        try repo.writeProgram(".git/hooks/post-merge", "#!/bin/sh\necho hooked > shared.txt\n")
+        let outcome = try await CLIGitClient(runner: GitWithFailedPopStatus(status: popStatus)).merge(
+            "worktree-ws-1",
+            strategy: .mergeCommit(message: nil),
+            in: repo.url
+        )
+        let head = try await repo.git("rev-parse", "HEAD")
+        let stash = try await repo.git("rev-parse", "refs/stash")
+        #expect(outcome == .merged(head: head, uncommitted: .keptInStash(commit: stash)))
+        #expect(repo.read("shared.txt") == "hooked\n")
+    }
+
     @Test("Undo puts the checked-out branch back on the commit before the merge, its files with it")
     func undoCheckedOut() async throws {
         let (repo, _) = try await workspace()
@@ -439,6 +455,31 @@ struct GitMergeTests {
         try await repo.git("switch", "--quiet", "--detach")
         await #expect(throws: GitError.detachedHead) {
             try await git.merge("worktree-ws-1", strategy: .mergeCommit(message: nil), in: repo.url)
+        }
+    }
+}
+
+private struct GitWithFailedPopStatus: ProcessRunner {
+    let status: Int32
+
+    func stream(_ request: ProcessRequest) -> AsyncThrowingStream<ProcessEvent, any Error> {
+        let events = TempRepository.runner.stream(request)
+        guard request.arguments.contains("pop") else { return events }
+        return AsyncThrowingStream { continuation in
+            Task {
+                do {
+                    for try await event in events {
+                        if case .exited(let own) = event, own != 0 {
+                            continuation.yield(.exited(status))
+                        } else {
+                            continuation.yield(event)
+                        }
+                    }
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
         }
     }
 }

@@ -120,7 +120,8 @@ kit_tokens() {
     return 1
 }
 
-if runs build || runs tests; then step ghosttykit Scripts/build_ghosttykit.sh; fi
+# For lint too: check_imports.swift has SwiftPM describe the package, which fails without the xcframework.
+step ghosttykit Scripts/build_ghosttykit.sh
 if runs build; then step build swift build --explicit-target-dependency-import-check error; fi
 if runs lint; then
     step tokens tokens_fresh

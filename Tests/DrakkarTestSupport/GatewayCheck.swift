@@ -13,7 +13,9 @@ package struct GatewayCheck: Sendable, CustomTestStringConvertible {
     package let testDescription: String
     private let body: @Sendable (any GatewayMachine) async throws -> Void
 
-    package static let all = [
+    package static let all = withoutHTTP + http
+
+    private static let withoutHTTP = [
         GatewayCheck("an agent reaches what is bound to its project", agentReach),
         GatewayCheck("an automation reaches the tools it turned on", automationReach),
         GatewayCheck("a plain secret is no server", plainSecret),
@@ -32,13 +34,16 @@ package struct GatewayCheck: Sendable, CustomTestStringConvertible {
         GatewayCheck("a stopped gateway starts nothing", stopped),
         GatewayCheck("a stop ends a server in its start", stoppedAtStart),
         GatewayCheck("a stop ends a server in a call", stoppedInACall),
+        GatewayCheck("an SSH host offers its tools", sshTools),
+        GatewayCheck("an SSH failure is told apart from the command's", sshFailures),
+    ]
+
+    package static let http = [
         GatewayCheck("a 401 of a server with a key refused the key", keyRefused),
         GatewayCheck("a 401 of a server without a key needs a sign-in", needsSignIn),
         GatewayCheck("an HTTP error is told by its code", httpError),
         GatewayCheck("an event stream is answered", eventStream),
         GatewayCheck("a failure shows no value", hiddenValues),
-        GatewayCheck("an SSH host offers its tools", sshTools),
-        GatewayCheck("an SSH failure is told apart from the command's", sshFailures),
     ]
 
     private init(_ name: String, _ body: @escaping @Sendable (any GatewayMachine) async throws -> Void) {
