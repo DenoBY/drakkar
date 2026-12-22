@@ -14,11 +14,7 @@ extension NoticePresenter {
         case .projectsReport(let report): return projectsFace(report, of: notice, inHistory: inHistory)
         case .branchesDeleted(let result): return branchesFace(result, of: notice, inHistory: inHistory)
         case .branchRenamed(let result): return renamedFace(result, of: notice, inHistory: inHistory)
-        case .branchesRestored(let result):
-            let report = BranchDeletionReport(restore: result)
-            var face = NoticeFace(mark: .dot(.error), title: report?.title ?? notice.words.title)
-            face.alert = report?.alert
-            return face
+        case .branchesRestored: return NoticeFace(mark: .dot(.error), notice.words)
         default: return nil
         }
     }
@@ -349,9 +345,7 @@ extension NoticePresenter {
     /// `Deleted 6 branches`, how they went and what stayed, with Undo for the local ones; what git refused is
     /// a red line each.
     func branchesFace(_ result: BranchDeletionResult, of notice: Notice, inHistory: Bool) -> NoticeFace {
-        let report = BranchDeletionReport(result: result)
-        var face = NoticeFace(mark: .dot(report.dot), title: report.title, text: report.detail)
-        face.alert = report.alert
+        var face = NoticeFace(mark: Self.mark(of: BranchDeletionReport(result: result).tone), notice.words)
         if let undo = result.undo, let project = project(of: notice), hooks?.git != nil {
             // The notice stays while an Undo is ignored, as another deletion runs, so it can be clicked again;
             // the Undo closes it once the branches came back.

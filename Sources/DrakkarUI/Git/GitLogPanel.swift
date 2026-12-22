@@ -33,7 +33,7 @@ final class GitLogPanel: FlippedView {
     private let operationBar = OperationBar()
     /// The log column's own background under the filters and the rows; the whole panel's while it is empty.
     private let logBackground = Surface(background: Theme.Color.surfaceChrome)
-    private weak var project: ProjectStore?
+    private var windowProject: ProjectStore? { store.store(of: nil) }
     private let treeHandle = DividerHandle(.horizontal)
     private let detailsHandle = DividerHandle(.horizontal)
     /// Width of the dragged column, or height of the commit's files, when the current drag began.
@@ -42,13 +42,12 @@ final class GitLogPanel: FlippedView {
     /// The edge right of the branches column.
     private let treeEdge = Surface()
 
-    init(store: GitLogStore, project: ProjectStore, feature: GitFeature) {
+    init(store: GitLogStore, feature: GitFeature) {
         self.store = store
-        self.project = project
         self.feature = feature
         state = GitLogPanelState(store: store)
         bar = GitLogFilterBar(store: store, menu: state.filterMenu)
-        let app = project.windowApp
+        let app = store.project?.windowApp
         columns = GitLogColumns(
             wantedTree: app?.panelsApp.gitTreeWidth,
             wantedDetails: app?.panelsApp.gitDetailsWidth,
@@ -69,11 +68,11 @@ final class GitLogPanel: FlippedView {
         // Apart from `render`: the sizes change alone, when a drag in any window ends.
         sizeLoop = ObservationLoop { [weak self] in
             guard let self else { return }
-            columns.wantedTree = self.project?.windowApp?.panelsApp.gitTreeWidth
-            columns.wantedDetails = self.project?.windowApp?.panelsApp.gitDetailsWidth
-            details.filesShare = self.project?.windowApp?.panelsApp.gitCommitFilesShare
+            columns.wantedTree = self.store.project?.windowApp?.panelsApp.gitTreeWidth
+            columns.wantedDetails = self.store.project?.windowApp?.panelsApp.gitDetailsWidth
+            details.filesShare = self.store.project?.windowApp?.panelsApp.gitCommitFilesShare
             // Hidden or shown in another window: this one follows, sliding too, out of this loop's tracking.
-            let hidden = self.project?.windowApp?.panelsApp.gitTreeHidden ?? false
+            let hidden = self.store.project?.windowApp?.panelsApp.gitTreeHidden ?? false
             if hidden != columns.isTreeHidden { Task { [weak self] in self?.hideTree(hidden) } }
             needsLayout = true
         }
@@ -138,9 +137,9 @@ final class GitLogPanel: FlippedView {
         // Other windows and the saved state follow once, when the drag ends.
         treeHandle.onEnd = { [weak self] in
             guard let self else { return }
-            project?.windowApp?.panelsApp.resizeGitTree(to: Double(columnWidths.tree))
+            store.project?.windowApp?.panelsApp.resizeGitTree(to: Double(columnWidths.tree))
         }
-        treeHandle.onReset = { [weak self] in self?.project?.windowApp?.panelsApp.resizeGitTree(to: nil) }
+        treeHandle.onReset = { [weak self] in self?.store.project?.windowApp?.panelsApp.resizeGitTree(to: nil) }
         detailsHandle.onBegin = { [weak self] in
             guard let self else { return }
             dragStart = columnWidths.details
@@ -152,9 +151,9 @@ final class GitLogPanel: FlippedView {
         }
         detailsHandle.onEnd = { [weak self] in
             guard let self else { return }
-            project?.windowApp?.panelsApp.resizeGitDetails(to: Double(columnWidths.details))
+            store.project?.windowApp?.panelsApp.resizeGitDetails(to: Double(columnWidths.details))
         }
-        detailsHandle.onReset = { [weak self] in self?.project?.windowApp?.panelsApp.resizeGitDetails(to: nil) }
+        detailsHandle.onReset = { [weak self] in self?.store.project?.windowApp?.panelsApp.resizeGitDetails(to: nil) }
         setUpFilesHandle()
     }
 
@@ -174,11 +173,11 @@ final class GitLogPanel: FlippedView {
             let height = details.bounds.height
             guard height > 0 else { return }
             let files = PanelLimits.gitCommitFiles(share: details.filesShare, height: height)
-            project?.windowApp?.panelsApp.resizeGitCommitFiles(to: Double(files / height))
+            store.project?.windowApp?.panelsApp.resizeGitCommitFiles(to: Double(files / height))
         }
         handle.onReset = { [weak self] in
             self?.details.filesShare = nil
-            self?.project?.windowApp?.panelsApp.resizeGitCommitFiles(to: nil)
+            self?.store.project?.windowApp?.panelsApp.resizeGitCommitFiles(to: nil)
         }
     }
 
@@ -235,14 +234,15 @@ final class GitLogPanel: FlippedView {
         state.followGit()
         let hasCommits = store.hasCommits
         empty.isHidden = hasCommits
-        commitLink.toolTip = Keymap.tip("Commit…", command: "commit", in: project?.windowApp?.settings.keymap ?? [:])
+        let keymap = store.project?.windowApp?.settings.keymap ?? [:]
+        commitLink.toolTip = Keymap.tip("Commit…", command: "commit", in: keymap)
         treeHandle.isHidden = !hasCommits || columns.isTreeHidden
         detailsHandle.isHidden = !hasCommits
         [bar, tableScroll].forEach { $0.isHidden = !hasCommits }
         subviews.filter { $0.identifier != nil }.forEach { $0.isHidden = !hasCommits }
         treeScroll.isHidden = !hasCommits || columns.isTreeClosed
         if columns.isTreeClosed { treeEdge.isHidden = true }
-        let stop = hasCommits ? project?.mainStop : nil
+        let stop = hasCommits ? store.project?.mainStop : nil
         if let stop { operationBar.show(stop.operation, isBusy: state.isEndingStop, project: stop.project) }
         operationBar.isHidden = stop == nil
         let filters = store.filters
@@ -339,13 +339,13 @@ final class GitLogPanel: FlippedView {
 
     /// Opens the file at `path` of the selected commit; of a merge commit against `parent`, its first when `nil`.
     private func openFile(_ path: String, against parent: String? = nil) {
-        guard let commit = store.selected, let project else { return }
+        guard let commit = store.selected, let project = windowProject else { return }
         feature?.openFile(project, commit: commit, path: store.repositoryPath(of: path, in: commit), parent: parent)
     }
 
     /// Open in Review of a commit row: its double-click, ↵ and menu.
     private func openInReview(_ commit: Commit) {
-        guard let project else { return }
+        guard let project = windowProject else { return }
         feature?.openInReview(project, commit: commit)
     }
 
@@ -380,7 +380,7 @@ final class GitLogPanel: FlippedView {
     }
 
     private func commitFirst() {
-        guard let project else { return }
+        guard let project = windowProject else { return }
         Task {
             await feature?.showCommit(
                 project,
@@ -391,7 +391,7 @@ final class GitLogPanel: FlippedView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        guard window != nil, let project, feature?.takeCommitsFocus(of: project) == true else { return }
+        guard window != nil, let project = windowProject, feature?.takeCommitsFocus(of: project) == true else { return }
         focusCommits()
     }
 
@@ -472,7 +472,7 @@ extension GitLogPanel: GitLogFilterBarDelegate {
     func filterBarTogglesBranches(_ bar: GitLogFilterBar) {
         let hidden = !columns.isTreeHidden
         hideTree(hidden)
-        project?.windowApp?.panelsApp.hideGitTree(hidden)
+        store.project?.windowApp?.panelsApp.hideGitTree(hidden)
     }
 }
 

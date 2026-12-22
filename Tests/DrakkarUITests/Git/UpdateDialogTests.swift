@@ -23,9 +23,11 @@ struct UpdateDialogTests {
         window.isReleasedWhenClosed = false
         var answered = 0
         let mode: UpdateMode? = await withCheckedContinuation { continuation in
-            let answer = DivergedAnswer(continuation, closingWith: window) { answered += 1 }
+            let answer = DivergedAnswer(continuation) { answered += 1 }
+            let windowClose = WindowCloseWatch(window) { answer.give(nil) }
             window.close()
             answer.give(.rebase)
+            windowClose.stop()
         }
         #expect(mode == nil)
         #expect(answered == 1)
