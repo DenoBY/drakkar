@@ -5,11 +5,11 @@ import QuartzCore
 enum SpinnerMetrics {
     static let diameter: CGFloat = 12
     static let line: CGFloat = 1.5
+    static let secondsPerTurn: CFTimeInterval = 1
 }
 
 /// A ring with a brighter arc going round it, still when the user asked for less motion.
 final class SpinnerView: NSView {
-    private static let period = 0.8
     private static let animationKey = "spin"
     private let ring = CAShapeLayer()
     private let arc = CAShapeLayer()
@@ -27,6 +27,7 @@ final class SpinnerView: NSView {
             shape.fillColor = nil
             shape.strokeColor = stroke.nsColor.cgColor
             shape.lineWidth = line
+            shape.lineCap = .round
             layer?.addSublayer(shape)
         }
     }
@@ -47,7 +48,7 @@ final class SpinnerView: NSView {
             let turn = CABasicAnimation(keyPath: "transform.rotation.z")
             turn.fromValue = 0
             turn.toValue = -2 * CGFloat.pi
-            turn.duration = Self.period
+            turn.duration = SpinnerMetrics.secondsPerTurn
             turn.repeatCount = .infinity
             turn.isRemovedOnCompletion = false
             arc.add(turn, forKey: Self.animationKey)

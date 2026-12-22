@@ -355,19 +355,18 @@ final class DotLine: FlippedView, DialogBody {
     }
 }
 
-/// The system's small spinner before a line, while the check runs.
 final class SpinnerLine: FlippedView {
-    private let spinner = NSProgressIndicator()
+    private let spinner = SpinnerView(
+        diameter: SpinnerMetrics.diameter,
+        line: SpinnerMetrics.line,
+        arc: Theme.Color.statusWorking
+    )
     private let label: TextLabel
 
     init(_ text: String) {
         label = TextLabel(text, style: DesignTokens.Text.body, color: Theme.Color.textBody)
         super.init(frame: .zero)
-        spinner.style = .spinning
-        spinner.controlSize = .small
-        spinner.isIndeterminate = true
-        spinner.isDisplayedWhenStopped = false
-        spinner.startAnimation(nil)
+        spinner.isSpinning = true
         addSubview(spinner)
         addSubview(label)
     }
