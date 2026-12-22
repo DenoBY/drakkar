@@ -26,7 +26,7 @@ struct KitButton: View {
 
     enum Size {
         case regular
-        /// 24 tall in small text, in a row of a list: no fill under the pointer, the pressed surface while `isOpen`.
+        /// 24 tall in small text, in a row of a list: the pressed surface while `isOpen`.
         case small
     }
 
@@ -90,7 +90,7 @@ struct KitButton: View {
         }
     }
 
-    fileprivate func fill(hovering: Bool, pressing: Bool) -> RGBA? {
+    func fill(hovering: Bool, pressing: Bool) -> RGBA? {
         if isFilled, !isEnabled { return Theme.Color.fillDisabled }
         switch style {
         case .primary: return Theme.Color.accent
@@ -98,7 +98,7 @@ struct KitButton: View {
         case .plain: return pressing ? Theme.Color.surfaceSelected : nil
         case .row: return nil
         case .secondary, .destructive:
-            if size == .small { return isOpen ? Theme.Color.surfacePressed : nil }
+            if size == .small, isOpen { return Theme.Color.surfacePressed }
             if isOpen || (isEnabled && (hovering || pressing)) { return Theme.Color.surfaceSelected }
             return highlighted ? Theme.Color.searchMatch : nil
         }
