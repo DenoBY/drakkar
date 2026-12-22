@@ -20,8 +20,7 @@ private struct AutomationCommandChip: View {
                 SettingsIcon(.close)
                     .icon(
                         size: AutomationsMetrics.commandRemoveIcon,
-                        color: (isHovered ? Theme.Color.textPrimary : Theme.Color.textMuted).color,
-                        lineWidth: Icon.close.strokeWidth
+                        color: (isHovered ? Theme.Color.textPrimary : Theme.Color.textMuted).color
                     )
                     .frame(width: AutomationsMetrics.commandRemove, height: AutomationsMetrics.commandRemove)
                     .background(

@@ -48,7 +48,7 @@ package enum SettingsPage: String, CaseIterable, Sendable, Identifiable {
         switch self {
         case .general: .sliders
         case .appearance: .typeface
-        case .terminal: .settingsPrompt
+        case .terminal: .terminal
         case .agents: .asterisk
         case .scratch: .scratch
         case .notifications: .bell
@@ -59,7 +59,7 @@ package enum SettingsPage: String, CaseIterable, Sendable, Identifiable {
         case .proxy: .globe
         case .git: .branch
         case .files: .folder
-        case .languages: .settingsCode
+        case .languages: .code
         case .keymap: .keyboard
         }
     }

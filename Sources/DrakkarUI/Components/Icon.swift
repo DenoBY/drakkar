@@ -31,7 +31,6 @@ package enum Icon: Sendable, CaseIterable {
     case sliders, typeface, asterisk, flow, schedule, globe, keyboard
     case textLines, textSearch, book, person, shieldCheck, flag, plug, circleCheck, box, upload, history
     case clock, calendar
-    case settingsPrompt, settingsCode
     case mergeTakeLeft, mergeTakeRight, mergeAppendLeft, mergeAppendRight, mergeIgnore
 
     /// The side of the square the path is drawn on.
@@ -65,8 +64,6 @@ package enum Icon: Sendable, CaseIterable {
         case .history: "M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 3"
         case .clock: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2"
         case .calendar: "M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zM4 10h16M9 2v4M15 2v4"
-        case .settingsPrompt: "m4 17 6-6-6-6M12 19h8"
-        case .settingsCode: "m8 6-6 6 6 6M16 6l6 6-6 6"
         case .mergeTakeLeft: "M3.5 3.5L7 7L3.5 10.5M7.25 3.5L10.75 7L7.25 10.5"
         case .mergeTakeRight: "M10.5 3.5L7 7L10.5 10.5M6.75 3.5L3.25 7L6.75 10.5"
         case .mergeAppendLeft: "M10 3.5V10.5H3.5M7.75 3.5V8.25H3.5"
@@ -296,6 +293,8 @@ package final class IconView: NSView {
         NSSize(width: size, height: size)
     }
 
+    override package var fittingSize: NSSize { intrinsicContentSize }
+
     override package var isFlipped: Bool { true }
 
     override package func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -311,41 +310,5 @@ package final class IconView: NSView {
             color: color.nsColor,
             fill: (fill ?? (icon.isSolid ? color : nil))?.nsColor
         )
-    }
-}
-
-package final class PathIconView: NSView {
-    package var icon: Icon {
-        didSet { needsDisplay = true }
-    }
-    package var color: RGBA {
-        didSet { needsDisplay = true }
-    }
-    private let size: CGFloat
-
-    package init(_ icon: Icon, size: CGFloat, color: RGBA) {
-        self.icon = icon
-        self.color = color
-        self.size = size
-        super.init(frame: NSRect(x: 0, y: 0, width: size, height: size))
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) is not supported")
-    }
-
-    override package var isFlipped: Bool { true }
-
-    override package var intrinsicContentSize: NSSize {
-        NSSize(width: size, height: size)
-    }
-
-    override package var fittingSize: NSSize { intrinsicContentSize }
-
-    override package func hitTest(_ point: NSPoint) -> NSView? { nil }
-
-    override package func draw(_ dirtyRect: NSRect) {
-        icon.draw(in: bounds, color: color.nsColor)
     }
 }

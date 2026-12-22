@@ -36,7 +36,7 @@ final class SessionScreen: Panel, TranscriptViewDelegate, NSTextFieldDelegate {
         border: Theme.Color.accent,
         radius: DesignTokens.Radius.sm
     )
-    private let findIcon = PathIconView(
+    private let findIcon = IconView(
         .search,
         size: SessionListMetrics.queryIcon,
         color: Theme.Color.textMuted

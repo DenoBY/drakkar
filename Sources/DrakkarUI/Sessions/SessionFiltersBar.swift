@@ -22,7 +22,7 @@ final class SessionFiltersBar: Panel, NSTextFieldDelegate {
         border: Theme.Color.borderControl,
         radius: DesignTokens.Radius.sm
     )
-    private let queryIcon = PathIconView(
+    private let queryIcon = IconView(
         .search,
         size: SessionListMetrics.queryIcon,
         color: Theme.Color.textMuted

@@ -16,11 +16,11 @@ package final class WelcomeSidebar: Surface {
     private let name = TextLabel("Drakkar", style: DesignTokens.Text.title, color: Theme.Color.textPrimary)
     private let version: TextLabel
     private let projects = WelcomeNavRow(
-        icon: PathIconView(.folder, size: WelcomeMetrics.navIcon, color: Theme.Color.textPrimary),
+        icon: IconView(.folder, size: WelcomeMetrics.navIcon, color: Theme.Color.textPrimary),
         title: "Projects"
     )
     private let settings = WelcomeNavRow(
-        icon: PathIconView(.gear, size: WelcomeMetrics.settingsIcon, color: Theme.Color.textBody),
+        icon: IconView(.gear, size: WelcomeMetrics.settingsIcon, color: Theme.Color.textBody),
         title: "Settings"
     )
     private let footerLine = Surface(background: Theme.Color.borderDivider)
@@ -67,7 +67,7 @@ package final class WelcomeSidebar: Surface {
         if machines.hasServers {
             for machine in machines.all {
                 let row = WelcomeNavRow(
-                    icon: PathIconView(
+                    icon: IconView(
                         machine.icon,
                         size: WelcomeMetrics.navIcon,
                         color: Theme.Color.textBody
@@ -85,7 +85,7 @@ package final class WelcomeSidebar: Surface {
             }
         }
         let connect = WelcomeNavRow(
-            icon: PathIconView(.plus, size: WelcomeMetrics.navIcon, color: Theme.Color.accentText),
+            icon: IconView(.plus, size: WelcomeMetrics.navIcon, color: Theme.Color.accentText),
             title: "Connect a server…",
             accent: true
         )
@@ -141,13 +141,13 @@ package final class WelcomeNavRow: WelcomeHoverRow {
     var isSelected = false {
         didSet { updateLook() }
     }
-    private let icon: PathIconView
+    private let icon: IconView
     private let title: TextLabel
     private let dot: StatusDotView?
     /// An action rather than a place: its title and icon in the accent colour.
     private let accent: Bool
 
-    init(icon: PathIconView, title: String, dot: StatusDotView? = nil, accent: Bool = false) {
+    init(icon: IconView, title: String, dot: StatusDotView? = nil, accent: Bool = false) {
         self.icon = icon
         self.title = TextLabel(title, style: DesignTokens.Text.body, color: Theme.Color.textBody)
         self.dot = dot

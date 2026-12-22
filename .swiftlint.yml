@@ -486,20 +486,20 @@ custom_rules:
     excluded: "Sources/DrakkarUI/Components/(Icon\\.swift|AgentMark\\.swift|FileIcons/.*)"
     regex: "\"[Mm] ?-?[0-9.]+[ ,]-?[0-9.]+[^\"]*[A-Za-z][^\"]*\"|\\bSVGPath\\.path\\("
     excluded_match_kinds: [comment, doccomment]
-    message: "An icon's path lives in Components/Icon.swift as a case of Icon; a view takes the Icon (IconView, PathIconView, PathButton, SettingsIcon), not path data"
+    message: "An icon's path lives in Components/Icon.swift as a case of Icon; a view takes the Icon (IconView, PathButton, SettingsIcon), not path data"
     severity: error
   icon_path_data:
     included: "Sources/(DrakkarUI|Drakkar)/.*\\.swift"
     excluded: "Sources/DrakkarUI/Components/Icon\\.swift"
     regex: "\\.pathData\\b"
     excluded_match_kinds: [comment, doccomment]
-    message: "Pass the Icon itself: SettingsIcon(_:), PathIconView, PathButton and Icon.draw(in:) take it; path data as a string is only for a page's HTML"
+    message: "Pass the Icon itself: SettingsIcon(_:), IconView, PathButton and Icon.draw(in:) take it; path data as a string is only for a page's HTML"
     severity: error
   icon_painter_copy:
     included: "Sources/(DrakkarUI|Drakkar)/.*\\.swift"
     regex: "\\baddPath\\([^)]*\\b(icon|glyph)\\w*\\.path\\b"
     excluded_match_kinds: [comment, doccomment]
-    message: "An Icon is stroked by Icon.draw(in:color:lineWidth:fill:) (IconView, PathIconView, PathButton): do not write another painter"
+    message: "An Icon is stroked by Icon.draw(in:color:fill:) (IconView, PathButton): do not write another painter"
     severity: error
   icon_extension:
     included: "Sources/(DrakkarUI|Drakkar)/.*\\.swift"
