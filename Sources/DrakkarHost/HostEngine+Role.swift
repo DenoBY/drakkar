@@ -55,8 +55,9 @@ extension HostEngine {
         var keepsFlows: Bool { self == .server }
     }
 
-    /// What an engine is made of. Only the factories of this file make one, so an engine has a part only when a
-    /// machine of its role has it.
+    /// What an engine is made of.
+    ///
+    /// Only the factories of this file make one, so an engine has a part only when a machine of its role has it.
     struct Given {
         let role: Role
         let identity: Identity
