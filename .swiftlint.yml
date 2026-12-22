@@ -591,6 +591,13 @@ custom_rules:
     regex: "class\\s+WindowHooks\\s*\\{(?:(?!\\n\\})[\\s\\S])*?\\n    ((package|internal|weak)\\s+)*var\\s+(?!activatesApp\\b)\\w+\\s*:[^{\\n]*$|struct\\s+WindowParts\\s*\\{(?:(?!\\n\\})[\\s\\S])*?\\binit\\((?:[^()=]|\\([^()]*\\))*=\\s"
     message: "ARCH-6: a part of the window is a field of WindowParts, required by its init and given to WindowHooks.install: one set on its own, or with a default, is silently missing when the wiring is forgotten"
     severity: error
+  branch_name_rules:
+    included: "Sources/.*\\.swift"
+    excluded: "Sources/DrakkarModel/Worktrees/BranchName\\.swift"
+    regex: "~[ ,\"]*\\^[ ,\"]*:|\\.contains\\(\"@\\{\"\\)|\\b\\w*[bB]ranch\\w*\\.contains\\(\"\\.\\.\"\\)"
+    excluded_match_kinds: [comment, doccomment]
+    message: "What git takes for a branch name is BranchName.isValid, and why not BranchName.refusal: a copy of the rules misses one of them (HEAD, .lock)"
+    severity: error
   json_quote_by_hand:
     included: "Sources/.*\\.swift"
     excluded:
