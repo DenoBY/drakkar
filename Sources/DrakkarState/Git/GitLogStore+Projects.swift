@@ -243,9 +243,7 @@ extension GitLogStore {
 
     /// The store that reads the project `name`: the window's own for `nil` and the root, a member otherwise.
     package func store(of name: String?) -> ProjectStore? {
-        guard let project else { return nil }
-        guard let name else { return project }
-        return project.rootRepositories.first { $0.project.name == name }?.store
+        project?.repositoryStore(named: name)
     }
 
     /// The path of a file of `commit` in its repository: the details list it from the window's folder.
@@ -280,9 +278,9 @@ extension GitLogStore {
     /// repository, and which repositories the folder holds.
     package var gitSignature: String {
         guard let project else { return "" }
-        let stores = [project] + project.members
-        let parts = stores.map {
-            "\($0.main.branch ?? "")|\($0.gitState.ahead)|\($0.gitState.behind)|\($0.gitState.uncommittedCount)|\($0.gitState.refsRevision)"
+        let stores = [(project.main, project.gitState)] + project.members.map { ($0.main, $0.gitState) }
+        let parts = stores.map { main, git in
+            "\(main.branch ?? "")|\(git.ahead)|\(git.behind)|\(git.uncommittedCount)|\(git.refsRevision)"
         }
         return parts.joined(separator: ";") + "|\(project.repository)"
     }

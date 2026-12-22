@@ -3,6 +3,14 @@ import DrakkarServices
 import Foundation
 import Observation
 
+@MainActor
+package protocol UpdateProject: GitWindowProject, GitActivityProject {
+    var mainName: String { get }
+    var gitFetcher: RepositoryFetcher { get }
+}
+
+extension ProjectStore: UpdateProject {}
+
 /// Update project ⌥⌘T: brings the upstream into the main checkout's branch by merge or rebase.
 @Observable
 package final class UpdateStore {
@@ -27,7 +35,7 @@ package final class UpdateStore {
     }
 
     /// The project; weak, so a closed project is freed while its window or its update is still kept.
-    package private(set) weak var project: ProjectStore?
+    package private(set) weak var project: (any UpdateProject)?
     package private(set) var phase = Phase.loading
     package private(set) var branch: String?
     package private(set) var upstream: String?
@@ -50,11 +58,11 @@ package final class UpdateStore {
     private static let incomingLimit = 500
 
     /// Creates the model of ⌥⌘T; ``start()`` fetches and reads it, ``load()`` reads it with no fetch.
-    package init(project: ProjectStore, details: any GitDetails, mode: UpdateMode = .merge) {
+    package init(project: any UpdateProject, details: any GitDetails, mode: UpdateMode = .merge) {
         self.project = project
         root = project.project.root
-        git = project.services.git
-        fetcher = project.services.fetcher
+        git = project.gitClient
+        fetcher = project.gitFetcher
         self.details = details
         self.mode = mode
     }

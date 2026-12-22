@@ -690,3 +690,16 @@ custom_rules:
     excluded_match_kinds: [comment, doccomment, string]
     message: "The agent of a pane, a call, a turn or a file is the one it names (turns.kind(of:), pane.kind, automation.agent); .defaultAgent is only for a place nothing chose the agent in, and is passed by the caller, not as a fallback or a default argument"
     severity: error
+  # A view of Git may read `actions` (its flags, the last Update choice) and name itself as its `dialogs`.
+  git_scenario_in_view:
+    included: "Sources/DrakkarUI/Git/.*\\.swift"
+    regex: "\\bactions\\.(?!dialogs\\b|updateMode\\b|is[A-Z])\\w+\\s*(\\(|=[^=])|\\bactions\\.is[A-Z]\\w*\\s*=[^=]|\\bNoticeMessage\\(|\\.(gitAction|projectsReport|branchesDeleted|branchesRestored|branchRenamed)\\("
+    excluded_match_kinds: [comment, doccomment, string]
+    message: "What git work starts, what comes after it and what its notice says is a scenario of GitFlow in DrakkarState (architecture skill, «Паттерн UI»): a view of Git shows a GitDialog and calls the flow"
+    severity: error
+  git_whole_store_ref:
+    included: "Sources/Drakkar(State|UI)/Git/.*\\.swift"
+    regex: "\\b(var|let)\\s+\\w+\\s*:\\s*\\(?(any\\s+)?(ProjectStore|AppStore)\\)?[?!]?\\s*$"
+    excluded_match_kinds: [comment, doccomment, string]
+    message: "A Git type keeps a narrow protocol of its area (GitCommandProject, GitWindowProject…), not the whole store (ARCH-22); a store passed for one call is a parameter"
+    severity: error

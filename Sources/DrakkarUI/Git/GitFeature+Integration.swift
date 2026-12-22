@@ -111,11 +111,7 @@ extension GitFeature {
     ///   - branch: The branch, as its menu names it.
     ///   - project: Its repository.
     func integrate(_ mode: PullMode, _ branch: String, in project: ProjectStore) {
-        let git = state(of: project)
-        git.actions.integrate(mode, branch, in: project, details: services(for: project).details) { [weak self] in
-            self?.tell($0, for: project)
-            await git.log.reload()
-        }
+        flow(of: project).integrate(mode, branch, in: project)
     }
 
     /// Cherry-pick of a commit's menu in the Git log: off with a note when the main checkout's branch holds the
@@ -158,19 +154,6 @@ extension GitFeature {
 
     /// Runs Cherry-pick in the corner of the status bar, then tells its outcome as Merge does.
     func cherryPick(_ commit: String, in project: ProjectStore) {
-        let git = state(of: project)
-        git.actions.cherryPick(commit, in: project, details: services(for: project).details) { [weak self] in
-            self?.tell($0, for: project)
-            await git.log.reload()
-        }
-    }
-
-    /// Tells what Merge, Rebase or Cherry-pick came to: the report, the stop with Resolve in Commit, or git's refusal.
-    private func tell(_ outcome: BranchIntegration.Outcome, for project: ProjectStore) {
-        switch outcome {
-        case .done(let report): self.report(report, for: project)
-        case .stopped(let operation): post(.project(.operationStopped(operation)), category: nil, for: project)
-        case .failed(let message): post(.message(message), category: .gitReview, for: project)
-        }
+        flow(of: project).cherryPick(commit, in: project)
     }
 }

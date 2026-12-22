@@ -35,7 +35,7 @@ enum GitLogBranchRenameScenario {
         covers: ScenarioPaths(
             "Sources/DrakkarUI/Git/RenameBranchDialog.swift",
             "Sources/DrakkarUI/Git/BranchMenuPlace.swift",
-            "Sources/DrakkarUI/Git/BranchRenameNotice.swift",
+            "Sources/DrakkarState/Git/GitFlow+Branches.swift",
             "Sources/DrakkarUI/Review/BranchNameProblemLine.swift",
             "Sources/DrakkarUI/Git/GitFeature.swift",
             "Sources/DrakkarUI/Git/GitLogPanel.swift",

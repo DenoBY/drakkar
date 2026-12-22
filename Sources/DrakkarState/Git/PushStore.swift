@@ -76,6 +76,14 @@ extension PushRequest {
     }
 }
 
+@MainActor
+package protocol PushProject: GitWindowProject, GitActivityProject {
+    var main: WorkspaceModel { get }
+    var gitFetcher: RepositoryFetcher { get }
+}
+
+extension ProjectStore: PushProject {}
+
 /// Push… ⇧⌘K: the commits that leave the branch, and what to do when the remote turns them down.
 @Observable
 package final class PushStore {
@@ -104,7 +112,7 @@ package final class PushStore {
     }
 
     /// The project; weak, so a closed project is freed while its window or its push is still kept.
-    package private(set) weak var project: ProjectStore?
+    package private(set) weak var project: (any PushProject)?
     /// The copy whose branch is pushed: the main checkout or a workspace.
     package let copy: WorkspaceModel
     package private(set) var phase = Phase.loading
@@ -173,7 +181,7 @@ package final class PushStore {
     ///   - force: Pushes with `--force-with-lease`, after an amend of a pushed commit.
     ///   - updateMode: How a rejected push brings the remote's commits in.
     package init(
-        project: ProjectStore,
+        project: any PushProject,
         copy: WorkspaceModel? = nil,
         details: any GitDetails,
         force: Bool = false,
@@ -182,8 +190,8 @@ package final class PushStore {
         self.project = project
         self.copy = copy ?? project.main
         mainRoot = project.project.root
-        git = project.services.git
-        fetcher = project.services.fetcher
+        git = project.gitClient
+        fetcher = project.gitFetcher
         self.details = details
         self.force = force
         self.updateMode = updateMode

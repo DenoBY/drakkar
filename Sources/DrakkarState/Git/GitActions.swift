@@ -306,14 +306,16 @@ package final class GitActions {
     /// - Returns: The activity; `nil` once the project is closed.
     private static func begin(
         _ title: String,
-        of project: ProjectStore?,
+        of project: (any GitActivityProject)?,
         detail: String,
         isShownElsewhere: Bool = false
     ) -> ActivityHandle? {
-        guard let project, let app = project.windowApp?.activitiesApp else { return nil }
+        guard let project, let app = project.windowApp?.activitiesApp, let machine = project.activityMachine else {
+            return nil
+        }
         return app.activities.begin(
             title,
-            on: app.activityMachine(of: project),
+            on: machine,
             place: project.project.name,
             detail: detail,
             by: .user,

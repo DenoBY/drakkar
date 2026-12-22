@@ -61,11 +61,9 @@ extension NoticeContent {
         case .update(let update): NoticeWords(update.title, update.detail)
         case .gitAction(let report): NoticeWords(report.title, report.detail.isEmpty ? nil : report.detail)
         case .projectsReport(let report): Self.words(of: report)
-        // The card of a deletion and of its failed Undo says more, in the words of the Git log's own report, which
-        // the UI keeps.
-        case .branchesDeleted(let result): NoticeWords("Deleted " + plural(result.deleted.count, "branch", "branches"))
+        case .branchesDeleted(let result): BranchDeletionReport(result: result).words
         case .branchesRestored(let result):
-            NoticeWords("Branches not all restored", alert: result.failureLines.joined(separator: "\n"))
+            BranchDeletionReport(restore: result)?.words ?? NoticeWords("Branches not all restored")
         case .branchRenamed(let result): NoticeWords(result.title, result.detail, alert: result.alert)
         case .copied(let title, let detail): NoticeWords(title, detail)
         case .terminal(let title, let body): NoticeWords(title, body)

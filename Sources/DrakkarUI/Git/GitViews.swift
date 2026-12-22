@@ -19,7 +19,7 @@ enum GitMetrics {
     static let dashInset: CGFloat = 0.27
 }
 
-extension ProjectStore {
+extension GitWindowProject {
     /// The title of a git window of the project: `title` alone, with `in web` after it for one of the
     /// repositories of a folder of several.
     func gitTitle(_ title: String) -> String {
