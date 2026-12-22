@@ -407,7 +407,6 @@ private struct AutomationsPageHead: View {
             selected: "",
             width: AutomationsMetrics.modeSelectWidth,
             fieldLabel: AnyView(modeLabel),
-            fieldSpacing: DesignTokens.Space.s4,
             matchesSearch: model.isHighlighted(.automationMode),
             voiceOverName: SettingsKey.automationMode.label,
             voiceOverValue: automations.mode.title,

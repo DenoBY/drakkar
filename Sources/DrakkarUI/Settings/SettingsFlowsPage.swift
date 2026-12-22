@@ -401,7 +401,6 @@ private struct FlowsPageHead: View {
             selected: "",
             width: FlowsSettingsMetrics.flowSelectWidth,
             fieldLabel: AnyView(flowLabel),
-            fieldSpacing: DesignTokens.Space.s6,
             matchesSearch: model.isHighlighted(.flowList) || model.isHighlighted(.flowProjects),
             voiceOverName: SettingsKey.flowList.label,
             voiceOverValue: flow?.name ?? "",
