@@ -863,13 +863,13 @@ struct ScratchStoreTests {
         let fixture = try await fixture()
         fixture.harness.locator.missing.withLock { $0 = true }
         fixture.scratch.show()
-        #expect(await eventually { fixture.scratch.pane?.agentMissing != nil })
+        #expect(await eventually { fixture.scratch.pane?.launch.agentMissing != nil })
         let first = fixture.scratch.pane
         fixture.scratch.hide()
 
         fixture.harness.locator.missing.withLock { $0 = false }
         fixture.scratch.show()
-        #expect(await eventually { fixture.scratch.pane !== first && fixture.scratch.pane?.agentMissing == nil })
+        #expect(await eventually { fixture.scratch.pane !== first && fixture.scratch.pane?.launch.agentMissing == nil })
     }
 
     @Test("A program not found shows its own state, and choosing it starts the agent")

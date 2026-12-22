@@ -12,15 +12,15 @@ struct PaneStartTests {
         let harness = Harness()
         let project = await harness.open()
         let pane = try #require(project.tabState.newTab(.shell).orderedPanes.first)
-        #expect(pane.startFailure == nil)
+        #expect(pane.launch.failure == nil)
         let first = Date(timeIntervalSince1970: 1_000)
         project.panePrograms.paneDidNotStart(pane, at: first)
-        #expect(pane.startFailure == first)
+        #expect(pane.launch.failure == first)
         let later = first.addingTimeInterval(5)
         project.panePrograms.paneDidNotStart(pane, at: later)
-        #expect(pane.startFailure == later)
+        #expect(pane.launch.failure == later)
         project.panePrograms.paneStarted(pane)
-        #expect(pane.startFailure == nil)
+        #expect(pane.launch.failure == nil)
     }
 
     @Test("Starting the pane's program again forgets the refusal: the new terminal tries anew")
@@ -30,7 +30,7 @@ struct PaneStartTests {
         let pane = try #require(project.tabState.newTab(.shell).orderedPanes.first)
         project.panePrograms.paneDidNotStart(pane)
         project.panePrograms.openShell(in: pane)
-        #expect(pane.startFailure == nil)
+        #expect(pane.launch.failure == nil)
     }
 
     @Test("A refused agent keeps no Mac awake and stops nothing on Quit, yet auto-cleanup keeps its task")

@@ -73,8 +73,8 @@ struct ChildWorkspaceTests {
             #expect(marker.parentBranch == "feature/login-redirect")
             #expect(marker.base == "feature/login-redirect")
             #expect(marker.createdBy == .agent)
-            #expect(child.workspace.createdBy == .agent)
-            #expect(child.workspace.parentBranch == "feature/login-redirect")
+            #expect(child.workspace.record.createdBy == .agent)
+            #expect(child.workspace.record.parentBranch == "feature/login-redirect")
         }
         #expect(Set(project.children(of: parent).map(\.path)) == Set(children.map(\.workspace.path)))
         #expect(project.topLevelWorkspaces.map(\.path) == [parent.path])
@@ -201,9 +201,9 @@ struct ChildWorkspaceTests {
         let newParent = try #require(reopened.workspaces.first { $0.branch == "feature/login-redirect" })
         let child = try #require(reopened.children(of: newParent).first)
         #expect(child.branch == "feature/form")
-        #expect(child.task == "Build the form")
-        #expect(child.createdBy == .agent)
-        #expect(child.parentBranch == "feature/login-redirect")
+        #expect(child.record.task == "Build the form")
+        #expect(child.record.createdBy == .agent)
+        #expect(child.record.parentBranch == "feature/login-redirect")
         #expect(child.parentPath == newParent.path)
         #expect(reopened.parentWorkspace(of: child) === newParent)
         #expect(reopened.topLevelWorkspaces.map(\.path) == [newParent.path])
@@ -229,7 +229,7 @@ struct ChildWorkspaceTests {
         #expect(project.topLevelWorkspaces.map(\.path) == [child.path])
         #expect(project.childWorkspaces.isEmpty)
         #expect(child.parentPath == nil)
-        #expect(child.parentBranch == "feature/login-redirect")
+        #expect(child.record.parentBranch == "feature/login-redirect")
         #expect(project.worktrees.defaultBase(of: child) == "main")
     }
 
@@ -246,8 +246,8 @@ struct ChildWorkspaceTests {
             ).first
         ).workspace
         await project.refreshGit()
-        let parentID = try #require(parent.markerID)
-        #expect(child.markerParentID == parentID)
+        let parentID = try #require(parent.record.id)
+        #expect(child.record.parentID == parentID)
         #expect(project.parentWorkspace(of: child) === parent)
 
         let path = parent.path
@@ -266,7 +266,7 @@ struct ChildWorkspaceTests {
         await project.refreshGit()
         let key = PathKey.normalized(path)
         let newcomer = try #require(project.workspaces.first { PathKey.normalized($0.path) == key })
-        #expect(newcomer.markerID != parentID)
+        #expect(newcomer.record.id != parentID)
         #expect(project.children(of: newcomer).isEmpty)
         #expect(child.parentPath == nil)
         #expect(project.parentWorkspace(of: child) == nil)

@@ -279,7 +279,7 @@ package final class InboxPanes: InboxSessions {
 
     /// Starts over the sessions whose program of `kind` was not found.
     func retryMissing(_ kind: AgentKind) {
-        for (id, pane) in panes where pane.kind == kind && pane.agentMissing != nil { retry(id) }
+        for (id, pane) in panes where pane.kind == kind && pane.launch.agentMissing != nil { retry(id) }
     }
 
     // MARK: - The terminal
@@ -287,12 +287,12 @@ package final class InboxPanes: InboxSessions {
     /// The terminal of `pane` is up.
     package func paneStarted(_ pane: PaneModel) {
         // Every new terminal reports here, from inside layout; a write would wake the view for nothing.
-        if pane.startFailure != nil { pane.startFailure = nil }
+        if pane.launch.failure != nil { pane.launch.failure = nil }
     }
 
     /// The terminal of `pane` could not be created.
     package func paneDidNotStart(_ pane: PaneModel) {
-        pane.startFailure = Date()
+        pane.launch.failure = Date()
     }
 
     /// The terminal of `pane` took the keyboard or lost it.

@@ -443,7 +443,7 @@ extension GitBranchRenameTests {
         #expect(setup.root.creations.error == nil)
         for member in setup.root.members { await member.refreshGit() }
         await setup.log.reload()
-        return try #require(setup.root.workspaces.first { $0.groupID != nil })
+        return try #require(setup.root.workspaces.first { $0.record.groupID != nil })
     }
 
     @Test("The branch of a workspace of several is renamed in every project, from any project's row")

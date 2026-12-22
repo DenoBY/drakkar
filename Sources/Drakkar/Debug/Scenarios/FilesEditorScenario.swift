@@ -370,7 +370,7 @@ enum FilesEditorScenario {
             try ScenarioCheckFailure.requireEqual(try s.ui.editorText(in: window).string, bare, "the text")
             // Autosave writes it: Review and Rollback read the file on disk.
             try ScenarioCheckFailure.requireEqual(try s.disk.read(dotenv, in: repo), bare, "\(dotenv) on disk")
-            let changes = try s.found(mode.active?.changes, "the change bars").lines
+            let changes = try s.found(mode.active?.gitChanges.summary, "the change bars").lines
             try ScenarioCheckFailure.requireEqual(
                 changes.map { "\($0.kind) \($0.lines)" },
                 ["removed 3...3"],
@@ -459,9 +459,9 @@ enum FilesEditorScenario {
             try s.check(notesNow != notesText, "\(notes), unchecked, still edited", got: "rolled back too")
             try ScenarioCheckFailure.requireEqual(try s.ui.editorText(in: window).string, original, "the editor's text")
             try s.check(
-                mode.active?.changes?.lines.isEmpty == true,
+                mode.active?.gitChanges.summary?.lines.isEmpty == true,
                 "no change bars",
-                got: "\(mode.active?.changes?.lines ?? [])"
+                got: "\(mode.active?.gitChanges.summary?.lines ?? [])"
             )
             _ = try s.ui.treeRow(dotenv, in: window)
         }

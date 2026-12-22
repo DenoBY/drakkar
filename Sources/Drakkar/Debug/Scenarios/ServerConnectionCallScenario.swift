@@ -175,7 +175,7 @@ enum ServerConnectionCallScenario {
             s.user.type("call\n", in: window)
         } expect: {
             told = try s.notice("tracker: last call failed", saying: "Exited with code 3", in: window)
-            let call = try s.found(connections.failedCalls["tracker"], "tracker's failed call")
+            let call = try s.found(connections.callLog.failed["tracker"], "tracker's failed call")
             try s.check(
                 call.caller == "\(AgentKind.defaultAgent.name) in backend on \(server.name)",
                 "the agent and the server as the caller",
@@ -214,7 +214,7 @@ enum ServerConnectionCallScenario {
         } expect: {
             let screen = try s.ui.screen(of: pane)
             try s.check(screen.contains("Answer: key tracker-key-44"), "the answer", got: s.tail(screen))
-            try s.check(connections.failedCalls["tracker"] == nil, "the failure ended", got: "still shown")
+            try s.check(connections.callLog.failed["tracker"] == nil, "the failure ended", got: "still shown")
             try s.check(!s.ui.showsText(startingWith: "Last call failed", in: settings), "the box gone", got: "shown")
             let center = s.app.store.noticeCenter
             let stacks = s.app.store.appWindows.windows.flatMap { center.stack(in: .project($0.id)) }

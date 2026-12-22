@@ -168,7 +168,7 @@ enum WorkspaceNameReuseScenario {
             let screen = try s.ui.screen(of: main).replacingOccurrences(of: "\n", with: "")
             try s.check(screen.contains(#""workspace":"\#(name)""#), "the answer naming \(name)", got: s.tail(screen))
             let workspace = try s.found(
-                project.workspaces.first { !before.contains(ObjectIdentifier($0)) && $0.groupID != nil },
+                project.workspaces.first { !before.contains(ObjectIdentifier($0)) && $0.record.groupID != nil },
                 "a new workspace of several repositories",
                 got: "\(project.workspaces.map(\.name))"
             )

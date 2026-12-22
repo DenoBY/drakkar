@@ -98,18 +98,18 @@ extension ServerAgents {
     func launchServerAgent(in pane: PaneModel, start: AgentStart?, of store: ProjectStore) {
         if case .request = start { pane.turn.launch(withPrompt: true) } else { pane.turn.launch(withPrompt: false) }
         if case .resume = start { pane.hasTranscript = true }
-        if start?.goesOnConversation != true { pane.forgetSessionName() }
+        if start?.goesOnConversation != true { pane.names.forget() }
         runs?.agentStarts(in: pane)
         endServerSessions(of: [pane])
         pane.command = nil
-        pane.serverStartFailure = nil
-        pane.startFailure = nil
+        pane.launch.serverFailure = nil
+        pane.launch.failure = nil
         let start = start ?? .new(sessionID: UUID())
         // Known before the await below, as the start's own session.
         pane.sessionID = start.session.runningSession
         // A start begun meanwhile, such as a Restart, takes the pane: this one's answer is dropped then.
         let attempt = UUID()
-        pane.agentStartAttempt = attempt
+        pane.launch.attempt = attempt
         Task { [weak self] in
             await self?.startServerAgent(in: pane, start: start, of: store, attempt: attempt)
         }
@@ -133,8 +133,8 @@ extension ServerAgents {
             placement: placement
         )
         serverPlacements(of: host, client: client).started(placement)
-        pane.unlaunchedStart = nil
-        pane.agentMissing = nil
+        pane.launch.unlaunched = nil
+        pane.launch.agentMissing = nil
         let session: TerminalSessionID
         do {
             guard case .session(let opened) = try await client.call(.agentRun, params) else {
@@ -143,7 +143,7 @@ extension ServerAgents {
             session = opened
         } catch {
             serverAgentLog.error("The server did not start the agent", error: error)
-            if runs?.runningAgent(pane.agentID) != nil, pane.agentStartAttempt == attempt {
+            if runs?.runningAgent(pane.agentID) != nil, pane.launch.attempt == attempt {
                 runs?.cannotLaunchAgent(in: pane, start: start)
                 // Its strip says why, as the server told it, with Retry and the way to fix it.
                 let failure = (error as? HostError).map(ServerStartFailure.init) ?? .refused(ErrorText.of(error))
@@ -152,18 +152,18 @@ extension ServerAgents {
             return
         }
         // Re-check after await: the pane may have been closed, or its agent started again, meanwhile.
-        guard runs?.runningAgent(pane.agentID) != nil, pane.agentStartAttempt == attempt else {
+        guard runs?.runningAgent(pane.agentID) != nil, pane.launch.attempt == attempt else {
             PanePrograms.close(session, on: client)
             return
         }
         guard let command = await terminals.attach(pane: pane.id, to: session, on: client, size: size) else {
             PanePrograms.close(session, on: client)
-            if runs?.runningAgent(pane.agentID) != nil, pane.agentStartAttempt == attempt {
+            if runs?.runningAgent(pane.agentID) != nil, pane.launch.attempt == attempt {
                 runs?.cannotLaunchAgent(in: pane, start: start)
             }
             return
         }
-        guard runs?.runningAgent(pane.agentID) != nil, pane.agentStartAttempt == attempt else {
+        guard runs?.runningAgent(pane.agentID) != nil, pane.launch.attempt == attempt else {
             await terminals.release(pane: pane.id)
             PanePrograms.close(session, on: client)
             return
@@ -178,7 +178,7 @@ extension ServerAgents {
     /// once its setup installed it.
     package func startAgentsThatLackedTheirProgram(on host: HostID) {
         for store in placeStores where store.services.server?.id == host {
-            for pane in store.tabs.flatMap(\.orderedPanes) where pane.serverStartFailure == .agentNotInstalled {
+            for pane in store.tabs.flatMap(\.orderedPanes) where pane.launch.serverFailure == .agentNotInstalled {
                 store.panePrograms.restart(pane)
             }
         }
@@ -207,7 +207,7 @@ extension ServerAgents {
         pane.hasTranscript = true
         pane.isStarting = false
         let attempt = UUID()
-        pane.agentStartAttempt = attempt
+        pane.launch.attempt = attempt
         let size = TerminalSize(grid: pane.terminalGrid)
         Task { [weak self, weak store] in
             let listed: [TerminalSessionID]?
@@ -219,7 +219,7 @@ extension ServerAgents {
             }
             // Re-check after await: the pane may have closed, or started its agent again, meanwhile.
             guard let self, let store, self.runs?.runningAgent(pane.agentID) != nil,
-                pane.agentStartAttempt == attempt
+                pane.launch.attempt == attempt
             else { return }
             guard let listed else {
                 self.runs?.cannotLaunchAgent(in: pane, start: .resume(sessionID: id))
@@ -230,7 +230,7 @@ extension ServerAgents {
                 return
             }
             guard let command = await terminals.attach(pane: pane.id, to: session, on: client, size: size) else {
-                guard self.runs?.runningAgent(pane.agentID) != nil, pane.agentStartAttempt == attempt else {
+                guard self.runs?.runningAgent(pane.agentID) != nil, pane.launch.attempt == attempt else {
                     return
                 }
                 // Its agent stops with it: Restart resumes the session alone.
@@ -238,7 +238,7 @@ extension ServerAgents {
                 self.runs?.cannotLaunchAgent(in: pane, start: .resume(sessionID: id))
                 return
             }
-            guard self.runs?.runningAgent(pane.agentID) != nil, pane.agentStartAttempt == attempt else {
+            guard self.runs?.runningAgent(pane.agentID) != nil, pane.launch.attempt == attempt else {
                 await terminals.release(pane: pane.id)
                 return
             }

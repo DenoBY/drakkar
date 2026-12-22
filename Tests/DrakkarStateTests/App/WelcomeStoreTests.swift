@@ -169,8 +169,8 @@ struct WelcomeStoreTests {
         pane.terminalTitle = "~/Projects/app"
         pane.terminalTitle = "~/Projects/app/Sources"
         #expect(pane.lastActivity == nil)
-        let started = try #require(pane.firstTitle)
-        pane.firstTitle = (started.generation, started.date.addingTimeInterval(-10))
+        let started = try #require(pane.shell.firstTitle)
+        pane.shell.firstTitle = (started.generation, started.date.addingTimeInterval(-10))
         pane.terminalTitle = "swift build"
         let worked = try #require(pane.lastActivity)
         let window = try #require(harness.store.appWindows.windows.first)
@@ -192,7 +192,7 @@ struct WelcomeStoreTests {
         pane.lastActivity = saved
         pane.isQuietAfterRestore = true
         pane.terminalTitle = "✳ Claude Code"
-        pane.firstTitle = (pane.generation, Date(timeIntervalSinceNow: -10))
+        pane.shell.firstTitle = (pane.generation, Date(timeIntervalSinceNow: -10))
         pane.terminalTitle = "✳ Fix the reattach test"
         #expect(pane.lastActivity == saved)
     }

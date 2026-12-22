@@ -50,7 +50,7 @@ struct GroupWorkspaceTests {
     }
 
     private func groupModel(in root: ProjectStore) throws -> WorkspaceModel {
-        try #require(root.workspaces.first { $0.groupID != nil })
+        try #require(root.workspaces.first { $0.record.groupID != nil })
     }
 
     @Test(
@@ -66,7 +66,7 @@ struct GroupWorkspaceTests {
         #expect(group.members.map(\.project.lastPathComponent) == ["api", "web"])
         #expect(group.members.map(\.base) == ["main", "main"])
         let model = try groupModel(in: root)
-        #expect(model.groupID == group.id)
+        #expect(model.record.groupID == group.id)
         #expect(PathKey.normalized(model.path) == PathKey.normalized(group.folder))
         #expect(root.tabs(for: model).count == 1)
         #expect(disk.exists(group.folder.appending(path: "compose.yml")))
@@ -78,7 +78,7 @@ struct GroupWorkspaceTests {
         #expect(root.workspaces.count == 1)
         #expect(root.groups.workspaceGroup(of: model)?.id == group.id)
         let api = try #require(root.members.first { $0.project.name == "api" })
-        #expect(api.workspaces.first?.groupID == group.id)
+        #expect(api.workspaces.first?.record.groupID == group.id)
 
         // Opened in a window of its own, a project leaves the workspace's worktree to the root.
         let alone = await disk.open(disk.repo("ivroshe/api"))
@@ -98,7 +98,7 @@ struct GroupWorkspaceTests {
         #expect(found.name == "ws-1")
         #expect(Set(found.members.map(\.project.lastPathComponent)) == ["api", "web"])
         #expect(PathKey.normalized(found.folder) == PathKey.normalized(group.folder))
-        #expect(try groupModel(in: root).groupID == group.id)
+        #expect(try groupModel(in: root).record.groupID == group.id)
     }
 
     @Test("Opening a folder of many projects makes the records from their lists in one pass, not one per project")
@@ -120,7 +120,7 @@ struct GroupWorkspaceTests {
         let found = try #require(disk.app.workspaceGroups.all.first)
         #expect(found.id == group.id)
         #expect(Set(found.members.map(\.project.lastPathComponent)) == ["p1", "p2"])
-        #expect(try groupModel(in: root).groupID == group.id)
+        #expect(try groupModel(in: root).record.groupID == group.id)
     }
 
     @Test("A branch taken in one chosen project is a problem before anything is made")
@@ -241,7 +241,7 @@ struct GroupWorkspaceTests {
         await root.creations.newWorkspace(request(disk, ["web", "api"], in: "ivroshe"))
         #expect(root.creations.error == nil)
         let model = try groupModel(in: root)
-        let block = try #require(model.ports)
+        let block = try #require(model.record.ports)
         #expect(block.count == 30)
         var group = try #require(disk.app.workspaceGroups.all.first)
         let env = { (project: String) throws -> String? in
@@ -762,7 +762,7 @@ struct GroupWorkspaceTests {
         #expect(disk.app.workspaceGroups.all.first?.id == group.id)
         #expect(disk.exists(group.folder.appending(path: "compose.yml")))
         for member in group.members { #expect(disk.exists(member.worktree)) }
-        #expect(try groupModel(in: root).groupID == group.id)
+        #expect(try groupModel(in: root).record.groupID == group.id)
     }
 
     /// `ivroshe` without git that copies `.idea/` into its workspaces and syncs `notes/`, with a workspace of
@@ -976,6 +976,6 @@ struct GroupWorkspaceTests {
         #expect(disk.exists(try #require(group.member(of: disk.repo("shop/web"))).worktree))
         #expect(disk.app.workspaceGroups.all.first?.id == group.id)
         await root.refreshGit()
-        #expect(root.workspaces.first?.groupID == group.id)
+        #expect(root.workspaces.first?.record.groupID == group.id)
     }
 }

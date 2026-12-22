@@ -99,7 +99,7 @@ enum WorkspaceWaitScenario {
             s.user.type("mcp \(DrakkarMCPTools.createWorkspaces) \(task)\n", in: window)
         } expect: {
             let cart = try s.found(
-                project.workspaces.first { $0 !== workspace && $0.createdBy == .agent },
+                project.workspaces.first { $0 !== workspace && $0.record.createdBy == .agent },
                 "the child workspace cart"
             )
             let tab = try s.found(project.tabs(for: cart).first, "the tab of cart")

@@ -158,10 +158,10 @@ enum ConnectionsOAuthScenario {
             let allowed = t.support.appending(path: "connections-allowed.json")
             let file = (try? String(contentsOf: allowed, encoding: .utf8)) ?? ""
             try s.check(file.contains(t.oauth.url), "tracker's address allowed", got: file)
-            guard case .failed(let failure)? = connections.tests[name], failure.cause == .needsSignIn else {
+            guard case .failed(let failure)? = connections.testing.states[name], failure.cause == .needsSignIn else {
                 throw ScenarioCheckFailure(
                     expected: "the test needing a sign-in",
-                    actual: "\(String(describing: connections.tests[name]))"
+                    actual: "\(String(describing: connections.testing.states[name]))"
                 )
             }
             try s.check(
@@ -211,10 +211,10 @@ enum ConnectionsOAuthScenario {
         } expect: {
             try requireRow("signed in", link: "Sign out", s: s, settings: t.settings)
             try s.check(s.ui.showsText("in Keychain", in: t.settings), "where the sign-in is kept", got: "not shown")
-            guard case .passed? = connections.tests[name] else {
+            guard case .passed? = connections.testing.states[name] else {
                 throw ScenarioCheckFailure(
                     expected: "the test passing on its own",
-                    actual: "\(String(describing: connections.tests[name]))"
+                    actual: "\(String(describing: connections.testing.states[name]))"
                 )
             }
             for tool in ScenarioOAuthServer.tools {

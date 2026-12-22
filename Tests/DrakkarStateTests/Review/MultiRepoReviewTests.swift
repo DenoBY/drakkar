@@ -37,7 +37,7 @@ struct MultiRepoReviewTests {
         #expect(root.creations.error == nil)
         for member in root.members { await member.refreshGit() }
         await root.refreshGit()
-        return try #require(root.workspaces.first { $0.groupID != nil })
+        return try #require(root.workspaces.first { $0.record.groupID != nil })
     }
 
     private func loaded(_ review: ReviewStore, files count: Int) async -> Bool {

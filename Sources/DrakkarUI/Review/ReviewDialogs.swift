@@ -252,7 +252,7 @@ private final class MergeDialog {
         }
         // Drakkar removes an agent's workspace whose branch is wholly merged once nothing there can be
         // lost (SEC-5); a squash leaves the branch's own commits outside the target.
-        if facts.workspace.createdBy == .agent, way != .squash {
+        if facts.workspace.record.createdBy == .agent, way != .squash {
             let removal = "Off: Drakkar removes it once it is clean and its \(agent.name) is idle, with Undo."
             return (removal, Theme.Color.textMuted)
         }

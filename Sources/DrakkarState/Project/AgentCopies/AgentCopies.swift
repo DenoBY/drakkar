@@ -342,7 +342,7 @@ package final class AgentCopies {
             folderName: folder.lastPathComponent,
             kind: copy.kind
         )
-        model.markerBranch = copy.markerBranch
+        model.record.branch = copy.record.branch
         model.update(parentPath: workspace)
         groupCopyRows[key] = GroupCopyRow(model: model, group: group.id, workspace: PathKey.normalized(workspace))
         return model

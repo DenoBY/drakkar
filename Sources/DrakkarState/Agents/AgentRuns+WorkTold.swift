@@ -32,7 +32,7 @@ extension AgentRuns {
                     setups[path.path(percentEncoded: false)] = .preparing
                 }
             }
-            for workspace in project.workspaces where workspace.createdBy == .agent {
+            for workspace in project.workspaces where workspace.record.createdBy == .agent {
                 guard let setup = project.childSetup(of: workspace) else { continue }
                 setups[workspace.path.path(percentEncoded: false)] = setup
             }

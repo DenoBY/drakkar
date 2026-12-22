@@ -179,7 +179,7 @@ package final class PanePrograms {
             let ended = await terminals.endedWithMachine(pane: id)
             // Re-check after await: the pane may have closed or started again meanwhile.
             guard let self, let pane, pane.generation == generation, pane.exit == nil else { return }
-            pane.endedWithMachine = ended
+            pane.launch.endedWithMachine = ended
             if let ended { self.delegate?.tellSessionEndedWithMachine(pane, at: ended) }
             self.noteExit(of: pane, code: code)
         }
@@ -190,7 +190,7 @@ package final class PanePrograms {
         let before = pane.displayStatus
         // A session that ended with its machine is no exit of its agent: the host that started anew knows nothing of
         // it, and the restart's one notice tells it, not a notice of each agent.
-        if let app, pane.endedWithMachine == nil {
+        if let app, pane.launch.endedWithMachine == nil {
             app.agentRunsApp.agentExited(pane, code: code)
         } else {
             pane.noteExit(code: code)
@@ -203,15 +203,15 @@ package final class PanePrograms {
     /// this attempt.
     package func paneDidNotStart(_ pane: PaneModel, at date: Date = Date(), onServer failure: ServerStartFailure? = nil)
     {
-        pane.startFailure = date
-        pane.serverStartFailure = failure
+        pane.launch.failure = date
+        pane.launch.serverFailure = failure
         app?.inbox.noteAgentStatusChanged()
     }
 
     /// The pane's terminal is up, at once or after Retry.
     package func paneStarted(_ pane: PaneModel) {
         // Every new terminal reports here, from inside layout; a write would wake the pane's view for nothing.
-        if pane.startFailure != nil { pane.startFailure = nil }
+        if pane.launch.failure != nil { pane.launch.failure = nil }
     }
 
     /// A command in the pane's shell finished: an agent typed there is gone even if it never said
@@ -223,7 +223,7 @@ package final class PanePrograms {
     ///   - exitCode: The command's exit status; `nil` when the shell did not tell it.
     ///   - duration: How long the command ran; `nil` when it is not known, as for an agent that exited.
     package func commandFinished(in pane: PaneModel, exitCode: Int? = nil, duration: Duration? = nil) {
-        pane.commandEnded()
+        pane.shell.commandEnded()
         guard pane.isInShell else {
             if let duration { delegate?.tellCommandFinished(in: pane, exitCode: exitCode, duration: duration) }
             return
@@ -239,7 +239,7 @@ package final class PanePrograms {
     package func restart(_ pane: PaneModel) {
         if !pane.kind.isAgent { pane.kind = .defaultAgent }
         let start: AgentStart =
-            if let unlaunched = pane.unlaunchedStart {
+            if let unlaunched = pane.launch.unlaunched {
                 unlaunched
             } else if pane.hasTranscript, let session = pane.sessionID {
                 .resume(sessionID: session)

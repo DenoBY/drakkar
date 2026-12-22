@@ -173,7 +173,7 @@ extension ProjectStore {
         let workspace = workspace(of: tab)
         var parts = [project.name]
         if !workspace.isMain || repository.isGit { parts.append(workspace.isMain ? mainName : workspace.name) }
-        let own = [tab.customTitle, tab.agentPane?.sessionTitle].compactMap(\.self).first { !$0.isEmpty }
+        let own = [tab.customTitle, tab.agentPane?.names.title].compactMap(\.self).first { !$0.isEmpty }
         if let own {
             // A workspace named after its session is not named twice.
             if own != parts.last { parts.append(own) }

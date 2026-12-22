@@ -131,7 +131,7 @@ enum ReviewImageScenario {
             _ = try await s.disk.git(["mv", renamedFrom, renamedTo], in: backend)
         }
 
-        let workspace = try s.found(project.workspaces.first { $0.groupID != nil }, "the workspace")
+        let workspace = try s.found(project.workspaces.first { $0.record.groupID != nil }, "the workspace")
         let path = "backend/\(renamedTo)"
         try await s.step("Right-click the \(workspace.name) row") {
             try s.user.rightClick(try s.ui.workspaceRow(workspace.name, in: window))

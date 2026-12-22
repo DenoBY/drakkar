@@ -140,7 +140,7 @@ final class ProjectWatch {
     /// The ref `workspace` was made from, as its marker records it, for a workspace made from the main
     /// checkout; `nil` for any other copy, one made from a workspace, and one without a marker.
     func recordedBase(of workspace: WorkspaceModel) -> String? {
-        guard workspace.isWorkspace, workspace.markerParent == nil else { return nil }
+        guard workspace.isWorkspace, workspace.record.parent == nil else { return nil }
         return entry(at: workspace.path)?.marker?.base
     }
 

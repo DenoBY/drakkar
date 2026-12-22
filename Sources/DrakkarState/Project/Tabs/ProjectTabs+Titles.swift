@@ -40,7 +40,7 @@ extension ProjectTabs {
     /// The tooltip of a tab named after its workspace: the workspace and the session of its agent,
     /// `health-endpoint · Add /health endpoint`; `nil` for any other tab and before the session has a name.
     package func titleTip(of tab: TabModel) -> String? {
-        guard tab.customTitle == nil, let name = tab.titlePane?.sessionName else { return nil }
+        guard tab.customTitle == nil, let name = tab.titlePane?.names.shown else { return nil }
         let workspace = workspace(of: tab)
         guard !workspace.isMain, tab === Self.workspaceTab(among: model.tabs(for: workspace)) else { return nil }
         return "\(workspace.name) · \(name)"
@@ -50,14 +50,14 @@ extension ProjectTabs {
     /// session's.
     package func title(of pane: PaneModel) -> String {
         if let tab = model.tab(of: pane), tab.titlePane === pane { return title(of: tab) }
-        return pane.sessionName ?? Self.newSessionTitle
+        return pane.names.shown ?? Self.newSessionTitle
     }
 
     /// The title a tab's pane gives it before a number tells two apart: the agent's session, the shell's command.
     private func paneTitle(of tab: TabModel) -> String {
         guard let pane = tab.titlePane else { return AgentKind.shell.name }
-        guard pane.kind.isAgent else { return pane.runningCommand ?? AgentKind.shell.name }
-        return pane.sessionName ?? Self.newSessionTitle
+        guard pane.kind.isAgent else { return pane.shell.runningCommand ?? AgentKind.shell.name }
+        return pane.names.shown ?? Self.newSessionTitle
     }
 
     /// The tab of a workspace named after it: its first one with an agent, the one its task runs in.
@@ -80,7 +80,7 @@ extension PanePrograms {
     func readSessionTitle(of pane: PaneModel, after event: AgentEvent) {
         guard event.subagentID == nil, event.endsTurn || event.resumesSession else { return }
         // A title the agent writes after the turn's end is read at the next one.
-        guard pane.kind.isAgent, pane.sessionTitle == nil, pane.transcriptTitle == nil, pane.hasTranscript,
+        guard pane.kind.isAgent, pane.names.title == nil, pane.names.transcriptTitle == nil, pane.hasTranscript,
             let session = pane.sessionID
         else { return }
         let directory = pane.directory
@@ -98,8 +98,8 @@ extension PaneModel {
     func noteTitle(_ title: SessionTitle?) {
         guard let title, !title.text.isEmpty else { return }
         switch title.source {
-        case .custom, .generated: transcriptTitle = title.text
-        case .firstPrompt: if firstPrompt == nil { firstPrompt = title.text }
+        case .custom, .generated: names.transcriptTitle = title.text
+        case .firstPrompt: if names.firstPrompt == nil { names.firstPrompt = title.text }
         case .none: break
         }
     }

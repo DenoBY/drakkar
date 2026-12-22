@@ -31,10 +31,10 @@ extension ProjectWorktrees {
         } else if let workspace = model.workspaces.first(where: { $0.path == folder }) {
             guard workspace.isWorkspace else { return [:] }
             own = WorkspaceEnvironment.variables(for: workspace.path)
-            own.merge(WorkspaceEnvironment.variables(ports: workspace.ports)) { _, port in port }
+            own.merge(WorkspaceEnvironment.variables(ports: workspace.record.ports)) { _, port in port }
             if let group = groups.workspaceGroup(of: workspace) {
                 own[WorkspaceEnvironment.group] = WorkspaceEnvironment.path(of: group.folder)
-                own.merge(WorkspaceEnvironment.variables(groupPorts: workspace.ports)) { _, port in port }
+                own.merge(WorkspaceEnvironment.variables(groupPorts: workspace.record.ports)) { _, port in port }
                 let projects = groups.groupProjectNames(at: group.folder)
                 own.merge(WorkspaceEnvironment.variables(projects: projects)) { _, names in names }
             }
@@ -64,7 +64,7 @@ extension ProjectWorktrees {
     func assignMissingPorts() async {
         guard let layout = watch.worktreeLayout else { return }
         let missing = model.workspaces.filter { workspace in
-            workspace.isWorkspace && workspace.availability == .present && workspace.ports == nil
+            workspace.isWorkspace && workspace.availability == .present && workspace.record.ports == nil
                 && !watch.portsAsked.contains(PathKey.normalized(workspace.path))
         }
         guard !missing.isEmpty else { return }
@@ -76,7 +76,8 @@ extension ProjectWorktrees {
         )
         // The list may have changed meanwhile: only workspaces still listed take their block.
         for (path, block) in given {
-            model.workspaces.first { PathKey.normalized($0.path) == PathKey.normalized(path) }?.update(ports: block)
+            model.workspaces.first { PathKey.normalized($0.path) == PathKey.normalized(path) }?.record
+                .update(ports: block)
         }
     }
 

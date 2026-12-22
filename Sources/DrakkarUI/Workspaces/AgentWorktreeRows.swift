@@ -492,7 +492,7 @@ final class AgentCopyRow: Surface, DepthIndented {
         stateHint: String? = nil
     ) {
         let agents = project.agents
-        let name = agents.copyRowName(branch: copy.branch, madeOn: copy.markerBranch, folder: copy.folderName)
+        let name = agents.copyRowName(branch: copy.branch, madeOn: copy.record.branch, folder: copy.folderName)
         show(
             name: name,
             shownName: Self.shownName(name, folder: copy.folderName, copyNames: agents.subagentCopyNames),

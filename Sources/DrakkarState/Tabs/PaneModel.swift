@@ -29,14 +29,6 @@ package struct TerminalGrid: Sendable, Hashable {
     }
 }
 
-/// Why an agent could not start in a pane: its program was not found.
-package struct AgentMissing: Sendable, Hashable {
-    /// The path from Settings when that one is wrong; `nil` when the lookup found nothing.
-    package var configuredPath: String?
-    /// How the program was looked up, such as `zsh -l -c 'command -v claude'`.
-    package var lookup: String
-}
-
 /// One terminal pane: a shell or an agent, with what the app knows about it.
 @Observable
 package final class PaneModel: Identifiable {
@@ -63,21 +55,10 @@ package final class PaneModel: Identifiable {
     private var shownHoldNames: [String] = []
     private var shownAwaitedWake: UUID?
     private var shownWakeOpen = false
-    /// Title the session got from the user or the agent.
-    package internal(set) var sessionTitle: String?
-    /// What the session's transcript calls it, read once its turn ends: the title the agent gave it, or a rename its
-    /// events have not told yet; `nil` until then.
-    package internal(set) var transcriptTitle: String?
-    /// The user's first prompt in the session as one line, its name until it has a title; `nil` before it.
-    package internal(set) var firstPrompt: String?
-    /// The name the session had when the app last quit, until the session's own names are known again.
-    package internal(set) var savedName: String?
-    /// The command a shell runs, as the title the shell set for it reads; `nil` at its prompt.
-    package internal(set) var runningCommand: String?
-    /// When the shell last showed its prompt: the titles it sets right then are its prompt's, not a command's.
-    @ObservationIgnored var promptShownAt: Date?
-    /// True from a command's end until the shell sets its prompt's title.
-    @ObservationIgnored private var awaitsPromptTitle = false
+    /// What the session is called.
+    package let names = SessionNames()
+    package let shell = PaneShell()
+    package let launch = PaneLaunch()
     /// What the agent last reported for the status line: context and limits; `nil` until its first update
     /// and after it ends.
     package internal(set) var usage: AgentUsage?
@@ -88,23 +69,9 @@ package final class PaneModel: Identifiable {
             // exit tell when it works.
             guard terminalTitle != oldValue, kind == .shell else { return }
             let now = Date()
-            followCommand(titled: terminalTitle, at: now)
-            // Titles a shell sets as it starts (its first prompt) come with the start, not with work in
-            // it: a restored tab keeps the age it was saved with.
-            guard let first = firstTitle, first.generation == generation else {
-                firstTitle = (generation, now)
-                return
-            }
-            if now.timeIntervalSince(first.date) > Self.startTitleWindow { lastActivity = now }
+            if shell.follow(title: terminalTitle, of: generation, at: now) { lastActivity = now }
         }
     }
-    /// The process the pane first saw a title from, and when.
-    @ObservationIgnored var firstTitle: (generation: Int, date: Date)?
-    /// How long after its first title a process is still starting.
-    private static let startTitleWindow: TimeInterval = 2
-    /// How long after the shell shows its prompt the titles it sets are the prompt's: a shell sets one or two of them
-    /// at once, and the user types a command after.
-    private static let promptTitleWindow: TimeInterval = 0.25
     /// When the pane last did something; `nil` until then.
     ///
     /// An agent's status changed, a shell set a new title, or the agent exited. Welcome shows it as
@@ -116,19 +83,8 @@ package final class PaneModel: Identifiable {
     package internal(set) var command: PaneCommand?
     /// Changes every time a new process must start in the pane, such as after Restart.
     package internal(set) var generation = 0
-    /// The agent start waiting for its host's answer; a later start replaces it, and the earlier answer is dropped.
-    @ObservationIgnored var agentStartAttempt: UUID?
     /// The session on a server the pane's surface shows; `nil` for a pane of this Mac.
     @ObservationIgnored package internal(set) var serverSession: ServerSession?
-    /// Set when the agent's program was not found.
-    package internal(set) var agentMissing: AgentMissing?
-    /// When the terminal last refused to start in the pane; `nil` while it runs or has not tried yet.
-    package internal(set) var startFailure: Date?
-    /// Why the server of a pane's agent did not start it, with ``startFailure``; `nil` for this Mac's panes.
-    package internal(set) var serverStartFailure: ServerStartFailure?
-    /// When the server of the pane's agent restarted and its session ended with it, as the attach broker saw it: the
-    /// pane tells Lost rather than an exit; `nil` for an agent that ended by itself, and on this Mac.
-    package internal(set) var endedWithMachine: Date?
     /// True while an agent the user typed in the pane's shell reports to Drakkar: the pane
     /// shows an agent, but its process is still the shell.
     package internal(set) var isInShell = false
@@ -136,9 +92,6 @@ package final class PaneModel: Identifiable {
     @ObservationIgnored var endedShellSession: String?
     /// True once the session has a transcript: a restart resumes it instead of starting anew.
     var hasTranscript = false
-    /// The start that never ran because the agent could not be launched, such as a request with its
-    /// prompt; Restart and choosing the agent's program run it instead of a blank session.
-    @ObservationIgnored var unlaunchedStart: AgentStart?
     /// Set on an agent restored at launch until it first reports work: what a resumed session
     /// reports before that (a stop, a permission prompt) is old news, not something to notify.
     var isQuietAfterRestore = false
@@ -289,7 +242,7 @@ package final class PaneModel: Identifiable {
 
     /// ``displayStatus`` before the workspaces the agent created hold it.
     var ownDisplayStatus: AgentStatus {
-        if agentMissing != nil { return .notFound }
+        if launch.agentMissing != nil { return .notFound }
         if isRefusedAgent { return .error }
         // Read through the observed parts, so a count that reads it follows them.
         _ = (status, isStarting, exit)
@@ -297,10 +250,10 @@ package final class PaneModel: Identifiable {
     }
 
     /// True unless the terminal refused to start in the pane: such a pane runs nothing until Retry.
-    package var isRunning: Bool { startFailure == nil }
+    package var isRunning: Bool { launch.failure == nil }
 
     /// True for an agent pane whose terminal was refused: nothing runs there, though its task waits for Retry.
-    private var isRefusedAgent: Bool { kind.isAgent && startFailure != nil }
+    private var isRefusedAgent: Bool { kind.isAgent && launch.failure != nil }
 
     /// What the agent waits on or runs, after its status: what it asks while it needs the user, else
     /// the tool it runs or why its turn failed.
@@ -313,26 +266,22 @@ package final class PaneModel: Identifiable {
 
     /// ``statusWord`` apart: a tab's row shows the background work before the dot.
     package var statusParts: StatusWordParts {
-        if agentMissing != nil { return displayStatus.wordParts }
+        if launch.agentMissing != nil { return displayStatus.wordParts }
         if isRefusedAgent { return StatusWordParts(word: "not started") }
         // "exited" whatever the code: the dot tells a clean exit from a failed one.
         if exit != nil { return status.wordParts }
         return isStarting ? StatusWordParts(word: "starting") : displayStatus.wordParts
     }
 
-    /// The saved state of a pane brought back while its server does not answer: it starts as that once the server
-    /// answers, and is saved as that until then.
-    @ObservationIgnored var waitingStart: PaneState?
-
     /// What to save to start the pane again on the next launch.
     ///
     /// An agent typed in the shell comes back as Drakkar's own once it has a transcript to resume.
     var persistedState: PaneState {
-        if let waitingStart { return waitingStart }
+        if let waiting = launch.waiting { return waiting }
         let saved = isInShell && !hasTranscript ? AgentKind.shell : kind
         let session = saved.isAgent && hasTranscript ? sessionID : nil
         var state = PaneState(kind: saved, directory: directory, sessionID: session, lastActivity: lastActivity)
-        if session != nil { state.sessionName = sessionName }
+        if session != nil { state.sessionName = names.shown }
         // An agent of a server goes on there while Drakkar is closed: the next launch shows its session again. One no
         // one spoke to yet has none to show, and ends at quit.
         if saved.isAgent, session != nil, let serverSession {
@@ -388,51 +337,10 @@ package final class PaneModel: Identifiable {
         isInShell = false
         kind = .shell
         turn.leaveShell()
-        forgetSessionName()
+        names.forget()
         usage = nil
         hasTranscript = false
         isQuietAfterRestore = false
-    }
-
-    /// What the session is called, without Drakkar's own names: its rename, the title the agent gave it, its first
-    /// prompt, or the name it had at the last quit; `nil` before any.
-    package var sessionName: String? {
-        [sessionTitle, transcriptTitle, firstPrompt, savedName].lazy.compactMap(\.self).first { !$0.isEmpty }
-    }
-
-    /// Forgets the names of the session the pane ran: it starts a new conversation.
-    func forgetSessionName() {
-        sessionTitle = nil
-        transcriptTitle = nil
-        firstPrompt = nil
-        savedName = nil
-    }
-
-    /// Takes a title the shell set: the first one after its prompt, past the prompt's own, names the command it runs
-    /// until the shell tells the command ended (``commandEnded(at:)``); the titles the program sets meanwhile do not.
-    private func followCommand(titled title: String, at now: Date) {
-        // The process's first title comes with its first prompt.
-        guard firstTitle?.generation == generation else {
-            promptShownAt = now
-            awaitsPromptTitle = false
-            runningCommand = nil
-            return
-        }
-        guard runningCommand == nil else { return }
-        if awaitsPromptTitle {
-            awaitsPromptTitle = false
-            return
-        }
-        if let shown = promptShownAt, now.timeIntervalSince(shown) < Self.promptTitleWindow { return }
-        let command = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        runningCommand = command.isEmpty ? nil : command
-    }
-
-    /// The shell's command ended: the shell shows its prompt again, and sets its title.
-    func commandEnded(at now: Date = Date()) {
-        promptShownAt = now
-        awaitsPromptTitle = true
-        if runningCommand != nil { runningCommand = nil }
     }
 
     /// The share of the context window in use, from the status line; `nil` until the agent reports one.
@@ -534,22 +442,5 @@ nonisolated extension AgentStatus {
     /// then; closing its tab asks whenever it ``isBusy``.
     package var closingInterrupts: Bool {
         isBusy && !waitsOnlyForWorkspaces
-    }
-}
-
-/// Why a server did not start a pane's agent, as the strip under the pane says it.
-package enum ServerStartFailure: Hashable, Sendable {
-    /// The server has no program of the agent: its setup installs it.
-    case agentNotInstalled
-    /// The server refused otherwise, in its words.
-    case refused(String)
-
-    /// The failure of a start the server answered with `error`.
-    init(_ error: HostError) {
-        if case .agentSetup(_, .notInstalled) = error {
-            self = .agentNotInstalled
-        } else {
-            self = .refused(ErrorText.of(error))
-        }
     }
 }

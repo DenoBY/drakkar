@@ -45,8 +45,8 @@ extension ProjectStore {
     /// The one answer the row's hint and Run this setup? give: the parent's `ws-N` while it is listed
     /// and after it is gone, the main checkout's branch for an agent there.
     package func creatorName(of workspace: WorkspaceModel) -> String? {
-        guard workspace.createdBy == .agent else { return nil }
-        guard let parent = workspace.markerParent else { return mainName }
+        guard workspace.record.createdBy == .agent else { return nil }
+        guard let parent = workspace.record.parent else { return mainName }
         let key = PathKey.normalized(parent)
         if key == PathKey.normalized(main.path) { return mainName }
         return copies.first { PathKey.normalized($0.path) == key }?.folderName ?? parent.lastPathComponent

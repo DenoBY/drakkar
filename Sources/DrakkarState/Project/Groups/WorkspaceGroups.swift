@@ -116,7 +116,7 @@ package final class WorkspaceGroups {
     package func workspaceGroup(of workspace: WorkspaceModel) -> WorkspaceGroup? {
         let key = PathKey.normalized(workspace.path)
         return workspaceGroups.first { group in
-            group.id == workspace.groupID || PathKey.normalized(group.folder) == key
+            group.id == workspace.record.groupID || PathKey.normalized(group.folder) == key
         }
     }
 

@@ -310,8 +310,8 @@ extension ProjectWorktrees {
             model.workspaces[index].branch == created.branch
         {
             let known = model.workspaces[index]
-            if let ports { known.update(ports: ports) }
-            if let origin { known.update(origin: origin) }
+            if let ports { known.record.update(ports: ports) }
+            if let origin { known.record.update(origin: origin) }
             rebuildWorkspaceTree()
             return known
         }
@@ -321,8 +321,8 @@ extension ProjectWorktrees {
             branch: created.branch,
             folderName: created.name
         )
-        added.update(ports: ports)
-        if let origin { added.update(origin: origin) }
+        added.record.update(ports: ports)
+        if let origin { added.record.update(origin: origin) }
         if let index {
             model.workspaces[index] = added
         } else {
@@ -386,14 +386,14 @@ extension ProjectWorktrees {
     /// Older markers go by the path alone.
     private func listedParent(of workspace: WorkspaceModel, in byKey: [String: WorkspaceModel]) -> WorkspaceModel? {
         let ownKey = PathKey.normalized(workspace.path)
-        guard let declared = workspace.markerParent.map(PathKey.normalized), declared != ownKey,
+        guard let declared = workspace.record.parent.map(PathKey.normalized), declared != ownKey,
             let parent = byKey[declared]
         else { return nil }
-        if let parentID = workspace.markerParentID, parent.markerID != parentID { return nil }
+        if let parentID = workspace.record.parentID, parent.record.id != parentID { return nil }
         // Bounded: markers are files on disk and may name each other.
         var current: WorkspaceModel? = parent
         for _ in 0..<byKey.count {
-            guard let step = current?.markerParent.map(PathKey.normalized) else { return parent }
+            guard let step = current?.record.parent.map(PathKey.normalized) else { return parent }
             if step == ownKey { return nil }
             current = byKey[step]
         }

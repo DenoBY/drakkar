@@ -191,7 +191,7 @@ extension SubagentCopiesTests {
     private func rowName(_ model: WorkspaceModel) -> String {
         AgentDefinitions.known.registry.copyRowName(
             branch: model.branch,
-            madeOn: model.markerBranch,
+            madeOn: model.record.branch,
             folder: model.folderName
         )
     }
@@ -228,7 +228,7 @@ extension SubagentCopiesTests {
         let fixture = try await fixture()
         let path = try await stoppedCopyWithCommit(fixture, id: "r3", branchCommand: ["branch", "-m", "perf/p2e"])
         // Its stop's check took the renamed branch as the copy's own.
-        #expect(await eventually { copy(fixture, at: path)?.markerBranch == "perf/p2e" })
+        #expect(await eventually { copy(fixture, at: path)?.record.branch == "perf/p2e" })
         #expect(await settled(fixture))
         let model = try #require(copy(fixture, at: path))
         #expect(rowName(model) == "perf/p2e")
@@ -251,7 +251,7 @@ extension SubagentCopiesTests {
         #expect(await settled(fixture))
         #expect(fixture.disk.exists(URL(filePath: path)))
         let model = try #require(copy(fixture, at: path))
-        #expect(model.markerBranch == "drakkar/agent-r4")
+        #expect(model.record.branch == "drakkar/agent-r4")
         #expect(try await branchExists(fixture, "fix/io"))
         #expect(try await branchExists(fixture, "drakkar/agent-r4"))
     }
@@ -267,7 +267,7 @@ extension SubagentCopiesTests {
         try await refreshAfterMove(of: "main", fixture)
         #expect(await settled(fixture))
         #expect(disk.exists(URL(filePath: path)))
-        #expect(copy(fixture, at: path)?.markerBranch == "drakkar/agent-r5")
+        #expect(copy(fixture, at: path)?.record.branch == "drakkar/agent-r5")
         #expect(try await branchExists(fixture, "develop"))
     }
 
@@ -289,7 +289,7 @@ extension SubagentCopiesTests {
         await fixture.project.refreshGit()
         #expect(await settled(fixture))
         let model = try #require(copy(fixture, at: path))
-        #expect(model.markerBranch == "drakkar/agent-r6")
+        #expect(model.record.branch == "drakkar/agent-r6")
         #expect(disk.exists(URL(filePath: path)))
 
         // Even with the marker's branch gone, the rename is older than the copy.
@@ -297,7 +297,7 @@ extension SubagentCopiesTests {
         fixture.project.agentCopies.scheduleSubagentCopyChecks(of: [model])
         #expect(await settled(fixture))
         #expect(disk.exists(URL(filePath: path)))
-        #expect(model.markerBranch == "drakkar/agent-r6")
+        #expect(model.record.branch == "drakkar/agent-r6")
         #expect(try await branchExists(fixture, "feature/r6"))
     }
 

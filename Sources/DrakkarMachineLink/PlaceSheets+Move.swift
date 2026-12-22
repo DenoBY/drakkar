@@ -111,7 +111,7 @@ extension PlaceSheets {
 
     /// The store that lists `workspace` when it is one a move can take: a workspace of one repository.
     private func movable(_ workspace: WorkspaceModel, in store: ProjectStore) -> ProjectStore? {
-        guard workspace.isWorkspace, workspace.groupID == nil else { return nil }
+        guard workspace.isWorkspace, workspace.record.groupID == nil else { return nil }
         return store.tabStore.storeListing(workspace.path)
     }
 

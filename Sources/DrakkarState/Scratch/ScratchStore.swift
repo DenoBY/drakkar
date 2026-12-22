@@ -158,8 +158,8 @@ package final class ScratchStore {
     package var screen: ScratchScreen {
         if let startFailure { return .didNotStart(startFailure) }
         guard let pane else { return .starting }
-        if let missing = pane.agentMissing { return .agentMissing(missing) }
-        if pane.startFailure != nil { return .didNotStart(.terminalRefused) }
+        if let missing = pane.launch.agentMissing { return .agentMissing(missing) }
+        if pane.launch.failure != nil { return .didNotStart(.terminalRefused) }
         if pane.exit != nil { return .ended }
         if pane.command != nil { return .running }
         return pane.status == .error ? .didNotStart(.hooksUnavailable) : .starting
@@ -648,12 +648,12 @@ package final class ScratchStore {
     /// The terminal of `pane` is up.
     package func paneStarted(_ pane: PaneModel) {
         // Every new terminal reports here, from inside layout; a write would wake the window for nothing.
-        if pane.startFailure != nil { pane.startFailure = nil }
+        if pane.launch.failure != nil { pane.launch.failure = nil }
     }
 
     /// The terminal of `pane` could not be created.
     package func paneDidNotStart(_ pane: PaneModel, at date: Date = Date()) {
-        pane.startFailure = date
+        pane.launch.failure = date
     }
 
     /// The process of `pane` ended: before the agent reported anything it did not start, after that the
@@ -726,7 +726,7 @@ package final class ScratchStore {
         guard let pane, pane.kind.isAgent, pane.displayStatus.closingInterrupts else { return nil }
         return BusyPlace(
             project: Self.name,
-            name: pane.sessionTitle ?? Self.name,
+            name: pane.names.title ?? Self.name,
             kind: .scratch,
             agent: pane.kind,
             agents: 1,

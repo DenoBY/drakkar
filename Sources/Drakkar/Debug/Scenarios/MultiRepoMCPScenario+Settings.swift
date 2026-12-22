@@ -464,7 +464,7 @@ extension MultiRepoMCPScenario {
             let screen = try s.ui.screen(of: main).replacingOccurrences(of: "\n", with: "")
             try s.check(screen.contains(#""workspace":"\#(name)""#), "the answer naming \(name)", got: s.tail(screen))
             let workspace = try s.found(
-                project.workspaces.first { !known.contains($0.path) && $0.groupID != nil },
+                project.workspaces.first { !known.contains($0.path) && $0.record.groupID != nil },
                 "the workspace \(name)",
                 got: "\(project.workspaces.map(\.name))"
             )

@@ -7,9 +7,9 @@ extension PaneModel {
     /// Forgets what the last process of the pane left behind, as a new one starts.
     func prepareForStart() {
         exit = nil
-        endedWithMachine = nil
-        startFailure = nil
-        agentMissing = nil
+        launch.endedWithMachine = nil
+        launch.failure = nil
+        launch.agentMissing = nil
         usage = nil
         isInShell = false
         processID = nil
@@ -62,7 +62,7 @@ extension AgentRuns {
             // Known before the await below, so a second resume of it started meanwhile sees this one.
             pane.sessionID = session
         }
-        if start?.goesOnConversation != true { pane.forgetSessionName() }
+        if start?.goesOnConversation != true { pane.names.forget() }
         agentStarts(in: pane)
         let start = start ?? .new(sessionID: UUID())
         Task { [weak self] in
@@ -212,8 +212,11 @@ extension AgentRuns {
         switch location {
         case .notFound(let configuredPath):
             let before = pane.displayStatus
-            pane.unlaunchedStart = start
-            pane.agentMissing = AgentMissing(configuredPath: configuredPath, lookup: adapter.locator.lookupDescription)
+            pane.launch.unlaunched = start
+            pane.launch.agentMissing = AgentMissing(
+                configuredPath: configuredPath,
+                lookup: adapter.locator.lookupDescription
+            )
             tellTurn(.programMissing, of: pane)
             pane.command = nil
             statusChanged(of: agent, from: before)
@@ -226,10 +229,10 @@ extension AgentRuns {
                 cannotLaunchAgent(in: pane, start: start)
                 return
             }
-            pane.unlaunchedStart = nil
+            pane.launch.unlaunched = nil
             // Known before the await below, as the start's own session.
             pane.sessionID = launch.sessionID
-            pane.agentMissing = nil
+            pane.launch.agentMissing = nil
             await openTerminal(of: launch, in: pane, start: start, environment: startPlace.environment)
         }
         scheduleSave()
@@ -250,7 +253,7 @@ extension AgentRuns {
     ) async {
         // A start begun meanwhile, such as a Restart, takes the pane: this one's answer is dropped then.
         let attempt = UUID()
-        pane.agentStartAttempt = attempt
+        pane.launch.attempt = attempt
         let placement = agentPlacement(of: pane)
         agentPlacements.started(placement)
         let opened: TerminalLaunch
@@ -271,7 +274,7 @@ extension AgentRuns {
             )
         } catch {
             Self.agentStartLog.error("The host did not start the agent", error: error)
-            if runningAgent(pane.agentID) != nil, pane.agentStartAttempt == attempt {
+            if runningAgent(pane.agentID) != nil, pane.launch.attempt == attempt {
                 cannotLaunchAgent(in: pane, start: start)
             }
             return
@@ -282,7 +285,7 @@ extension AgentRuns {
             closeDiscarded(opened)
             return
         }
-        guard pane.agentStartAttempt == attempt else {
+        guard pane.launch.attempt == attempt else {
             closeDiscarded(opened)
             return
         }
@@ -317,8 +320,8 @@ extension AgentRuns {
 
     /// Marks the pane whose agent has no way to start: Restart runs `start` once there is one.
     func cannotLaunchAgent(in pane: PaneModel, start: AgentStart) {
-        pane.unlaunchedStart = start
-        pane.agentMissing = nil
+        pane.launch.unlaunched = start
+        pane.launch.agentMissing = nil
         pane.isStarting = false
         pane.status = .error
         tellTurn(.launchFailed, of: pane)

@@ -117,7 +117,7 @@ struct CopyOwnerTests {
     func fallsBackToSession() async throws {
         let fixture = try await fixture()
         let copy = try await makeCopy(fixture, name: "feat-session", session: Self.firstSession, pane: nil)
-        #expect(copy.requester.pane == nil)
+        #expect(copy.record.requester.pane == nil)
         #expect(fixture.project.agentCopies.ownerTab(of: copy) === fixture.first)
         #expect(names(under: fixture.first, fixture) == ["feat-session"])
         #expect(names(under: nil, fixture).isEmpty)

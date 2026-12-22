@@ -49,7 +49,7 @@ struct GroupFinishTests {
             )
         )
         #expect(root.creations.error == nil)
-        let model = try #require(root.workspaces.first { $0.groupID != nil })
+        let model = try #require(root.workspaces.first { $0.record.groupID != nil })
         for (name, text) in change {
             let folder = model.path.appending(path: name)
             try disk.write("shared.txt", text, in: folder)
@@ -535,7 +535,7 @@ struct GroupFinishTests {
             )
         )
         #expect(setup.root.creations.error == nil)
-        let child = try #require(setup.root.workspaces.first { $0.groupID != nil && $0 !== setup.model })
+        let child = try #require(setup.root.workspaces.first { $0.record.groupID != nil && $0 !== setup.model })
         let api = child.path.appending(path: "api")
         try disk.write("child.txt", "child\n", in: api)
         _ = try await disk.commitAll("Child api", in: api)

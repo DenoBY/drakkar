@@ -199,7 +199,11 @@ enum ConnectionsSettingsScenario {
                 Connection(name: name, kind: .mcpHTTP(MCPHTTPServer(url: refusingURL)))
             }
             try await writePastTheStore(servers, s: s)
-            try s.check(connections.statuses.isEmpty, "nothing asked yet", got: "\(connections.statuses)")
+            try s.check(
+                connections.listings.statuses.isEmpty,
+                "nothing asked yet",
+                got: "\(connections.listings.statuses)"
+            )
         }
         try await s.step("Click Connections") {
             try s.user.press(try s.ui.accessibleButton("Connections", in: settings))
@@ -218,19 +222,23 @@ enum ConnectionsSettingsScenario {
         try await s.step("Click Test connection in the card of alpha") {
             try s.user.press(try s.ui.accessibleButton("Test connection", in: settings))
         } expect: {
-            guard case .failed(let failure)? = connections.tests["alpha"] else {
+            guard case .failed(let failure)? = connections.testing.states["alpha"] else {
                 throw ScenarioCheckFailure(
                     expected: "alpha's test failed, the port refusing",
-                    actual: "\(String(describing: connections.tests["alpha"]))"
+                    actual: "\(String(describing: connections.testing.states["alpha"]))"
                 )
             }
             try s.check(s.ui.showsText(failure.short, in: settings), "“\(failure.short)” in the row", got: "not shown")
             try s.check(s.ui.showsText(failure.detail, in: settings), "the reason in the box", got: "not shown")
             _ = try s.ui.accessibleButton("Test again", in: settings)
             // The refusing port answered alpha's test: one the page had started on its own would be over too.
-            try s.check(connections.statuses.isEmpty, "no server asked", got: "\(connections.statuses)")
+            try s.check(
+                connections.listings.statuses.isEmpty,
+                "no server asked",
+                got: "\(connections.listings.statuses)"
+            )
             for name in earlierServers.dropFirst() {
-                try s.check(connections.tests[name] == nil, "\(name) not tested", got: "tested")
+                try s.check(connections.testing.states[name] == nil, "\(name) not tested", got: "tested")
                 let words = try rowWords(name, s, in: settings)
                 try s.check(words.isEmpty, "\(name)'s row: nothing at its right", got: "\(words)")
             }
@@ -257,8 +265,8 @@ enum ConnectionsSettingsScenario {
 
     /// Fails when a server was asked or a test shows: only the user's Test connection asks one.
     private static func requireUntested(_ connections: ConnectionsStore, s: ScenarioContext) throws {
-        try s.check(connections.tests.isEmpty, "no test", got: "\(connections.tests)")
-        try s.check(connections.statuses.isEmpty, "no server asked", got: "\(connections.statuses)")
+        try s.check(connections.testing.states.isEmpty, "no test", got: "\(connections.testing.states)")
+        try s.check(connections.listings.statuses.isEmpty, "no server asked", got: "\(connections.listings.statuses)")
     }
 
     // MARK: - Add: JSON
@@ -504,10 +512,10 @@ enum ConnectionsSettingsScenario {
         _ connections: ConnectionsStore,
         in settings: NSWindow
     ) throws {
-        guard case .failed(let failure)? = connections.tests["prod-logs"] else {
+        guard case .failed(let failure)? = connections.testing.states["prod-logs"] else {
             throw ScenarioCheckFailure(
                 expected: "the test failed, the port refusing",
-                actual: "\(String(describing: connections.tests["prod-logs"]))"
+                actual: "\(String(describing: connections.testing.states["prod-logs"]))"
             )
         }
         try s.check(s.ui.showsText(failure.short, in: settings), "“\(failure.short)” in the row", got: "not shown")
@@ -587,7 +595,7 @@ enum ConnectionsSettingsScenario {
         }
         await s.shot("card-test-failed-ssh", of: settings)
         try await s.prepare("A host that lets the key in: its test went through") {
-            connections.show(.passed(.connected(seconds: 0.4)), of: "prod-logs")
+            connections.testing.show(.passed(.connected(seconds: 0.4)), of: "prod-logs")
         }
         try await s.step("Look at the test row") {
         } expect: {
@@ -656,7 +664,7 @@ enum ConnectionsSettingsScenario {
         try await s.step("Click tracker") {
             try s.user.press(try s.ui.accessibleButton("tracker", in: settings))
         } expect: {
-            try s.check(connections.tests["prod-logs"] == nil, "the test gone with its card", got: "kept")
+            try s.check(connections.testing.states["prod-logs"] == nil, "the test gone with its card", got: "kept")
         }
         try await s.step("Click Open in the notice") {
             let notice = try s.found(told, "the notice")
@@ -756,7 +764,7 @@ enum ConnectionsSettingsScenario {
         let server = SSHServer(host: "127.0.0.1", port: 1, user: "j.novak", key: .stored)
         let key = SSHHostKey(line: "[127.0.0.1]:1 ssh-ed25519 AAAAexample", fingerprint: "SHA256:example")
         try await s.prepare("A test finds a host nobody trusted yet") {
-            connections.show(SSHHostQuestion(server: server, key: key), of: "edge-logs")
+            connections.testing.show(SSHHostQuestion(server: server, key: key), of: "edge-logs")
         }
         try await s.step("Look at the question") {
         } expect: {
@@ -767,16 +775,17 @@ enum ConnectionsSettingsScenario {
             try s.user.press(try s.ui.button("Cancel", in: settings))
         } expect: {
             try s.check(s.ui.dialog("Trust this server?", in: settings) == nil, "the question gone", got: "still up")
-            guard case .failed(let failure)? = connections.tests["edge-logs"], failure.cause == .notTrusted else {
+            guard case .failed(let failure)? = connections.testing.states["edge-logs"], failure.cause == .notTrusted
+            else {
                 throw ScenarioCheckFailure(
                     expected: "the test ended: Server not trusted",
-                    actual: "\(String(describing: connections.tests["edge-logs"]))"
+                    actual: "\(String(describing: connections.testing.states["edge-logs"]))"
                 )
             }
             _ = try s.ui.accessibleButton("Trust this server…", in: settings)
         }
         try await s.prepare("A later test asks again") {
-            connections.show(SSHHostQuestion(server: server, key: key), of: "edge-logs")
+            connections.testing.show(SSHHostQuestion(server: server, key: key), of: "edge-logs")
         }
         try await s.step("Click Trust") {
         } expect: {
@@ -786,7 +795,7 @@ enum ConnectionsSettingsScenario {
             try s.user.press(try s.ui.button("Trust", in: settings))
         } expect: {
             try s.check(s.ui.dialog("Trust this server?", in: settings) == nil, "the question gone", got: "still up")
-            let isConfirmed = await connections.isHostConfirmed(server)
+            let isConfirmed = await connections.testing.isHostConfirmed(server)
             try s.check(isConfirmed, "the key trusted", got: "not trusted")
         }
     }

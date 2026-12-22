@@ -49,7 +49,7 @@ extension ReviewFinish {
         guard canPush(workspace), let branch = workspace.branch, Self.isUnnamed(branch) else { return nil }
         let types = branchTypes
         let type = types.contains(Self.defaultBranchType) ? Self.defaultBranchType : types.first
-        let title = project?.finishTabs.tab(for: workspace)?.agentPane?.sessionTitle
+        let title = project?.finishTabs.tab(for: workspace)?.agentPane?.names.title
         let slug = title.map { BranchName.slug(from: $0) } ?? ""
         return BranchProposal(
             current: branch,

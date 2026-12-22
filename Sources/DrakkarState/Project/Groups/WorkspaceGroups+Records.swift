@@ -39,9 +39,9 @@ extension WorkspaceGroups {
         let groups = app.groupsApp.workspaceGroups(of: model.project.root)
         for row in model.workspaces {
             if let group = groups.first(where: { PathKey.normalized($0.folder) == PathKey.normalized(row.path) }),
-                row.groupID != group.id
+                row.record.groupID != group.id
             {
-                row.groupID = group.id
+                row.record.groupID = group.id
             }
         }
         guard !model.repository.isGit else { return }
