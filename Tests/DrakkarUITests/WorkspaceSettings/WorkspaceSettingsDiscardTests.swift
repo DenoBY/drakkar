@@ -101,7 +101,7 @@ struct WorkspaceSettingsDiscardTests {
         }
         let question: () async -> Bool = { [weak sheet] in await sheet?.mayCloseWindow() ?? true }
 
-        let kept = AppScreens.confirmQuit(asking: [question], then: confirm) { answers.append($0) }
+        let kept = QuitConfirmation.confirm(asking: [question], then: confirm) { answers.append($0) }
         #expect(kept == .asking)
         #expect(await eventually { sheet.discardQuestion != nil })
         #expect(confirmed == 0)
@@ -111,7 +111,7 @@ struct WorkspaceSettingsDiscardTests {
         #expect(host.isPresenting)
         #expect(sheet.form.setup == "npm ci")
 
-        let discarded = AppScreens.confirmQuit(asking: [question], then: confirm) { answers.append($0) }
+        let discarded = QuitConfirmation.confirm(asking: [question], then: confirm) { answers.append($0) }
         #expect(discarded == .asking)
         #expect(await eventually { sheet.discardQuestion != nil })
         sheet.answerDiscard(true)
@@ -122,11 +122,11 @@ struct WorkspaceSettingsDiscardTests {
     @Test("A quit without a card with edits asks only its own question, and at once")
     func quitWithoutEdits() async {
         var answers: [Bool] = []
-        let decision = AppScreens.confirmQuit(asking: [], then: { _ in .quit }, { answers.append($0) })
+        let decision = QuitConfirmation.confirm(asking: [], then: { _ in .quit }, { answers.append($0) })
         #expect(decision == .quit)
         #expect(answers.isEmpty)
         // A question answered Discard hands the quit's own decision on as an answer.
-        let goes = AppScreens.confirmQuit(asking: [{ true }], then: { _ in .quit }, { answers.append($0) })
+        let goes = QuitConfirmation.confirm(asking: [{ true }], then: { _ in .quit }, { answers.append($0) })
         #expect(goes == .asking)
         #expect(await eventually { answers == [true] })
     }
