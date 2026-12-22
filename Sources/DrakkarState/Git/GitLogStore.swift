@@ -114,13 +114,23 @@ package protocol GitLogProject: AnyObject {
     var mainStop: MainStop? { get }
     var notice: ProjectNotice? { get }
     var rootRepositories: [RootRepository] { get }
-    var members: [ProjectStore] { get }
+    var loggedRepositories: [any GitLogRepository] { get }
     func repositoryFolder(of name: String?) -> URL?
     /// Returns the store that reads the repository `name` of a folder of several; the project's own for `nil`.
     func repositoryStore(named name: String?) -> ProjectStore?
 }
 
+@MainActor
+package protocol GitLogRepository: AnyObject {
+    var main: WorkspaceModel { get }
+    var gitState: ProjectGitState { get }
+}
+
+extension ProjectStore: GitLogRepository {}
+
 extension ProjectStore: GitLogProject {
+    package var loggedRepositories: [any GitLogRepository] { [self] + members }
+
     package func repositoryStore(named name: String?) -> ProjectStore? {
         guard let name else { return self }
         return rootRepositories.first { $0.project.name == name }?.store
