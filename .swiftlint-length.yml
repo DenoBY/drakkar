@@ -13,8 +13,6 @@ excluded:
   - Sources/Drakkar/Debug
   - Sources/Drakkar/AppDelegate.swift
   - Sources/Drakkar/MainMenu.swift
-  - Sources/DrakkarHost/Git/CLIGitClient.swift
-  - Sources/DrakkarHost/Workspaces/AgentFileCopies.swift
   - Sources/DrakkarModel/MCP/AutomationMCPTools.swift
   - Sources/DrakkarModel/MCP/WorkspaceSettingsMCPTools.swift
   - Sources/DrakkarState/Agents/WorkspaceSettingsToolBroker.swift
