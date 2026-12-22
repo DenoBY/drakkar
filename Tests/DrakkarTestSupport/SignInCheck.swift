@@ -19,6 +19,7 @@ package struct SignInCheck: Sendable, CustomTestStringConvertible {
         SignInCheck("a sign-in to another address gives no token", otherAddress),
         SignInCheck("Sign out drops the tokens, keeps the client and revokes the grant", signOut),
         SignInCheck("a revocation that fails still signs out", revocationFails),
+        SignInCheck("a client its server forgot is used no more; another one's refusal changes nothing", clientUnknown),
         SignInCheck("a renamed connection keeps its sign-in under the new name", rename),
         SignInCheck("a deleted connection is signed out and its grant revoked", deletion),
         SignInCheck("a Sign out during a renewal leaves the machine signed out", signOutDuringRenewal),
@@ -257,6 +258,25 @@ package struct SignInCheck: Sendable, CustomTestStringConvertible {
 
         try await bench.stand.signOut("srv")
         #expect(bench.server.revocations.count == 1)
+    }
+
+    private static func clientUnknown(_ machine: any SignInCheckMachine) async throws {
+        let bench = try await Bench(machine, lockWaitLimit: .milliseconds(50))
+        let before = try #require(await bench.stand.record("srv"))
+        try await bench.stand.noteClientUnknown("client-of-another-sign-in", "srv")
+        try await bench.stand.noteClientUnknown("client-1", "never-signed-in")
+        #expect(try await bench.stand.record("srv") == before)
+        #expect(try await bench.stand.record("never-signed-in") == nil)
+
+        let held = try #require(await bench.stand.lockAsAnotherHolder(["srv"]))
+        await #expect(throws: (any Error).self) { try await bench.stand.noteClientUnknown("client-1", "srv") }
+        #expect(try await bench.stand.record("srv") == before)
+        held.release()
+
+        try await bench.stand.noteClientUnknown("client-1", "srv")
+        let marked = try #require(await bench.stand.record("srv"))
+        #expect(marked.clientRejected && marked.reusableClient(issuer: before.client.issuer) == nil)
+        #expect(marked.session == before.session)
     }
 
     private static func revocationFails(_ machine: any SignInCheckMachine) async throws {

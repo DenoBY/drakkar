@@ -59,6 +59,7 @@ actor WorkspaceLists {
     /// Lets one read change the lists at a time: a read compares with the one before it.
     private let turns = TurnGate()
     private var projects: [String: Project] = [:]
+    private var isStopped = false
 
     /// Creates the lists.
     ///
@@ -112,7 +113,7 @@ actor WorkspaceLists {
     func list(_ project: URL, origin: String) async throws -> Inventory {
         let key = PathKey.normalized(project)
         guard projects[key] != nil else { throw HostError.refused(.notLaidOut) }
-        projects[key]?.followers.insert(origin)
+        if !isStopped { projects[key]?.followers.insert(origin) }
         return try await turns.run { try await self.read(key, origin: origin) }
     }
 
@@ -132,6 +133,14 @@ actor WorkspaceLists {
     func clientGone(_ origin: String) {
         for key in projects.keys {
             projects[key]?.followers.remove(origin)
+            stopIfUnfollowed(key)
+        }
+    }
+
+    func stop() {
+        isStopped = true
+        for key in projects.keys {
+            projects[key]?.followers = []
             stopIfUnfollowed(key)
         }
     }

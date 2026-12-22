@@ -416,7 +416,13 @@ package actor AutomationRunner {
     @discardableResult
     private func record(_ automation: Automation, status: AutomationRun.Status, reason: String) -> AutomationRun {
         let now = parts.now()
-        var run = AutomationRun(id: UUID(), automationID: automation.id, status: status, startedAt: now)
+        var run = AutomationRun(
+            id: UUID(),
+            automationID: automation.id,
+            agent: automation.agent,
+            status: status,
+            startedAt: now
+        )
         run.finishedAt = now
         run.reason = reason
         write(run)
@@ -594,7 +600,13 @@ package actor AutomationRunner {
             return
         }
         let now = parts.now()
-        var run = AutomationRun(id: UUID(), automationID: automation.id, status: .running, startedAt: now)
+        var run = AutomationRun(
+            id: UUID(),
+            automationID: automation.id,
+            agent: automation.agent,
+            status: .running,
+            startedAt: now
+        )
         if case .resume(let session, _) = trigger { run.sessionID = session }
         do throws(AutomationStoreError) {
             // Before the record: whoever sees the run follows this file at once, and it may print nothing for long.

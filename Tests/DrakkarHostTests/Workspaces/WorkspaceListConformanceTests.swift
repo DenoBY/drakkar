@@ -88,6 +88,22 @@ extension HostSuites.HostConformanceTests {
         #expect(await eventually { await host.engine.followedFolders(of: fixture.repository).isEmpty })
     }
 
+    @Test func aStoppedEngineWatchesNoProjectItFollowedForItsOwnWork() async throws {
+        let host = InProcessHost()
+        let client = client(of: host)
+        try await client.connect(over: await host.connect())
+        let fixture = try await repository(with: HostGitClient(client: client), on: host)
+        let layout = WorktreeLayout(root: nil, repoKey: "repo", inRepositoryFolder: ".worktrees")
+        await host.engine.layOut(fixture.repository, as: layout)
+        _ = try await host.engine.lists.list(fixture.repository, origin: EngineWork.workOrigin)
+        #expect(await !host.engine.followedFolders(of: fixture.repository).isEmpty)
+
+        await host.engine.stop()
+        #expect(await host.engine.followedFolders(of: fixture.repository).isEmpty)
+        _ = try await host.engine.lists.list(fixture.repository, origin: EngineWork.workOrigin)
+        #expect(await host.engine.followedFolders(of: fixture.repository).isEmpty)
+    }
+
     /// The next event of a list's change, skipping the topic's others.
     private static func next(
         from deliveries: inout AsyncThrowingStream<EventDelivery, any Error>.Iterator

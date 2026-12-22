@@ -48,6 +48,8 @@ package protocol MCPSignInService: Sendable {
         progress: @escaping @Sendable (MCPSignInStep) -> Void
     ) async throws(MCPSignInError) -> MCPSignIn
 
+    func wasForgotten(_ client: MCPOAuthClient) -> Bool
+
     /// Signs this Mac out of the connection's server.
     ///
     /// - Throws: `KeychainError`, when the tokens could not go.
@@ -109,6 +111,10 @@ package struct ConnectionSignIns: Sendable {
 
     package func record(of connection: String) async throws(KeychainError) -> MCPSignIn? {
         try await records.record(of: connection)
+    }
+
+    package func wasForgotten(_ client: MCPOAuthClient) -> Bool {
+        clientsServersForgot.holds(client)
     }
 
     package func signOut(_ connection: String) async throws(KeychainError) {
@@ -188,7 +194,7 @@ package struct ConnectionSignIns: Sendable {
         } catch {
             if case .refused(let refusal) = error, refusal.meansClientUnknown {
                 if place == .thisMac {
-                    await records.noteClientUnknown(of: connection)
+                    await noteClientUnknown(client, of: connection)
                 } else {
                     clientsServersForgot.note(client)
                 }
@@ -204,6 +210,14 @@ package struct ConnectionSignIns: Sendable {
         }
         guard isKept else { throw .cancelled }
         return signedIn
+    }
+
+    private func noteClientUnknown(_ client: MCPOAuthClient, of connection: String) async {
+        do throws(KeychainError) {
+            try await records.noteClientUnknown(client.clientId, of: connection)
+        } catch {
+            Self.log.error("A sign-in's client was not marked as unknown", error: error, context: connection)
+        }
     }
 
     /// Returns the client to sign in with, and the listener on its port: the one the place had, while its port is free,
@@ -374,8 +388,8 @@ package struct ConnectionSignIns: Sendable {
 
 extension ConnectionSignIns: MCPSignInService {}
 
-/// The clients of servers' sign-ins their authorization servers no longer know: a server's record is its own, so the
-/// Mac, which signs in for it, remembers here not to offer such a client again.
+/// The clients of servers' sign-ins their authorization servers no longer know, remembered here too for a host too old
+/// to mark its record.
 private final class ForgottenClients: Sendable {
     private let clients = Mutex<Set<MCPOAuthClient>>([])
 

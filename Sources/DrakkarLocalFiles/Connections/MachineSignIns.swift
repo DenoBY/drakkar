@@ -167,13 +167,15 @@ package struct MachineSignIns<Store: SignInStore>: Sendable {
         locks.renames(of: connection)
     }
 
-    /// Makes the next sign-in register anew: the server no longer knows the machine's client.
-    package func noteClientUnknown(of connection: String) async {
-        guard let held = await locks.take([connection]) else { return }
+    /// Makes the next sign-in register anew, unless another sign-in has changed the client meanwhile.
+    package func noteClientUnknown(_ clientId: String, of connection: String) async throws(Store.Failure) {
+        guard let held = await locks.take([connection]) else { throw Store.lockNotHad }
         defer { held.release() }
-        guard var record = try? await store.signIn(of: connection) else { return }
+        guard var record = try await store.signIn(of: connection), record.client.clientId == clientId,
+            !record.clientRejected
+        else { return }
         record.clientRejected = true
-        try? await store.setSignIn(record, of: connection)
+        try await store.setSignIn(record, of: connection)
     }
 
     // MARK: - Sign out

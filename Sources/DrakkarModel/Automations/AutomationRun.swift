@@ -42,6 +42,8 @@ package struct AutomationRun: Sendable, Hashable, Codable {
 
     package var id: UUID
     package var automationID: UUID
+    /// The agent the run started with; `nil` when a host older than the field told of the run.
+    package var agent: AgentKind?
     package var status: Status
     package var startedAt: Date
     package var finishedAt: Date?
@@ -60,6 +62,7 @@ package struct AutomationRun: Sendable, Hashable, Codable {
     private enum CodingKeys: String, CodingKey {
         case id
         case automationID = "automation_id"
+        case agent
         case status
         case startedAt = "started_at"
         case finishedAt = "finished_at"
@@ -74,6 +77,7 @@ package struct AutomationRun: Sendable, Hashable, Codable {
     package init(
         id: UUID,
         automationID: UUID,
+        agent: AgentKind? = nil,
         status: Status,
         startedAt: Date,
         finishedAt: Date? = nil,
@@ -86,6 +90,7 @@ package struct AutomationRun: Sendable, Hashable, Codable {
     ) {
         self.id = id
         self.automationID = automationID
+        self.agent = agent
         self.status = status
         self.startedAt = startedAt
         self.finishedAt = finishedAt

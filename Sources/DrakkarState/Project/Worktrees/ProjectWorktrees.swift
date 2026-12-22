@@ -158,7 +158,7 @@ extension ProjectWorktrees {
         let entries = inventory.entries.filter { entry in
             // The checkout the project was opened from may itself be a linked worktree.
             entry.kind != .main && PathKey.normalized(entry.worktree.path) != projectKey
-                && !groups.isOthersGroupWorktree(entry)
+                && !groups.isOthersGroupWorktree(entry) && !groups.isRowBeingRestored(entry)
         }
         let known = Dictionary(
             model.copies.map { (PathKey.normalized($0.path), $0) },

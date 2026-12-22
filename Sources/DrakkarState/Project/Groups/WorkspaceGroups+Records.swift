@@ -137,7 +137,7 @@ extension WorkspaceGroups {
         let key = PathKey.normalized(root)
         guard let project = model.repository.projects.first(where: { PathKey.normalized($0.path) == key }),
             !project.isRoot
-        else { return .failure(.unavailable("\(root.lastPathComponent) is not a project of \(model.project.name).")) }
+        else { return .failure(.notAProject(root.lastPathComponent, of: model.project.name)) }
         guard group.member(of: project.path) == nil else {
             return .failure(.unavailable("\(project.name) is in \(workspace.name) already."))
         }

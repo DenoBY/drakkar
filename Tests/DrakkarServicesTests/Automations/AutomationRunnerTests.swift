@@ -1461,6 +1461,43 @@ struct AutomationRunnerTests {
         #expect(fixture.agent.removedSessions == [oldest])
     }
 
+    @Test("A run's record names its agent")
+    func recordNamesAgent() async throws {
+        let fixture = try AutomationRunnerFixture()
+        let entry = try await fixture.make(ticked: false)
+        let runner = fixture.runner()
+        try fixture.requests.submit(.runNow(automationID: try fixture.id(of: entry)), now: fixture.clock.now)
+        await runner.tick()
+        await runner.waitForRuns()
+        #expect(try fixture.records(of: entry).map(\.agent) == [.claude])
+    }
+
+    @Test("A session is forgotten by the agent its run's record names, not by the one the automation has now")
+    func sessionForgottenByItsAgent() async throws {
+        let fixture = try AutomationRunnerFixture()
+        let entry = try await fixture.make(ticked: false)
+        let id = try fixture.id(of: entry)
+        let start = fixture.clock.now.addingTimeInterval(-86400)
+        for index in 0..<101 {
+            try fixture.runs.write(
+                AutomationRun(
+                    id: UUID(),
+                    automationID: id,
+                    agent: index == 0 ? .shell : .claude,
+                    status: .done,
+                    startedAt: start.addingTimeInterval(TimeInterval(index)),
+                    sessionID: "session-\(index)"
+                )
+            )
+        }
+        let runner = fixture.runner()
+        try fixture.requests.submit(.runNow(automationID: id), now: fixture.clock.now)
+        await runner.tick()
+        await runner.waitForRuns()
+        #expect(fixture.otherAgent.removedSessions == ["session-0"])
+        #expect(fixture.agent.removedSessions == ["session-1"])
+    }
+
     @Test("Archive keeps 100 items per automation")
     func keepsArchive() async throws {
         let fixture = try AutomationRunnerFixture()

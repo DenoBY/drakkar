@@ -12,7 +12,11 @@ package struct BranchDeletionReport: Sendable, Equatable {
     package var words: NoticeWords { NoticeWords(title, detail, alert: alert) }
 
     /// Words what a deletion did: `Deleted 6 branches`, how they went and what stayed.
-    package init(result: BranchDeletionResult) {
+    package init(result: BranchDeletionResult, leavingOut shownProject: String? = nil) {
+        let name = { (item: BranchDeletionPlan.Item) in
+            item.key.project == shownProject
+                ? item.ref.name : BranchDeletionQuestion.name(of: item.key, item.ref)
+        }
         let deleted = result.deleted
         let failures = result.failureLines
         alert = failures.isEmpty ? nil : failures.joined(separator: "\n")
@@ -21,7 +25,7 @@ package struct BranchDeletionReport: Sendable, Equatable {
             tone = failures.isEmpty ? .done : .waiting
             title =
                 deleted.count == 1
-                ? "Deleted \(BranchDeletionQuestion.name(of: first.key, first.ref))"
+                ? "Deleted \(name(first))"
                 : "Deleted \(BranchDeletionQuestion.branches(deleted.count))"
             if let how = Self.how(deleted, plan: result.plan) { lines.append(how) }
         } else if failures.isEmpty {
@@ -32,7 +36,7 @@ package struct BranchDeletionReport: Sendable, Equatable {
             let refused = result.failures[0].item
             title =
                 failures.count == 1
-                ? "Could not delete \(BranchDeletionQuestion.name(of: refused.key, refused.ref))"
+                ? "Could not delete \(name(refused))"
                 : "Could not delete \(BranchDeletionQuestion.branches(failures.count))"
         }
         if let kept = result.keptLine { lines.append(kept) }

@@ -154,6 +154,15 @@ package final class WorkspaceGroups {
         owner == nil && model.repository.projects.isEmpty && entry.marker?.groupID != nil
     }
 
+    func isBeingRestored(_ entry: ClassifiedWorktree) -> Bool {
+        entry.marker?.groupID.map { app?.groupsApp.isBeingRestored($0) == true } ?? false
+    }
+
+    func isRowBeingRestored(_ entry: ClassifiedWorktree) -> Bool {
+        let isShownInAWindow = owner == nil
+        return isShownInAWindow && isBeingRestored(entry)
+    }
+
     /// The branch of a project's main checkout, as its store last read it: a new worktree's default base.
     func mainBranch(of root: URL) -> String {
         if PathKey.normalized(root) == PathKey.normalized(model.project.root) { return model.main.branch ?? "HEAD" }
@@ -230,7 +239,7 @@ package final class WorkspaceGroups {
                 // A worktree just removed may still be in a list read before.
                 // An Add under way decides itself whether its worktree joins the record.
                 guard let marker = entry.marker, let id = marker.groupID, marker.createdBy != .subagent,
-                    !unsaved.contains(id), !entry.worktree.isPrunable,
+                    !unsaved.contains(id), !isBeingRestored(entry), !entry.worktree.isPrunable,
                     !adding.contains(Self.addingKey(URL(filePath: marker.projectRoot), to: id)),
                     present[PathKey.normalized(entry.worktree.path)] == true
                 else { continue }

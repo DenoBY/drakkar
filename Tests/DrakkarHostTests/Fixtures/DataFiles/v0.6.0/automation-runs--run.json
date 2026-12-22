@@ -1,0 +1,19 @@
+{
+  "agent" : "claude",
+  "automation_id" : "6F1C2A9E-3B7D-4E0A-9C55-1D2E3F4A5B6C",
+  "finished_at" : "2026-05-09T07:13:20Z",
+  "id" : "0B7E4C21-8D2F-4A61-B3E9-5C7A9D1E2F30",
+  "is_error" : false,
+  "permission_denials" : [
+    "Bash(rm -rf /)"
+  ],
+  "session_id" : "5d2e1f00-aaaa-4bbb-8ccc-0123456789ab",
+  "started_at" : "2026-05-09T06:13:20Z",
+  "status" : "done",
+  "summary" : "Two failing tests fixed in /src/api.",
+  "tokens" : {
+    "input" : 1200,
+    "output" : 340
+  },
+  "version" : 2
+}

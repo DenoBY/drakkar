@@ -56,6 +56,7 @@ protocol ProjectGroupsApp: AnyObject {
     func workspaceGroups(of root: URL) -> [WorkspaceGroup]
     func keepGroup(_ group: WorkspaceGroup)
     func clearGroupID(of worktree: URL) async
+    func isBeingRestored(_ id: UUID) -> Bool
     func removeGroupCopyIfClean(containing copy: WorkspaceModel, in store: ProjectStore) async
     func groupCopyParts(
         in folder: URL,

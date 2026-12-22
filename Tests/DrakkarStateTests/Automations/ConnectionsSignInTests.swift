@@ -28,6 +28,7 @@ final class FakeSignIns: MCPSignInService {
         var opened: [URL] = []
         var browsers: [Browser] = []
         var cancelled: Set<UUID> = []
+        var forgotten: Set<MCPOAuthClient> = []
     }
 
     static let issuer = "https://auth.example.com"
@@ -68,6 +69,14 @@ final class FakeSignIns: MCPSignInService {
     /// Keeps `record` as this Mac's, as Keychain would.
     func setRecord(_ record: MCPSignIn?, of connection: String) {
         state.withLock { $0.records[connection] = record }
+    }
+
+    func forget(_ client: MCPOAuthClient) {
+        state.withLock { _ = $0.forgotten.insert(client) }
+    }
+
+    func wasForgotten(_ client: MCPOAuthClient) -> Bool {
+        state.withLock { $0.forgotten.contains(client) }
     }
 
     /// Brings the browser back to the oldest sign-in waiting for it: signed in, or with `failure`.
@@ -180,7 +189,7 @@ struct ConnectionsSignInTests {
         }
     }
 
-    private func setup(server: Bool = false) async throws -> Setup {
+    private func setup(server: Bool = false, log: HostCallLog? = nil) async throws -> Setup {
         let signIns = FakeSignIns()
         let fixture = try AutomationsFixture(
             syncsConnections: true,
@@ -194,7 +203,7 @@ struct ConnectionsSignInTests {
         _ = await fixture.harness.open()
         try await fixture.connections.save(Self.atlassian, replacing: nil)
         guard server else { return Setup(fixture: fixture, signIns: signIns, server: nil) }
-        let synced = try await SyncServer(adding: fixture.app.machines)
+        let synced = try await SyncServer(adding: fixture.app.machines, log: log)
         synced.answer(fixture.app.machines)
         #expect(await eventually { try await synced.kept().map(\.name) == [Self.name] })
         return Setup(fixture: fixture, signIns: signIns, server: synced)
@@ -430,6 +439,46 @@ struct ConnectionsSignInTests {
         #expect(await eventually { isSignedIn(setup.row(.thisMac)) })
         #expect(!setup.fixture.app.noticeProblems.contains(.connectionSignInExpired(Self.mac)))
         connections.stop()
+    }
+
+    private func signInRefusedForItsClient(_ setup: Setup) async throws {
+        try await signInServer(setup)
+        let client = try #require(try await setup.kept().first?.client)
+        setup.signIns.forget(client)
+        setup.store.signIn(Self.name, on: .server("dev-1"))
+        #expect(await eventually { setup.signIns.browsers == 1 })
+        setup.signIns.answer(
+            .refused(host: "auth.example.com", MCPOAuthRefusal(code: "invalid_client"))
+        )
+        #expect(await eventually { setup.row(.server("dev-1"))?.failure != nil })
+    }
+
+    @Test func aServerKeepsThatItsClientIsKnownNoMore() async throws {
+        let setup = try await setup(server: true)
+        try await signInRefusedForItsClient(setup)
+        #expect(await eventually { try await setup.kept().first.map { $0.client == nil } == true })
+
+        setup.store.signIn(Self.name, on: .server("dev-1"))
+        #expect(await eventually { setup.signIns.browsers == 1 })
+        #expect(setup.signIns.calls.last?.place == .server(name: "dev-1", previous: nil))
+        setup.fixture.connections.stop()
+    }
+
+    @Test func aServerTooOldToKeepThatItsClientIsKnownNoMoreStillSignsIn() async throws {
+        let log = HostCallLog()
+        let call = ConnectionCall.signInClientUnknown(connection: Self.name, clientId: "")
+        log.refuseNext(RPCMethod<ConnectionCall, Empty>(call.method, changesState: true))
+        let setup = try await setup(server: true, log: log)
+        try await signInRefusedForItsClient(setup)
+        #expect(await eventually { log.sent.contains { $0.method == call.method } })
+
+        setup.store.signIn(Self.name, on: .server("dev-1"))
+        #expect(await eventually { setup.signIns.browsers == 1 })
+        setup.signIns.answer()
+        #expect(await eventually { isSignedIn(setup.row(.server("dev-1"))) && !setup.store.isSigningIn })
+        #expect(setup.row(.server("dev-1"))?.failure == nil)
+        #expect(try await setup.kept().first?.client != nil)
+        setup.fixture.connections.stop()
     }
 
     @Test func aServersSignInThatExpiredIsToldOnceForThatServer() async throws {

@@ -45,6 +45,7 @@ private struct ServerSignInMachine: SignInCheckMachine {
             record: { await store.signIns.signIn(of: $0) },
             authorization: { try await signIns.authorization(for: $0, serverURL: Self.url, rejected: $1) },
             signOut: { try await signIns.signOut($0) },
+            noteClientUnknown: { try await signIns.noteClientUnknown($0, of: $1) },
             rename: { try await signIns.rename(from: $0, to: $1) },
             delete: { name in
                 try await store.delete([name])

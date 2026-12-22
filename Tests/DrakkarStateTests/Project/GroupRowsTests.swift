@@ -80,6 +80,17 @@ struct GroupRowsTests {
             return
         }
         #expect(failed == "infra not added to \(model.name)")
+
+        await root.groups.addProjectFromMenu(disk.repo("ivroshe/gone"), to: model)
+        #expect(
+            root.notice
+                == .failureNamingProject(
+                    title: "gone not added to \(model.name)",
+                    detail: "gone is not a project of ivroshe.",
+                    project: "ivroshe",
+                    detailUnderProject: "gone is not a project of this folder."
+                )
+        )
     }
 
     @Test("The form checks nothing at first, then the checked projects with their bases")

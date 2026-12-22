@@ -503,9 +503,11 @@ struct MCPOAuthTests {
             Issue.record("the sign-in was not refused")
             return
         }
+        #expect(signIns.wasForgotten(first.client))
 
         fixture.oauth.change { $0.forgotItsClients = false }
         let again = try await signIn(withItsClient)
+        #expect(!signIns.wasForgotten(again.client))
         #expect(again.client != first.client)
         #expect(fixture.oauth.now.registrations == 2)
     }

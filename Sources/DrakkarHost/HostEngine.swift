@@ -179,6 +179,11 @@ package actor HostEngine {
         startFollowing(given, folders, machine)
     }
 
+    deinit {
+        // Its follow-ups hold the engine weakly but their streams for good: without the stop they never end.
+        background.cancelFollowing()
+    }
+
     /// Events the journal keeps for a client that comes back: one that missed more gets a snapshot.
     static let journalCapacity = 4096
 
@@ -677,6 +682,7 @@ package actor HostEngine {
     /// What the engine's stop ends, in order.
     private func stopServices() -> ServiceGroup {
         let (background, hookOrder, sessionIndex, scripts) = (background, hooks.order, sessionIndex, maker.scripts)
+        let lists = lists
         let stop = ServiceGroup.Wait.ownWork
         let processStop = ServiceGroup.Wait.processes
         return ServiceGroup(
@@ -692,6 +698,7 @@ package actor HostEngine {
                 ServiceGroup.Entry("the engine's work", waits: processStop) { await background.ended() },
                 ServiceGroup.Entry("the session index", waits: .toEnd) { await sessionIndex.saveIndex() },
                 ServiceGroup.Entry("the clients' connections", waits: processStop) { await self.closeClients() },
+                ServiceGroup.Entry("the lists of workspaces", waits: stop) { await lists.stop() },
             ],
             log: platform.log
         )

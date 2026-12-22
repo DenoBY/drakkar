@@ -51,6 +51,7 @@ private struct MacSignInMachine: SignInCheckMachine {
             record: { try await signIns.record(of: $0) },
             authorization: { try await signIns.records.authorization(for: $0, serverURL: url, rejected: $1) },
             signOut: { try await signIns.signOut($0) },
+            noteClientUnknown: { try await signIns.records.noteClientUnknown($0, of: $1) },
             rename: { try await config.rename($0, to: $1) },
             delete: { name in
                 _ = try await book.remove(name)

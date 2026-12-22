@@ -1443,7 +1443,7 @@ struct LiveClaudeTests {
         // The real watcher: nothing but its refreshes tells Drakkar about the copies and the merge.
         let fixture = try await fixture(
             serviceRunner: runner,
-            fileWatcher: SystemFileWatcher(folders: FSEventsWatcher())
+            fileWatcher: SystemFileWatcher(folders: FSEventsWatcher.counted)
         )
         let (disk, workspace) = (fixture.disk, fixture.parent)
         let tab = try #require(disk.app.place(ofAgent: fixture.agent)?.tab)
@@ -1577,7 +1577,7 @@ struct LiveClaudeTests {
         let runner = RecordingRunner(inner: SystemProcessRunner(environment: DiskWorkspaces.environment))
         let fixture = try await fixture(
             serviceRunner: runner,
-            fileWatcher: SystemFileWatcher(folders: FSEventsWatcher())
+            fileWatcher: SystemFileWatcher(folders: FSEventsWatcher.counted)
         )
         let (disk, workspace) = (fixture.disk, fixture.parent)
         let tab = try #require(disk.app.place(ofAgent: fixture.agent)?.tab)

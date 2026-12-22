@@ -42,7 +42,7 @@ extension NoticePresenter {
         switch outcome {
         case .gitInitialized:
             face = initializedFace(in: project, of: notice, inHistory: inHistory)
-        case .failure, .fetchFailed:
+        case .failure, .failureNamingProject, .fetchFailed:
             face = NoticeFace(mark: .dot(.error), words)
         case .done:
             face = NoticeFace(mark: .dot(.done), words)

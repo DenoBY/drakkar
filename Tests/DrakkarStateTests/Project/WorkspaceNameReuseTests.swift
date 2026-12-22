@@ -1,5 +1,8 @@
+import DrakkarHost
 import DrakkarModel
+import DrakkarTestSupport
 import Foundation
+import Synchronization
 import Testing
 
 @testable import DrakkarState
@@ -89,6 +92,81 @@ struct WorkspaceNameReuseTests {
         root.listGroups(recordForgottenBeforeTheAnswer, present: [:])
         #expect(!root.workspaces.contains { $0 === model })
         #expect(savedName(of: folder, in: disk, root: root.project.root) == "blocks-constructor")
+    }
+
+    private struct UndoUnderWay {
+        var disk: DiskWorkspaces
+        var root: ProjectStore
+        var answer: HeldAnswer
+        var undo: Task<Void, Never>
+    }
+
+    private func undoUnderWay(
+        repositories: [String],
+        mover: @escaping WorktreeTrash.Mover = WorktreeTrash.rename
+    ) async throws -> UndoUnderWay {
+        let answer = HeldAnswer()
+        let disk = try await DiskWorkspaces(
+            repositories: repositories,
+            mover: mover,
+            transport: { answer.wrap($0) }
+        )
+        if repositories.contains("ivroshe") {
+            try disk.write(".gitignore", "api/\nweb/\n", in: disk.repo("ivroshe"))
+            try await disk.commitAll("Ignore the projects", in: disk.repo("ivroshe"))
+        }
+        let root = await disk.open(disk.repo("ivroshe"))
+        await root.creations.newWorkspace(groupRequest(disk, name: "blocks"))
+        await root.refreshGit()
+        for member in root.members { await member.refreshGit() }
+        let deleted = try #require(try await deleteGroup(try groupModel(in: root), in: root, disk: disk))
+        #expect(root.workspaces.isEmpty)
+
+        answer.arm("workspace.trash.restore")
+        let undo = Task { await disk.center.store(for: root).finish.undoDelete(deleted) }
+        #expect(await eventually { answer.isHolding })
+        for member in root.members { await member.refreshGit() }
+        await root.refreshGit()
+        return UndoUnderWay(disk: disk, root: root, answer: answer, undo: undo)
+    }
+
+    @Test(
+        "A workspace of several repositories has no row while Undo brings its folders back, and one whole at its end",
+        arguments: [["ivroshe/api", "ivroshe/web"], ["ivroshe", "ivroshe/api", "ivroshe/web"]]
+    )
+    func groupRowWaitsForUndo(repositories: [String]) async throws {
+        let running = try await undoUnderWay(repositories: repositories)
+        let root = running.root
+        #expect(root.workspaces.isEmpty)
+        #expect(running.disk.app.workspaceGroups.all.isEmpty)
+
+        running.answer.release()
+        await running.undo.value
+        let model = try groupModel(in: root)
+        #expect(root.groups.workspaceGroup(of: model)?.members.count == repositories.count)
+        #expect(root.groupMembers(of: model).count == repositories.count)
+    }
+
+    @Test("Undo that brings back a part of a workspace of several repositories leaves no record of it")
+    func partialUndoLeavesNoRecord() async throws {
+        let trashed = Mutex<Set<String>>([])
+        let running = try await undoUnderWay(
+            repositories: ["ivroshe/api", "ivroshe/web"],
+            mover: { from, to in
+                let isWebComingBack = to.lastPathComponent == "web" && trashed.withLock { $0.contains(to.path) }
+                if isWebComingBack { throw CocoaError(.fileWriteNoPermission) }
+                try WorktreeTrash.rename(from, to)
+                trashed.withLock { _ = $0.insert(from.path) }
+            }
+        )
+        let api = try #require(running.root.members.first { $0.project.name == "api" })
+        let listedBeforeTheEnd = api.watch.startRefresh()
+
+        running.answer.release()
+        await running.undo.value
+        #expect(api.watch.startRefresh().generation > listedBeforeTheEnd.generation)
+        #expect(running.disk.app.workspaceGroups.all.isEmpty)
+        #expect(running.root.workspaces.isEmpty)
     }
 
     @Test("A new workspace of several repositories after a purged one takes another folder, not its name")

@@ -8,19 +8,20 @@ package struct FSEventsWatcher: FolderWatcher {
     private static let log = DrakkarLog(.host)
     private static let longestRetry = Duration.seconds(5)
 
-    /// Whether FSEvents may be asked for a stream now; a test refuses in its place.
-    private let mayStart: @Sendable () -> Bool
+    package typealias Stopped = @Sendable () -> Void
+
+    private let admit: @Sendable () -> Stopped?
     private let firstRetry: Duration
 
     package init() {
-        self.init(firstRetry: .milliseconds(100)) { true }
+        self.init { {} }
     }
 
-    /// Creates a watcher that asks FSEvents for a stream only when `mayStart` allows, as FSEvents itself refuses a
-    /// process that runs too many, and tries again after `firstRetry`, twice as long after each refusal.
-    package init(firstRetry: Duration, mayStart: @escaping @Sendable () -> Bool) {
+    /// Creates a watcher that starts a stream only when `admit` gives what to call once it stopped, so a test refuses or
+    /// counts them, and tries again after `firstRetry`, twice as long after each refusal.
+    package init(firstRetry: Duration = .milliseconds(100), admit: @escaping @Sendable () -> Stopped?) {
         self.firstRetry = firstRetry
-        self.mayStart = mayStart
+        self.admit = admit
     }
 
     /// A duration in seconds, as FSEvents takes its latency.
@@ -35,9 +36,14 @@ package struct FSEventsWatcher: FolderWatcher {
         // moment this returns, as ``FolderWatcher`` promises.
         let since = FSEventsGetCurrentEventId()
         let path = root.path(percentEncoded: false)
-        let (mayStart, firstRetry) = (mayStart, firstRetry)
+        let (admit, firstRetry) = (admit, firstRetry)
         return AsyncStream { continuation in
-            let start = { mayStart() ? Self.start(path, since: since, latency: latency, into: continuation) : nil }
+            let start = { () -> EventStream? in
+                guard let stopped = admit() else { return nil }
+                let stream = Self.start(path, since: since, latency: latency, into: continuation, stopped: stopped)
+                if stream == nil { stopped() }
+                return stream
+            }
             if let stream = start() {
                 continuation.onTermination = { _ in stream.stop() }
                 return
@@ -75,7 +81,8 @@ package struct FSEventsWatcher: FolderWatcher {
         _ path: String,
         since: FSEventStreamEventId,
         latency: Duration,
-        into continuation: AsyncStream<[FileEvent]>.Continuation
+        into continuation: AsyncStream<[FileEvent]>.Continuation,
+        stopped: @escaping Stopped
     ) -> EventStream? {
         let info = Unmanaged.passRetained(EventSink(continuation)).toOpaque()
         var context = FSEventStreamContext(
@@ -110,7 +117,7 @@ package struct FSEventsWatcher: FolderWatcher {
             Unmanaged<EventSink>.fromOpaque(info).release()
             return nil
         }
-        let handle = EventStream(stream)
+        let handle = EventStream(stream, stopped: stopped)
         FSEventStreamSetDispatchQueue(stream, handle.queue)
         guard FSEventStreamStart(stream) else {
             FSEventStreamInvalidate(stream)
@@ -158,9 +165,11 @@ private final class EventSink: Sendable {
 private final class EventStream: @unchecked Sendable {
     let queue = DispatchQueue(label: "dev.drakkar.fsevents")
     private let stream: FSEventStreamRef
+    private let stopped: FSEventsWatcher.Stopped
 
-    init(_ stream: FSEventStreamRef) {
+    init(_ stream: FSEventStreamRef, stopped: @escaping FSEventsWatcher.Stopped) {
         self.stream = stream
+        self.stopped = stopped
     }
 
     func stop() {
@@ -168,6 +177,7 @@ private final class EventStream: @unchecked Sendable {
             FSEventStreamStop(stream)
             FSEventStreamInvalidate(stream)
             FSEventStreamRelease(stream)
+            stopped()
         }
     }
 }

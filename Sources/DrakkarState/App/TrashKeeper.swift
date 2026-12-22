@@ -376,8 +376,10 @@ extension AppStore {
     ///   being restored already. An Undo that did not reach the machine keeps the batch, Undo offered again.
     func undoDelete(_ batch: UUID) async -> [RestoreFailure]? {
         guard let kept = workspaceTrash.trash.takeForUndo(batch) else { return nil }
+        if let group = kept.group { workspaceGroups.startRestoring(group.id) }
         let failures = await workspaceTrash.trash.restore(kept)
         if !failures.isEmpty, failures.allSatisfy(\.notReached) {
+            if let group = kept.group { workspaceGroups.endRestoring(group.id) }
             workspaceTrash.trash.giveBack(batch)
             return failures
         }
@@ -393,8 +395,16 @@ extension AppStore {
         let readers = Set(kept.records.map(\.projectRoot)).flatMap { root in
             appWindows.stores(at: URL(filePath: root, directoryHint: .isDirectory))
         }
+        // A list read before Undo was over names the workspace in the markers a partial Undo cleared since.
+        for store in readers { store.watch.noteWorkspacesChanged() }
         for store in readers.sorted(by: { $0.owner != nil && $1.owner == nil }) { await store.refreshGit() }
-        if let group = kept.group { await appWindows.project(at: group.root)?.groups.syncGroupModels() }
+        if let group = kept.group {
+            workspaceGroups.endRestoring(group.id)
+            let folder = appWindows.project(at: group.root)
+            // The row of a root that is a repository stayed out of its list until now.
+            await folder?.refreshGit()
+            await folder?.groups.syncGroupModels()
+        }
         await deletes.restoreRetiredTabs(
             batch: batch,
             in: kept.records.map { URL(filePath: $0.originalPath, directoryHint: .isDirectory) }
