@@ -32,6 +32,8 @@ enum PushManyScenario {
             "Sources/DrakkarUI/Git/UpdateDialog.swift",
             "Sources/DrakkarUI/Git/GitFeature.swift",
             "Sources/DrakkarState/Git/GitActions.swift",
+            "Sources/DrakkarState/Git/GitFlow.swift",
+            "Sources/DrakkarState/Git/GitCommandProject.swift",
             "Sources/DrakkarUI/Git/GitViews.swift",
             "Sources/DrakkarUI/Review/ChangedFilesTree.swift",
             "Sources/DrakkarUI/Review/ChangedFilesTreeRows.swift",
