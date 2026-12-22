@@ -50,7 +50,9 @@ struct WorkspaceCreationTests {
     func untypedBranch() async {
         let harness = Harness()
         let project = await harness.open()
-        await project.creations.newWorkspace(NewWorkspaceRequest(branchType: "feature", branchName: "  ", agent: .claude))
+        await project.creations.newWorkspace(
+            NewWorkspaceRequest(branchType: "feature", branchName: "  ", agent: .claude)
+        )
         #expect(harness.worktrees.createdOptions.withLock { $0.first?.branch } == nil)
     }
 
@@ -67,7 +69,9 @@ struct WorkspaceCreationTests {
         #expect(await project.creations.branchNameProblem(type: "fix", name: "Login") == nil)
         #expect(BranchNameProblem.taken("a").message == "A branch named a exists already")
         // A taken branch stops the creation before git runs.
-        await project.creations.newWorkspace(NewWorkspaceRequest(branchType: "feature", branchName: "login", agent: .claude))
+        await project.creations.newWorkspace(
+            NewWorkspaceRequest(branchType: "feature", branchName: "login", agent: .claude)
+        )
         #expect(harness.worktrees.createdOptions.withLock { $0.isEmpty })
         #expect(project.creations.pending.isEmpty)
         guard case .failure(_, let detail) = project.notice else {
@@ -198,7 +202,9 @@ struct WorkspaceCreationTests {
         let harness = asking()
         let project = await harness.open()
         #expect(!project.settings.isSetUp)
-        await project.creations.newWorkspace(NewWorkspaceRequest(branchType: "feature", branchName: "login", agent: .claude))
+        await project.creations.newWorkspace(
+            NewWorkspaceRequest(branchType: "feature", branchName: "login", agent: .claude)
+        )
         guard case .setUpWorkspaces(let question) = project.dialog else {
             Issue.record("expected the setup question")
             return
@@ -207,7 +213,9 @@ struct WorkspaceCreationTests {
         #expect(question.request.branchName == "login")
         #expect(created(harness) == 0)
         // ⌘N again while it is open: still one question, nothing made.
-        await project.creations.newWorkspace(NewWorkspaceRequest(branchType: "feature", branchName: "login", agent: .claude))
+        await project.creations.newWorkspace(
+            NewWorkspaceRequest(branchType: "feature", branchName: "login", agent: .claude)
+        )
         #expect(created(harness) == 0)
 
         await project.creations.answerWorkspaceSetup(.nothing)

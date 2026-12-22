@@ -270,7 +270,12 @@ struct NoticeCenterTests {
 
     @Test("An agent's state replaces its previous one in the tab, without ×N")
     func agentStateReplaces() {
-        let asks = AgentStateNotice(kind: .needsYou, agent: .claude, place: "drakkar · fix-reattach", body: "Asks to run")
+        let asks = AgentStateNotice(
+            kind: .needsYou,
+            agent: .claude,
+            place: "drakkar · fix-reattach",
+            body: "Asks to run"
+        )
         let done = AgentStateNotice(kind: .finished, agent: .claude, place: "drakkar · fix-reattach", body: "Done")
         post(.agent(asks), category: .needsYou)
         post(.agent(done), category: .finished)
@@ -326,7 +331,10 @@ struct NoticeCenterTests {
 
     @Test("Opening a tab takes off its missed notices but the Undo of a backlog delete")
     func tabSeenClearsMissed() {
-        post(.agent(AgentStateNotice(kind: .needsYou, agent: .claude, place: "drakkar", body: "Asks you")), category: .needsYou)
+        post(
+            .agent(AgentStateNotice(kind: .needsYou, agent: .claude, place: "drakkar", body: "Asks you")),
+            category: .needsYou
+        )
         post(backlog(.deleted, "Old task"))
         let other = NoticeSource(project: root, tab: UUID())
         post(undoNotice(), from: other)
@@ -341,7 +349,10 @@ struct NoticeCenterTests {
 
     @Test("Opening a tab takes its agent's state off the stack but the Undo of a backlog delete")
     func tabSeenClearsStack() {
-        post(.agent(AgentStateNotice(kind: .finished, agent: .claude, place: "drakkar", body: "Done")), category: .finished)
+        post(
+            .agent(AgentStateNotice(kind: .finished, agent: .claude, place: "drakkar", body: "Done")),
+            category: .finished
+        )
         post(backlog(.deleted, "Old task"))
         center.tabSeen(tab)
         #expect(stack.count == 1)
