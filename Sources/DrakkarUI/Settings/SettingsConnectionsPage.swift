@@ -591,7 +591,7 @@ struct SettingsConnectionsPage: View {
         case "test":
             // The row's card is open already, as the menu selected it: the test shows in its row.
             state.select(entry.name)
-            store.test(entry.name)
+            store.testing.test(entry.name)
         case "delete":
             model.deleteConnection(entry.name)
         default:
@@ -748,9 +748,9 @@ extension SettingsModel {
             return ConnectionsPage.waiting(of: entry, needsSignIn: signIns.needsSignIn(entry.name))
         }
         let store = app.connections
-        var signIn = store.statuses[entry.name] == .needsSignIn
-        if store.failedCalls[entry.name]?.failure?.cause == .needsSignIn { signIn = true }
-        if case .failed(let failure) = store.tests[entry.name], failure.cause == .needsSignIn { signIn = true }
+        var signIn = store.listings.statuses[entry.name] == .needsSignIn
+        if store.callLog.failed[entry.name]?.failure?.cause == .needsSignIn { signIn = true }
+        if case .failed(let failure) = store.testing.states[entry.name], failure.cause == .needsSignIn { signIn = true }
         return ConnectionsPage.waiting(of: entry, needsSignIn: signIn)
     }
 

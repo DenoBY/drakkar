@@ -166,9 +166,9 @@ package final class ConnectionSignInsStore {
         if thisMac[name] != nil || servers.values.contains(where: { $0[name] != nil }) { return true }
         let isOwn = { (key: ConnectionSignInKey) in key.connection == name }
         if waiting.keys.contains(where: isOwn) || failures.keys.contains(where: isOwn) { return true }
-        if case .failed(let failure) = connections.tests[name], failure.cause == .needsSignIn { return true }
-        return connections.failedCalls[name]?.failure?.cause == .needsSignIn
-            || connections.statuses[name] == .needsSignIn
+        if case .failed(let failure) = connections.testing.states[name], failure.cause == .needsSignIn { return true }
+        return connections.callLog.failed[name]?.failure?.cause == .needsSignIn
+            || connections.listings.statuses[name] == .needsSignIn
     }
 
     /// The rows of SIGN-IN of the connection `name`: This Mac, then each server that syncs connections and gets it.
@@ -437,7 +437,7 @@ package final class ConnectionSignInsStore {
                 let status = record.status(serverURL: server.url)
                 thisMac[key.connection] = status
                 note(status, of: key, tellsExpiry: false)
-                connections?.test(key.connection)
+                connections?.testing.test(key.connection)
             case .server(let name):
                 guard client(of: name) != nil else { throw Self.unanswered(name) }
                 let place = MCPSignInPlace.server(name: name, previous: servers[name]?[key.connection]?.client)

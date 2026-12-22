@@ -1084,12 +1084,12 @@ struct AutomationsConnectionsTests {
         let store = fixture.connections
         let missing = Connection(name: "broken", kind: .mcpStdio(MCPStdioServer(command: "/nonexistent/drakkar-test")))
         try await store.save(missing, replacing: nil)
-        #expect(store.tests["broken"] == nil)
-        store.test("broken")
-        #expect(store.tests["broken"] == .running)
+        #expect(store.testing.states["broken"] == nil)
+        store.testing.test("broken")
+        #expect(store.testing.states["broken"] == .running)
         #expect(
             await eventually {
-                if case .failed = store.tests["broken"] { return true }
+                if case .failed = store.testing.states["broken"] { return true }
                 return false
             }
         )

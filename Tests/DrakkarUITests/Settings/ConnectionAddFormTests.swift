@@ -16,7 +16,7 @@ struct ConnectionAddFormTests {
                 draft: ConnectionAddDraft(mode: .ssh, key: .file("~/.ssh/id_rsa")),
                 changesKeyOf: nil,
                 naming: { ConnectionNaming() },
-                test: { _ in ConnectionsStore.DraftResult(state: .running) },
+                test: { _ in ConnectionTester.DraftResult(state: .running) },
                 trust: { _, _ in nil }
             )
         )

@@ -121,7 +121,11 @@ struct ConnectionsSignInOnAddTests {
         }
 
         func asksSignIn(_ name: String) -> Bool {
-            if case .failed(let failure) = connections.tests[name] { failure.cause == .needsSignIn } else { false }
+            if case .failed(let failure) = connections.testing.states[name] {
+                failure.cause == .needsSignIn
+            } else {
+                false
+            }
         }
     }
 
@@ -136,7 +140,7 @@ struct ConnectionsSignInOnAddTests {
         let connections = setup.connections
 
         #expect(try await connections.add([.init(setup.open("tracker"))]) { true })
-        #expect(connections.tests["tracker"] == .running)
+        #expect(connections.testing.states["tracker"] == .running)
         #expect(await eventually { setup.asksSignIn("tracker") })
         #expect(connections.signIns.showsGroup(of: "tracker"))
         #expect(connections.signIns.rows(of: "tracker").first?.action == .signIn)
@@ -151,7 +155,7 @@ struct ConnectionsSignInOnAddTests {
         await connections.refresh()
         let entry = try #require(connections.entry(named: "tracker"))
         #expect(entry.allowed == nil)
-        #expect(connections.tests["tracker"] == nil)
+        #expect(connections.testing.states["tracker"] == nil)
 
         try await connections.allow("tracker", shown: entry.current)
         #expect(await eventually { setup.asksSignIn("tracker") })
@@ -169,7 +173,7 @@ struct ConnectionsSignInOnAddTests {
         try await config.propose(changed)
         await connections.refresh()
         setup.server.hold.close()
-        connections.test("tracker")
+        connections.testing.test("tracker")
         #expect(await eventually { setup.server.requests == 1 })
 
         try await connections.allow("tracker", shown: try #require(connections.entry(named: "tracker")).current)
@@ -188,8 +192,8 @@ struct ConnectionsSignInOnAddTests {
             .init(setup.keyed("keyed"), values: ["KEYED_KEY": "secret"]), .init(stdio),
         ]
         #expect(try await connections.add(additions) { true })
-        #expect(connections.tests["keyed"] == nil)
-        #expect(connections.tests["logs"] == nil)
+        #expect(connections.testing.states["keyed"] == nil)
+        #expect(connections.testing.states["logs"] == nil)
         #expect(setup.server.requests == 0)
         connections.stop()
     }
@@ -198,11 +202,11 @@ struct ConnectionsSignInOnAddTests {
         let setup = try await setup()
         let connections = setup.connections
 
-        let open = await connections.test(.mcp([setup.open("tracker")], values: [:]))
+        let open = await connections.testing.test(.mcp([setup.open("tracker")], values: [:]))
         #expect(open.state == .passed(.needsSignIn))
         #expect(ConnectionTestPass.needsSignIn.words == "Needs sign-in — sign in after adding")
 
-        let keyed = await connections.test(.mcp([setup.keyed("keyed")], values: ["KEYED_KEY": "secret"]))
+        let keyed = await connections.testing.test(.mcp([setup.keyed("keyed")], values: ["KEYED_KEY": "secret"]))
         let refused: ConnectionFailure? = if case .failed(let failure) = keyed.state { failure } else { nil }
         #expect(refused?.cause == .keyNotAccepted)
         connections.stop()

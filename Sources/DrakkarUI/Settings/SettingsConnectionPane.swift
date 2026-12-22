@@ -43,7 +43,7 @@ struct ConnectionPane: View {
         .task(id: valuesKey) {
             await state.refreshValues(of: entry.name, secrets: connection?.secretNames ?? [], store: store)
         }
-        .onDisappear { [store, name = entry.name] in store.forgetTest(name) }
+        .onDisappear { [store, name = entry.name] in store.testing.forget(name) }
     }
 
     private var valuesKey: [String] {
@@ -249,7 +249,7 @@ private struct ConnectionServerBody: View {
         }
         let signsIn = model.signIns.showsGroup(of: entry.name)
         if signsIn { ConnectionSignInGroup(model: model, connection: entry.name) }
-        let tools = store.tools[entry.name]
+        let tools = store.listings.tools[entry.name]
         ConnectionSectionLabel(title: "Tools") {
             if let tools {
                 Text("\(tools.count)")
@@ -314,7 +314,7 @@ private struct ConnectionServerBody: View {
         state.dropDraft(of: name)
         guard parsed != shown else { return }
         // What a test found was about the config before.
-        store.forgetTest(name)
+        store.testing.forget(name)
         Task {
             do throws(AutomationActionError) {
                 try await store.save(parsed, replacing: shown)
@@ -482,7 +482,7 @@ private struct ConnectionSSHBody: View {
         guard edited != shown else { return }
         let name = entry.name
         // What a test found was about the fields before.
-        store.forgetTest(name)
+        store.testing.forget(name)
         do throws(ConnectionConfigError) {
             var connection = try Connection.ssh(
                 name: name,

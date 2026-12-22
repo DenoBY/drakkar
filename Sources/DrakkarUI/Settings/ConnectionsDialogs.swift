@@ -64,7 +64,7 @@ final class ConnectionsDialogs {
     private func update() {
         // Read before anything else, so a change of either wakes this up whatever is shown now.
         let pending = state.dialog
-        let question = store.hostQuestions.first { $0.value.was == nil }?.key
+        let question = store.testing.hostQuestions.first { $0.value.was == nil }?.key
         guard shown == nil else { return }
         if let pending {
             show(pending)
@@ -104,7 +104,7 @@ final class ConnectionsDialogs {
             draft: draft,
             changesKeyOf: connection,
             naming: naming,
-            test: { [store] draft in await store.test(draft) },
+            test: { [store] draft in await store.testing.test(draft) },
             trust: { [actions] key, server in actions.trust(key, of: server) }
         )
     }
@@ -123,7 +123,7 @@ final class ConnectionsDialogs {
         ) { [weak self] (input: ConnectionFormInput) async throws(AutomationActionError) in
             try await self?.add(input, in: folder, from: dialog)
         }
-        Task { [weak body, store] in body?.use(keys: await store.keyFiles()) }
+        Task { [weak body, store] in body?.use(keys: await store.testing.keyFiles()) }
     }
 
     private func showKey(_ connection: String, _ dialog: ConnectionsDialog) {
@@ -151,7 +151,7 @@ final class ConnectionsDialogs {
                 while: isWanted
             )
         }
-        Task { [weak body, store] in body?.use(keys: await store.keyFiles()) }
+        Task { [weak body, store] in body?.use(keys: await store.testing.keyFiles()) }
     }
 
     /// Key on <machine>: the path of the connection's key on that server, which its host checks there before it is
@@ -381,7 +381,7 @@ final class ConnectionsDialogs {
     // MARK: - The host's key
 
     private func showTrust(_ connection: String, _ dialog: ConnectionsDialog) {
-        guard let question = store.hostQuestions[connection] else {
+        guard let question = store.testing.hostQuestions[connection] else {
             finish(dialog)
             return
         }
@@ -408,7 +408,7 @@ final class ConnectionsDialogs {
                 actionWord: "trust",
                 action: ChromeButton("Trust", style: .primary),
                 run: { [actions] in actions.trustHost(of: connection) },
-                onCancel: { [store] in store.declineHost(of: connection) }
+                onCancel: { [store] in store.testing.declineHost(of: connection) }
             ),
             as: dialog
         )

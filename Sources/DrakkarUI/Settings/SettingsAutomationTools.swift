@@ -69,7 +69,7 @@ struct AutomationToolsTab: View {
         }
         return AutomationsPage.toolGroups(
             connections: listed,
-            statuses: connections.statuses,
+            statuses: connections.listings.statuses,
             turnedOn: automation.tools.filter { $0 != Self.startTask },
             folders: connections.snapshot.folderNames,
             boundElsewhere: boundElsewhere,
@@ -79,7 +79,7 @@ struct AutomationToolsTab: View {
 
     var body: some View {
         // On the tab, not where `section` is set: that happens in several places, such as an Inbox item's button.
-        content.task { connections.listToolsOnce() }
+        content.task { connections.listings.listOnce() }
     }
 
     @ViewBuilder private var content: some View {
