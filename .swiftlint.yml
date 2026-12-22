@@ -459,10 +459,9 @@ custom_rules:
     severity: error
   settings_switch_literal:
     included: "Sources/DrakkarUI/Settings/.*\\.swift"
-    excluded: "Sources/DrakkarUI/Settings/SettingsMachinesPage\\.swift"
     regex: "\\bSettingsSwitch\\(\\s*text:\\s*\""
     excluded_match_kinds: [comment, doccomment]
-    message: "A switch of a settings page takes its sentence from the catalog (SettingsKey.x.switchSentence), so the search finds it"
+    message: "A switch of a settings page takes its sentence from the catalog (SettingsKey.x.switchSentence, or SettingsWords for a row of several switches), so the search finds it"
     severity: error
   icon_path_literal:
     included: "Sources/(DrakkarUI|Drakkar)/.*\\.swift"
