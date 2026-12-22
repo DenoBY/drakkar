@@ -632,11 +632,11 @@ final class ReviewView: FlippedView {
                 if let prefix { store?.pickBase(name, inProject: prefix) } else { store?.pickBase(name) }
             }
             item.iconColor = Theme.Color.statusRemote
-            item.monoTitle = true
+            item.titleLook.isMono = true
             item.note = note
             item.noteColor = name == current ? Theme.Color.textBody : Theme.Color.textMuted
             item.tick = name == current
-            item.indent = DesignTokens.Space.s8
+            item.nesting.indent = DesignTokens.Space.s8
             return .item(item)
         }
         var entries: [MenuEntry] = []

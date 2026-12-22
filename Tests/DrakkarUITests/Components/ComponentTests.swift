@@ -291,12 +291,12 @@ func dialogScrollsToTextViewDelegatingToBody() throws {
 @Test("A menu search shows the matching rows in their groups and reuses the rows made for an earlier key")
 func menuSearchReusesRows() throws {
     var group = MenuItem("Local")
-    group.isCollapsible = true
-    group.isCollapsed = true
+    group.nesting.isCollapsible = true
+    group.nesting.isCollapsed = true
     var entries: [MenuEntry] = [.item(group)]
     for name in ["feature/bots", "feature/billing", "fix/login"] {
         var item = MenuItem(name)
-        item.indent = 16
+        item.nesting.indent = 16
         entries.append(.item(item))
     }
     let menu = PopupMenu(entries, width: 320, searchPlaceholder: "Search branches")
@@ -320,7 +320,7 @@ func menuSearchReusesRows() throws {
 @Test("A search-only row shows only while a search matches it")
 func menuSearchOnlyRow() throws {
     var hidden = MenuItem("drakkar/agent-a1")
-    hidden.isSearchOnly = true
+    hidden.search.isOnlyFound = true
     let menu = PopupMenu([.item(MenuItem("main")), .item(hidden)], width: 320, searchPlaceholder: "Search branches")
     let field = try #require(menu.subviews.compactMap { $0 as? NSTextField }.first)
     let list = try #require(menu.subviews.compactMap { $0 as? NSScrollView }.first?.documentView)

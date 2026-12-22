@@ -127,8 +127,8 @@ enum BacklogMenus {
                 controller?.setLabel(label, of: numbers)
             }
             if let label {
-                item.monoTitle = true
-                item.titleColor = label.color
+                item.titleLook.isMono = true
+                item.titleLook.color = label.color
             }
             item.tick = tasks.allSatisfy { $0.label == label }
             return .item(item)
@@ -149,7 +149,7 @@ enum BacklogMenus {
                 controller?.toggleProject(name, of: number)
                 reopen()
             }
-            item.monoTitle = true
+            item.titleLook.isMono = true
             item.makeLeading = {
                 TickBox(isOn ? .all : .none)
             }

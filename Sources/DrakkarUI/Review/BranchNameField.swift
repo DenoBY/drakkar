@@ -163,7 +163,7 @@ final class BranchNameField: FlippedView, DialogBody, NSTextFieldDelegate {
                 self.update()
                 self.scheduleCheck()
             }
-            item.monoTitle = true
+            item.titleLook.isMono = true
             item.tick = name == type
             return .item(item)
         }

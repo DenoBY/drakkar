@@ -140,15 +140,15 @@ struct PopupSubmenuTests {
                 return child
             }
             var local = MenuItem("Local")
-            local.isCollapsible = true
+            local.nesting.isCollapsible = true
             var nested = MenuItem("feature/x")
-            nested.indent = 12
+            nested.nesting.indent = 12
             guard branch == "main" else { return [.item(project), .item(local), .item(nested)] }
             var remote = MenuItem("Remote")
-            remote.isCollapsible = true
-            remote.isCollapsed = true
+            remote.nesting.isCollapsible = true
+            remote.nesting.isCollapsed = true
             var tracking = MenuItem("origin/main")
-            tracking.indent = 12
+            tracking.nesting.indent = 12
             return [.item(project), .item(local), .item(nested), .item(remote), .item(tracking)]
         }
         let parent = PopupMenu(entries("feature/x"), width: 210)
@@ -242,9 +242,9 @@ struct PopupSubmenuTests {
     func foldCloses() throws {
         var children: [PopupMenu] = []
         var group = MenuItem("Local")
-        group.isCollapsible = true
+        group.nesting.isCollapsible = true
         var branch = MenuItem("main")
-        branch.indent = 8
+        branch.nesting.indent = 8
         branch.submenu = {
             let child = PopupMenu([.item(MenuItem("Checkout"))], width: 190)
             children.append(child)

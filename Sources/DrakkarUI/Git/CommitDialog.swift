@@ -236,7 +236,7 @@ enum CommitDialog {
                 Task { await store.pick(copy) }
             }
             item.iconColor = Theme.Color.statusRemote
-            item.monoTitle = true
+            item.titleLook.isMono = true
             item.note = copy.isMain ? "your branch" : "workspace"
             item.hint = copy.branch
             item.tick = copy === store.copy

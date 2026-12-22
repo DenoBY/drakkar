@@ -34,14 +34,14 @@ struct UISearchBenchmarks {
         var entries: [MenuEntry] = []
         for group in ["Local", "Remote"] {
             var header = MenuItem(group)
-            header.isGroup = true
-            header.isCollapsible = true
-            header.isCollapsed = true
+            header.titleLook.isGroup = true
+            header.nesting.isCollapsible = true
+            header.nesting.isCollapsed = true
             entries.append(.item(header))
             for index in 0..<300 {
                 var item = MenuItem("feature/order-\(index)-coupon")
-                item.indent = 16
-                item.monoTitle = true
+                item.nesting.indent = 16
+                item.titleLook.isMono = true
                 item.note = index % 5 == 0 ? "origin/feature/order-\(index)" : nil
                 entries.append(.item(item))
             }

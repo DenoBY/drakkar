@@ -325,7 +325,7 @@ enum ScratchHistoryMenu {
             item.tick = row.isCurrent
             item.isCurrent = row.isCurrent
             item.note = SessionDates.short(row.date, now: now, calendar: calendar)
-            item.titleColor = Theme.Color.textBody
+            item.titleLook.color = Theme.Color.textBody
             return item
         }.map(MenuEntry.item)
         if rows.isEmpty {
@@ -333,7 +333,7 @@ enum ScratchHistoryMenu {
             item.tick = true
             item.note = SessionDates.short(nil, now: now, calendar: calendar)
             item.isCurrent = true
-            item.titleColor = Theme.Color.textBody
+            item.titleLook.color = Theme.Color.textBody
             entries.append(.item(item))
         }
         if rows.count <= 1 {
