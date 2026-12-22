@@ -57,15 +57,24 @@ package struct BranchBase: Sendable, Hashable, Identifiable {
     package var kind: Kind
 }
 
+@MainActor
+package protocol NewBranchProject: GitWindowProject {
+    var main: WorkspaceModel { get }
+    var gitState: ProjectGitState { get }
+    var branchSummary: String { get }
+}
+
+extension ProjectStore: NewBranchProject {}
+
 /// New branch… ⌥⌘N: a plain branch in the main checkout; New branch in all projects… makes it in every
 /// repository of a folder of several.
 @Observable
 package final class NewBranchStore {
     /// The project whose window shows the form; weak, so a closed project is freed while the form is still kept.
-    package private(set) weak var project: ProjectStore?
+    package private(set) weak var project: (any NewBranchProject)?
     /// The projects that get the branch, each in its main checkout: ``project`` alone, or every repository
     /// of a folder of several; those still open.
-    package var projects: [ProjectStore] {
+    package var projects: [any NewBranchProject] {
         held.compactMap(\.store)
     }
     /// True for New branch in all projects….
@@ -91,7 +100,7 @@ package final class NewBranchStore {
 
     /// A project of ``projects``, held weakly as ``project`` is.
     private struct HeldProject {
-        weak var store: ProjectStore?
+        weak var store: (any NewBranchProject)?
     }
 
     /// Creates the form's model; ``load()`` lists the bases.
@@ -99,7 +108,7 @@ package final class NewBranchStore {
     /// - Parameters:
     ///   - project: The project whose main checkout gets the branch.
     ///   - base: Revision to start from instead of the current branch, such as a branch row's.
-    package init(project: ProjectStore, base: String? = nil) {
+    package init(project: any NewBranchProject, base: String? = nil) {
         self.project = project
         held = [HeldProject(store: project)]
         isForAllProjects = false
@@ -224,10 +233,10 @@ package final class NewBranchStore {
     /// Creates the branch in the main checkout of `store`.
     ///
     /// - Returns: False when git refused; ``error`` says why.
-    private func create(in store: ProjectStore) async -> Bool {
+    private func create(in store: any NewBranchProject) async -> Bool {
         let start = base.flatMap { $0.kind == .current ? nil : $0.name }
         do {
-            try await store.services.git.createBranch(name, at: start, checkout: checkout, in: store.project.root)
+            try await store.gitClient.createBranch(name, at: start, checkout: checkout, in: store.project.root)
         } catch {
             await showFailure(error, in: store)
             return false
@@ -237,7 +246,7 @@ package final class NewBranchStore {
     }
 
     /// Says what failed: git's own line, or for a long output the command, and whether the branch came to be.
-    private func showFailure(_ failure: any Error, in store: ProjectStore) async {
+    private func showFailure(_ failure: any Error, in store: any NewBranchProject) async {
         guard let long = ProjectGitState.longFailure(of: failure) else {
             error = ErrorText.of(failure)
             return
@@ -247,7 +256,7 @@ package final class NewBranchStore {
         var summary = "\(command) exited with \(long.status)."
         // `git switch -c` makes no branch when the switch itself fails: one left behind means its hook failed.
         let root = store.project.root
-        if checkout, (try? await store.services.git.branchExists(name, in: root)) == true {
+        if checkout, (try? await store.gitClient.branchExists(name, in: root)) == true {
             summary += " The branch is created; the checkout hook failed."
             await store.refreshGit()
         }

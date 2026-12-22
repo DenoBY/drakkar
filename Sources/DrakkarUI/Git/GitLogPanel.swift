@@ -339,13 +339,13 @@ final class GitLogPanel: FlippedView {
 
     /// Opens the file at `path` of the selected commit; of a merge commit against `parent`, its first when `nil`.
     private func openFile(_ path: String, against parent: String? = nil) {
-        guard let commit = store.selected, let project = store.project else { return }
+        guard let commit = store.selected, let project else { return }
         feature?.openFile(project, commit: commit, path: store.repositoryPath(of: path, in: commit), parent: parent)
     }
 
     /// Open in Review of a commit row: its double-click, ↵ and menu.
     private func openInReview(_ commit: Commit) {
-        guard let project = store.project else { return }
+        guard let project else { return }
         feature?.openInReview(project, commit: commit)
     }
 
@@ -380,7 +380,7 @@ final class GitLogPanel: FlippedView {
     }
 
     private func commitFirst() {
-        guard let project = store.project else { return }
+        guard let project else { return }
         Task {
             await feature?.showCommit(
                 project,
@@ -501,8 +501,8 @@ extension GitLogPanel: BranchTreeDelegate {
         let picked = state.branches.selection
         let target = state.branches.menuTarget(for: row)
         if state.branches.selection != picked { render() }
-        guard let target else { return }
-        let entries = feature.logBranchEntries(store, keys: target.keys, branch: target.branch, owner: target.owner)
+        guard let target, let owner = store.store(of: target.project) else { return }
+        let entries = feature.logBranchEntries(store, keys: target.keys, branch: target.branch, owner: owner)
         let menu = PopupMenu(entries, width: Metrics.rowMenuWidth)
         menu.show(in: window, anchor: nil, placement: .at(point))
     }

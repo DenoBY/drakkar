@@ -3,13 +3,25 @@ import DrakkarModel
 import DrakkarServices
 import Foundation
 
+@MainActor
+protocol BranchRenameRepository: AnyObject {
+    var gitClient: any GitClient { get }
+    var gitState: ProjectGitState { get }
+    var worktrees: ProjectWorktrees { get }
+    func originBranch(of name: String, in folder: URL) async throws -> BranchOriginFacts
+    func checkBranchName(_ name: String, renaming current: String?, in places: [BranchNamePlace]) async
+        -> PushNameCheck
+}
+
+extension ProjectStore: BranchRenameRepository {}
+
 /// Where a rename of one local branch happens, read before it starts.
 struct BranchRenameTarget {
     /// One repository the rename changes.
     struct Place {
         /// The project in the Git log of a folder of several repositories; `nil` for a single repository.
         var project: String?
-        var store: ProjectStore
+        var store: any BranchRenameRepository
         /// The repository's main checkout.
         var folder: URL
     }
@@ -236,7 +248,7 @@ extension GitLogStore {
             switch target.holder {
             case .nowhere, .main:
                 guard let place = target.places.first else { return }
-                try await place.store.services.git.renameBranch(old, to: name, in: place.folder)
+                try await place.store.gitClient.renameBranch(old, to: name, in: place.folder)
             case .copy(let copy):
                 guard let owner = target.places.first?.store else { return }
                 try await owner.worktrees.renameBranch(of: copy, from: old, to: name)
@@ -275,7 +287,7 @@ extension GitLogStore {
     {
         if let failure = await pushNewName(name, in: place, pushedBefore: false) { return failure }
         do {
-            let git = place.store.services.git
+            let git = place.store.gitClient
             let seen = try await git.fetchRemoteBranch(branch, remote: ProjectStore.originRemote, in: place.folder)
             return await deleteOnOrigin(branch, at: seen, keeping: name, in: place)
         } catch {
@@ -294,7 +306,7 @@ extension GitLogStore {
         -> BranchRenameOrigin?
     {
         do {
-            try await place.store.services.git.push(
+            try await place.store.gitClient.push(
                 PushRequest(remote: ProjectStore.originRemote, branch: name, remoteBranch: name, setUpstream: true),
                 in: place.folder
             )
@@ -316,7 +328,7 @@ extension GitLogStore {
     ) async -> BranchRenameOrigin {
         // The new name on origin is the same branch: deleting it would undo the push.
         guard let seen, branch != name else { return .renamed }
-        let git = place.store.services.git
+        let git = place.store.gitClient
         do {
             guard let kept = try await git.fetchRemoteBranch(name, remote: ProjectStore.originRemote, in: place.folder)
             else { return .failed(message: "origin no longer has \(name).", pushed: false) }
@@ -331,7 +343,7 @@ extension GitLogStore {
     /// The upstream of the local branch `name`, `nil` when git cannot tell.
     private func tracking(of name: String, in place: BranchRenameTarget.Place) async -> BranchTracking? {
         do {
-            return try await place.store.services.git.tracking(of: name, in: place.folder)
+            return try await place.store.gitClient.tracking(of: name, in: place.folder)
         } catch {
             gitLog.error("Upstream of a renamed branch unread", error: error)
             return nil

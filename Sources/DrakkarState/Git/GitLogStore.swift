@@ -102,11 +102,42 @@ package struct AuthorCount: Sendable, Hashable {
     package var commits: Int
 }
 
+@MainActor
+package protocol GitLogProject: AnyObject {
+    var project: Project { get }
+    var main: WorkspaceModel { get }
+    var repository: RepositoryState { get }
+    var gitClient: any GitClient { get }
+    var gitState: ProjectGitState { get }
+    var placeScreens: PlaceScreens? { get }
+    var windowApp: (any ProjectWindowApp)? { get }
+    var mainStop: MainStop? { get }
+    var notice: ProjectNotice? { get }
+    var rootRepositories: [RootRepository] { get }
+    var members: [ProjectStore] { get }
+    func repositoryFolder(of name: String?) -> URL?
+    /// Returns the store that reads the repository `name` of a folder of several; the project's own for `nil`.
+    func repositoryStore(named name: String?) -> ProjectStore?
+    /// Shows `notice` in the project's window; `nil` takes the shown one away.
+    func show(gitLogNotice notice: ProjectNotice?)
+}
+
+extension ProjectStore: GitLogProject {
+    package func repositoryStore(named name: String?) -> ProjectStore? {
+        guard let name else { return self }
+        return rootRepositories.first { $0.project.name == name }?.store
+    }
+
+    package func show(gitLogNotice notice: ProjectNotice?) {
+        self.notice = notice
+    }
+}
+
 /// The Git log panel ⌘9: branches, commits with the graph, the files of the selected commit.
 @Observable
 package final class GitLogStore {
     /// The project; weak, so a closed project is freed while its panel model is still kept.
-    package private(set) weak var project: ProjectStore?
+    package private(set) weak var project: (any GitLogProject)?
     package var filters = LogFilters() {
         didSet {
             guard filters != oldValue else { return }
@@ -196,7 +227,7 @@ package final class GitLogStore {
     static let typingPause = Duration.milliseconds(150)
 
     /// Creates the panel's model; ``reload()`` fills it.
-    package init(project: ProjectStore, services: GitScreenServices) {
+    package init(project: any GitLogProject, services: GitScreenServices) {
         self.project = project
         madeWith = services
     }
@@ -249,7 +280,7 @@ package final class GitLogStore {
     }
 
     /// Reads the refs and the commits of a project of one repository; a plain folder has none.
-    private func reloadRepository(of project: ProjectStore, generation current: Int) async {
+    private func reloadRepository(of project: any GitLogProject, generation current: Int) async {
         guard project.repository.isGit else {
             refs = []
             loaded = []
@@ -258,7 +289,7 @@ package final class GitLogStore {
             return
         }
         let root = project.project.root
-        let git = project.services.git
+        let git = project.gitClient
         // It does not throw: an error leaves no branch merged rather than failing the log.
         async let mergedRead = Self.mergedBranches(in: root, git: git)
         do {
@@ -271,7 +302,8 @@ package final class GitLogStore {
                 merged = MergedBranches()
                 return
             }
-            async let defaultBranchRead: Void = project.gitState.refreshDefaultBranch()
+            let gitState = project.gitState
+            async let defaultBranchRead: Void = gitState.refreshDefaultBranch()
             let refs = try await git.refs(in: root)
             let wanted = filters.gitSide
             var query = Self.query(for: wanted, now: Date(), limit: readLimit)
@@ -524,7 +556,7 @@ package final class GitLogStore {
         guard let project, let folder = project.repositoryFolder(of: name) else { return [] }
         let prefix = self.prefix(of: name)
         do {
-            return try await project.services.git.changedFiles(.commit(hash), in: folder)
+            return try await project.gitClient.changedFiles(.commit(hash), in: folder)
                 .map { GitFileEntry(change: $0, prefix: prefix) }
         } catch is CancellationError {
             return []
@@ -608,7 +640,7 @@ package final class GitLogStore {
     /// The store of the repository `operation` stopped in: a project's of a folder of several, else the
     /// project's own, whose git then tells the stop changed since it was shown.
     private func repository(of operation: GitOperation) -> ProjectStore? {
-        guard let stop = project?.mainStop, stop.operation.isSameStop(as: operation) else { return project }
+        guard let stop = project?.mainStop, stop.operation.isSameStop(as: operation) else { return store(of: nil) }
         return stop.store
     }
 
@@ -624,9 +656,11 @@ package final class GitLogStore {
     package func abortOperation(_ operation: GitOperation) async {
         guard let project, let stopped = repository(of: operation) else { return }
         if let failure = await stopped.gitState.abortOperation(operation, in: stopped.main) {
-            project.notice = .failure(
-                title: "\(OperationText.capitalized(operation.kind.noun)) not aborted",
-                detail: failure
+            project.show(
+                gitLogNotice: .failure(
+                    title: "\(OperationText.capitalized(operation.kind.noun)) not aborted",
+                    detail: failure
+                )
             )
         }
         await reload()
@@ -637,10 +671,12 @@ package final class GitLogStore {
     package func continueOperation(_ operation: GitOperation) async {
         guard let project, let stopped = repository(of: operation) else { return }
         if let failure = await stopped.gitState.continueOperation(operation, in: stopped.main) {
-            project.notice = .failure(
-                title: operation.isRebase
-                    ? "Rebase not continued" : "\(OperationText.capitalized(operation.kind.noun)) not finished",
-                detail: failure
+            project.show(
+                gitLogNotice: .failure(
+                    title: operation.isRebase
+                        ? "Rebase not continued" : "\(OperationText.capitalized(operation.kind.noun)) not finished",
+                    detail: failure
+                )
             )
         }
         await reload()
@@ -651,7 +687,7 @@ package final class GitLogStore {
     package func skipOperation(_ operation: GitOperation) async {
         guard let project, let stopped = repository(of: operation) else { return }
         if let failure = await stopped.gitState.skipOperation(operation, in: stopped.main) {
-            project.notice = .failure(title: "Rebase not skipped", detail: failure)
+            project.show(gitLogNotice: .failure(title: "Rebase not skipped", detail: failure))
         }
         await reload()
     }

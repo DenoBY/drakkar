@@ -6,6 +6,43 @@ import Observation
 /// The log of the Git screens' stores.
 let gitLog = DrakkarLog(.git)
 
+@MainActor
+package protocol CommitProject: GitCommandProject {
+    var main: WorkspaceModel { get }
+    var workspaces: [WorkspaceModel] { get }
+    var mainName: String { get }
+    var branchSummary: String { get }
+    var dialog: ProjectDialog? { get }
+    var viewState: ProjectViewState { get }
+    var gitState: ProjectGitState { get }
+    var creations: WorkspaceCreation { get }
+    var windowApp: (any ProjectWindowApp)? { get }
+    func projects(of copy: WorkspaceModel) -> [CopyProject]
+    func copyStatus(of project: CopyProject, in copy: WorkspaceModel, among projects: [CopyProject]) async throws
+        -> StatusSnapshot
+    func refreshGit(of project: CopyProject) async
+    func conflictMerge(_ path: String, of operation: GitOperation, in copy: URL)
+        async throws(ConflictMergeFailure) -> ConflictMerge
+    func applyConflictMerge(_ merge: ConflictMerge, text: String) async -> String?
+    func conflictPick(_ path: String, of operation: GitOperation, in copy: URL)
+        async throws(ConflictPickFailure) -> ConflictPick?
+    func resolveConflict(_ pick: ConflictPick, choosing choice: ConflictChoice) async -> String?
+}
+
+extension ProjectStore: CommitProject {
+    package func copyStatus(
+        of project: CopyProject,
+        in copy: WorkspaceModel,
+        among projects: [CopyProject]
+    ) async throws -> StatusSnapshot {
+        try await status(of: project, in: copy, among: projects)
+    }
+
+    package func refreshGit(of project: CopyProject) async {
+        await store(of: project)?.refreshGit()
+    }
+}
+
 /// The Commit window: one copy's changes, the diff of one file, the message and Amend.
 @Observable
 package final class CommitStore {
@@ -17,7 +54,7 @@ package final class CommitStore {
     }
 
     /// The project; weak, so a closed project is freed while its window or its commit is still kept.
-    package private(set) weak var project: ProjectStore?
+    package private(set) weak var project: (any CommitProject)?
     /// The copy committed in: the main checkout or a workspace.
     package private(set) var copy: WorkspaceModel
     package private(set) var phase = Phase.loading
@@ -86,7 +123,7 @@ package final class CommitStore {
     ///   - allFiles: Checks every file, untracked ones included, as for a first commit.
     ///   - message: Message to start with.
     package init(
-        project: ProjectStore,
+        project: any CommitProject,
         copy: WorkspaceModel? = nil,
         services: GitScreenServices,
         allFiles: Bool,
@@ -97,7 +134,7 @@ package final class CommitStore {
         self.project = project
         self.copy = copy ?? project.main
         self.services = services
-        git = project.services.git
+        git = project.gitClient
         checkEverything = allFiles
         self.message = message ?? ""
     }
@@ -277,11 +314,11 @@ package final class CommitStore {
     private func snapshot(
         of places: [CopyProject],
         in copy: WorkspaceModel,
-        project: ProjectStore
+        project: any CommitProject
     ) async throws -> Snapshot {
         var read = Snapshot()
         for place in places {
-            let status = try await project.status(of: place, in: copy, among: places)
+            let status = try await project.copyStatus(of: place, in: copy, among: places)
             let stats = try await git.numstat(.workingTree, paths: [], in: place.folder)
             let split = Self.entries(from: status.changes, stats: stats)
             let operation = try await git.operationInProgress(in: place.folder)
@@ -571,7 +608,7 @@ package final class CommitStore {
         await finishOperation { project, _ in await project.resolveConflict(pick, choosing: choice) }
     }
 
-    private func finishOperation(_ run: (ProjectStore, WorkspaceModel) async -> String?) async {
+    private func finishOperation(_ run: @MainActor (any CommitProject, WorkspaceModel) async -> String?) async {
         guard let project, phase == .ready else { return }
         phase = .committing
         let copy = copy
@@ -645,7 +682,7 @@ package final class CommitStore {
         }
         projectCommits = results
         for place in groups.map(\.project) {
-            await project?.store(of: place)?.refreshGit()
+            await project?.refreshGit(of: place)
         }
         guard !failures.isEmpty else {
             phase = .ready
