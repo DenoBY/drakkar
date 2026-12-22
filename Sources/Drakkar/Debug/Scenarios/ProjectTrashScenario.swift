@@ -18,6 +18,7 @@ enum ProjectTrashScenario {
             "Sources/DrakkarState/App/KnownProjects+Removal.swift",
             "Sources/DrakkarServices/Persistence/TrashedProjectRecord.swift",
             "Sources/DrakkarUI/Welcome/ProjectRowMenu.swift",
+            "Sources/DrakkarState/App/ProjectRowApp.swift",
             "Sources/DrakkarUI/Welcome/ProjectTrashDialog.swift",
             "Sources/DrakkarUI/Window/ProjectPickerMenu.swift",
             "Sources/DrakkarUI/Window/ProjectClosing.swift",

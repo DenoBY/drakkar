@@ -25,6 +25,7 @@ enum UpdatesScenario {
         block: .settings,
         covers: ScenarioPaths(
             "Sources/DrakkarState/App/AppUpdates.swift",
+            "Sources/DrakkarState/App/UpdateWindowApp.swift",
             "Sources/DrakkarCore/Updates/",
             "Sources/DrakkarUI/Updates/",
             "Sources/DrakkarUI/Notices/NoticePresenter+Updates.swift",

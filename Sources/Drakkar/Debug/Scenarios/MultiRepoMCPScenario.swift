@@ -32,6 +32,7 @@ enum MultiRepoMCPScenario {
             "Sources/DrakkarModel/JSON/",
             "Sources/DrakkarModel/LSP/",
             "Sources/DrakkarModel/Text/",
+            "Sources/DrakkarState/Agents/AgentToolsApp.swift",
             "Sources/DrakkarState/Agents/AgentWorkspaceBroker.swift",
             "Sources/DrakkarState/Agents/AgentWorkspaceBroker+Create.swift",
             "Sources/DrakkarState/Agents/AgentWorkspaceBroker+Projects.swift",
