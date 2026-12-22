@@ -101,7 +101,7 @@ extension HostEngine {
             parent: caller.key,
             children: orders.compactMap { try? $0.get() }
         )
-        return applying(.createChildren(apply), words: .create(words), for: window.call)
+        return tools.applies.applying(.createChildren(apply), words: .create(words), for: window.call)
     }
 
     /// The answer to the window's report of the children it made for the call `words` tells of.
@@ -135,7 +135,7 @@ extension HostEngine {
     /// Ends the calls whose children the client `origin`, gone, was making: nothing reports them any more, and a call
     /// waiting for them gets that its workspaces were not created.
     func createsClientGone(_ origin: String) {
-        for pending in applies.pending.values where pending.origin == origin {
+        for pending in tools.applies.pending.values where pending.origin == origin {
             if case .create(let words) = pending.words { words.report.finish() }
         }
         childStarts.calls = childStarts.calls.filter { $0.value.origin != origin }
@@ -390,7 +390,7 @@ extension HostEngine {
         if ContinuousClock.now - answeredAt < window { return true }
         let runs = await runLog.load()
         let groups = await groups.load()
-        let running = runningSetups()
+        let running = tools.settings.runningSetups()
         let now = Date()
         for path in entries.compactMap({ $0["path"]?.stringValue }) {
             let folder = PathKey.normalized(path)

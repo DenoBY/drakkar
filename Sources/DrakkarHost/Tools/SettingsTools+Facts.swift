@@ -9,13 +9,16 @@ import DrakkarProtocol
 
 // What `workspace_settings` reads of a project on the machine's own disk: which lines of the copy list git ignores or
 // sees, what of `.drakkar/workspace/` Drakkar brings, and whether the project's file is Kept local.
-extension HostEngine {
-    /// The project's machine as its agent knows it, in the tools' words.
-    var toolMachine: String { role.machine.name }
+extension SettingsTools {
     /// Where Drakkar's own settings of the project are kept, in the tools' words: on the user's Mac, this one or not.
-    var ownSettings: String { role.machine == .server ? "The user's Mac" : "This Mac" }
+    private static func ownSettings(of machine: AutomationToolMachine) -> String {
+        machine == .server ? "The user's Mac" : "This Mac"
+    }
+
     /// Where the copy list of Drakkar's own settings is read from, in the tools' words.
-    var ownListPlace: String { role.machine == .server ? "the user's Mac" : "this Mac" }
+    private static func ownListPlace(of machine: AutomationToolMachine) -> String {
+        machine == .server ? "the user's Mac" : "this Mac"
+    }
 
     /// The project at `root` with its settings and preferences, for the settings tools.
     struct SettingsProject: Sendable {
@@ -28,8 +31,9 @@ extension HostEngine {
 
     /// `workspace_settings` of one project: where its settings are kept, its commands and whether they run, the copy
     /// list with what each line does, what Drakkar brings itself and what waits for the user's Allow.
-    func settingsObject(of project: SettingsProject) async -> [String: JSONValue] {
-        let settings = await maker.settings(of: project.root, preferences: project.preferences)
+    func settingsObject(of project: SettingsProject, on engine: isolated HostEngine) async -> [String: JSONValue] {
+        let machine = engine.role.machine
+        let settings = await engine.maker.settings(of: project.root, preferences: project.preferences)
         let inFile = if case .repository = settings.commandSource { true } else { false }
         let list = settings.copyList
         let marked = list.rows(marked: project.preferences.pendingLines)
@@ -38,13 +42,18 @@ extension HostEngine {
             of: project,
             sync: settings.sync,
             copied: pendingCopy.isEmpty ? [] : settings.copy,
-            marked: marked
+            marked: marked,
+            on: engine
         )
-        let folder = await drakkarFolder(in: project.root)
-        let sharing = await fileSharing(of: project.root)
+        let folder = await drakkarFolder(in: project.root, on: engine)
+        let sharing = await fileSharing(of: project.root, on: engine)
         var object: [String: JSONValue] = [
             "stored_in": .string(
-                WorkspaceSettingsWords.storedIn(inFile: inFile, sharing: sharing, ownSettings: ownSettings)
+                WorkspaceSettingsWords.storedIn(
+                    inFile: inFile,
+                    sharing: sharing,
+                    ownSettings: Self.ownSettings(of: machine)
+                )
             ),
             "setup": settings.setup.map(JSONValue.string) ?? .null,
             "full_setup": settings.fullSetup.map(JSONValue.string) ?? .null,
@@ -54,12 +63,14 @@ extension HostEngine {
                     WorkspaceSettingsWords.copyEntry(
                         of: $0,
                         lines: lines,
-                        machine: toolMachine,
+                        machine: machine.name,
                         shared: settings.shared.contains($0.path)
                     )
                 }
             ),
-            "copy_read_from": .string(inFile ? WorkspaceConfig.relativePath : settings.copyListFile ?? ownListPlace),
+            "copy_read_from": .string(
+                inFile ? WorkspaceConfig.relativePath : settings.copyListFile ?? Self.ownListPlace(of: machine)
+            ),
             "presets": .array(WorkspaceSettingsWords.presets(of: list)),
             "brought_by_drakkar": .array(
                 WorkspaceSettingsWords.brought(folder: folder, inFile: inFile, sharing: sharing)
@@ -92,16 +103,18 @@ extension HostEngine {
         of project: SettingsProject,
         sync: [String],
         copied: [String],
-        marked: [CopyRow]
+        marked: [CopyRow],
+        on engine: isolated HostEngine
     ) async -> CopyListFacts {
         let root = project.root
         let lines = sync.filter(WorkspaceCopyList.namesOnePath)
+        let deleter = engine.deleter
         let allPresets = deleter.agents.presets
         let presets = allPresets.map(\.path)
         let asked = lines.map(WorkspaceCopyList.normalizedPath) + presets
         let plain = project.isPlain
-        let list = maker.copier.list
-        let log = platform.log
+        let list = engine.maker.copier.list
+        let log = engine.platform.log
         let ignored = plain ? Set(asked) : await list.ignoredPaths(asked, in: root, log: log)
         let visible = plain ? [] : await deleter.settings.visibleToGit(asked, in: root)
         let copyVisible =
@@ -126,16 +139,17 @@ extension HostEngine {
     }
 
     /// What the project's `.drakkar/workspace/` holds, and whether git tracks any of it.
-    func drakkarFolder(in root: URL) async -> DrakkarFolderFiles {
-        let files = await deleter.settings.drakkarFolderFiles(in: root)
-        let git = deleter.git
+    func drakkarFolder(in root: URL, on engine: isolated HostEngine) async -> DrakkarFolderFiles {
+        let files = await engine.deleter.settings.drakkarFolderFiles(in: root)
+        let git = engine.deleter.git
         return await DrakkarFolderFiles.read(files: files) {
             try await git.trackedFiles(under: [DrakkarFolder.workspacePath], in: root)
         }
     }
 
     /// Whether `.drakkar/workspace/` of the project at `root` is kept out of git: Kept local.
-    func fileSharing(of root: URL) async -> WorkspaceFileSharing {
+    func fileSharing(of root: URL, on engine: isolated HostEngine) async -> WorkspaceFileSharing {
+        let deleter = engine.deleter
         guard let exclude = try? await deleter.git.gitPath("info/exclude", in: root) else { return .committed }
         return await deleter.settings.excludedDrakkarFolder(excludeFile: exclude).isExcluded ? .keptLocal : .committed
     }

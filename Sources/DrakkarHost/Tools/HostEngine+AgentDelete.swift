@@ -131,7 +131,7 @@ extension HostEngine {
     /// What runs in `target` that keeps a Delete from it: as the window's rows show it being made or deleted, else as
     /// the engine counts creations and removals; the setups the engine and its clients run, and those the window told.
     private func running(in target: AgentDeleteTarget, rows: WorkspaceRowsFacts?) async -> WorkspaceHold? {
-        let now = await runningNow()
+        let now = await tools.settings.runningNow(on: self)
         let busy = { (key: String) in rows?.row(at: key)?.busy }
         let creating = rows == nil ? now.creating.contains(target.key) : busy(target.key) == .creating
         guard let record = target.group else {

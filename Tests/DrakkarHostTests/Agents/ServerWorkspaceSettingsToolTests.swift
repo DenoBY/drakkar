@@ -164,7 +164,7 @@ struct ServerWorkspaceSettingsToolTests {
         let delete = await server.call(DrakkarMCPTools.deleteWorkspace, #"{"workspace":"fix-it"}"#)
         #expect(delete.isError, "\(delete.text)")
         await server.engine.clientScript(request, running: false)
-        #expect(await server.engine.runningSetups().isEmpty)
+        #expect(await server.engine.isolated { $0.tools.settings.runningSetups() }.isEmpty)
         following.cancel()
         await server.finish()
     }
@@ -176,9 +176,9 @@ struct ServerWorkspaceSettingsToolTests {
         try await Self.approve(on: server)
         _ = await server.create(#"[{"task":"Fix it.","name":"fix-it"}]"#)
         // The new workspace's setup runs on the engine, for its agent: a client's Stop ends it there.
-        let key = try #require(await eventuallyRead { await server.engine.runningSetups().keys.first })
+        let key = try #require(await eventuallyRead { await server.engine.isolated { $0.tools.settings.runningSetups() }.keys.first })
         _ = try await server.client.call(.agentSetupStop, AgentSetupStopParams(workspace: key))
-        #expect(await eventually { await server.engine.runningSetups().isEmpty })
+        #expect(await eventually { await server.engine.isolated { $0.tools.settings.runningSetups() }.isEmpty })
         await server.finish()
     }
 
@@ -194,7 +194,7 @@ struct ServerWorkspaceSettingsToolTests {
         #expect(tried.text.contains(#""workspace":"setup-trial-1""#), "\(tried.text)")
         #expect(tried.text.contains(#""exit_status":0"#), "\(tried.text)")
         #expect(tried.text.contains(WorkspaceSettingsWords.trialTeardown.trimming(.whitespaces)), "\(tried.text)")
-        #expect(await server.engine.settingsRuns.trials.isEmpty)
+        #expect(await server.engine.isolated { $0.tools.settings.runs.trials.isEmpty })
         await server.finish()
     }
 
@@ -289,7 +289,7 @@ struct ServerWorkspaceSettingsToolTests {
         #expect(await eventually { await !server.engine.subscribers(of: .agentStarts).isEmpty })
         let refused = await server.call(WorkspaceSettingsMCPTools.saveWorkspaceSettings, #"{"setup":"npm ci"}"#)
         #expect(refused.isError && refused.text.hasPrefix("Nothing was saved"), "\(refused.text)")
-        #expect(await server.engine.settingsRuns.saves.isEmpty)
+        #expect(await server.engine.isolated { $0.tools.settings.runs.saves.isEmpty })
         following.cancel()
         await server.finish()
     }

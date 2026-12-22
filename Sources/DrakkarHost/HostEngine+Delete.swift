@@ -343,7 +343,7 @@ extension HostEngine {
     /// those it told before.
     func tell(_ params: WorkspaceDialogsParams, by origin: String) {
         deletes.dialogs[origin] = params.dialogs.isEmpty ? nil : params.dialogs
-        settingsRuns.toldRunning[origin] = params.running
+        tools.settings.tellRunning(params.running, by: origin)
     }
 
     /// Answers what a client tells of its Deletes — its answer to an ask, the dialogs it has open — on the engine as the

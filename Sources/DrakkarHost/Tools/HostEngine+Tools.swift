@@ -15,7 +15,7 @@ import DrakkarProtocol
 extension HostEngine {
     /// The tools the engine answers only for an agent's own call to `/mcp`: the workspace settings tool that saves the
     /// settings, which the Mac owns.
-    static let agentOnlyToolNames = workspaceToolNames.union(settingsToolNames).subtracting(clientToolNames)
+    static let agentOnlyToolNames = workspaceToolNames.union(SettingsTools.names).subtracting(clientToolNames)
 
     /// The workspace and workspace settings tools the engine answers for the Mac's window too: what only the window
     /// knows comes as ``PaneToolFacts``, and what only it can do it applies
@@ -80,7 +80,7 @@ extension HostEngine {
         let noTool = AgentToolAnswer(text: DrakkarMCPTools.noTool(params.tool), isError: true)
         switch params.context {
         case .applied(let applied, let rows):
-            return await answerApplied(applied, origin: origin, agentID: params.agentID, rows: rows)
+            return await tools.applies.answer(applied, origin: origin, agentID: params.agentID, rows: rows, on: self)
         case .scratch(let facts):
             return await answerScratchCall(params, facts: facts, origin: origin, agent: agent)
         case .pane(.flow), .pane(.connection):

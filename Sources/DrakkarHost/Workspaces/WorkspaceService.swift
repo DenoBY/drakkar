@@ -353,7 +353,7 @@ struct WorkspaceService: CallService {
         case .runScript(let script):
             let engine = try? link.engine()
             return run(script.id) { job in
-                // The engine counted the run as its call came (``HostEngine/noteScriptRun(_:_:)``).
+                // The engine counted the run as its call came (``SettingsTools/noteScriptRun(_:_:)``).
                 await Self.runClientScript(script, maker: maker, engine: engine) {
                     job.keep(.event(.started(command: $0)))
                 }

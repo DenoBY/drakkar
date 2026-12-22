@@ -514,7 +514,7 @@ extension HostEngine {
         if let run = await runLog.load().workspaces[workspace.key]?.fullSetup {
             object["last_run"] = .object(WorkspaceSettingsWords.setupRun(run))
         }
-        if await runningNow().at(workspace.key) == .fullSetup { object["now"] = "running" }
+        if await tools.settings.runningNow(on: self).at(workspace.key) == .fullSetup { object["now"] = "running" }
         return object
     }
 
@@ -556,7 +556,7 @@ extension HostEngine {
     }
 
     private func shown(_ rows: WorkspaceRowsFacts?) async -> Shown {
-        Shown(rows: rows, now: await runningNow(), runs: await runLog.load())
+        Shown(rows: rows, now: await tools.settings.runningNow(on: self), runs: await runLog.load())
     }
 
     /// `list_workspaces`: the caller's workspace, its parent, its children and their siblings, in the order of the
@@ -745,7 +745,7 @@ extension HostEngine {
         let worst = Self.worstEnd.lazy.compactMap { setup in
             ended.first { WorkspaceToolFacts.Setup(endOf: $0) == setup }.map { (setup, $0) }
         }.first
-        let running = runningSetups()
+        let running = tools.settings.runningSetups()
         let setup: WorkspaceToolFacts.Setup =
             if keys.contains(where: { childStarts.waiting[$0] != nil }) || childStarts.waiting[workspace.key] != nil {
                 .waitingForApproval

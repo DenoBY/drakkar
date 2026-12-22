@@ -541,14 +541,14 @@ extension HostEngine {
         let folderKey = PathKey.normalized(folder)
         let projects = start.group?.projects
         var ran = GroupSetupsRan()
-        defer { markRunning(folderKey, nil) }
+        defer { tools.settings.markRunning(folderKey, nil, on: self) }
         for setup in setups {
             // Stop setup of the folder: the projects after the one it stopped do not run.
-            if settingsRuns.stopped.contains(folderKey) { break }
+            if tools.settings.isStopped(folderKey) { break }
             let key = PathKey.normalized(setup.member.worktree)
             // Running from now on for the settings tools and Delete.
-            markRunning(folderKey, RunningSetup(isFull: false, command: setup.command))
-            markRunning(key, RunningSetup(isFull: false, command: setup.command))
+            tools.settings.markRunning(folderKey, RunningSetup(isFull: false, command: setup.command), on: self)
+            tools.settings.markRunning(key, RunningSetup(isFull: false, command: setup.command), on: self)
             let request = ScriptRequest(
                 script: .setup,
                 workspace: setup.member.worktree,
@@ -556,10 +556,10 @@ extension HostEngine {
                 preferences: setup.preferences,
                 variables: .marker(projects: projects)
             )
-            let result = await runStoppable(as: [folderKey, key]) { [maker] in
+            let result = await tools.settings.runStoppable(as: [folderKey, key], on: self) { [maker] in
                 await maker.run(request, started: { _ in })
             }
-            markRunning(key, nil)
+            tools.settings.markRunning(key, nil, on: self)
             // Re-check after await: the workspace may have been deleted while the setup ran.
             guard Self.isThere(start) else { return nil }
             guard let result else { continue }
@@ -666,7 +666,7 @@ extension HostEngine {
         )
         if let window {
             let apply = WorkspaceToolApply.AddProject(workspace: workspace.key, project: root.path)
-            return applying(.addProject(apply), words: .addProject(words), for: window)
+            return tools.applies.applying(.addProject(apply), words: .addProject(words), for: window)
         }
         let outcome: WorkspaceToolApplied.Outcome =
             switch await addProject(root, to: group, named: workspace.name, in: project) {
@@ -828,7 +828,7 @@ extension HostEngine {
             await runLog.change(.record(notRun, as: .setup, workspace: key))
             return notRun
         }
-        markRunning(key, RunningSetup(isFull: false, command: setup))
+        tools.settings.markRunning(key, RunningSetup(isFull: false, command: setup), on: self)
         let request = ScriptRequest(
             script: .setup,
             workspace: worktree,
@@ -836,8 +836,10 @@ extension HostEngine {
             preferences: preferences,
             variables: .marker(projects: projects)
         )
-        let ran = await runStoppable(as: [key]) { [maker] in await maker.run(request, started: { _ in }) }
-        markRunning(key, nil)
+        let ran = await tools.settings.runStoppable(as: [key], on: self) { [maker] in
+            await maker.run(request, started: { _ in })
+        }
+        tools.settings.markRunning(key, nil, on: self)
         guard let ran else { return nil }
         await runLog.change(.record(ran.run, as: .setup, workspace: key))
         return ran.run

@@ -105,10 +105,6 @@ package actor HostEngine {
     let maker: DiskWorkspaceMaker
     /// The workspaces the agents create and the agents the engine starts in them (`HostEngine+WorkspaceCreate`).
     var childStarts: EngineChildStarts
-    /// The setups, trials and saves of the agents' workspace settings tools (`HostEngine+SettingsTools`).
-    var settingsRuns = EngineSettingsRuns()
-    /// What clients' windows apply for their agents' tools, and the answers to their reports (`HostEngine+ToolApply`).
-    var applies = EngineApplies()
     /// The merges whose askers no longer wait for them.
     nonisolated let mergeStops = MergeStops()
     /// The last runs of the projects' setup and teardown.
@@ -485,7 +481,7 @@ package actor HostEngine {
             send(RPCFailure(id: id, error: error), on: client.connection)
             return
         }
-        noteScriptRun(method, incoming.message)
+        tools.settings.noteScriptRun(method, incoming.message)
         let call = HostCall(
             method: method,
             message: incoming.message,
@@ -985,8 +981,8 @@ package actor HostEngine {
         // end of one it replaced may come after the next one's handshake.
         if !clients.values.contains(where: { $0.origin == client.origin }) {
             deleteClientGone(client.origin)
-            settingsClientGone(client.origin)
-            appliesClientGone(client.origin)
+            tools.settings.clientGone(client.origin, on: self)
+            tools.applies.clientGone(client.origin, on: self)
         }
         for task in client.running.values {
             task.cancel()

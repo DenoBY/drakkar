@@ -74,10 +74,8 @@ struct RunningNowTests {
                 variables: .marker(projects: nil)
             )
             let run = WorkspaceCall.runScript(request: request)
-            await server.engine.noteScriptRun(
-                run.method,
-                try RPCCoding.encode(RPCRequest(id: RequestID(rawValue: 7), method: run.method, params: run))
-            )
+            let frame = try RPCCoding.encode(RPCRequest(id: RequestID(rawValue: 7), method: run.method, params: run))
+            await server.engine.isolated { $0.tools.settings.noteScriptRun(run.method, frame) }
             // Its own agent, still at work, asks: another agent at work there would refuse first.
             let delete = await server.call(DrakkarMCPTools.deleteWorkspace, as: started.agentID)
             #expect(delete.isError)
@@ -114,15 +112,18 @@ struct RunningNowTests {
             }
         }
         let key = try #require(
-            await eventuallyRead { started.withLock { $0 } ? await engine.runningSetups().keys.first : nil }
+            await eventuallyRead { () -> String? in
+                guard started.withLock({ $0 }) else { return nil }
+                return await engine.isolated { $0.tools.settings.runningSetups() }.keys.first
+            }
         )
         #expect(await engine.runningNow().at(key) == .command)
-        #expect(await engine.runningSetups()[key]?.command == "sleep 30")
+        #expect(await engine.isolated { $0.tools.settings.runningSetups() }[key]?.command == "sleep 30")
         creating.cancel()
         let made = try await creating.value
         #expect(PathKey.normalized(made.prepared.workspace.path) == key)
         #expect(await engine.runningNow().at(key) == nil)
-        #expect(await engine.runningSetups().isEmpty)
+        #expect(await engine.isolated { $0.tools.settings.runningSetups() }.isEmpty)
         await server.finish()
     }
 
@@ -139,11 +140,11 @@ struct RunningNowTests {
         )
         let run = WorkspaceCall.runScript(request: request)
         let frame = try RPCCoding.encode(RPCRequest(id: RequestID(rawValue: 7), method: run.method, params: run))
-        await server.engine.noteScriptRun(WorkspaceCall.runsLoad.method, frame)
+        await server.engine.isolated { $0.tools.settings.noteScriptRun(WorkspaceCall.runsLoad.method, frame) }
         #expect(await server.engine.runningNow().at(PathKey.normalized(workspace)) == nil)
-        await server.engine.noteScriptRun(run.method, frame)
+        await server.engine.isolated { $0.tools.settings.noteScriptRun(run.method, frame) }
         #expect(await server.engine.runningNow().at(PathKey.normalized(workspace)) == .command)
-        #expect(await server.engine.runningSetups().isEmpty)
+        #expect(await server.engine.isolated { $0.tools.settings.runningSetups() }.isEmpty)
         await server.finish()
     }
 

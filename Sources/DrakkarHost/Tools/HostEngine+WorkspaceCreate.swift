@@ -200,7 +200,7 @@ extension HostEngine {
                 PathKey.normalized($0.workspace.folder) == key
             }) {
                 status = "created"
-            } else if runningSetups()[key] != nil {
+            } else if tools.settings.runningSetups()[key] != nil {
                 status = "setting_up"
             } else if let group = groups.first(where: { PathKey.normalized($0.folder) == key }) {
                 status = Self.groupStatus(of: group, in: runs)
@@ -640,9 +640,11 @@ extension HostEngine {
             variables: .marker(projects: nil)
         )
         // Running from now on for the settings tools: no second setup starts there meanwhile.
-        markRunning(key, RunningSetup(isFull: false, command: settings.setup ?? ""))
-        let ran = await runStoppable(as: [key]) { [maker] in await maker.run(request, started: { _ in }) }
-        markRunning(key, nil)
+        tools.settings.markRunning(key, RunningSetup(isFull: false, command: settings.setup ?? ""), on: self)
+        let ran = await tools.settings.runStoppable(as: [key], on: self) { [maker] in
+            await maker.run(request, started: { _ in })
+        }
+        tools.settings.markRunning(key, nil, on: self)
         // Re-check after await: the workspace may have been deleted while its setup ran.
         guard Self.isThere(start) else { return }
         guard let ran else {
@@ -813,7 +815,7 @@ extension HostEngine {
             "started": Self.json(Array(childStarts.started.values)),
             "waiting": Self.json(childStarts.waiting.values.map(\.wait)),
             "running": Self.json(
-                settingsRuns.running.map {
+                tools.settings.runs.running.map {
                     HostRunningSetup(workspace: $0.key, isFull: $0.value.isFull, command: $0.value.command)
                 }
             ),
