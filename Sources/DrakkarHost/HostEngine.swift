@@ -698,7 +698,7 @@ package actor HostEngine {
                 ServiceGroup.Entry("the engine's work", waits: processStop) { await background.ended() },
                 ServiceGroup.Entry("the session index", waits: .toEnd) { await sessionIndex.saveIndex() },
                 ServiceGroup.Entry("the clients' connections", waits: processStop) { await self.closeClients() },
-                ServiceGroup.Entry("the lists of workspaces", waits: stop) { await lists.unfollowAll() },
+                ServiceGroup.Entry("the lists of workspaces", waits: stop) { await lists.stop() },
             ],
             log: platform.log
         )

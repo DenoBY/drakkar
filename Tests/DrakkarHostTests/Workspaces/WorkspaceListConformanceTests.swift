@@ -100,6 +100,8 @@ extension HostSuites.HostConformanceTests {
 
         await host.engine.stop()
         #expect(await host.engine.followedFolders(of: fixture.repository).isEmpty)
+        _ = try await host.engine.lists.list(fixture.repository, origin: EngineWork.workOrigin)
+        #expect(await host.engine.followedFolders(of: fixture.repository).isEmpty)
     }
 
     /// The next event of a list's change, skipping the topic's others.
