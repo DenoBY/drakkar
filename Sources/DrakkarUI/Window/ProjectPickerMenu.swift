@@ -678,6 +678,7 @@ private final class PickerRowView: Surface, PickerHighlightable {
         self.dot = dot.map { StatusDotView($0, diameter: Metrics.dotLarge) }
         self.when = when.map { TextLabel($0, style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted) }
         self.when?.alignment = .right
+        // swiftlint:disable:next menu_row_by_hand - the row turns into a name field, which a menu row cannot
         check = MenuTick.label(isCurrent)
         super.init(cornerRadius: DesignTokens.Radius.sm)
         showsPointingHand = true

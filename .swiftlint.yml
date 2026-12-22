@@ -449,12 +449,29 @@ custom_rules:
     excluded_match_kinds: [comment, doccomment]
     message: "A radio ring is the kit's (KitRadio in SwiftUI, RadioRing in AppKit; sizes in RadioMetrics)"
     severity: error
+  empty_state_by_hand:
+    included: "Sources/DrakkarUI/.*\\.swift"
+    excluded:
+      - "Sources/DrakkarUI/(Components|Theme)/.*"
+      # The title in the middle of a window's title bar.
+      - "Sources/DrakkarUI/App/AppChrome\\.swift"
+    regex: "\\.multilineTextAlignment\\(\\.center\\)|\\b\\w*[tT]itle\\??\\.alignment = \\.center\\b|\\b(IconView|MachineIcon|SettingsIcon)\\([^\\n]*\\b\\w*[eE]mpty\\w*|\\bEmptyStateMetrics\\."
+    excluded_match_kinds: [comment, doccomment]
+    message: "An empty area says so with EmptyStateView (KitEmptyState in SwiftUI): icon, title, muted text and buttons in the middle; do not lay it out again"
+    severity: error
   checkbox_by_hand:
     included: "Sources/DrakkarUI/.*\\.swift"
     excluded: "Sources/DrakkarUI/(Components|Theme)/.*"
     regex: "\\bclass\\s+\\w*(Tick|[Cc]heck)[Bb]ox\\w*\\s*:|\\bstruct\\s+\\w*(Tick|[Cc]heck)[Bb]ox\\w*\\s*:\\s*View\\b|\\bControlMetrics\\.(tick|dash)\\w+|\\bIcon(View)?\\(\\.(check|tick|minus)\\b[^\\n]*\\bonAccent\\b|\\bIcon\\.(check|tick|minus)\\b[^\\n]*\\n[^{}]*?\\bonAccent\\b|\\bSettingsIcon\\(\\.(check|tick|minus)\\)[^{}]*?\\bonAccent\\b"
     excluded_match_kinds: [comment, doccomment]
     message: "A checkbox is the kit's: Checkbox, or TickBox and Checkbox.drawBox in a row that lays out its own label; KitCheckbox and KitCheckboxBox in SwiftUI"
+    severity: error
+  menu_row_by_hand:
+    included: "Sources/DrakkarUI/.*\\.swift"
+    excluded: "Sources/DrakkarUI/(Components|Theme)/.*"
+    regex: "\\bsetAccessibilityRole\\(\\.menuItem\\)|\\baccessibilityRole\\(\\)[^{\\n]*\\{\\s*\\.menuItem\\b|\\bMenuTick\\.label\\("
+    excluded_match_kinds: [comment, doccomment]
+    message: "A row of a menu is a MenuItem of PopupMenu, drawn by MenuRowView; a row with a look of its own gives it a MenuRowContent"
     severity: error
   # A control's frame drawn by hand around the label of a settings button: words alone or a select's row of parts.
   button_by_hand:
