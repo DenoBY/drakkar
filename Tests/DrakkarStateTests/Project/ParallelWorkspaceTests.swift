@@ -66,6 +66,25 @@ struct ParallelWorkspaceTests {
         #expect(project.creations.reservedBranches.isEmpty)
     }
 
+    @Test("Requests at once take their ws-N in the order given, whichever check ends first")
+    func namesInRequestOrder() async throws {
+        let harness = Harness()
+        let project = await harness.open()
+        harness.git.slowRefs.holdNext()
+        let creating = Task {
+            await project.creations.createWorkspaces([
+                NewWorkspaceRequest(branchName: "pagination", agent: .shell),
+                NewWorkspaceRequest(agent: .shell),
+            ])
+        }
+        #expect(await eventually { harness.git.slowRefs.isHolding })
+        // Time for the second request, which checks no branch, to run ahead.
+        try await Task.sleep(for: .milliseconds(100))
+        harness.git.slowRefs.release()
+        let made = try await creating.value.map { try $0.get().folderName }
+        #expect(made == ["ws-1", "ws-2"])
+    }
+
     @Test("While a branch is being made, Use … offers the next name")
     func freeBranchSkipsReserved() async throws {
         let harness = Harness()

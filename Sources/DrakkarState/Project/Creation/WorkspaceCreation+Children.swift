@@ -159,7 +159,8 @@ extension WorkspaceCreation {
     /// starts on its task in a background tab.
     ///
     /// Each branch is `type/name`; a request whose name is taken, as a workspace's name or a branch here or
-    /// by another request of the batch, fails without a workspace. The markers keep the parent,
+    /// by another request of the batch, fails without a workspace. The folders' `ws-N` go in the order of the
+    /// requests. The markers keep the parent,
     /// its branch, the task and that an agent asked. Setups follow the usual approval: one "Run this
     /// setup?" for the whole batch, the agents starting after the answer.
     ///
@@ -205,8 +206,8 @@ extension WorkspaceCreation {
         for (index, plan) in planned.enumerated() {
             if case .failure(let failure) = plan { observer?.finished(index, .failure(failure)) }
         }
-        let results = await create(planned, observer: observer) { [self] request, index in
-            await createChild(request, index: index, observer: observer)
+        let results = await create(planned, observer: observer) { [self] request, turn in
+            await createChild(request, turn: turn, observer: observer)
         }
         if notifies {
             delegate?.notifyCreated(results.compactMap { try? $0.get().name }, parent: parent, asker: asker)
@@ -326,12 +327,16 @@ extension WorkspaceCreation {
     func create(
         _ planned: [Result<NewWorkspaceRequest, ChildWorkspaceFailure>],
         observer: ChildCreationObserver?,
-        child: @escaping @MainActor @Sendable (NewWorkspaceRequest, Int) async -> ChildWorkspaceResult
+        child: @escaping @MainActor @Sendable (NewWorkspaceRequest, NameTurn) async -> ChildWorkspaceResult
     ) async -> [ChildWorkspaceResult] {
-        await withTaskGroup(of: (Int, ChildWorkspaceResult).self) { group in
+        let turns = NameTurns()
+        return await withTaskGroup(of: (Int, ChildWorkspaceResult).self) { group in
             for (index, plan) in planned.enumerated() {
-                guard case .success(let request) = plan else { continue }
-                group.addTask { (index, await child(request, index)) }
+                guard case .success(let request) = plan else {
+                    turns.turn(index).pass()
+                    continue
+                }
+                group.addTask { (index, await child(request, turns.turn(index))) }
             }
             var results: [ChildWorkspaceResult] = planned.map { plan in
                 plan.flatMap { _ in .failure(.creation(.unavailable("The workspace was not created."))) }
@@ -344,20 +349,20 @@ extension WorkspaceCreation {
         }
     }
 
-    /// Creates one planned child through ``createWorkspace(_:onAdded:)``.
+    /// Creates one planned child through ``createWorkspace(_:turn:onAdded:)``.
     private func createChild(
         _ request: NewWorkspaceRequest,
-        index: Int,
+        turn: NameTurn,
         observer: ChildCreationObserver?
     ) async -> ChildWorkspaceResult {
         let name = request.branchName
         let result: WorkspaceCreationResult
         if let observer {
-            result = await createWorkspace(request) { [self] workspace in
-                observer.added(index, addedChild(workspace, name: name))
+            result = await createWorkspace(request, turn: turn) { [self] workspace in
+                observer.added(turn.index, addedChild(workspace, name: name))
             }
         } else {
-            result = await createWorkspace(request)
+            result = await createWorkspace(request, turn: turn)
         }
         return result.map { child($0, request: request) }.mapError { .creation($0) }
     }

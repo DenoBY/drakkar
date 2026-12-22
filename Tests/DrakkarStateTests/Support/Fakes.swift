@@ -89,6 +89,7 @@ final class FakeGit: GitClient, Sendable {
     let branchDeletion = Latch(isOpen: true)
     /// Holds `push` while closed, as a slow remote would.
     let pushes = Latch(isOpen: true)
+    let slowRefs = FakeHold()
 
     init(root: URL, repository: FakeRepository = FakeRepository()) {
         self.root = root
@@ -152,7 +153,8 @@ final class FakeGit: GitClient, Sendable {
         }
     }
     func refs(in repository: URL) async throws -> [BranchRef] {
-        self.repository.withLock { $0.branches }.map {
+        await slowRefs.pass()
+        return self.repository.withLock { $0.branches }.map {
             BranchRef(name: $0, fullName: "refs/heads/\($0)", kind: .local, target: "abc")
         }
     }

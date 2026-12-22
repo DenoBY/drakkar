@@ -38,12 +38,15 @@ extension WorkspaceCreation {
     ///
     /// - Parameters:
     ///   - request: Branch, task, the agent and the projects with their bases.
+    ///   - turn: Its place in a batch, whose `ws-N` go in the order of its requests.
     ///   - onAdded: Called with the folder once every worktree is added, while files are still copied.
     /// - Returns: The workspace's row, or why nothing was made; `.refused` carries the card.
     package func createGroupWorkspace(
         _ request: NewWorkspaceRequest,
+        turn: NameTurn? = nil,
         onAdded: (@MainActor @Sendable (URL) -> Void)? = nil
     ) async -> WorkspaceCreationResult {
+        defer { turn?.pass() }
         guard groups.owner == nil, case .multiRepo = model.repository else { return .failure(.notARepository) }
         let chosen = chosenProjects(of: request)
         guard chosen.contains(where: { !$0.project.isRoot }) else {
@@ -63,7 +66,9 @@ extension WorkspaceCreation {
         var options: GroupWorkspaceOptions
         do {
             options = try await groupOptions(for: request, chosen: chosen)
+            await turn?.wait()
             reservedName = try await reserveGroupName(options)
+            turn?.pass()
         } catch {
             return .failure(.unavailable(ErrorText.of(error)))
         }

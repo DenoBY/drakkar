@@ -4,7 +4,7 @@ import DrakkarProtocol
 import DrakkarServices
 import Foundation
 
-/// How one request to ``WorkspaceCreation/createWorkspace(_:onAdded:)`` ended.
+/// How one request to ``WorkspaceCreation/createWorkspace(_:turn:onAdded:)`` ended.
 package typealias WorkspaceCreationResult = Result<WorkspaceModel, WorkspaceCreationFailure>
 
 extension WorkspaceCreation {
@@ -67,17 +67,18 @@ extension WorkspaceCreation {
 
     /// Creates several workspaces at once and returns how each request ended, in the order given.
     ///
-    /// Each runs as ``createWorkspace(_:)`` does: names and branches are reserved up front, git adds
-    /// the worktrees one after another, copies and setups run side by side.
+    /// Each runs as ``createWorkspace(_:turn:onAdded:)`` does: names and branches are reserved up front, the `ws-N`
+    /// in the order given, git adds the worktrees one after another, copies and setups run side by side.
     ///
     /// - Parameter requests: One per workspace.
     /// - Returns: The new workspace or why it was not made, one per request.
     package func createWorkspaces(
         _ requests: [NewWorkspaceRequest]
     ) async -> [WorkspaceCreationResult] {
-        await withTaskGroup(of: (Int, WorkspaceCreationResult).self) { group in
+        let turns = NameTurns()
+        return await withTaskGroup(of: (Int, WorkspaceCreationResult).self) { group in
             for (index, request) in requests.enumerated() {
-                group.addTask { [self] in (index, await createWorkspace(request)) }
+                group.addTask { [self] in (index, await createWorkspace(request, turn: turns.turn(index))) }
             }
             var results: [WorkspaceCreationResult?] = Array(repeating: nil, count: requests.count)
             for await (index, result) in group {
@@ -101,13 +102,16 @@ extension WorkspaceCreation {
     ///
     /// - Parameters:
     ///   - request: Branch, base, task and what starts in the new tab.
+    ///   - turn: Its place in a batch, whose `ws-N` go in the order of its requests.
     ///   - onAdded: Called with the workspace once its worktree is added, while files are still
     ///     copied and the setup runs; it may come after the creation has returned.
     /// - Returns: The new workspace, or why none was made; a refused one leaves nothing behind.
     package func createWorkspace(
         _ request: NewWorkspaceRequest,
+        turn: NameTurn? = nil,
         onAdded: (@MainActor @Sendable (Workspace) -> Void)? = nil
     ) async -> WorkspaceCreationResult {
+        defer { turn?.pass() }
         if let refusal = creationRefusal(of: request) { return .failure(refusal) }
         let branch = WorkspaceCreation.branch(for: request)
         // Before the first await: a creation alongside that names the same branch is refused here.
@@ -124,9 +128,11 @@ extension WorkspaceCreation {
         let layout: WorktreeLayout
         do {
             layout = try await services.worktrees.layout(for: root, settings: app?.settings ?? Settings())
+            await turn?.wait()
             reservedName = try await reserveName { [self] held in
                 try await services.worktrees.nextFreeName(in: root, layout: layout, excluding: held)
             }
+            turn?.pass()
         } catch {
             return .failure(.unavailable(ErrorText.of(error)))
         }

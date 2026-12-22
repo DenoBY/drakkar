@@ -82,8 +82,8 @@ extension WorkspaceCreation {
         for (index, plan) in planned.enumerated() {
             if case .failure(let failure) = plan { observer?.finished(index, .failure(failure)) }
         }
-        let results = await create(planned, observer: observer) { [self] request, index in
-            await createGroupChild(request, index: index, observer: observer)
+        let results = await create(planned, observer: observer) { [self] request, turn in
+            await createGroupChild(request, turn: turn, observer: observer)
         }
         if caller.notifies {
             delegate?.notifyCreated(results.compactMap { try? $0.get().name }, parent: parent, asker: caller.asker)
@@ -175,10 +175,10 @@ extension WorkspaceCreation {
             .branch
     }
 
-    /// Creates one planned workspace of several repositories through ``createGroupWorkspace(_:onAdded:)``.
+    /// Creates one planned workspace of several repositories through ``createGroupWorkspace(_:turn:onAdded:)``.
     private func createGroupChild(
         _ request: NewWorkspaceRequest,
-        index: Int,
+        turn: NameTurn,
         observer: ChildCreationObserver?
     ) async -> ChildWorkspaceResult {
         let name = request.branchName ?? ""
@@ -187,7 +187,7 @@ extension WorkspaceCreation {
         if let observer {
             onAdded = { [self] folder in
                 observer.added(
-                    index,
+                    turn.index,
                     AddedChild(
                         name: name,
                         branch: branch,
@@ -197,7 +197,7 @@ extension WorkspaceCreation {
                 )
             }
         }
-        let result = await createGroupWorkspace(request, onAdded: onAdded)
+        let result = await createGroupWorkspace(request, turn: turn, onAdded: onAdded)
         return result.map { workspace in
             ChildWorkspace(
                 workspace: workspace,
