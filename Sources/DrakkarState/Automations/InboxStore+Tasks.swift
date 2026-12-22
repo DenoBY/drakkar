@@ -313,9 +313,9 @@ extension InboxStore {
     /// The store of the place at `root` on `server` of a project this Mac knows, its tab opened behind the user's
     /// work; `nil` when the place does not come up in time, as its server does not answer, or the project does not
     /// open, as it is being moved to the Trash.
-    private func openPlace(at root: String, on server: HostID, in app: any InboxApp) async -> ProjectStore? {
+    private func openPlace(at root: String, on server: HostID, in app: any InboxApp) async -> (any InboxProject)? {
         guard let projectRoot = app.knownProjectsList.projectRoot(ofPlaceAt: root, on: server),
-            let project = await app.open(projectRoot, in: nil, focus: false)
+            let project = await app.openForInbox(projectRoot)
         else { return nil }
         return await livePlace(of: project, on: server)
     }
@@ -336,12 +336,12 @@ extension InboxStore {
     ///
     /// The project's at `root` for this Mac's item, the place of that project on the item's server for a server's;
     /// `nil` while neither is open.
-    func taskProject(of item: InboxItem, root: String) -> ProjectStore? {
+    func taskProject(of item: InboxItem, root: String) -> (any InboxProject)? {
         guard let app else { return nil }
         guard let server = machine(of: item.id) else {
-            return app.windowsOfInbox.projectOrMember(at: URL(filePath: root, directoryHint: .isDirectory))
+            return app.windowsOfInbox.projectOrMemberOfInbox(at: URL(filePath: root, directoryHint: .isDirectory))
         }
-        return app.placeStore(at: root, on: server)
+        return app.placeOfInbox(at: root, on: server)
     }
 
     /// True when the task `id` was deleted, or removed with its automation's records, while it started.
@@ -369,7 +369,7 @@ extension InboxStore {
             if let server {
                 await openPlace(at: root, on: server, in: app)
             } else {
-                await app.open(URL(filePath: root, directoryHint: .isDirectory), in: nil, focus: false)
+                await app.openForInbox(URL(filePath: root, directoryHint: .isDirectory))
             }
         // Re-check after await: deleted while the project opened, the card gets no workspace and frees its place.
         guard !isDeletedOnItsWay(id) else {
@@ -397,7 +397,7 @@ extension InboxStore {
     private func makeWorkspace(
         of item: InboxItem,
         request: InboxTaskRequest,
-        in project: ProjectStore,
+        in project: any InboxProject,
         root: String
     ) async {
         let id = item.id
@@ -466,10 +466,10 @@ extension InboxStore {
     /// What the card of a task says of its workspace as it is now.
     static func status(
         of workspace: WorkspaceModel,
-        in project: ProjectStore,
+        in project: any InboxProject,
         was: InboxStartedTask.Status
     ) -> InboxStartedTask.Status {
-        if project.creations.agentStage(of: workspace) != .agentStarted { return .needsYou }
+        if project.creationsOfInbox.agentStage(of: workspace) != .agentStarted { return .needsYou }
         guard let pane = project.agentTab(of: workspace)?.agentPane else { return was }
         // A gone agent waits for the user whatever its code: the `login` wrapper often reports 0 for a crash too.
         if pane.exit != nil { return .needsYou }
@@ -486,7 +486,7 @@ extension InboxStore {
     }
 }
 
-extension ProjectStore {
+extension InboxProject {
     /// The tab of a workspace that has its agent; the tab shown last may be a shell the user opened there.
     func agentTab(of workspace: WorkspaceModel) -> TabModel? {
         tabs(for: workspace).first { $0.agentPane != nil }

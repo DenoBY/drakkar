@@ -216,9 +216,11 @@ extension InboxStore {
             guard let path = ending.path else { continue }
             let project = ending.projectPath.flatMap { root in
                 guard let server = ending.server else {
-                    return app.windowsOfInbox.projectOrMember(at: URL(filePath: root, directoryHint: .isDirectory))
+                    return app.windowsOfInbox.projectOrMemberOfInbox(
+                        at: URL(filePath: root, directoryHint: .isDirectory)
+                    )
                 }
-                return app.placeStore(at: root, on: server)
+                return app.placeOfInbox(at: root, on: server)
             }
             guard let project, !project.isClosed,
                 let workspace = project.workspace(at: URL(filePath: path, directoryHint: .isDirectory))
@@ -231,24 +233,24 @@ extension InboxStore {
                 endingTasks[id] = nil
                 // Only the agent stops: terminals the user split beside it stay, as when its pane is closed.
                 if tab.orderedPanes.count > 1 {
-                    app.tabs(of: project).removePane(agent, from: tab)
+                    project.tabsOfInbox.removePane(agent, from: tab)
                 } else {
-                    app.tabs(of: project).close(tab, answer: .stop)
+                    project.tabsOfInbox.close(tab, answer: .stop)
                 }
             } else {
                 // A setup that waits for Allow, or failed: nothing that comes later may start the agent of a deleted task.
-                project.creations.forgetAgentStart(at: workspace.path)
+                project.creationsOfInbox.forgetAgentStart(at: workspace.path)
                 if !project.agentComesLater(in: workspace) { endingTasks[id] = nil }
             }
         }
     }
 }
 
-extension ProjectStore {
+extension InboxProject {
     /// True while the agent of a new workspace waits to start, as after its setup.
     fileprivate func agentComesLater(in workspace: WorkspaceModel) -> Bool {
-        guard creations.agentStage(of: workspace) == .agentStarted else { return false }
-        let hasTask = creations.agentTasks[PathKey.normalized(workspace.path)] != nil
-        return hasTask || setups.runningSetup(at: workspace.path) != nil
+        guard creationsOfInbox.agentStage(of: workspace) == .agentStarted else { return false }
+        let hasTask = creationsOfInbox.agentTasks[PathKey.normalized(workspace.path)] != nil
+        return hasTask || setupsOfInbox.runningSetup(at: workspace.path) != nil
     }
 }
