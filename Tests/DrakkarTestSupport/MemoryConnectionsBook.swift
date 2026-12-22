@@ -26,7 +26,6 @@ package final class MemoryConnectionsBook: ConnectionsBook, ConnectionsBookEdits
     package let gateway: any ConnectionGateway
     /// Runs once, the next time values no connection names are removed, as a test's change in the middle of a call.
     package let beforeLeftValues = Mutex<(@Sendable () async -> Void)?>(nil)
-    private let changes: Bool
 
     /// Creates the book.
     ///
@@ -35,13 +34,11 @@ package final class MemoryConnectionsBook: ConnectionsBook, ConnectionsBookEdits
     ///   - bindings: Who the user bound them and their folders to.
     ///   - values: The secrets with a value.
     ///   - gateway: Calls them.
-    ///   - changes: Whether agents change them, as on the user's Mac.
     package init(
         _ allowed: [Connection] = [],
         bindings: ConnectionBindings = ConnectionBindings(),
         values: Set<SecretKey> = [],
-        gateway: any ConnectionGateway = NoConnectionGateway(),
-        changes: Bool = true
+        gateway: any ConnectionGateway = NoConnectionGateway()
     ) {
         let entries = allowed.map { ConnectionEntry(name: $0.name, current: $0, allowed: $0) }
         state = Mutex(
@@ -55,7 +52,6 @@ package final class MemoryConnectionsBook: ConnectionsBook, ConnectionsBookEdits
             )
         )
         self.gateway = gateway
-        self.changes = changes
     }
 
     package var snapshotNow: ConnectionsSnapshot {
@@ -86,8 +82,6 @@ package final class MemoryConnectionsBook: ConnectionsBook, ConnectionsBookEdits
     package var connectionsFile: URL? { nil }
 
     package func environment(for target: ConnectionTarget) async -> [String: String] { [:] }
-
-    package var edits: (any ConnectionsBookEdits)? { changes ? self : nil }
 
     // MARK: - ConnectionsBookEdits
 

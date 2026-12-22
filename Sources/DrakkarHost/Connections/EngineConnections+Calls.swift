@@ -15,7 +15,7 @@ extension EngineConnections {
 
     /// Tells the subscribers of `connections` of each call the journal notes, whoever made it; on a machine that
     /// cannot watch, only of the calls of the engine's own gateway.
-    static func followCalls(for engine: HostEngine, watcher: (any FolderWatcher)?) {
+    static func followCalls(for engine: some ConnectionsEngine, watcher: (any FolderWatcher)?) {
         guard let journal = engine.connectionsBook?.callJournal else { return }
         let folder = journal.deletingLastPathComponent()
         // A folder that is not there yet is not watched: it is made before the journal is written in it.
@@ -37,12 +37,12 @@ extension EngineConnections {
     }
 
     /// Takes what the journal holds as told: a client gets it in the topic's snapshot.
-    private func primeCalls(on engine: isolated HostEngine) {
+    private func primeCalls(on engine: isolated some ConnectionsEngine) {
         toldCalls = engine.connectionsBook?.callRecords() ?? [:]
     }
 
     /// Tells the subscribers of `connections` of each call the journal holds that they were not told of yet.
-    func tellCalls(on engine: isolated HostEngine) {
+    func tellCalls(on engine: isolated some ConnectionsEngine) {
         guard let records = engine.connectionsBook?.callRecords() else { return }
         for (name, record) in records.sorted(by: { $0.key < $1.key }) where toldCalls[name] != record {
             engine.publish(.connectionCall(ConnectionCallNews(connection: name, record: record)), key: name)
@@ -51,7 +51,7 @@ extension EngineConnections {
     }
 
     /// The snapshot of `connections`: the last call of each connection.
-    func callsSnapshot(on engine: isolated HostEngine) -> JSONValue {
+    func callsSnapshot(on engine: isolated some ConnectionsEngine) -> JSONValue {
         let records = engine.connectionsBook?.callRecords() ?? [:]
         let news = records.sorted(by: { $0.key < $1.key }).map {
             ConnectionCallNews(connection: $0.key, record: $0.value)
@@ -67,7 +67,11 @@ extension EngineConnections {
 
     /// Tells the subscribers of `connectionSignIns` of each change of the server's sign-ins, whoever made it: the
     /// daemon's calls and renewals at once, a run's renewal through the watch of their folder.
-    static func followSignIns(of store: ConnectionStore?, for engine: HostEngine, watcher: (any FolderWatcher)?) {
+    static func followSignIns(
+        of store: ConnectionStore?,
+        for engine: some ConnectionsEngine,
+        watcher: (any FolderWatcher)?
+    ) {
         guard let store else { return }
         let (triggers, trigger) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
         engine.background.follow {
@@ -100,7 +104,8 @@ extension EngineConnections {
 
     /// Tells the subscribers of `connectionSignIns` of each sign-in that changed since they were last told; `quietly`
     /// only takes them as told, for a client to get in the topic's snapshot.
-    private func tellSignIns(of store: ConnectionStore, quietly: Bool, on engine: isolated HostEngine) async {
+    private func tellSignIns(of store: ConnectionStore, quietly: Bool, on engine: isolated some ConnectionsEngine) async
+    {
         let states = Dictionary(
             await store.signInStates().map { ($0.connection, $0) },
             uniquingKeysWith: { first, _ in first }

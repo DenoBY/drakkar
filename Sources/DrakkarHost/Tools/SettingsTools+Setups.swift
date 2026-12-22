@@ -75,7 +75,7 @@ extension SettingsTools {
 
     /// Counts the setup or full setup the engine runs in the workspace whose normalized path is `key` as running, or
     /// with `nil` as no longer running, and tells the clients: the Mac's window knows of it as of its own.
-    func markRunning(_ key: String, _ setup: RunningSetup?, on engine: isolated HostEngine) {
+    func markRunning(_ key: String, _ setup: RunningSetup?, on engine: isolated some SettingsToolsEngine) {
         runs.running[key] = setup
         if setup == nil { runs.stopped.remove(key) }
         if let setup {
@@ -97,7 +97,7 @@ extension SettingsTools {
 
     /// Counts the setup, full setup or teardown of `request`, which a client runs, as running with its command, or
     /// with `running` false as ended.
-    func clientScript(_ request: ScriptRequest, running: Bool, on engine: isolated HostEngine) async {
+    func clientScript(_ request: ScriptRequest, running: Bool, on engine: isolated some SettingsToolsEngine) async {
         let key = PathKey.normalized(request.workspace)
         guard running else {
             if runs.byClients[key]?.id == request.id { runs.byClients[key] = nil }
@@ -138,7 +138,7 @@ extension SettingsTools {
         _ preferences: ProjectPreferences,
         told: ToldSettings,
         window: WindowCall?,
-        on engine: isolated HostEngine
+        on engine: isolated some SettingsToolsEngine
     ) async -> AgentToolAnswer {
         let refuse = { (text: String) in AgentToolAnswer(text: text, isError: true) }
         let full: Bool
@@ -190,7 +190,7 @@ extension SettingsTools {
         )
         if let window {
             let apply = WorkspaceToolApply.RunSetup(workspace: target.key, full: full, projects: nil, wait: limit)
-            return engine.tools.applies.applying(.runSetup(apply), words: .runSetup(words), for: window)
+            return engine.applying(.runSetup(apply), words: .runSetup(words), for: window)
         }
         let command = (full ? facts.settings.fullSetup : facts.settings.setup) ?? ""
         let running = startSetup(full ? .fullSetup : .setup, command, in: target, of: project, preferences, on: engine)
@@ -206,7 +206,7 @@ extension SettingsTools {
     func runSetupAnswer(
         _ words: RunSetupWords,
         _ outcome: WorkspaceToolApplied.Outcome,
-        on engine: isolated HostEngine
+        on engine: isolated some SettingsToolsEngine
     ) async -> AgentToolAnswer {
         let command = words.full ? "full setup" : "setup"
         var object: [String: JSONValue]
@@ -350,12 +350,12 @@ extension SettingsTools {
         named name: String,
         in project: ToolProject,
         rows: WorkspaceRowsFacts?,
-        on engine: isolated HostEngine
+        on engine: isolated some SettingsToolsEngine
     ) -> Bool {
         let asked = name.lowercased()
         if let rows { return rows.creating.contains { $0.name.lowercased() == asked } }
         let named = project.key + "\n" + asked
-        return engine.creations.starts.reserved.contains(named) || engine.creations.starts.made[named] != nil
+        return engine.isNamedByCreation(named)
     }
 
     /// Why the setup, or the full setup with `full`, must not run in `workspace` of the project `project` names now,
@@ -369,7 +369,7 @@ extension SettingsTools {
         of project: String,
         _ facts: SetupFacts,
         full: Bool,
-        on engine: isolated HostEngine
+        on engine: isolated some SettingsToolsEngine
     ) -> String? {
         let id = workspace.name
         let key = workspace.key
@@ -378,7 +378,7 @@ extension SettingsTools {
         if row?.busy == .creating || (!byWindow && engine.editScopes.creatingKeys().contains(key)) {
             return WorkspaceSettingsWords.stillCreating(id)
         }
-        if row?.busy == .deleting || engine.removals.removing.contains(key) {
+        if row?.busy == .deleting || engine.foldersBeingRemoved.contains(key) {
             return WorkspaceSettingsWords.beingDeleted(id)
         }
         let running = byWindow ? runs.running[key] : runningSetups()[key]
@@ -386,7 +386,7 @@ extension SettingsTools {
             return WorkspaceSettingsWords.alreadyRunning(id, full: true)
         }
         if row?.setup == .running || running != nil { return WorkspaceSettingsWords.alreadyRunning(id, full: false) }
-        if row?.setup == .waitingForApproval || engine.creations.starts.waiting[key] != nil {
+        if row?.setup == .waitingForApproval || engine.waitingStarts[key] != nil {
             return WorkspaceSettingsWords.waitsForAnswer(id)
         }
         guard (full ? facts.settings.fullSetup : facts.settings.setup) != nil else {
@@ -410,7 +410,7 @@ extension SettingsTools {
         in workspace: ToolWorkspace,
         of project: ToolProject,
         _ preferences: ProjectPreferences,
-        on engine: isolated HostEngine
+        on engine: isolated some SettingsToolsEngine
     ) -> Task<WorkspaceCommandRun?, Never> {
         let key = workspace.key
         markRunning(key, RunningSetup(isFull: script == .fullSetup, command: command), on: engine)
@@ -424,11 +424,11 @@ extension SettingsTools {
         let maker = engine.maker
         return engine.background.run {
             let ran = await engine.isolated {
-                await $0.tools.settings.runStoppable(as: [key], on: $0) {
+                await $0.settingsTools.runStoppable(as: [key], on: $0) {
                     await SettingsTools.runScript(request, with: maker)
                 }
             }
-            await engine.isolated { await $0.tools.settings.endSetup(key, ran, as: script, on: $0) }
+            await engine.isolated { await $0.settingsTools.endSetup(key, ran, as: script, on: $0) }
             return ran?.run
         }
     }
@@ -437,7 +437,7 @@ extension SettingsTools {
     /// folder's for a project of a folder of several repositories.
     func runStoppable(
         as keys: [String],
-        on engine: isolated HostEngine,
+        on engine: isolated some SettingsToolsEngine,
         _ body: @escaping @Sendable () async -> RanScript?
     ) async -> RanScript? {
         // Naming the engine starts the task on its actor, so only once this call waits: a setup stopped before it
@@ -476,7 +476,7 @@ extension SettingsTools {
         _ key: String,
         _ ran: RanScript?,
         as script: WorkspaceScript,
-        on engine: isolated HostEngine
+        on engine: isolated some SettingsToolsEngine
     ) async {
         defer { markRunning(key, nil, on: engine) }
         guard let ran else { return }
@@ -492,7 +492,7 @@ extension SettingsTools {
     }
 
     /// Waits for `setup` at most ``EngineSettingsRuns/answerLimit``; the setup goes on after that.
-    func wait<Value: Sendable>(for setup: Task<Value, Never>, on engine: isolated HostEngine) async
+    func wait<Value: Sendable>(for setup: Task<Value, Never>, on engine: isolated some SettingsToolsEngine) async
         -> SetupWait<Value>
     {
         await Self.wait(for: setup, limit: runs.answerLimit)

@@ -52,13 +52,10 @@ extension HostEngine {
     }
 
     package nonisolated func flowCheckReply(_ request: HookRequest) async -> Data? {
-        guard let call = request.flow, let dialect = adapters[request.agent]?.agent.flowDialect else { return nil }
-        return await flowChecks.reply(to: Data(request.body), dialect: dialect) {
-            await self.flowCheckTarget(ofAgent: request.agentID, call)
-        }
+        await hooks.flowCheckReply(request, for: self)
     }
 
-    private func flowCheckTarget(ofAgent agentID: String?, _ call: FlowCheckCall) async -> FlowCheckTarget? {
+    func flowCheckTarget(ofAgent agentID: String?, _ call: FlowCheckCall) async -> FlowCheckTarget? {
         await flows.checkTarget(ofAgent: agentID, call, on: self)
     }
 }

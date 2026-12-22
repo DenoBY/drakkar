@@ -90,12 +90,13 @@ final class WindowHarness {
         let claude = URL(filePath: environment["DRAKKAR_FAKE_CLAUDE"] ?? "/usr/bin/true")
         let homes = SandboxHomes(root: root)
         let trash = FileFlowStore.trash(into: root.appending(path: "Trash", directoryHint: .isDirectory))
-        let thisMac = ThisMacEngine.makeHost(
-            trash: { _ = try trash($0) },
+        let thisMac = HarnessMac.make(
+            folder: AppSupportFolder(url: root.appending(path: "host", directoryHint: .isDirectory)),
+            trash: trash,
             storage: .inMemory,
             claude: homes.claude,
             home: homes.home
-        )
+        ).host
         demo = DemoServices(
             root: root,
             claude: claude,

@@ -80,11 +80,11 @@ final class ToolApplies {
         origin: String?,
         agentID: String,
         rows: WorkspaceRowsFacts?,
-        on engine: isolated HostEngine
+        on engine: isolated some ToolAppliesEngine
     ) async -> AgentToolAnswer {
         forgetOld()
         if case .childFailed(let path, let reason) = applied.outcome {
-            return engine.creations.createFailedLate(applied.id, path: path, reason: reason, origin: origin)
+            return engine.createFailedLate(applied.id, path: path, reason: reason, origin: origin)
         }
         let forgotten = AgentToolAnswer(text: WorkspaceToolAction.callForgotten, isError: true)
         if let answered = answered[applied.id] {
@@ -95,11 +95,11 @@ final class ToolApplies {
             return forgotten
         }
         if case .trial(let trial) = pending.words, applied.outcome == .stillRuns {
-            return engine.tools.settings.trialOutlasted(trial)
+            return engine.trialOutlasted(trial)
         }
         self.pending[applied.id] = nil
         let answer = Task {
-            await engine.tools.applies.answer(pending.words, applied.outcome, rows: rows, on: engine)
+            await engine.toolApplies.answer(pending.words, applied.outcome, rows: rows, on: engine)
         }
         answered[applied.id] = AnsweredApply(origin: pending.origin, answer: answer, since: .now)
         return await answer.value
@@ -110,22 +110,22 @@ final class ToolApplies {
         _ words: ApplyWords,
         _ outcome: WorkspaceToolApplied.Outcome,
         rows: WorkspaceRowsFacts?,
-        on engine: isolated HostEngine
+        on engine: isolated some ToolAppliesEngine
     ) async -> AgentToolAnswer {
         switch words {
-        case .runSetup(let run): await engine.tools.settings.runSetupAnswer(run, outcome, on: engine)
-        case .addProject(let add): await engine.creations.addProjectAnswer(add, outcome, on: engine)
-        case .trial(let trial): await engine.tools.settings.trialReported(trial, outcome, on: engine)
-        case .create(let create): await engine.creations.createReported(create, outcome, rows: rows, on: engine)
+        case .runSetup(let run): await engine.runSetupAnswer(run, outcome)
+        case .addProject(let add): await engine.addProjectAnswer(add, outcome)
+        case .trial(let trial): await engine.trialReported(trial, outcome)
+        case .create(let create): await engine.createReported(create, outcome, rows: rows)
         }
     }
 
     /// Forgets the applies and answers of the client `origin`, gone: none of its windows reports any more.
-    func clientGone(_ origin: String, on engine: isolated HostEngine) {
-        engine.creations.createsClientGone(origin, on: engine)
+    func clientGone(_ origin: String, on engine: isolated some ToolAppliesEngine) {
+        engine.createsClientGone(origin)
         pending = pending.filter { $0.value.origin != origin }
         answered = answered.filter { $0.value.origin != origin }
-        engine.tools.settings.trialsClientGone(origin)
+        engine.trialsClientGone(origin)
     }
 
     /// Forgets the applies and answers past their lifetime; a trial's apply waits for its window however long the trial

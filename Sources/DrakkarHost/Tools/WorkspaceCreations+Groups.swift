@@ -44,10 +44,10 @@ extension WorkspaceCreations {
         at place: AgentWorkspace,
         layout: WorktreeLayout,
         agentID: String,
-        on engine: isolated HostEngine
+        on engine: isolated some CreationsEngine
     ) async -> CreationMade {
         let refuse = { (text: String) in CreationMade(answer: AgentToolAnswer(text: text, isError: true)) }
-        guard let settings = engine.flows.macSettings, let rootProjects = project.rootProjects else {
+        guard let settings = engine.macSettings, let rootProjects = project.rootProjects else {
             return refuse(WorkspaceCreationWords.settingsNotTold)
         }
         let leftBehind = await uncommittedNote(of: caller, in: project, tasks: tasks, on: engine)
@@ -58,7 +58,7 @@ extension WorkspaceCreations {
             parent = await engine.groups.load().first { $0.id == group.id }
             guard parent != nil else { return refuse("\(caller.name) went away meanwhile; nothing was created.") }
         }
-        guard engine.toolPlace(of: agentID) == place else { return refuse(HostEngine.unknownPane(agentID)) }
+        guard engine.toolPlace(of: agentID) == place else { return refuse(DrakkarMCPTools.noPane(agentID)) }
         var taken: [String: Set<String>] = [:]
         for root in rootProjects {
             let refs = (try? await engine.deleter.git.refs(in: root.path)) ?? []
@@ -78,7 +78,7 @@ extension WorkspaceCreations {
             )
         }
         // Re-check after await: the pane may have been forgotten, retired or moved meanwhile.
-        guard engine.toolPlace(of: agentID) == place else { return refuse(HostEngine.unknownPane(agentID)) }
+        guard engine.toolPlace(of: agentID) == place else { return refuse(DrakkarMCPTools.noPane(agentID)) }
         name(&plans, in: project, taken: taken, trashed: trashed)
         let rootKey = PathKey.normalized(project.root)
         for plan in plans where plan.refusal == nil {
@@ -89,7 +89,7 @@ extension WorkspaceCreations {
             project: project,
             layout: layout,
             requester: agentID,
-            session: engine.turns[agentID]?.turn.sessionID,
+            session: engine.sessionID(ofPane: agentID),
             parent: caller.isMain ? nil : caller.path
         )
         var entries: [JSONValue] = []
@@ -115,7 +115,7 @@ extension WorkspaceCreations {
         projectsOf tasks: [WorkspaceTaskArguments],
         in project: ToolProject,
         layout: WorktreeLayout,
-        on engine: isolated HostEngine
+        on engine: isolated some CreationsEngine
     ) async -> [String: String] {
         guard let group = caller.group, let rootProjects = project.rootProjects else { return [:] }
         var failures: [String: String] = [:]
@@ -152,7 +152,7 @@ extension WorkspaceCreations {
         parent: WorkspaceGroup?,
         in project: ToolProject,
         _ facts: PlanFacts,
-        on engine: isolated HostEngine
+        on engine: isolated some CreationsEngine
     ) async -> GroupChildPlan {
         let (settings, layout, taken, failures) = (facts.settings, facts.layout, facts.taken, facts.joinFailures)
         let name = ChildWorkspaceNaming.name(task.name, task: task.task, slug: BranchName.asciiSlug(of:maxLength:))
@@ -256,7 +256,9 @@ extension WorkspaceCreations {
     }
 
     /// The branch checked out in a project's worktree of a workspace, as its project's list has it.
-    private func checkedOutBranch(of member: WorkspaceGroup.Member, on engine: isolated HostEngine) async -> String? {
+    private func checkedOutBranch(of member: WorkspaceGroup.Member, on engine: isolated some CreationsEngine) async
+        -> String?
+    {
         let key = PathKey.normalized(member.worktree)
         return await engine.lists.current(of: member.project)?.entries.first {
             PathKey.normalized($0.worktree.path) == key
@@ -281,7 +283,7 @@ extension WorkspaceCreations {
     private func makeGroupChild(
         _ plan: GroupChildPlan,
         _ creation: GroupChildCreation,
-        on engine: isolated HostEngine
+        on engine: isolated some CreationsEngine
     ) async -> JSONValue {
         await withCheckedContinuation { (answered: CheckedContinuation<JSONValue, Never>) in
             // Answered once: on the add, or with the failure that came before it.
@@ -305,7 +307,7 @@ extension WorkspaceCreations {
         _ plan: GroupChildPlan,
         _ creation: GroupChildCreation,
         added: @escaping @Sendable (JSONValue) -> Void,
-        on engine: isolated HostEngine
+        on engine: isolated some CreationsEngine
     ) async {
         let project = creation.project
         let rootKey = project.key
@@ -383,7 +385,7 @@ extension WorkspaceCreations {
             ports: prepared.ports,
             markerID: await engine.maker.markerID(of: folder),
             task: plan.task,
-            agent: engine.turns.kind(of: creation.requester),
+            agent: engine.followedAgent(of: creation.requester),
             requester: creation.requester,
             group: ChildGroup(
                 id: group.id,
@@ -428,7 +430,9 @@ extension WorkspaceCreations {
     }
 
     /// True when a new workspace's setup of one of `projects` will wait for "Run this setup?".
-    private func groupSetupWaits(_ projects: [GroupProjectOptions], on engine: isolated HostEngine) async -> Bool {
+    private func groupSetupWaits(_ projects: [GroupProjectOptions], on engine: isolated some CreationsEngine) async
+        -> Bool
+    {
         for project in projects {
             let settings = await engine.maker.settings(of: project.project, preferences: project.preferences)
             guard settings.setup != nil else { continue }
@@ -446,14 +450,14 @@ extension WorkspaceCreations {
     /// When a project's commands wait for "Run this setup?", none runs: the window asks once for all of them, and the
     /// answer goes on with all. A project whose setup passed before runs it no more. A failed setup holds the agent and
     /// is the child's report to its creator (``WorkspaceToolFacts/setupFailures(_:each:)``).
-    func setUpGroup(_ start: ChildStart, on engine: isolated HostEngine) async {
+    func setUpGroup(_ start: ChildStart, on engine: isolated some CreationsEngine) async {
         guard let group = start.group else { return }
         let folder = start.workspace.path
-        let told = engine.flows.macSettings
+        let told = engine.macSettings
         let planned = await groupSetupPlan(of: group, in: folder, on: engine)
         guard planned.waits.isEmpty else {
             // Re-check after await: Mac settings told meanwhile may answer the question; a wait would miss them.
-            guard engine.flows.macSettings == told else { return await setUpGroup(start, on: engine) }
+            guard engine.macSettings == told else { return await setUpGroup(start, on: engine) }
             return waitGroup(start, for: planned.waits, on: engine)
         }
         guard let ran = await runGroupSetups(planned.runs, of: start, on: engine) else { return }
@@ -466,7 +470,7 @@ extension WorkspaceCreations {
             return
         }
         guard ran.waits.isEmpty else {
-            guard engine.flows.macSettings == told else { return await setUpGroup(start, on: engine) }
+            guard engine.macSettings == told else { return await setUpGroup(start, on: engine) }
             return waitGroup(start, for: ran.waits, on: engine)
         }
         await startAgent(start, on: engine)
@@ -495,10 +499,10 @@ extension WorkspaceCreations {
     /// Which setups of `group`, at `folder`, run as the Mac allowed them, and which wait for the user; a project whose
     /// setup passed there before or that has none is left out, and one whose commands the user skipped is recorded as
     /// not run.
-    private func groupSetupPlan(of group: ChildGroup, in folder: URL, on engine: isolated HostEngine) async
+    private func groupSetupPlan(of group: ChildGroup, in folder: URL, on engine: isolated some CreationsEngine) async
         -> GroupSetupPlan
     {
-        let told = engine.flows.macSettings
+        let told = engine.macSettings
         let runs = await engine.runLog.load()
         var plan = GroupSetupPlan()
         for member in group.members {
@@ -532,22 +536,23 @@ extension WorkspaceCreations {
     /// until it ends, and records each run.
     ///
     /// - Returns: How they went; `nil` once the workspace went away.
-    private func runGroupSetups(_ setups: [MemberSetup], of start: ChildStart, on engine: isolated HostEngine) async
+    private func runGroupSetups(_ setups: [MemberSetup], of start: ChildStart, on engine: isolated some CreationsEngine)
+        async
         -> GroupSetupsRan?
     {
         let folder = start.workspace.path
         let folderKey = PathKey.normalized(folder)
         let projects = start.group?.projects
         var ran = GroupSetupsRan()
-        defer { engine.tools.settings.markRunning(folderKey, nil, on: engine) }
+        defer { engine.markRunning(folderKey, nil) }
         for setup in setups {
             // Stop setup of the folder: the projects after the one it stopped do not run.
-            if engine.tools.settings.isStopped(folderKey) { break }
+            if engine.isSetupStopped(folderKey) { break }
             let key = PathKey.normalized(setup.member.worktree)
             // Running from now on for the settings tools and Delete.
             let running = RunningSetup(isFull: false, command: setup.command)
-            engine.tools.settings.markRunning(folderKey, running, on: engine)
-            engine.tools.settings.markRunning(key, running, on: engine)
+            engine.markRunning(folderKey, running)
+            engine.markRunning(key, running)
             let request = ScriptRequest(
                 script: .setup,
                 workspace: setup.member.worktree,
@@ -556,10 +561,10 @@ extension WorkspaceCreations {
                 variables: .marker(projects: projects)
             )
             let maker = engine.maker
-            let result = await engine.tools.settings.runStoppable(as: [folderKey, key], on: engine) {
+            let result = await engine.runStoppable(as: [folderKey, key]) {
                 await maker.run(request, started: { _ in })
             }
-            engine.tools.settings.markRunning(key, nil, on: engine)
+            engine.markRunning(key, nil)
             // Re-check after await: the workspace may have been deleted while the setup ran.
             guard Self.isThere(start) else { return nil }
             guard let result else { continue }
@@ -595,7 +600,7 @@ extension WorkspaceCreations {
 
     /// Keeps the workspace waiting for "Run this setup?" of each of `waits`, by the project's worktree, and tells the
     /// clients.
-    private func waitGroup(_ start: ChildStart, for waits: [HostSetupWait], on engine: isolated HostEngine) {
+    private func waitGroup(_ start: ChildStart, for waits: [HostSetupWait], on engine: isolated some CreationsEngine) {
         for wait in waits {
             starts.waiting[PathKey.normalized(wait.workspace)] = WaitingChild(
                 wait: wait,
@@ -633,7 +638,7 @@ extension WorkspaceCreations {
         from caller: ToolWorkspace,
         in project: ToolProject,
         window: WindowCall?,
-        on engine: isolated HostEngine
+        on engine: isolated some CreationsEngine
     ) async -> AgentToolAnswer {
         let refuse = { (text: String) in AgentToolAnswer(text: text, isError: true) }
         guard let rootProjects = project.rootProjects else {
@@ -667,7 +672,7 @@ extension WorkspaceCreations {
         )
         if let window {
             let apply = WorkspaceToolApply.AddProject(workspace: workspace.key, project: root.path)
-            return engine.tools.applies.applying(.addProject(apply), words: .addProject(words), for: window)
+            return engine.applying(.addProject(apply), words: .addProject(words), for: window)
         }
         let outcome: WorkspaceToolApplied.Outcome =
             switch await addProject(root, to: group, named: workspace.name, in: project, on: engine) {
@@ -688,7 +693,7 @@ extension WorkspaceCreations {
     func addProjectAnswer(
         _ words: AddProjectWords,
         _ outcome: WorkspaceToolApplied.Outcome,
-        on engine: isolated HostEngine
+        on engine: isolated some CreationsEngine
     ) async -> AgentToolAnswer {
         let refuse = { (text: String) in AgentToolAnswer(text: text, isError: true) }
         let name = words.root.name
@@ -727,9 +732,9 @@ extension WorkspaceCreations {
     private func projectsWithSetup(
         in group: WorkspaceGroup,
         besides words: AddProjectWords,
-        on engine: isolated HostEngine
+        on engine: isolated some CreationsEngine
     ) async -> [String] {
-        let settings = engine.flows.macSettings
+        let settings = engine.macSettings
         var names: [String] = []
         for other in words.rootProjects where other.path != words.root.path && group.member(of: other.path) != nil {
             guard PathKey.normalized(other.path) != words.folderKey else { continue }
@@ -753,17 +758,17 @@ extension WorkspaceCreations {
         to group: WorkspaceGroup,
         named name: String,
         in project: ToolProject,
-        on engine: isolated HostEngine
+        on engine: isolated some CreationsEngine
     ) async -> Result<AddedGroupProject, WorkspaceToolRefusal> {
         let refuse = { (text: String) in
             Result<AddedGroupProject, WorkspaceToolRefusal>.failure(WorkspaceToolRefusal(message: text))
         }
-        guard let settings = engine.flows.macSettings else { return refuse(WorkspaceCreationWords.settingsNotTold) }
+        guard let settings = engine.macSettings else { return refuse(WorkspaceCreationWords.settingsNotTold) }
         guard let folderLayout = project.layout else { return refuse(Self.notLaidOutForCreation(project)) }
         let folderKey = PathKey.normalized(group.folder)
         // Before the first await: a second Add of the same project, or one into a workspace being merged or deleted,
         // is refused here.
-        if engine.removals.removing.contains(folderKey) {
+        if engine.foldersBeingRemoved.contains(folderKey) {
             return refuse("\(name) is being merged or deleted. Try again when that is done.")
         }
         let adding = folderKey + "\n" + PathKey.normalized(root.path)
@@ -806,7 +811,7 @@ extension WorkspaceCreations {
         if fresh.member(of: root.path) == nil { fresh.members.append(member) }
         await engine.groups.apply(WorkspaceGroupsChange(put: [fresh]))
         engine.publish(
-            .changed(.workspaces, kind: HostEngine.groupsChangeKind, origin: nil),
+            .changed(.workspaces, kind: WorkspaceGroupStore.changeKind, origin: nil),
             key: fresh.id.uuidString
         )
         let setup = await runAddedSetup(
@@ -826,7 +831,7 @@ extension WorkspaceCreations {
         at worktree: URL,
         preferences: ProjectPreferences,
         projects: [String],
-        on engine: isolated HostEngine
+        on engine: isolated some CreationsEngine
     ) async -> WorkspaceCommandRun? {
         let settings = await engine.maker.settings(of: root.path, preferences: preferences)
         guard let setup = settings.setup else { return nil }
@@ -844,7 +849,7 @@ extension WorkspaceCreations {
             await engine.runLog.change(.record(notRun, as: .setup, workspace: key))
             return notRun
         }
-        engine.tools.settings.markRunning(key, RunningSetup(isFull: false, command: setup), on: engine)
+        engine.markRunning(key, RunningSetup(isFull: false, command: setup))
         let request = ScriptRequest(
             script: .setup,
             workspace: worktree,
@@ -852,10 +857,10 @@ extension WorkspaceCreations {
             preferences: preferences,
             variables: .marker(projects: projects)
         )
-        let ran = await engine.tools.settings.runStoppable(as: [key], on: engine) { [maker = engine.maker] in
+        let ran = await engine.runStoppable(as: [key]) { [maker = engine.maker] in
             await maker.run(request, started: { _ in })
         }
-        engine.tools.settings.markRunning(key, nil, on: engine)
+        engine.markRunning(key, nil)
         guard let ran else { return nil }
         await engine.runLog.change(.record(ran.run, as: .setup, workspace: key))
         return ran.run

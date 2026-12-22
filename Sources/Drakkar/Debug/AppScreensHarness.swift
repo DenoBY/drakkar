@@ -122,8 +122,9 @@ final class AppScreensHarness {
         }
         self.automations = automations
         self.automationConnections = automationConnections
-        let (thisMac, thisMacHooks) = ThisMacEngine.make(
-            trash: { _ = try trash($0) },
+        let (thisMac, thisMacHooks) = HarnessMac.make(
+            folder: folder,
+            trash: trash,
             storage: ThisMacHost.storage(in: folder),
             claude: homes.claude,
             home: homes.home,

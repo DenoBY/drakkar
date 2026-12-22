@@ -171,7 +171,7 @@ extension ToolProject {
         rows: WorkspaceRowsFacts? = nil,
         names named: String? = nil,
         readAgain: Bool = false,
-        on engine: isolated HostEngine
+        on engine: isolated some ToolProjectEngine
     ) async -> ToolProject {
         let project = await read(of: place, on: engine)
         let shown = (rows?.rows ?? []).map { URL(filePath: $0.path, directoryHint: .isDirectory) }
@@ -184,7 +184,7 @@ extension ToolProject {
     }
 
     /// What `engine` knows now of the project of the pane placed in `place`.
-    static func read(of place: AgentWorkspace, on engine: isolated HostEngine) async -> ToolProject {
+    static func read(of place: AgentWorkspace, on engine: isolated some ToolProjectEngine) async -> ToolProject {
         let root = URL(filePath: place.project, directoryHint: .isDirectory)
         let rootKey = PathKey.normalized(root)
         let names = await engine.preferences.entry(for: root).workspaceNames
@@ -266,7 +266,9 @@ extension ToolProject {
 
     /// The branch the workspace of `entry` works on: the one checked out, or while a rebase stopped in it the one that
     /// rebase replays, which git has no longer checked out.
-    private static func workingBranch(of entry: ClassifiedWorktree, on engine: isolated HostEngine) async -> String? {
+    private static func workingBranch(of entry: ClassifiedWorktree, on engine: isolated some ToolProjectEngine) async
+        -> String?
+    {
         if let branch = entry.worktree.branch { return branch }
         guard let stopped = try? await engine.deleter.git.operationInProgress(in: entry.worktree.path),
             stopped.isRebase
@@ -276,7 +278,8 @@ extension ToolProject {
 
     /// The block of ports of the workspace of several repositories `group`, as the markers of its projects' worktrees
     /// keep it, the root's own first; `nil` until one has it.
-    private static func ports(of group: WorkspaceGroup, listed: Inventory?, on engine: isolated HostEngine) async
+    private static func ports(of group: WorkspaceGroup, listed: Inventory?, on engine: isolated some ToolProjectEngine)
+        async
         -> PortBlock?
     {
         let inGroup = { (entry: ClassifiedWorktree) in

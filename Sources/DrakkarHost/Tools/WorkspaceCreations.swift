@@ -87,10 +87,10 @@ final class WorkspaceCreations {
         in project: ToolProject,
         at place: AgentWorkspace,
         agentID: String,
-        on engine: isolated HostEngine
+        on engine: isolated some CreationsEngine
     ) async -> AgentToolAnswer {
         let refuse = { (text: String) in AgentToolAnswer(text: text, isError: true) }
-        guard let settings = engine.flows.macSettings else { return refuse(WorkspaceCreationWords.settingsNotTold) }
+        guard let settings = engine.macSettings else { return refuse(WorkspaceCreationWords.settingsNotTold) }
         if let refusal = Self.creationRefusal(by: settings, from: caller, in: project) { return refuse(refusal) }
         let tasks: [WorkspaceTaskArguments]
         switch WorkspaceTaskArguments.parse(arguments, rootProjects: project.rootProjects?.map(\.name)) {
@@ -138,10 +138,10 @@ final class WorkspaceCreations {
         in project: ToolProject,
         at place: AgentWorkspace,
         agentID: String,
-        on engine: isolated HostEngine
+        on engine: isolated some CreationsEngine
     ) async -> CreationMade {
         let refuse = { (text: String) in CreationMade(answer: AgentToolAnswer(text: text, isError: true)) }
-        guard let settings = engine.flows.macSettings else { return refuse(WorkspaceCreationWords.settingsNotTold) }
+        guard let settings = engine.macSettings else { return refuse(WorkspaceCreationWords.settingsNotTold) }
         // Re-check after the call joined: the Mac may have told settings that forbid it or leave the project out.
         if let refusal = Self.creationRefusal(by: settings, from: caller, in: project) { return refuse(refusal) }
         guard let preferences = settings.preferences(of: project.root) else {
@@ -170,7 +170,7 @@ final class WorkspaceCreations {
             trashed: await trashedHolders(of: [project.root], in: project.root, on: engine)
         )
         // Re-check after await: the pane may have been forgotten, retired or moved meanwhile.
-        guard engine.toolPlace(of: agentID) == place else { return refuse(HostEngine.unknownPane(agentID)) }
+        guard engine.toolPlace(of: agentID) == place else { return refuse(DrakkarMCPTools.noPane(agentID)) }
         let plans = plan(
             tasks,
             from: caller,
@@ -192,7 +192,7 @@ final class WorkspaceCreations {
             parent: caller.isMain ? nil : caller.path,
             parentBranch: caller.isMain ? project.main.branch : caller.branch,
             requester: agentID,
-            session: engine.turns[agentID]?.turn.sessionID,
+            session: engine.sessionID(ofPane: agentID),
             preferences: preferences,
             waits: waits
         )
@@ -215,7 +215,7 @@ final class WorkspaceCreations {
 
     /// The objects of an earlier call's tasks with the status of each workspace now: `created` once its agent started,
     /// `waiting_for_setup_approval`, `setup_failed`, `setup_stopped`, `setting_up`, or `removed` once it went.
-    private func entriesNow(_ entries: [JSONValue], on engine: isolated HostEngine) async -> [JSONValue] {
+    private func entriesNow(_ entries: [JSONValue], on engine: isolated some CreationsEngine) async -> [JSONValue] {
         let runs = await engine.runLog.load()
         let groups = await engine.groups.load()
         return entries.map { entry in
@@ -233,7 +233,7 @@ final class WorkspaceCreations {
                 PathKey.normalized($0.workspace.folder) == key
             }) {
                 status = "created"
-            } else if engine.tools.settings.runningSetups()[key] != nil {
+            } else if engine.runningSetups()[key] != nil {
                 status = "setting_up"
             } else if let group = groups.first(where: { PathKey.normalized($0.folder) == key }) {
                 status = Self.groupStatus(of: group, in: runs)
@@ -269,7 +269,7 @@ final class WorkspaceCreations {
         tasks: [WorkspaceTaskArguments],
         in project: ToolProject,
         byWindow: Bool = false,
-        on engine: isolated HostEngine
+        on engine: isolated some CreationsEngine
     ) async -> AgentToolAnswer {
         var text = BacklogToolAnswers.text(of: .array(entries))
         let made = entries.contains { $0["status"] != "failed" }
@@ -302,7 +302,7 @@ final class WorkspaceCreations {
         tasks: [WorkspaceTaskArguments],
         in project: ToolProject,
         byWindow: Bool,
-        on engine: isolated HostEngine
+        on engine: isolated some CreationsEngine
     ) async -> [WorkspaceToolChange.NotSetUp] {
         let names = entries.compactMap { $0["workspace"]?.stringValue }
         var roots = [project.root]
@@ -322,7 +322,7 @@ final class WorkspaceCreations {
                 if byWindow {
                     await engine.preferences.entry(for: root)
                 } else {
-                    engine.flows.macSettings?.preferences(of: root) ?? ProjectPreferences(root: root)
+                    engine.macSettings?.preferences(of: root) ?? ProjectPreferences(root: root)
                 }
             let deleter = engine.deleter
             let files = await deleter.settings.files(of: root, copyListFiles: deleter.agents.copyListFiles)
@@ -371,11 +371,11 @@ final class WorkspaceCreations {
     func backlogRefusal(
         of tasks: [WorkspaceTaskArguments],
         in project: ToolProject,
-        on engine: isolated HostEngine
+        on engine: isolated some CreationsEngine
     ) async -> String? {
         let numbers = tasks.compactMap(\.backlogTask)
         guard !numbers.isEmpty else { return nil }
-        let files = engine.tools.backlog.files
+        let files = engine.backlogFiles
         let backlog = await files.content(of: PathKey.normalized(project.root)).replica.backlog
         let listed = Set(project.workspaces.map(\.key))
         var seen: Set<Int> = []
@@ -442,7 +442,7 @@ final class WorkspaceCreations {
 
     /// The deleted workspaces whose worktrees, waiting in the trash, hold branches of the projects at `roots`, by
     /// normalized project root and branch on two lines; their names as the project at `root` keeps them.
-    func trashedHolders(of roots: [URL], in root: URL, on engine: isolated HostEngine) async
+    func trashedHolders(of roots: [URL], in root: URL, on engine: isolated some CreationsEngine) async
         -> [String: TrashedBranchHolder]
     {
         let held = await engine.deleter.trash.heldBranches(in: Set(roots.map { PathKey.normalized($0) }))
@@ -468,7 +468,7 @@ final class WorkspaceCreations {
         of caller: ToolWorkspace,
         in project: ToolProject,
         tasks: [WorkspaceTaskArguments],
-        on engine: isolated HostEngine
+        on engine: isolated some CreationsEngine
     ) async -> String? {
         guard tasks.contains(where: { $0.base == .parent }) else { return nil }
         let nested = project.listed?.nestedByCopy.first { PathKey.normalized($0.key) == caller.key }?.value ?? []
@@ -479,7 +479,8 @@ final class WorkspaceCreations {
     }
 
     /// True when a new workspace's setup will wait for "Run this setup?" (``setupGate(of:for:preferences:)``).
-    private func setupWaits(in project: URL, preferences: ProjectPreferences, on engine: isolated HostEngine) async
+    private func setupWaits(in project: URL, preferences: ProjectPreferences, on engine: isolated some CreationsEngine)
+        async
         -> Bool
     {
         let settings = await engine.maker.settings(of: project, preferences: preferences)
@@ -546,7 +547,7 @@ final class WorkspaceCreations {
 
     /// Makes one child and answers once its worktree is added or its creation failed; its copy, setup and agent go
     /// on after that.
-    private func makeChild(_ plan: ChildPlan, _ creation: ChildCreation, on engine: isolated HostEngine) async
+    private func makeChild(_ plan: ChildPlan, _ creation: ChildCreation, on engine: isolated some CreationsEngine) async
         -> JSONValue
     {
         await withCheckedContinuation { (answered: CheckedContinuation<JSONValue, Never>) in
@@ -571,7 +572,7 @@ final class WorkspaceCreations {
         _ plan: ChildPlan,
         _ creation: ChildCreation,
         added: @escaping @Sendable (JSONValue) -> Void,
-        on engine: isolated HostEngine
+        on engine: isolated some CreationsEngine
     ) async {
         let rootKey = PathKey.normalized(creation.project)
         defer {
@@ -647,7 +648,7 @@ final class WorkspaceCreations {
             ports: prepared.ports,
             markerID: markerID,
             task: plan.task,
-            agent: engine.turns.kind(of: creation.requester),
+            agent: engine.followedAgent(of: creation.requester),
             requester: creation.requester
         )
         await setUp(start, on: engine)
@@ -663,14 +664,14 @@ final class WorkspaceCreations {
 
     /// Runs the child's setup as the Mac allowed it, then starts its agent; a setup the user has not approved waits
     /// for the answer, one the user skipped does not run unless a question about it is open, which it joins.
-    func setUp(_ start: ChildStart, on engine: isolated HostEngine) async {
+    func setUp(_ start: ChildStart, on engine: isolated some CreationsEngine) async {
         if start.group != nil { return await setUpGroup(start, on: engine) }
         let key = PathKey.normalized(start.workspace.path)
-        let told = engine.flows.macSettings
+        let told = engine.macSettings
         let preferences = told?.preferences(of: start.project) ?? ProjectPreferences(root: start.project)
         let settings = await engine.maker.settings(of: start.project, preferences: preferences)
         // Re-check after await: Mac settings told meanwhile may answer the question; a wait would miss them.
-        guard engine.flows.macSettings == told else { return await setUp(start, on: engine) }
+        guard engine.macSettings == told else { return await setUp(start, on: engine) }
         if let commands = settings.commandSource.approvable, let setup = settings.setup,
             case let gate = setupGate(of: commands, for: start.project, preferences: preferences), gate != .runs
         {
@@ -696,11 +697,11 @@ final class WorkspaceCreations {
             variables: .marker(projects: nil)
         )
         // Running from now on for the settings tools: no second setup starts there meanwhile.
-        engine.tools.settings.markRunning(key, RunningSetup(isFull: false, command: settings.setup ?? ""), on: engine)
-        let ran = await engine.tools.settings.runStoppable(as: [key], on: engine) { [maker = engine.maker] in
+        engine.markRunning(key, RunningSetup(isFull: false, command: settings.setup ?? ""))
+        let ran = await engine.runStoppable(as: [key]) { [maker = engine.maker] in
             await maker.run(request, started: { _ in })
         }
-        engine.tools.settings.markRunning(key, nil, on: engine)
+        engine.markRunning(key, nil)
         // Re-check after await: the workspace may have been deleted while its setup ran.
         guard Self.isThere(start) else { return }
         guard let ran else {
@@ -711,7 +712,7 @@ final class WorkspaceCreations {
         switch ran.outcome {
         case .needsApproval(_, let commands, let origin):
             // The commands or their approval changed since they were read.
-            guard engine.flows.macSettings == told else { return await setUp(start, on: engine) }
+            guard engine.macSettings == told else { return await setUp(start, on: engine) }
             wait(start, commands: commands, origin: origin, on: engine)
         case let outcome where outcome.succeeded:
             await startAgent(start, on: engine)
@@ -731,7 +732,7 @@ final class WorkspaceCreations {
         _ start: ChildStart,
         commands: WorkspaceCommands,
         origin: SetupOrigin,
-        on engine: isolated HostEngine
+        on engine: isolated some CreationsEngine
     ) {
         let key = PathKey.normalized(start.workspace.path)
         let wait = HostSetupWait(
@@ -746,15 +747,15 @@ final class WorkspaceCreations {
 
     /// Keeps the Mac's settings a client told in place of the last ones (`agent.settings`), and goes on with the
     /// children whose setup the user answered since.
-    func keepMacSettings(_ settings: MacAgentSettings, on engine: isolated HostEngine) {
-        guard engine.flows.keep(settings) else { return }
+    func keepMacSettings(_ settings: MacAgentSettings, on engine: isolated some CreationsEngine) {
+        guard engine.keepSettings(settings) else { return }
         settleWaitingSetups(on: engine)
     }
 
     /// Goes on with the children whose setup waits, after the Mac told its settings again: each whose commands the
     /// user approved or skipped since runs its setup or goes without, and its agent starts.
-    private func settleWaitingSetups(on engine: isolated HostEngine) {
-        guard let settings = engine.flows.macSettings else { return }
+    private func settleWaitingSetups(on engine: isolated some CreationsEngine) {
+        guard let settings = engine.macSettings else { return }
         for (key, child) in starts.waiting {
             // The project whose commands wait: a project of the folder for a workspace of several repositories.
             let project = URL(filePath: child.wait.project, directoryHint: .isDirectory)
@@ -784,7 +785,7 @@ final class WorkspaceCreations {
 
     /// Forgets the child at `folder` whose setup waits, and the agent the engine started there no client showed yet, as
     /// when its workspace went.
-    func forgetWaitingSetup(at folder: URL, on engine: isolated HostEngine) {
+    func forgetWaitingSetup(at folder: URL, on engine: isolated some CreationsEngine) {
         let key = PathKey.normalized(folder)
         let started = starts.started.values.filter {
             PathKey.normalized($0.workspace.folder) == key
@@ -803,7 +804,7 @@ final class WorkspaceCreations {
     // MARK: - The agent
 
     /// Starts the child's agent on its task in a session of the machine, placed in its workspace.
-    func startAgent(_ start: ChildStart, on engine: isolated HostEngine) async {
+    func startAgent(_ start: ChildStart, on engine: isolated some CreationsEngine) async {
         let folder = start.workspace.path.path(percentEncoded: false)
         let agentID = UUID().uuidString.lowercased()
         let sessionID = UUID().uuidString.lowercased()
@@ -831,12 +832,12 @@ final class WorkspaceCreations {
             guard Self.isThere(start) else { return }
             engine.places.place(placement)
             await queueLaunch(of: agentID, agent: start.agent, session: sessionID, on: engine)
-            guard case .session(let opened) = try await engine.platform.terminals.open(terminal) else {
+            guard case .session(let opened) = try await engine.terminals.open(terminal) else {
                 throw HostError.refused(.notOnThisMachine)
             }
             session = opened
         } catch {
-            engine.platform.log.error("The agent of a new workspace did not start", error: error)
+            engine.log.error("The agent of a new workspace did not start", error: error)
             engine.places.forget(agentID)
             engine.queueWork(
                 ToldWork(change: .setup(workspace: folder, .failed(output: "Its agent did not start."))) {}
@@ -863,7 +864,7 @@ final class WorkspaceCreations {
         of agentID: String,
         agent: AgentKind,
         session: String,
-        on engine: isolated HostEngine
+        on engine: isolated some CreationsEngine
     ) async {
         let told = AgentTurnParams(agentID: agentID, fact: .launched(withPrompt: true, session: session))
         await withCheckedContinuation { (queued: CheckedContinuation<Void, Never>) in
@@ -872,18 +873,18 @@ final class WorkspaceCreations {
     }
 
     /// Forgets the agent the engine started in the pane `agentID`, whose pane a client closed.
-    func forgetStartedAgent(_ agentID: String, on engine: isolated HostEngine) {
+    func forgetStartedAgent(_ agentID: String, on engine: isolated some CreationsEngine) {
         guard starts.started.removeValue(forKey: agentID) != nil else { return }
         engine.publish(.agentForgotten, key: agentID)
     }
 
     /// The topic's state.
-    func agentStartsSnapshot(on engine: isolated HostEngine) -> JSONValue {
+    func agentStartsSnapshot(on engine: isolated some CreationsEngine) -> JSONValue {
         [
             "started": Self.json(Array(starts.started.values)),
             "waiting": Self.json(starts.waiting.values.map(\.wait)),
             "running": Self.json(
-                engine.tools.settings.runs.running.map {
+                engine.runningSetupRuns.map {
                     HostRunningSetup(workspace: $0.key, isFull: $0.value.isFull, command: $0.value.command)
                 }
             ),

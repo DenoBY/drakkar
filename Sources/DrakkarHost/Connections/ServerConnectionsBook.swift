@@ -78,5 +78,4 @@ package struct ServerConnectionsBook: ConnectionsBook {
 
     package var connectionsFile: URL? { nil }
 
-    package var edits: (any ConnectionsBookEdits)? { nil }
 }

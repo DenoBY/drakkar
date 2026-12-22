@@ -63,7 +63,7 @@ struct PlaceStoresTests {
         init(
             workspaces: [String],
             root: URL = URL(filePath: "/home/dev/projects/sundial/", directoryHint: .isDirectory),
-            ask: AskParts? = nil
+            ask: AskParts = .unanswered
         ) {
             self.root = root
             host = LocalHost.inProcess(terminals: terminals, ask: ask)

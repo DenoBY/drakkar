@@ -13,7 +13,7 @@ import DrakkarProtocol
 /// git reads now. The window tells what only it has: what it last found in the caller's workspace
 /// (`WorkspaceInfoFacts`), what it shows of the project's workspaces (`WorkspaceRowsFacts`), its Settings for
 /// creations (`CreationToolFacts`) and the Merge or Delete it holds a workspace for (`WorkspaceChangeFacts`).
-struct WorkspaceTools: ToolService {
+struct WorkspaceTools {
     /// The workspace tools the engine answers.
     static let names: Set<String> = [
         DrakkarMCPTools.workspaceInfo, DrakkarMCPTools.listWorkspaces, DrakkarMCPTools.workspaceStatus,
@@ -21,9 +21,7 @@ struct WorkspaceTools: ToolService {
         DrakkarMCPTools.addWorkspaceProject,
     ]
 
-    var names: Set<String> { Self.names }
-
-    func answer(_ call: AgentToolCall, on engine: isolated HostEngine) async -> AgentToolAnswer {
+    func answer(_ call: AgentToolCall, on engine: isolated some WorkspaceToolsEngine) async -> AgentToolAnswer {
         let (params, place, origin) = (call.params, call.place, call.origin)
         let folder = URL(filePath: place.folder, directoryHint: .isDirectory)
         // A Delete the window asks for goes by the worktrees and markers the window just read.
@@ -37,7 +35,7 @@ struct WorkspaceTools: ToolService {
         )
         // Re-check after await: the pane may have been forgotten or retired meanwhile.
         guard engine.toolPlace(of: params.agentID) == place else {
-            return AgentToolAnswer(text: HostEngine.unknownPane(params.agentID), isError: true)
+            return AgentToolAnswer(text: DrakkarMCPTools.noPane(params.agentID), isError: true)
         }
         let caller = project.workspace(holding: folder)
         switch params.tool {
@@ -70,12 +68,11 @@ struct WorkspaceTools: ToolService {
             let window = origin.flatMap { origin in
                 params.context.rows.map { WindowCall(origin: origin, agentID: params.agentID, rows: $0) }
             }
-            return await engine.creations.addWorkspaceProject(
+            return await engine.addWorkspaceProject(
                 params.arguments,
                 from: caller,
                 in: project,
-                window: window,
-                on: engine
+                window: window
             )
         case DrakkarMCPTools.deleteWorkspace:
             return await deleteWorkspace(call, from: caller, in: project, on: engine)
@@ -90,30 +87,28 @@ struct WorkspaceTools: ToolService {
         _ call: AgentToolCall,
         from caller: ToolWorkspace,
         in project: ToolProject,
-        on engine: isolated HostEngine
+        on engine: isolated some WorkspaceToolsEngine
     ) async -> AgentToolAnswer {
         let (params, place) = (call.params, call.place)
         guard let origin = call.origin else {
-            return await engine.creations.createWorkspaces(
+            return await engine.createWorkspaces(
                 params.arguments,
                 from: caller,
                 in: project,
                 at: place,
-                agentID: params.agentID,
-                on: engine
+                agentID: params.agentID
             )
         }
         guard case .pane(.creation(let facts, let rows)) = params.context else {
             return AgentToolAnswer(text: DrakkarMCPTools.noTool(params.tool), isError: true)
         }
         let window = CreationWindow(call: WindowCall(origin: origin, agentID: params.agentID, rows: rows), facts: facts)
-        return await engine.creations.createForWindow(
+        return await engine.createForWindow(
             params.arguments,
             from: caller,
             in: project,
             at: place,
-            window: window,
-            on: engine
+            window: window
         )
     }
 
@@ -166,7 +161,7 @@ struct WorkspaceTools: ToolService {
         in project: ToolProject,
         at place: AgentWorkspace,
         told: WorkspaceInfoFacts?,
-        on engine: isolated HostEngine
+        on engine: isolated some WorkspaceToolsEngine
     ) async -> JSONValue {
         var object: [String: JSONValue] = [
             "workspace": .string(workspace.name),
@@ -205,7 +200,10 @@ struct WorkspaceTools: ToolService {
 
     /// What `workspace_info` says of each project of the main checkout of a folder of several repositories: its name,
     /// folder and branch.
-    private func mainProjectFacts(_ roots: [WorkspaceToolInstructions.Project], on engine: isolated HostEngine) async
+    private func mainProjectFacts(
+        _ roots: [WorkspaceToolInstructions.Project],
+        on engine: isolated some WorkspaceToolsEngine
+    ) async
         -> [JSONValue]
     {
         var projects: [JSONValue] = []
@@ -223,7 +221,11 @@ struct WorkspaceTools: ToolService {
 
     /// What `workspace_info` says of a workspace of several repositories: the projects its agent may change, each with
     /// its worktree, base and the branch checked out there, and the others at their original folders, read-only.
-    private func groupFacts(of group: WorkspaceGroup, in project: ToolProject, on engine: isolated HostEngine) async
+    private func groupFacts(
+        of group: WorkspaceGroup,
+        in project: ToolProject,
+        on engine: isolated some WorkspaceToolsEngine
+    ) async
         -> [String: JSONValue]
     {
         var own: [JSONValue] = []
@@ -253,11 +255,11 @@ struct WorkspaceTools: ToolService {
         of workspace: ToolWorkspace,
         in project: ToolProject,
         told: WorkspaceInfoFacts?,
-        on engine: isolated HostEngine
+        on engine: isolated some WorkspaceToolsEngine
     ) async -> [String: JSONValue]? {
         let known =
             told == nil
-            ? engine.flows.macSettings?.preferences(of: project.root)
+            ? engine.macSettings?.preferences(of: project.root)
             : await engine.preferences.entry(for: project.root)
         guard let known, let command = await engine.maker.settings(of: project.root, preferences: known).fullSetup
         else {
@@ -267,7 +269,7 @@ struct WorkspaceTools: ToolService {
         if let run = await engine.runLog.load().workspaces[workspace.key]?.fullSetup {
             object["last_run"] = .object(WorkspaceSettingsWords.setupRun(run))
         }
-        if await engine.tools.settings.runningNow(on: engine).at(workspace.key) == .fullSetup {
+        if await engine.runningNow().at(workspace.key) == .fullSetup {
             object["now"] = "running"
         }
         return object
@@ -275,7 +277,7 @@ struct WorkspaceTools: ToolService {
 
     /// The synced files of `workspace` a side could not read, each with its side, absolute path and why, or why none
     /// were compared; nothing for a workspace that does not sync them, or one whose files were all read.
-    private func syncedFilesFacts(of workspace: ToolWorkspace, on engine: isolated HostEngine) async
+    private func syncedFilesFacts(of workspace: ToolWorkspace, on engine: isolated some WorkspaceToolsEngine) async
         -> [String: JSONValue]
     {
         switch await engine.deleter.agentFiles.summary(of: workspace.path) {
@@ -310,7 +312,7 @@ struct WorkspaceTools: ToolService {
         in project: ToolProject,
         agentID: String,
         rows: WorkspaceRowsFacts?,
-        on engine: isolated HostEngine
+        on engine: isolated some WorkspaceToolsEngine
     ) async -> AgentToolAnswer {
         let shown = await shown(rows, on: engine)
         let inOrder = { (workspaces: [ToolWorkspace]) in Self.inSidebarOrder(workspaces, rows) }
@@ -350,7 +352,7 @@ struct WorkspaceTools: ToolService {
         in project: ToolProject,
         agentID: String,
         rows: WorkspaceRowsFacts?,
-        on engine: isolated HostEngine
+        on engine: isolated some WorkspaceToolsEngine
     ) async -> AgentToolAnswer {
         guard let name = arguments["workspace"]?.stringValue?.trimming(.whitespaces), !name.isEmpty
         else { return AgentToolAnswer(text: WorkspaceToolAction.requiredName, isError: true) }
@@ -382,7 +384,7 @@ struct WorkspaceTools: ToolService {
         _ name: String,
         in project: ToolProject,
         rows: WorkspaceRowsFacts?,
-        on engine: isolated HostEngine
+        on engine: isolated some WorkspaceToolsEngine
     ) -> JSONValue? {
         let asked = name.lowercased()
         if let rows {
@@ -394,7 +396,7 @@ struct WorkspaceTools: ToolService {
             )
         }
         let named = project.key + "\n" + asked
-        guard engine.creations.starts.reserved.contains(named) || engine.creations.starts.made[named] != nil
+        guard engine.isNamedByCreation(named)
         else { return nil }
         return WorkspaceToolFacts.creating(name, createdBy: .agent, copiedFiles: nil)
     }

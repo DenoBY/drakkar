@@ -45,7 +45,7 @@ struct AgentToolCatalogTests {
         let server = try await ToolServer(
             projects: projects,
             role: role,
-            book: MemoryConnectionsBook([Connection(name: "FREE", kind: .secret)], changes: role == .userMac),
+            book: MemoryConnectionsBook([Connection(name: "FREE", kind: .secret)]),
             automations: parts
         )
         return (server, temp)
@@ -77,6 +77,31 @@ struct AgentToolCatalogTests {
         #expect(!instructions.contains("set up light"))
         #expect(instructions.hasSuffix(WorkspaceToolInstructions.workspacesLine) && !instructions.contains("FREE"))
         await server.finish()
+    }
+
+    @Test("A server whose disk refuses the folder of its automations has neither their tools nor their calls")
+    func refusedFolder() async throws {
+        let engine = HostEngine.serverForTests(
+            identity: HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test-build"),
+            platform: InProcessHost.systemPlatform,
+            storage: .inMemory,
+            adapters: HostAgentAdapters(
+                [ClaudeHostAdapter(folders: InProcessHost.noClaude)],
+                registry: AgentRegistry([])
+            ),
+            refusesFolders: true
+        )
+        let names = await engine.toolCatalog.projectTools(branchTypes: [], agent: .claude, workspaceTools: true)
+            .map(\.name)
+        #expect(names.contains("connection_list"))
+        #expect(!names.contains { Self.automationTools.contains($0) })
+        await #expect(throws: HostError.refused(.notOnThisMachine)) {
+            try await engine.launches.sessions.launch(
+                item: UUID(),
+                start: .resume(sessionID: "s"),
+                agentID: UUID().uuidString
+            )
+        }
     }
 
     @Test("A pane the engine has not placed gets nothing", arguments: roles)

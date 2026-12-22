@@ -17,8 +17,8 @@ extension WorkspaceTools {
         var runs: WorkspaceRuns
     }
 
-    func shown(_ rows: WorkspaceRowsFacts?, on engine: isolated HostEngine) async -> Shown {
-        Shown(rows: rows, now: await engine.tools.settings.runningNow(on: engine), runs: await engine.runLog.load())
+    func shown(_ rows: WorkspaceRowsFacts?, on engine: isolated some WorkspaceToolsEngine) async -> Shown {
+        Shown(rows: rows, now: await engine.runningNow(), runs: await engine.runLog.load())
     }
 
     /// What the engine knows of a workspace: branch, task, who made it, its agent and when its usage limit starts over,
@@ -33,7 +33,7 @@ extension WorkspaceTools {
         for agentID: String,
         shown: Shown,
         withDiff: Bool = false,
-        on engine: isolated HostEngine
+        on engine: isolated some WorkspaceToolsEngine
     ) async -> [String: JSONValue] {
         let row = shown.rows?.row(at: workspace.key)
         let status: AgentStatus? =
@@ -67,10 +67,9 @@ extension WorkspaceTools {
         }
         // Last: only a workspace an agent created has reports.
         if workspace.createdBy == .agent,
-            let report = engine.work.readReport(
+            let report = engine.readReport(
                 ofWorkspace: workspace.path.path(percentEncoded: false),
-                by: agentID,
-                on: engine
+                by: agentID
             )
         {
             object["result"] = WorkspaceToolFacts.result(report)
@@ -93,7 +92,7 @@ extension WorkspaceTools {
         of workspace: ToolWorkspace,
         in project: ToolProject,
         withDiff: Bool,
-        on engine: isolated HostEngine
+        on engine: isolated some WorkspaceToolsEngine
     ) async -> GitFacts {
         var read = GitFacts()
         if let roots = project.rootProjects, workspace.isMain {
@@ -125,7 +124,7 @@ extension WorkspaceTools {
         of workspace: ToolWorkspace,
         row: WorkspaceRowsFacts.Row?,
         shown: Shown,
-        on engine: isolated HostEngine
+        on engine: isolated some WorkspaceToolsEngine
     ) -> [String: JSONValue] {
         var object: [String: JSONValue] = [:]
         if let row {
@@ -139,10 +138,10 @@ extension WorkspaceTools {
         let worst = Self.worstEnd.lazy.compactMap { setup in
             ended.first { WorkspaceToolFacts.Setup(endOf: $0) == setup }.map { (setup, $0) }
         }.first
-        let running = engine.tools.settings.runningSetups()
+        let running = engine.runningSetups()
         let setup: WorkspaceToolFacts.Setup =
-            if keys.contains(where: { engine.creations.starts.waiting[$0] != nil })
-                || engine.creations.starts.waiting[workspace.key] != nil
+            if keys.contains(where: { engine.waitingStarts[$0] != nil })
+                || engine.waitingStarts[workspace.key] != nil
             {
                 .waitingForApproval
             } else if keys.contains(where: { running[$0]?.isFull == false }) {
@@ -166,7 +165,11 @@ extension WorkspaceTools {
     private static let worstEnd: [WorkspaceToolFacts.Setup] = [.failed, .stopped, .skipped, .ok]
 
     /// The status the agents placed in the workspace's folders roll up to; `nil` when none of them runs.
-    private func agentStatus(in workspace: ToolWorkspace, of project: ToolProject, on engine: isolated HostEngine)
+    private func agentStatus(
+        in workspace: ToolWorkspace,
+        of project: ToolProject,
+        on engine: isolated some WorkspaceToolsEngine
+    )
         -> AgentStatus?
     {
         let turns = runningTurns(in: workspace, of: project, on: engine)
@@ -175,7 +178,11 @@ extension WorkspaceTools {
 
     /// What the agent placed in the workspace whose status the others roll up to asks while it needs the user, else
     /// what it does; `nil` when none runs or it tells nothing.
-    private func agentDetail(in workspace: ToolWorkspace, of project: ToolProject, on engine: isolated HostEngine)
+    private func agentDetail(
+        in workspace: ToolWorkspace,
+        of project: ToolProject,
+        on engine: isolated some WorkspaceToolsEngine
+    )
         -> String?
     {
         let turns = runningTurns(in: workspace, of: project, on: engine)
@@ -186,14 +193,18 @@ extension WorkspaceTools {
 
     /// The turns of the agents placed in the workspace's folders, by their panes; none when none of them runs: an agent
     /// that exited with code 0 shows an idle dot, yet nothing runs.
-    private func runningTurns(in workspace: ToolWorkspace, of project: ToolProject, on engine: isolated HostEngine)
+    private func runningTurns(
+        in workspace: ToolWorkspace,
+        of project: ToolProject,
+        on engine: isolated some WorkspaceToolsEngine
+    )
         -> [AgentTurn]
     {
         let root = PathKey.normalized(project.root)
         let placed = engine.places.all().sorted { $0.key < $1.key }.compactMap { agentID, place -> AgentTurn? in
             let folder = URL(filePath: place.folder, directoryHint: .isDirectory)
             guard PathKey.normalized(place.project) == root,
-                project.workspace(holding: folder).key == workspace.key, let entry = engine.turns[agentID],
+                project.workspace(holding: folder).key == workspace.key, let entry = engine.turnEntry(of: agentID),
                 entry.isAgentPane
             else { return nil }
             return entry.turn
@@ -209,7 +220,11 @@ extension WorkspaceTools {
     }
 
     /// Reads the counts of a worktree of the project's repository; what git cannot read stays unknown.
-    private func counts(of workspace: ToolWorkspace, in project: ToolProject, on engine: isolated HostEngine) async
+    private func counts(
+        of workspace: ToolWorkspace,
+        in project: ToolProject,
+        on engine: isolated some WorkspaceToolsEngine
+    ) async
         -> Counts
     {
         var counts = Counts()
@@ -237,7 +252,11 @@ extension WorkspaceTools {
 
     /// The branch a worktree of the project merges into, by the window's rule over the worktrees and markers; `nil`
     /// when they cannot be read.
-    private func mergeTarget(of workspace: ToolWorkspace, _ project: ToolProject, on engine: isolated HostEngine) async
+    private func mergeTarget(
+        of workspace: ToolWorkspace,
+        _ project: ToolProject,
+        on engine: isolated some WorkspaceToolsEngine
+    ) async
         -> String?
     {
         guard let layout = project.layout else { return nil }
@@ -253,7 +272,11 @@ extension WorkspaceTools {
 
     /// A worktree's changes: the main checkout's uncommitted ones, another's against where it merges; `nil` when they
     /// cannot be read.
-    private func diff(of workspace: ToolWorkspace, in project: ToolProject, on engine: isolated HostEngine) async
+    private func diff(
+        of workspace: ToolWorkspace,
+        in project: ToolProject,
+        on engine: isolated some WorkspaceToolsEngine
+    ) async
         -> [DiffStat]?
     {
         guard !workspace.isMain else {
@@ -277,7 +300,7 @@ extension WorkspaceTools {
     private func mainProjectCounts(
         _ roots: [WorkspaceToolInstructions.Project],
         withDiff: Bool,
-        on engine: isolated HostEngine
+        on engine: isolated some WorkspaceToolsEngine
     ) async -> [ProjectCounts] {
         var counts: [ProjectCounts] = []
         for root in roots {
@@ -297,7 +320,8 @@ extension WorkspaceTools {
 
     /// What `list_workspaces` and `workspace_status` say of each project of a workspace of several repositories: its
     /// name, branch, commits ahead and uncommitted files, with its changes when `withDiff`.
-    private func groupCounts(of group: WorkspaceGroup, withDiff: Bool, on engine: isolated HostEngine) async
+    private func groupCounts(of group: WorkspaceGroup, withDiff: Bool, on engine: isolated some WorkspaceToolsEngine)
+        async
         -> [ProjectCounts]
     {
         var counts: [ProjectCounts] = []

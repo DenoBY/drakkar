@@ -242,7 +242,7 @@ struct RemovedWorktreeIndexTests {
     init() async throws {
         let cache = try TempFolder()
         self.cache = cache
-        var setup = InProcessHost.languageServers
+        var setup = LanguageServerSetup.ofTheTest
         setup.cacheFolder = cache.url.path(percentEncoded: false)
         host = InProcessHost(languageServers: setup)
         client = HostClient(

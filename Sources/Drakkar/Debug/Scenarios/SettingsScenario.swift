@@ -56,7 +56,6 @@ enum SettingsScenario {
             "Sources/DrakkarState/MachineScreens/AwakeNow.swift",
             "Sources/DrakkarHostDarwin/MacLidState.swift",
             "Sources/DrakkarProtocol/Power/",
-            "Sources/DrakkarHost/HostEngine+Awake.swift",
             "Sources/DrakkarHost/Power/",
         ),
         summary: "Settings: ⌘, lists the pages in groups and walks nine by their titles; a switch flipped is saved "

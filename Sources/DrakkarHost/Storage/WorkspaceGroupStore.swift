@@ -131,6 +131,8 @@ package actor WorkspaceGroupsFile: WorkspaceGroupsBacking {
 
 /// The workspaces of several repositories a host keeps, read once from its backing and changed record by record.
 actor WorkspaceGroupStore {
+    static let changeKind = WorkspaceCall.groupsChange(change: WorkspaceGroupsChange()).method
+
     private let backing: any WorkspaceGroupsBacking
     private var groups: [WorkspaceGroup]?
     private var lastSave: Task<Void, Never>?

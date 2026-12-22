@@ -11,12 +11,13 @@ struct WorkspaceSourcesTests {
     func manyReaches() async {
         let link = EngineLink()
         link.follow { nil }
+        let engine = link.narrowed { $0 }
         let work = WorkspaceWorkSource()
         work.follow { _ in [] }
         let project = URL(fileURLWithPath: "/tmp/project")
         await Task.detached {
             for _ in 0..<50_000 {
-                #expect(throws: HostError.offline) { try link.engine() }
+                #expect(throws: HostError.offline) { try engine() }
                 #expect(await work.status(of: project) != nil)
             }
         }.value

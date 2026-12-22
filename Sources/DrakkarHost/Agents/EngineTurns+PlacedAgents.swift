@@ -31,7 +31,7 @@ extension EngineTurns {
     }
 
     /// What the engine's Delete reads of the agents.
-    func deleteAgents(on engine: isolated HostEngine) -> WorkspaceDeleter.Agents {
+    func deleteAgents(on engine: isolated some TurnsEngine) -> WorkspaceDeleter.Agents {
         WorkspaceDeleter.Agents(
             busy: { [weak engine] folders, besides in
                 await engine?.isolated { $0.turns.busyStatuses(in: folders, besides: besides) } ?? []
@@ -41,7 +41,7 @@ extension EngineTurns {
     }
 
     /// What the engine's Merge reads of the agents.
-    func mergeAgents(on engine: isolated HostEngine) -> WorkspaceMerger.Agents {
+    func mergeAgents(on engine: isolated some TurnsEngine) -> WorkspaceMerger.Agents {
         WorkspaceMerger.Agents(
             busy: { [weak engine] folders, besides in
                 await engine?.isolated { $0.turns.busyStatuses(in: folders, besides: besides) } ?? []

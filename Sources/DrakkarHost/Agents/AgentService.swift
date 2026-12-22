@@ -45,7 +45,7 @@ struct AgentService: CallService {
     let turns: AsyncStream<ToldTurnFact>.Continuation
     let work: AsyncStream<ToldWork>.Continuation
     /// Reaches the engine, which answers the agents' tools.
-    let link: EngineLink
+    let engine: EngineReach<any AgentServiceEngine>
 
     var group: String { "agent" }
 
@@ -63,7 +63,7 @@ struct AgentService: CallService {
         case RPCMethod.agentRun.name:
             let params = try call.params(AgentRunParams.self)
             try Self.check(params)
-            let terminal = try await (try link.engine()).agentTerminal(for: params)
+            let terminal = try await (try engine()).agentTerminal(for: params)
             let placement = params.placement
             places.place(placement)
             let launched = AgentTurnFact.launched(
@@ -119,18 +119,18 @@ struct AgentService: CallService {
         switch call.method {
         case RPCMethod.agentTool.name:
             let params = try call.params(AgentToolParams.self)
-            return .streamed(await (try link.engine()).answerClientTool(params, origin: call.origin))
+            return .streamed(await (try engine()).answerClientTool(params, origin: call.origin))
         case RPCMethod.agentToolList.name:
             let params = try call.params(AgentToolListParams.self)
-            return .streamed(await (try link.engine()).toolList(params))
+            return .streamed(await (try engine()).toolList(params))
         case RPCMethod.agentSettings.name:
-            await (try link.engine()).keepMacSettings(try call.params(MacAgentSettings.self))
+            await (try engine()).keepMacSettings(try call.params(MacAgentSettings.self))
             return .value(Empty())
         case RPCMethod.agentSettingsSaved.name:
-            await (try link.engine()).settingsSaved(try call.params(AgentSettingsSaved.self), by: call.origin)
+            await (try engine()).settingsSaved(try call.params(AgentSettingsSaved.self), by: call.origin)
             return .value(Empty())
         case RPCMethod.agentSetupStop.name:
-            await (try link.engine()).stopSetup(at: try call.params(AgentSetupStopParams.self).workspace)
+            await (try engine()).stopSetup(at: try call.params(AgentSetupStopParams.self).workspace)
             return .value(Empty())
         default:
             throw RPCErrorObject(code: RPCErrorObject.methodNotFound, message: call.method)

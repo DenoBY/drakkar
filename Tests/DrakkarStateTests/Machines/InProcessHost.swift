@@ -27,11 +27,11 @@ extension LocalHost {
     ///     FSEvents; without, it reads a list again on each look, and tells the app of no change it did not look for.
     ///   - deleteParts: What the engine's own Deletes remove with and check processes with, such as the app's spies.
     ///   - flowCommands: Runs the commands of the flows' checks in place of `processes`.
-    ///   - flowPlugins: The flow plugins the engine builds, as the app's does; `nil` builds none.
-    ///   - automations: The automations whose files the engine serves, as the app's does; `nil` for none.
-    ///   - ask: What answers questions about the code of the copies; `nil` for nothing.
+    ///   - flowPlugins: The flow plugins the engine builds, as the app's does; `nil` builds them in a folder of its own.
+    ///   - automations: The automations whose files the engine serves, as the app's does; by default none yet.
+    ///   - ask: What answers questions about the code of the copies; by default no agent.
     ///   - connections: The copy of the Mac's connections the engine keeps, which makes it a server's; `nil` for none.
-    ///   - connectionBook: The Mac's own connections, as the app's engine has them; `nil` for none.
+    ///   - connectionBook: The Mac's own connections, as the app's engine has them; `nil` for an empty book.
     ///   - claudeSetup: Makes the Claude Code the engine sets up on the machine, as a server's `claude.*` does; `nil`
     ///     for none.
     ///   - sleepHold: Keeps the Mac awake while the engine's agents work; by default one that never touches the
@@ -51,10 +51,10 @@ extension LocalHost {
         deleteParts: DeleteParts = DeleteParts(),
         flowCommands: (any ProcessRunner)? = nil,
         flowPlugins: TestFlowPlugins? = nil,
-        automations: AutomationRunnerParts? = nil,
-        ask: AskParts? = nil,
+        automations: AutomationRunnerParts = .idle(),
+        ask: AskParts = .unanswered,
         connections: ConnectionStore? = nil,
-        connectionBook: (any ConnectionsBook)? = nil,
+        connectionBook: (any ConnectionsBook & ConnectionsBookEdits)? = nil,
         claudeSetup: ((any HostPlatform) -> ClaudeSetup)? = nil,
         sleepHold: any SleepHold = FakeSleepHold()
     ) -> LocalHost {
@@ -84,7 +84,8 @@ extension LocalHost {
             turnTimings: turnTimings,
             liveSessions: liveSessions,
             listInventory: listInventory,
-            deleteParts: deleteParts
+            deleteParts: deleteParts,
+            connectionsCopy: connectionBook
         )
         let engine =
             if setup == nil, connections == nil {
@@ -93,10 +94,10 @@ extension LocalHost {
                     platform: platform,
                     storage: storage,
                     adapters: HostAgentAdapters([agent]),
-                    connections: connectionBook,
+                    connections: connectionBook ?? MemoryConnectionsBook(),
                     automations: automations,
                     ask: ask,
-                    flowPlugins: flowPlugins?.setup,
+                    flowPlugins: flowPlugins?.setup ?? .ofItsOwn,
                     flowFold: FlowSlug.folded,
                     seams: seams
                 )
@@ -106,11 +107,10 @@ extension LocalHost {
                     platform: platform,
                     storage: storage,
                     adapters: HostAgentAdapters([agent]),
-                    connections: connections,
-                    book: connectionBook,
+                    connections: connections ?? ConnectionStore(folder: nil, log: DrakkarLog.silent),
                     automations: automations,
                     ask: ask,
-                    flowPlugins: flowPlugins?.setup,
+                    flowPlugins: flowPlugins?.setup ?? .ofItsOwn,
                     seams: seams
                 )
             }

@@ -12,6 +12,7 @@ final class AwakeKeeper {
     var told: AwakeStatus?
     private(set) var enabled: Bool
     private let hold: (any SleepHold)?
+    let lid: (any LidState)?
     private let releaseDelay: Duration
     private var heldFor: String?
     /// The release due after the delay, by its number: a later change makes an earlier one stale.
@@ -20,10 +21,12 @@ final class AwakeKeeper {
 
     /// - Parameters:
     ///   - hold: The machine's hold, `nil` for a machine that does not sleep on its own.
+    ///   - lid: The machine's lid, `nil` for a machine that tells nothing of one.
     ///   - enabled: The user's setting.
     ///   - releaseDelay: How long nothing has to work before the hold goes.
-    init(hold: (any SleepHold)?, enabled: Bool, releaseDelay: Duration) {
+    init(hold: (any SleepHold)?, lid: (any LidState)? = nil, enabled: Bool, releaseDelay: Duration) {
         self.hold = hold
+        self.lid = lid
         self.enabled = enabled
         self.releaseDelay = releaseDelay
     }

@@ -47,7 +47,7 @@ final class EngineFlows {
         _ method: String,
         _ message: [UInt8],
         on connection: FrameConnection,
-        of engine: isolated HostEngine
+        of engine: isolated some FlowsEngine
     ) {
         do throws(RPCErrorObject) {
             switch method {
@@ -98,7 +98,7 @@ final class EngineFlows {
         _ change: FlowProposalChange,
         by agent: AgentKind,
         agentID: String?,
-        on engine: isolated HostEngine
+        on engine: isolated some FlowsEngine
     ) -> FlowProposal {
         let proposal = FlowProposal(
             agent: agent,
@@ -123,7 +123,7 @@ final class EngineFlows {
     }
 
     /// Tells the clients that `proposals` no longer wait, and takes down their notices.
-    private func forget(_ proposals: [FlowProposal], on engine: isolated HostEngine) {
+    private func forget(_ proposals: [FlowProposal], on engine: isolated some FlowsEngine) {
         guard !proposals.isEmpty else { return }
         for proposal in proposals { engine.dismissNotice(subject: Self.noticeSubject(of: proposal.id)) }
         engine.publish(.flowProposalsTaken(FlowProposalsTakeParams(ids: proposals.map(\.id))), key: "")
@@ -139,13 +139,13 @@ final class EngineFlows {
     /// The Always rules of `project`, its own flow's added to the default flow's, for a session of `agent` starting
     /// there, from the engine's copy of the flows; `nil` without a copy, when no line runs there, and for an agent that
     /// runs no flows.
-    func rules(ofProject project: URL, agent: AgentKind, on engine: isolated HostEngine) async -> String? {
+    func rules(ofProject project: URL, agent: AgentKind, on engine: isolated some FlowsEngine) async -> String? {
         guard let limit = engine.adapters[agent]?.agent.flowDialect?.rulesLimit, kept.copy != nil else { return nil }
         let assigned = await engine.preferences.entry(for: project).flow
         // Re-read after await: a copy sent meanwhile is the one the session starts with.
         guard let context = kept.copy?.rulesContext(assigned: assigned, limit: limit) else { return nil }
         if context.omitted > 0 {
-            engine.platform.log.info("Always rules cut to \(limit) characters, \(context.omitted) left out")
+            engine.log.info("Always rules cut to \(limit) characters, \(context.omitted) left out")
         }
         return context.text
     }
@@ -153,7 +153,7 @@ final class EngineFlows {
     /// The line `call` asks the check of and where it runs, as the engine has them now: the pane's workspace, what its
     /// project runs in the copy (``FlowsCopy/running(assigned:)``), the line only while it runs and reads as its hook
     /// was written.
-    func checkTarget(ofAgent agentID: String?, _ call: FlowCheckCall, on engine: isolated HostEngine) async
+    func checkTarget(ofAgent agentID: String?, _ call: FlowCheckCall, on engine: isolated some FlowsEngine) async
         -> FlowCheckTarget?
     {
         guard let agentID, let check = call.check, let place = engine.places.workspace(of: agentID),
@@ -183,7 +183,7 @@ final class EngineFlows {
     /// Gives the plugins' checks the URL the agents' hooks post to, and rebuilds them.
     ///
     /// Returns once rebuilt: an agent started after it gets the plugins of this address.
-    func useHookURL(_ hookURL: String, on engine: isolated HostEngine) async {
+    func useHookURL(_ hookURL: String, on engine: isolated some FlowsEngine) async {
         guard let builder else { return }
         await builder.useHookURL(hookURL)
         // Re-read after await: a pass started meanwhile built with the URL before.
@@ -191,7 +191,7 @@ final class EngineFlows {
     }
 
     /// Links the plugin folders of the projects at `roots`, keeps them linked, and answers each one's folder.
-    func pluginFolders(of roots: [String], on engine: isolated HostEngine) async -> [FlowPluginFolder] {
+    func pluginFolders(of roots: [String], on engine: isolated some FlowsEngine) async -> [FlowPluginFolder] {
         guard let builder else { return roots.map { FlowPluginFolder(root: $0, folder: nil) } }
         let urls = roots.map { URL(filePath: $0, directoryHint: .isDirectory) }
         let linked = await linkPlugins(of: urls, on: engine).value
@@ -203,7 +203,7 @@ final class EngineFlows {
     }
 
     /// Links again the plugin folder of the project whose preferences changed, when the engine keeps it linked.
-    func preferencesChanged(ofProject root: String, on engine: isolated HostEngine) {
+    func preferencesChanged(ofProject root: String, on engine: isolated some FlowsEngine) {
         let project = URL(filePath: root, directoryHint: .isDirectory)
         guard roots[Self.pluginKey(project)] != nil else { return }
         linkPlugins(of: [project], on: engine)
@@ -214,7 +214,7 @@ final class EngineFlows {
     ///
     /// - Returns: The pass, which gives the normalized paths of the projects whose folder points at their flow.
     @discardableResult
-    func linkPlugins(of roots: [URL]?, on engine: isolated HostEngine) -> Task<Set<String>, Never> {
+    func linkPlugins(of roots: [URL]?, on engine: isolated some FlowsEngine) -> Task<Set<String>, Never> {
         let keys = roots.map { $0.map(Self.pluginKey) }
         for key in keys ?? [] where self.roots[key] == nil {
             self.roots[key] = Self.pluginRoot(key)
@@ -231,7 +231,7 @@ final class EngineFlows {
     /// Builds the flows of the engine's copy and points the projects of `keys`, or all it keeps linked, at their flow.
     ///
     /// Without a copy it leaves the folders as they are: they were built from the last copy before the engine started.
-    private func runPluginPass(_ keys: [String]?, on engine: isolated HostEngine) async -> Set<String> {
+    private func runPluginPass(_ keys: [String]?, on engine: isolated some FlowsEngine) async -> Set<String> {
         guard let builder, kept.copy != nil else { return [] }
         let roots = (keys ?? Array(self.roots.keys)).map { ($0, Self.pluginRoot($0)) }
         var assigned: [String: String] = [:]

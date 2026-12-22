@@ -91,7 +91,7 @@ extension SettingsTools {
         told: ToldSettings,
         window: WindowCall?,
         agentID: String,
-        on engine: isolated HostEngine
+        on engine: isolated some SettingsToolsEngine
     ) async -> AgentToolAnswer {
         let refuse = { (text: String) in AgentToolAnswer(text: text, isError: true) }
         if let unknown = arguments.keys.sorted().first(where: { $0 != "project" }) {
@@ -135,7 +135,7 @@ extension SettingsTools {
         guard let layout = project.layout else { return refuse(Self.notReadYet(project)) }
         let trial = engine.background.run {
             await engine.isolated {
-                await $0.tools.settings.runTrial(in: project, layout: layout, preferences, agentID: agentID, on: $0)
+                await $0.settingsTools.runTrial(in: project, layout: layout, preferences, agentID: agentID, on: $0)
             }
         }
         runs.trials[project.key] = EngineTrial(task: trial)
@@ -146,7 +146,7 @@ extension SettingsTools {
     private func trialRefusal(
         of project: ToolProject,
         _ preferences: ProjectPreferences,
-        on engine: isolated HostEngine
+        on engine: isolated some SettingsToolsEngine
     ) async -> String? {
         let settings = await engine.maker.settings(of: project.root, preferences: preferences)
         guard settings.setup != nil else { return WorkspaceSettingsWords.nothingToTry(project.name) }
@@ -155,7 +155,7 @@ extension SettingsTools {
     }
 
     /// Waits for `trial` at most ``EngineSettingsRuns/answerLimit``; the outcome, once told, is forgotten.
-    func answer(_ trial: Task<AgentToolAnswer, Never>, key: String, on engine: isolated HostEngine) async
+    func answer(_ trial: Task<AgentToolAnswer, Never>, key: String, on engine: isolated some SettingsToolsEngine) async
         -> AgentToolAnswer
     {
         switch await wait(for: trial, on: engine) {
@@ -174,7 +174,7 @@ extension SettingsTools {
         layout: WorktreeLayout,
         _ preferences: ProjectPreferences,
         agentID: String,
-        on engine: isolated HostEngine
+        on engine: isolated some SettingsToolsEngine
     ) async -> AgentToolAnswer {
         let name = await trialName(in: project, on: engine)
         let branch = Self.trialBranchType + "/" + name
@@ -206,7 +206,7 @@ extension SettingsTools {
         let ran = await startSetup(.setup, command, in: trial, of: project, preferences, on: engine).value
         var object: [String: JSONValue] = ["workspace": .string(name), "setup": WorkspaceSettingsWords.trialRun(ran)]
         object["deleted"] = .string(
-            await engine.tools.workspaces.deleteTrial(trial, in: project, agentID: agentID, on: engine)
+            await engine.deleteTrial(trial, in: project, agentID: agentID)
         )
         return AgentToolAnswer(text: BacklogToolAnswers.text(of: .object(object)))
     }
@@ -217,7 +217,7 @@ extension SettingsTools {
         in project: ToolProject,
         roots: [URL]? = nil,
         creating: [String] = [],
-        on engine: isolated HostEngine
+        on engine: isolated some SettingsToolsEngine
     ) async -> String {
         var branches: Set<String> = []
         for root in roots ?? [project.root] {
@@ -246,7 +246,7 @@ extension SettingsTools {
 
     /// Has `window` make the trial `plan` decides, under a name no workspace of the project goes by, nor one the window
     /// makes; the project's trial runs until the window reports it.
-    func trialApply(_ plan: TrialPlan, for window: WindowCall, on engine: isolated HostEngine) async
+    func trialApply(_ plan: TrialPlan, for window: WindowCall, on engine: isolated some SettingsToolsEngine) async
         -> AgentToolAnswer
     {
         let project = plan.project
@@ -279,12 +279,12 @@ extension SettingsTools {
             agentID: window.agentID
         )
         runs.trials[project.key] = EngineTrial(
-            task: Task { await engine.tools.settings.trialAnswer(words, reports, on: engine) },
+            task: Task { await engine.settingsTools.trialAnswer(words, reports, on: engine) },
             projects: plan.projects.map(\.name),
             named: plan.named,
             window: TrialWindow(origin: window.origin, apply: apply.id, report: report, name: name)
         )
-        return engine.tools.applies.applying(.createTrial(apply), words: .trial(words), for: window)
+        return engine.applying(.createTrial(apply), words: .trial(words), for: window)
     }
 
     /// The answer to the window's report that the trial `words` tells of still runs: the call that started it has no
@@ -302,7 +302,7 @@ extension SettingsTools {
     func trialReported(
         _ words: TrialWords,
         _ outcome: WorkspaceToolApplied.Outcome,
-        on engine: isolated HostEngine
+        on engine: isolated some SettingsToolsEngine
     ) async -> AgentToolAnswer {
         let forgotten = AgentToolAnswer(text: WorkspaceToolAction.callForgotten, isError: true)
         switch outcome {
@@ -327,7 +327,11 @@ extension SettingsTools {
     ///
     /// The rows of the window that calls, `caller`, have not shown it being made, nor the window reported it, for
     /// longer than an apply waits for its report; a later call then starts another.
-    func releaseLostTrial(of project: ToolProject, window caller: WindowCall?, on engine: isolated HostEngine) {
+    func releaseLostTrial(
+        of project: ToolProject,
+        window caller: WindowCall?,
+        on engine: isolated some SettingsToolsEngine
+    ) {
         guard let rows = caller?.rows, let window = runs.trials[project.key]?.window, !window.reported else {
             return
         }
@@ -336,9 +340,9 @@ extension SettingsTools {
             runs.trials[project.key]?.window?.lastShown = now
             return
         }
-        guard now - window.lastShown > engine.tools.applies.lifetime else { return }
+        guard now - window.lastShown > engine.applyLifetime else { return }
         window.report.finish()
-        engine.tools.applies.forgetLost(window.apply)
+        engine.forgetLostApply(window.apply)
         runs.trials[project.key] = nil
     }
 
@@ -354,7 +358,7 @@ extension SettingsTools {
     private func trialAnswer(
         _ words: TrialWords,
         _ reports: AsyncStream<WorkspaceToolApplied.Outcome>,
-        on engine: isolated HostEngine
+        on engine: isolated some SettingsToolsEngine
     ) async -> AgentToolAnswer {
         for await outcome in reports {
             switch outcome {
@@ -373,7 +377,7 @@ extension SettingsTools {
     private func trialMade(
         _ made: WorkspaceToolApplied.TrialMade,
         _ words: TrialWords,
-        on engine: isolated HostEngine
+        on engine: isolated some SettingsToolsEngine
     ) async -> AgentToolAnswer {
         let runs = await engine.runLog.load().workspaces
         let folder = PathKey.normalized(made.workspace)
@@ -403,7 +407,7 @@ extension SettingsTools {
     private func deleteMadeTrial(
         _ made: WorkspaceToolApplied.TrialMade,
         _ words: TrialWords,
-        on engine: isolated HostEngine
+        on engine: isolated some SettingsToolsEngine
     ) async -> (text: String, change: WorkspaceToolChange?) {
         let name = words.name
         let kept = { (reason: String) -> (text: String, change: WorkspaceToolChange?) in
@@ -428,7 +432,7 @@ extension SettingsTools {
             agentID: words.agentID,
             origin: words.origin
         )
-        let answer = await engine.tools.workspaces.agentDelete(target, ask, on: engine)
+        let answer = await engine.agentDelete(target, ask)
         switch answer.change {
         case .deleted(let done)?: return (WorkspaceTools.trialDeleted(done, named: name), answer.change)
         case .groupDeleted(let done)?: return (WorkspaceTools.trialDeleted(done, named: name), answer.change)
@@ -438,7 +442,8 @@ extension SettingsTools {
 
     /// True when the engine's lists hold at `folder` a workspace of the trial's project that goes by the trial's name
     /// and branch.
-    private func isTrial(_ folder: URL, _ words: TrialWords, on engine: isolated HostEngine) async -> Bool {
+    private func isTrial(_ folder: URL, _ words: TrialWords, on engine: isolated some SettingsToolsEngine) async -> Bool
+    {
         let place = AgentWorkspace(project: words.root.path, folder: folder.path)
         let project = await ToolProject.read(of: place, holding: folder, on: engine)
         let key = PathKey.normalized(folder)

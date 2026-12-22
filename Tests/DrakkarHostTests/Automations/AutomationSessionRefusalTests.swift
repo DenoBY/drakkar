@@ -63,7 +63,7 @@ struct AutomationSessionRefusalTests {
         /// does not.
         func refusal(of item: UUID, start: AgentSessionStart, agent: String = UUID().uuidString) async -> HostError? {
             do throws(HostError) {
-                _ = try await engine.automationSession(item: item, start: start, agentID: agent)
+                _ = try await engine.launches.sessions.launch(item: item, start: start, agentID: agent)
                 return nil
             } catch {
                 return error
@@ -90,9 +90,13 @@ struct AutomationSessionRefusalTests {
     }
 
     @Test func aHostWithoutAutomationsHasNoSessionsOfThem() async throws {
-        let engine = InProcessHost().engine
+        let engine = InProcessHost(role: .scheduler).engine
         await #expect(throws: HostError.refused(.notOnThisMachine)) {
-            try await engine.automationSession(item: UUID(), start: .resume(sessionID: "s"), agentID: UUID().uuidString)
+            try await engine.launches.sessions.launch(
+                item: UUID(),
+                start: .resume(sessionID: "s"),
+                agentID: UUID().uuidString
+            )
         }
     }
 
@@ -155,7 +159,7 @@ struct AutomationSessionRefusalTests {
         let machine = try await Machine.start()
         let (automation, item) = try await machine.item(session: "s-1")
         let agent = UUID()
-        let launch = try await machine.engine.automationSession(
+        let launch = try await machine.engine.launches.sessions.launch(
             item: item.id,
             start: .resume(sessionID: "s-1"),
             agentID: agent.uuidString
