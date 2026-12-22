@@ -34,7 +34,7 @@ final class NewWorkspaceDialog {
     /// Types the setup request into a new agent tab; the form stays open.
     var onAskAgent: (() -> Void)?
 
-    private weak var project: ProjectStore?
+    private weak var project: (any NewWorkspaceProject)?
     private let body: NewWorkspaceBody
     private let machines: NewWorkspaceMachines?
     let dialog: DialogView
@@ -302,11 +302,11 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
         var type: String?
         var name: String?
 
-        func problem(in project: ProjectStore) async -> BranchNameProblem? {
+        func problem(in project: any NewWorkspaceProject) async -> BranchNameProblem? {
             await project.creations.branchNameProblem(type: type, name: name)
         }
 
-        func freeName(_ name: String, in project: ProjectStore) async -> String? {
+        func freeName(_ name: String, in project: any NewWorkspaceProject) async -> String? {
             await project.creations.freeBranchName(type: type, name: name)
         }
     }

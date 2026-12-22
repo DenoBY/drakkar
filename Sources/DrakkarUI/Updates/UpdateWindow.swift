@@ -21,7 +21,7 @@ enum UpdateWindowMetrics {
 @MainActor
 final class UpdateWindow {
     private let updates: AppUpdates
-    private let store: AppStore
+    private let store: any UpdateWindowApp
     /// Opens Settings › General, where the window's box is the update switch.
     var openGeneralSettings: () -> Void = {}
     private var loop: ObservationLoop?
@@ -40,7 +40,7 @@ final class UpdateWindow {
         var tasks: Int
     }
 
-    init(updates: AppUpdates, store: AppStore) {
+    init(updates: AppUpdates, store: any UpdateWindowApp) {
         self.updates = updates
         self.store = store
     }
