@@ -713,6 +713,11 @@ custom_rules:
     excluded:
       # The Git area still holds its project whole.
       - "Sources/DrakkarState/Git/.*\\.swift"
+      # The stores themselves: the open projects, and the members of a folder of several.
+      - "Sources/DrakkarState/App/AppWindows\\.swift"
+      - "Sources/DrakkarState/Project/ProjectStore\\.swift"
+      # The panes whose sessions ended with a server, each with its store, for the one notice that tells them.
+      - "Sources/DrakkarState/Notices/AppNotices\\+Machines\\.swift"
       # Where an agent runs: its project, tab and pane, as the app answers it.
       - "Sources/DrakkarState/AppStore\\.swift"
       # The caller of a tool: the project its pane is in, and the one whose settings it asks about.
@@ -730,7 +735,9 @@ custom_rules:
       - "Sources/DrakkarState/Machines/SharedFilesRunner\\.swift"
       # The repositories of a workspace of several, each with its store, as its merge and removal walk them.
       - "Sources/DrakkarState/Review/(GroupFinishTypes|Groups/ReviewGroupFinish\\+Merge)\\.swift"
-    regex: "^\\s*(@\\w+\\s+)*((package|private|internal|fileprivate)(\\(set\\))?\\s+)*(let|var)\\s+\\w+\\s*:\\s*ProjectStore[?!]?\\s*$"
+    # A list of stores is seen only as a member of a top-level type: deeper, a local reads the same.
+    regex: "^(\\s*(@\\w+\\s+)*((package|private|internal|fileprivate|public)(\\(set\\))?\\s+)*((static|lazy)\\s+)?(let|var)\\s+\\w+\\s*:\\s*ProjectStore[?!]?\\s*$| {4}(@\\w+\\s+)*((package|private|internal|fileprivate|public)(\\(set\\))?\\s+)*((static|lazy)\\s+)?(let|var)\\s+\\w+\\s*:(?![^\\n]*->)\\s*[\\[(]+(\\w+\\s*:\\s*)?ProjectStore\\b[^={\\n]*(=\\s*\\[:?\\]\\s*)?$)"
+    excluded_match_kinds: [comment, doccomment, string]
     message: "ARCH-22: an area holds a narrow protocol of what it takes from its project, not ProjectStore; a value that only carries a store to its reader is named in this rule with the reason"
     severity: error
   # A view and a window controller read the store they show; any other type of DrakkarUI routes events or decides,
@@ -744,7 +751,6 @@ custom_rules:
     # RunSetupSheet fills the labels of its dialog, NoticePresenter turns a notice of any area into its buttons,
     # BacklogController hands the project to the window's actions; SettingsModel is read by the pages of every
     # area's settings, AppScreens makes it, WindowCoordinator hands the store to the window controllers it opens.
-    regex: "\\bclass\\s+(?!(Presenter|RunSetupSheet|NoticePresenter|BacklogController|SettingsModel|AppScreens|WindowCoordinator)\\b)\\w+(\\s*:(?![^{\\n]*\\b(NS\\w+|\\w*View|Surface|Panel|\\w*Controller)\\b)[^{\\n]*)?\\s*\\{[^{}]*?\\b(let|var)\\s+\\w+\\s*:\\s*\\(?(any\\s+)?(ProjectStore|AppStore)\\b"
-    excluded_match_kinds: [comment, doccomment, string]
+    regex: "\\bclass\\s+(?!(Presenter|RunSetupSheet|NoticePresenter|BacklogController|SettingsModel|AppScreens|WindowCoordinator)\\b)\\w+(<[^>{]*>)?(\\s*:(?![^{\\n]*\\b(NS\\w+|\\w*View|Surface|Panel|\\w*Controller)\\b)[^{\\n]*)?\\s*\\{[^{}]*?\\b(let|var)\\s+\\w+\\s*:\\s*(ProjectStore|AppStore)[?!]?\\s*$"
     message: "ARCH-22: a type of DrakkarUI that is not a view or a window controller takes a narrow protocol of the area it talks to, declared in DrakkarState, not ProjectStore or AppStore; one that only shows and forwards is named in this rule with the reason"
     severity: error
