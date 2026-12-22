@@ -7,9 +7,7 @@ import Foundation
 
 let limit = 40
 /// Types still to be split; a split type leaves the list, or the check fails.
-let notYetSplit: Set<String> = [
-    "DiffView", "EditorDocument", "MenuItem", "NewWorkspaceBody", "PaneModel", "WorkspaceModel",
-]
+let notYetSplit: Set<String> = []
 
 let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
 

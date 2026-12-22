@@ -80,7 +80,6 @@ custom_rules:
     severity: error
   remote_appkit:
     included: "Sources/DrakkarRemote/.*\\.swift"
-    excluded: "Sources/DrakkarRemote/Connection/SystemEvents\\.swift"
     regex: "^\\s*import\\s+AppKit\\b"
     message: "REM-1: AppKit in DrakkarRemote only for wake notifications (MacSystemEvents)"
     severity: error
@@ -100,9 +99,6 @@ custom_rules:
     severity: error
   state_closure_var:
     included: "Sources/DrakkarState/.*\\.swift"
-    excluded:
-      # What the composition root hands a store before it is made, not a callback of the store.
-      - "Sources/DrakkarState/StoreServices\\.swift"
     regex: "^\\s*(@\\w+\\s+)*(((package|internal)\\s+)?var\\s+(?!now\\b)\\w+\\s*:([^=\\n]*->[^=\\n]*=\\s*\\{|[^=\\n]+=\\s*\\{\\s*(\\[[^\\]]*\\]\\s*)?\\w+(\\s*,\\s*\\w+)*\\s+in\\b)|(package|internal)\\s+var\\s+\\w+\\s*:\\s*\\([^\\n]*->[^\\n]*\\)\\?[ \\t]*(=[ \\t]*nil[ \\t]*)?$)"
     message: "ARCH-6: a store's callback is a parameter of its init, a weak …Delegate or an AsyncStream, not a closure var set after init: a forgotten assignment loses the event silently"
     severity: error
@@ -299,7 +295,7 @@ custom_rules:
     severity: error
   process_environment:
     included: "Sources/.*\\.swift"
-    excluded: "Sources/(Drakkar/AppDelegate|DrakkarServices/Process/(ShellEnvironment|SessionEnvironment)|DrakkarTerminal/TerminalApp|DrakkarHostLinux/Log/LogFollower)\\.swift"
+    excluded: "Sources/DrakkarHostLinux/Log/LogFollower\\.swift"
     regex: "\\b(setenv|unsetenv|putenv)\\s*\\("
     excluded_match_kinds:
       - comment
@@ -451,10 +447,7 @@ custom_rules:
     severity: error
   empty_state_by_hand:
     included: "Sources/DrakkarUI/.*\\.swift"
-    excluded:
-      - "Sources/DrakkarUI/(Components|Theme)/.*"
-      # The title in the middle of a window's title bar.
-      - "Sources/DrakkarUI/App/AppChrome\\.swift"
+    excluded: "Sources/DrakkarUI/(Components|Theme)/.*"
     regex: "\\.multilineTextAlignment\\(\\.center\\)|\\b(\\w*[tT]itle|empty\\w*)\\??\\.alignment = \\.center\\b|\\b(IconView|MachineIcon|SettingsIcon)\\([^\\n]*\\b\\w*[eE]mpty\\w*|\\bEmptyStateMetrics\\."
     excluded_match_kinds: [comment, doccomment]
     message: "An empty area says so with EmptyStateView (KitEmptyState in SwiftUI): icon, title, muted text and buttons in the middle; do not lay it out again"
@@ -489,17 +482,15 @@ custom_rules:
     severity: error
   icon_path_literal:
     included: "Sources/(DrakkarUI|Drakkar)/.*\\.swift"
-    # Icon holds the interface icons; the others are pictures of their own: the agents' marks, the file types' icons
-    # and the app's own mark.
-    excluded: "Sources/DrakkarUI/(Components/(Icon|AgentMark)\\.swift|Components/FileIcons/.*|App/AppChrome\\.swift)"
+    # Icon holds the interface icons; the agents' marks and the file types' icons are pictures of their own.
+    excluded: "Sources/DrakkarUI/Components/(Icon\\.swift|AgentMark\\.swift|FileIcons/.*)"
     regex: "\"[Mm] ?-?[0-9.]+[ ,]-?[0-9.]+[^\"]*[A-Za-z][^\"]*\"|\\bSVGPath\\.path\\("
     excluded_match_kinds: [comment, doccomment]
     message: "An icon's path lives in Components/Icon.swift as a case of Icon; a view takes the Icon (IconView, PathIconView, PathButton, SettingsIcon), not path data"
     severity: error
   icon_path_data:
     included: "Sources/(DrakkarUI|Drakkar)/.*\\.swift"
-    # Ask's page is HTML: its file icon is an <svg> with the path in text.
-    excluded: "Sources/DrakkarUI/(Components/Icon\\.swift|Ask/AskPage\\.swift)"
+    excluded: "Sources/DrakkarUI/Components/Icon\\.swift"
     regex: "\\.pathData\\b"
     excluded_match_kinds: [comment, doccomment]
     message: "Pass the Icon itself: SettingsIcon(_:), PathIconView, PathButton and Icon.draw(in:) take it; path data as a string is only for a page's HTML"
@@ -518,18 +509,14 @@ custom_rules:
     severity: error
   font_weight_by_hand:
     included: "Sources/DrakkarUI/.*\\.swift"
-    # Bold and italic of a font the user chose or the text brings (transcript, code, the words of a problem) have
-    # no style to name; the current item of a SwiftUI menu in mono is semibold, a face the app does not ship.
-    excluded: "Sources/DrakkarUI/(Transcript/TranscriptStyle|Files/SyntaxAttributes|Inbox/InboxProblemCard|Settings/SettingsControls)\\.swift"
     regex: "(\\.fontWeight\\(|\\.bold\\(\\)|\\.weight\\(\\.[a-zA-Z]+\\)|\\.boldFontMask\\b)"
     excluded_match_kinds: [comment, doccomment]
     message: "A weight over a font is a text style in Design/tokens.json (row-bold, body-bold, mono-body-bold…): fonts.font(<style>) in SwiftUI, <style>.nsFont in AppKit"
     severity: error
   font_mixed_by_hand:
     included: "Sources/(DrakkarUI|Drakkar|DrakkarTerminal)/.*\\.swift"
-    # Theme makes the fonts of the styles; Metrics gives a style's size digits of one width; AgentMark falls back to
-    # the system font for text that names none; Settings lists and shows the font the user picks for the terminal.
-    excluded: "Sources/DrakkarUI/(Theme/.*|Components/(Metrics|AgentMark)\\.swift|Settings/(SettingsPages|SettingsModel)\\.swift)"
+    # Theme makes the fonts of the styles.
+    excluded: "Sources/DrakkarUI/Theme/.*"
     regex: "(\\.withSize\\(|\\bNSFont\\((descriptor|name):|\\b(systemFont|monospacedSystemFont|monospacedDigitSystemFont)\\(ofSize:|\\bFont\\.system\\()"
     excluded_match_kinds: [comment, doccomment]
     message: "A font is a text style (DesignTokens.Text.<style>.nsFont, fonts.font(<style>)); a new size or weight is a new style in Design/tokens.json"
@@ -543,16 +530,12 @@ custom_rules:
     severity: error
   pointer_by_hand:
     included: "Sources/DrakkarUI/.*\\.swift"
-    # Where settingsButtonStyle and clickablePointer set it.
-    excluded: "Sources/DrakkarUI/Settings/SettingsControls\\.swift"
     regex: "\\.pointerStyle\\([^)\\n]*\\.link\\b"
     excluded_match_kinds: [comment, doccomment]
     message: "The pointing hand in SwiftUI is settingsButtonStyle(enabled:) or clickablePointer(enabled:): they take it away under a disabled container"
     severity: error
   spinner_metrics_copy:
     included: "Sources/DrakkarUI/.*\\.swift"
-    # The spinner of a Files footer is 11 across, a size of its own.
-    excluded: "Sources/DrakkarUI/Files/FilesMetrics\\.swift"
     regex: "\\bstatic\\s+let\\s+spinner\\w*\\s*(:\\s*CGFloat)?\\s*=\\s*(Scale\\.length\\()?[0-9.]"
     excluded_match_kinds: [comment, doccomment]
     message: "A spinner's diameter and line are SpinnerMetrics (Components/SpinnerView.swift), in Files — FilesMetrics.footerSpinner and spinnerLine"
@@ -588,9 +571,6 @@ custom_rules:
     severity: error
   hand_made_plural:
     included: "Sources/.*\\.swift"
-    excluded:
-      # Grouped digits, `200,000 rows`: plural writes the count plain.
-      - "Sources/DrakkarUI/Files/FilesStatusFit\\.swift"
     regex: "== ?1 \\? \"([^\"]*\" : \"e?s[\" ]|[^\"]*\\b1 [a-z][^\"]*\" : \"[^\"]*\\\\\\(|([a-z ]+)\" : \"\\2e?s\"|([a-z ]*)y\" : \"\\3ies\")"
     excluded_match_kinds: [comment, doccomment]
     message: "A count with its noun is plural(count, one, many): 1 file, 2 files, 2 copies; only a verb that agrees with it stays a ternary"
@@ -598,7 +578,6 @@ custom_rules:
   # One helper each, in the model: a copy next to its caller drifts from it.
   shell_quote_by_hand:
     included: "(Sources|Tests)/.*\\.swift"
-    excluded: "Sources/DrakkarModel/Agents/HookAddress\\.swift"
     regex: "\\.replacing(Occurrences)?\\((of: )?\"'\", with: (#\"'\\\\''\"#|\"'\\\\\\\\''\")\\)"
     message: "A word in single quotes for a shell is ShellQuote.quoted, a word quoted only when it needs it ShellQuote.word"
     severity: error
@@ -624,10 +603,7 @@ custom_rules:
     severity: error
   json_quote_by_hand:
     included: "Sources/.*\\.swift"
-    excluded:
-      - "Sources/DrakkarModel/Text/JSONText\\.swift"
-      # The protocol's encoder writes whole messages, not one string.
-      - "Sources/DrakkarProtocol/RPC/JSONRPC\\.swift"
+    excluded: "Sources/DrakkarModel/Text/JSONText\\.swift"
     regex: "\\.outputFormatting = (\\.withoutEscapingSlashes\\b|\\[\\.withoutEscapingSlashes\\])"
     message: "A string in JSON quotes is JSONText.quoted"
     severity: error
@@ -698,31 +674,6 @@ custom_rules:
       - "Sources/DrakkarHost/Agents/AgentTurns\\.swift"
       # An automation deleted during its run names no agent for the sessions the run left.
       - "Sources/DrakkarHost/Automations/AutomationRunEnd\\.swift"
-      # What names no agent is the default agent's: a hook without the header, an automation's file without the
-      # key (and its init, as the file), a setup call of an older peer.
-      - "Sources/DrakkarModel/(Agents/HookGate|Automations/Automation)\\.swift"
-      - "Sources/DrakkarProtocol/Agents/AgentSetupCall\\.swift"
-      # A workspace with no agent tab open and no agent run before moves with the default one.
-      - "Sources/DrakkarMachineLink/WorkspaceMoveRunner\\.swift"
-      # The window's own fallbacks, each a place nothing chose the agent in; a file that loses its last one leaves
-      # the list.
-      # The hook server lost while no agent runs: the notice speaks of the default one.
-      - "Sources/DrakkarState/App/HookListening\\.swift"
-      # An automation deleted, or one whose automation.json cannot be read, names no agent for its runs and items.
-      - "Sources/DrakkarState/Automations/AutomationsStore\\.swift"
-      # Created workspaces shown by a tab with no agent pane left; a server's notice without its agent; a burst or
-      # a backlog change of a source that names none (NoticeSource.changesAgent, the one place for both).
-      - "Sources/DrakkarState/Notices/(AppNotices|HostNoticeRelay|NoticeWords)\\.swift"
-      # A workspace no tab ran in yet, or gone by now, has no last agent: its setup waits for the default one, a
-      # click on its row and Resume start it.
-      - "Sources/DrakkarState/Project/Setup/WorkspaceSetups(\\+(FullSetup|Groups|Run))?\\.swift"
-      - "Sources/DrakkarState/Project/Tabs/ProjectTabs\\+(Open|RowMenu)\\.swift"
-      # The close dialog of a tab whose agent pane went meanwhile.
-      - "Sources/DrakkarUI/Dialogs/ProjectDialogs\\.swift"
-      # A note of a workspace no agent runs in, and Send to … of a copy whose parent has no agent tab, name the
-      # agent that would take them.
-      - "Sources/DrakkarUI/Review/ReviewView\\+Notes\\.swift"
-      - "Sources/DrakkarUI/Workspaces/WorkspacesSidebar\\+Worktrees\\.swift"
     regex: "\\?\\?\\s*(AgentKind)?\\.defaultAgent\\b|:\\s*AgentKind\\s*=\\s*(AgentKind)?\\.defaultAgent\\s*[,)]"
     excluded_match_kinds: [comment, doccomment, string]
     message: "The agent of a pane, a call, a turn or a file is the one it names (turns.kind(of:), pane.kind, automation.agent); .defaultAgent is only for a place nothing chose the agent in, and is passed by the caller, not as a fallback or a default argument"
@@ -734,48 +685,20 @@ custom_rules:
     excluded:
       # Git's types have their own rule, git_whole_store_ref.
       - "Sources/DrakkarState/Git/.*\\.swift"
-      # The stores' own tree, which windows follow to the store itself: a member's folder of several, and the
-      # project's tab of a server's place.
-      - "Sources/DrakkarState/Project/ProjectStore\\.swift"
-      - "Sources/DrakkarState/Project/Places/TabPlaces\\.swift"
-      # The pick among the stores whose settings the sheet shows: the one shown is a store, handed to the sheet.
-      - "Sources/DrakkarState/Project/WorkspaceSettings/WorkspaceSettingsSelection\\.swift"
     regex: "\\b(weak|unowned(\\(\\w+\\))?)\\s+(var|let)\\s+\\w+\\s*:\\s*\\(?(any\\s+)?(ProjectStore|AppStore)\\b|\\b(let|var)\\s+\\w+\\s*:\\s*AppStore[?!]?\\s*$"
     excluded_match_kinds: [comment, doccomment, string]
     message: "ARCH-22: an area holds a narrow protocol of what it takes from its project or the app (ReviewConflictsProject, InboxApp), declared in its folder, not ProjectStore or AppStore"
     severity: error
-  # The same for a store held strongly; a value that only carries a store to the one who asked for it is named here.
+  # The same for a store held strongly; a value that only carries a store to the one who asked for it says so in a directive.
   whole_store_carried:
     included: "Sources/DrakkarState/.*\\.swift"
     excluded:
       # Git's types have their own rule, git_whole_store_ref.
       - "Sources/DrakkarState/Git/.*\\.swift"
-      # The stores themselves: the open projects, and the members of a folder of several.
-      - "Sources/DrakkarState/App/AppWindows\\.swift"
-      - "Sources/DrakkarState/Project/ProjectStore\\.swift"
-      # The panes whose sessions ended with a server, each with its store, for the one notice that tells them.
-      - "Sources/DrakkarState/Notices/AppNotices\\+Machines\\.swift"
-      # Where an agent runs: its project, tab and pane, as the app answers it.
-      - "Sources/DrakkarState/AppStore\\.swift"
-      # The caller of a tool: the project its pane is in, and the one whose settings it asks about.
-      - "Sources/DrakkarState/Agents/(AgentWorkspaceBroker|WorkspaceSettingsToolBroker(\\+Try)?)\\.swift"
-      # The workspaces one agent made in one project, shown together.
-      - "Sources/DrakkarState/Agents/ServerAgents\\+Starts\\.swift"
-      # The store of a server's place the project's tab shows, and a tab with the store of its place.
-      - "Sources/DrakkarState/Project/Places/(TabPlaces|ProjectStore\\+PlaceStrip)\\.swift"
-      # The rows of a folder of several: each repository with its store, for the views that list them.
-      - "Sources/DrakkarState/Project/Groups/ProjectStore\\+Members\\.swift"
-      # A child workspace an agent added, with the project it is in.
-      - "Sources/DrakkarState/Project/Creation/WorkspaceCreation\\+Children\\.swift"
-      # The project's store on each machine, for the sheet of its settings and the run of its shared files.
-      - "Sources/DrakkarState/Project/WorkspaceSettings/WorkspaceSettingsMachines\\.swift"
-      - "Sources/DrakkarState/Machines/SharedFilesRunner\\.swift"
-      # The repositories of a workspace of several, each with its store, as its merge and removal walk them.
-      - "Sources/DrakkarState/Review/(GroupFinishTypes|Groups/ReviewGroupFinish\\+Merge)\\.swift"
     # A list of stores is seen only as a member of a top-level type: deeper, a local reads the same.
     regex: "^(\\s*(@\\w+\\s+)*((package|private|internal|fileprivate|public)(\\(set\\))?\\s+)*((static|lazy)\\s+)?(let|var)\\s+\\w+\\s*:\\s*ProjectStore[?!]?\\s*$| {4}(@\\w+\\s+)*((package|private|internal|fileprivate|public)(\\(set\\))?\\s+)*((static|lazy)\\s+)?(let|var)\\s+\\w+\\s*:(?![^\\n]*->)\\s*[\\[(]+(\\w+\\s*:\\s*)?ProjectStore\\b[^={\\n]*(=\\s*\\[:?\\]\\s*)?$)"
     excluded_match_kinds: [comment, doccomment, string]
-    message: "ARCH-22: an area holds a narrow protocol of what it takes from its project, not ProjectStore; a value that only carries a store to its reader is named in this rule with the reason"
+    message: "ARCH-22: an area holds a narrow protocol of what it takes from its project, not ProjectStore; a value that only carries a store to its reader says so in a directive on its line"
     severity: error
   # A view and a window controller read the store they show; any other type of DrakkarUI routes events or decides,
   # and takes a narrow protocol of the area it talks to (PaneTerminalsApp, NewWorkspaceProject).
@@ -784,12 +707,9 @@ custom_rules:
     excluded:
       # Git's types have their own rule, git_whole_store_ref.
       - "Sources/DrakkarUI/Git/.*\\.swift"
-    # Named here, each only shows and forwards: Presenter opens Review's dialog for the store its window holds,
-    # RunSetupSheet fills the labels of its dialog, NoticePresenter turns a notice of any area into its buttons,
-    # BacklogController hands the project to the window's actions; SettingsModel is read by the pages of every
-    # area's settings, AppScreens makes it, WindowCoordinator hands the store to the window controllers it opens.
-    regex: "\\bclass\\s+(?!(Presenter|RunSetupSheet|NoticePresenter|BacklogController|SettingsModel|AppScreens|WindowCoordinator)\\b)\\w+(<[^>{]*>)?(\\s*:(?![^{\\n]*\\b(NS\\w+|\\w*View|Surface|Panel|\\w*Controller)\\b)[^{\\n]*)?\\s*\\{[^{}]*?\\b(let|var)\\s+\\w+\\s*:\\s*(ProjectStore|AppStore)[?!]?\\s*$"
-    message: "ARCH-22: a type of DrakkarUI that is not a view or a window controller takes a narrow protocol of the area it talks to, declared in DrakkarState, not ProjectStore or AppStore; one that only shows and forwards is named in this rule with the reason"
+    # Line by line to the closing brace at the indent of the type: a field of its members' level, wherever in the body.
+    regex: "^( *)(?:(?:@\\w+|package|private|fileprivate|internal|public|final|open)[ \\t]+)*class\\s+\\w+(?:<[^>{]*>)?(?:\\s*:(?![^{]*\\b(?:NS\\w+|\\w*View|\\w*Button|Surface|Panel|\\w*Controller)\\b)[^{]*)?\\s*\\{[^\\n]*(?:\\n(?!\\1\\})[^\\n]*)*?\\n\\1 {4}(?:(?:@\\w+|package|private|fileprivate|internal|public|unowned|weak|lazy|static|final)(?:\\(\\w+\\))?\\s+)*(?:let|var)\\s+\\w+\\s*:\\s*(?:any\\s+)?(?:ProjectStore|AppStore)[?!]?\\s*(?:=[^\\n]*|\\{\\s*didSet[^\\n]*)?$"
+    message: "ARCH-22: a type of DrakkarUI that is not a view or a window controller takes a narrow protocol of the area it talks to, declared in DrakkarState, not ProjectStore or AppStore; one that only shows and forwards says so in a directive before its class"
     severity: error
   # A view of Git may read `actions` (its flags, the last Update choice) and name itself as its `dialogs`.
   git_scenario_in_view:

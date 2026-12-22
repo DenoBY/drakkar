@@ -50,6 +50,7 @@ package enum ShellQuote {
 
     /// `word` in single quotes whatever it holds, each `'` inside written as `'\''`.
     package static func quoted(_ word: String) -> String {
+        // swiftlint:disable:next shell_quote_by_hand - a word inside a hook's shell line, with its own quotes
         "'" + word.replacing("'", with: #"'\''"#) + "'"
     }
 }

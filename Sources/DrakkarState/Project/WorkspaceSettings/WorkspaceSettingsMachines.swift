@@ -8,6 +8,7 @@ package struct WorkspaceSettingsMachine {
     package var isThisMac: Bool
     /// The store of the project's place there: the folder's own for a folder of several repositories.
     package var store: ProjectStore
+    // swiftlint:disable:previous whole_store_carried - carries the project's store on a machine
 
     package init(name: String, isThisMac: Bool, store: ProjectStore) {
         self.name = name

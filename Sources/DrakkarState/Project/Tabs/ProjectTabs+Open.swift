@@ -53,6 +53,7 @@ extension ProjectTabs {
             activate(tab)
             return
         }
+        // swiftlint:disable:next default_agent_fallback - no agent ran in it yet
         let agent = workspace.lastAgent ?? workspace.stoppedAgent ?? .defaultAgent
         workspace.markStopped(nil)
         guard agent.isAgent else {

@@ -142,6 +142,7 @@ extension NSAttributedString {
             for range in text.ranges(of: kind.mark).reversed() {
                 let location = NSRange(range, in: text)
                 let attributes = attributes(at: location.location, effectiveRange: nil)
+                // swiftlint:disable:next font_mixed_by_hand - text that names no font
                 let font = attributes[.font] as? NSFont ?? .systemFont(ofSize: NSFont.systemFontSize)
                 let color = attributes[.foregroundColor] as? NSColor ?? kind.markColor.nsColor
                 guard let attachment = AgentMark.attachment(of: kind, font: font, color: color) else { continue }

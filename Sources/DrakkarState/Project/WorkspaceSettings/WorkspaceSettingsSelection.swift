@@ -34,6 +34,7 @@ package final class WorkspaceSettingsSelection {
     @ObservationIgnored private var isCounting = false
     /// The folder whose window the card is over.
     @ObservationIgnored private weak var root: (any WorkspaceSettingsFolder)?
+    // swiftlint:disable:next whole_store_reference - the store shown, handed to the sheet
     @ObservationIgnored private weak var shownWithoutList: ProjectStore?
     /// Counts the entries picked: an entry still being read gives way to a later pick.
     @ObservationIgnored private var picks = 0

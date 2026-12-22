@@ -260,6 +260,7 @@ package final class HostNoticeRelay {
         unplacedOrder.append(tab)
         while unplacedOrder.count > Self.shownLimit { unplaced[unplacedOrder.removeFirst()] = nil }
         let place = [projectName, notice.title ?? folder].compactMap(\.self).joined(separator: " · ")
+        // swiftlint:disable:next default_agent_fallback - the server's notice names no agent
         let agent = notice.agent ?? .defaultAgent
         let local = app.noticeCenter.post(
             .agent(

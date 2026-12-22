@@ -44,6 +44,7 @@ private struct RunSetupParts {
 /// "Run this setup?" on screen, with what changes while it is open.
 @MainActor
 final class RunSetupSheet {
+    // swiftlint:disable:previous ui_logic_whole_store - fills the labels of its dialog
     let dialog: DialogView
     /// The question it answers; another workspace may join it while it is open.
     private(set) var approval: SetupApproval

@@ -367,11 +367,17 @@ extension WorkspaceSetups {
         return setupAgain(in: path)
     }
 
+    /// The agent a setup of `workspace` waits for: its last one.
+    static func nextAgent(of workspace: WorkspaceModel?) -> AgentKind {
+        // swiftlint:disable:next default_agent_fallback - no tab ran in it yet, or it is gone
+        workspace?.lastAgent ?? .defaultAgent
+    }
+
     /// Runs the setup again in a workspace already marked as running it (``markRunning(at:)``), as
     /// ``startSetupAgain(in:)`` does once it marked it; with `asksApproval` false, as a project of a workspace
     /// of several repositories, a setup that needs approval is not asked about here: the folder asks.
     func setupAgain(in path: URL, asksApproval: Bool = true) -> Task<WorkspaceCommandRun?, Never> {
-        var agent = delegate?.workspace(at: path)?.lastAgent ?? .defaultAgent
+        var agent = Self.nextAgent(of: delegate?.workspace(at: path))
         var agentRuns = true
         switch status(at: path) {
         case .failed(let failure), .stopped(let failure):

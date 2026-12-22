@@ -145,6 +145,7 @@ enum FilesMetrics {
     /// Searching in a panel's footer: a spinner 11 across with a 1.5 line, 6 before its words.
     static let footerSpinner = Scale.length(11)
     static let footerSpinnerGap = DesignTokens.Space.s6
+    // swiftlint:disable:next spinner_metrics_copy - the spinner of a Files footer has a size of its own
     static let spinnerLine = Scale.length(1.5)
     /// Icons of the panels: search 15, folder and branch 12.
     static let panelIcon: CGFloat = 15

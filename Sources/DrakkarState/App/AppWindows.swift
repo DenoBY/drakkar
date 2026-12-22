@@ -31,6 +31,7 @@ package struct WindowGeometry: Sendable, Hashable {
 @Observable
 package final class WindowModel: Identifiable {
     package let id = UUID()
+    // swiftlint:disable:next whole_store_carried - the open projects themselves
     package internal(set) var projects: [ProjectStore] = []
     package internal(set) var selectedProjectID: URL?
     /// True while the Inbox covers the project shown: it holds every project's items, so it stays over them all.

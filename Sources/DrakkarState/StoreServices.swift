@@ -83,6 +83,7 @@ package struct StoreServices: Sendable {
     /// Builds what a store of a server's place reads and changes there, over the server's host; `nil` keeps
     /// servers' places out of the windows.
     package var serverParts: (@MainActor @Sendable (ServerPlace) -> MachineParts)?
+    // swiftlint:disable:previous state_closure_var - handed to the store before it is made
     /// What the screens of a server's place call there; `nil` for this Mac's, whose screens have their own.
     package internal(set) var screens: PlaceScreens?
     /// Keeps what this Mac last knew of each server, for while it does not answer; `nil` keeps nothing.
@@ -96,8 +97,8 @@ package struct StoreServices: Sendable {
     /// This Mac's agent of a kind as a move of a workspace reaches it, given its program of Settings and the proxy
     /// Drakkar sets for this Mac's agents, which its update downloads through; `nil` leaves this Mac's agents out of
     /// moves, which then check only a server's.
-    package var thisMacMoveAgent:
-        (@Sendable (_ kind: AgentKind, _ configuredPath: String?, _ proxy: AgentProxy?) -> (any MoveAgent)?)?
+    package var thisMacMoveAgent: (@Sendable (AgentKind, String?, AgentProxy?) -> (any MoveAgent)?)?
+    // swiftlint:disable:previous state_closure_var - handed to the store before it is made
 
     package init(
         git: MachineGit,

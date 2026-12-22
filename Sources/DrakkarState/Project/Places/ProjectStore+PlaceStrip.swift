@@ -3,6 +3,7 @@ import Foundation
 
 /// A tab of the project's strip and the store of the place it is open in.
 package struct PlaceTab {
+    // swiftlint:disable:next whole_store_carried - carries the store of the tab's place
     package let store: ProjectStore
     package let tab: TabModel
 

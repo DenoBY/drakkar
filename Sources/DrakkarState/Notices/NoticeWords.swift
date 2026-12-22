@@ -33,6 +33,7 @@ package struct NoticeWords: Sendable, Hashable {
 
 extension NoticeSource {
     package var changesAgent: AgentKind {
+        // swiftlint:disable:next default_agent_fallback - the source names no agent
         agent ?? .defaultAgent
     }
 }

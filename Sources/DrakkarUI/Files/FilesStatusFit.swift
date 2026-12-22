@@ -102,6 +102,7 @@ enum TableSize {
 
     /// `1 row`, `200,000 rows`.
     static func count(_ value: Int, _ noun: String) -> String {
+        // swiftlint:disable:next hand_made_plural - grouped digits: plural writes the count plain
         "\(number(value)) \(noun)\(value == 1 ? "" : "s")"
     }
 

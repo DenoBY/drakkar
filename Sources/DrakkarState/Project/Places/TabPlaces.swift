@@ -37,11 +37,14 @@ package final class TabPlaces {
     /// Stores of the project's places on servers whose host answered this run, in the order of its places; only
     /// the store of a project's tab has them (``ServerPlaces/syncPlaces(of:)``).
     package internal(set) var stores: [ProjectStore] = []
+    // swiftlint:disable:previous whole_store_carried - the stores' own tree
     /// The store of the project's tab, which shows this store of a server's place; `nil` for that store itself.
     @ObservationIgnored package private(set) weak var home: ProjectStore?
+    // swiftlint:disable:previous whole_store_reference - the stores' own tree
     /// The store of a server's place the project's tab shows: the one of the row or tab last picked;
     /// `nil` while the tab shows its own.
     package internal(set) var shown: ProjectStore?
+    // swiftlint:disable:previous whole_store_carried - the stores' own tree
     /// The server whose place the project's tab showed when Drakkar quit: shown again once its store is made, unless
     /// the user picked another place first.
     @ObservationIgnored var toShow: HostID?

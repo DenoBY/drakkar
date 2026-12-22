@@ -1,3 +1,4 @@
+// swiftlint:disable:next remote_appkit - wake notifications come only from NSWorkspace
 import AppKit
 import Network
 

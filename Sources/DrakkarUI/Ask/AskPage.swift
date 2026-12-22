@@ -85,6 +85,7 @@ enum AskPage {
         }
         return "<span class=\"ask-icon\" aria-hidden=\"true\"><svg viewBox=\"0 0 24 24\" fill=\"none\" "
             + "stroke=\"currentColor\" stroke-width=\"\(Icon.file.strokeWidth)\" stroke-linecap=\"round\" "
+            // swiftlint:disable:next icon_path_data - the page is HTML: its icon is an <svg>
             + "stroke-linejoin=\"round\"><path d=\"\(Icon.file.pathData)\"/></svg></span>"
     }
 

@@ -355,6 +355,7 @@ extension WorkspacesSidebar {
         let row = rows.actions[copy.path] ?? makeActions(for: copy.path, in: rows)
         let hooks = self.hooks
         let target = agentPane(in: parent, project: project)
+        // swiftlint:disable:next default_agent_fallback - no agent tab is open in the parent
         let agent = target?.1.kind.name ?? AgentKind.defaultAgent.name
         let parentName = parent.isMain ? project.mainName : parent.name
         let delete: () -> Void = { [weak project, weak copy] in
