@@ -64,7 +64,7 @@ struct ShowCommitTests {
         await bench.store.refreshRepository()
         await bench.store.refreshGit()
         let reads = HeldReads()
-        let feature = GitFeature(services: GitScreenServices(details: bench.git, files: reads))
+        let feature = GitFeature(services: GitScreenServices(details: bench.git, files: reads), hooks: WindowHooks())
         let project = bench.store
 
         let answers = Mutex<[Bool]>([])

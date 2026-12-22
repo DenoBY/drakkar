@@ -113,6 +113,15 @@ func coverageManual() {
     #expect(result.outside == ["Sources/Drakkar/SiteShots.swift"])
 }
 
+@Test("A file only unit tests reach is neither run nor reported as not covered")
+func coverageUnitTested() {
+    let tested = ScenarioPaths("Sources/Drakkar/SparkleUpdater.swift")
+    let changed = ["Sources/Drakkar/SparkleUpdater.swift", "Sources/Drakkar/AppLog.swift"]
+    let result = ScenarioPlan(changed: changed, scenarios: scenarios, shared: shared, unitTested: tested)
+    #expect(result.notCovered == ["Sources/Drakkar/AppLog.swift"])
+    #expect(result.outside == ["Sources/Drakkar/SparkleUpdater.swift"])
+}
+
 @Test("A file listed twice or an empty line counts once")
 func coverageDuplicates() {
     let result = plan("Sources/DrakkarUI/Git/GitViews.swift", "", "Sources/DrakkarUI/Git/GitViews.swift")

@@ -251,8 +251,8 @@ enum SettingsKey: String, CaseIterable {
                 "Machines",
                 words: [
                     "Connect a server", "server", "ssh", "drakkar-host", AgentKind.serverAgent.productName, "sign-in",
-                    "Git access", "Remove machine", "Sync connections",
-                    "Sync \(AgentKind.serverAgent.displayName) instructions", "Logs", "Restart host",
+                    "Git access", SettingsWords.removeMachine, SettingsWords.syncConnections,
+                    SettingsWords.syncInstructions, "Logs", "Restart host",
                 ]
             )
         case .proxyList:

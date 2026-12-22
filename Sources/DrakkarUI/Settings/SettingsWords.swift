@@ -56,6 +56,10 @@ enum SettingsWords {
     static let sound = "Sound"
     static let chooseFile = "Choose file…"
 
+    static let removeMachine = "Remove machine…"
+    static let syncConnections = "Sync connections"
+    static let syncInstructions = "Sync \(AgentKind.serverAgent.displayName) instructions"
+
     static func fetch(everyMinutes minutes: Int) -> String {
         "Fetch from remotes every \(minutes) minutes"
     }

@@ -44,7 +44,6 @@ package final class WindowCoordinator: WindowPerformer {
         self.pool = pool
         self.hooks = hooks
         self.projectList = projectList
-        hooks.windows = self
     }
 
     package func perform(_ action: WindowAction) {

@@ -449,6 +449,30 @@ custom_rules:
     excluded_match_kinds: [comment, doccomment]
     message: "A radio ring is the kit's (KitRadio in SwiftUI, RadioRing in AppKit; sizes in RadioMetrics)"
     severity: error
+  empty_state_by_hand:
+    included: "Sources/DrakkarUI/.*\\.swift"
+    excluded:
+      - "Sources/DrakkarUI/(Components|Theme)/.*"
+      # The title in the middle of a window's title bar.
+      - "Sources/DrakkarUI/App/AppChrome\\.swift"
+    regex: "\\.multilineTextAlignment\\(\\.center\\)|\\b(\\w*[tT]itle|empty\\w*)\\??\\.alignment = \\.center\\b|\\b(IconView|MachineIcon|SettingsIcon)\\([^\\n]*\\b\\w*[eE]mpty\\w*|\\bEmptyStateMetrics\\."
+    excluded_match_kinds: [comment, doccomment]
+    message: "An empty area says so with EmptyStateView (KitEmptyState in SwiftUI): icon, title, muted text and buttons in the middle; do not lay it out again"
+    severity: error
+  checkbox_by_hand:
+    included: "Sources/DrakkarUI/.*\\.swift"
+    excluded: "Sources/DrakkarUI/(Components|Theme)/.*"
+    regex: "\\bclass\\s+\\w*(Tick|[Cc]heck)[Bb]ox\\w*\\s*:|\\bstruct\\s+\\w*(Tick|[Cc]heck)[Bb]ox\\w*\\s*:\\s*View\\b|\\bControlMetrics\\.(tick|dash)\\w+|\\bIcon(View)?\\(\\.(check|tick|minus)\\b[^\\n]*\\bonAccent\\b|\\bIcon\\.(check|tick|minus)\\b[^\\n]*\\n[^{}]*?\\bonAccent\\b|\\bSettingsIcon\\(\\.(check|tick|minus)\\)[^{}]*?\\bonAccent\\b"
+    excluded_match_kinds: [comment, doccomment]
+    message: "A checkbox is the kit's: Checkbox, or TickBox and Checkbox.drawBox in a row that lays out its own label; KitCheckbox and KitCheckboxBox in SwiftUI"
+    severity: error
+  menu_row_by_hand:
+    included: "Sources/DrakkarUI/.*\\.swift"
+    excluded: "Sources/DrakkarUI/(Components|Theme)/.*"
+    regex: "\\bsetAccessibilityRole\\(\\.menuItem\\)|\\baccessibilityRole\\(\\)[^{\\n]*\\{\\s*\\.menuItem\\b|\\bMenuTick\\.label\\("
+    excluded_match_kinds: [comment, doccomment]
+    message: "A row of a menu is a MenuItem of PopupMenu, drawn by MenuRowView; a row with a look of its own gives it a MenuRowContent"
+    severity: error
   # A control's frame drawn by hand around the label of a settings button: words alone or a select's row of parts.
   button_by_hand:
     included: "Sources/DrakkarUI/.*\\.swift"
@@ -459,10 +483,9 @@ custom_rules:
     severity: error
   settings_switch_literal:
     included: "Sources/DrakkarUI/Settings/.*\\.swift"
-    excluded: "Sources/DrakkarUI/Settings/SettingsMachinesPage\\.swift"
     regex: "\\bSettingsSwitch\\(\\s*text:\\s*\""
     excluded_match_kinds: [comment, doccomment]
-    message: "A switch of a settings page takes its sentence from the catalog (SettingsKey.x.switchSentence), so the search finds it"
+    message: "A switch of a settings page takes its sentence from the catalog (SettingsKey.x.switchSentence, or SettingsWords for a row of several switches), so the search finds it"
     severity: error
   icon_path_literal:
     included: "Sources/(DrakkarUI|Drakkar)/.*\\.swift"
@@ -582,8 +605,22 @@ custom_rules:
   numbered_name_by_hand:
     included: "Sources/.*\\.swift"
     excluded: "Sources/DrakkarModel/Text/NumberedName\\.swift"
-    regex: "var number = 2\\s+while |\\bwhile [^\\n]*\\\\\\([^()\\n]+\\)[- ]\\\\\\(\\w+\\)\""
-    message: "A name made free by a number (dev-2, New group 2) is NumberedName.free(_:separator:isTaken:)"
+    regex: "\\bvar number = [0-9]+\\s+while |\\bvar (\\w+) = [^\\n]+\\s+while [^{]*\\\\\\(\\1\\)|\\bwhile [^\\n]*\\\\\\([^()\\n]+\\)[- ]\\\\\\(\\w+\\)\""
+    message: "A name made free by a number (dev-2, New group 2) is NumberedName.free(_:separator:isTaken:), one that always carries it (setup-trial-1) NumberedName.numbered(_:from:)"
+    severity: error
+  # The parts hold the window's hooks from their init, so the hooks take them after; together and with no default, a
+  # part the composition root forgets does not compile.
+  window_hooks_wiring:
+    included: "Sources/DrakkarUI/Window/Window(Hooks|Parts)\\.swift"
+    regex: "class\\s+WindowHooks\\s*\\{(?:(?!\\n\\})[\\s\\S])*?\\n    (@\\w+\\s+)*((package|internal|weak|public|private(?=\\(set\\)))(\\(set\\))?\\s+)*var\\s+(?!activatesApp\\b)\\w+\\s*(=|:[^{\\n]*($|\\{\\s*(didSet|willSet)))|struct\\s+WindowParts\\s*\\{(?:(?!\\n\\})[\\s\\S])*?\\bvar\\s+(\\w+)\\s*:(?![\\s\\S]*\\bself\\.\\8 = )[^{\\n]*\\n|struct\\s+WindowParts\\s*\\{(?:(?!\\n\\})[\\s\\S])*?\\binit\\((?:[^()=]|\\([^()]*\\))*=\\s"
+    message: "ARCH-6: a part of the window is a field of WindowParts, required by its init and given to WindowHooks.install: one set on its own, or with a default, is silently missing when the wiring is forgotten"
+    severity: error
+  branch_name_rules:
+    included: "Sources/.*\\.swift"
+    excluded: "Sources/DrakkarModel/Worktrees/BranchName\\.swift"
+    regex: "~[ ,\"]*\\^[ ,\"]*:|\\.contains\\(\"@\\{\"\\)|\\b\\w*[bB]ranch\\w*\\.contains\\(\"\\.\\.\"\\)"
+    excluded_match_kinds: [comment, doccomment]
+    message: "What git takes for a branch name is BranchName.isValid, and why not BranchName.refusal: a copy of the rules misses one of them (HEAD, .lock)"
     severity: error
   json_quote_by_hand:
     included: "Sources/.*\\.swift"

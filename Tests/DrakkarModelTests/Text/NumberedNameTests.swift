@@ -12,6 +12,14 @@ struct NumberedNameTests {
         #expect(NumberedName.free("dev") { ["dev", "dev-3"].contains($0) } == "dev-2")
     }
 
+    @Test("A name that always carries its number starts from the one given")
+    func numbered() {
+        #expect(NumberedName.numbered("setup-trial", from: 1) { _ in false } == "setup-trial-1")
+        let taken: Set = ["setup-trial-1", "setup-trial-2", "setup-trial-4"]
+        #expect(NumberedName.numbered("setup-trial", from: 1) { taken.contains($0) } == "setup-trial-3")
+        #expect(NumberedName.numbered("ws", from: 4) { _ in false } == "ws-4")
+    }
+
     @Test("A title takes its number after a space")
     func title() {
         #expect(NumberedName.free("New group", separator: " ") { _ in false } == "New group")

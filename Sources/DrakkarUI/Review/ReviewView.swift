@@ -98,6 +98,7 @@ final class ReviewView: FlippedView {
         pictures.mode = diffView.mode
         pictures.keymap = { [weak self] in self?.keymap ?? [:] }
         diffView.keymap = { [weak self] in self?.keymap ?? [:] }
+        // swiftlint:disable:next empty_state_by_hand - one muted line in place of the diff, beside its header
         emptyLine.alignment = .center
         emptyLine.isHidden = true
         offlineStrip.isHidden = true

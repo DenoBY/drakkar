@@ -117,12 +117,17 @@ final class FilesHarness {
             videoCopies: TemporaryVideos(),
             hooks: hooks
         )
-        provider.install()
         gitFeature = GitFeature(
-            services: GitScreenServices(details: git, files: HostProjectFiles(client: thisMac.client))
+            services: GitScreenServices(details: git, files: HostProjectFiles(client: thisMac.client)),
+            hooks: hooks
         )
-        gitFeature.install(in: hooks)
         coordinator = WindowCoordinator(store: store, pool: pool, hooks: hooks)
+        var parts = WindowParts.none
+        parts.files = provider
+        parts.git = gitFeature
+        parts.tabContent = gitFeature.tabContent
+        parts.windows = coordinator
+        hooks.install(parts)
     }
 
     /// Creates the harness and shows its window.

@@ -95,13 +95,20 @@ final class GitHarness {
             thisMac: thisMac,
             commandShortcut: Keymap.keys(ofNamed:in:)
         )
-        feature = GitFeature(services: GitScreenServices(details: git, files: HostProjectFiles(client: thisMac.client)))
-        feature.install(in: hooks)
+        feature = GitFeature(
+            services: GitScreenServices(details: git, files: HostProjectFiles(client: thisMac.client)),
+            hooks: hooks
+        )
         coordinator = WindowCoordinator(
             store: store,
             pool: TerminalPool(app: terminalApp, store: store, files: LocalMacFiles()),
             hooks: hooks
         )
+        var parts = WindowParts.none
+        parts.git = feature
+        parts.tabContent = feature.tabContent
+        parts.windows = coordinator
+        hooks.install(parts)
     }
 
     /// Opens the window and returns the harness, which the caller keeps alive.

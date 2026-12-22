@@ -654,7 +654,11 @@ private final class PopoverRowPainter {
     private func drawTick(_ look: PopoverLine.TickLook, in rect: NSRect, view: NSView) {
         typealias Dims = FilterMetrics
         var x = rect.minX + DesignTokens.Space.s8
-        GitTickBox.draw(look.isOn ? .all : .none, in: Self.square(GitMetrics.tickBox, x: x, in: rect))
+        Checkbox.drawBox(
+            in: Self.square(GitMetrics.tickBox, x: x, in: rect),
+            state: look.isOn ? .all : .none,
+            look: .filterRow
+        )
         x += GitMetrics.tickBox + DesignTokens.Space.s8
         if let icon = look.icon {
             GitIconView.draw(icon, color: Theme.Color.textMuted, in: Self.square(Dims.icon, x: x, in: rect))
@@ -729,7 +733,7 @@ private final class PopoverRowPainter {
             IconView.draw(isOpen ? .chevronDown : .chevronRight, color: Theme.Color.textMuted, in: chevron)
         }
         x += Self.chevronColumn + DesignTokens.Space.s6
-        GitTickBox.draw(look.state, in: Self.square(GitMetrics.tickBox, x: x, in: rect))
+        Checkbox.drawBox(in: Self.square(GitMetrics.tickBox, x: x, in: rect), state: look.state, look: .filterRow)
         x += GitMetrics.tickBox + DesignTokens.Space.s8
         GitIconView.draw(look.icon, color: Theme.Color.textMuted, in: Self.square(Dims.icon, x: x, in: rect))
         x += Dims.icon + DesignTokens.Space.s8

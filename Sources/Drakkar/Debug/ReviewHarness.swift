@@ -122,9 +122,9 @@ final class ReviewHarness {
         let pool = TerminalPool(app: terminalApp, store: store, files: LocalMacFiles())
         hooks = WindowHooks()
         gitFeature = GitFeature(
-            services: GitScreenServices(details: git, files: HostProjectFiles(client: thisMac.client))
+            services: GitScreenServices(details: git, files: HostProjectFiles(client: thisMac.client)),
+            hooks: hooks
         )
-        gitFeature.install(in: hooks)
         coordinator = WindowCoordinator(store: store, pool: pool, hooks: hooks)
         let files = HostProjectFiles(client: thisMac.client)
         let blocks = HostBlockRollbacker(client: thisMac.client)
@@ -138,8 +138,14 @@ final class ReviewHarness {
             ),
             app: store
         )
-        review = ReviewCoordinator(center: center, pool: pool)
-        review.install(in: hooks)
+        review = ReviewCoordinator(center: center, pool: pool, hooks: hooks)
+        var parts = WindowParts.none
+        parts.review = review
+        parts.reviewMode = review.mode
+        parts.git = gitFeature
+        parts.tabContent = gitFeature.tabContent
+        parts.windows = coordinator
+        hooks.install(parts)
     }
 
     private static var finalSettings: Settings {

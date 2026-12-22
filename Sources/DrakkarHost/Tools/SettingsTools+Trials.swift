@@ -228,17 +228,13 @@ extension SettingsTools {
             ([project.main] + project.workspaces + project.others).map { $0.name.lowercased() }
                 + creating.map { $0.lowercased() }
         )
-        var number = 1
-        while names.contains("\(Self.trialPrefix)\(number)")
-            || branches.contains("\(Self.trialBranchType)/\(Self.trialPrefix)\(number)")
-        {
-            number += 1
+        return NumberedName.numbered(Self.trialName, from: 1) {
+            names.contains($0) || branches.contains("\(Self.trialBranchType)/\($0)")
         }
-        return "\(Self.trialPrefix)\(number)"
     }
 
-    /// The prefix of a trial workspace's name, numbered from 1: `setup-trial-1`.
-    static let trialPrefix = "setup-trial-"
+    /// A trial workspace's name before its number, from 1: `setup-trial-1`.
+    static let trialName = "setup-trial"
     /// The type of a trial's branch, `test/setup-trial-1`.
     static let trialBranchType = "test"
 

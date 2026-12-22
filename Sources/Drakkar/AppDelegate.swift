@@ -46,7 +46,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         /// Keeps a scenario run out of App Nap for as long as it runs.
         private var scenarioActivity: NSObjectProtocol?
     #endif
-    /// Hooks later parts of the app fill; the menu and windows call through them.
+    /// The way from the menu and windows to the parts of the app, installed once `launch` made them all.
     let hooks = WindowHooks()
     /// Plays notification sounds, and the one picked in Settings › Notifications.
     private let sounds = NotificationSoundPlayer()
@@ -309,14 +309,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let store = AppStore(services: services, thisMac: thisMac, commandShortcut: Keymap.keys(ofNamed:in:))
         let git = GitFeature(
             services: GitScreenServices(details: thisMacGit, files: thisMacFiles),
+            hooks: hooks,
             dialogGrace: environment.dialogGrace
         )
-        git.install(in: hooks)
         self.git = git
         let pool = TerminalPool(app: terminalApp, store: store, files: LocalMacFiles())
         let sessions = SessionsMode()
-        hooks.sessions = sessions
-        hooks.backlog = BacklogMode(hooks: hooks)
         let welcome = WelcomeStore(
             app: store,
             finder: HostProjectFinder(
@@ -356,13 +354,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.servers = servers
         if let broker = servers?.broker { Task { await serverTerminals.use(broker) } }
         let machines = servers?.machines
-        hooks.machines = machines?.marks
         sessions.machines = machines?.marks
-        hooks.machineBell = machines?.bell
-        if machines != nil, let places = servers?.places {
-            hooks.places = places
+        let places = machines == nil ? nil : servers?.places
+        var machineSheets: MachineSheets?
+        if let places {
             places.windows = hooks
-            hooks.machineSheets = MachineSheets(
+            machineSheets = MachineSheets(
                 moveTargets: { [weak places] project, workspace in
                     places?.moveTargets(of: workspace, in: project) ?? []
                 },
@@ -374,14 +371,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             )
         }
         let thisMacServers = HostLanguageServers(client: thisMac.client)
-        installFiles(locator: locator, files: thisMacFiles, machine: thisMacServers)
+        let files = makeFiles(locator: locator, files: thisMacFiles, machine: thisMacServers)
         machines?.windows = self
         store.appNotices.machineRestarts = self
         store.agentRuns.paneTerminals = pool
         let reviews = ReviewCenter(services: Self.makeReviewServices(thisMac: thisMac.client), app: store)
         store.reviews = reviews
-        let review = ReviewCoordinator(center: reviews, pool: pool)
-        review.install(in: hooks)
+        let review = ReviewCoordinator(center: reviews, pool: pool, hooks: hooks)
         self.review = review
         let (updater, version) = environment.updater(sparkle: sparkle, version: Self.version)
         let updates = AppUpdates(updater: updater, currentVersion: version, app: store)
@@ -410,7 +406,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             directoryHint: .isDirectory
         )
         screens.settingsModel.automationsFolder = folder.url.appending(path: "automations", directoryHint: .isDirectory)
-        hooks.app = self
+        hooks.install(
+            WindowParts(
+                review: review,
+                git: git,
+                sessions: sessions,
+                files: files,
+                reviewMode: review.mode,
+                backlog: BacklogMode(hooks: hooks),
+                tabContent: git.tabContent,
+                windows: coordinator,
+                app: self,
+                machines: machines?.marks,
+                machineSheets: machineSheets,
+                machineBell: machines?.bell,
+                places: places
+            )
+        )
         coordinator.welcome = WelcomeWindowController(
             welcome: welcome,
             app: store,
@@ -419,7 +431,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             openSettings: { [weak screens] in screens?.openSettings(page: nil) },
             machines: machines?.model
         )
-        coordinator.welcome?.onOpenOnServer = hooks.machineSheets?.openFolder
+        coordinator.welcome?.onOpenOnServer = machineSheets?.openFolder
         screens.settingsModel.machines = machines?.model
         let settingsAwake = SettingsAwake(app: store, settings: screens.settingsModel)
         settingsAwake.start()
@@ -794,7 +806,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: - Composition
 
     /// The files: the tree of the Files panel, the editor of file tabs with language servers, Open file and Find in files.
-    private func installFiles(locator: LanguageServerLocator, files: HostProjectFiles, machine: HostLanguageServers) {
+    private func makeFiles(
+        locator: LanguageServerLocator,
+        files: HostProjectFiles,
+        machine: HostLanguageServers
+    ) -> FilesWorkAreaProvider {
         let provider = FilesWorkAreaProvider(
             services: FilesServices(
                 files: files,
@@ -810,8 +826,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             videoCopies: videoCopies,
             hooks: hooks
         )
-        provider.install()
         filesProvider = provider
+        return provider
     }
 
     private nonisolated static let shellLog = DrakkarLog(.terminal)

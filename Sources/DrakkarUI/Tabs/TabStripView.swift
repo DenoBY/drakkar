@@ -878,11 +878,7 @@ private final class TabButton: Surface {
                 outlineColor: nameColor
             )
         case .custom(let content):
-            if let symbol = hooks.tabIcons[content.kind] {
-                icon = IconView(symbol, size: StripMetrics.icon, color: nameColor)
-            } else {
-                icon = TextLabel(content.glyph, font: Typography.glyph, color: Theme.Color.textMuted)
-            }
+            icon = TextLabel(content.glyph, font: Typography.glyph, color: Theme.Color.textMuted)
         case .panes where tab.primaryKind.isAgent:
             icon = TextLabel(mark: tab.primaryKind, font: Typography.glyph)
         case .panes:

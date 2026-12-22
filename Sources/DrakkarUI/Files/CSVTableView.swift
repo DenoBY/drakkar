@@ -86,8 +86,10 @@ package final class CSVTableView: FlippedView, NSTextFieldDelegate {
         [searchIcon, field, findKey, clear].forEach(fieldBox.addSubview)
         filterBar.addSubview(fieldBox)
         [scroll, filterBar, emptyTitle, emptyHint].forEach(addSubview)
+        // swiftlint:disable empty_state_by_hand - two small lines under a filter that stays, not an empty area
         emptyTitle.alignment = .center
         emptyHint.alignment = .center
+        // swiftlint:enable empty_state_by_hand
         scroll.contentView.postsBoundsChangedNotifications = true
         NotificationCenter.default.addObserver(
             self,
