@@ -112,7 +112,7 @@ extension FileLanguageServers {
     /// the file without edits not saved, or the ready server Review holds the file on.
     package func canAskDefinitions(in file: ReviewedFile) -> Bool {
         if let shown = tabs(showing: file) {
-            guard let tab = shown.clean, case .ready = tab.languageStatus else { return false }
+            guard let tab = shown.clean, case .ready = tab.languageServer.status else { return false }
             return languageFeatures(of: tab)?.hasDefinition == true
         }
         guard reviewHold?.file.url == file.url, case .ready = reviewServerStatus else { return false }
@@ -125,7 +125,7 @@ extension FileLanguageServers {
         let status: LanguageStatus
         if let shown = tabs(showing: file) {
             guard let tab = shown.clean else { return nil }
-            status = tab.languageStatus
+            status = tab.languageServer.status
         } else {
             guard reviewHold?.file.url == file.url else { return nil }
             status = reviewServerStatus

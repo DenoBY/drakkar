@@ -27,35 +27,43 @@ struct SemanticColoursTests {
         )
         files.put(project.main.path.appending(path: "a.py"), text)
         let document = store.open("a.py", in: project.main.path)
-        #expect(await eventually { document.languageStatus == .ready("pyright") })
+        #expect(await eventually { document.languageServer.status == .ready("pyright") })
         return (store, document)
     }
 
     @Test("A server's colours lie on the tab; typing moves them until its next answer replaces them")
     func coloursFollowTyping() async {
         let (store, document) = await open("a = run\n", coloured: true)
-        #expect(await eventually { document.semanticTokens == [SyntaxToken(range: 4..<7, role: .function)] })
+        #expect(
+            await eventually { document.languageServer.semanticTokens == [SyntaxToken(range: 4..<7, role: .function)] }
+        )
         store.edited(document, text: "abc = run\n")
-        #expect(document.semanticTokens == [SyntaxToken(range: 6..<9, role: .function)])
+        #expect(document.languageServer.semanticTokens == [SyntaxToken(range: 6..<9, role: .function)])
         // Typing at the end of the name makes another name: its colour goes until the server's answer.
         store.edited(document, text: "abc = runner\n")
-        #expect(document.semanticTokens.isEmpty)
-        #expect(await eventually { document.semanticTokens == [SyntaxToken(range: 6..<12, role: .function)] })
+        #expect(document.languageServer.semanticTokens.isEmpty)
+        #expect(
+            await eventually { document.languageServer.semanticTokens == [SyntaxToken(range: 6..<12, role: .function)] }
+        )
     }
 
     @Test("A save that cuts a pending change short still brings the colours of the saved text")
     func saveAsksAgain() async {
         let (store, document) = await open("a = run\n", coloured: true)
-        #expect(await eventually { document.semanticTokens == [SyntaxToken(range: 4..<7, role: .function)] })
+        #expect(
+            await eventually { document.languageServer.semanticTokens == [SyntaxToken(range: 4..<7, role: .function)] }
+        )
         store.edited(document, text: "a = runner\n")
         await store.save(document)
-        #expect(await eventually { document.semanticTokens == [SyntaxToken(range: 4..<10, role: .function)] })
+        #expect(
+            await eventually { document.languageServer.semanticTokens == [SyntaxToken(range: 4..<10, role: .function)] }
+        )
     }
 
     @Test("An answer that comes after a newer one is dropped")
     func olderAnswerDropped() async throws {
         let (store, document) = await open("a = run\n", coloured: true)
-        #expect(await eventually { !document.semanticTokens.isEmpty })
+        #expect(await eventually { !document.languageServer.semanticTokens.isEmpty })
         let session = try #require(servers.current)
         session.holdsColours.withLock { $0 = true }
         store.edited(document, text: "a = ran\n")
@@ -66,34 +74,36 @@ struct SemanticColoursTests {
         store.edited(document, text: "a = rant\n")
         let newer = [SyntaxToken(range: 4..<8, role: .function)]
         // The fake counts an answer before the store has it: wait for the colours themselves.
-        #expect(await eventually { document.semanticTokens == newer })
+        #expect(await eventually { document.languageServer.semanticTokens == newer })
         session.releaseColours()
         #expect(await eventually { session.colourAnswers.withLock { $0 } > answered + 1 })
-        #expect(document.semanticTokens == newer)
+        #expect(document.languageServer.semanticTokens == newer)
     }
 
     @Test("An answer from a server the tab no longer has is dropped")
     func previousServersAnswerDropped() async throws {
         let (store, document) = await open("a = run\n", coloured: true)
-        #expect(await eventually { !document.semanticTokens.isEmpty })
+        #expect(await eventually { !document.languageServer.semanticTokens.isEmpty })
         let first = try #require(servers.current)
         first.holdsColours.withLock { $0 = true }
         store.edited(document, text: "a = ran\n")
         #expect(await eventually { first.heldColours.withLock { $0.count } == 1 })
         await servers.evict()
-        #expect(await eventually { document.languageStatus == .stoppedByPool("pyright") })
+        #expect(await eventually { document.languageServer.status == .stoppedByPool("pyright") })
         // Typing brings a new server, which colours the new text.
         store.edited(document, text: "a = rune\n")
-        #expect(await eventually { document.semanticTokens == [SyntaxToken(range: 4..<8, role: .function)] })
+        #expect(
+            await eventually { document.languageServer.semanticTokens == [SyntaxToken(range: 4..<8, role: .function)] }
+        )
         first.releaseColours()
         #expect(await eventually { first.colourAnswers.withLock { $0 } >= 2 })
-        #expect(document.semanticTokens == [SyntaxToken(range: 4..<8, role: .function)])
+        #expect(document.languageServer.semanticTokens == [SyntaxToken(range: 4..<8, role: .function)])
     }
 
     @Test("A server that says its colours changed is asked again")
     func refreshAsksAgain() async {
         let (store, document) = await open("a = run\n", coloured: true)
-        #expect(await eventually { !document.semanticTokens.isEmpty })
+        #expect(await eventually { !document.languageServer.semanticTokens.isEmpty })
         let asked = servers.current?.colourRequests.withLock { $0 } ?? 0
         servers.sink.yield(.semanticTokensChanged(RestartingServers.key))
         #expect(await eventually { (servers.current?.colourRequests.withLock { $0 } ?? 0) > asked })
@@ -106,16 +116,16 @@ struct SemanticColoursTests {
         store.edited(document, text: "run = 2\n")
         #expect(await eventually { servers.current?.texts.withLock { $0.values.first } == "run = 2\n" })
         #expect(servers.current?.colourRequests.withLock { $0 } == 0)
-        #expect(document.semanticTokens.isEmpty)
+        #expect(document.languageServer.semanticTokens.isEmpty)
     }
 
     @Test("Revoke takes the server's colours away with the server")
     func revokeTakesColours() async throws {
         let (store, document) = await open("a = run\n", coloured: true)
-        #expect(await eventually { !document.semanticTokens.isEmpty })
+        #expect(await eventually { !document.languageServer.semanticTokens.isEmpty })
         let project = try #require(store.project as? ProjectStore)
         await project.revokeLanguageServers()
-        #expect(document.semanticTokens.isEmpty)
+        #expect(document.languageServer.semanticTokens.isEmpty)
         withExtendedLifetime(store) {}
     }
 }

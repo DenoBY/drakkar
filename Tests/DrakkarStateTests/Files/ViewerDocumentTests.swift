@@ -130,7 +130,7 @@ struct ViewerDocumentTests {
         files.remove(file)
         await store.checkDisk(document)
         #expect(reason(document) == "demo.mp4 is not on disk")
-        #expect(document.videoFacts == nil && document.fileSize == nil)
+        #expect(document.facts.video == nil && document.fileSize == nil)
         #expect(document.conflict == nil)
         files.putData(file, movie)
         await store.checkDisk(document)
@@ -149,7 +149,7 @@ struct ViewerDocumentTests {
         files.remove(file)
         await store.checkDisk(document)
         #expect(reason(document) == "budget.xlsx is not on disk")
-        #expect(document.picture == nil && document.spreadsheetFacts == nil && document.fileSize == nil)
+        #expect(document.picture == nil && document.facts.spreadsheet == nil && document.fileSize == nil)
         #expect(document.conflict == nil)
     }
 
@@ -171,14 +171,14 @@ struct ViewerDocumentTests {
         files.putData(url(project, "budget.xlsx"), workbook)
         let document = store.open("budget.xlsx", in: project.main.path)
         store.spreadsheetShowed(SpreadsheetFacts(rows: 10, columns: 5, shownRows: 4), in: document)
-        #expect(document.spreadsheetFacts == SpreadsheetFacts(rows: 10, columns: 5, shownRows: 4))
+        #expect(document.facts.spreadsheet == SpreadsheetFacts(rows: 10, columns: 5, shownRows: 4))
         store.spreadsheetShowed(nil, in: document)
-        #expect(document.spreadsheetFacts == nil)
+        #expect(document.facts.spreadsheet == nil)
         let facts = VideoFacts(width: 1080, height: 1920, duration: .seconds(3725))
         store.videoShowed(facts, in: document)
-        #expect(document.videoFacts == facts)
+        #expect(document.facts.video == facts)
         store.videoShowed(nil, in: document)
-        #expect(document.videoFacts == nil)
+        #expect(document.facts.video == nil)
     }
 
     @Test("Renaming a CSV file to a workbook's name reads it again in the workbook's viewer")
@@ -203,7 +203,7 @@ struct ViewerDocumentTests {
         store.spreadsheetShowed(SpreadsheetFacts(rows: 1, columns: 1), in: document)
         await store.rename("a.xlsx", to: "a.mp4")
         #expect(await eventually { document.content == .viewer(.video) })
-        #expect(document.picture == nil && document.spreadsheetFacts == nil)
+        #expect(document.picture == nil && document.facts.spreadsheet == nil)
         #expect(document.path == "a.mp4")
     }
 

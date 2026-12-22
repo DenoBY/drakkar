@@ -14,7 +14,7 @@ extension FilesStore {
         guard document.isTable else { return }
         tableDelimiters[document.modeKey] = delimiter
         tableWidths[document.modeKey] = nil
-        document.nextMalformed = 0
+        document.facts.nextMalformed = 0
     }
 
     /// The widths dragged in a file's table, by column.
@@ -33,17 +33,17 @@ extension FilesStore {
     ///   - facts: Its rows, columns and delimiter; `nil` when no table is shown.
     ///   - document: The file shown.
     package func tableShowed(_ facts: TableFacts?, in document: EditorDocument) {
-        if document.tableFacts?.malformedLines != facts?.malformedLines { document.nextMalformed = 0 }
-        if document.tableFacts != facts { document.tableFacts = facts }
+        if document.facts.table?.malformedLines != facts?.malformedLines { document.facts.nextMalformed = 0 }
+        if document.facts.table != facts { document.facts.table = facts }
     }
 
     /// Puts the caret at the start of the next malformed row in the source, from the first again after the last.
     ///
     /// Preview gives way to Editor so the source shows; Split already shows it beside the table.
     package func goToNextMalformedRow(in document: EditorDocument) {
-        guard let lines = document.tableFacts?.malformedLines, !lines.isEmpty else { return }
-        let line = lines[document.nextMalformed % lines.count]
-        document.nextMalformed = (document.nextMalformed + 1) % lines.count
+        guard let lines = document.facts.table?.malformedLines, !lines.isEmpty else { return }
+        let line = lines[document.facts.nextMalformed % lines.count]
+        document.facts.nextMalformed = (document.facts.nextMalformed + 1) % lines.count
         if markdownMode(of: document) == .preview { setMarkdownMode(.editor, for: document) }
         document.show(.line(line, column: 0, length: 0))
     }

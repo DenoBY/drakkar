@@ -48,7 +48,7 @@ extension FilesStore {
     ///   - facts: The rows and columns of the sheet shown; `nil` when the viewer shows no table.
     ///   - document: The file shown.
     package func spreadsheetShowed(_ facts: SpreadsheetFacts?, in document: EditorDocument) {
-        if document.spreadsheetFacts != facts { document.spreadsheetFacts = facts }
+        if document.facts.spreadsheet != facts { document.facts.spreadsheet = facts }
     }
 
     /// Takes what the player found in a video, for the status bar.
@@ -57,7 +57,7 @@ extension FilesStore {
     ///   - facts: The size and the duration; `nil` when the player plays nothing.
     ///   - document: The file shown.
     package func videoShowed(_ facts: VideoFacts?, in document: EditorDocument) {
-        if document.videoFacts != facts { document.videoFacts = facts }
+        if document.facts.video != facts { document.facts.video = facts }
     }
 
     /// True for a file the viewer shows without its bytes in the store: a video on this Mac, which the player reads
@@ -83,7 +83,7 @@ extension FilesStore {
         document.picture = nil
         document.fileSize = measured?.size
         guard measured != nil else {
-            document.forgetViewerFacts()
+            document.facts.forgetViewed()
             document.content = .unreadable("\(document.name) is not on disk")
             return
         }

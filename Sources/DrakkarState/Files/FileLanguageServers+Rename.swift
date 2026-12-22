@@ -131,10 +131,10 @@ extension FileLanguageServers {
     /// pause short.
     private func isHeldBack(_ language: String?, of plan: RenamePlan) -> Bool {
         tabs.contains { document in
-            guard document.copy == plan.copy, let key = document.server?.key, key.language == language,
+            guard document.copy == plan.copy, let key = document.languageServer.current?.key, key.language == language,
                 PathKey.isStrictlyInside(plan.oldPath, key.root)
             else { return false }
-            if case .crashedRepeatedly = document.languageStatus { return true }
+            if case .crashedRepeatedly = document.languageServer.status { return true }
             return serverRestarts[key] != nil
         }
     }
@@ -262,12 +262,13 @@ extension FileLanguageServers {
         for document in tabs {
             // The wait is over: the rename may have closed these paths on the server already.
             try Task.checkCancellation()
-            guard let server = document.server, server.key == session.key, server.session.serial == session.serial,
+            guard let server = document.languageServer.current, server.key == session.key,
+                server.session.serial == session.serial,
                 document.content == .text
             else { continue }
             let path = Self.serverPath(of: document)
             guard paths.insert(path).inserted else { continue }
-            document.syncTask?.cancel()
+            document.languageServer.syncTask?.cancel()
             let text = document.buffer
             sent[document.id] = text
             try await session.synchronize(path: path, text: text)
@@ -311,7 +312,7 @@ extension FileLanguageServers {
             let after = await servers.language(forFile: path, firstLine: firstLine)
             // Re-check after await: the tab may be gone.
             guard tabs.contains(where: { $0 === document }) else { continue }
-            let root = document.server?.key.root
+            let root = document.languageServer.current?.key.root
             let rootMoved = root.map { root in movedFolders.contains { PathKey.isWithin(root, $0) } }
             if before == after, rootMoved != true {
                 guard let server = await runningServer(of: document) else { continue }
@@ -326,10 +327,10 @@ extension FileLanguageServers {
     /// Takes a moved tab off its server and puts it on the one of its new path.
     func reopenLanguageServer(of document: EditorDocument) async {
         await closeLanguageServer(of: document)
-        document.diagnostics = []
-        document.semanticTokens = []
+        document.languageServer.diagnostics = []
+        document.languageServer.semanticTokens = []
         forgetUnusedMembers(of: document)
-        document.languageStatus = .none
+        document.languageServer.status = .none
         // Not awaited: a server that takes long to start must not hold back the outcome.
         Task { await openLanguageServer(for: document) }
     }
@@ -362,7 +363,7 @@ extension FileLanguageServers {
     func runningTabServers(in copy: URL) async -> [DocumentServer] {
         var found: [DocumentServer] = []
         for document in tabs where document.copy == copy {
-            guard let server = document.server, !found.contains(where: { $0.key == server.key }),
+            guard let server = document.languageServer.current, !found.contains(where: { $0.key == server.key }),
                 await server.session.isAlive()
             else { continue }
             found.append(server)

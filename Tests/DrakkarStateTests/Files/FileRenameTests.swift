@@ -154,7 +154,11 @@ struct FileRenameTests {
         // A start sets the status last: a test that sets it earlier would see it overwritten.
         try #require(
             await eventually {
-                if case .ready = document.languageStatus { document.server != nil } else { false }
+                if case .ready = document.languageServer.status {
+                    document.languageServer.current != nil
+                } else {
+                    false
+                }
             }
         )
         return document
@@ -387,7 +391,7 @@ struct FileRenameTests {
         let (store, project, document, session) = (fixture.store, fixture.project, fixture.document, fixture.session)
         await session.stop()
         let crashed = LanguageStatus.crashedRepeatedly("pyright", reason: "exited")
-        document.languageStatus = crashed
+        document.languageServer.status = crashed
         let starts = servers.starts.withLock { $0 }
 
         let form = try typed(store, "b.py", "c.py")
@@ -406,7 +410,7 @@ struct FileRenameTests {
         #expect(servers.starts.withLock { $0 } == starts)
         #expect(outcome(project)?.note == "pyright did not start")
         #expect(document.path == "z.py")
-        #expect(document.languageStatus == crashed)
+        #expect(document.languageServer.status == crashed)
     }
 
     @Test("A server whose restart waits out its pause is not started for a rename")
@@ -430,7 +434,7 @@ struct FileRenameTests {
         let fixture = try await imported()
         let (store, document, session) = (fixture.store, fixture.document, fixture.session)
         await session.stop()
-        document.languageStatus = .crashedRepeatedly("pyright", reason: "exited")
+        document.languageServer.status = .crashedRepeatedly("pyright", reason: "exited")
         files.put(url(fixture.project, "m.rs"), "y\n")
         let starts = servers.starts.withLock { $0 }
         try await renamed(store, "m.rs", to: "n.rs")
@@ -849,7 +853,7 @@ struct FileRenameTests {
         let (store, project, session) = (fixture.store, fixture.project, fixture.session)
         let first = try await openTab(store, project, "b.py", "x = 1\n")
         let second = store.open("b.py", in: project.main.path, mode: .newTab)
-        #expect(await eventually { second.server != nil })
+        #expect(await eventually { second.languageServer.current != nil })
         try await renamed(store, "b.py", to: "c.py")
         #expect(first.path == "c.py" && second.path == "c.py")
         #expect(session.closed.withLock { $0 } == [url(project, "b.py").path(percentEncoded: false)])
@@ -1198,7 +1202,7 @@ struct FileRenameTests {
         let starts = servers.starts.withLock { $0 }
         try await renamed(store, "src", to: "lib", isFolder: true)
         #expect(await eventually { servers.starts.withLock { $0 } == starts + 1 })
-        #expect(await eventually { tab.server != nil })
+        #expect(await eventually { tab.languageServer.current != nil })
         #expect(tab.path == "lib/a.py")
     }
 
@@ -1221,7 +1225,7 @@ struct FileRenameTests {
         let (store, project, python) = (fixture.store, fixture.project, fixture.session)
         let tab = try await openTab(store, project, "conn.py", "x\n")
         try await renamed(store, "conn.py", to: "conn.rs")
-        #expect(await eventually { tab.server?.key.language == "rust" })
+        #expect(await eventually { tab.languageServer.current?.key.language == "rust" })
         let rust = try #require(servers.session(of: "rust"))
         let old = url(project, "conn.py").path(percentEncoded: false)
         let new = url(project, "conn.rs").path(percentEncoded: false)
@@ -1229,7 +1233,7 @@ struct FileRenameTests {
         #expect(await eventually { rust.opened.withLock { $0 } == [new] })
         #expect(python.opened.withLock { !$0.contains(new) })
         #expect(tab.language == SyntaxLanguage.forPath("conn.rs"))
-        #expect(await eventually { tab.languageStatus == .ready("rust-analyzer") })
+        #expect(await eventually { tab.languageServer.status == .ready("rust-analyzer") })
     }
 
     @Test("A new language with the box cleared moves the tab the same, and a tab without a server gets one")
@@ -1243,11 +1247,11 @@ struct FileRenameTests {
         form.setUpdatesReferences(false)
         await form.apply()
         #expect(python.willRenames.withLock { $0 }.isEmpty)
-        #expect(await eventually { tab.server?.key.language == "rust" })
+        #expect(await eventually { tab.languageServer.current?.key.language == "rust" })
 
         form = try typed(store, "notes.txt", "notes.py")
         await form.apply()
-        #expect(await eventually { plain.server?.key.language == "python" })
+        #expect(await eventually { plain.languageServer.current?.key.language == "python" })
         #expect(project.notice == nil)
     }
 

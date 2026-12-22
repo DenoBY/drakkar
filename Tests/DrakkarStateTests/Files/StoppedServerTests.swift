@@ -406,7 +406,7 @@ struct StoppedServerTests {
         let store = FilesStore(project: project, services: services)
         files.put(project.main.path.appending(path: "a.py"), "x = 1\n")
         let document = store.open("a.py", in: project.main.path)
-        #expect(await eventually { document.languageStatus == .ready("pyright") })
+        #expect(await eventually { document.languageServer.status == .ready("pyright") })
         return (store, document)
     }
 
@@ -414,7 +414,7 @@ struct StoppedServerTests {
     func evictedServerComesBack() async {
         let (store, document) = await openReady()
         await servers.evict()
-        #expect(await eventually { document.languageStatus == .stoppedByPool("pyright") })
+        #expect(await eventually { document.languageServer.status == .stoppedByPool("pyright") })
         let list = await store.languages.completions(
             for: document,
             at: BufferPosition(line: 0, column: 0),
@@ -424,14 +424,14 @@ struct StoppedServerTests {
         #expect(list != nil)
         #expect(servers.sessions.withLock { $0.count } == 2)
         #expect(servers.current?.opened.withLock { $0 }.isEmpty == false)
-        #expect(document.languageStatus == .ready("pyright"))
+        #expect(document.languageServer.status == .ready("pyright"))
     }
 
     @Test("A reload from disk does not bring back a stopped server; typing does")
     func reloadLeavesStoppedServer() async {
         let (store, document) = await openReady()
         await servers.evict()
-        #expect(await eventually { document.languageStatus == .stoppedByPool("pyright") })
+        #expect(await eventually { document.languageServer.status == .stoppedByPool("pyright") })
         files.put(document.url, "x = 2\n")
         await store.checkDisk(document)
         #expect(document.buffer == "x = 2\n")
@@ -447,10 +447,10 @@ struct StoppedServerTests {
     func clickStartsStoppedServer() async {
         let (store, document) = await openReady()
         await servers.evict()
-        #expect(await eventually { document.languageStatus == .stoppedByPool("pyright") })
+        #expect(await eventually { document.languageServer.status == .stoppedByPool("pyright") })
         await store.languages.startServer(of: document)
         #expect(servers.sessions.withLock { $0.count } == 2)
-        #expect(document.languageStatus == .ready("pyright"))
+        #expect(document.languageServer.status == .ready("pyright"))
     }
 
     @Test("Requests count as use of the server")
@@ -471,7 +471,7 @@ struct StoppedServerTests {
         let (store, document) = await openReady()
         await servers.crash()
         #expect(await eventually { servers.sessions.withLock { $0.count } == 2 })
-        #expect(await eventually { document.languageStatus == .ready("pyright") })
+        #expect(await eventually { document.languageServer.status == .ready("pyright") })
         withExtendedLifetime(store) {}
     }
 
@@ -480,14 +480,14 @@ struct StoppedServerTests {
         let (store, document) = await openReady()
         for crash in 1...RestartPolicy.limit {
             #expect(await eventually { servers.sessions.withLock { $0.count } == crash })
-            #expect(await eventually { document.languageStatus == .ready("pyright") })
+            #expect(await eventually { document.languageServer.status == .ready("pyright") })
             await servers.crash()
         }
         let crashed = LanguageStatus.crashedRepeatedly("pyright", reason: "exited")
-        #expect(await eventually { document.languageStatus == crashed })
+        #expect(await eventually { document.languageServer.status == crashed })
         try? await Task.sleep(for: .milliseconds(300))
         #expect(servers.sessions.withLock { $0.count } == RestartPolicy.limit)
-        #expect(document.languageStatus == crashed)
+        #expect(document.languageServer.status == crashed)
         // Typing and showing the tab leave it alone; only the click on the status starts it.
         store.edited(document, text: "x = 2\n")
         store.activate(document)
@@ -496,10 +496,10 @@ struct StoppedServerTests {
 
         await store.languages.startServer(of: document)
         #expect(servers.sessions.withLock { $0.count } == RestartPolicy.limit + 1)
-        #expect(document.languageStatus == .ready("pyright"))
+        #expect(document.languageServer.status == .ready("pyright"))
         await servers.crash()
         #expect(await eventually { servers.sessions.withLock { $0.count } == RestartPolicy.limit + 2 })
-        #expect(await eventually { document.languageStatus == .ready("pyright") })
+        #expect(await eventually { document.languageServer.status == .ready("pyright") })
     }
 
     @Test("Typing, showing a tab or Go to definition do not cut the pause after a crash short")
@@ -508,17 +508,17 @@ struct StoppedServerTests {
         let project = try #require(store.project?.model)
         files.put(project.main.path.appending(path: "b.py"), "y = 1\n")
         let second = store.open("b.py", in: project.main.path)
-        #expect(await eventually { second.languageStatus == .ready("pyright") })
+        #expect(await eventually { second.languageServer.status == .ready("pyright") })
         await servers.crash()
-        #expect(await eventually { second.languageStatus == .starting("pyright") })
+        #expect(await eventually { second.languageServer.status == .starting("pyright") })
         store.edited(second, text: "y = 2\n")
         store.activate(first)
         await store.languages.goToDefinition(in: first, at: BufferPosition(line: 0, column: 0), quietly: true)
         try await Task.sleep(for: FileLanguageServers.syncDelay * 3)
         #expect(servers.sessions.withLock { $0.count } == 1)
         #expect(await eventually { servers.sessions.withLock { $0.count } == 2 })
-        #expect(await eventually { first.languageStatus == .ready("pyright") })
-        #expect(await eventually { second.languageStatus == .ready("pyright") })
+        #expect(await eventually { first.languageServer.status == .ready("pyright") })
+        #expect(await eventually { second.languageServer.status == .ready("pyright") })
         #expect(servers.sessions.withLock { $0.count } == 2)
     }
 
@@ -528,11 +528,11 @@ struct StoppedServerTests {
         // Twice the reports of three crashes would pass the limit of five; three crashes do not.
         for crash in 1...3 {
             #expect(await eventually { servers.sessions.withLock { $0.count } == crash })
-            #expect(await eventually { document.languageStatus == .ready("pyright") })
+            #expect(await eventually { document.languageServer.status == .ready("pyright") })
             await servers.crashTwice()
         }
         #expect(await eventually { servers.sessions.withLock { $0.count } == 4 })
-        #expect(await eventually { document.languageStatus == .ready("pyright") })
+        #expect(await eventually { document.languageServer.status == .ready("pyright") })
         withExtendedLifetime(store) {}
     }
 
@@ -542,7 +542,7 @@ struct StoppedServerTests {
         servers.failsNextStart.withLock { $0 = .reportedFirst }
         await servers.crash()
         #expect(await eventually { servers.starts.withLock { $0 } == 3 })
-        #expect(await eventually { document.languageStatus == .ready("pyright") })
+        #expect(await eventually { document.languageServer.status == .ready("pyright") })
         withExtendedLifetime(store) {}
     }
 
@@ -551,7 +551,7 @@ struct StoppedServerTests {
         let project = try #require(store.project?.model)
         files.put(project.main.path.appending(path: "b.py"), "y = 1\n")
         let second = store.open("b.py", in: project.main.path)
-        #expect(await eventually { second.languageStatus == .ready("pyright") })
+        #expect(await eventually { second.languageServer.status == .ready("pyright") })
         return second
     }
 
@@ -574,11 +574,11 @@ struct StoppedServerTests {
         try await crashAndRestart(store, pauses: pauses)
         // One start for each file and one for the restart that failed; the second tab waits.
         #expect(servers.starts.withLock { $0 } == 3)
-        #expect(second.languageStatus == .starting("pyright"))
+        #expect(second.languageServer.status == .starting("pyright"))
 
         pauses.release()
-        #expect(await eventually { first.languageStatus == .ready("pyright") })
-        #expect(await eventually { second.languageStatus == .ready("pyright") })
+        #expect(await eventually { first.languageServer.status == .ready("pyright") })
+        #expect(await eventually { second.languageServer.status == .ready("pyright") })
         #expect(servers.sessions.withLock { $0.count } == 2)
         #expect(pauses.requested == [.milliseconds(10), .milliseconds(20)])
     }
@@ -595,8 +595,8 @@ struct StoppedServerTests {
         servers.reportFailedStart()
         #expect(await eventually { pauses.requested.count == 2 })
         pauses.release()
-        #expect(await eventually { first.languageStatus == .ready("pyright") })
-        #expect(await eventually { second.languageStatus == .ready("pyright") })
+        #expect(await eventually { first.languageServer.status == .ready("pyright") })
+        #expect(await eventually { second.languageServer.status == .ready("pyright") })
         #expect(servers.sessions.withLock { $0.count } == 2)
     }
 
@@ -614,15 +614,15 @@ struct StoppedServerTests {
         )
         #expect(list != nil)
         #expect(servers.sessions.withLock { $0.count } == 2)
-        #expect(document.languageStatus == .ready("pyright"))
+        #expect(document.languageServer.status == .ready("pyright"))
 
         servers.reportCrash(of: first)
         servers.publishDiagnostic(for: document.url)
-        #expect(await eventually { !document.diagnostics.isEmpty })
-        #expect(document.languageStatus == .ready("pyright"))
+        #expect(await eventually { !document.languageServer.diagnostics.isEmpty })
+        #expect(document.languageServer.status == .ready("pyright"))
 
         await servers.crash()
-        #expect(await eventually { document.languageStatus == .starting("pyright") })
+        #expect(await eventually { document.languageServer.status == .starting("pyright") })
         await store.languages.stopLanguageServers()
     }
 
@@ -630,7 +630,7 @@ struct StoppedServerTests {
     func requestDuringClickStart() async {
         let (store, document) = await openReady()
         await servers.evict()
-        #expect(await eventually { document.languageStatus == .stoppedByPool("pyright") })
+        #expect(await eventually { document.languageServer.status == .stoppedByPool("pyright") })
         servers.duringStart.withLock {
             $0 = {
                 _ = await store.languages.completions(
@@ -644,14 +644,14 @@ struct StoppedServerTests {
         await store.languages.startServer(of: document)
         // One start to open the file, one for the click.
         #expect(servers.starts.withLock { $0 } == 2)
-        #expect(document.languageStatus == .ready("pyright"))
+        #expect(document.languageServer.status == .ready("pyright"))
     }
 
     @Test("No restart once the project's servers stop")
     func noRestartAfterStop() async {
         let (store, document) = await openReady(restartPause: .milliseconds(300))
         await servers.crash()
-        #expect(await eventually { document.languageStatus == .starting("pyright") })
+        #expect(await eventually { document.languageServer.status == .starting("pyright") })
         await store.languages.stopLanguageServers()
         try? await Task.sleep(for: .milliseconds(600))
         #expect(servers.sessions.withLock { $0.count } == 1)

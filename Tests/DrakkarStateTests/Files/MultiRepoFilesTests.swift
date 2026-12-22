@@ -48,10 +48,14 @@ struct MultiRepoFilesTests {
     func changeBaseOfProject() async throws {
         let (disk, files) = try await openRoot()
         let document = files.open("web/shared.txt", in: files.copyPath)
-        #expect(await eventually { document.changes?.additions == 1 && document.changes?.deletions == 1 })
+        #expect(
+            await eventually {
+                document.gitChanges.summary?.additions == 1 && document.gitChanges.summary?.deletions == 1
+            }
+        )
         let readme = files.open("README.md", in: files.copyPath)
         try? await Task.sleep(for: .milliseconds(100))
-        #expect(readme.changes == nil)
+        #expect(readme.gitChanges.summary == nil)
         withExtendedLifetime(disk) {}
     }
 
@@ -190,7 +194,11 @@ struct MultiRepoFilesTests {
         // The root's files are links to the root's own, read there.
         #expect(lines.map(\.path) == ["web/shared.txt", "README.md"])
         let document = files.open("web/shared.txt", in: folder)
-        #expect(await eventually { document.changes?.additions == 1 && document.changes?.deletions == 1 })
+        #expect(
+            await eventually {
+                document.gitChanges.summary?.additions == 1 && document.gitChanges.summary?.deletions == 1
+            }
+        )
         withExtendedLifetime(disk) {}
     }
 

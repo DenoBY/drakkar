@@ -58,7 +58,7 @@ struct WorkspaceServerTests {
         project.workspaces.append(WorkspaceModel(path: copy, isMain: false, branch: "ws-1", folderName: "ws-1"))
         files.put(copy.appending(path: "b.py"), "y = 2\n")
         let document = store.open("b.py", in: copy)
-        #expect(await eventually { document.languageStatus == .ready("pyright") })
+        #expect(await eventually { document.languageServer.status == .ready("pyright") })
         let folder = copy.path(percentEncoded: false)
         #expect(servers.asked.withLock { $0 } == [folder])
         #expect(store.copyPath == copy)
@@ -82,7 +82,7 @@ struct WorkspaceServerTests {
         )
         files.put(gone.appending(path: "b.py"), "y = 2\n")
         let document = store.open("b.py", in: gone)
-        #expect(await eventually { document.languageStatus == .ready("pyright") })
+        #expect(await eventually { document.languageServer.status == .ready("pyright") })
 
         harness.inventory.extraEntries.withLock { $0.removeAll { $0.worktree.path == gone } }
         await project.refreshGit()
@@ -106,7 +106,7 @@ struct WorkspaceServerTests {
         project.workspaces.append(WorkspaceModel(path: taken, isMain: false, branch: "login", folderName: "login"))
         files.put(taken.appending(path: "b.py"), "y = 2\n")
         let document = store.open("b.py", in: taken)
-        #expect(await eventually { document.languageStatus == .ready("pyright") })
+        #expect(await eventually { document.languageServer.status == .ready("pyright") })
 
         project.worktrees.forgetEarlierWorkspace(at: taken)
         project.worktrees.forgetWorkspaceState(at: gone)

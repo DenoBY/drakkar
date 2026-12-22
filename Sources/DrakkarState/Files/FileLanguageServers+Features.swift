@@ -20,7 +20,7 @@ package struct LanguageFeatures: Sendable, Hashable {
 extension FileLanguageServers {
     /// What the file's server can do; `nil` while none serves it.
     package func languageFeatures(of document: EditorDocument) -> LanguageFeatures? {
-        guard let server = document.server else { return nil }
+        guard let server = document.languageServer.current else { return nil }
         let capabilities = server.capabilities
         return LanguageFeatures(
             encoding: capabilities.positionEncoding,
@@ -45,7 +45,7 @@ extension FileLanguageServers {
         guard let server = await liveServer(of: document), server.capabilities.hasCompletion else { return nil }
         let path = Self.serverPath(of: document)
         do {
-            document.syncTask?.cancel()
+            document.languageServer.syncTask?.cancel()
             try await server.session.synchronize(path: path, text: document.buffer)
             return try await server.session.completion(path: path, at: position, trigger: trigger, character: character)
         } catch {
@@ -56,7 +56,7 @@ extension FileLanguageServers {
 
     /// Fills an item with its detail, documentation and auto-import edits.
     package func resolve(_ item: CompletionItem, for document: EditorDocument) async -> CompletionItem {
-        guard let server = document.server, server.capabilities.completionResolve else { return item }
+        guard let server = document.languageServer.current, server.capabilities.completionResolve else { return item }
         return (try? await server.session.resolve(item)) ?? item
     }
 
@@ -71,7 +71,7 @@ extension FileLanguageServers {
         guard let server = await liveServer(of: document), server.capabilities.hasSignatureHelp else { return nil }
         let path = Self.serverPath(of: document)
         do {
-            document.syncTask?.cancel()
+            document.languageServer.syncTask?.cancel()
             try await server.session.synchronize(path: path, text: document.buffer)
             return try await server.session.signatureHelp(
                 path: path,
@@ -89,12 +89,12 @@ extension FileLanguageServers {
     ///
     /// Only a ready server is asked; failures read as no target and post no notice.
     package func hasDefinition(in document: EditorDocument, at position: BufferPosition) async -> Bool {
-        guard case .ready = document.languageStatus, let server = await liveServer(of: document),
-            server.capabilities.hasDefinition, case .ready = document.languageStatus
+        guard case .ready = document.languageServer.status, let server = await liveServer(of: document),
+            server.capabilities.hasDefinition, case .ready = document.languageServer.status
         else { return false }
         let path = Self.serverPath(of: document)
         do {
-            document.syncTask?.cancel()
+            document.languageServer.syncTask?.cancel()
             try await server.session.synchronize(path: path, text: document.buffer)
             return try await !server.session.definition(path: path, at: position).isEmpty
         } catch {
@@ -131,7 +131,7 @@ extension FileLanguageServers {
         let path = Self.serverPath(of: document)
         let locations: [LSPLocation]
         do {
-            document.syncTask?.cancel()
+            document.languageServer.syncTask?.cancel()
             try await server.session.synchronize(path: path, text: document.buffer)
             locations = try await server.session.definition(path: path, at: position)
         } catch {

@@ -75,17 +75,10 @@ package final class EditorDocument: Identifiable {
     package internal(set) var replacement: TextReplacement?
     /// A place to select and scroll to, such as a search hit or a definition.
     package internal(set) var reveal: TextReveal?
-    /// Lines changed against the base the copy is compared with.
-    package internal(set) var changes: FileChangeSummary?
-    package internal(set) var diagnostics: [EditorDiagnostic] = []
-    /// Colours from the language server's semantic tokens, in UTF-16 offsets of the text the editor shows.
-    ///
-    /// The editor lays them over tree-sitter's. Empty without a server that colours documents.
-    package internal(set) var semanticTokens: [SyntaxToken] = []
-    /// Members nothing in the project uses, found by asking the language server; drawn as unused
-    /// code with the server's own diagnostics.
-    package internal(set) var unusedMembers: [EditorDiagnostic] = []
-    package internal(set) var languageStatus: LanguageStatus = .none
+    package let gitChanges = DocumentChanges()
+    package let languageServer = DocumentLanguageServer()
+    package let members = MemberUsage()
+    package let facts = ViewedFacts()
     /// The caret, zero-based, for the status bar.
     package internal(set) var caret = BufferPosition(line: 0, column: 0)
     /// Length of the selection in UTF-16 units; 0 for a caret.
@@ -102,16 +95,6 @@ package final class EditorDocument: Identifiable {
     /// True when the file reads as binary, not as text in another encoding or too large: the status
     /// bar calls one without an extension `Binary`.
     package internal(set) var isBinary = false
-    /// What the viewer found in the picture it shows, for the status bar; `nil` when it shows none.
-    package internal(set) var viewerFacts: ViewerFacts?
-    /// What the table of a CSV or TSV file shows, for the status bar; `nil` until the table is read.
-    package internal(set) var tableFacts: TableFacts?
-    /// What the table of a workbook shows, for the status bar; `nil` until the viewer read it.
-    package internal(set) var spreadsheetFacts: SpreadsheetFacts?
-    /// What the player found in the video, for the status bar; `nil` until it loaded it.
-    package internal(set) var videoFacts: VideoFacts?
-    /// The malformed row of the table the next click on the status bar's warning goes to, counting from the first.
-    package internal(set) var nextMalformed = 0
 
     /// The text the editor shows, as it last reported it.
     @ObservationIgnored package internal(set) var buffer = ""
@@ -138,42 +121,6 @@ package final class EditorDocument: Identifiable {
     /// Reads of the picture so far; numbers ``PictureBytes/version``.
     @ObservationIgnored var pictureReads = 0
     @ObservationIgnored var revealCount = 0
-    /// The language server serving the file, once it started.
-    @ObservationIgnored var server: DocumentServer?
-    /// Starts of the file's server in flight; a request meanwhile starts no second one.
-    @ObservationIgnored var serverStarts = 0
-    /// The pending `didChange`, sent after a short pause in typing.
-    @ObservationIgnored var syncTask: Task<Void, Never>?
-    /// Requests for ``semanticTokens``; only the newest answer counts.
-    @ObservationIgnored var semanticTokenReads = LatestWins()
-    /// The zero-based lines the editor shows; declarations on them are asked about first, and none
-    /// before the editor shows the file.
-    @ObservationIgnored var visibleLines: ClosedRange<Int>?
-    /// The pending or running look for unused members, after a pause in typing or scrolling.
-    @ObservationIgnored var usageTask: Task<Void, Never>?
-    /// Looks for unused members; only the newest one's end counts.
-    @ObservationIgnored var usageLooks = LatestWins()
-    /// True while a look asks the server: it takes up lines scrolled to meanwhile by itself.
-    @ObservationIgnored var isLookingForUnusedMembers = false
-    /// The last answer for each declaration, by ``MemberDeclaration/key``: whether the project uses it.
-    ///
-    /// An edit or a save keeps it, so the marks hold until a new answer replaces them.
-    @ObservationIgnored var usage: [String: Bool] = [:]
-    /// The declarations answered since the last edit of the file or save of any file of the project.
-    @ObservationIgnored var freshUsage: Set<String> = []
-    /// Words edits of the file wrote or took away since the last look that finished: declarations
-    /// off screen of these names are asked again, others keep their answers until shown.
-    @ObservationIgnored var editedWords: Set<String> = []
-    /// True when every declaration off screen is asked again: the server is new or read the project again.
-    @ObservationIgnored var rechecksAllUsage = false
-    /// What ``changes`` compares the buffer with; `nil` outside git or when git could not say.
-    @ObservationIgnored var changeBase: ChangeBase?
-    @ObservationIgnored var changeBaseReads = LatestWins()
-    /// The commits a refresh of the tree last read ``changeBase`` at.
-    @ObservationIgnored var changeBaseCommits: ChangeBaseCommits?
-    @ObservationIgnored var changeRuns = LatestWins()
-    /// The pending diff of the buffer, coalescing a burst of keystrokes.
-    @ObservationIgnored var changesTask: Task<Void, Never>?
 
     init(copy: URL, path: String) {
         self.copy = copy
@@ -230,8 +177,7 @@ package final class EditorDocument: Identifiable {
     /// Puts `text` in the editor; only the user's own Take and Apply and a save's cleanup are `undoable`.
     func replace(with text: String, undoable: Bool = false) {
         replacementCount += 1
-        moveSemanticTokens(to: text)
-        moveUnusedMembers(to: text)
+        moveMarks(to: text)
         buffer = text
         savesAsIs = false
         replacement = TextReplacement(id: replacementCount, text: text, isUndoable: undoable)
@@ -246,42 +192,14 @@ package final class EditorDocument: Identifiable {
         if pending == nil { replacement?.cleanup = cleanup }
     }
 
-    /// Moves the semantic colours with a change of the text, until the server colours the new one.
-    func moveSemanticTokens(to text: String) {
-        guard !semanticTokens.isEmpty else { return }
-        let moved = SemanticTokens.moved(semanticTokens, from: buffer, to: text)
-        if moved != semanticTokens { semanticTokens = moved }
-    }
-
-    /// Moves the unused members' marks with a change of the text, until the next look.
-    ///
-    /// The marks the change cut into go. The answers stay until asked again: the change may have
-    /// added or removed a use.
-    func moveUnusedMembers(to text: String) {
-        outdateUsage()
-        if !usage.isEmpty { editedWords.formUnion(FileLanguageServers.words(changedFrom: buffer, to: text)) }
-        guard !unusedMembers.isEmpty else { return }
-        let moved = FileLanguageServers.diagnostics(unusedMembers, from: buffer, to: text)
-        if moved != unusedMembers { unusedMembers = moved }
-    }
-
-    /// Takes every answer for one about an older text or project; they mark the declarations until
-    /// asked again. `everywhere` asks about the ones off screen again too, not only those shown.
-    func outdateUsage(everywhere: Bool = false) {
-        freshUsage = []
-        if everywhere { rechecksAllUsage = true }
+    func moveMarks(to text: String) {
+        languageServer.moveSemanticTokens(from: buffer, to: text)
+        members.move(from: buffer, to: text)
     }
 
     func show(_ place: TextReveal.Place) {
         revealCount += 1
         reveal = TextReveal(id: revealCount, place: place)
-    }
-
-    /// Forgets what the viewers found in the file, as it is gone or read again as another kind.
-    func forgetViewerFacts() {
-        viewerFacts = nil
-        spreadsheetFacts = nil
-        videoFacts = nil
     }
 }
 
@@ -310,78 +228,6 @@ package struct PictureBytes: Sendable {
         self.data = data
         self.version = version
     }
-}
-
-/// What the table of a CSV or TSV file shows, for the status bar.
-package struct TableFacts: Sendable, Hashable {
-    /// Rows under the header.
-    package var rows: Int
-    package var columns: Int
-    /// Rows the filter leaves; `nil` while nothing is typed in it.
-    package var shownRows: Int?
-    /// The malformed rows, one-based as the table numbers them, in file order.
-    package var malformedRows: [Int]
-    /// The file line each malformed row starts on.
-    package var malformedLines: [Int]
-    /// The delimiter the table was read with.
-    package var delimiter: CSVDelimiter
-    /// True when the delimiter was found in the text, false when it was picked in the status bar.
-    package var isDetected: Bool
-
-    package init(
-        rows: Int,
-        columns: Int,
-        shownRows: Int? = nil,
-        malformedRows: [Int] = [],
-        malformedLines: [Int] = [],
-        delimiter: CSVDelimiter,
-        isDetected: Bool
-    ) {
-        self.rows = rows
-        self.columns = columns
-        self.shownRows = shownRows
-        self.malformedRows = malformedRows
-        self.malformedLines = malformedLines
-        self.delimiter = delimiter
-        self.isDetected = isDetected
-    }
-}
-
-/// What the table of a workbook shows, for the status bar.
-package struct SpreadsheetFacts: Sendable, Hashable {
-    /// Rows of the sheet shown under its header row.
-    package var rows: Int
-    package var columns: Int
-    /// Rows the filter leaves; `nil` while nothing is typed in it.
-    package var shownRows: Int?
-
-    package init(rows: Int, columns: Int, shownRows: Int? = nil) {
-        self.rows = rows
-        self.columns = columns
-        self.shownRows = shownRows
-    }
-}
-
-/// What the player found in a video, for the status bar.
-package struct VideoFacts: Sendable, Hashable {
-    /// The picture as shown, turned as the video asks, in pixels.
-    package var width: Int
-    package var height: Int
-    package var duration: Duration
-
-    package init(width: Int, height: Int, duration: Duration) {
-        self.width = width
-        self.height = height
-        self.duration = duration
-    }
-}
-
-/// What the viewer found in the picture it shows, for the status bar.
-package enum ViewerFacts: Sendable, Hashable {
-    /// An image in pixels, or an SVG in its own units.
-    case size(width: Int, height: Int)
-    /// A PDF: the page at the middle of the view, one-based, and the number of pages.
-    case page(Int, of: Int)
 }
 
 /// Text the editor loads in place of its own.
