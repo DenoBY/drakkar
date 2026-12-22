@@ -12,12 +12,16 @@ private struct TrialReport {
     let place: ProjectStore
 
     @MainActor
-    func send(_ outcome: WorkspaceToolApplied.Outcome, app: AppStore) async -> Result<AgentToolAnswer, HostError> {
+    func send(
+        _ outcome: WorkspaceToolApplied.Outcome,
+        app: any WorkspaceSettingsToolApp
+    ) async -> Result<AgentToolAnswer, HostError> {
         await app.reportAppliedAnswer(
             WorkspaceToolApplied(id: trial.id, outcome: outcome),
             of: WorkspaceSettingsMCPTools.tryWorkspaceSetup,
             arguments: arguments,
-            agentID: agentID
+            agentID: agentID,
+            rows: nil
         )
     }
 }
@@ -42,9 +46,12 @@ extension WorkspaceSettingsToolBroker {
     /// A trial that outlasts the wait goes on: the host answers that it still runs, and the window asks for its Delete
     /// once it is made, whether or not an agent waits. A lost answer of the host before the trial starts makes
     /// nothing; a lost report is sent once more under the same id.
-    func trySetup(_ arguments: [String: JSONValue], for caller: Caller, agentID: String, app: AppStore) async
-        -> MCPToolResult
-    {
+    func trySetup(
+        _ arguments: [String: JSONValue],
+        for caller: Caller,
+        agentID: String,
+        app: any WorkspaceSettingsToolApp
+    ) async -> MCPToolResult {
         let tool = WorkspaceSettingsMCPTools.tryWorkspaceSetup
         let check = WorkspaceSettingsMCPTools.workspaceSettings
         let place = caller.place
@@ -104,9 +111,11 @@ extension WorkspaceSettingsToolBroker {
     }
 
     /// Reports the trial made, with its Delete, or not made; the host's answer.
-    private func finish(_ report: TrialReport, _ made: WorkspaceCreationResult, app: AppStore) async
-        -> Result<AgentToolAnswer, HostError>
-    {
+    private func finish(
+        _ report: TrialReport,
+        _ made: WorkspaceCreationResult,
+        app: any WorkspaceSettingsToolApp
+    ) async -> Result<AgentToolAnswer, HostError> {
         let workspace: WorkspaceModel
         switch made {
         case .success(let model): workspace = model
@@ -114,15 +123,17 @@ extension WorkspaceSettingsToolBroker {
         }
         let place = report.place
         for store in [place] + place.members { await store.services.workspaceRuns.saved() }
-        await app.workspaceGroups.records.flush()
+        await app.groupRecords.flush()
         return await deleteTrial(workspace, report, app: app)
     }
 
     /// Has this Mac's host delete the trial `workspace` as an agent's Delete of another workspace, which the window
     /// holds and shows as its own: the notice, the trash with Undo; the host's answer.
-    private func deleteTrial(_ workspace: WorkspaceModel, _ report: TrialReport, app: AppStore) async
-        -> Result<AgentToolAnswer, HostError>
-    {
+    private func deleteTrial(
+        _ workspace: WorkspaceModel,
+        _ report: TrialReport,
+        app: any WorkspaceSettingsToolApp
+    ) async -> Result<AgentToolAnswer, HostError> {
         let place = report.place
         let made = { (delete: WorkspaceToolApplied.TrialDelete) in
             let trial = WorkspaceToolApplied.TrialMade(workspace: workspace.path, delete: delete)

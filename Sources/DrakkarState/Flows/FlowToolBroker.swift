@@ -14,9 +14,9 @@ import Foundation
 /// files outside the flows (SEC-5).
 @MainActor
 final class FlowToolBroker {
-    weak var app: AppStore?
+    weak var app: (any FlowToolApp)?
 
-    init(app: AppStore) {
+    init(app: any FlowToolApp) {
         self.app = app
     }
 
@@ -62,6 +62,20 @@ final class FlowToolBroker {
         Dictionary(flows.flows.map { ($0.slug, flows.projectNames(following: $0.slug)) }) { first, _ in first }
     }
 }
+
+@MainActor
+protocol FlowToolApp: AnyObject {
+    func toolCaller(ofAgent agentID: String) -> AgentToolCaller?
+    func runInHost(
+        _ tool: String,
+        arguments: [String: JSONValue],
+        agentID: String,
+        context: ToolContext
+    ) async -> Result<AgentToolAnswer, HostError>
+    var flows: FlowsStore { get }
+}
+
+extension AppStore: FlowToolApp {}
 
 /// The words of a flow notice.
 enum FlowChangeText {

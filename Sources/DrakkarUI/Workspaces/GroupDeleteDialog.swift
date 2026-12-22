@@ -134,7 +134,7 @@ final class GroupDeleteDialog {
         if let teardown = removal.teardown {
             rows.append(DeleteDialogParts.teardownRow(teardown))
         }
-        let folder = PathKey.tilde(removal.removed.path, home: store?.project?.machineHome)
+        let folder = PathKey.tilde(removal.removed.path, home: store?.reviewedProject?.machineHome)
         rows.append(
             row(
                 DeleteDialogParts.icon(.folder),

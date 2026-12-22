@@ -103,7 +103,7 @@ extension FileLanguageServers {
             guard let project, let app = project.windowApp?.activitiesApp else { return }
             start.activity = app.activities.begin(
                 words.title,
-                on: app.activityMachine(of: project),
+                on: project.activityMachine(in: app),
                 place: project.project.name,
                 detail: words.detail,
                 progress: words.progress,

@@ -211,7 +211,7 @@ package final class InboxStore {
     /// The sessions of `Continue in terminal`; `nil` counts as none.
     @ObservationIgnored package weak var sessions: (any InboxSessions)?
 
-    @ObservationIgnored weak var app: AppStore?
+    @ObservationIgnored weak var app: (any InboxApp)?
     @ObservationIgnored let services: AutomationServices?
     @ObservationIgnored private let watcher: any FileWatcher
     @ObservationIgnored private let createFolder: @Sendable (URL) throws -> Void
@@ -455,7 +455,7 @@ package final class InboxStore {
     package func projectName(atPath path: String) -> String {
         let root = URL(filePath: path, directoryHint: .isDirectory)
         let key = PathKey.normalized(root)
-        return app?.knownProjects.all.first { PathKey.normalized($0.root) == key }?.name ?? root.lastPathComponent
+        return app?.knownProjectsList.all.first { PathKey.normalized($0.root) == key }?.name ?? root.lastPathComponent
     }
 
     /// True when the chip shows: with one source and no item without a project there is nothing to choose.
@@ -481,7 +481,7 @@ package final class InboxStore {
 
     /// The projects the menu of an item without a project offers.
     package var projectChoices: [Project] {
-        app?.knownProjects.all ?? []
+        app?.knownProjectsList.all ?? []
     }
 
     /// Returns what that menu shows for a point of a plan: ``projectChoices``, in their order, with their notes.
@@ -546,7 +546,7 @@ package final class InboxStore {
 
     /// Why an agent can't go on from `item` as things are now, for the card; the actions read the disk again.
     package func resumeBlock(of item: InboxItem) -> InboxResumeBlock? {
-        guard let entry = app?.automations.entry(id: item.automationID) else { return nil }
+        guard let entry = app?.automationsOfInbox.entry(id: item.automationID) else { return nil }
         guard entry.allowRequest != nil else { return nil }
         return Self.waitsBlock(name: entry.displayName, id: item.automationID)
     }
@@ -648,17 +648,17 @@ package final class InboxStore {
     /// Takes the user to where `block` leads: the automation's Allow.
     package func showAllow(of block: InboxResumeBlock) {
         guard let id = block.awaitsAllowOf else { return }
-        app?.automations.show(id, page: .general)
+        app?.automationsOfInbox.show(id, page: .general)
     }
 
     /// Takes the user to the Tools of the item's automation, from `Agent wasn't allowed to use …`.
     package func showTools(of item: InboxItem) {
-        app?.automations.show(item.automationID, page: .tools)
+        app?.automationsOfInbox.show(item.automationID, page: .tools)
     }
 
     /// Returns true when the automation's Tools have something to turn on for `reason`.
     package func canTurnOn(_ reason: InboxReasonRow) -> Bool {
-        reason.hasToolsRow || app?.connections.entry(named: reason.tool) != nil
+        reason.hasToolsRow || app?.connectionsOfInbox.entry(named: reason.tool) != nil
     }
 
     /// Marks an item as looked at.
@@ -854,7 +854,7 @@ package final class InboxStore {
         if let host = itemMachines[id] { return await answer(id, label: label, on: host) }
         switch await resumeCheck(of: item, store: services.store, host: services.host) {
         case .failure(let block):
-            await app?.automations.refresh()
+            await app?.automationsOfInbox.refresh()
             return .blocked(block)
         case .success:
             break
@@ -981,7 +981,7 @@ package final class InboxStore {
         if isOffline(id) { return .blocked(Self.offlineBlock) }
         if item.taskRequest != nil { return retryTask(item) }
         do throws(AutomationActionError) {
-            try await app.automations.runNow(item.automationID)
+            try await app.automationsOfInbox.runNow(item.automationID)
             rerunAsked[id] = services?.now() ?? Date()
             return .sent
         } catch {
@@ -1048,8 +1048,8 @@ package final class InboxStore {
     ///
     /// - Returns: False when `id` names nothing read yet.
     func showKnownFromBanner(_ id: UUID) -> Bool {
-        if app?.automations.entry(id: id) != nil {
-            app?.automations.show(id, page: .general)
+        if app?.automationsOfInbox.entry(id: id) != nil {
+            app?.automationsOfInbox.show(id, page: .general)
             return true
         }
         guard item(id) != nil else { return false }
@@ -1063,7 +1063,7 @@ package final class InboxStore {
     func noteRunsChanged() {
         let now = services?.now() ?? Date()
         for (id, asked) in rerunAsked {
-            let runs = item(id).flatMap { app?.automations.runningRuns(of: $0.automationID) } ?? []
+            let runs = item(id).flatMap { app?.automationsOfInbox.runningRuns(of: $0.automationID) } ?? []
             if let run = runs.first {
                 if rerunRuns[id] == nil { rerunRuns[id] = run.id }
             } else if rerunRuns[id] != nil || now.timeIntervalSince(asked) > Self.showRequestLifetime {
@@ -1087,7 +1087,8 @@ package final class InboxStore {
             guard let fresh = items.first(where: { $0.runID == run && $0.archivedAt == nil }) else {
                 // The program archives a failure after the run's items, so one archived with its run over has no
                 // item to wait for: a Run first that found nothing leaves none.
-                let isUnderWay = app?.automations.runningRuns(of: old.automationID).contains { $0.id == run } ?? true
+                let running = app?.automationsOfInbox.runningRuns(of: old.automationID)
+                let isUnderWay = running?.contains { $0.id == run } ?? true
                 if old.archivedAt != nil, !isUnderWay {
                     rerunRuns[failed] = nil
                     rerunAsked[failed] = nil

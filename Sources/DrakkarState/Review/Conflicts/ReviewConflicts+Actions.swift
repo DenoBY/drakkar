@@ -47,7 +47,7 @@ extension ReviewConflicts {
         _ resolve: ConflictsResolve,
         at operation: GitOperation,
         in folder: URL,
-        _ project: ProjectStore
+        _ project: any ReviewConflictsProject
     ) async throws -> [ConflictsChoice.Pick] {
         var picks: [ConflictsChoice.Pick] = []
         var covered: Set<String> = []
@@ -251,7 +251,7 @@ extension ReviewConflicts {
     package func abortConflicts() async {
         await runConflicts { facts, project, generation in
             guard let operation = facts.stage.operation else { return }
-            if let failure = await project.gitState.abortOperation(operation, in: facts.workspace) {
+            if let failure = await project.stoppedOperations.abortOperation(operation, in: facts.workspace) {
                 notice = .failure(title: "Not aborted", detail: failure)
                 await reread(facts, generation: generation)
                 return
@@ -275,7 +275,7 @@ extension ReviewConflicts {
             guard operation.isRebase || !facts.resolvedFiles.isEmpty else { return nil }
             return await question(about: operation, in: facts)
         }
-        let changes = await project.gitState.changesSinceStop(operation, in: workspace)
+        let changes = await project.stoppedOperations.changesSinceStop(operation, in: workspace)
         return ConflictsQuestion(operation: operation, changes: changes)
     }
 
@@ -290,16 +290,16 @@ extension ReviewConflicts {
     package func abortStopped(_ workspace: WorkspaceModel, operation: GitOperation) async {
         guard let project, !isRunning, isCurrent(workspace) else { return }
         let key = ReviewStore.key(workspace)
-        guard project.removals.finishingByUser.insert(key).inserted else {
+        guard project.finishClaims.finishingByUser.insert(key).inserted else {
             notice = ReviewFinish.busyNotice(workspace, "not aborted")
             return
         }
         isRunning = true
         defer {
             isRunning = false
-            project.removals.finishingByUser.remove(key)
+            project.finishClaims.finishingByUser.remove(key)
         }
-        if let failure = await project.gitState.abortOperation(operation, in: workspace) {
+        if let failure = await project.stoppedOperations.abortOperation(operation, in: workspace) {
             notice = .failure(title: "Not aborted", detail: failure)
             return
         }
@@ -321,7 +321,7 @@ extension ReviewConflicts {
     package func skipConflictsCommit() async {
         await runConflicts { facts, project, generation in
             guard case .rebase(let operation) = facts.stage, operation.canSkip else { return }
-            if let failure = await project.gitState.skipOperation(operation, in: facts.workspace) {
+            if let failure = await project.stoppedOperations.skipOperation(operation, in: facts.workspace) {
                 notice = .failure(title: "Not skipped", detail: failure)
                 await reread(facts, generation: generation)
                 return
@@ -338,7 +338,7 @@ extension ReviewConflicts {
         guard let project else { return nil }
         var stop = operation
         stop.unmergedPaths = facts.files.map(\.path)
-        let changes = await project.gitState.changesSinceStop(stop, in: facts.workspace)
+        let changes = await project.stoppedOperations.changesSinceStop(stop, in: facts.workspace)
         var shown = operation
         shown.unmergedPaths = facts.resolvedFiles
         return ConflictsQuestion(operation: shown, changes: changes)
@@ -360,7 +360,7 @@ extension ReviewConflicts {
         await runConflicts { facts, project, generation in
             var next = facts
             if let operation = facts.stage.operation {
-                if let failure = await project.gitState.continueOperation(operation, in: facts.workspace) {
+                if let failure = await project.stoppedOperations.continueOperation(operation, in: facts.workspace) {
                     notice = .failure(title: "Not continued", detail: failure)
                     await reread(facts, generation: generation)
                     return
@@ -487,19 +487,22 @@ extension ReviewConflicts {
     /// Runs `body` on the open Conflicts dialog with its workspace taken, as Merge takes it: no other Merge
     /// or Delete, and no agent's `merge_workspace`, runs meanwhile.
     private func runConflicts(
-        _ body: (_ facts: ConflictsFacts, _ project: ProjectStore, _ generation: Int) async -> Void
+        _ body:
+            @MainActor (
+                _ facts: ConflictsFacts, _ project: any ReviewConflictsProject, _ generation: Int
+            ) async -> Void
     ) async {
         guard case .conflicts(let facts) = dialog, let project, !isRunning else { return }
         let generation = dialogGeneration
         let key = PathKey.normalized(facts.workspace.path)
-        guard project.removals.finishingByUser.insert(key).inserted else {
+        guard project.finishClaims.finishingByUser.insert(key).inserted else {
             notice = ReviewFinish.busyNotice(facts.workspace, "not merged")
             return
         }
         isRunning = true
         defer {
             isRunning = false
-            project.removals.finishingByUser.remove(key)
+            project.finishClaims.finishingByUser.remove(key)
         }
         await body(facts, project, generation)
     }

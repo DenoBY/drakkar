@@ -13,6 +13,48 @@ package protocol HostNoticeRelayDelegate: AnyObject {
     func cameBack(host: HostID, _ summary: NoticeSummary)
 }
 
+@MainActor
+protocol HostNoticeRelayApp: NoticePostingApp {
+    var services: StoreServices { get }
+    var machines: MachineStore { get }
+    var machinesApp: any ProjectMachinesApp { get }
+    var windowsApp: any ProjectWindowsApp { get }
+    var agentsOfNotices: any HostNoticeAgents { get }
+    var agentNotices: any HostNoticeAgentNotices { get }
+    var projectsOfNotices: any HostNoticeProjects { get }
+    func noticeWindow(for project: ProjectStore) -> NoticeWindow?
+    func open(_ folder: URL, in window: WindowModel?, focus: Bool) async -> ProjectStore?
+    func showTab(id: String)
+}
+
+extension AppStore: HostNoticeRelayApp {
+    var agentsOfNotices: any HostNoticeAgents { agentRuns }
+    var agentNotices: any HostNoticeAgentNotices { appNotices }
+    var projectsOfNotices: any HostNoticeProjects { knownProjects }
+}
+
+@MainActor
+protocol HostNoticeAgents: AnyObject {
+    func runningAgent(_ agentID: String) -> RunningAgent?
+}
+
+extension AgentRuns: HostNoticeAgents {}
+
+@MainActor
+protocol HostNoticeAgentNotices: AnyObject {
+    func notifyAgent(_ kind: AgentStateNotice.Kind, of pane: PaneModel) -> UUID?
+}
+
+extension AppNotices: HostNoticeAgentNotices {}
+
+@MainActor
+protocol HostNoticeProjects: AnyObject {
+    func knownProject(at root: URL) -> Project?
+    func projectRoot(containing folder: String, on host: HostID) -> URL?
+}
+
+extension KnownProjects: HostNoticeProjects {}
+
 /// The notices of every machine's host in the window: this Mac's and each server's, one feed each.
 ///
 /// An agent's notice its host posts while this Mac looks shows as the window showed its own: in the stack, a banner,
@@ -34,7 +76,7 @@ package final class HostNoticeRelay {
         var until: Task<Void, Never>
     }
 
-    weak var app: AppStore?
+    weak var app: (any HostNoticeRelayApp)?
     /// Gets what the servers posted: their notices as they come and go, and what they posted while this Mac was away.
     package weak var delegate: (any HostNoticeRelayDelegate)?
     /// How long an agent's notice waits for its pane to show the status it tells: past it, it shows anyway.
@@ -134,7 +176,7 @@ package final class HostNoticeRelay {
         var cache = app.machines.caches[host] ?? MachineCache()
         cache.notices = NoticePlace(journal: position.journal, seq: position.seq)
         app.machines.caches[host] = cache
-        app.serverPlaces.keepCacheSoon(of: host)
+        app.machinesApp.keepCacheSoon(of: host)
     }
 
     // MARK: - From the hosts
@@ -155,7 +197,7 @@ package final class HostNoticeRelay {
     /// with no pane here is shown by what the notice says.
     private func present(_ notice: HostNotice, of host: HostID) {
         guard let kind = Self.kind(of: notice.kind), let agentID = notice.agentID else { return }
-        guard let pane = app?.agentRuns.runningAgent(agentID)?.pane else {
+        guard let pane = app?.agentsOfNotices.runningAgent(agentID)?.pane else {
             if host != app?.services.thisMacId { presentUnplaced(notice, kind, of: host) }
             return
         }
@@ -183,13 +225,13 @@ package final class HostNoticeRelay {
     private func showHeld(_ agentID: String) {
         guard let waiting = held.removeValue(forKey: agentID) else { return }
         waiting.until.cancel()
-        guard let pane = app?.agentRuns.runningAgent(agentID)?.pane else { return }
+        guard let pane = app?.agentsOfNotices.runningAgent(agentID)?.pane else { return }
         show(waiting.kind, of: pane, key: waiting.key)
     }
 
     private func show(_ kind: AgentStateNotice.Kind, of pane: PaneModel, key: Key) {
         guard let app else { return }
-        guard let local = app.appNotices.notifyAgent(kind, of: pane) else {
+        guard let local = app.agentNotices.notifyAgent(kind, of: pane) else {
             // Not shown: the user looks at the agent, or it is a restored session's old news. Over on every client.
             feeds[key.host]?.dismiss([key.id])
             return
@@ -212,8 +254,8 @@ package final class HostNoticeRelay {
         guard let app, let agentID = notice.agentID else { return }
         let key = Key(host: host, id: notice.id)
         guard shown[key] == nil else { return }
-        let project = notice.folder.flatMap { app.knownProjects.projectRoot(containing: $0, on: host) }
-        let projectName = project.flatMap { app.knownProjects.knownProject(at: $0)?.name }
+        let project = notice.folder.flatMap { app.projectsOfNotices.projectRoot(containing: $0, on: host) }
+        let projectName = project.flatMap { app.projectsOfNotices.knownProject(at: $0)?.name }
         let folder = notice.folder.map { ($0 as NSString).lastPathComponent }
         let tab = UUID()
         unplaced[tab] = Unplaced(host: host, agentID: agentID, project: project)
@@ -238,7 +280,7 @@ package final class HostNoticeRelay {
                 tabTitle: notice.title ?? folder,
                 agent: notice.agent
             ),
-            in: project.flatMap(app.appWindows.project(at:)).flatMap(app.noticeWindow(for:)) ?? app.appNoticeWindow
+            in: project.flatMap(app.windowsApp.project(at:)).flatMap(app.noticeWindow(for:)) ?? app.appNoticeWindow
         )
         remember(local, for: key)
     }
@@ -252,11 +294,11 @@ package final class HostNoticeRelay {
         guard let app, let root = agent.project else { return true }
         Task { [weak app] in
             guard let app else { return }
-            guard await app.open(root, focus: true) != nil else { return }
+            guard await app.open(root, in: nil, focus: true) != nil else { return }
             let clock = ContinuousClock()
             let deadline = clock.now + Self.placeWait
             while clock.now < deadline {
-                if let place = app.agentRuns.runningAgent(agent.agentID)?.place {
+                if let place = app.agentsOfNotices.runningAgent(agent.agentID)?.place {
                     app.showTab(id: place.tab.id.uuidString)
                     return
                 }

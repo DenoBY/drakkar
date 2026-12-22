@@ -11,6 +11,7 @@ import DrakkarState
 /// listed anyway, last, in the ignored colour.
 package final class QuickOpenPanel: Surface, NSTextFieldDelegate, OverlayMenu {
     private let store: FilesStore
+    private weak var project: ProjectStore?
     private weak var actions: (any FilesActions)?
     private let searchIcon = IconView(.search, size: FilesMetrics.panelIcon, color: Theme.Color.textMuted)
     private let field = PlainField(
@@ -40,8 +41,9 @@ package final class QuickOpenPanel: Surface, NSTextFieldDelegate, OverlayMenu {
     /// Return pressed before the newest query was ranked: open once it is.
     private var pendingOpen: Task<Void, Never>?
 
-    init(store: FilesStore, actions: any FilesActions) {
+    init(store: FilesStore, project: ProjectStore, actions: any FilesActions) {
         self.store = store
+        self.project = project
         self.actions = actions
         includeExcluded = Checkbox(
             "Include excluded",
@@ -188,7 +190,7 @@ package final class QuickOpenPanel: Surface, NSTextFieldDelegate, OverlayMenu {
 
     /// The Open file shortcut, ⇧⌘O unless the keymap changed it: pressed here, it flips Include excluded.
     private var openFileKeys: String? {
-        Keymap.keys(ofCommand: "openFile", in: store.project?.windowApp?.settings.keymap ?? [:])
+        Keymap.keys(ofCommand: "openFile", in: project?.windowApp?.settings.keymap ?? [:])
     }
 
     private func setIncludesExcluded(_ on: Bool) {
@@ -198,7 +200,7 @@ package final class QuickOpenPanel: Surface, NSTextFieldDelegate, OverlayMenu {
     }
 
     override package func performKeyEquivalent(with event: NSEvent) -> Bool {
-        if Keymap.command("openFile", isPressedBy: event, in: store.project?.windowApp?.settings.keymap ?? [:]) {
+        if Keymap.command("openFile", isPressedBy: event, in: project?.windowApp?.settings.keymap ?? [:]) {
             setIncludesExcluded(!includeExcluded.isOn)
             return true
         }
@@ -231,7 +233,7 @@ package final class QuickOpenPanel: Surface, NSTextFieldDelegate, OverlayMenu {
             store.revealFolder(candidate.path, in: candidate.copy)
             return
         }
-        if inReview, candidate.mark?.isChange == true, let project = store.project {
+        if inReview, candidate.mark?.isChange == true, let project {
             actions?.review(project, candidate.copy, file: candidate.path)
             return
         }

@@ -7,6 +7,7 @@ import DrakkarState
 /// under it (only with workspaces, on its own row: the copy of the tab in front), and the tree of the copy.
 package final class FilesSidebarView: FlippedView, SidebarPaddedContent {
     let store: FilesStore
+    private(set) weak var project: ProjectStore?
     let actions: FilesActions
     private let copyButton = CopyLabel()
     private let filter = SegmentedControl(
@@ -41,8 +42,9 @@ package final class FilesSidebarView: FlippedView, SidebarPaddedContent {
     private var loop: ObservationLoop?
 
     /// Creates the sidebar of `store`.
-    init(store: FilesStore, actions: FilesActions) {
+    init(store: FilesStore, project: ProjectStore, actions: FilesActions) {
         self.store = store
+        self.project = project
         self.actions = actions
         super.init(frame: .zero)
         filter.onChange = { [weak store] index in store?.filter = index == 0 ? .project : .changes }
@@ -97,10 +99,10 @@ package final class FilesSidebarView: FlippedView, SidebarPaddedContent {
         if let reveal = store.treeReveal, reveal != takenReveal {
             takenReveal = reveal
             pendingReveal = reveal
-            revealTab = store.project?.activeTabID
+            revealTab = project?.activeTabID
         }
         copyButton.title = store.name(of: store.copyPath)
-        copyButton.machine = store.project.flatMap { actions.machine(of: store.copyPath, in: $0) }
+        copyButton.machine = project.flatMap { actions.machine(of: store.copyPath, in: $0) }
         copyButton.isHidden = store.copies.count < 2
         filter.selectedIndex = store.shownFilter == .project ? 0 : 1
         filter.setDisabledReason(store.isRepository ? nil : "Not a git repository: nothing to compare with", at: 1)
@@ -149,7 +151,7 @@ package final class FilesSidebarView: FlippedView, SidebarPaddedContent {
     private func dropStaleReveal(in rows: [FileTreeRow]) {
         guard let reveal = pendingReveal, reveal.takesKeyboard else { return }
         let missing = reveal.copy == store.copyPath && Self.row(of: reveal, in: rows) == nil && store.hasListed(reveal)
-        if missing || store.project?.activeTabID != revealTab { pendingReveal = nil }
+        if missing || project?.activeTabID != revealTab { pendingReveal = nil }
     }
 
     /// The row of `reveal` among the shown copy's rows; one that takes the keyboard only once the tree read its place:
@@ -346,7 +348,7 @@ package final class FilesSidebarView: FlippedView, SidebarPaddedContent {
 
     /// The tree's shortcuts: folding, the row menu's commands, ⌥⌘Z (Rollback…) and ⇧⌘F on a folder.
     private func handleShortcut(_ event: NSEvent) -> Bool {
-        let keymap = store.project?.windowApp?.settings.keymap ?? [:]
+        let keymap = project?.windowApp?.settings.keymap ?? [:]
         if let fold = Keymap.foldCommand(pressedBy: event, in: keymap) {
             perform(fold)
             return true
@@ -359,7 +361,7 @@ package final class FilesSidebarView: FlippedView, SidebarPaddedContent {
             if let row = currentRow { rollback(row) }
             return true
         }
-        if isFindInFiles(event, keymap: keymap), let row = currentRow, row.isFolder, let project = store.project {
+        if isFindInFiles(event, keymap: keymap), let row = currentRow, row.isFolder, let project {
             actions.findInFiles(project, folder: row.path)
             return true
         }
@@ -374,7 +376,7 @@ package final class FilesSidebarView: FlippedView, SidebarPaddedContent {
         }
         guard !row.isDeleted else { return }
         store.open(row.path, in: store.copyPath)
-        if let project = store.project { actions.focusEditor(project) }
+        if let project { actions.focusEditor(project) }
     }
 
     /// ⇧⌘F on a folder searches in it, as Find in folder says.
@@ -395,7 +397,7 @@ package final class FilesSidebarView: FlippedView, SidebarPaddedContent {
         switch command {
         case .copyPath:
             let path = store.absolutePath(row.path)
-            let file = store.project?.isServerPlace == false ? URL(filePath: path) : nil
+            let file = project?.isServerPlace == false ? URL(filePath: path) : nil
             CopyNotice.copy(path, as: row.isFolder ? .folderPath : .path, in: window, file: file)
         case .copyReference: CopyNotice.copy(Self.reference(row), as: .reference, in: window)
         case .reveal: TreeActions.reveal(store.absolutePath(row.path))
@@ -443,13 +445,13 @@ package final class FilesSidebarView: FlippedView, SidebarPaddedContent {
         let copy = store.copyPath
         let open: () -> Void = { [weak store] in store?.open(row.path, in: copy) }
         var entries: [MenuEntry] = row.isDeleted ? [] : [.item(MenuItem("Open", icon: .file, action: open))]
-        if store.isInRepository(row.path, in: copy), let project = store.project {
+        if store.isInRepository(row.path, in: copy), let project {
             let review: () -> Void = { [weak self] in self?.actions.review(project, copy, file: row.path) }
             entries.append(.item(MenuItem("Open in Review", icon: .review, action: review)))
         }
         if !row.isDeleted {
-            let ask: () -> Void = { [weak store] in
-                store?.project?.askInPanel(about: AskCode(path: row.path), in: copy)
+            let ask: () -> Void = { [weak project] in
+                project?.askInPanel(about: AskCode(path: row.path), in: copy)
             }
             entries.append(.item(MenuItem(AskPanelText.askAbout(nil), icon: .ask, action: ask)))
         }
@@ -460,17 +462,17 @@ package final class FilesSidebarView: FlippedView, SidebarPaddedContent {
         let copy = store.copyPath
         let newFile: () -> Void = { [weak store] in store?.beginNewFile(in: row.path) }
         let find: () -> Void = { [weak self] in
-            guard let self, let project = self.store.project else { return }
+            guard let self, let project = self.project else { return }
             self.actions.findInFiles(project, folder: row.path)
         }
-        let keymap = store.project?.windowApp?.settings.keymap ?? [:]
+        let keymap = project?.windowApp?.settings.keymap ?? [:]
         let findKeys = Keymap.keys(ofCommand: "findInFiles", in: keymap)
         var entries: [MenuEntry] = [
             .item(MenuItem("New file…", icon: .newFile, action: newFile)),
             .item(MenuItem("Find in folder", icon: .search, key: findKeys, action: find)),
         ]
         // Review opens on the folder's first changed file; a folder without changes has nothing to show there.
-        if store.isRepository, let project = store.project, let first = store.firstChange(in: row.path) {
+        if store.isRepository, let project, let first = store.firstChange(in: row.path) {
             let review: () -> Void = { [weak self] in self?.actions.review(project, copy, file: first) }
             entries.append(.item(MenuItem("Open in Review", icon: .review, action: review)))
         }
@@ -480,7 +482,7 @@ package final class FilesSidebarView: FlippedView, SidebarPaddedContent {
     /// The items files and folders share, with the tree's shortcuts; a deleted file's are its path and Git, whose
     /// Rollback… brings it back.
     private func rowEntries(_ row: FileTreeRow) -> [MenuEntry] {
-        let keymap = store.project?.windowApp?.settings.keymap ?? [:]
+        let keymap = project?.windowApp?.settings.keymap ?? [:]
         func item(_ command: TreeCommand, _ title: String, _ icon: Icon, hint: String?) -> MenuItem {
             MenuItem(title, icon: icon, key: Keymap.keys(of: command, in: keymap), hint: hint) { [weak self] in
                 self?.perform(command, on: row)
@@ -505,7 +507,7 @@ package final class FilesSidebarView: FlippedView, SidebarPaddedContent {
     /// Mark as excluded on a folder, Cancel exclusion on an excluded one, in a group of their own; none on a file or a
     /// folder inside an excluded one, where either would change nothing.
     private func exclusionEntries(_ row: FileTreeRow) -> [MenuEntry] {
-        guard row.isFolder, !row.isInsideExcluded, let project = store.project else { return [] }
+        guard row.isFolder, !row.isInsideExcluded, let project else { return [] }
         let folder = row.id
         let roots = store.nestedRoots(of: store.copyPath)
         let item: MenuItem
@@ -548,7 +550,7 @@ package final class FilesSidebarView: FlippedView, SidebarPaddedContent {
             }
         }
         // Nothing leaves a place whose server does not answer.
-        if let offline = store.project.flatMap({ actions.offline($0) }) {
+        if let offline = project.flatMap({ actions.offline($0) }) {
             item.isEnabled = false
             item.submenu = nil
             item.showsMore = false
@@ -595,7 +597,7 @@ package final class FilesSidebarView: FlippedView, SidebarPaddedContent {
         var item = MenuItem("Rollback…", icon: .rollback, key: "⌥⌘Z") { [weak self] in self?.rollback(row) }
         item.isEnabled = state == .available
         item.hint = Self.rollbackHint(state)
-        if let offline = store.project.flatMap({ actions.offline($0) }) {
+        if let offline = project.flatMap({ actions.offline($0) }) {
             item.isEnabled = false
             item.hint = offline.refusal
         }
@@ -613,7 +615,7 @@ package final class FilesSidebarView: FlippedView, SidebarPaddedContent {
 
     /// Opens Rollback Changes on the shown copy with the row's file, or its folder's files, checked.
     private func rollback(_ row: FileTreeRow) {
-        guard let project = store.project, actions.offline(project) == nil,
+        guard let project, actions.offline(project) == nil,
             store.isInRepository(row.path, in: store.copyPath),
             store.rollback(of: row.path, isFolder: row.isFolder) == .available
         else { return }

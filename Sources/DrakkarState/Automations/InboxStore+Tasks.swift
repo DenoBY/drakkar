@@ -58,11 +58,11 @@ extension InboxStore {
     private func taskProjects(on server: HostID?) -> [AutomationTaskProject] {
         guard let app else { return [] }
         guard let server else {
-            return app.knownProjects.all.map {
+            return app.knownProjectsList.all.map {
                 AutomationTaskProject(name: $0.name, path: $0.root.path(percentEncoded: false))
             }
         }
-        return app.knownProjects.all.flatMap { project in
+        return app.knownProjectsList.all.flatMap { project in
             project.places.filter { $0.hostId == server }.map {
                 AutomationTaskProject(name: project.name, path: $0.path.path(percentEncoded: false))
             }
@@ -133,7 +133,7 @@ extension InboxStore {
     /// - Parameter id: The automation.
     /// - Returns: Its Tasks at once; without an allowed version known, no more than the default.
     package func taskLimit(of id: UUID) -> Int {
-        let entry = app?.automations.entry(id: id)
+        let entry = app?.automationsOfInbox.entry(id: id)
         if let entry, entry.status == .runnable, let automation = entry.automation { return automation.tasksAtOnce }
         if let allowed = allowedTaskLimits[id] { return allowed }
         return min(Automation.defaultTasksAtOnce, entry?.automation?.tasksAtOnce ?? Automation.defaultTasksAtOnce)
@@ -141,7 +141,7 @@ extension InboxStore {
 
     /// Remembers the Tasks at once of the versions allowed now, for when a later version waits for Allow.
     func rememberTaskLimits() {
-        for entry in app?.automations.entries ?? [] {
+        for entry in app?.automationsOfInbox.entries ?? [] {
             guard entry.status == .runnable, let automation = entry.automation else { continue }
             allowedTaskLimits[automation.id] = automation.tasksAtOnce
         }
@@ -158,7 +158,7 @@ extension InboxStore {
 
     /// `Change limit` on the card of a task in the queue: the General of its automation, where Tasks at once is.
     package func showTaskLimit(of item: InboxItem) {
-        app?.automations.show(item.automationID, page: .general)
+        app?.automationsOfInbox.show(item.automationID, page: .general)
     }
 
     /// Starts each task that waits whose automation has a free place; the others keep their order.
@@ -313,20 +313,20 @@ extension InboxStore {
     /// The store of the place at `root` on `server` of a project this Mac knows, its tab opened behind the user's
     /// work; `nil` when the place does not come up in time, as its server does not answer, or the project does not
     /// open, as it is being moved to the Trash.
-    private func openPlace(at root: String, on server: HostID, in app: AppStore) async -> ProjectStore? {
-        guard let projectRoot = app.knownProjects.projectRoot(ofPlaceAt: root, on: server),
-            let project = await app.open(projectRoot, focus: false)
+    private func openPlace(at root: String, on server: HostID, in app: any InboxApp) async -> ProjectStore? {
+        guard let projectRoot = app.knownProjectsList.projectRoot(ofPlaceAt: root, on: server),
+            let project = await app.open(projectRoot, in: nil, focus: false)
         else { return nil }
         return await livePlace(of: project, on: server)
     }
 
     /// Why the project of a task at `root` on `server` did not open: it is being moved to the Trash, else the place on
     /// its server did not come up.
-    private func whyNotOpened(_ root: String, on server: HostID?, in app: AppStore) -> String {
+    private func whyNotOpened(_ root: String, on server: HostID?, in app: any InboxApp) -> String {
         let local =
-            server.map { app.knownProjects.projectRoot(ofPlaceAt: root, on: $0) }
+            server.map { app.knownProjectsList.projectRoot(ofPlaceAt: root, on: $0) }
             ?? URL(filePath: root, directoryHint: .isDirectory)
-        guard let local, let refusal = app.projectTrash.purgeRefusal(at: local, on: nil) else {
+        guard let local, let refusal = app.purgesOfInbox.purgeRefusal(at: local, on: nil) else {
             return Self.offlineBlock.reason
         }
         return WelcomeStore.words(of: refusal, local) + "."
@@ -339,7 +339,7 @@ extension InboxStore {
     func taskProject(of item: InboxItem, root: String) -> ProjectStore? {
         guard let app else { return nil }
         guard let server = machine(of: item.id) else {
-            return app.appWindows.projectOrMember(at: URL(filePath: root, directoryHint: .isDirectory))
+            return app.windowsOfInbox.projectOrMember(at: URL(filePath: root, directoryHint: .isDirectory))
         }
         return app.placeStore(at: root, on: server)
     }
@@ -362,15 +362,15 @@ extension InboxStore {
         request: InboxTaskRequest,
         root: String,
         on server: HostID?,
-        in app: AppStore
+        in app: any InboxApp
     ) async {
         let id = item.id
-        let opened: ProjectStore?
-        if let server {
-            opened = await openPlace(at: root, on: server, in: app)
-        } else {
-            opened = await app.open(URL(filePath: root, directoryHint: .isDirectory), focus: false)
-        }
+        let opened =
+            if let server {
+                await openPlace(at: root, on: server, in: app)
+            } else {
+                await app.open(URL(filePath: root, directoryHint: .isDirectory), in: nil, focus: false)
+            }
         // Re-check after await: deleted while the project opened, the card gets no workspace and frees its place.
         guard !isDeletedOnItsWay(id) else {
             endDeleted(id, startedIn: nil, root: nil)

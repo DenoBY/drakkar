@@ -148,7 +148,7 @@ package final class ConnectionSignInsStore {
         self.services = services
     }
 
-    private var app: AppStore? { connections?.app }
+    private var app: (any ConnectionsApp)? { connections?.app }
 
     // MARK: - Reading
 
@@ -347,7 +347,7 @@ package final class ConnectionSignInsStore {
         app.noticeCenter.post(
             .automation(.signInExpired(key, users: users(of: key))),
             category: .app,
-            in: app.appWindows.isSettingsInFront ? .settings : app.appNoticeWindow
+            in: app.settingsOrAppNoticeWindow
         )
     }
 

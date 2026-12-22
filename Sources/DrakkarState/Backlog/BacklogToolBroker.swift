@@ -13,9 +13,9 @@ import Foundation
 /// the user what the agent did. Nothing else runs git (SEC-5).
 @MainActor
 final class BacklogToolBroker {
-    weak var app: AppStore?
+    weak var app: (any BacklogToolApp)?
 
-    init(app: AppStore) {
+    init(app: any BacklogToolApp) {
         self.app = app
     }
 
@@ -85,7 +85,25 @@ final class BacklogToolBroker {
     }
 }
 
-extension AppStore {
+@MainActor
+protocol BacklogToolApp: AnyObject {
+    func toolCaller(ofAgent agentID: String) -> AgentToolCaller?
+    func place(ofAgent agentID: String) -> AppStore.AgentPlace?
+    func runInHost(
+        _ tool: String,
+        arguments: [String: JSONValue],
+        agentID: String,
+        context: ToolContext
+    ) async -> Result<AgentToolAnswer, HostError>
+    func listedProject(_ reference: String) -> Result<Project, ToolProjectRefusal>
+    var toolProjects: [ListedProject] { get }
+    var backlogs: Backlogs { get }
+    var scratch: ScratchStore { get }
+}
+
+extension AppStore: BacklogToolApp {}
+
+extension BacklogToolApp {
     /// Has this Mac's host run the tool, then reads `backlog` again after a change.
     ///
     /// - Returns: The host's answer, or the error the agent reads when it gave none.

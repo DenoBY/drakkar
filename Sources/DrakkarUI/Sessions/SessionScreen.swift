@@ -9,6 +9,7 @@ import DrakkarState
 /// all, Fork and Continue, then the conversation and the PROMPTS column.
 final class SessionScreen: Panel, TranscriptViewDelegate, NSTextFieldDelegate {
     private let store: SessionsStore
+    private let project: ProjectStore
     /// The session shown; a new viewer gets a new screen.
     let viewer: SessionViewer
     private let pathBar = Panel(fill: Theme.Color.surfaceSidebar, edges: [.bottom])
@@ -81,12 +82,13 @@ final class SessionScreen: Panel, TranscriptViewDelegate, NSTextFieldDelegate {
     /// Shows `ended … ago` again when its words change.
     private var agoRefresh: Task<Void, Never>?
 
-    init(store: SessionsStore, viewer: SessionViewer) {
+    init(store: SessionsStore, project: ProjectStore, viewer: SessionViewer) {
         self.store = store
+        self.project = project
         self.viewer = viewer
         let agent = viewer.summary.agent
         glyph = TextLabel(mark: agent, style: DesignTokens.Text.body)
-        transcript = TranscriptView(projectRoot: store.project.project.root, home: store.project.machineHome)
+        transcript = TranscriptView(projectRoot: project.project.root, home: project.machineHome)
         super.init(fill: Theme.Color.surfaceTerminal)
         matchLabel.font = SessionFonts.matchCount
         findHint.font = SessionFonts.findHint
@@ -130,7 +132,7 @@ final class SessionScreen: Panel, TranscriptViewDelegate, NSTextFieldDelegate {
         // Apart from `render`: the width changes alone, when a drag in any window ends.
         sizeLoop = ObservationLoop { [weak self] in
             guard let self else { return }
-            wantedPromptsWidth = store.project.windowApp?.panelsApp.sessionPromptsWidth
+            wantedPromptsWidth = project.windowApp?.panelsApp.sessionPromptsWidth
             needsLayout = true
         }
     }
@@ -149,9 +151,9 @@ final class SessionScreen: Panel, TranscriptViewDelegate, NSTextFieldDelegate {
         // Other windows and the saved state follow once, when the drag ends.
         promptsEdge.onEnd = { [weak self] in
             guard let self else { return }
-            store.project.windowApp?.panelsApp.resizeSessionPrompts(to: wantedPromptsWidth)
+            project.windowApp?.panelsApp.resizeSessionPrompts(to: wantedPromptsWidth)
         }
-        promptsEdge.onReset = { [weak self] in self?.store.project.windowApp?.panelsApp.resizeSessionPrompts(to: nil) }
+        promptsEdge.onReset = { [weak self] in self?.project.windowApp?.panelsApp.resizeSessionPrompts(to: nil) }
     }
 
     /// Gives the conversation the keyboard.
@@ -314,13 +316,13 @@ final class SessionScreen: Panel, TranscriptViewDelegate, NSTextFieldDelegate {
     /// Where Continue resumes when not in the session's own folder: the main checkout for a removed workspace.
     private func continueHint(_ row: SessionRow) -> String? {
         guard case .removedWorkspace(let name) = row.place else { return nil }
-        return "Continues in \(store.project.mainName): workspace \(name) was removed"
+        return "Continues in \(project.mainName): workspace \(name) was removed"
     }
 
     private func continueOrGo() {
         let row = store.row(of: viewer.summary)
         if case .inTab = row.liveness {
-            store.project.goToTab(of: row.liveness)
+            project.goToTab(of: row.liveness)
         } else {
             Task { await store.continueSession(row) }
         }

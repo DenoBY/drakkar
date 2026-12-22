@@ -32,7 +32,7 @@ extension ReviewFinish {
         let place =
             status.existingUpstream.map { "\(branch) tracks \($0), and git pushes it to \(goes)." }
             ?? "git pushes \(branch) to \(goes)."
-        let push = NamedCommand.push.tip("Push…", keys: app?.appSettings.commandKeys ?? { _ in nil })
+        let push = NamedCommand.push.tip("Push…", keys: app?.commandKeys ?? { _ in nil })
         return .refused(place + " Push it with \(push), which shows where it goes.")
     }
 
@@ -41,13 +41,15 @@ extension ReviewFinish {
         branch.hasPrefix("ws-") && Int(branch.dropFirst("ws-".count)) != nil
     }
 
+    package var branchTypes: [String] { app?.settings.branchTypes ?? BranchName.defaultTypes }
+
     /// Returns the name offered for a `ws-N` branch before its first push: `type/slug` of the session
     /// title, or `type/ws-N` without one; `nil` when the branch has a name.
     package func proposedBranchName(for workspace: WorkspaceModel) -> BranchProposal? {
         guard canPush(workspace), let branch = workspace.branch, Self.isUnnamed(branch) else { return nil }
-        let types = app?.settings.branchTypes ?? BranchName.defaultTypes
+        let types = branchTypes
         let type = types.contains(Self.defaultBranchType) ? Self.defaultBranchType : types.first
-        let title = project?.tabState.tab(for: workspace)?.agentPane?.sessionTitle
+        let title = project?.finishTabs.tab(for: workspace)?.agentPane?.sessionTitle
         let slug = title.map { BranchName.slug(from: $0) } ?? ""
         return BranchProposal(
             current: branch,
@@ -120,7 +122,7 @@ extension ReviewFinish {
             return .name("\(workspace.name) changed meanwhile. Try again.")
         }
         if let refusal = renameRefusal(of: workspace) { return .busy(refusal) }
-        try await project.worktrees.renameBranch(of: workspace, from: current, to: name)
+        try await project.finishBranches.renameBranch(of: workspace, from: current, to: name)
         return nil
     }
 

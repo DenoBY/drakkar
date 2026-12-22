@@ -149,9 +149,9 @@ struct SessionPlaces {
     private let workspacesFolders: [String]
     private var known: [URL: SessionPlace] = [:]
 
-    init(project: ProjectStore) {
-        workspaces = project.workspaces.map { (PathKey.normalized($0.path), $0) }
-        root = PathKey.normalized(project.project.root)
+    init(project: any SessionsPlace) {
+        workspaces = project.model.workspaces.map { (PathKey.normalized($0.path), $0) }
+        root = PathKey.normalized(project.model.project.root)
         workspacesFolders = project.workspacesFolders.map(PathKey.normalized)
     }
 

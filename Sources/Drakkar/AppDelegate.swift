@@ -408,6 +408,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         hooks.app = self
         coordinator.welcome = WelcomeWindowController(
             welcome: welcome,
+            app: store,
             version: version,
             openFolder: { [weak coordinator] in coordinator?.openFolder() },
             openSettings: { [weak screens] in screens?.openSettings(page: nil) },

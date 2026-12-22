@@ -125,8 +125,8 @@ extension ReviewStore {
             marked: marked,
             in: facts.workspace.path
         )
-        project.tabState.activate(tab)
-        if center?.delegate?.sendToAgent(prompt, in: pane, of: project) != true {
+        project.reviewTabs.activate(tab)
+        if !project.type(prompt, into: pane, through: center) {
             notice = .failure(title: "Not sent", detail: "The terminal of \(holder.name) is not ready yet.")
         }
     }
@@ -184,8 +184,10 @@ extension ReviewStore {
     ///   why when it failed.
     func joinIntoWorkspace(_ paths: [String], of workspace: WorkspaceModel) async -> [String]? {
         guard let project else { return nil }
-        let joinable = await project.agentCopies.joinableAgentFiles(paths, of: workspace)
-        guard let open = await project.agentCopies.joinAgentFilesIntoCopy(joinable, of: workspace) else { return nil }
+        let joinable = await project.reviewAgentFiles.joinableAgentFiles(paths, of: workspace)
+        guard let open = await project.reviewAgentFiles.joinAgentFilesIntoCopy(joinable, of: workspace) else {
+            return nil
+        }
         let left = Set(open.map(\.path))
         return joinable.filter { !left.contains($0) }
     }
@@ -195,8 +197,8 @@ extension ReviewStore {
     func uncommittedCount(in target: MergeTarget) async throws -> Int {
         guard let project else { throw CancellationError() }
         guard target.checkout == .inFolder else { return 0 }
-        guard target.isParent else { return project.gitState.uncommittedCount }
-        let nested = project.watch.nested(in: target.folder)
+        guard target.isParent else { return project.reviewGit.uncommittedCount }
+        let nested = project.nestedWorktrees(in: target.folder)
         return try await project.services.git.status(in: target.folder).excluding(nested: nested).changes.count
     }
 

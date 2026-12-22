@@ -30,10 +30,11 @@ package final class WorkspaceSettingsSelection {
     /// Counts reads of what each project waits for: only the latest one is kept.
     @ObservationIgnored private var waitReads: [Int: Int] = [:]
     /// The project counted as open while the card is.
-    @ObservationIgnored private weak var counted: ProjectStore?
+    @ObservationIgnored private weak var counted: WorkspaceSettingsState?
     @ObservationIgnored private var isCounting = false
     /// The folder whose window the card is over.
-    @ObservationIgnored private weak var root: ProjectStore?
+    @ObservationIgnored private weak var root: (any WorkspaceSettingsFolder)?
+    @ObservationIgnored private weak var shownWithoutList: ProjectStore?
     /// Counts the entries picked: an entry still being read gives way to a later pick.
     @ObservationIgnored private var picks = 0
     /// Told when another entry's form comes on screen.
@@ -67,13 +68,18 @@ package final class WorkspaceSettingsSelection {
             forms[index] = form
         } else {
             self.choices = []
+            shownWithoutList = project
             form = WorkspaceSettingsForm(project: project, edits: edits)
         }
     }
 
+    package var shownStore: ProjectStore? {
+        selected.map { choices[$0].store } ?? shownWithoutList
+    }
+
     private static func form(
         for choice: WorkspaceSettingsChoice,
-        in root: ProjectStore,
+        in root: any WorkspaceSettingsFolder,
         edits: CopyListEditClock
     ) -> WorkspaceSettingsForm {
         let place: WorkspaceSettingsPlace =
@@ -101,7 +107,7 @@ package final class WorkspaceSettingsSelection {
         delegate?.selection(self, shows: next)
         selected = index
         form = next
-        if isCounting { count(next.project) }
+        if isCounting { count(next.settings) }
     }
 
     /// Shows the entry at `index` once its form has read the list, so the card changes height once; after
@@ -155,7 +161,7 @@ package final class WorkspaceSettingsSelection {
     /// Counts the project shown as open until ``stopCounting()``, following the entry picked.
     package func startCounting() {
         isCounting = true
-        count(form.project)
+        count(form.settings)
     }
 
     package func stopCounting() {
@@ -163,10 +169,10 @@ package final class WorkspaceSettingsSelection {
         count(nil)
     }
 
-    private func count(_ project: ProjectStore?) {
-        counted?.settings.openCount -= 1
-        counted = project
-        project?.settings.openCount += 1
+    private func count(_ settings: WorkspaceSettingsState?) {
+        counted?.openCount -= 1
+        counted = settings
+        settings?.openCount += 1
     }
 
     /// Keeps the edits of every entry shown; one the repository's file took over from is shown instead.
@@ -335,3 +341,10 @@ package struct WaitingProject: Hashable {
     /// Allow saves it as theirs.
     package var edited: [PendingWorkspaceCommands.Command: String] = [:]
 }
+
+@MainActor
+protocol WorkspaceSettingsFolder: AnyObject {
+    var project: Project { get }
+}
+
+extension ProjectStore: WorkspaceSettingsFolder {}

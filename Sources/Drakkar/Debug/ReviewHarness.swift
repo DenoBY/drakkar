@@ -342,7 +342,9 @@ final class ReviewHarness {
 
     /// Shows ↶ on the last block of main's daemon/conn.py, or rolls that block back; false for any other state.
     private func runBlockRollback(_ state: String, store reviewStore: ReviewStore) async -> Bool {
-        guard state == "hunkhover" || state == "hunkdone", let main = reviewStore.project?.main else { return false }
+        guard state == "hunkhover" || state == "hunkdone", let main = reviewStore.reviewedProject?.main else {
+            return false
+        }
         reviewStore.review(main, file: "daemon/conn.py")
         await settle()
         guard let block = reviewStore.selection?.diff.changeBlocks.last,

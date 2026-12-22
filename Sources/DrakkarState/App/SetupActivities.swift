@@ -26,8 +26,12 @@ package final class SetupActivities {
 
     /// The machine of the copy of `store`, as the corner's list groups an activity of it.
     package func activityMachine(of store: ProjectStore) -> ActivityMachine {
-        guard let host = store.services.server?.id else { return .thisMac }
-        return .server(machines.serverName(of: host) ?? store.project.name)
+        activityMachine(of: store.model)
+    }
+
+    private func activityMachine(of model: ProjectModel) -> ActivityMachine {
+        guard let host = model.services.server?.id else { return .thisMac }
+        return .server(machines.serverName(of: host) ?? model.project.name)
     }
 
     /// Keeps a background activity for each setup and full setup under way in the open projects, this Mac's and those
@@ -54,7 +58,7 @@ package final class SetupActivities {
 
     /// A setup under way, as its activity names it.
     struct RunningSetupActivity {
-        weak var store: ProjectStore?
+        weak var store: (any SetupActivityProject)?
         var workspace: String
         /// Where it runs: a listed workspace's folder, or a workspace still being made.
         var place: Place
@@ -114,8 +118,8 @@ package final class SetupActivities {
         let place = setup.place
         return activities.begin(
             setup.isFull ? "Running full setup of \(setup.workspace)" : "Setting up \(setup.workspace)",
-            on: store.map(activityMachine(of:)) ?? .thisMac,
-            place: store?.project.name,
+            on: (store?.model).map(activityMachine(of:)) ?? .thisMac,
+            place: store?.model.project.name,
             detail: setup.command,
             by: .user,
             afterQuit: setup.onServer ? .resumesOnLaunch : .startsOver,
@@ -130,3 +134,12 @@ package final class SetupActivities {
 }
 
 extension SetupActivities: ProjectActivitiesApp {}
+
+@MainActor
+protocol SetupActivityProject: AnyObject {
+    var model: ProjectModel { get }
+    var setups: WorkspaceSetups { get }
+    var creations: WorkspaceCreation { get }
+}
+
+extension ProjectStore: SetupActivityProject {}

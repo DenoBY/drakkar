@@ -16,14 +16,14 @@ extension WorkspaceSettingsMachines {
     ///   folder was read.
     package func moveToProject() async -> MoveToProjectQuestion? {
         let form = form
-        guard let project = form.project else { return nil }
-        let folder = await project.settings.drakkarFolder()
+        guard let settings = form.settings else { return nil }
+        let folder = await settings.drakkarFolder()
         // Re-check after await: the card may have closed meanwhile.
         guard isCounting else { return nil }
         guard folder.isUntracked, !folder.scripts.isEmpty else {
             form.saveToRepository()
             return nil
         }
-        return MoveToProjectQuestion(scripts: folder.scripts, sharing: await project.settings.movingFolderSharing())
+        return MoveToProjectQuestion(scripts: folder.scripts, sharing: await settings.movingFolderSharing())
     }
 }

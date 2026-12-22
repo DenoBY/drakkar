@@ -1,4 +1,24 @@
+import DrakkarModel
+import DrakkarProtocol
+import DrakkarServices
 import Foundation
+
+@MainActor
+protocol AskProject: AnyObject {
+    var model: ProjectModel { get }
+    func workspace(of tab: TabModel) -> WorkspaceModel
+    var placeClient: HostClient? { get }
+    var shownMode: WorkMode { get }
+    var reviewTarget: WorkspaceModel? { get }
+    var copiesWereListed: Bool { get }
+    func openSession(_ start: AgentStart, of agent: AgentKind, in copy: WorkspaceModel, directory: URL)
+}
+
+extension ProjectStore: AskProject {
+    var shownMode: WorkMode { viewState.mode }
+    var reviewTarget: WorkspaceModel? { review?.target }
+    var copiesWereListed: Bool { watch.copiesWereListed }
+}
 
 extension ProjectStore {
     /// The conversations about the code of the place's copies, made on first use.

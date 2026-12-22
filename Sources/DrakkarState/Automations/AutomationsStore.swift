@@ -87,7 +87,7 @@ package final class AutomationsStore {
     /// The same of each server's automations, as its host keeps it, by the server.
     var serverAuthors: [HostID: [UUID: AgentChangeAuthor]] = [:]
 
-    @ObservationIgnored weak var app: AppStore?
+    @ObservationIgnored weak var app: (any AutomationsApp)?
     /// How often the store ticks by itself once started; `nil` for never, as in tests that call ``tick()``
     /// themselves and count what it does.
     @ObservationIgnored package var tickEvery: Duration? = AutomationsStore.tickInterval
@@ -127,13 +127,13 @@ package final class AutomationsStore {
     /// and its SSH key the strip over its fields.
     package func stopReason(of entry: AutomationEntry) -> String? {
         guard rowMachines[entry.slug] == nil else { return nil }
-        return entry.automation.flatMap { app?.connections.stopReason(of: $0) }
+        return entry.automation.flatMap { app?.connectionsOfAutomations.stopReason(of: $0) }
     }
 
     /// The connections the automation uses that are not in Connections; a server's are its server's to tell.
     package func missingConnections(of entry: AutomationEntry) -> [String] {
         guard rowMachines[entry.slug] == nil, let automation = entry.automation else { return [] }
-        return app?.connections.missingConnections(of: automation) ?? []
+        return app?.connectionsOfAutomations.missingConnections(of: automation) ?? []
     }
 
     /// The row of `slug`.
@@ -202,7 +202,7 @@ package final class AutomationsStore {
     /// - Returns: The lines to show, none for what only the program reads, with the part that tells an error as the
     ///   agent's adapter marked it.
     package func readableLines(of line: Data, agent: AgentKind) -> [RunOutputLine] {
-        let servers = Set(app?.connections.snapshot.entries.map(\.name) ?? [])
+        let servers = Set(app?.connectionsOfAutomations.snapshot.entries.map(\.name) ?? [])
         return app?.services.adapters[agent]?.agent.readableHeadlessLines(of: line, servers: servers)
             ?? [RunOutputLine(String(bytes: line, encoding: .utf8) ?? "")]
     }
@@ -223,7 +223,7 @@ package final class AutomationsStore {
     package func readableOutput(of item: InboxItem) -> [RunOutputLine] {
         guard case .failure(_, let output?, _) = item.kind else { return [] }
         let agent = agent(of: item)
-        let project = item.projectPath.flatMap { app?.inbox.projectName(atPath: $0) }
+        let project = item.projectPath.flatMap { app?.inboxOfAutomations.projectName(atPath: $0) }
         return output.split(separator: "\n", omittingEmptySubsequences: true).flatMap { line in
             readableLines(of: Data(line.utf8), agent: agent).map { read in
                 guard read.kind == .sessionStart, let project else { return read }
@@ -339,7 +339,7 @@ package final class AutomationsStore {
         let isFirst = !isLoaded
         isLoaded = true
         await tellOfChanges(in: read, isFirstRead: isFirst, services: services)
-        app?.inbox.noteAutomationsChanged()
+        app?.inboxOfAutomations.noteAutomationsChanged()
         if jobHadTicks != hasTicks { await syncJob() }
     }
 
@@ -374,7 +374,7 @@ package final class AutomationsStore {
         ownRunning = read
         mergeRuns()
         runsRevision += 1
-        app?.inbox.noteRunsChanged()
+        app?.inboxOfAutomations.noteRunsChanged()
     }
 
     /// The app's minute: reads what no file event tells, retries the job, starts the program while `whileOpen`.
@@ -384,7 +384,7 @@ package final class AutomationsStore {
         if jobWantsRetry { await syncJob() }
         await startProgramIfOpen()
         await wakeForLeftRequests()
-        await app?.inbox.tick()
+        await app?.inboxOfAutomations.tick()
     }
 
     private func startProgramIfOpen() async {
@@ -551,7 +551,7 @@ package final class AutomationsStore {
                 )
             ),
             category: nil,
-            in: app?.appWindows.isSettingsInFront == true ? .settings : app?.appNoticeWindow
+            in: app?.settingsOrAppNoticeWindow
         )
     }
 
@@ -846,7 +846,7 @@ package final class AutomationsStore {
             app?.noticeCenter.post(
                 .automation(.changed(automation: id, name: entry.displayName)),
                 category: .needsYou,
-                in: app?.appWindows.isSettingsInFront == true ? .settings : app?.appNoticeWindow
+                in: app?.settingsOrAppNoticeWindow
             )
         }
     }

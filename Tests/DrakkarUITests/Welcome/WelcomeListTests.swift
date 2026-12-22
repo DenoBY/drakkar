@@ -26,7 +26,7 @@ struct WelcomeListTests {
             Project(root: project.base.appending(path: "p\($0)", directoryHint: .isDirectory))
         }
         let welcome = WelcomeStore(app: app, finder: NoProjects(), home: project.base)
-        let view = WelcomeListView(welcome: welcome)
+        let view = WelcomeListView(welcome: welcome, app: app)
         let window = Bench.window(with: view, size: NSSize(width: 700, height: 500))
         defer { window.close() }
         view.showLatest()

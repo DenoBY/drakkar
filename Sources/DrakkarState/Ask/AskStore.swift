@@ -33,7 +33,7 @@ package final class AskStore {
     /// What the panel of each copy shows, by its normalized path; the copy's last unfinished conversation when not
     /// here.
     private var picks: [String: AskPick] = [:]
-    @ObservationIgnored private weak var project: ProjectStore?
+    @ObservationIgnored private weak var project: (any AskProject)?
     /// The answers under way, by session.
     @ObservationIgnored private var runs: [String: AskRun] = [:]
     /// The text each conversation's last question went to the agent with, by session, for Ask again.
@@ -50,7 +50,7 @@ package final class AskStore {
 
     private static let log = DrakkarLog(.agents)
 
-    init(project: ProjectStore) {
+    init(project: any AskProject) {
         self.project = project
         restore()
     }
@@ -60,8 +60,8 @@ package final class AskStore {
     /// The copy the panel is about: Review's target in Review, else the copy of the tab in front.
     package var copy: URL? {
         guard let project else { return nil }
-        if project.viewState.mode == .review { return project.review?.target?.path }
-        return project.activeTab.map { project.workspace(of: $0).path } ?? project.main.path
+        if project.shownMode == .review { return project.reviewTarget?.path }
+        return project.model.activeTab.map { project.workspace(of: $0).path } ?? project.model.main.path
     }
 
     /// The unfinished conversations of `copy`, in the order they began: the panel's list to switch between.
@@ -278,7 +278,7 @@ package final class AskStore {
             answers[sessionID] = .done
         }
         // Re-check after await: the conversation may have been finished, the project closed.
-        guard var conversation = conversation(sessionID), !project.isClosed else { return }
+        guard var conversation = conversation(sessionID), !project.model.isClosed else { return }
         if !conversation.isFinished {
             conversation.isFinished = true
             replace(conversation)
@@ -286,7 +286,8 @@ package final class AskStore {
         }
         unseen.remove(sessionID)
         let folder = key(of: conversation)
-        let copy = ([project.main] + project.copies).first { PathKey.normalized($0.path) == folder } ?? project.main
+        let model = project.model
+        let copy = ([model.main] + model.copies).first { PathKey.normalized($0.path) == folder } ?? model.main
         project.openSession(.resume(sessionID: sessionID), of: conversation.agent, in: copy, directory: copy.path)
     }
 
@@ -307,8 +308,8 @@ package final class AskStore {
 
     /// Finishes the conversations of copies the place's lists no longer hold, after the lists were read.
     func copiesListed() {
-        guard isRestored, let project else { return }
-        let listed = Set(([project.main] + project.copies).map { PathKey.normalized($0.path) })
+        guard isRestored, let model = project?.model else { return }
+        let listed = Set(([model.main] + model.copies).map { PathKey.normalized($0.path) })
         let gone = Set(conversations.filter { !$0.isFinished }.map(key(of:))).subtracting(listed)
         finishConversations(ofCopies: gone)
         for key in gone { picks[key] = nil }
@@ -348,8 +349,8 @@ package final class AskStore {
     /// What shows code in front: Review, or the tab in front in Workspaces.
     private var front: AskFront? {
         guard let project else { return nil }
-        let mode = project.viewState.mode
-        return AskFront(mode: mode, tab: mode == .review ? nil : project.activeTabID)
+        let mode = project.shownMode
+        return AskFront(mode: mode, tab: mode == .review ? nil : project.model.activeTabID)
     }
 
     /// Why an answer under way when the project closed has no end.
@@ -362,7 +363,7 @@ package final class AskStore {
     }
 
     private var projectKey: String? {
-        project.map { PathKey.normalized($0.project.root) }
+        project.map { PathKey.normalized($0.model.project.root) }
     }
 
     private func conversation(_ sessionID: String) -> AskConversation? {
@@ -521,7 +522,7 @@ package final class AskStore {
         isRestored = true
         finishConversations(ofCopies: goneBeforeRestore)
         goneBeforeRestore = []
-        if project?.watch.copiesWereListed == true { copiesListed() }
+        if project?.copiesWereListed == true { copiesListed() }
     }
 
     /// Keeps `conversation` on the host, after the changes before it.

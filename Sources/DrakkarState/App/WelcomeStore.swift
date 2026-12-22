@@ -85,7 +85,7 @@ package final class WelcomeStore {
     package private(set) var renamingProject: URL?
     /// The group whose name is a field.
     package private(set) var renamingGroup: String?
-    @ObservationIgnored package let app: AppStore
+    @ObservationIgnored let app: any WelcomeApp
     /// The agent whose folders and program the first run tells of.
     @ObservationIgnored package let agent = AgentKind.defaultAgent
     @ObservationIgnored private let finder: any AgentProjectFinder
@@ -171,7 +171,7 @@ package final class WelcomeStore {
     package func open(_ folder: URL) async {
         // A project that lives only on a server opens there, as its server last told it while it does not answer.
         if app.knownProjects.serverOnlyHost(ofProjectAt: folder) != nil {
-            if case .failure(let refusal) = app.serverPlaces.openListedOnServer(folder) {
+            if case .failure(let refusal) = app.placesOfWelcome.openListedOnServer(folder, in: nil) {
                 tell(Self.words(of: refusal, folder))
             }
             return
@@ -180,11 +180,11 @@ package final class WelcomeStore {
             tell(Self.goneNotice(folder))
             return
         }
-        if let refusal = app.projectTrash.purgeRefusal(at: folder, on: nil) {
+        if let refusal = app.trashOfWelcome.purgeRefusal(at: folder, on: nil) {
             tell(Self.words(of: refusal, folder))
             return
         }
-        await app.open(folder)
+        await app.open(folder, in: nil, focus: true)
     }
 
     /// The project at `folder` for its Workspace settings: the open one, else opened in a window.
@@ -192,9 +192,9 @@ package final class WelcomeStore {
     /// - Returns: `nil` when the folder is gone, or its project is being moved to the Trash; the notice says so, as
     ///   for Open.
     package func projectForSettings(_ folder: URL) async -> ProjectStore? {
-        if let open = app.appWindows.project(at: folder) { return open }
+        if let open = app.windowsOfWelcome.project(at: folder) { return open }
         if app.knownProjects.serverOnlyHost(ofProjectAt: folder) != nil {
-            switch app.serverPlaces.openListedOnServer(folder) {
+            switch app.placesOfWelcome.openListedOnServer(folder, in: nil) {
             case .success(let store): return store
             case .failure(let refusal):
                 tell(Self.words(of: refusal, folder))
@@ -205,11 +205,11 @@ package final class WelcomeStore {
             tell(Self.goneNotice(folder))
             return nil
         }
-        if let refusal = app.projectTrash.purgeRefusal(at: folder, on: nil) {
+        if let refusal = app.trashOfWelcome.purgeRefusal(at: folder, on: nil) {
             tell(Self.words(of: refusal, folder))
             return nil
         }
-        return await app.open(folder)
+        return await app.open(folder, in: nil, focus: true)
     }
 
     /// Shows `message` in the Welcome window's stack: a reply to the user's own Open.
@@ -290,7 +290,7 @@ package final class WelcomeStore {
 
     func projectRow(_ project: Project) -> WelcomeProjectRow {
         let key = PathKey.normalized(project.root)
-        let open = app.appWindows.project(at: project.root)
+        let open = app.windowsOfWelcome.project(at: project.root)
         let tabs =
             open.map(Self.liveTabs) ?? app.knownProjects.savedLayout(for: project.root).map {
                 Self.savedTabs($0, root: key)
@@ -446,3 +446,49 @@ package final class WelcomeStore {
         renamingGroup = nil
     }
 }
+
+@MainActor
+protocol WelcomeApp: AnyObject {
+    var knownProjects: KnownProjects { get }
+    var machines: MachineStore { get }
+    var noticeCenter: NoticeCenter { get }
+    var scratch: ScratchStore { get }
+    var agents: AgentRegistry { get }
+    var windowsOfWelcome: any WelcomeWindows { get }
+    var placesOfWelcome: any WelcomeServerPlaces { get }
+    var trashOfWelcome: any WelcomeTrash { get }
+    func locateAgent(_ kind: AgentKind) async -> AgentCheck
+    func useAgent(_ kind: AgentKind, at path: String) async
+    func folderExists(_ url: URL) async -> Bool
+    @discardableResult
+    func open(_ folder: URL, in window: WindowModel?, focus: Bool) async -> ProjectStore?
+}
+
+extension AppStore: WelcomeApp {
+    var windowsOfWelcome: any WelcomeWindows { appWindows }
+    var placesOfWelcome: any WelcomeServerPlaces { serverPlaces }
+    var trashOfWelcome: any WelcomeTrash { projectTrash }
+}
+
+@MainActor
+protocol WelcomeWindows: AnyObject {
+    var windows: [WindowModel] { get }
+    func project(at root: URL) -> ProjectStore?
+    func select(_ project: ProjectStore, keepsInbox: Bool)
+}
+
+extension AppWindows: WelcomeWindows {}
+
+@MainActor
+protocol WelcomeServerPlaces: AnyObject {
+    func openListedOnServer(_ root: URL, in window: WindowModel?) -> Result<ProjectStore, ServerFolderRefusal>
+}
+
+extension ServerPlaces: WelcomeServerPlaces {}
+
+@MainActor
+protocol WelcomeTrash: AnyObject {
+    func purgeRefusal(at root: URL, on machine: HostID?) -> ServerFolderRefusal?
+}
+
+extension ProjectTrash: WelcomeTrash {}

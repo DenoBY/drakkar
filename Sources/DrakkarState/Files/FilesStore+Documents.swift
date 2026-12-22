@@ -213,7 +213,7 @@ extension FilesStore {
 
     /// Whether edits go to disk by themselves after a pause in typing (Settings › autosave).
     var autosaves: Bool {
-        project?.app?.settings.autosave ?? true
+        project?.windowApp?.settings.autosave ?? true
     }
 
     /// Takes the editor's text after an edit; it is saved after a pause in typing.
@@ -360,7 +360,7 @@ extension FilesStore {
     /// True while the files are on a server that does not answer.
     var isPlaceOffline: Bool {
         guard let project else { return false }
-        return project.isServerPlace && !project.places.isLive
+        return project.model.isServerPlace && !project.isPlaceLive
     }
 
     /// The place's server answers again: the files that did not open are read, and the edits that waited for it are
@@ -638,11 +638,11 @@ extension FilesStore {
     private func changeBase(
         of document: EditorDocument,
         at place: RepositoryPlace,
-        in project: ProjectStore
+        in project: any FilesProject
     ) async -> ChangeBase? {
         if listings[document.copy]?.marks[document.path] == .untracked { return .untracked }
         if isIgnored(document.path, in: document.copy) { return .ignored }
-        let isMain = document.copy == project.main.path
+        let isMain = document.copy == project.model.main.path
         let against = isMain ? "uncommitted" : "vs \(project.mainName)"
         let git = services.git
         let revision: String
@@ -651,7 +651,7 @@ extension FilesStore {
         } else {
             // A project of a workspace of several forks from its own base, in its own repository.
             let member = groupMember(of: place, in: document.copy)
-            let branch = member?.base ?? project.main.branch ?? "HEAD"
+            let branch = member?.base ?? project.model.main.branch ?? "HEAD"
             guard let fork = try? await git.mergeBase(branch, "HEAD", in: place.repository.folder) else { return nil }
             revision = fork
         }
@@ -670,8 +670,8 @@ extension FilesStore {
 
     /// Why `document` did not open: the server of its place does not answer, or what its read said.
     func cannotOpen(_ document: EditorDocument, _ error: any Error) -> String {
-        if case HostError.offline = error, let project, project.isServerPlace,
-            let machine = project.app?.machinesApp.machines.serverName(of: project.place.hostId)
+        if case HostError.offline = error, let project, project.model.isServerPlace,
+            let machine = project.filesMachines?.serverName(of: project.place.hostId)
         {
             document.waitsForMachine = true
             return "Can't open: \(machine) is offline"

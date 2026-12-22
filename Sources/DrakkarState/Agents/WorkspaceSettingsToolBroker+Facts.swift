@@ -7,9 +7,13 @@ extension WorkspaceSettingsToolBroker {
     /// Has this Mac's host answer `workspace_settings` or `workspace_setup_guide` for the agent of `agentID`, which
     /// works in `place`, with what only the window knows of the settings: the preferences and the last runs go to the
     /// host first, which reads them itself.
-    func askHost(_ tool: String, _ arguments: [String: JSONValue], agentID: String, place: ProjectStore, app: AppStore)
-        async -> MCPToolResult
-    {
+    func askHost(
+        _ tool: String,
+        _ arguments: [String: JSONValue],
+        agentID: String,
+        place: ProjectStore,
+        app: any WorkspaceSettingsToolApp
+    ) async -> MCPToolResult {
         var context = ToolContext.agent
         if tool == WorkspaceSettingsMCPTools.workspaceSettings {
             await app.services.preferences?.flush()
@@ -26,12 +30,12 @@ extension WorkspaceSettingsToolBroker {
 
     /// What the window holds of the project `place` and of each project of its folder it has read: the machines and
     /// the workspaces it lists.
-    func settingsFacts(of place: ProjectStore, app: AppStore) -> SettingsToolFacts {
+    func settingsFacts(of place: ProjectStore, app: any WorkspaceSettingsToolApp) -> SettingsToolFacts {
         let members = place.repository.projects.filter { !$0.isRoot }.compactMap { place.projectStore(at: $0.path) }
         var projects: [String: SettingsToolFacts.Project] = [:]
         for store in [place] + members {
             let root = store.project.root
-            let machines = app.sharedFiles.machines(holding: store)
+            let machines = app.sharedFilesOfTools.machines(holding: store)
             projects[PathKey.normalized(root)] = SettingsToolFacts.Project(
                 machines: machines.count > 1 ? machines.map(\.name) : [],
                 workspaces: store.workspaces.map { workspace in

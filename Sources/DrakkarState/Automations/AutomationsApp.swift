@@ -1,0 +1,47 @@
+import DrakkarModel
+import DrakkarServices
+import Foundation
+
+@MainActor
+protocol AutomationNoticesApp: NoticePostingApp {
+    var settingsOrAppNoticeWindow: NoticeWindow? { get }
+}
+
+extension AppStore: AutomationNoticesApp {
+    var settingsOrAppNoticeWindow: NoticeWindow? {
+        appWindows.isSettingsInFront ? .settings : appNoticeWindow
+    }
+}
+
+@MainActor
+protocol AutomationsApp: AutomationNoticesApp {
+    var inboxOfAutomations: any AutomationsInbox { get }
+    var connectionsOfAutomations: any AutomationsConnections { get }
+    var machinesApp: any ProjectMachinesApp { get }
+    var services: StoreServices { get }
+}
+
+extension AppStore: AutomationsApp {
+    var inboxOfAutomations: any AutomationsInbox { inbox }
+    var connectionsOfAutomations: any AutomationsConnections { connections }
+}
+
+@MainActor
+protocol AutomationsInbox: AnyObject {
+    func noteAutomationsChanged()
+    func noteRunsChanged()
+    func projectName(atPath path: String) -> String
+    func tick() async
+    func writesEnded() async
+}
+
+extension InboxStore: AutomationsInbox {}
+
+@MainActor
+protocol AutomationsConnections: AnyObject {
+    var snapshot: ConnectionsSnapshot { get }
+    func stopReason(of automation: Automation) -> String?
+    func missingConnections(of automation: Automation) -> [String]
+}
+
+extension ConnectionsStore: AutomationsConnections {}

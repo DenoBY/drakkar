@@ -23,7 +23,7 @@ final class PushBranchDialog {
             type: proposal.type,
             name: proposal.name,
             current: proposal.current,
-            types: store.project?.windowApp?.settings.branchTypes ?? BranchName.defaultTypes,
+            types: store.finish.branchTypes,
             noteGap: DesignTokens.Space.s12,
             workspace: workspace,
             store: store

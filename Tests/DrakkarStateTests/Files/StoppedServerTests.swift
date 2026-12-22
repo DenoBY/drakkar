@@ -505,7 +505,7 @@ struct StoppedServerTests {
     @Test("Typing, showing a tab or Go to definition do not cut the pause after a crash short")
     func requestsWaitForThePause() async throws {
         let (store, first) = await openReady(restartPause: .seconds(1))
-        let project = try #require(store.project)
+        let project = try #require(store.project?.model)
         files.put(project.main.path.appending(path: "b.py"), "y = 1\n")
         let second = store.open("b.py", in: project.main.path)
         #expect(await eventually { second.languageStatus == .ready("pyright") })
@@ -548,7 +548,7 @@ struct StoppedServerTests {
 
     /// A second tab of the server, ready, beside the first of `store`.
     private func openSecond(in store: FilesStore) async throws -> EditorDocument {
-        let project = try #require(store.project)
+        let project = try #require(store.project?.model)
         files.put(project.main.path.appending(path: "b.py"), "y = 1\n")
         let second = store.open("b.py", in: project.main.path)
         #expect(await eventually { second.languageStatus == .ready("pyright") })

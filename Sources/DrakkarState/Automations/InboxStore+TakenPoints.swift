@@ -38,7 +38,7 @@ extension InboxStore {
     /// - Returns: The point as it follows its workspace now; `nil` frees it.
     private func followed(
         _ taken: InboxPlanPoint.Taken,
-        app: AppStore,
+        app: any InboxApp,
         present: [String: Bool]
     ) -> InboxPlanPoint.Taken? {
         if taken.isMerged { return taken }
@@ -75,10 +75,10 @@ extension InboxStore {
     }
 
     /// True while a Delete of the workspace at `folder` runs or can be undone.
-    private func isBeingDeleted(_ folder: URL, root: URL?, app: AppStore) -> Bool {
+    private func isBeingDeleted(_ folder: URL, root: URL?, app: any InboxApp) -> Bool {
         let key = PathKey.normalized(folder)
-        if app.workspaceTrash.trash.keepsWorkspace(at: key) { return true }
-        return root.map { app.appWindows.stores(at: $0).contains { $0.removals.finishingByUser.contains(key) } }
+        if app.trash.keepsWorkspace(at: key) { return true }
+        return root.map { app.windowsOfInbox.stores(at: $0).contains { $0.removals.finishingByUser.contains(key) } }
             ?? false
     }
 
@@ -109,8 +109,8 @@ extension InboxStore {
 
     /// The open store of the project at `root`: its tab's, or that of its place on a server, where a point's workspace
     /// goes when it moves there.
-    private func takenStore(at root: URL, app: AppStore) -> ProjectStore? {
-        if let project = app.appWindows.project(at: root) { return project }
+    private func takenStore(at root: URL, app: any InboxApp) -> ProjectStore? {
+        if let project = app.windowsOfInbox.project(at: root) { return project }
         let key = PathKey.normalized(root)
         return app.placeStores.first { PathKey.normalized($0.project.root) == key }
     }

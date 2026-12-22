@@ -96,7 +96,7 @@ extension WelcomeStore {
     /// The project picker of `window`: projects open in every window, this one first in tab
     /// order, then the Welcome list without them, in its groups and order.
     package func pickerList(for window: WindowModel) -> ProjectPickerList {
-        let windows = [window] + app.appWindows.windows.filter { $0 !== window }
+        let windows = [window] + app.windowsOfWelcome.windows.filter { $0 !== window }
         let open = windows.flatMap { holder in
             holder.projects.map { project in
                 PickerOpenProject(
@@ -105,11 +105,11 @@ extension WelcomeStore {
                     status: project.tabs.isEmpty ? .idle : project.status,
                     isCurrent: holder === window && holder.selectedProject === project,
                     otherWindow: holder === window
-                        ? nil : (app.appWindows.windows.firstIndex { $0 === holder }).map { $0 + 1 }
+                        ? nil : (app.windowsOfWelcome.windows.firstIndex { $0 === holder }).map { $0 + 1 }
                 )
             }
         }
-        let closed = app.knownProjects.all.filter { app.appWindows.project(at: $0.root) == nil }
+        let closed = app.knownProjects.all.filter { app.windowsOfWelcome.project(at: $0.root) == nil }
         var recent: [PickerRecentProject] = []
         for group in app.knownProjects.groupNames {
             recent += closed.filter { $0.group == group }.map(recentProject)
@@ -124,7 +124,7 @@ extension WelcomeStore {
     @discardableResult
     package func openRecent(_ root: URL, in window: WindowModel) async -> Bool {
         if app.knownProjects.serverOnlyHost(ofProjectAt: root) != nil {
-            switch app.serverPlaces.openListedOnServer(root, in: window) {
+            switch app.placesOfWelcome.openListedOnServer(root, in: window) {
             case .success: return true
             case .failure(let refusal):
                 app.noticeCenter.post(
@@ -137,14 +137,14 @@ extension WelcomeStore {
         }
         guard await app.folderExists(root) else { return false }
         // Not opened while it is being moved to the Trash: a notice in the window says so.
-        await app.open(root, in: window)
+        await app.open(root, in: window, focus: true)
         return true
     }
 
     /// Shows a project of OPEN PROJECTS: its tab in its window, which comes forward.
     package func showOpen(_ root: URL) {
-        guard let project = app.appWindows.project(at: root) else { return }
-        app.appWindows.select(project)
+        guard let project = app.windowsOfWelcome.project(at: root) else { return }
+        app.windowsOfWelcome.select(project, keepsInbox: false)
     }
 
     private func recentProject(_ project: Project) -> PickerRecentProject {

@@ -94,7 +94,7 @@ package struct SharedFilesConflict: Sendable, Hashable, Identifiable {
 @MainActor
 @Observable
 package final class SharedFilesRunner {
-    @ObservationIgnored weak var app: AppStore?
+    @ObservationIgnored weak var app: (any SharedFilesApp)?
     /// The machines of a project whose places do not tell them, by the root of its tab, as the scenarios stand
     /// checkouts on this Mac in for servers.
     @ObservationIgnored package var standIns: [String: [SharedFilesMachine]] = [:]
@@ -157,7 +157,7 @@ package final class SharedFilesRunner {
 
     /// A machine answers or stops answering: every open project looks at its lines.
     package func reachChanged() {
-        for tab in app?.appWindows.projects ?? [] where tab.places.home == nil && tab.owner == nil {
+        for tab in app?.windowsApp.projects ?? [] where tab.places.home == nil && tab.owner == nil {
             schedule(tab, lines: nil)
         }
         for root in standIns.keys {
@@ -438,7 +438,7 @@ package final class SharedFilesRunner {
             conflicts[conflict.id] = nil
         } else if conflicts[conflict.id] == nil {
             conflicts[conflict.id] = conflict
-            app?.appNotices.tellSharedFilesConflict(conflict, of: tab)
+            app?.sharedFilesNotices.tellSharedFilesConflict(conflict, of: tab)
         } else if conflicts[conflict.id] != conflict {
             conflicts[conflict.id] = conflict
         }
@@ -447,7 +447,7 @@ package final class SharedFilesRunner {
     /// Forgets the baselines, statuses and choices of lines no longer shared.
     private func forgetLines(of tab: ProjectStore, keeping kept: Set<String>) {
         let key = Self.key(of: tab)
-        let held = app?.preferences.preferences(for: tab.project.root).sharedFilesBaselines?.keys.map(\.self) ?? []
+        let held = app?.preferencesApp.preferences(for: tab.project.root).sharedFilesBaselines?.keys.map(\.self) ?? []
         let gone = Set(held).subtracting(kept)
         if !gone.isEmpty {
             tab.updatePreferences { entry in
@@ -466,7 +466,7 @@ package final class SharedFilesRunner {
     }
 
     private func baselines(of line: String, in tab: ProjectStore) -> [String: SharedFilesBaseline] {
-        app?.preferences.preferences(for: tab.project.root).sharedFilesBaselines?[line] ?? [:]
+        app?.preferencesApp.preferences(for: tab.project.root).sharedFilesBaselines?[line] ?? [:]
     }
 
     // MARK: - Files
@@ -646,3 +646,23 @@ package final class SharedFilesRunner {
         return names.count > 1 ? names.dropLast().joined(separator: ", ") + " and " + last : last
     }
 }
+
+@MainActor
+protocol SharedFilesApp: AnyObject {
+    var machines: MachineStore { get }
+    var activities: ActivityCenter { get }
+    var windowsApp: any ProjectWindowsApp { get }
+    var preferencesApp: any SavedPreferencesApp { get }
+    var sharedFilesNotices: any SharedFilesNotices { get }
+}
+
+extension AppStore: SharedFilesApp {
+    var sharedFilesNotices: any SharedFilesNotices { appNotices }
+}
+
+@MainActor
+protocol SharedFilesNotices: AnyObject {
+    func tellSharedFilesConflict(_ conflict: SharedFilesConflict, of tab: ProjectStore)
+}
+
+extension AppNotices: SharedFilesNotices {}

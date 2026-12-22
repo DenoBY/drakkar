@@ -16,9 +16,9 @@ import Foundation
 /// pushes, and none merges or deletes but those two, which the user asks for (SEC-5).
 @MainActor
 final class AgentWorkspaceBroker {
-    weak var app: AppStore?
+    weak var app: (any AgentWorkspaceApp)?
 
-    init(app: AppStore) {
+    init(app: any AgentWorkspaceApp) {
         self.app = app
     }
 
@@ -104,7 +104,7 @@ final class AgentWorkspaceBroker {
     private func askHost(_ tool: String, _ arguments: [String: JSONValue], agentID: String) async -> MCPToolResult {
         guard let app, let found = info(forAgent: agentID) else { return refusal(forAgent: agentID) }
         await app.services.preferences?.flush()
-        await app.workspaceGroups.records.flush()
+        await app.groupRecords.flush()
         for store in [found.project] + found.project.members { await store.services.workspaceRuns.saved() }
         // Re-check after await: the pane may have closed or retired meanwhile, or moved to another workspace's tab.
         guard let info = info(forAgent: agentID) else { return refusal(forAgent: agentID) }

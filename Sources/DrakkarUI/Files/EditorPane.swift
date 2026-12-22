@@ -21,6 +21,7 @@ protocol EditorPaneOwner: AnyObject {
 final class EditorPane: FlippedView, NSTextViewDelegate {
     let document: EditorDocument
     let store: FilesStore
+    private(set) weak var project: ProjectStore?
     weak var owner: (any EditorPaneOwner)?
     let codeView = CodeTextView.make()
     let scroll = ChromeScrollView()
@@ -67,9 +68,10 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
     /// True while an SVG broken by typing keeps its last picture, until a further pause says why.
     var svgProblemWaits = false
 
-    init(document: EditorDocument, store: FilesStore) {
+    init(document: EditorDocument, store: FilesStore, project: ProjectStore?) {
         self.document = document
         self.store = store
+        self.project = project
         scroll.drawsBackground = true
         scroll.backgroundColor = Theme.Color.surfaceTerminal.nsColor
         scroll.hasVerticalScroller = true
@@ -521,7 +523,7 @@ extension EditorPane: CodeTextViewCommands {
         } else {
             review = .unchanged
         }
-        let keymap = store.project?.windowApp?.settings.keymap ?? [:]
+        let keymap = project?.windowApp?.settings.keymap ?? [:]
         return CodeMenuContext(
             hasDefinition: store.languages.languageFeatures(of: document)?.hasDefinition == true,
             review: review,
@@ -537,7 +539,7 @@ extension EditorPane: CodeTextViewCommands {
     }
 
     func codeViewAsk() {
-        store.project?.askInPanel(about: document.selectedCode ?? AskCode(path: document.path), in: document.copy)
+        project?.askInPanel(about: document.selectedCode ?? AskCode(path: document.path), in: document.copy)
     }
 
     func codeViewFocusLost() {

@@ -47,11 +47,13 @@ extension ReviewGroupFinish {
     /// - Returns: The facts; `nil` when `workspace` is no such workspace.
     /// - Throws: Git's error, or why the host could not read them.
     func groupMergeFacts(of workspace: WorkspaceModel) async throws -> GroupMergeFacts? {
-        guard let project, let app, let group = project.groups.workspaceGroup(of: workspace) else { return nil }
+        guard let project, let app, let group = project.groupFinishRecords.workspaceGroup(of: workspace) else {
+            return nil
+        }
         await delegate?.notebook.notesReady()
         let request = try await groupMergeRequest(of: workspace, group: group, caller: "")
         let read: GroupMergeDialogFacts
-        switch try await app.deletes.hostDeletes(of: project).groupMergeFacts(request) {
+        switch try await app.deletes.hostDeletes(on: project.services).groupMergeFacts(request) {
         case .facts(let facts): read = facts
         case .refused(let reason): throw HostReadFailure(description: reason)
         case .failed(let failure): throw failure.git ?? HostReadFailure(description: failure.reason)
@@ -104,11 +106,11 @@ extension ReviewGroupFinish {
     {
         guard let project else { throw CancellationError() }
         var names: [String: String] = [:]
-        for store in [project] + project.members { names.merge(store.mergePlaceNames()) { first, _ in first } }
+        for store in [project] + project.memberProjects { names.merge(store.mergePlaceNames()) { first, _ in first } }
         return GroupMergeRequest(
             delete: try await groupDeleteRequest(of: workspace, group: group, caller: caller),
             names: names,
-            sessionTitle: project.tabState.tab(for: workspace)?.agentPane?.sessionTitle,
+            sessionTitle: project.workspaceTabs.tab(for: workspace)?.agentPane?.sessionTitle,
             projects: project.projects(of: workspace).map {
                 GroupMergeRequest.NamedProject(project: $0.root, name: $0.name)
             }
@@ -152,7 +154,7 @@ extension ReviewGroupFinish {
         let key = PathKey.normalized(into.folder)
         let copy =
             into.isParent
-            ? project.groups.groupWorkspace(withMemberAt: into.folder)
+            ? project.groupFinishRecords.groupWorkspace(withMemberAt: into.folder)
             : project.main
         if let copy {
             let places = project.projects(of: copy)
@@ -205,11 +207,11 @@ extension ReviewGroupFinish {
         isRunning = true
         defer {
             isRunning = false
-            for claim in claims { claim.store.removals.finishingByUser.remove(claim.key) }
+            for claim in claims { claim.claims.finishingByUser.remove(claim.key) }
         }
         groupConflicts[ReviewStore.key(facts.workspace)] = nil
         let delete = UUID()
-        guard let group = facts.group ?? project.groups.workspaceGroup(of: facts.workspace) else {
+        guard let group = facts.group ?? project.groupFinishRecords.workspaceGroup(of: facts.workspace) else {
             let done = GroupMergeDone(refusal: WorkspaceHold.gone.sentence(of: facts.workspace.name), hold: .gone)
             return GroupMergeAsk(done: done, delete: delete)
         }
@@ -219,20 +221,20 @@ extension ReviewGroupFinish {
     /// Takes the workspace and every project's worktree of `facts` for its merge.
     ///
     /// - Returns: What was taken; `nil` when one was taken already.
-    private func claim(_ facts: GroupMergeFacts) -> [(store: ProjectStore, key: String)]? {
+    private func claim(_ facts: GroupMergeFacts) -> [(claims: any ReviewFinishClaims, key: String)]? {
         guard let project else { return nil }
-        var claims: [(store: ProjectStore, key: String)] = []
+        var claims: [(claims: any ReviewFinishClaims, key: String)] = []
         // An agent's merge has read no projects yet: every project's worktree is taken.
         let projects =
             facts.projects.isEmpty
-            ? project.groupMembers(of: facts.workspace).map { ($0.store, $0.worktree) }
-            : facts.projects.map { ($0.store, $0.worktree) }
+            ? project.groupMembers(of: facts.workspace).map { ($0.store.finishClaims, $0.worktree) }
+            : facts.projects.map { ($0.store.finishClaims, $0.worktree) }
         let wanted =
-            [(project, PathKey.normalized(facts.workspace.path))]
+            [(project.groupRemovals as any ReviewFinishClaims, PathKey.normalized(facts.workspace.path))]
             + projects.map { ($0.0, PathKey.normalized($0.1.path)) }
-        for (store, key) in wanted where !claims.contains(where: { $0.store === store && $0.key == key }) {
-            guard store.removals.finishingByUser.insert(key).inserted else {
-                for claim in claims { claim.store.removals.finishingByUser.remove(claim.key) }
+        for (store, key) in wanted where !claims.contains(where: { $0.claims === store && $0.key == key }) {
+            guard store.finishingByUser.insert(key).inserted else {
+                for claim in claims { claim.claims.finishingByUser.remove(claim.key) }
                 return nil
             }
             claims.append((store, key))
@@ -272,9 +274,9 @@ extension ReviewGroupFinish {
         defer { if finish.mergingInHost?.id == id { finish.mergingInHost = nil } }
         do {
             return GroupMergeAsk(
-                done: try await app.deletes.hostDeletes(of: project).groupMerge(
+                done: try await app.deletes.hostDeletes(on: project?.services).groupMerge(
                     params,
-                    undo: app.workspaceTrash.trash.undo
+                    undo: app.trash.undo
                 ),
                 delete: delete
             )
@@ -309,7 +311,7 @@ extension ReviewGroupFinish {
         }
         if deleteAfter, !done.isMerged { finish.forget(asked.delete) }
         var facts = facts
-        if let read = done.facts, let group = facts.group ?? project.groups.workspaceGroup(of: workspace) {
+        if let read = done.facts, let group = facts.group ?? project.groupFinishRecords.workspaceGroup(of: workspace) {
             let title = facts.title
             let way = facts.way
             facts = groupMergeFacts(read, of: workspace, group: group)
@@ -380,7 +382,7 @@ extension ReviewGroupFinish {
         mergedGroups[key] = facts.projects.map { "\($0.name) → \($0.into.branch)" }.joined(separator: ", ")
         groupConflicts[key] = nil
         if let carried = done.carried {
-            project.agentCopies.showCarry(
+            project.groupAgentFiles.showCarry(
                 carried.carry,
                 of: workspace.path,
                 name: workspace.name,
@@ -395,7 +397,7 @@ extension ReviewGroupFinish {
             workspace: workspace.path,
             projects: result.projects
         )
-        if let delete, let group = facts.group ?? project.groups.workspaceGroup(of: workspace) {
+        if let delete, let group = facts.group ?? project.groupFinishRecords.workspaceGroup(of: workspace) {
             await takeGroupDelete(
                 done.deleted,
                 id: delete,
@@ -536,7 +538,10 @@ extension ReviewGroupFinish {
     }
 
     /// The root's store and every project's store of `facts`, each once.
-    private static func stores(of facts: GroupMergeFacts, root: ProjectStore) -> [ProjectStore] {
+    private static func stores(
+        of facts: GroupMergeFacts,
+        root: any ReviewGroupFinishProject
+    ) -> [any ReviewGroupFinishProject] {
         var stores = [root]
         for member in facts.projects where !stores.contains(where: { $0 === member.store }) {
             stores.append(member.store)
@@ -569,7 +574,7 @@ extension ReviewGroupFinish {
         ask: ReviewFinish.HostChangeAsk
     ) async -> MCPToolResult {
         let name = project?.toolName(of: workspace) ?? workspace.name
-        guard let project, let app, let group = project.groups.workspaceGroup(of: workspace) else {
+        guard let project, let app, let group = project.groupFinishRecords.workspaceGroup(of: workspace) else {
             let result = GroupMergeResult(workspace: name, refusal: WorkspaceHold.gone.sentence(of: name))
             return MCPToolResult(text: result.answer(undo: TrashKeeper.undoWindow), isError: true)
         }
@@ -594,7 +599,7 @@ extension ReviewGroupFinish {
         defer {
             if let claims {
                 isRunning = false
-                for claim in claims { claim.store.removals.finishingByUser.remove(claim.key) }
+                for claim in claims { claim.claims.finishingByUser.remove(claim.key) }
             }
         }
         let delete = UUID()
@@ -606,7 +611,7 @@ extension ReviewGroupFinish {
         let answer: AgentToolAnswer
         do throws(HostError) {
             // The host reads the Review dialogs open now, not those the window told before the user closed one.
-            await app.agentRuns.agentPlacements.sent()
+            await app.deletes.agentPlacements.sent()
             answer = try await ask(change)
         } catch {
             let asked = deleteAfter && change.merge != nil
@@ -649,7 +654,7 @@ extension ReviewGroupFinish {
             change.hold = .held(.gone)
             return change
         }
-        let undo = HostWorkspaceDeletes.seconds(of: app.workspaceTrash.trash.undo)
+        let undo = HostWorkspaceDeletes.seconds(of: app.trash.undo)
         change.merge = WorkspaceChangeFacts.Merge(request: .group(request), delete: id, undoSeconds: undo)
         return change
     }

@@ -26,12 +26,12 @@ extension ReviewFinish {
         let key = PathKey.normalized(workspace.path)
         for copy in project.copies {
             let folder = PathKey.normalized(copy.path)
-            if PathKey.isWithin(folder, key) { await project.agentCopies.syncAgentFiles(of: copy) }
+            if PathKey.isWithin(folder, key) { await project.finishAgentFiles.syncAgentFiles(of: copy) }
         }
         let answer: DeleteFactsAnswer
         do {
             let request = try await deleteRequest(of: workspace, caller: "")
-            answer = try await app.deletes.hostDeletes(of: project).facts(request)
+            answer = try await app.deletes.hostDeletes(on: project.services).facts(request)
         } catch {
             notice = .failure(title: "\(workspace.name) not deleted", detail: ErrorText.of(error))
             return
@@ -62,14 +62,14 @@ extension ReviewFinish {
         let generation = dialogGeneration
         let workspace = facts.workspace
         let path = PathKey.normalized(workspace.path)
-        guard project.removals.finishingByUser.insert(path).inserted else {
+        guard project.finishRemovals.finishingByUser.insert(path).inserted else {
             notice = Self.busyNotice(workspace, "not deleted")
             return
         }
         isRunning = true
         defer {
             isRunning = false
-            project.removals.finishingByUser.remove(path)
+            project.finishRemovals.finishingByUser.remove(path)
         }
         let request: WorkspaceDeleteRequest
         do {
@@ -99,10 +99,10 @@ extension ReviewFinish {
         )
         let done: DeleteDone
         do {
-            done = try await app.deletes.hostDeletes(of: project).deleteNow(
+            done = try await app.deletes.hostDeletes(on: project.services).deleteNow(
                 request,
                 id: id,
-                undo: app.workspaceTrash.trash.undo,
+                undo: app.trash.undo,
                 confirmed: confirmed
             )
         } catch {
@@ -183,7 +183,7 @@ extension ReviewFinish {
             uncommitted: removed.uncommitted,
             unmergedCommits: read.unmergedCommits,
             target: read.target,
-            agent: project.tabState.tab(for: workspace).map(\.primaryKind),
+            agent: project.finishTabs.tab(for: workspace).map(\.primaryKind),
             agentBusy: project.tabs(for: workspace).contains(where: \.isBusy),
             isMerged: workspace.isMerged,
             tip: read.tip,
@@ -193,7 +193,10 @@ extension ReviewFinish {
             defaultChoice: read.defaultChoice,
             snapshot: snapshot,
             lostAgentFiles: read.lostAgentFiles,
-            unsavedFiles: project.tabState.unsavedFiles(at: Set(snapshot.members.map { PathKey.normalized($0.path) })),
+            unsavedFiles: project.finishTabs.unsavedFiles(
+                at: Set(snapshot.members.map { PathKey.normalized($0.path) }),
+                nested: false
+            ),
             hostKey: read.key
         )
     }
@@ -229,8 +232,14 @@ extension ReviewFinish {
 
     /// Announces what the host carried of the workspace's synced agent files to their base, as a carry of the window's
     /// own.
-    private func showCarried(_ carried: CarriedAgentFiles?, of workspace: WorkspaceModel) {
+    func showCarried(_ carried: CarriedAgentFiles?, of workspace: WorkspaceModel) {
         guard let carried else { return }
-        project?.agentCopies.showCarry(carried.carry, of: workspace.path, name: workspace.name, base: carried.base)
+        project?.finishAgentFiles.showCarry(
+            carried.carry,
+            of: workspace.path,
+            name: workspace.name,
+            base: carried.base,
+            byUser: false
+        )
     }
 }

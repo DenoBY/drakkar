@@ -1,5 +1,7 @@
+import DrakkarCore
 import DrakkarModel
 import DrakkarProtocol
+import DrakkarServices
 import Foundation
 import Observation
 
@@ -32,6 +34,141 @@ protocol ReviewFinishDelegate: AnyObject, ReviewFlow {
     var groupFinish: ReviewGroupFinish { get }
 }
 
+@MainActor
+protocol ReviewFinishProject: AnyObject {
+    var project: Project { get }
+    var services: StoreServices { get }
+    var copies: [WorkspaceModel] { get }
+    var tabs: [TabModel] { get }
+    func tabs(for workspace: WorkspaceModel) -> [TabModel]
+    func toolName(of workspace: WorkspaceModel) -> String
+    var notice: ProjectNotice? { get set }
+    var agentFilesCarry: AgentFilesCarryNotice? { get }
+    func takeAgentFilesCarry()
+    func holdingNotices<Result>(_ body: () async -> Result) async -> Result
+    func refreshGit() async
+    func mergeTarget(of workspace: WorkspaceModel) -> MergeTarget
+    func mergeParent(of workspace: WorkspaceModel) -> WorkspaceModel?
+    func mergePlaceNames() -> [String: String]
+    func noteMergedInBacklog(_ workspace: WorkspaceModel, commit: String?, wholeGroup: Bool)
+    func noteWorkspaceDeleted(at path: String, batch: UUID?, wasMerged: Bool)
+    func checkBranchName(_ name: String, renaming current: String?, in places: [BranchNamePlace]) async -> PushNameCheck
+    func renameRefusal(of workspace: WorkspaceModel) -> BranchRenameRefusal?
+    func groupMembers(of workspace: WorkspaceModel) -> [GroupMember]
+    func removalContext(base: String) -> RemovalContext
+    var files: FilesStore? { get }
+    var finishRemovals: any ReviewFinishRemovals { get }
+    var finishAgentFiles: any ReviewFinishAgentFiles { get }
+    var finishTabs: any ReviewFinishTabs { get }
+    var finishBranches: any ReviewFinishBranches { get }
+    var localBranches: any ReviewLocalBranches { get }
+    var syncedLines: any ReviewSyncedLines { get }
+    var groupRecords: any ReviewGroupRecords { get }
+    var worktreeLayout: WorktreeLayout? { get }
+    func retireTabs(at keys: Set<String>, batch: UUID, by deletes: HostDeletes)
+    func flushPreferences(through flush: any ReviewPreferencesFlush) async
+}
+
+extension ProjectStore: ReviewFinishProject {
+    var finishRemovals: any ReviewFinishRemovals { removals }
+    var finishAgentFiles: any ReviewFinishAgentFiles { agentCopies }
+    var finishTabs: any ReviewFinishTabs { tabState }
+    var finishBranches: any ReviewFinishBranches { worktrees }
+    var localBranches: any ReviewLocalBranches { gitState }
+    var syncedLines: any ReviewSyncedLines { settings }
+    var groupRecords: any ReviewGroupRecords { groups }
+    var worktreeLayout: WorktreeLayout? { watch.worktreeLayout }
+
+    func retireTabs(at keys: Set<String>, batch: UUID, by deletes: HostDeletes) {
+        deletes.retire(keys, batch: batch, in: self)
+    }
+
+    func flushPreferences(through flush: any ReviewPreferencesFlush) async {
+        await flush.flushPreferences(of: self)
+    }
+}
+
+@MainActor
+protocol ReviewFinishRemovals: ReviewFinishClaims {
+    var removingWorktrees: Set<String> { get set }
+    func noteRemoval(_ result: RemovalResult)
+}
+
+extension WorkspaceRemovals: ReviewFinishRemovals {}
+
+@MainActor
+protocol ReviewFinishAgentFiles: AnyObject {
+    func showCarry(_ carry: AgentFilesCarry, of folder: URL, name: String, base: URL, byUser: Bool)
+    func agentFilesBaseName(of copy: WorkspaceModel) -> String?
+    @discardableResult
+    func syncAgentFiles(of copy: WorkspaceModel) async -> [AgentFileConflict]
+    var agentFileCheckTask: Task<Void, Never>? { get }
+}
+
+extension AgentCopies: ReviewFinishAgentFiles {}
+
+@MainActor
+protocol ReviewFinishTabs: AnyObject {
+    func tab(for workspace: WorkspaceModel) -> TabModel?
+    func unsavedFiles(at keys: Set<String>, nested: Bool) -> [UnsavedFile]
+    func runningPrograms(in tab: TabModel, foregrounds: [UUID: PaneForeground]) -> TabPrograms?
+}
+
+extension ProjectTabs: ReviewFinishTabs {}
+
+@MainActor
+protocol ReviewFinishBranches: AnyObject {
+    func renameBranch(of copy: WorkspaceModel, from current: String, to branch: String) async throws
+}
+
+extension ProjectWorktrees: ReviewFinishBranches {}
+
+@MainActor
+protocol ReviewLocalBranches: AnyObject {
+    func readLocalBranches() async
+}
+
+extension ProjectGitState: ReviewLocalBranches {}
+
+@MainActor
+protocol ReviewSyncedLines: AnyObject {
+    func snapshot() -> WorkspaceSettingsSnapshot
+}
+
+extension WorkspaceSettingsState: ReviewSyncedLines {}
+
+@MainActor
+protocol ReviewGroupRecords: AnyObject {
+    func workspaceGroup(of workspace: WorkspaceModel) -> WorkspaceGroup?
+}
+
+extension WorkspaceGroups: ReviewGroupRecords {}
+
+@MainActor
+protocol ReviewFinishApp: AnyObject {
+    var deletes: HostDeletes { get }
+    var trash: TrashKeeper { get }
+    var settings: Settings { get }
+    var commandKeys: CommandKeys { get }
+    var services: StoreServices { get }
+    var agentTokens: Set<String> { get }
+    var allStores: [ProjectStore] { get }
+    var preferencesFlush: any ReviewPreferencesFlush { get }
+    func undoDelete(_ batch: UUID) async -> [RestoreFailure]?
+}
+
+extension AppStore: ReviewFinishApp {
+    var commandKeys: CommandKeys { appSettings.commandKeys }
+    var preferencesFlush: any ReviewPreferencesFlush { preferences }
+}
+
+@MainActor
+protocol ReviewPreferencesFlush: AnyObject {
+    func flushPreferences(of store: ProjectStore) async
+}
+
+extension Preferences: ReviewPreferencesFlush {}
+
 /// The ways a workspace of one repository ends from Review: Merge, Push and Delete, by the user or by an agent's
 /// tool, run on this Mac's host, and what the window keeps of the Deletes the host runs.
 @MainActor
@@ -57,13 +194,13 @@ package final class ReviewFinish {
     /// The folders whose tabs the window retired for another client's Delete, under its trash batch: they get their
     /// agents back if the workspace stays.
     @ObservationIgnored var retiredForOthers: [OthersDelete: (batch: UUID, folders: [URL])] = [:]
-    @ObservationIgnored private(set) weak var project: ProjectStore?
+    @ObservationIgnored private(set) weak var project: (any ReviewFinishProject)?
     @ObservationIgnored private(set) weak var center: ReviewCenter?
-    @ObservationIgnored private(set) weak var app: AppStore?
+    @ObservationIgnored private(set) weak var app: (any ReviewFinishApp)?
     /// The review whose workspaces these are.
     @ObservationIgnored weak var delegate: (any ReviewFinishDelegate)?
 
-    init(project: ProjectStore, center: ReviewCenter) {
+    init(project: any ReviewFinishProject, center: ReviewCenter) {
         self.project = project
         self.center = center
         app = center.app
@@ -74,7 +211,7 @@ package final class ReviewFinish {
     func stopMerge(ofDialog generation: Int) {
         guard let merging = mergingInHost, merging.dialog == generation, let app else { return }
         mergingInHost = nil
-        let deletes = app.deletes.hostDeletes(of: project)
+        let deletes = app.deletes.hostDeletes(on: project?.services)
         Task { await deletes.stopMerge(merging.id) }
     }
 }

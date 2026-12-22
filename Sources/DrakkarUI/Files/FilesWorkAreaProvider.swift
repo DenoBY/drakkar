@@ -43,7 +43,7 @@ package final class FilesWorkAreaProvider: FilesPerformer, FilesActions {
     private let services: FilesServices
     private let videoCopies: any VideoCopies
     private weak var hooks: WindowHooks?
-    private var stores: [URL: FilesStore] = [:]
+    private var stores: [URL: OpenFiles] = [:]
     private var workAreas: [URL: WeakView] = [:]
     private var isAskingAboutUnsaved = false
 
@@ -78,7 +78,7 @@ package final class FilesWorkAreaProvider: FilesPerformer, FilesActions {
     }
 
     package func beforeClose(_ projects: [ProjectStore]) async -> Bool {
-        let closing = projects.compactMap { stores[$0.id] }
+        let closing = projects.compactMap { stores[$0.id]?.store }
         guard await finish(closing) else { return false }
         // The window is going: its projects' Files state goes with it, so a later quit
         // does not save tabs the user chose not to save.
@@ -89,7 +89,7 @@ package final class FilesWorkAreaProvider: FilesPerformer, FilesActions {
     /// Saves every open project's tabs before the app quits, asking about the ones that cannot
     /// be saved; false cancels the quit.
     package func prepareToQuit() async -> Bool {
-        await finish(stores.values.filter { $0.project != nil })
+        await finish(stores.values.filter { $0.project != nil }.map(\.store))
     }
 
     /// Saves the tabs of closing projects, asks once what to do with edits still not on disk,
@@ -129,7 +129,10 @@ package final class FilesWorkAreaProvider: FilesPerformer, FilesActions {
 
     /// A window to ask in: one showing a closing project, else any window of the app.
     private func window(for closing: [FilesStore]) -> NSWindow? {
-        let shown = closing.compactMap { store in store.project.flatMap { workAreas[$0.id]?.view?.window } }
+        let shown = closing.compactMap { store in
+            stores.first { $0.value.store === store && $0.value.project != nil }
+                .flatMap { workAreas[$0.key]?.view?.window }
+        }
         return shown.first ?? NSApp.keyWindow ?? NSApp.mainWindow ?? NSApp.windows.first { $0.isVisible }
     }
 
@@ -138,23 +141,33 @@ package final class FilesWorkAreaProvider: FilesPerformer, FilesActions {
         // A closed project's language servers stop with it.
         for (id, closed) in stores where closed.project == nil {
             stores[id] = nil
-            Task { await closed.languages.stopLanguageServers() }
+            Task { await closed.store.languages.stopLanguageServers() }
         }
-        if let store = stores[project.id], store.project === project { return store }
+        if let open = stores[project.id], open.project === project { return open.store }
         // A place on a server reads its files and runs its language servers there.
         let store = FilesStore(project: project, services: project.placeScreens?.files ?? services)
-        stores[project.id] = store
+        stores[project.id] = OpenFiles(store: store, project: project)
         return store
+    }
+
+    private struct OpenFiles {
+        let store: FilesStore
+        weak var project: ProjectStore?
     }
 
     // MARK: - WorkAreaProvider
 
     package func makeSidebar(for project: ProjectStore) -> NSView? {
-        FilesSidebarView(store: store(for: project), actions: self)
+        FilesSidebarView(store: store(for: project), project: project, actions: self)
     }
 
     package func makeWorkArea(for project: ProjectStore) -> NSView {
-        let area = FilesWorkArea(store: store(for: project), actions: self, videoCopies: videoCopies)
+        let area = FilesWorkArea(
+            store: store(for: project),
+            project: project,
+            actions: self,
+            videoCopies: videoCopies
+        )
         workAreas[project.id] = WeakView(view: area)
         return area
     }
@@ -206,7 +219,7 @@ package final class FilesWorkAreaProvider: FilesPerformer, FilesActions {
         let store = store(for: project)
         store.start()
         guard let window = window(of: project) else { return }
-        QuickOpenPanel(store: store, actions: self).show(in: window)
+        QuickOpenPanel(store: store, project: project, actions: self).show(in: window)
     }
 
     func findInFiles(_ project: ProjectStore, folder: String?) {
@@ -214,7 +227,7 @@ package final class FilesWorkAreaProvider: FilesPerformer, FilesActions {
         store.start()
         if let folder { store.search.scope = .folder(folder) }
         guard let window = window(of: project) else { return }
-        FindInFilesPanel(store: store).show(in: window)
+        FindInFilesPanel(store: store, project: project).show(in: window)
     }
 
     func review(_ project: ProjectStore, _ copy: URL, file: String?) {

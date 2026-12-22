@@ -12,9 +12,12 @@ extension WorkspaceSettingsToolBroker {
     /// ``WorkspaceSetups/runGroupSetup(at:projects:waiter:)``): a second call or a Delete alongside is refused. A
     /// lost answer of the host before the start starts nothing; a lost report is sent once more under the same id,
     /// which the host answers as the first.
-    func runSetup(_ arguments: [String: JSONValue], for caller: Caller, agentID: String, app: AppStore) async
-        -> MCPToolResult
-    {
+    func runSetup(
+        _ arguments: [String: JSONValue],
+        for caller: Caller,
+        agentID: String,
+        app: any WorkspaceSettingsToolApp
+    ) async -> MCPToolResult {
         let tool = WorkspaceSettingsMCPTools.runWorkspaceSetup
         let check = WorkspaceSettingsMCPTools.workspaceSettings
         let place = caller.place

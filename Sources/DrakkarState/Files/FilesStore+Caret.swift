@@ -22,7 +22,9 @@ extension FilesStore {
 
     /// Tells Ask the lines selected in `document` while its tab is in front in Workspaces; none for a caret.
     func tellAsk(_ document: EditorDocument) {
-        guard let project, project.viewState.mode == .workspaces, project.activeTabID == document.id else { return }
+        guard let project, project.filesView.mode == .workspaces, project.model.activeTabID == document.id else {
+            return
+        }
         project.askSelected(document.selectedCode, in: document.copy)
     }
 }

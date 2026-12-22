@@ -12,8 +12,8 @@ extension ReviewNotebook {
             return
         }
         // Notes written while the place's server did not answer, last run: they wait for it here.
-        if let held = project.places.cachedHeldNotes {
-            project.places.cachedHeldNotes = nil
+        if let held = project.heldNotesPlace.cachedHeldNotes {
+            project.heldNotesPlace.cachedHeldNotes = nil
             adoptHeld(held)
             notesRestored = true
             return

@@ -48,7 +48,7 @@ extension ReviewFinish {
             return Self.notDeleted(WorkspaceHold.gone.sentence(of: name), name: name)
         }
         let key = PathKey.normalized(workspace.path)
-        let holds = !isRunning && project.removals.finishingByUser.insert(key).inserted
+        let holds = !isRunning && project.finishRemovals.finishingByUser.insert(key).inserted
         var facts = WorkspaceChangeFacts(workspace: key)
         if holds {
             isRunning = true
@@ -58,7 +58,7 @@ extension ReviewFinish {
         defer {
             if holds {
                 isRunning = false
-                project.removals.finishingByUser.remove(key)
+                project.finishRemovals.finishingByUser.remove(key)
             }
         }
         let id = UUID()
@@ -71,7 +71,7 @@ extension ReviewFinish {
         let answer: AgentToolAnswer
         do throws(HostError) {
             // The host reads the Review dialogs open now, not those the window told before the user closed one.
-            await app.agentRuns.agentPlacements.sent()
+            await app.deletes.agentPlacements.sent()
             // Cancelled while it waited: the call never goes out.
             guard !Task.isCancelled else { throw .cancelled }
             answer = try await ask(facts)
@@ -100,7 +100,7 @@ extension ReviewFinish {
             facts.hold = .held(.gone)
             return facts
         }
-        let undo = HostWorkspaceDeletes.seconds(of: app.workspaceTrash.trash.undo)
+        let undo = HostWorkspaceDeletes.seconds(of: app.trash.undo)
         facts.delete = .workspace(WorkspaceDeleteParams(request: request, id: id, undoSeconds: undo))
         askedInHost.insert(id)
         deletingInHost[id] = DeletingInHost(workspace: workspace)
@@ -134,7 +134,7 @@ extension ReviewFinish {
         let stillRunning = done.stopped.filter(\.stillRunning).count
         if stillRunning > 0 { Self.log.error("\(stillRunning) processes left behind did not stop before Delete") }
         if let carried = done.carried {
-            project.agentCopies.showCarry(carried.carry, of: workspace.path, name: workspace.name, base: carried.base)
+            showCarried(carried, of: workspace)
         }
         switch done.outcome {
         case .kept(let refusal):
@@ -186,7 +186,7 @@ extension ReviewFinish {
         let asked = deletingInHost.removeValue(forKey: id)
         // Its end came already: nothing of it is told any more.
         if asked?.ended != nil { askedInHost.remove(id) }
-        asked?.retired?.unmark(in: project)
+        asked?.retired?.unmark(in: project?.finishRemovals)
         return asked?.retired
     }
 
@@ -216,7 +216,7 @@ extension ReviewFinish {
     func failedInHost(_ id: UUID, _ error: HostError, name: String) async -> LostDelete {
         let asked = deletingInHost.removeValue(forKey: id)
         let retired = asked?.retired
-        retired?.unmark(in: project)
+        retired?.unmark(in: project?.finishRemovals)
         switch error {
         case .outcomeUnknown:
             if let asked, let ended = asked.ended {
@@ -244,13 +244,13 @@ extension ReviewFinish {
     /// - Returns: Why the workspace stays, `nil` once it is gone.
     @discardableResult
     func takeLate(_ ended: DeleteEnded, of late: DeletingInHost) async -> String? {
-        guard let project, let app else { return RemovalSnapshot.changedMeanwhile }
+        guard project != nil, let app else { return RemovalSnapshot.changedMeanwhile }
         let workspace = late.workspace
         if let group = late.group, let removal = ended.group {
             return await takeLate(removal, of: late, group: group, folder: ended.workspace)
         }
         if let carried = ended.carried {
-            project.agentCopies.showCarry(carried.carry, of: workspace.path, name: workspace.name, base: carried.base)
+            showCarried(carried, of: workspace)
         }
         switch ended.outcome {
         case .kept(let refusal):
@@ -311,14 +311,16 @@ extension ReviewFinish {
         let batch = removed.batch
         let result = removed.result
         // The host asked no one before the folders went: a window that follows no news retires the tabs now.
-        if !retired { app.deletes.retire(Set(removed.folders.map(PathKey.normalized)), batch: batch, in: project) }
-        app.workspaceTrash.trash.keepElsewhere(
+        if !retired {
+            project.retireTabs(at: Set(removed.folders.map(PathKey.normalized)), batch: batch, by: app.deletes)
+        }
+        app.trash.keepElsewhere(
             result.trashed,
             batch: batch,
-            undo: app.workspaceTrash.trash.undo,
-            on: app.deletes.serverDeletes(of: project)
+            undo: app.trash.undo,
+            on: app.deletes.serverDeletes(on: project.services)
         )
-        project.removals.noteRemoval(result)
+        project.finishRemovals.noteRemoval(result)
         delegate?.forgetRemoved(result)
         await project.refreshGit()
         let gone = report(
@@ -328,7 +330,7 @@ extension ReviewFinish {
             undo: result.trashed.isEmpty ? nil : DeleteUndo(batch: batch, name: workspace.name)
         )
         if gone {
-            let undo = app.workspaceTrash.trash.holds(batch) ? batch : nil
+            let undo = app.trash.holds(batch) ? batch : nil
             let path = PathKey.normalized(workspace.path)
             project.noteWorkspaceDeleted(at: path, batch: undo, wasMerged: workspace.isMerged)
         }
@@ -345,7 +347,7 @@ extension ReviewFinish {
         guard let project, let app else { throw CancellationError() }
         let root = project.project.root
         let layout: WorktreeLayout
-        if let known = project.watch.worktreeLayout {
+        if let known = project.worktreeLayout {
             layout = known
         } else {
             layout = try await project.services.worktrees.layout(for: root, settings: app.settings)
@@ -353,14 +355,14 @@ extension ReviewFinish {
         // The dialog counts unsent notes, the ones kept from the last launch too.
         await delegate?.notebook.notesReady()
         // The host names a deleted workspace to its creator by the names it keeps: a rename a moment ago goes first.
-        await app.preferences.flushPreferences(of: project)
+        await project.flushPreferences(through: app.preferencesFlush)
         let into = mergeTarget(of: workspace)
-        let context = RemovalContext(project: project, base: into.branch)
+        let context = project.removalContext(base: into.branch)
         let told = DeleteTold(
             name: workspace.name,
             toolName: project.toolName(of: workspace),
             mergedTip: workspace.mergedTip,
-            agentFilesBaseName: project.agentCopies.agentFilesBaseName(of: workspace),
+            agentFilesBaseName: project.finishAgentFiles.agentFilesBaseName(of: workspace),
             preferences: context.preferences,
             branchChoice: app.settings.defaultBranchChoice,
             agentTokens: app.agentTokens.sorted(),

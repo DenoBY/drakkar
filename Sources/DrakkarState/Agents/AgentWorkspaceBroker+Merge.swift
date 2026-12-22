@@ -14,7 +14,7 @@ extension AgentWorkspaceBroker {
         let tool = DrakkarMCPTools.mergeWorkspace
         guard let app, info(forAgent: agentID) != nil else { return refusal(forAgent: agentID) }
         await app.services.preferences?.flush()
-        await app.workspaceGroups.records.flush()
+        await app.groupRecords.flush()
         // Re-check after await: the pane may have closed or retired meanwhile, or moved to another workspace's tab.
         guard let info = info(forAgent: agentID) else { return refusal(forAgent: agentID) }
         let project = info.project
@@ -45,7 +45,7 @@ extension AgentWorkspaceBroker {
     /// The host's answer to `tool` of the agent of `agentID` with no Merge or Delete the window holds a workspace for:
     /// a workspace the call names that the window does not find, or a project whose Review is not ready.
     func hostAnswer(_ tool: String, _ arguments: [String: JSONValue], agentID: String) async -> MCPToolResult {
-        switch await app?.runInHost(tool, arguments: arguments, agentID: agentID) {
+        switch await app?.runInHost(tool, arguments: arguments, agentID: agentID, context: .agent) {
         case .success(let answer)?: answer.result
         case .failure(let error)?: .error(AppStore.hostToolFailure(tool, error, check: DrakkarMCPTools.listWorkspaces))
         case nil: refusal(forAgent: agentID)

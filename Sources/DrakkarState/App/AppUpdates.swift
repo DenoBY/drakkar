@@ -299,7 +299,7 @@ package final class AppUpdates {
     package private(set) var windowRequests = 0
 
     @ObservationIgnored private let updater: (any AppUpdater)?
-    @ObservationIgnored private let app: AppStore
+    @ObservationIgnored private let app: any AppUpdatesApp
     /// The switch as the updater last heard it; `nil` before ``start()``.
     @ObservationIgnored private var told: Bool?
     @ObservationIgnored private var stopped = false
@@ -454,7 +454,7 @@ package final class AppUpdates {
         guard app.settings.checkForUpdates != automatic else { return }
         var updated = app.settings
         updated.checkForUpdates = automatic
-        app.appSettings.saveSoon(updated)
+        app.settingsApp.saveSoon(updated)
     }
 
     private func answer(_ choice: UpdateChoice) {
@@ -651,3 +651,12 @@ private struct DownloadActivity {
     var manual: Bool
     var handle: ActivityHandle
 }
+
+@MainActor
+protocol AppUpdatesApp: NoticePostingApp {
+    var settings: Settings { get }
+    var settingsApp: any ProjectSettingsApp { get }
+    var activities: ActivityCenter { get }
+}
+
+extension AppStore: AppUpdatesApp {}

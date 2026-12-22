@@ -1,0 +1,101 @@
+import DrakkarCore
+import DrakkarModel
+import DrakkarProtocol
+import DrakkarServices
+import Foundation
+
+@MainActor
+protocol DrakkarToolsApp: AnyObject {
+    func toolList(forAgent agentID: String) async -> AgentToolList
+    func listedTools(forAgent agentID: String) async throws -> AgentToolList
+    func toolCaller(ofAgent agentID: String) -> AgentToolCaller?
+    func answerConnectionTool(_ tool: String, arguments: [String: JSONValue], agentID: String) async -> MCPToolResult
+}
+
+extension AppStore: DrakkarToolsApp {}
+
+@MainActor
+protocol AgentToolsApp: AnyObject {
+    func place(ofAgent agentID: String) -> AppStore.AgentPlace?
+    func runInHost(
+        _ tool: String,
+        arguments: [String: JSONValue],
+        agentID: String,
+        context: ToolContext
+    ) async -> Result<AgentToolAnswer, HostError>
+    func reportApplied(
+        _ applied: WorkspaceToolApplied,
+        of tool: String,
+        arguments: [String: JSONValue],
+        agentID: String,
+        check: String
+    ) async -> MCPToolResult
+    func reportAppliedAnswer(
+        _ applied: WorkspaceToolApplied,
+        of tool: String,
+        arguments: [String: JSONValue],
+        agentID: String,
+        rows: WorkspaceRowsFacts?
+    ) async -> Result<AgentToolAnswer, HostError>
+    func workspaceRowsFacts(of project: ProjectStore) -> WorkspaceRowsFacts
+    var services: StoreServices { get }
+    var groupRecords: HostWorkspaceGroups { get }
+    var reviews: ReviewCenter? { get }
+}
+
+extension AppStore: AgentToolsApp {
+    var groupRecords: HostWorkspaceGroups { workspaceGroups.records }
+}
+
+@MainActor
+protocol AgentWorkspaceApp: AgentToolsApp {
+    var settings: Settings { get }
+    var allStores: [ProjectStore] { get }
+    var toolNotices: any AgentWorkspaceNotices { get }
+}
+
+extension AppStore: AgentWorkspaceApp {
+    var allStores: [ProjectStore] { appWindows.allStores }
+    var toolNotices: any AgentWorkspaceNotices { appNotices }
+}
+
+@MainActor
+protocol AgentWorkspaceNotices: AnyObject {
+    func showNotSetUp(
+        _ project: ProjectStore,
+        in shown: ProjectStore?,
+        agent: AgentKind,
+        made: [String],
+        notCopied: [NotCopiedEntry]
+    )
+}
+
+extension AppNotices: AgentWorkspaceNotices {}
+
+@MainActor
+protocol WorkspaceSettingsToolApp: AgentToolsApp {
+    var preferencesApp: any SavedPreferencesApp { get }
+    var sharedFilesOfTools: any WorkspaceSettingsToolSharedFiles { get }
+    var settingsToolNotices: any WorkspaceSettingsToolNotices { get }
+    func noticeWindow(for project: ProjectStore) -> NoticeWindow?
+}
+
+extension AppStore: WorkspaceSettingsToolApp {
+    var sharedFilesOfTools: any WorkspaceSettingsToolSharedFiles { sharedFiles }
+    var settingsToolNotices: any WorkspaceSettingsToolNotices { appNotices }
+}
+
+@MainActor
+protocol WorkspaceSettingsToolSharedFiles: AnyObject {
+    func machines(holding store: ProjectStore) -> [SharedFilesMachine]
+}
+
+extension SharedFilesRunner: WorkspaceSettingsToolSharedFiles {}
+
+@MainActor
+protocol WorkspaceSettingsToolNotices: AnyObject {
+    func rememberWorkspaceSettings(_ undo: WorkspaceSettingsUndo, in root: URL) -> UUID
+    func showWorkspaceNotice(_ notice: WorkspaceNotice, from source: NoticeSource)
+}
+
+extension AppNotices: WorkspaceSettingsToolNotices {}

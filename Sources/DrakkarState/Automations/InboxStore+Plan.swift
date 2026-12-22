@@ -10,7 +10,7 @@ extension InboxStore {
         if let chosen { return chosen }
         guard let path = item.projectPath else { throw .needsProject }
         guard let host = itemMachines[item.id] else { return URL(filePath: path, directoryHint: .isDirectory) }
-        guard let root = app?.knownProjects.projectRoot(ofPlaceAt: path, on: host) else {
+        guard let root = app?.knownProjectsList.projectRoot(ofPlaceAt: path, on: host) else {
             throw .refused(reason: "\((path as NSString).lastPathComponent) isn't a project Drakkar knows here.")
         }
         return root
@@ -23,8 +23,8 @@ extension InboxStore {
     /// item's server for a server's, once the window opened it.
     private func store(for id: UUID, in project: ProjectStore) async throws(InboxActionError) -> ProjectStore {
         guard let host = itemMachines[id] else { return project }
-        let machine = app?.machines.serverName(of: host) ?? "the server"
-        guard app?.knownProjects.placePath(ofProjectAt: project.project.root, on: host) != nil else {
+        let machine = app?.machinesApp.machines.serverName(of: host) ?? "the server"
+        guard app?.knownProjectsList.placePath(ofProjectAt: project.project.root, on: host) != nil else {
             throw .refused(reason: "\(project.project.name) isn't on \(machine).")
         }
         guard let place = await livePlace(of: project, on: host) else {
@@ -87,7 +87,7 @@ extension InboxStore {
         guard point.taken == nil else { return }
         let root = try root(for: item, chosen: project)
         try await takingPoint(index, of: id) { () async throws(InboxActionError) in
-            let backlog = app.backlogs.backlog(atRoot: root)
+            let backlog = app.backlogsOfInbox.backlog(atRoot: root)
             await backlog.load()
             do throws(BacklogError) {
                 let task = try backlog.add(title: point.title, body: point.detail ?? "")
@@ -112,7 +112,7 @@ extension InboxStore {
             let path = taken.projectPath
         else { throw .noSuchPoint }
         try await takingPoint(index, of: id) { () async throws(InboxActionError) in
-            let backlog = app.backlogs.backlog(atRoot: URL(filePath: path, directoryHint: .isDirectory))
+            let backlog = app.backlogsOfInbox.backlog(atRoot: URL(filePath: path, directoryHint: .isDirectory))
             await backlog.load()
             do throws(BacklogError) {
                 _ = try backlog.delete(number)
@@ -147,7 +147,9 @@ extension InboxStore {
         guard point.taken == nil else { return }
         let root = try root(for: item, chosen: project)
         try await takingPoint(index, of: id) { () async throws(InboxActionError) in
-            guard let opened = await app.open(root, focus: false) else { throw Self.beingErased(root, in: app) }
+            guard let opened = await app.open(root, in: nil, focus: false) else {
+                throw Self.beingErased(root, in: app)
+            }
             // Re-check after await: the project may have closed while it loaded.
             guard !opened.isClosed else { return }
             // A server's item has its agent on that server.
@@ -248,7 +250,7 @@ extension InboxStore {
     func reconcileTakenPoints() async {
         guard let app else { return }
         for point in items.flatMap(\.planPoints) {
-            if let batch = point.released?.batch, !app.workspaceTrash.trash.keeps(batch) { record(.batchPurged(batch)) }
+            if let batch = point.released?.batch, !app.trash.keeps(batch) { record(.batchPurged(batch)) }
             if let taken = point.taken, let path = taken.workspacePath, await isWorkspaceGone(of: taken, app: app) {
                 record(.deleted(workspace: PathKey.normalized(path), batch: nil))
             }
@@ -258,7 +260,7 @@ extension InboxStore {
     /// True when the folder of a point's workspace is gone for good from a project still there.
     ///
     /// Asks the disk, not the project's rows: a project needn't be open, nor have read its worktrees yet.
-    private func isWorkspaceGone(of taken: InboxPlanPoint.Taken, app: AppStore) async -> Bool {
+    private func isWorkspaceGone(of taken: InboxPlanPoint.Taken, app: any InboxApp) async -> Bool {
         guard !taken.isMerged, let path = taken.workspacePath, let root = taken.projectPath else { return false }
         let rootURL = URL(filePath: root, directoryHint: .isDirectory)
         let folder = URL(filePath: path, directoryHint: .isDirectory)
@@ -271,8 +273,8 @@ extension InboxStore {
         let key = PathKey.normalized(folder)
         // Its Delete tells of itself when it ends; Undo can still bring the folder back; a row with a missing
         // folder stays until the user forgets it.
-        if app.workspaceTrash.trash.keepsWorkspace(at: key) { return false }
-        return !app.appWindows.stores(at: rootURL).contains { store in
+        if app.trash.keepsWorkspace(at: key) { return false }
+        return !app.windowsOfInbox.stores(at: rootURL).contains { store in
             store.removals.finishingByUser.contains(key) || store.copies.contains { PathKey.normalized($0.path) == key }
         }
     }
@@ -289,7 +291,7 @@ extension InboxStore {
 
     private func openWorkspace(atPath path: String, projectPath root: String) {
         let rootURL = URL(filePath: root, directoryHint: .isDirectory)
-        guard let app, let store = app.appWindows.project(at: rootURL) else { return }
+        guard let app, let store = app.windowsOfInbox.project(at: rootURL) else { return }
         bringForward(store)
         store.viewState.mode = .workspaces
         if let workspace = store.workspace(at: URL(filePath: path, directoryHint: .isDirectory)),
@@ -322,7 +324,9 @@ extension InboxStore {
         // `open` would make a project of a folder that isn't there.
         guard await app.folderExists(root) else { throw folderAway(of: taken.project, at: path) }
         try await takingPoint(index, of: id) { () async throws(InboxActionError) in
-            guard let store = await app.open(root, focus: false) else { throw Self.beingErased(root, in: app) }
+            guard let store = await app.open(root, in: nil, focus: false) else {
+                throw Self.beingErased(root, in: app)
+            }
             // Another click may be opening it: with its tabs not placed yet, a live pane would look closed.
             await store.tabState.untilOpened()
             // Re-check after await: the project may have closed, and the point moved to another session.
@@ -374,8 +378,8 @@ extension InboxStore {
 
     private func bringForward(_ store: ProjectStore) {
         guard let app else { return }
-        for project in app.appWindows.projects { project.viewState.closeInbox() }
-        app.appWindows.select(store)
+        for project in app.windowsOfInbox.projects { project.viewState.closeInbox() }
+        app.windowsOfInbox.select(store, keepsInbox: false)
     }
 
     private func folderAway(of name: String, at path: String) -> InboxActionError {
@@ -383,9 +387,9 @@ extension InboxStore {
     }
 
     /// Why the project at `root` did not open: it is being moved to the Trash.
-    private static func beingErased(_ root: URL, in app: AppStore) -> InboxActionError {
+    private static func beingErased(_ root: URL, in app: any InboxApp) -> InboxActionError {
         let refusal =
-            app.projectTrash.purgeRefusal(at: root, on: nil)
+            app.purgesOfInbox.purgeRefusal(at: root, on: nil)
             ?? .beingErased(project: root.lastPathComponent, server: nil)
         return .refused(reason: WelcomeStore.words(of: refusal, root) + ".")
     }

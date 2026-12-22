@@ -3,24 +3,37 @@ import DrakkarProtocol
 import Foundation
 import Observation
 
+@MainActor
+protocol FileSendPlace: AnyObject {
+    var project: Project { get }
+    var placeClient: HostClient? { get }
+}
+
+extension ProjectStore: FileSendPlace {}
+
+@MainActor
+protocol FileSendProject: AnyObject {
+    var project: Project { get }
+    var notice: ProjectNotice? { get set }
+    var windowApp: (any ProjectWindowApp)? { get }
+    func sendPlace(on hostId: HostID) -> (any FileSendPlace)?
+}
+
+extension ProjectStore: FileSendProject {
+    func sendPlace(on hostId: HostID) -> (any FileSendPlace)? { placeStore(on: hostId) }
+}
+
 /// One side of Send to <machine>: a copy of the project on one machine.
 package struct FileSendEnd {
     /// The machine, as the words of the send name it.
     package var machine: FileSendTarget
     /// The project's store there, whose host reads or writes the files; `nil` once the project has no place there.
-    package var store: ProjectStore?
+    var store: (any FileSendPlace)?
     /// The copy's folder: a main checkout, a workspace, a repository of a folder of several.
     package var root: URL
     /// The path of ``root`` from the folder of the place, which Show on <machine> opens: empty for the place
     /// itself, `api/` for a repository of a folder of several.
     package var placePrefix = ""
-
-    package init(machine: FileSendTarget, store: ProjectStore?, root: URL, placePrefix: String = "") {
-        self.machine = machine
-        self.store = store
-        self.root = root
-        self.placePrefix = placePrefix
-    }
 }
 
 /// What a send takes, and from which copy.
@@ -63,13 +76,13 @@ package final class FileSender {
     /// The place it goes to is found again on Replace: one removed or made again while the question was open
     /// must not get the files at its old folder.
     private struct Asked {
-        weak var source: ProjectStore?
+        weak var source: (any FileSendPlace)?
         let sourceRoot: URL
         let target: FileSendTarget
         let placePrefix: String
         let shown: FileSendItem
         /// The project whose notices tell the outcome, whose places the send goes to.
-        weak var store: ProjectStore?
+        weak var store: (any FileSendProject)?
     }
 
     /// A send ready to write, or written, to one machine.
@@ -91,7 +104,7 @@ package final class FileSender {
     ///   - source: What goes, and from which copy.
     ///   - targets: The copies it goes to, each on another machine.
     ///   - store: The project whose notices tell the outcome; Show on <machine> opens its place there.
-    package func send(_ source: FileSendSource, to targets: [FileSendEnd], notifying store: ProjectStore) async {
+    func send(_ source: FileSendSource, to targets: [FileSendEnd], notifying store: any FileSendProject) async {
         var went: [Planned] = []
         var same: [Planned] = []
         for target in targets {
@@ -146,7 +159,7 @@ package final class FileSender {
         self.request = queue.isEmpty ? nil : queue.removeFirst()
         guard confirmed, let store = held.store else { return false }
         // Re-check after the user's answer: the place there now, not the one the question compared with.
-        guard let place = store.placeStore(on: held.target.hostId), let from = held.source?.placeClient,
+        guard let place = store.sendPlace(on: held.target.hostId), let from = held.source?.placeClient,
             let to = place.placeClient
         else {
             tell(failed: request.item, to: request.target, "", on: store)
@@ -191,7 +204,7 @@ package final class FileSender {
         _ plan: FileSendPlan,
         of source: FileSendSource,
         to target: FileSendEnd,
-        notifying store: ProjectStore
+        notifying store: any FileSendProject
     ) async -> Bool {
         let activity = begin(source.item, to: target.machine, plan: plan, on: store)
         defer { activity?.end() }
@@ -207,9 +220,12 @@ package final class FileSender {
     /// Shows the send of `item` to `target` in the corner of the status bar while it goes.
     ///
     /// - Returns: The activity; `nil` once the project is closed.
-    private func begin(_ item: FileSendItem, to target: FileSendTarget, plan: FileSendPlan, on store: ProjectStore)
-        -> ActivityHandle?
-    {
+    private func begin(
+        _ item: FileSendItem,
+        to target: FileSendTarget,
+        plan: FileSendPlan,
+        on store: any FileSendProject
+    ) -> ActivityHandle? {
         store.windowApp?.activitiesApp.activities.begin(
             "Sending \(item.shown) to \(target.name)",
             on: target.isThisMac ? .thisMac : .server(target.name),
@@ -230,7 +246,12 @@ package final class FileSender {
     }
 
     /// `Sent .env.testing to dev-1, nas` with Show on the first of them.
-    private func tell(_ sent: Sent, to targets: [FileSendTarget], _ plan: FileSendPlan, on store: ProjectStore) {
+    private func tell(
+        _ sent: Sent,
+        to targets: [FileSendTarget],
+        _ plan: FileSendPlan,
+        on store: any FileSendProject
+    ) {
         guard let first = targets.first else { return }
         let show = FileSendShow(
             hostId: first.hostId,
@@ -251,12 +272,12 @@ package final class FileSender {
 
     /// Tells each of `targets` that sending `item` failed before it began: the machine it goes from, `source`, could
     /// not say what it takes.
-    package func tell(
+    func tell(
         failedReading item: FileSendItem,
         on source: FileSendTarget,
         to targets: [FileSendTarget],
         _ error: any Error,
-        notifying store: ProjectStore
+        notifying store: any FileSendProject
     ) {
         for target in targets {
             let reason = Self.reason(FileSendFailure.source(error), from: source.name, to: target.name)
@@ -265,7 +286,12 @@ package final class FileSender {
     }
 
     /// `Couldn’t send .env* to dev-1` with why; an empty `reason` says the project has no place there.
-    private func tell(failed item: FileSendItem, to target: FileSendTarget, _ reason: String, on store: ProjectStore) {
+    private func tell(
+        failed item: FileSendItem,
+        to target: FileSendTarget,
+        _ reason: String,
+        on store: any FileSendProject
+    ) {
         store.notice = .filesSent(
             FilesSentNotice(
                 tone: .error,

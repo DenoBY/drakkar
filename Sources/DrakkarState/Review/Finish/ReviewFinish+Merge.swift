@@ -35,10 +35,10 @@ extension ReviewFinish {
     func mergeFacts(of workspace: WorkspaceModel) async throws -> MergeFacts? {
         guard let project, let app else { throw CancellationError() }
         // A base checked out nowhere is merged into only once read as a local branch: the menu reads the same.
-        await project.gitState.readLocalBranches()
+        await project.localBranches.readLocalBranches()
         let request = try await mergeRequest(of: workspace, caller: "")
         let read: MergeDialogFacts
-        switch try await app.deletes.hostDeletes(of: project).mergeFacts(request) {
+        switch try await app.deletes.hostDeletes(on: project.services).mergeFacts(request) {
         case .facts(let facts): read = facts
         case .noBranch: return nil
         case .failed(let failure): throw failure.git ?? HostReadFailure(description: failure.reason)
@@ -47,7 +47,7 @@ extension ReviewFinish {
             read: windowSpelling(read),
             of: workspace,
             unsentNotes: delegate?.notebook.notes(of: workspace).count ?? 0,
-            unsaved: project.tabState.unsavedFiles(at: [PathKey.normalized(workspace.path)], nested: true)
+            unsaved: project.finishTabs.unsavedFiles(at: [PathKey.normalized(workspace.path)], nested: true)
         )
     }
 
@@ -68,7 +68,7 @@ extension ReviewFinish {
             workspace: delete.workspace,
             caller: caller,
             told: delete.told,
-            sessionTitle: project?.tabState.tab(for: workspace)?.agentPane?.sessionTitle,
+            sessionTitle: project?.finishTabs.tab(for: workspace)?.agentPane?.sessionTitle,
             names: project?.mergePlaceNames() ?? [:],
             parentName: project?.mergeParent(of: workspace)?.name
         )
@@ -83,12 +83,12 @@ extension ReviewFinish {
         merging revision: String,
         into target: String,
         in folder: URL,
-        of store: ProjectStore? = nil
+        of store: (any ReviewFinishProject)? = nil
     ) async throws -> MergeRefusal? {
         guard let project = store ?? project else { throw CancellationError() }
         let git = project.services.git
         var roots = project.services.agents.presets.map(\.path)
-        roots += project.settings.snapshot().sync.filter { !roots.contains($0) }
+        roots += project.syncedLines.snapshot().sync.filter { !roots.contains($0) }
         let added = try await git.symbolicLinks(roots, at: revision, in: folder)
         guard !added.isEmpty else { return nil }
         let kept = try await git.symbolicLinks(roots, at: target, in: folder)
@@ -122,7 +122,7 @@ extension ReviewFinish {
             return
         }
         let key = PathKey.normalized(workspace.path)
-        guard project.removals.finishingByUser.insert(key).inserted else {
+        guard project.finishRemovals.finishingByUser.insert(key).inserted else {
             closeDialog()
             notice = Self.busyNotice(workspace, "not merged")
             return
@@ -130,7 +130,7 @@ extension ReviewFinish {
         isRunning = true
         defer {
             isRunning = false
-            project.removals.finishingByUser.remove(key)
+            project.finishRemovals.finishingByUser.remove(key)
         }
         await merge(facts, way: way, deleteAfter: deleteAfter, generation: generation)
     }
@@ -224,7 +224,7 @@ extension ReviewFinish {
         let done: MergeDone
         do {
             defer { if mergingInHost?.id == id { mergingInHost = nil } }
-            done = try await app.deletes.hostDeletes(of: project).merge(params, undo: app.workspaceTrash.trash.undo)
+            done = try await app.deletes.hostDeletes(on: project.services).merge(params, undo: app.trash.undo)
         } catch {
             dismiss(generation)
             let detail = ErrorText.of(error)
@@ -369,7 +369,7 @@ extension ReviewFinish {
         let workspace = facts.workspace
         if let tip = went.tip { workspace.markMerged(tip: tip, commit: went.commit) }
         // Told even when reading the merge commit failed: the merge went through.
-        project.noteMergedInBacklog(workspace, commit: workspace.mergeCommit)
+        project.noteMergedInBacklog(workspace, commit: workspace.mergeCommit, wholeGroup: false)
         var merged = MergedWorkspace()
         merged.agentFiles = await countMergeCarry(went.carried, of: workspace)
         merged.stash = went.stash
@@ -416,7 +416,7 @@ extension ReviewFinish {
             workspace.syncsAgentFiles = true
             workspace.agentFilesElsewhere = false
         }
-        project.agentCopies.showCarry(
+        project.finishAgentFiles.showCarry(
             carried.carry,
             of: workspace.path,
             name: workspace.name,
@@ -439,7 +439,7 @@ extension ReviewFinish {
     private func countMergeCarry(_ carried: CarriedAgentFiles?, of workspace: WorkspaceModel) async -> Int {
         guard let project else { return 0 }
         return await project.holdingNotices {
-            await project.agentCopies.agentFileCheckTask?.value
+            await project.finishAgentFiles.agentFileCheckTask?.value
             if let carried { return showMergeCarry(carried, of: workspace) }
             return takeShownCarry(of: workspace)
         }
@@ -543,10 +543,10 @@ extension ReviewFinish {
     private func take(_ done: DeleteDone, retired: DeletingInHost.Retired?, of facts: MergeFacts) async
         -> DeleteAfterMerge
     {
-        guard let project, let app else { return .kept(nil) }
+        guard project != nil, let app else { return .kept(nil) }
         let workspace = facts.workspace
         if let carried = done.carried {
-            project.agentCopies.showCarry(carried.carry, of: workspace.path, name: workspace.name, base: carried.base)
+            showCarried(carried, of: workspace)
         }
         switch done.outcome {
         case .kept(let refusal):

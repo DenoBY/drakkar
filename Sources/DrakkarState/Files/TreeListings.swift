@@ -30,6 +30,13 @@ protocol TreeListingsDelegate: AnyObject {
     func conflictStateChanged(in copy: URL)
 }
 
+@MainActor
+protocol TreeListingsProject: AnyObject {
+    var model: ProjectModel { get }
+}
+
+extension ProjectStore: TreeListingsProject {}
+
 // `@MainActor` is spelled out for the isolated deinit, as on `FileLanguageServers`.
 /// What the Files tree knows of each copy of a project, and the watch on the disk that keeps it current: git's lists
 /// and status, the folders read from disk and the files inside ignored folders.
@@ -62,7 +69,7 @@ package final class TreeListings {
     /// The files whose tree the listings are.
     @ObservationIgnored weak var delegate: (any TreeListingsDelegate)?
     /// The project whose copies are listed; the listings do not keep it alive.
-    @ObservationIgnored private(set) weak var project: ProjectStore?
+    @ObservationIgnored private(set) weak var project: (any TreeListingsProject)?
     /// What the tree knows of each copy, by its root.
     package internal(set) var listings: [URL: Listing] = [:]
     /// Folders per copy whose first read is slow enough for the tree to say Loading….
@@ -101,9 +108,9 @@ package final class TreeListings {
 
     nonisolated static let log = DrakkarLog(.editor)
 
-    init(project: ProjectStore, files: any ProjectFiles) {
+    init(project: any TreeListingsProject, files: any ProjectFiles) {
         self.project = project
-        services = project.services
+        services = project.model.services
         self.files = files
     }
 
@@ -150,13 +157,15 @@ package final class TreeListings {
     /// copies change: workspaces live in `~/.drakkar/worktrees` by default, which the project folder's
     /// stream does not see.
     private func followCopies(generation: Int) {
-        guard isWatching, generation == watchGeneration, let delegate, let project else { return }
+        guard isWatching, generation == watchGeneration, let delegate, let root = project?.model.project.root else {
+            return
+        }
         let roots = withObservationTracking {
-            [project.project.root] + delegate.copies.filter { $0.availability == .present }.map(\.path)
+            [root] + delegate.copies.filter { $0.availability == .present }.map(\.path)
         } onChange: { [weak self] in
             Task { @MainActor in self?.followCopies(generation: generation) }
         }
-        let rootKey = Self.watchKey(project.project.root)
+        let rootKey = Self.watchKey(root)
         var wanted: [String: URL] = [:]
         // The project folder's stream already sees the copies inside it.
         for root in roots where !PathKey.isStrictlyInside(Self.watchKey(root), rootKey) {
@@ -187,7 +196,7 @@ package final class TreeListings {
         delegate.diskChanged(events)
         let documents = delegate.tabs.map { (id: $0.id, path: $0.url.path(percentEncoded: false)) }
         let copies = Array(listings.keys)
-        let onThisMac = !(project?.isServerPlace ?? false)
+        let onThisMac = !(project?.model.isServerPlace ?? false)
         // Resolving symlinks touches the disk: it runs off the main actor, once per batch.
         Task { [weak self] in
             let affected = await Self.affected(by: events, documents: documents, copies: copies, onThisMac: onThisMac)
@@ -362,7 +371,7 @@ package final class TreeListings {
         if listings[copy] != listing { listings[copy] = listing }
         if status != nil { delegate?.conflictStateChanged(in: copy) }
         if listing.isListed, ignoredChanged || ignoredFilesTasks[copy] == nil { loadIgnoredFiles(in: copy) }
-        return copy == project?.main.path && listing.head != headBefore
+        return copy == project?.model.main.path && listing.head != headBefore
     }
 
     /// Git's lists of a copy's files; `nil` without `again`, when the lists the tree has stand.

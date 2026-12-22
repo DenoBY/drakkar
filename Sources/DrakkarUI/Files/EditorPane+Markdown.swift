@@ -65,7 +65,7 @@ extension EditorPane {
         }
         modeSwitch?.mode = mode
         modeSwitch?.previewName = document.isTable ? "table" : "preview"
-        let keymap = store.project?.windowApp?.settings.keymap ?? [:]
+        let keymap = project?.windowApp?.settings.keymap ?? [:]
         modeSwitch?.cycleKeys = Keymap.keys(ofCommand: "markdownPreview", in: keymap)
         if mode != markdownMode { switchMode(to: mode) }
         if document.isTable { followDelimiter() }
@@ -149,7 +149,7 @@ extension EditorPane {
 
     private func makeSVGViewer() {
         let viewer = PictureViewer(kind: .svg)
-        viewer.keymap = { [weak store] in store?.project?.windowApp?.settings.keymap ?? [:] }
+        viewer.keymap = { [weak project] in project?.windowApp?.settings.keymap ?? [:] }
         viewer.onFacts = { [weak self] facts in
             guard let self else { return }
             self.store.viewerShowed(facts, in: self.document)

@@ -36,7 +36,7 @@ package final class ConnectionsStore {
     /// The sign-ins of this Mac and of the servers to the MCP servers that ask for one.
     package let signIns: ConnectionSignInsStore
 
-    @ObservationIgnored weak var app: AppStore?
+    @ObservationIgnored weak var app: (any ConnectionsApp)?
     @ObservationIgnored private let services: AutomationServices?
     @ObservationIgnored private let adapters: AgentAdapterSet
     @ObservationIgnored private let environment: [String: String]
@@ -152,7 +152,8 @@ package final class ConnectionsStore {
 
     /// The automations of this Mac that use the connection `name`, by their names.
     func macAutomations(using name: String) -> [String] {
-        (app?.automations.ownEntries ?? []).compactMap(\.automation).filter { Self.uses($0, name) }.map(\.name)
+        let entries = app?.automationsOfConnections.ownEntries ?? []
+        return entries.compactMap(\.automation).filter { Self.uses($0, name) }.map(\.name)
     }
 
     /// The connections `automation` uses, with a tool on or taking its secret, by their names.
@@ -161,7 +162,7 @@ package final class ConnectionsStore {
     }
 
     private func entries(using name: String) -> [AutomationEntry] {
-        (app?.automations.entries ?? []).filter { entry in
+        (app?.automationsOfConnections.entries ?? []).filter { entry in
             entry.automation.map { Self.uses($0, name) } ?? false
         }
     }
@@ -195,7 +196,7 @@ package final class ConnectionsStore {
     /// The name of the project at `path`, as its tab shows it.
     package func projectName(at path: String) -> String {
         let root = URL(filePath: path, directoryHint: .isDirectory)
-        return app?.knownProjects.knownProject(at: root)?.name ?? root.lastPathComponent
+        return app?.knownProjectsList.knownProject(at: root)?.name ?? root.lastPathComponent
     }
 
     /// Whether an agent or an automation of `reach` reaches the connection `name`.
@@ -231,7 +232,7 @@ package final class ConnectionsStore {
     /// The names of the projects `binding` holds, as the page lists them: in the order of the tabs, a project not open
     /// by its folder's name.
     package func bindingNames(of binding: ConnectionBinding) -> [String] {
-        let open = (app?.appWindows.projects ?? []).compactMap {
+        let open = (app?.windowsApp.projects ?? []).compactMap {
             ConnectionReach.key(Self.projectPath(of: $0.project.root))
         }
         let rank = Dictionary(open.enumerated().map { ($1, $0) }) { first, _ in first }
@@ -839,7 +840,7 @@ package final class ConnectionsStore {
         app?.noticeCenter.post(
             .automation(.callFailed(connection: name, reason: failure.short)),
             category: .app,
-            in: app?.appWindows.isSettingsInFront == true ? .settings : app?.appNoticeWindow
+            in: app?.settingsOrAppNoticeWindow
         )
     }
 
@@ -960,7 +961,7 @@ package final class ConnectionsStore {
         app.noticeCenter.post(
             .automation(.connectionDeleted(name: name, stopped: stopped)),
             category: nil,
-            in: app.appWindows.isSettingsInFront ? .settings : app.appNoticeWindow,
+            in: app.settingsOrAppNoticeWindow,
             actionsLastUntil: app.noticeCenter.now + .seconds(max(0, until.timeIntervalSinceNow))
         )
     }
@@ -1038,7 +1039,7 @@ package final class ConnectionsStore {
 
     /// Keeps the automations that use renamed connections working: their tools and secret go by the full names.
     private func followRenames(_ renames: [ConnectionRename]) async {
-        guard let automations = app?.automations, !renames.isEmpty else { return }
+        guard let automations = app?.automationsOfConnections, !renames.isEmpty else { return }
         for entry in automations.entries {
             guard var automation = entry.automation else { continue }
             let was = automation

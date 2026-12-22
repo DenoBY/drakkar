@@ -16,7 +16,7 @@ extension AgentWorkspaceBroker {
         let tool = DrakkarMCPTools.createWorkspaces
         guard let app, let found = info(forAgent: agentID) else { return refusal(forAgent: agentID) }
         await app.services.preferences?.flush()
-        await app.workspaceGroups.records.flush()
+        await app.groupRecords.flush()
         for store in [found.project] + found.project.members { await store.services.workspaceRuns.saved() }
         // Re-check after await: the pane may have closed or retired meanwhile, or moved to another workspace's tab.
         guard let info = info(forAgent: agentID) else { return refusal(forAgent: agentID) }
@@ -126,7 +126,7 @@ extension AgentWorkspaceBroker {
         case .finished(.success(let child)):
             // By path: a refresh may list the child with a new model.
             let key = PathKey.normalized(child.workspace.path)
-            let listed = app?.appWindows.allStores.lazy.compactMap { store in
+            let listed = app?.allStores.lazy.compactMap { store in
                 store.workspaces.first { PathKey.normalized($0.path) == key }.map { (store: store, workspace: $0) }
             }.first
             return .added(
@@ -150,7 +150,7 @@ extension AgentWorkspaceBroker {
                 PathKey.normalized(item.project) == PathKey.normalized(window.project.root)
                 ? window : window.projectStore(at: item.project)
             guard let store else { continue }
-            app.appNotices.showNotSetUp(store, in: window, agent: agent, made: item.made, notCopied: item.notCopied)
+            app.toolNotices.showNotSetUp(store, in: window, agent: agent, made: item.made, notCopied: item.notCopied)
         }
     }
 

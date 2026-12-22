@@ -11,6 +11,7 @@ final class ProjectRowMenu {
     static let width = Scale.length(230)
 
     private let welcome: WelcomeStore
+    private let app: any ProjectRowApp
     private let machines: MachinesModel?
     /// The window the menu and its dialogs show in.
     private weak var window: NSWindow?
@@ -29,10 +30,15 @@ final class ProjectRowMenu {
     /// Runs before a dialog of the menu shows over the window.
     var onDialog: (() -> Void)?
 
-    private var app: AppStore { welcome.app }
-
-    init(welcome: WelcomeStore, machines: MachinesModel?, window: NSWindow, noticeWindow: NoticeWindow) {
+    init(
+        welcome: WelcomeStore,
+        app: any ProjectRowApp,
+        machines: MachinesModel?,
+        window: NSWindow,
+        noticeWindow: NoticeWindow
+    ) {
         self.welcome = welcome
+        self.app = app
         self.machines = machines
         self.window = window
         self.noticeWindow = noticeWindow

@@ -29,7 +29,7 @@ struct SessionListViewBenchmarks {
         var screen: SessionListScreen?
         let clock = ContinuousClock()
         let start = clock.now
-        let made = SessionListScreen(store: store)
+        let made = SessionListScreen(store: store, project: project.store)
         screen = made
         host.addSubview(made)
         made.frame = host.bounds

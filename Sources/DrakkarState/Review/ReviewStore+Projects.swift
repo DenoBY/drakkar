@@ -88,11 +88,11 @@ extension ReviewStore {
     package var projectsSignature: [Int] {
         guard let project, let target else { return [] }
         return targetProjects.flatMap { place -> [Int] in
-            guard let store = project.store(of: place) else { return [] }
+            guard let store = project.reviewedRepository(of: place) else { return [] }
             let key = PathKey.normalized(place.folder)
             let copy = target.isMain ? store.main : store.copies.first { PathKey.normalized($0.path) == key }
             guard let copy else { return [] }
-            let uncommitted = copy.isMain ? store.gitState.uncommittedCount : copy.uncommittedCount ?? -1
+            let uncommitted = copy.isMain ? store.reviewGit.uncommittedCount : copy.uncommittedCount ?? -1
             return [copy.gitRevision, uncommitted, copy.additions, copy.deletions, copy.changedFiles]
         }
     }
@@ -222,9 +222,10 @@ extension ReviewStore {
     /// The branches the base list of a project offers below its found base, as ``baseChoices()`` does for a
     /// copy of one.
     package func baseChoices(inProject prefix: String) async -> [BaseBranch] {
-        guard let project, let target, let slice = slice(of: prefix), let store = project.store(of: slice.project)
+        guard let project, let target, let slice = slice(of: prefix),
+            let store = project.reviewedRepository(of: slice.project)
         else { return [] }
-        let refs = await store.gitState.branchRefs()
+        let refs = await store.reviewGit.branchRefs()
         // Re-check after await: the review may have moved to another copy.
         guard self.target === target else { return [] }
         return Self.baseChoices(
@@ -240,8 +241,8 @@ extension ReviewStore {
     /// branch and origin's default branch.
     private func findBase(of place: CopyProject, isMain: Bool, branch: String?) async -> ReviewBase? {
         guard let project else { return nil }
-        let store = project.store(of: place)
-        let refs = await store?.gitState.branchRefs() ?? []
+        let store = project.reviewedRepository(of: place)
+        let refs = await store?.reviewGit.branchRefs() ?? []
         let defaultBranch = await readDefaultBranch(in: place.root, branch: branch)
         let lookup = ReviewBaseLookup(
             branch: branch,
@@ -328,7 +329,7 @@ extension ReviewStore {
             ? nil : project.groupMembers(of: workspace).first { $0.place == place && $0.worktree.isWorkspace }
         let mergeBranch =
             member.map { $0.store.mergeTarget(of: $0.worktree).branch }
-            ?? place.base ?? project.store(of: place)?.main.branch ?? "HEAD"
+            ?? place.base ?? project.reviewedRepository(of: place)?.main.branch ?? "HEAD"
         var commits: [Commit] = []
         if !workspace.isMain, let branch = status.branch {
             commits = try await git.log(LogQuery(scope: .revisions(["\(mergeBranch)..\(branch)"])), in: place.root)

@@ -69,7 +69,7 @@ struct WorkspaceSettingsMachinesTests {
         #expect(card.showsMachines)
         #expect(card.selected == 1)
         #expect(card.machine?.name == "dev-1" && card.machine?.inSentence == "dev-1")
-        #expect(card.form.project === fixture.dev)
+        #expect(card.shownStore === fixture.dev)
         let options = card.options
         #expect(options.map(\.label) == ["This Mac", "dev-1", "home-server"])
         #expect(options.map(\.icon) == [.mac, .server, .server])
@@ -99,7 +99,7 @@ struct WorkspaceSettingsMachinesTests {
         #expect(card.form.ownRows.contains { $0.title == ".env.local" })
         card.select(1)
         await card.form.firstRead()
-        #expect(card.form.project === fixture.dev)
+        #expect(card.shownStore === fixture.dev)
         #expect(card.form.sharedRows.map(\.title) == ["notes.md"])
         #expect(!card.form.ownRows.contains { $0.title == ".env.local" })
     }
@@ -113,7 +113,7 @@ struct WorkspaceSettingsMachinesTests {
         #expect(one.machine?.name == "This Mac")
         let unknown = WorkspaceSettingsMachines(project: fixture.mac, machines: [])
         #expect(!unknown.showsMachines && unknown.machine == nil)
-        #expect(unknown.form.project === fixture.mac)
+        #expect(unknown.shownStore === fixture.mac)
     }
 
     @Test("Each machine keeps its edits until Done, which saves every machine shown; an offline one is not picked")
@@ -126,7 +126,7 @@ struct WorkspaceSettingsMachinesTests {
         card.form.setup = "make mac"
         let mac = card.form
         card.select(1)
-        #expect(card.form.project === fixture.dev)
+        #expect(card.shownStore === fixture.dev)
         #expect(card.form.setup.isEmpty)
         #expect(fixture.mac.settings.openCount == 0 && fixture.dev.settings.openCount == 1)
         card.form.setup = "make dev"

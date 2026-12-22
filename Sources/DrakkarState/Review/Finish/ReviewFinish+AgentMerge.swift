@@ -95,7 +95,7 @@ extension ReviewFinish {
             return MCPToolResult(text: report.answer(undo: TrashKeeper.undoWindow), isError: true)
         }
         let key = PathKey.normalized(workspace.path)
-        let holds = !isRunning && project.removals.finishingByUser.insert(key).inserted
+        let holds = !isRunning && project.finishRemovals.finishingByUser.insert(key).inserted
         var facts = WorkspaceChangeFacts(workspace: key)
         if holds {
             isRunning = true
@@ -105,7 +105,7 @@ extension ReviewFinish {
         defer {
             if holds {
                 isRunning = false
-                project.removals.finishingByUser.remove(key)
+                project.finishRemovals.finishingByUser.remove(key)
             }
         }
         var call = AgentMergeCall(
@@ -128,7 +128,7 @@ extension ReviewFinish {
         let answer: AgentToolAnswer
         do throws(HostError) {
             // The host reads the Review dialogs open now, not those the window told before the user closed one.
-            await app.agentRuns.agentPlacements.sent()
+            await app.deletes.agentPlacements.sent()
             answer = try await ask(facts)
         } catch {
             return await lost(error, call, asked: asked, asksDelete: facts.merge != nil)
@@ -166,7 +166,7 @@ extension ReviewFinish {
             facts.hold = .held(.gone)
             return facts
         }
-        let undo = HostWorkspaceDeletes.seconds(of: app.workspaceTrash.trash.undo)
+        let undo = HostWorkspaceDeletes.seconds(of: app.trash.undo)
         facts.merge = WorkspaceChangeFacts.Merge(request: .workspace(request), delete: call.id, undoSeconds: undo)
         if call.deleteAfter {
             askedInHost.insert(call.id)
@@ -335,7 +335,7 @@ extension ReviewFinish {
         if tabs.contains(where: { !asked.contains($0.id) }) { return .tabOpenedSinceAsked }
         let others = tabs.filter { tab in !tab.orderedPanes.contains { $0.agentID == paneID } }
         let foregrounds = center?.delegate?.foregrounds(in: others) ?? [:]
-        let programs = others.compactMap { project.tabState.runningPrograms(in: $0, foregrounds: foregrounds) }
+        let programs = others.compactMap { project.finishTabs.runningPrograms(in: $0, foregrounds: foregrounds) }
         guard !programs.isEmpty else { return nil }
         return .programRunning(programs.flatMap(\.names))
     }

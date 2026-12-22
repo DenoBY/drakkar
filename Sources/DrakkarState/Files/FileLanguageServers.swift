@@ -30,6 +30,21 @@ protocol FileLanguageServersDelegate: AnyObject {
     func fail(_ title: String, _ error: any Error)
 }
 
+@MainActor
+protocol FileLanguageServersProject: AnyObject {
+    var project: Project { get }
+    var notice: ProjectNotice? { get set }
+    var languageServerTrust: LanguageServerTrust { get }
+    var languageServersAllowed: Bool { get }
+    func allowLanguageServers()
+    var windowApp: (any ProjectWindowApp)? { get }
+    func activityMachine(in app: any ProjectActivitiesApp) -> ActivityMachine
+}
+
+extension ProjectStore: FileLanguageServersProject {
+    func activityMachine(in app: any ProjectActivitiesApp) -> ActivityMachine { app.activityMachine(of: self) }
+}
+
 // `@MainActor` on the class is spelled out, not left to the module default: Swift 6.3 with
 // `-enable-testing` in release loses that default when a test target reads the class and then
 // rejects the isolated deinit. Drop it once such a build passes without.
@@ -41,7 +56,7 @@ package final class FileLanguageServers {
     /// The files whose tabs the servers serve.
     @ObservationIgnored weak var delegate: (any FileLanguageServersDelegate)?
     /// The project whose files they are; the servers do not keep it alive.
-    @ObservationIgnored private(set) weak var project: ProjectStore?
+    @ObservationIgnored private(set) weak var project: (any FileLanguageServersProject)?
     /// The project's root, where its pool of servers runs; each server runs in the copy of its file.
     @ObservationIgnored let root: URL
     @ObservationIgnored private(set) var services: FilesServices
@@ -81,7 +96,7 @@ package final class FileLanguageServers {
     /// Crashes within three minutes after which a server is no longer started by itself.
     package static var crashLimit: Int { RestartPolicy.limit }
 
-    init(services: FilesServices, project: ProjectStore) {
+    init(services: FilesServices, project: any FileLanguageServersProject) {
         self.services = services
         self.project = project
         root = project.project.root

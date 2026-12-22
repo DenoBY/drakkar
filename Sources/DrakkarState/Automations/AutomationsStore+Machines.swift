@@ -183,7 +183,7 @@ extension AutomationsStore {
         mergeMachines()
         if serverAuthors[host] != found { serverAuthors[host] = found }
         keep(read, of: host)
-        app?.inbox.noteAutomationsChanged()
+        app?.inboxOfAutomations.noteAutomationsChanged()
         await tellOfChanges(in: read, on: host, automations, isFirstRead: isFirstRead)
     }
 
@@ -211,7 +211,7 @@ extension AutomationsStore {
             app?.noticeCenter.post(
                 .automation(.changed(automation: id, name: entry.displayName)),
                 category: .needsYou,
-                in: app?.appWindows.isSettingsInFront == true ? .settings : app?.appNoticeWindow
+                in: app?.settingsOrAppNoticeWindow
             )
         }
     }
@@ -237,17 +237,17 @@ extension AutomationsStore {
         serverAutomations[host] = source
         mergeRuns()
         runsRevision += 1
-        app?.inbox.noteRunsChanged()
+        app?.inboxOfAutomations.noteRunsChanged()
     }
 
     /// Keeps what was read of a server's automations, for while it does not answer.
     private func keep(_ read: [AutomationEntry], of host: HostID) {
-        guard let app else { return }
-        var cache = app.machines.caches[host] ?? MachineCache()
+        guard let machines = app?.machinesApp else { return }
+        var cache = machines.machines.caches[host] ?? MachineCache()
         guard cache.automations != read else { return }
         cache.automations = read
-        app.machines.caches[host] = cache
-        app.serverPlaces.keepCacheSoon(of: host)
+        machines.machines.caches[host] = cache
+        machines.keepCacheSoon(of: host)
     }
 
     /// Brings this Mac's rows and the servers' into one list: this Mac's first, then each server's by its name.

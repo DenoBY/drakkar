@@ -106,7 +106,7 @@ struct ClipWidthFilesTests {
         let window = Bench.window(with: FlippedView(), size: NSSize(width: 1000, height: 800))
         defer { window.close() }
         let actions = NoFilesActions()
-        let panel = QuickOpenPanel(store: files, actions: actions)
+        let panel = QuickOpenPanel(store: files, project: project.store, actions: actions)
         panel.show(in: window)
         let scroll = try innerScroll(in: panel)
         let list = try #require(scroll.documentView)

@@ -317,6 +317,7 @@ final class AppScreensHarness {
         }
         let controller = WelcomeWindowController(
             welcome: welcome,
+            app: store,
             version: "0.1.0",
             openFolder: {},
             openSettings: { [weak self] in self?.screens.openSettings(page: nil) },

@@ -32,11 +32,11 @@ import Foundation
 /// makes as it makes the user's, and shows the host's Delete of it as its own.
 @MainActor
 final class WorkspaceSettingsToolBroker {
-    weak var app: AppStore?
+    weak var app: (any WorkspaceSettingsToolApp)?
     /// Names and finds workspaces as the workspace tools do.
     let workspaces: AgentWorkspaceBroker
 
-    init(app: AppStore, workspaces: AgentWorkspaceBroker) {
+    init(app: any WorkspaceSettingsToolApp, workspaces: AgentWorkspaceBroker) {
         self.app = app
         self.workspaces = workspaces
     }
@@ -131,7 +131,11 @@ final class WorkspaceSettingsToolBroker {
     }
 
     /// `save_workspace_settings`, for the project its arguments name.
-    private func saveTool(_ arguments: [String: JSONValue], app: AppStore, for caller: Caller) async -> MCPToolResult {
+    private func saveTool(
+        _ arguments: [String: JSONValue],
+        app: any WorkspaceSettingsToolApp,
+        for caller: Caller
+    ) async -> MCPToolResult {
         let parsed: WorkspaceSettingsArguments
         switch WorkspaceSettingsArguments.parse(arguments) {
         case .success(let value): parsed = value
@@ -182,9 +186,11 @@ final class WorkspaceSettingsToolBroker {
         )
     }
 
-    private func save(_ arguments: WorkspaceSettingsArguments, app: AppStore, for caller: Caller) async
-        -> MCPToolResult
-    {
+    private func save(
+        _ arguments: WorkspaceSettingsArguments,
+        app: any WorkspaceSettingsToolApp,
+        for caller: Caller
+    ) async -> MCPToolResult {
         if let refusal = await Self.plainFolderRefusal(of: arguments, for: caller) { return .error(refusal) }
         var dropped = arguments.shared.map(\.path).filter(WorkspaceConfig.namesDrakkarFolder)
         var waiting = Waiting()
@@ -197,12 +203,12 @@ final class WorkspaceSettingsToolBroker {
         if case .set(let patterns) = arguments.copy {
             dropped += (patterns + arguments.synced).filter(WorkspaceConfig.namesDrakkarFolder)
             let candidates = arguments.synced.filter { !WorkspaceConfig.namesDrakkarFolder($0) }
-            synced = await Self.sorted(candidates, app: app, for: caller)
+            synced = await Self.sorted(candidates, for: caller)
             let copied = patterns.filter { !WorkspaceConfig.namesDrakkarFolder($0) }
             arguments.copy = .set(copied)
             arguments.synced = synced.saved
-            let shown = await Self.visibleFiles(of: caller.project.settings.snapshot().copy, app: app, for: caller)
-            waiting.files = await Self.visibleFiles(of: copied, app: app, for: caller)
+            let shown = await Self.visibleFiles(of: caller.project.settings.snapshot().copy, for: caller)
+            waiting.files = await Self.visibleFiles(of: copied, for: caller)
             waiting.widened = Set(
                 copied.filter { line in
                     !Set(waiting.files[line] ?? []).isSubset(of: shown[line] ?? [])
@@ -237,7 +243,7 @@ final class WorkspaceSettingsToolBroker {
         }
         if let undo = saved.undo {
             caller.project.settings.revision += 1
-            let change = app.appNotices.rememberWorkspaceSettings(undo, in: caller.root)
+            let change = app.settingsToolNotices.rememberWorkspaceSettings(undo, in: caller.root)
             notify(change, app: app, for: caller)
         }
         let answer = Self.answer(saved, waiting: waiting, dropped: dropped, synced: synced, folderNote: folderNote)
@@ -283,11 +289,11 @@ final class WorkspaceSettingsToolBroker {
     private func saveOnThisMac(
         _ arguments: WorkspaceSettingsArguments,
         waiting: Waiting,
-        app: AppStore,
+        app: any WorkspaceSettingsToolApp,
         for caller: Caller
     ) -> Saved {
         let widened = waiting.widened
-        let before = app.preferences.preferences(for: caller.root)
+        let before = app.preferencesApp.preferences(for: caller.root)
         var after = before
         after.workspaceSetupAnswered = true
         after.pendingSharedList = Self.asking(
@@ -371,7 +377,7 @@ final class WorkspaceSettingsToolBroker {
         _ arguments: WorkspaceSettingsArguments,
         waiting: Waiting,
         file: ReadFile,
-        app: AppStore,
+        app: any WorkspaceSettingsToolApp,
         for caller: Caller
     ) async throws -> Saved {
         let widened = waiting.widened
@@ -379,7 +385,7 @@ final class WorkspaceSettingsToolBroker {
         let waiting = waiting.rows
         let config = file.config
         let bytes = file.bytes
-        let known = app.preferences.preferences(for: caller.root).pendingCommands
+        let known = app.preferencesApp.preferences(for: caller.root).pendingCommands
         // A command the file already has, newline aside, stays as written: its approval still holds.
         let changes = PendingWorkspaceCommands.Command.allCases.reduce(
             into: [PendingWorkspaceCommands.Command: WorkspaceConfigChange<String>]()
@@ -438,7 +444,7 @@ final class WorkspaceSettingsToolBroker {
             setup != .unchanged || teardown != .unchanged || fullSetup != .unchanged || copy != .unchanged
             || sync != .unchanged || presets != .unchanged
         guard rewritesFile || !newRemovals.isEmpty || !restored.isEmpty || !asked.isEmpty else {
-            let marks = app.preferences.preferences(for: caller.root).pendingLines
+            let marks = app.preferencesApp.preferences(for: caller.root).pendingLines
             return Saved(undo: nil, note: Self.unchanged, waiting: waiting.filter { marks.contains($0.path) })
         }
         // Rewriting would change the file's format even with nothing to change in it.
@@ -458,7 +464,7 @@ final class WorkspaceSettingsToolBroker {
                 )
             ) ?? Data() : bytes
         // Read after the await: the preferences may have changed meanwhile.
-        let kept = app.preferences.preferences(for: caller.root)
+        let kept = app.preferencesApp.preferences(for: caller.root)
         let shared = Self.asking(asked, besides: kept.pendingSharedList, shared: kept.sharedCopyList)
         let pendingBefore = kept.pendingCommands
         var pendingWritten = pendingBefore
@@ -512,11 +518,15 @@ final class WorkspaceSettingsToolBroker {
     /// The lines `rows` the agent asks every machine to keep the same, sorted: those that wait, joined to the ones
     /// waiting before, and those shared already; why nothing is saved when the project is on one machine, or a line
     /// names more than one path or what each machine keeps its own. `.drakkar/workspace/` is left out.
-    private func sharedAsk(_ rows: [CopyRow], app: AppStore, for caller: Caller) -> Result<SharedAsk, Refusal> {
+    private func sharedAsk(
+        _ rows: [CopyRow],
+        app: any WorkspaceSettingsToolApp,
+        for caller: Caller
+    ) -> Result<SharedAsk, Refusal> {
         var ask = SharedAsk()
         let rows = rows.filter { !WorkspaceConfig.namesDrakkarFolder($0.path) }
         guard !rows.isEmpty else { return .success(ask) }
-        guard app.sharedFiles.machines(holding: caller.project).count > 1 else {
+        guard app.sharedFilesOfTools.machines(holding: caller.project).count > 1 else {
             return .failure(Refusal(message: WorkspaceSettingsWords.sharedOnOneMachine(caller.project.project.name)))
         }
         let agents = caller.project.services.agents
@@ -582,7 +592,7 @@ final class WorkspaceSettingsToolBroker {
     }
 
     /// Shows the save in the window of the caller's pane, unless its Workspace settings show the project.
-    private func notify(_ change: UUID, app: AppStore, for caller: Caller) {
+    private func notify(_ change: UUID, app: any WorkspaceSettingsToolApp, for caller: Caller) {
         guard caller.project.settings.openCount == 0,
             case .project(let window)? = app.noticeWindow(for: caller.place)
         else { return }
@@ -590,7 +600,7 @@ final class WorkspaceSettingsToolBroker {
         let workspace = caller.place.workspace(of: caller.tab)
         let name = workspace.isMain ? caller.place.mainName : workspace.name
         let project = caller.project.project.name
-        app.appNotices.showWorkspaceNotice(
+        app.settingsToolNotices.showWorkspaceNotice(
             WorkspaceNotice(
                 windowID: window,
                 project: caller.root,
@@ -608,7 +618,7 @@ final class WorkspaceSettingsToolBroker {
     ///
     /// In a folder without git every line naming one path counts as ignored, as in
     /// ``WorkspaceSettingsState/copyListFacts(for:copied:)``.
-    private static func sorted(_ paths: [String], app: AppStore, for caller: Caller) async -> SyncedLines {
+    private static func sorted(_ paths: [String], for caller: Caller) async -> SyncedLines {
         let files = caller.project.services.workspaceFiles
         let single = paths.filter(WorkspaceCopyList.namesOnePath)
         let ignored = caller.project.isPlainRoot ? Set(single) : await files.ignoredPaths(single, in: caller.root)
@@ -646,9 +656,7 @@ final class WorkspaceSettingsToolBroker {
     ///
     /// When git cannot tell, every line waits with no files named: copying checks again what git sees, so
     /// a line that brings none holds nothing back, while one that does stays out until Allow.
-    private static func visibleFiles(of lines: [String], app: AppStore, for caller: Caller) async
-        -> [String: [String]]
-    {
+    private static func visibleFiles(of lines: [String], for caller: Caller) async -> [String: [String]] {
         guard !lines.isEmpty, caller.project.repository.isGit else { return [:] }
         guard let visible = await caller.project.services.workspaceFiles.visibleCopyPaths(lines, in: caller.root) else {
             return Dictionary(lines.filter { !$0.isEmpty && !$0.hasPrefix("!") }.map { ($0, []) }) { first, _ in first }
