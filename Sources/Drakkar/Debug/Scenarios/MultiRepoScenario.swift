@@ -767,6 +767,17 @@ enum MultiRepoScenario {
             _ = try s.ui.button("Delete workspace…", in: window)
         }
         await s.shot("merged-review", of: window)
+        try await s.step("Click Delete workspace… under the files", within: .seconds(30)) {
+            try s.user.press(try s.ui.button("Delete workspace…", in: window))
+        } expect: {
+            _ = try s.ui.requireDialog("Delete workspace", in: window)
+        }
+        try await s.step("Click Cancel") {
+            let dialog = try s.ui.requireDialog("Delete workspace", in: window)
+            try s.user.press(try s.ui.button("Cancel", in: window, inside: dialog))
+        } expect: {
+            try s.check(s.ui.dialog("Delete workspace", in: window) == nil, "the dialog closed", got: "open")
+        }
     }
 
     /// ⌘9 reads every project's commits; Project › infra keeps infra's.

@@ -204,7 +204,7 @@ extension ReviewPanelView: WindowAskFirstDelegate {
         case .clearNotes: store.notebook.clearNotes()
         case .merge: Task { await store.finish.beginMerge(target) }
         case .push: screen.actions.finishItems(store, target).push.action?()
-        case .delete: Task { await store.finish.beginDelete(target) }
+        case .delete: screen.actions.delete(target)
         case .openTerminal: screen.project?.tabState.openShell(in: target)
         case .askToResolve:
             store.showGroupConflict(of: target)

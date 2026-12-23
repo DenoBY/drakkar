@@ -7,6 +7,8 @@ import DrakkarState
 struct ReviewActions {
     /// Merge and Push of a workspace as the menu of the panel's last line lists them.
     var finishItems: (ReviewStore, WorkspaceModel) -> (merge: MenuItem, push: MenuItem)
+    /// Opens Delete of a workspace, of one repository or of several.
+    var delete: (WorkspaceModel) -> Void
     /// Opens a file of a copy in an editor tab, at a one-based line when given.
     var openFile: (URL, Int?) -> Void
     /// What lives on which machine, and which of them do not answer; `nil` without servers.

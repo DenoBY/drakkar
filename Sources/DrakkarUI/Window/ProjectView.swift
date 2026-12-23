@@ -471,6 +471,12 @@ package final class ProjectView: FlippedView {
         logEdge.isHidden = gitLog == nil || isCovered
     }
 
+    override package func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        guard workHeight > 0 else { return }
+        project.viewState.fitsBothPanels = PanelLimits.changesHeight(nil, columnHeight: workHeight) != nil
+    }
+
     override package func layout() {
         super.layout()
         let barHeight = Metrics.statusBarHeight
@@ -493,9 +499,6 @@ package final class ProjectView: FlippedView {
             let column = NSRect(x: areaRight, y: 0, width: rightWidth, height: height)
             if right.files { filesPanel?.frame = column } else { rightColumn.frame = column }
             rightEdge.frame = NSRect(x: areaRight - (thickness - 1) / 2, y: 0, width: thickness, height: height)
-        }
-        if height > 0 {
-            project.viewState.fitsBothPanels = PanelLimits.changesHeight(nil, columnHeight: height) != nil
         }
         let areaWidth = max(0, areaRight - areaX)
         let logHeight: CGFloat = gitLog == nil ? 0 : PanelLimits.gitLogHeight(wantedLogHeight, areaHeight: height)

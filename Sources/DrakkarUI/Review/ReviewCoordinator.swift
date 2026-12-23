@@ -114,6 +114,10 @@ package final class ReviewCoordinator {
                 return self?.finishItems(store: store, workspace: workspace, window: window)
                     ?? (MenuItem("Merge"), MenuItem("Push branch"))
             },
+            delete: { [weak self, weak project] workspace in
+                guard let project else { return }
+                self?.perform(.deleteWorkspace(project, workspace))
+            },
             openFile: { [weak self, weak project] url, line in
                 guard let project else { return }
                 self?.hooks?.perform(.openFileInEditor(project, url, line: line))
