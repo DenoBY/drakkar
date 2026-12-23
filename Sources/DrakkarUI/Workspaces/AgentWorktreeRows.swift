@@ -475,13 +475,6 @@ final class AgentCopyRow: Surface, DepthIndented {
         fatalError("init(coder:) is not supported")
     }
 
-    /// The name a row shows for a copy named `name` in `folder`: a subagent's id, which is all its folder
-    /// says that the row's place does not; any other name as it is, `agent-fix` on a branch among them.
-    static func shownName(_ name: String, folder: String, copyNames: [SubagentCopyNames]) -> String {
-        guard name == folder, let id = copyNames.agentID(name: name) else { return name }
-        return id
-    }
-
     /// Shows `copy` of `project` with its name, in the `columns` its group shares.
     func show(
         copy: WorkspaceModel,
@@ -491,11 +484,9 @@ final class AgentCopyRow: Surface, DepthIndented {
         hint: String? = nil,
         stateHint: String? = nil
     ) {
-        let agents = project.agents
-        let name = agents.copyRowName(branch: copy.branch, madeOn: copy.record.branch, folder: copy.folderName)
         show(
-            name: name,
-            shownName: Self.shownName(name, folder: copy.folderName, copyNames: agents.subagentCopyNames),
+            name: project.name(of: copy),
+            shownName: project.shortName(of: copy),
             state: display,
             columns: columns,
             hint: hint,

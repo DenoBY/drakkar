@@ -143,6 +143,16 @@ struct ReviewFinishLineTests {
         #expect(shown.review.finishLine == nil)
     }
 
+    @Test("Review names an agent's copy as its row does: by its folder, then by the branch its agent moved it onto")
+    func copyName() async throws {
+        let shown = try await shown(.agents)
+        #expect(shown.review.name(of: shown.copy) == "agent-a1")
+        #expect(shown.project.shortName(of: shown.copy) == "a1")
+        shown.copy.branch = "feature/io"
+        #expect(shown.review.name(of: shown.copy) == "feature/io")
+        #expect(shown.project.shortName(of: shown.copy) == "feature/io")
+    }
+
     @Test("An agent's copy opens a terminal with Delete beside; with notes both go to the menu")
     func agentsCopy() async throws {
         let shown = try await shown(.agents)

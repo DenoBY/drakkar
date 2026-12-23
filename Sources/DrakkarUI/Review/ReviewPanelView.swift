@@ -148,7 +148,8 @@ final class ReviewPanelView: Surface {
             dot: look.dot,
             word: status.dotTip(unseen: nil),
             madeFrom: madeFrom.map { "in " + store.name(of: $0) },
-            isAgentCopy: target.ownerName != nil
+            isAgentCopy: target.ownerName != nil,
+            fullName: store.name(of: target)
         )
         if store.isGroup(target), store.shownGroupConflict(of: target) != nil {
             // Until the conflict is resolved, the stopped merge outweighs the agent's word.

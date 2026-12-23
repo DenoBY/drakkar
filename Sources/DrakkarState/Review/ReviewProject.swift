@@ -30,6 +30,7 @@ protocol ReviewStoreProject: ReviewedProject, ReviewedRepository {
     var repository: RepositoryState { get }
     var services: StoreServices { get }
     var mainTabs: [TabModel] { get }
+    func name(of copy: WorkspaceModel) -> String
     var mainName: String { get }
     var workspaceLayout: WorktreeLayout? { get }
     var review: ReviewStore? { get set }
