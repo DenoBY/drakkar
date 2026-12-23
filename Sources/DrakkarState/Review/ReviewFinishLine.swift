@@ -22,14 +22,12 @@ package struct ReviewFinishLine: Equatable {
     }
 
     package var mark: Mark
-    /// `1 note`, `Conflict`, `Merging · 2 conflicts`.
-    package var text: String
+    /// `1 note`, `Conflict`, `Merging · 2 conflicts`; `nil` while there are no notes, when only the button shows.
+    package var text: String?
     /// The notes counted after ``text`` when they fit; 0 when it counts them itself or there are none.
     package var notes = 0
     /// The whole of what the line says, for its tooltip.
     package var hint: String?
-    /// ``text`` goes when it does not fit whole, rather than shorten: it only says there is nothing yet.
-    package var goesWhenTight = false
     package var main: Action
     /// Beside ``main`` while both fit, else in the menu: Delete of an agent's copy.
     package var beside: Action?
@@ -55,9 +53,7 @@ extension ReviewStore {
         guard notebook.notes.isEmpty else { return line }
         return ReviewFinishLine(
             mark: .notes,
-            text: "No notes yet",
             hint: notesHint,
-            goesWhenTight: true,
             main: .merge,
             menu: [[.push], [.delete]]
         )
@@ -95,9 +91,7 @@ extension ReviewStore {
         if !notebook.notes.isEmpty { return notesLine(also: [[.openTerminal], [.delete]]) }
         return ReviewFinishLine(
             mark: .notes,
-            text: "No notes yet",
             hint: notesHint,
-            goesWhenTight: true,
             main: .openTerminal,
             beside: .delete
         )

@@ -84,16 +84,14 @@ struct ReviewFinishLineTests {
         #expect(review.finishLine?.menu == [[.copyNotes, .clearNotes]])
     }
 
-    @Test("A workspace without notes merges, Push and Delete in the menu; its text only says there is nothing yet")
+    @Test("A workspace without notes merges, Push and Delete in the menu; it says nothing beside the button")
     func workspaceWithoutNotes() async throws {
         let shown = try await shown(.workspace)
         #expect(
             shown.review.finishLine
                 == ReviewFinishLine(
                     mark: .notes,
-                    text: "No notes yet",
                     hint: Self.noNotes,
-                    goesWhenTight: true,
                     main: .merge,
                     menu: [[.push], [.delete]]
                 )
@@ -153,9 +151,7 @@ struct ReviewFinishLineTests {
             review.finishLine
                 == ReviewFinishLine(
                     mark: .notes,
-                    text: "No notes yet",
                     hint: Self.noNotes,
-                    goesWhenTight: true,
                     main: .openTerminal,
                     beside: .delete
                 )

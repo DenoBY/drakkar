@@ -98,7 +98,7 @@ enum MergeManyScenario {
             try ScenarioCheckFailure.requireEqual(
                 try s.ui.finishLine(in: window).hint,
                 "No notes yet · click a line number or press ↵",
-                "the tooltip of the last line"
+                "what VoiceOver says of the last line"
             )
         }
 
@@ -182,11 +182,8 @@ enum MergeManyScenario {
         try await s.step("Look at the panel in the window that fills the screen: all of it whole") {
         } expect: {
             let compare = try requirePanelFits(in: window, s: s)
-            try ScenarioCheckFailure.requireEqual(
-                try s.ui.finishLine(in: window).text,
-                "No notes yet",
-                "the words of the last line"
-            )
+            let words = try s.ui.finishLine(in: window).text
+            try s.check(words == nil, "no words beside the button without notes", got: words ?? "")
             try s.check(
                 compare.frame.width >= compare.fittingSize.width - 0.5,
                 "Uncommitted | vs main at its full width \(compare.fittingSize.width)",

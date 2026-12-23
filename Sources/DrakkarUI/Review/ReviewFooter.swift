@@ -74,7 +74,7 @@ final class ReviewFooter: Surface {
         beside.isEnabled = besideLook?.isEnabled ?? false
         label.toolTip = line.hint
         dot.toolTip = line.hint
-        setAccessibilityLabel(line.hint ?? line.text)
+        setAccessibilityLabel(line.hint ?? line.text ?? "")
         needsLayout = true
     }
 
@@ -134,12 +134,12 @@ final class ReviewFooter: Surface {
         notesDot.isHidden = label.isHidden || line.mark != .notes
     }
 
-    /// The words left of the button: the count of notes goes first, then a text that only says there is nothing yet;
-    /// any other shortens.
+    /// The words left of the button: the count of notes goes first, then the text shortens.
     private func placeText(_ line: ReviewFinishLine, x: CGFloat, room: CGFloat) {
-        label.stringValue = line.text + (line.notes > 0 ? " · " + plural(line.notes, "note") : "")
-        if label.fittingWidth > room { label.stringValue = line.text }
-        label.isHidden = room <= 0 || line.goesWhenTight && label.fittingWidth > room
+        let text = line.text ?? ""
+        label.stringValue = text + (line.notes > 0 ? " · " + plural(line.notes, "note") : "")
+        if label.fittingWidth > room { label.stringValue = text }
+        label.isHidden = room <= 0 || text.isEmpty
         place(label, x: x, height: bounds.height, width: max(0, min(label.fittingWidth, room)))
     }
 

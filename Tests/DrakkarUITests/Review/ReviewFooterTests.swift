@@ -45,13 +45,7 @@ struct ReviewFooterTests {
         }
     }
 
-    private let empty = ReviewFinishLine(
-        mark: .notes,
-        text: "No notes yet",
-        goesWhenTight: true,
-        main: .merge,
-        menu: [[.push]]
-    )
+    private let empty = ReviewFinishLine(mark: .notes, main: .merge, menu: [[.push]])
     private let stopped = ReviewFinishLine(
         mark: .stopped,
         text: "Merging · 2 conflicts",
@@ -73,22 +67,17 @@ struct ReviewFooterTests {
         #expect(label.map { $0.frame.maxX <= footer.button.frame.minX } == true)
     }
 
-    @Test("A text that says there is nothing yet goes whole when it does not fit, its dot with it, and comes back")
-    func emptyTextGoes() {
+    @Test("Without notes only the button shows, no dot and no words")
+    func onlyTheButton() {
         let footer = footer(empty, width: 600)
-        #expect(text(of: footer) == "No notes yet")
-        #expect(hasMark(footer))
-        resize(footer, to: 210)
         #expect(text(of: footer) == nil)
         #expect(!hasMark(footer))
-        resize(footer, to: 600)
-        #expect(text(of: footer) == "No notes yet")
-        #expect(hasMark(footer))
+        #expect(!footer.button.isHidden)
     }
 
     @Test("Delete beside the button goes when both do not fit, and the button gets a menu to hold it")
     func besideFolds() {
-        let line = ReviewFinishLine(mark: .notes, text: "No notes yet", main: .openTerminal, beside: .delete)
+        let line = ReviewFinishLine(mark: .notes, main: .openTerminal, beside: .delete)
         let footer = footer(line, title: "Open in terminal", beside: "Delete…", width: 600)
         #expect(!footer.beside.isHidden)
         #expect(!footer.button.hasMenu)
