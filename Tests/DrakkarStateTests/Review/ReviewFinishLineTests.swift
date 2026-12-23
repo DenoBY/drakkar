@@ -153,19 +153,11 @@ struct ReviewFinishLineTests {
         #expect(shown.project.shortName(of: shown.copy) == "feature/io")
     }
 
-    @Test("An agent's copy opens a terminal with Delete beside; with notes both go to the menu")
+    @Test("An agent's copy has no line without notes; with them it copies them, or sends them, and nothing else")
     func agentsCopy() async throws {
         let shown = try await shown(.agents)
         let review = shown.review
-        #expect(
-            review.finishLine
-                == ReviewFinishLine(
-                    mark: .notes,
-                    hint: Self.noNotes,
-                    main: .openTerminal,
-                    beside: .delete
-                )
-        )
+        #expect(review.finishLine == nil)
         note(review)
         #expect(
             review.finishLine
@@ -174,7 +166,7 @@ struct ReviewFinishLineTests {
                     text: "1 note",
                     hint: "1 note in 1 file",
                     main: .copyNotes,
-                    menu: [[.clearNotes], [.openTerminal], [.delete]]
+                    menu: [[.clearNotes]]
                 )
         )
     }

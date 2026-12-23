@@ -15,8 +15,6 @@ final class ReviewFooter: Surface {
     var menuEntries: (([[ReviewFinishLine.Action]]) -> [MenuEntry])?
     /// The one action, its menu's `⌄` joined to it while it has one.
     let button = FooterSplitButton()
-    /// Delete of an agent's copy, beside the main action.
-    let beside = ChromeButton("", style: .plain)
     private let dot = StatusDotView(diameter: Metrics.dotMedium)
     private let notesDot = TextLabel("●", style: DesignTokens.Text.small, color: Theme.Color.accent)
     private let label = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textBody)
@@ -36,11 +34,6 @@ final class ReviewFooter: Surface {
     init() {
         super.init(background: Theme.Color.surfaceChrome)
         dividers = [.top]
-        beside.textColor = Theme.Color.textMuted
-        beside.onPress = { [weak self] in
-            guard let action = self?.line?.beside else { return }
-            self?.onPress?(action)
-        }
         button.main.onPress = { [weak self] in
             guard let action = self?.line?.main else { return }
             self?.onPress?(action)
@@ -49,7 +42,7 @@ final class ReviewFooter: Surface {
         button.more.onPress = { [weak self] in self?.showMenu() }
         button.more.toolTip = "More actions"
         button.more.setAccessibilityLabel("More actions")
-        [dot, notesDot, label, beside, button].forEach(addSubview)
+        [dot, notesDot, label, button].forEach(addSubview)
     }
 
     @available(*, unavailable)
@@ -57,8 +50,8 @@ final class ReviewFooter: Surface {
         fatalError("init(coder:) is not supported")
     }
 
-    /// Shows `line`, its button as `look` says; `besideLook` is the look of ``ReviewFinishLine/beside``.
-    func show(_ line: ReviewFinishLine, look: Look, besideLook: Look?) {
+    /// Shows `line`, its button as `look` says.
+    func show(_ line: ReviewFinishLine, look: Look) {
         self.line = line
         dot.style =
             switch line.mark {
@@ -70,8 +63,6 @@ final class ReviewFooter: Surface {
         if copied == nil { button.main.title = look.title }
         button.main.isEnabled = look.isEnabled
         button.main.toolTip = look.toolTip
-        beside.title = besideLook?.title ?? ""
-        beside.isEnabled = besideLook?.isEnabled ?? false
         label.toolTip = line.hint
         dot.toolTip = line.hint
         setAccessibilityLabel(line.hint ?? line.text ?? "")
@@ -80,7 +71,7 @@ final class ReviewFooter: Surface {
 
     /// Opens the menu of the button above it.
     func showMenu() {
-        guard let window, let entries = menuEntries?(menuGroups), !entries.isEmpty else { return }
+        guard let window, let entries = menuEntries?(line?.menu ?? []), !entries.isEmpty else { return }
         let items = entries.compactMap { entry in
             if case .item(let item) = entry { item } else { nil }
         }
@@ -96,12 +87,6 @@ final class ReviewFooter: Surface {
             }
     }
 
-    /// The groups of the menu: ``ReviewFinishLine/beside`` too while there is no room for it.
-    private var menuGroups: [[ReviewFinishLine.Action]] {
-        guard let line else { return [] }
-        return line.menu + (line.beside.map { beside.isHidden ? [[$0]] : [] } ?? [])
-    }
-
     override func layout() {
         super.layout()
         guard let line else { return }
@@ -110,16 +95,8 @@ final class ReviewFooter: Surface {
         let top = (bounds.height - height) / 2
         let gap = Dims.footerGap
         let left = DesignTokens.Space.s12
-        let room = bounds.width - left * 2
-        let besideWidth = line.beside == nil ? 0 : beside.intrinsicContentSize.width
-        beside.isHidden = line.beside == nil || button.width(hasMenu: false) + gap + besideWidth > room
-        button.hasMenu = !menuGroups.isEmpty
-        var right = bounds.width - left
-        if !beside.isHidden {
-            right -= besideWidth
-            beside.frame = NSRect(x: right, y: top, width: besideWidth, height: height)
-            right -= gap
-        }
+        button.hasMenu = !line.menu.isEmpty
+        let right = bounds.width - left
         let markWidth = Dims.footerMark
         let width = min(button.width(hasMenu: button.hasMenu), right - left)
         button.frame = NSRect(x: right - width, y: top, width: width, height: height)

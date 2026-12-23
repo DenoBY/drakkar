@@ -15,7 +15,6 @@ package struct ReviewFinishLine: Equatable {
     package enum Action: Equatable {
         case sendNotes, copyNotes, clearNotes
         case merge, push, delete
-        case openTerminal
         case askToResolve, resolveMyself
         /// Resolve… of a merge or rebase stopped halfway, and its Abort.
         case resolveStop, abortStop
@@ -29,22 +28,20 @@ package struct ReviewFinishLine: Equatable {
     /// The whole of what the line says, for its tooltip.
     package var hint: String?
     package var main: Action
-    /// Beside ``main`` while both fit, else in the menu: Delete of an agent's copy.
-    package var beside: Action?
     /// The menu of ``main``, a divider between its groups; empty for none.
     package var menu: [[Action]] = []
 }
 
 extension ReviewStore {
-    /// The last line of the panel; `nil` when there is nothing to do there: your branch and a commit without notes, a
-    /// workspace without changes, commits or notes.
+    /// The last line of the panel; `nil` when there is nothing to do there: a workspace without changes, commits or
+    /// notes; your branch, a commit, an agent's copy and an external worktree without notes.
     package var finishLine: ReviewFinishLine? {
         guard let target, showsFooter else { return nil }
         if target.isMain || shownCommit != nil { return notesLine(also: []) }
         if let stopped = stoppedOperation(of: target) {
             return stoppedLine(stopped.operation, project: stopped.project)
         }
-        guard canMerge(target) else { return copyLine }
+        guard canMerge(target) else { return notesLine(also: []) }
         if let summary = mergedSummary(of: target) {
             return ReviewFinishLine(mark: .merged, text: summary, hint: summary, main: .delete)
         }
@@ -83,17 +80,6 @@ extension ReviewStore {
             hint: notesHint,
             main: sends ? .sendNotes : .copyNotes,
             menu: [sends ? [.copyNotes, .clearNotes] : [.clearNotes]] + others
-        )
-    }
-
-    /// An agent's copy or an external worktree, which only Delete ends.
-    private var copyLine: ReviewFinishLine {
-        if !notebook.notes.isEmpty { return notesLine(also: [[.openTerminal], [.delete]]) }
-        return ReviewFinishLine(
-            mark: .notes,
-            hint: notesHint,
-            main: .openTerminal,
-            beside: .delete
         )
     }
 

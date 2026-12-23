@@ -163,15 +163,7 @@ enum AgentCopiesScenario {
         } expect: {
             try s.check(project.viewState.isChangesPanelShown, "the Changes panel", got: "hidden")
             _ = try s.ui.reviewTargetChip(in: window)
-            // A copy ends with Delete alone: beside Open terminal here, or in its menu when both do not fit.
-            let button = try s.ui.finishButton(in: window)
-            try ScenarioCheckFailure.requireEqual(button.main.title, "Open terminal here", "the panel's last line")
-            let beside = (try? s.ui.button("Delete agent worktree…", in: window)) != nil
-            try s.check(
-                beside != button.hasMenu,
-                "Delete beside it or in its menu",
-                got: "\(beside), \(button.hasMenu)"
-            )
+            try s.check((try? s.ui.finishButton(in: window)) == nil, "no last line without notes", got: "a last line")
             try AgentStatusScenario.requireRings(0, in: window, s: s)
         }
         await s.shot("line-agent-copy", of: window)

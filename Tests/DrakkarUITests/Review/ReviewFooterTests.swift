@@ -10,18 +10,13 @@ struct ReviewFooterTests {
     private func footer(
         _ line: ReviewFinishLine,
         title: String = "Merge into develop…",
-        beside: String? = nil,
         width: CGFloat
     ) -> ReviewFooter {
         let footer = ReviewFooter()
         footer.menuEntries = { groups in
             groups.flatMap(\.self).map { MenuEntry.item(MenuItem("\($0)")) }
         }
-        footer.show(
-            line,
-            look: ReviewFooter.Look(title: title),
-            besideLook: beside.map { ReviewFooter.Look(title: $0) }
-        )
+        footer.show(line, look: ReviewFooter.Look(title: title))
         resize(footer, to: width)
         return footer
     }
@@ -73,17 +68,5 @@ struct ReviewFooterTests {
         #expect(text(of: footer) == nil)
         #expect(!hasMark(footer))
         #expect(!footer.button.isHidden)
-    }
-
-    @Test("Delete beside the button goes when both do not fit, and the button gets a menu to hold it")
-    func besideFolds() {
-        let line = ReviewFinishLine(mark: .notes, main: .openTerminal, beside: .delete)
-        let footer = footer(line, title: "Open in terminal", beside: "Delete…", width: 600)
-        #expect(!footer.beside.isHidden)
-        #expect(!footer.button.hasMenu)
-        #expect(footer.beside.frame.minX >= footer.button.frame.maxX)
-        resize(footer, to: 160)
-        #expect(footer.beside.isHidden)
-        #expect(footer.button.hasMenu)
     }
 }

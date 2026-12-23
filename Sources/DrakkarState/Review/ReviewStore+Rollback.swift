@@ -8,11 +8,13 @@ extension ReviewStore {
     ///
     /// Your branch has only the note actions there; a workspace keeps Merge and Delete workspace while
     /// it has changes or commits to merge, whatever the review compares with, and Delete workspace once
-    /// merged; any copy shows it while it has notes. A commit shown is read-only: only its notes.
+    /// merged; any copy shows it while it has notes. A commit shown is read-only: only its notes. An agent's
+    /// copy and an external worktree have the rest in the menu of their row.
     package var showsFooter: Bool {
         guard let target else { return false }
         if target.isMain || comparison.commit != nil { return !notebook.notes.isEmpty }
         if stoppedOperation(of: target) != nil { return true }
+        guard canMerge(target) else { return !notebook.notes.isEmpty }
         let hasCommits = !(targetFacts?.commits.isEmpty ?? true) || projects.contains { !$0.facts.commits.isEmpty }
         // Merge and Delete are the whole copy's, whatever project the panel picked.
         let isClean =
