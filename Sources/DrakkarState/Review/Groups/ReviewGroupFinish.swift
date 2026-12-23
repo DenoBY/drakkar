@@ -107,9 +107,12 @@ extension AppStore: ReviewGroupFinishApp {
 protocol ReviewGroupCopies: AnyObject {
     var removingGroupCopies: Set<String> { get set }
     func reload() async
+    func sendRecordsToHost() async
 }
 
-extension AppWorkspaceGroups: ReviewGroupCopies {}
+extension AppWorkspaceGroups: ReviewGroupCopies {
+    func sendRecordsToHost() async { await records.flush() }
+}
 
 /// The ways a workspace of a folder of several repositories ends from Review: Merge, Push and Delete of all its
 /// projects, by the user or by an agent's tool, run on this Mac's host project by project.
