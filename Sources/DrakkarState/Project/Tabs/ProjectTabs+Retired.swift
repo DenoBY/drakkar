@@ -65,6 +65,7 @@ extension ProjectTabs {
     ///   - batch: The trash batch of the removal, whose Undo gives the agents back.
     func retireTabs(at keys: Set<String>, batch: UUID) {
         let date = Date()
+        closeDiffs(ofCopies: keys)
         for tab in model.tabs where keys.contains(PathKey.normalized(tab.workspacePath)) {
             let panes = tab.content == .panes ? tab.orderedPanes : []
             let agents = panes.filter(\.kind.isAgent)

@@ -53,7 +53,13 @@ extension ProjectTabs {
 
     /// Switches to a tab; a tab running in the background comes back to the strip.
     package func activate(_ tab: TabModel) {
+        activate(tab, takesKeyboard: true)
+    }
+
+    /// Switches to a tab; without `takesKeyboard` the keyboard stays in the list the tab was opened from.
+    func activate(_ tab: TabModel, takesKeyboard: Bool) {
         guard model.tabs.contains(where: { $0 === tab }) else { return }
+        viewState.tabWithoutKeyboard = takesKeyboard ? nil : tab.id
         if !tab.isOpen { tab.setOpen(true) }
         model.activeTabID = tab.id
         noteShown(tab)
@@ -102,24 +108,6 @@ extension ProjectTabs {
             let start = await self.sessionToResume(in: workspace).map(AgentStart.resume) ?? .new(sessionID: UUID())
             self.programs.launch(pane, start: start)
         }
-    }
-
-    /// Opens a tab drawn by another part of the app, or switches to it when it is open.
-    @discardableResult
-    package func openCustomTab(_ content: CustomTabContent, in workspace: WorkspaceModel? = nil) -> TabModel {
-        if let open = model.tabs.first(where: {
-            if case .custom(let existing) = $0.content {
-                return existing.kind == content.kind && existing.key == content.key
-            }
-            return false
-        }) {
-            activate(open)
-            return open
-        }
-        let tab = TabModel(workspacePath: (workspace ?? model.main).path, content: .custom(content))
-        model.tabs.append(tab)
-        activate(tab)
-        return tab
     }
 
     /// Puts the tab of a file opened in the editor into the strip, its id the document's: at the end, or right after

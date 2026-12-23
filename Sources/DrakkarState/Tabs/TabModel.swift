@@ -40,7 +40,10 @@ package final class TabModel: Identifiable {
     package let id: UUID
     /// The working copy the tab's panes run in: the project root or a worktree.
     package internal(set) var workspacePath: URL
-    package let content: TabContent
+    /// What the tab shows; the preview tab takes the next diff in place of the one it shows.
+    package internal(set) var content: TabContent
+    /// True for the one tab of diffs the next file opens in, until it is kept.
+    package internal(set) var isPreview = false
     /// Title the user gave the tab with Rename, or the app when it opened the tab for a task; `nil` for the automatic
     /// one.
     package internal(set) var customTitle: String?

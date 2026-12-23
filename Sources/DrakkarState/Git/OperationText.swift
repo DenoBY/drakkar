@@ -65,6 +65,18 @@ package enum OperationText {
         return operation.unmergedPaths.isEmpty ? "" : " · conflicts resolved"
     }
 
+    /// The stop in a few words: `Merging · 2 conflicts`, `Rebasing · conflicts resolved`, `Merging`.
+    package static func shortSentence(_ operation: GitOperation) -> String {
+        let doing =
+            switch operation.kind {
+            case .merge: "Merging"
+            case .rebase: "Rebasing"
+            case .cherryPick: "Cherry-picking"
+            }
+        guard operation.hasConflicts else { return doing + state(operation) }
+        return doing + " · " + plural(operation.conflictedPaths.count, "conflict")
+    }
+
     /// What follows the branch in the title bar: `· merging`, `· rebasing 2/5`.
     package static func branchState(_ operation: GitOperation) -> String {
         switch operation.kind {
@@ -106,8 +118,8 @@ package enum OperationText {
         "Puts \(branch(operation)) back as before the \(operation.kind.noun)"
     }
 
-    /// The tooltip of Resolve… on the bar over Review: where the files are resolved.
-    package static func resolveBarHint(_ operation: GitOperation) -> String {
+    /// The tooltip of Resolve… in the Changes panel: where the files are resolved.
+    package static func resolveStopHint(_ operation: GitOperation) -> String {
         operation.isRebase
             ? "Opens Conflicts: accept a side or merge each file of this commit, then continue"
             : "Opens Conflicts: accept a side or merge each file, then commit and merge"

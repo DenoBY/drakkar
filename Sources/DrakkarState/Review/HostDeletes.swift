@@ -380,7 +380,7 @@ extension HostDeletes {
         // Agents must not keep running in folders that are about to disappear.
         project.tabState.retireTabs(at: keys, batch: batch)
         if let review = project.review, let target = review.target, keys.contains(PathKey.normalized(target.path)) {
-            review.pick(project.main)
+            review.pick(project.tabState.shownCopy)
         }
     }
 

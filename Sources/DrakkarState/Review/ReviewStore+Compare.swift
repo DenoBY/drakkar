@@ -19,11 +19,11 @@ extension ReviewStore {
     /// one's in the hint; their rows pick their bases, so ▾ opens no list.
     package var compareLabel: ReviewCompareLabel? {
         guard let target, comparison.commit == nil else { return nil }
-        if targetProjects.isEmpty || shownSlice != nil {
+        if targetProjects.isEmpty || changes?.shownSlice != nil {
             guard let base = compareBase else { return nil }
             let found = foundBase?.name == base ? foundBase?.label : nil
             let (shownBase, note) = ReviewCompareLabel.split(found, branch: base)
-            let branch = shownSlice.map { $0.facts.branch ?? name(of: target) } ?? branchName(of: target)
+            let branch = changes?.shownSlice.map { $0.facts.branch ?? name(of: target) } ?? branchName(of: target)
             return ReviewCompareLabel(branch: branch, base: shownBase, note: note, opensBaseList: true)
         }
         let compared = projects.compactMap { slice in slice.compareBase.map { (slice.project.name, $0) } }
@@ -43,9 +43,9 @@ extension ReviewStore {
         workspace.isMain ? name(of: workspace) : workspace.branch ?? name(of: workspace)
     }
 
-    /// Shows Review of your branch compared with `base`, as picking it in the base list does.
+    /// Shows the changes of your branch compared with `base`, as picking it in the base list does.
     ///
-    /// Diff with of a branch's menu. In a folder of several, `repository` is the branch's project, which the header
+    /// Diff with of a branch's menu. In a folder of several, `repository` is the branch's project, which the panel
     /// then shows alone.
     ///
     /// - Parameters:
@@ -67,16 +67,9 @@ extension ReviewStore {
             let found = shown ? foundBase?.name : memory.foundBases[key]?.name
             memory.pickedBases[Self.branchKey(main)] = base == found ? nil : base
         }
-        memory.comparisons[key] = .sinceBase
-        if shown {
-            leaveCommit()
-            comparison = .sinceBase
-            readAgain()
-        } else {
-            memory.openCommits[key] = nil
-            pick(main)
-        }
-        project.windowMode.show(.review)
+        project.reviewTabs.bringForward(main)
+        compare(main, .sinceBase)
+        project.windowMode.showChangesPanel()
     }
 
     /// The branch a copy is measured against by default: its parent's branch for a child workspace, else
@@ -156,7 +149,7 @@ extension ReviewStore {
     /// The branches the base list offers below the found base: local ones, then origin's, without
     /// busy branches (``freeRefs(_:busy:)``), the target's own branch and the found base.
     package func baseChoices() async -> [BaseBranch] {
-        if let shown = shownSlice { return await baseChoices(inProject: shown.project.prefix) }
+        if let shown = changes?.shownSlice { return await baseChoices(inProject: shown.project.prefix) }
         guard let project, let target else { return [] }
         let refs = await project.reviewGit.branchRefs()
         // Re-check after await: the review may have moved to another copy.

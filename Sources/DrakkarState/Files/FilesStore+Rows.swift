@@ -4,11 +4,6 @@ import Foundation
 
 /// The rows of the Files tree, its folds, the eye button and the ignored files Open file and Expand all read.
 extension FilesStore {
-    /// The view the tree shows: Changes needs git, so a plain folder shows Project.
-    package var shownFilter: TreeFilter {
-        isRepository ? filter : .project
-    }
-
     /// True when the shown copy's tree lists excluded folders (the eye button pressed).
     package var showsExcluded: Bool {
         showsExcluded(in: copyPath)
@@ -28,12 +23,7 @@ extension FilesStore {
     /// Rows of the tree for the shown copy.
     package var rows: [FileTreeRow] {
         guard let tree = tree(of: copyPath) else { return [] }
-        let filter = shownFilter
-        return tree.rows(
-            filter: filter,
-            expanded: (filter == .changes ? expandedChanges[copyPath] : expanded[copyPath]) ?? [],
-            showsExcluded: showsExcluded
-        )
+        return tree.rows(expanded: expanded[copyPath] ?? [], showsExcluded: showsExcluded)
     }
 
     /// The listing of `copy` as a tree; `nil` before anything of it was read.
@@ -44,7 +34,6 @@ extension FilesStore {
             files: listing.files,
             ignored: listing.ignored,
             marks: listing.marks,
-            deletions: listing.deletions,
             hidden: hiddenPaths(of: copy),
             isListed: listing.isListed,
             roots: nestedRoots(of: copy),
@@ -73,12 +62,6 @@ extension FilesStore {
     /// Opens or closes a folder row; an opened folder is read from disk again.
     package func toggle(_ row: FileTreeRow) {
         guard row.isFolder, !row.isLoop else { return }
-        guard shownFilter == .project else {
-            var open = expandedChanges[copyPath] ?? []
-            if open.remove(row.path) == nil { open.insert(row.path) }
-            expandedChanges[copyPath] = open
-            return
-        }
         var open = expanded[copyPath] ?? []
         // A joined row (`Sources/Drakkar`) opens and closes every folder it stands for.
         let chain = row.chain
@@ -92,12 +75,9 @@ extension FilesStore {
         readShown(under: chain.last ?? row.path, in: copyPath)
     }
 
-    /// Opens the folders above `path` so its row shows, in both views (Project and Changes).
+    /// Opens the folders above `path` so its row shows.
     package func expandParents(of path: String) {
         let parents = Self.parents(of: path)
-        let openInChanges = expandedChanges[copyPath] ?? []
-        let openedInChanges = openInChanges.union(parents)
-        if openedInChanges != openInChanges { expandedChanges[copyPath] = openedInChanges }
         let open = expanded[copyPath] ?? []
         let opened = open.union(parents)
         if opened != open { expanded[copyPath] = opened }
@@ -107,18 +87,14 @@ extension FilesStore {
         if !unread.isEmpty { Task { await treeListings.readFolders(unread, in: copy) } }
     }
 
-    /// Expand all of the tree's header: opens every listed folder of the shown view.
+    /// Expand all of the tree's header: opens every listed folder.
     ///
-    /// In Project it opens the folders git lists and the ignored ones with the subfolders the list of ignored
+    /// It opens the folders git lists and the ignored ones with the subfolders the list of ignored
     /// files holds; excluded folders stay closed (folders opened by hand stay open). The newly shown folders
     /// are read from disk. Without the list of ignored files yet, it is read, and its subfolders open once it arrives.
     package func expandAll() {
         let copy = copyPath
         guard let tree = tree(of: copy) else { return }
-        guard shownFilter == .project else {
-            expandedChanges[copy] = tree.folders(filter: .changes)
-            return
-        }
         let folders = tree.expandableFolders(ignoredFiles: ignoredFiles[copy] ?? [])
         expanded[copy] = (expanded[copy] ?? []).union(folders)
         readShown(under: "", in: copy)
@@ -147,23 +123,15 @@ extension FilesStore {
         }
     }
 
-    /// Collapse all of the tree's header: closes every folder of the shown view.
+    /// Collapse all of the tree's header: closes every folder.
     package func collapseAll() {
-        guard shownFilter == .project else {
-            expandedChanges[copyPath] = nil
-            return
-        }
         expanded[copyPath] = nil
     }
 
     /// What Expand all and Collapse all can do on `rows`, the rows the tree shows.
     package func folds(of rows: [FileTreeRow]) -> TreeFolds {
         let canCollapse = rows.contains { $0.isFolder && $0.isExpanded }
-        // In Changes Expand all opens every folder.
-        guard shownFilter == .project else {
-            return TreeFolds(canExpand: rows.contains { $0.isFolder && !$0.isExpanded }, canCollapse: canCollapse)
-        }
-        // In Project only the folders Expand all would open count: once they are open, the button goes off.
+        // Only the folders Expand all would open count: once they are open, the button goes off.
         let closed = rows.filter { $0.opensWithExpandAll && !$0.isExpanded }
         guard !closed.isEmpty, let tree = tree(of: copyPath) else {
             return TreeFolds(canExpand: false, canCollapse: canCollapse)
@@ -174,13 +142,11 @@ extension FilesStore {
 
     /// Select opened file: shows the active tab's file in the tree.
     ///
-    /// Switches to the tab's copy, and to Project when Changes leaves the file out, then opens the
-    /// folders above it; a file in an excluded folder shows the excluded folders again.
+    /// Switches to the tab's copy, then opens the folders above it; a file in an excluded folder shows the excluded folders again.
     /// - Returns: The file's path in its copy; `nil` without an active tab.
     package func revealActive() -> String? {
         guard let document = active else { return nil }
         if document.copy != copyPath { showCopy(document.copy) }
-        if filter == .changes, listings[document.copy]?.marks[document.path]?.isChange != true { filter = .project }
         if !showsExcluded, tree(of: document.copy)?.isExcluded(document.path) == true {
             excludedShown.insert(document.copy)
         }
@@ -192,11 +158,10 @@ extension FilesStore {
     /// Open file's ↵ on a folder: shows the Files panel with the folder of `copy` open and selected in its tree, the
     /// keyboard in the tree.
     ///
-    /// Switches the tree to `copy` and to Project, and shows the excluded folders when the folder lies in one.
+    /// Switches the tree to `copy`, and shows the excluded folders when the folder lies in one.
     package func revealFolder(_ path: String, in copy: URL) {
         project?.filesView.showFilesPanel()
         if copy != copyPath { showCopy(copy) }
-        if filter != .project { filter = .project }
         if !showsExcluded(in: copy), tree(of: copy)?.isExcluded(path + "/") == true { excludedShown.insert(copy) }
         // The folder opens first: opening the folders above reads every folder shown, its own too.
         expanded[copy, default: []].insert(path)

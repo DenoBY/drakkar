@@ -128,7 +128,7 @@ extension ReviewNotebook {
         in workspace: WorkspaceModel,
         found: [FileDiff],
         read: [String: [String]],
-        agent: ReviewStore.AgentFilesRead?
+        agent: ReviewChanges.AgentFilesRead?
     ) async -> NotedFiles {
         let paths = Set(notes(of: workspace).map(\.note.path))
         var noted = NotedFiles()
@@ -183,7 +183,7 @@ extension ReviewNotebook {
     func keptForNotes(
         of workspace: WorkspaceModel,
         found: [FileDiff],
-        agent: ReviewStore.AgentFilesRead?,
+        agent: ReviewChanges.AgentFilesRead?,
         unreadable: [String: UnreadableText]
     ) -> [FileDiff] {
         let listed = Set(found.map(\.change.path))
@@ -207,7 +207,7 @@ extension ReviewNotebook {
         of workspace: WorkspaceModel,
         found: [FileDiff],
         lines: [String: [String]],
-        agent: ReviewStore.AgentFilesRead?,
+        agent: ReviewChanges.AgentFilesRead?,
         previous: [String: [String]]
     ) async -> AnchoredNotes? {
         guard let notes = notesByCopy[ReviewStore.key(workspace)], !notes.isEmpty else { return nil }

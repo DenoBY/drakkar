@@ -30,20 +30,12 @@ package final class FilesStore {
     package internal(set) var copyPath: URL {
         didSet { if copyPath != oldValue { revealActiveParents() } }
     }
-    /// `Project | Changes`, one for all places of the project's tab; a folder without git shows Project only
-    /// (``shownFilter``).
-    package var filter: TreeFilter {
-        get { project?.filesView.panels.filesFilter ?? .project }
-        set { project?.filesView.panels.filesFilter = newValue }
-    }
-    /// Folders opened in Project per copy, paths without the trailing `/`; everything starts closed.
+    /// Folders opened per copy, paths without the trailing `/`; everything starts closed.
     package internal(set) var expanded: [URL: Set<String>] = [:]
     /// Copies whose tree lists excluded folders (the eye button); excluded folders are hidden by default.
     package internal(set) var excludedShown: Set<URL> = []
     /// Open file's Include excluded box, kept while Drakkar runs.
     package internal(set) var quickOpenIncludesExcluded = false
-    /// Folders opened in Changes per copy; like Project, everything starts closed.
-    package internal(set) var expandedChanges: [URL: Set<String>] = [:]
     /// The files open in tabs, in the order they opened; the project's strip orders their tabs.
     package internal(set) var tabs: [EditorDocument] = []
     /// The file tab in front, `nil` while another tab is.

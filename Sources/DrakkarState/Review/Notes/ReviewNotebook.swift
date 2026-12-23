@@ -7,10 +7,8 @@ import Observation
 /// What the notes of a review need from it.
 @MainActor
 protocol ReviewNotebookDelegate: AnyObject {
-    /// The working copy being reviewed.
-    var target: WorkspaceModel? { get }
-    /// The commit Review shows in place of the target's changes, `nil` for the changes.
-    var shownCommit: Commit? { get }
+    /// What the Changes panel shows: its notes are the ones it counts and sends.
+    var notesPlace: ReviewNotesPlace? { get }
     /// The services of the place's machine, serving its project.
     var services: ReviewServices? { get }
     /// True while the place Review shows is on a server that does not answer.
@@ -60,6 +58,22 @@ protocol ReviewHeldNotesPlace: AnyObject {
 
 extension TabPlaces: ReviewHeldNotesPlace {}
 
+/// Where notes are written: a copy's own changes, or a commit Review shows in it.
+package struct ReviewNotesPlace {
+    package let copy: WorkspaceModel
+    package let commit: Commit?
+
+    package init(copy: WorkspaceModel, commit: Commit? = nil) {
+        self.copy = copy
+        self.commit = commit
+    }
+
+    /// The key of the notes on ``commit``; `nil` for the copy's own changes.
+    var commitKey: String? {
+        commit.map { ReviewNotebook.commitKey(copy, $0.hash) }
+    }
+}
+
 /// The notes of a review on the lines of its copies and commits, their drafts, what is kept of them between
 /// launches, and the notes that wait on this Mac while the place's server does not answer.
 @MainActor
@@ -102,7 +116,7 @@ package final class ReviewNotebook {
         self.center = center
     }
 
-    var target: WorkspaceModel? { delegate?.target }
+    private var shown: ReviewNotesPlace? { delegate?.notesPlace }
     var services: ReviewServices? { delegate?.services }
 
     /// Drops what is kept for the copy whose key is `key`: its notes and drafts, also those kept for the next
@@ -128,11 +142,14 @@ package final class ReviewNotebook {
         copy + "\u{0}"
     }
 
-    /// Notes on what Review shows, in the order they were written: the target's changes, or the commit it shows.
+    /// Notes on what the Changes panel shows, in the order they were written: the target's changes, or the commit.
     package var notes: [LineNote] {
-        guard let target else { return [] }
-        guard let commit = delegate?.shownCommit else { return notes(of: target) }
-        return commitNotes[Self.commitKey(target, commit.hash)] ?? []
+        shown.map(notes(at:)) ?? []
+    }
+
+    /// Notes on the changes of a copy, or on a commit in it, in the order they were written.
+    package func notes(at place: ReviewNotesPlace) -> [LineNote] {
+        place.commitKey.map { commitNotes[$0] ?? [] } ?? notes(of: place.copy)
     }
 
     /// Notes on a working copy.
@@ -140,20 +157,20 @@ package final class ReviewNotebook {
         notesByCopy[ReviewStore.key(workspace)] ?? []
     }
 
-    /// Notes on a file of the target.
-    package func notes(inFile path: String) -> [LineNote] {
-        notes.filter { $0.note.path == path }
+    /// Notes on a file of `place`.
+    package func notes(inFile path: String, at place: ReviewNotesPlace) -> [LineNote] {
+        notes(at: place).filter { $0.note.path == path }
     }
 
     /// The notes shown as one markdown message, `nil` without notes; those on a commit say which commit their line
     /// numbers are of.
     package var notesMarkdown: String? {
-        guard let commit = delegate?.shownCommit else { return ReviewMarkdown.render(notes) }
+        guard let commit = shown?.commit else { return ReviewMarkdown.render(notes) }
         let title = ReviewMarkdown.commitTitle(hash: GitText.short(commit.hash), subject: commit.subject)
         return ReviewMarkdown.render(notes, title: title)
     }
 
-    /// Adds a note on a line of the target.
+    /// Adds a note on a line of a file.
     ///
     /// - Parameters:
     ///   - path: File of the line.
@@ -161,20 +178,29 @@ package final class ReviewNotebook {
     ///   - onRemovedLine: True for a removed line.
     ///   - code: Text of the line, quoted in the markdown.
     ///   - text: The note.
-    /// - Returns: The note, `nil` when the text is empty or nothing is reviewed.
+    ///   - place: The changes the file is one of.
+    /// - Returns: The note, `nil` when the text is empty.
     @discardableResult
-    package func addNote(path: String, line: Int, onRemovedLine: Bool, code: String, text: String) -> LineNote? {
+    // swiftlint:disable:next function_parameter_count - a line as the diff names it, and where it is
+    package func addNote(
+        path: String,
+        line: Int,
+        onRemovedLine: Bool,
+        code: String,
+        text: String,
+        at place: ReviewNotesPlace
+    ) -> LineNote? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard target != nil, !trimmed.isEmpty else { return nil }
+        guard !trimmed.isEmpty else { return nil }
         let note = LineNote(
             note: ReviewNote(path: path, line: line, code: code, text: trimmed, isOnRemovedLine: onRemovedLine),
             onRemovedLine: onRemovedLine
         )
-        changeNotes { $0.append(note) }
+        changeNotes(at: place) { $0.append(note) }
         return note
     }
 
-    /// Adds a note on a range of lines of the target, sent with its rows quoted.
+    /// Adds a note on a range of lines of a file, sent with its rows quoted.
     ///
     /// - Parameters:
     ///   - excerpt: The picked rows; the note covers their new-file lines.
@@ -182,17 +208,20 @@ package final class ReviewNotebook {
     ///   - rowLine: The last picked row, where the note shows: its old number when it is removed.
     ///   - onRemovedLine: True when that row is removed.
     ///   - text: The note.
-    /// - Returns: The note, `nil` when the text is empty, no rows are picked or nothing is reviewed.
+    ///   - place: The changes the file is one of.
+    /// - Returns: The note, `nil` when the text is empty or no rows are picked.
     @discardableResult
+    // swiftlint:disable:next function_parameter_count - a line as the diff names it, and where it is
     package func addRangeNote(
         _ excerpt: DiffExcerpt,
         block: String,
         rowLine: Int,
         onRemovedLine: Bool,
-        text: String
+        text: String,
+        at place: ReviewNotesPlace
     ) -> LineNote? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard target != nil, let lines = excerpt.lines, !trimmed.isEmpty else { return nil }
+        guard let lines = excerpt.lines, !trimmed.isEmpty else { return nil }
         let note = LineNote(
             note: ReviewNote(
                 path: excerpt.path,
@@ -206,7 +235,7 @@ package final class ReviewNotebook {
             rowLine: rowLine,
             rows: excerpt.rows
         )
-        changeNotes { $0.append(note) }
+        changeNotes(at: place) { $0.append(note) }
         return note
     }
 
@@ -217,50 +246,50 @@ package final class ReviewNotebook {
     /// - Parameters:
     ///   - note: The note as it was when the edit began, on the row it shows under now.
     ///   - text: The edited text.
-    /// - Returns: The note, `nil` when the text is empty or nothing is reviewed.
+    ///   - place: The changes the note is on.
+    /// - Returns: The note, `nil` when the text is empty.
     @discardableResult
-    package func restoreNote(_ note: LineNote, text: String) -> LineNote? {
+    package func restoreNote(_ note: LineNote, text: String, at place: ReviewNotesPlace) -> LineNote? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard target != nil, !trimmed.isEmpty else { return nil }
+        guard !trimmed.isEmpty else { return nil }
         var restored = note
         restored.note.id = UUID()
         restored.note.text = trimmed
-        changeNotes { $0.append(restored) }
+        changeNotes(at: place) { $0.append(restored) }
         return restored
     }
 
     /// Changes the text of a note; empty text removes it.
-    package func updateNote(_ id: UUID, text: String) {
+    package func updateNote(_ id: UUID, text: String, at place: ReviewNotesPlace) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
-            removeNote(id)
+            removeNote(id, at: place)
             return
         }
-        guard let index = notes.firstIndex(where: { $0.id == id }) else { return }
-        changeNotes { $0[index].note.text = trimmed }
+        guard let index = notes(at: place).firstIndex(where: { $0.id == id }) else { return }
+        changeNotes(at: place) { $0[index].note.text = trimmed }
     }
 
     /// Removes a note.
-    package func removeNote(_ id: UUID) {
-        changeNotes { $0.removeAll { $0.id == id } }
+    package func removeNote(_ id: UUID, at place: ReviewNotesPlace) {
+        changeNotes(at: place) { $0.removeAll { $0.id == id } }
     }
 
     /// Removes every note shown: the target's, or those on the commit it shows.
     package func clearNotes() {
-        changeNotes { $0 = [] }
+        guard let shown else { return }
+        changeNotes(at: shown) { $0 = [] }
     }
 
-    /// Changes the notes shown: the target's own, kept between launches, or those on the commit it shows.
-    private func changeNotes(_ change: (inout [LineNote]) -> Void) {
-        guard let target else { return }
-        if let commit = delegate?.shownCommit {
-            let key = Self.commitKey(target, commit.hash)
+    /// Changes the notes at `place`: a copy's own, kept between launches, or those on a commit.
+    private func changeNotes(at place: ReviewNotesPlace, _ change: (inout [LineNote]) -> Void) {
+        if let key = place.commitKey {
             var notes = commitNotes[key] ?? []
             change(&notes)
             commitNotes[key] = notes.isEmpty ? nil : notes
             return
         }
-        let key = ReviewStore.key(target)
+        let key = ReviewStore.key(place.copy)
         var notes = notesByCopy[key] ?? []
         change(&notes)
         notesByCopy[key] = notes.isEmpty ? nil : notes
@@ -273,9 +302,10 @@ package final class ReviewNotebook {
     /// The notes are cleared once sent; while the place's server does not answer they wait in the agent's pane for
     /// it. Without a running agent a notice says why nothing was sent.
     package func sendNotes(to agent: PaneModel? = nil) {
-        guard let target else { return }
+        guard let shown else { return }
+        let target = shown.copy
         // Notes on a commit live only in this window: they go now or stay.
-        if delegate?.shownCommit != nil {
+        if shown.commit != nil {
             guard let markdown = notesMarkdown, deliver(markdown, to: target, agent: agent, activating: true) else {
                 return
             }

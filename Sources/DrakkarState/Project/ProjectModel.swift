@@ -13,6 +13,7 @@ extension ProjectStore: ProjectModelDelegate {
     func activeTabChanged() {
         // The Files tree follows the copy of the tab in front, and a file tab shows its file.
         files?.followActiveTab()
+        review?.followShownCopy()
     }
 }
 

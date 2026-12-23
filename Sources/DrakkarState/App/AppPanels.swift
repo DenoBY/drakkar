@@ -19,6 +19,10 @@ package final class AppPanels {
     package private(set) var filesPanelWidth: Double?
     /// Width the user dragged the Ask panel to, `nil` for the default.
     package private(set) var askPanelWidth: Double?
+    /// Width the user dragged the Changes panel to while it is alone in the right column, `nil` for the default.
+    package private(set) var changesPanelWidth: Double?
+    /// Share of the right column's height the user dragged the Changes panel above Ask to; `nil` for the default.
+    package private(set) var changesPanelShare: Double?
     /// Height the user dragged the Git log to, the same in every window; `nil` for the default.
     package private(set) var gitLogHeight: Double?
     /// Width the user dragged the Git log's branches column to, the same in every window; `nil` for the default.
@@ -51,6 +55,8 @@ package final class AppPanels {
             sidebarWidth: sidebarWidth,
             filesPanelWidth: filesPanelWidth,
             askPanelWidth: askPanelWidth,
+            changesPanelWidth: changesPanelWidth,
+            changesPanelShare: changesPanelShare,
             gitLogHeight: gitLogHeight,
             gitTreeWidth: gitTreeWidth,
             gitTreeHidden: gitTreeHidden,
@@ -68,6 +74,8 @@ package final class AppPanels {
         sidebarWidth = sizes.sidebarWidth
         filesPanelWidth = sizes.filesPanelWidth
         askPanelWidth = sizes.askPanelWidth
+        changesPanelWidth = sizes.changesPanelWidth
+        changesPanelShare = sizes.changesPanelShare
         gitLogHeight = sizes.gitLogHeight
         gitTreeWidth = sizes.gitTreeWidth
         gitTreeHidden = sizes.gitTreeHidden
@@ -103,6 +111,24 @@ package final class AppPanels {
     package func resizeAskPanel(to width: Double?) {
         guard askPanelWidth != width else { return }
         askPanelWidth = width
+        delegate?.scheduleSave()
+    }
+
+    /// Keeps the width the user dragged the Changes panel to while it is alone in the right column.
+    ///
+    /// - Parameter width: Width in points, already within limits; `nil` goes back to the default.
+    package func resizeChangesPanel(to width: Double?) {
+        guard changesPanelWidth != width else { return }
+        changesPanelWidth = width
+        delegate?.scheduleSave()
+    }
+
+    /// Keeps the share of the right column the user dragged the Changes panel above Ask to.
+    ///
+    /// - Parameter share: Share of the height, from 0 to 1; `nil` goes back to the default.
+    package func shareRightColumn(_ share: Double?) {
+        guard changesPanelShare != share else { return }
+        changesPanelShare = share
         delegate?.scheduleSave()
     }
 

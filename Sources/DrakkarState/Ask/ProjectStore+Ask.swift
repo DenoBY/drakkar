@@ -8,35 +8,30 @@ protocol AskProject: AnyObject {
     var model: ProjectModel { get }
     func workspace(of tab: TabModel) -> WorkspaceModel
     var placeClient: HostClient? { get }
-    var shownMode: WorkMode { get }
-    var reviewTarget: WorkspaceModel? { get }
+    var isShowingTabs: Bool { get }
     var copiesWereListed: Bool { get }
     var fileInFront: (code: AskCode, copy: URL)? { get }
     func openSession(_ start: AgentStart, of agent: AgentKind, in copy: WorkspaceModel, directory: URL)
 }
 
 extension ProjectStore: AskProject {
-    var shownMode: WorkMode { viewState.mode }
-    var reviewTarget: WorkspaceModel? { review?.target }
+    var isShowingTabs: Bool { viewState.mode == .workspaces }
     var copiesWereListed: Bool { watch.copiesWereListed }
 }
 
 extension ProjectStore {
-    /// The file the editor or Review's diff shows, which a question goes with while no lines are selected; `nil` for a
-    /// file of a commit and a deleted one.
+    /// The file the tab in front shows, in the editor or in a diff, which a question goes with while no lines are
+    /// selected; `nil` for a file of a commit and a deleted one.
     package var fileInFront: (code: AskCode, copy: URL)? {
-        switch shownMode {
-        case .review:
-            guard let review, let target = review.target, let shown = review.selection, shown.commit == nil,
+        guard isShowingTabs, let tab = model.activeTab else { return nil }
+        if let diff = tab.reviewDiff {
+            guard diff.commit == nil, let shown = review?.changes(showing: diff)?.selection(of: diff.path),
                 shown.file.kind != .deleted
             else { return nil }
-            return (AskCode(path: shown.file.path), target.path)
-        case .workspaces:
-            guard model.activeTab?.isFile == true, let document = files?.active else { return nil }
-            return (AskCode(path: document.path), document.copy)
-        case .sessions, .backlog:
-            return nil
+            return (AskCode(path: diff.path), diff.copy)
         }
+        guard tab.isFile, let document = files?.active else { return nil }
+        return (AskCode(path: document.path), document.copy)
     }
 
     /// The conversations about the code of the place's copies, made on first use.

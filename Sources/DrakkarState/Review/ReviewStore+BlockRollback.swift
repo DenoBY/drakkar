@@ -2,53 +2,59 @@ import DrakkarModel
 import DrakkarServices
 import Foundation
 
-/// Rolling back one block of changes from the diff: ↶ in the gutter, Rollback this change, ⌥⌘Z.
+/// Rolling back one block of changes from the diff in a tab: ↶ in the gutter, Rollback this change, ⌥⌘Z.
 extension ReviewStore {
-    /// True when blocks of the shown file roll back one at a time.
+    /// True when blocks of the file at `path` of `changes` roll back one at a time.
     ///
     /// Only your branch's uncommitted changes roll back by blocks, to HEAD: "vs" mixes in what is
     /// committed. A new file has no earlier version to go back to and a deleted one no lines left; both
     /// roll back whole from CHANGED FILES.
-    package var rollsBackBlocks: Bool {
-        guard target?.isMain == true, comparison == .uncommitted, let selection, selection.newFileLines != nil,
+    package func rollsBackBlocks(of path: String, in changes: ReviewChanges) -> Bool {
+        guard changes.copy.isMain, changes.comparison == .uncommitted, let selection = changes.selection(of: path),
+            selection.newFileLines != nil,
             selection.file.unreadable == nil
         else { return false }
         return selection.file.kind == .modified || selection.file.kind == .renamed
     }
 
-    /// Why the blocks of the shown file do not roll back although ``rollsBackBlocks``, `nil` when they do:
-    /// the file is still in conflict in a merge or rebase stopped in the target.
+    /// Why the blocks of the file at `path` of `changes` do not roll back although
+    /// ``rollsBackBlocks(of:in:)``, `nil` when they do: the file is still in conflict in a merge or rebase stopped
+    /// in the copy.
     ///
     /// git gives such a file's diff in the combined form, which the rollback does not read.
-    package var blockRollbackRefusal: String? {
-        guard let target, let path = selection?.file.path else { return nil }
+    package func blockRollbackRefusal(of path: String, in changes: ReviewChanges) -> String? {
+        let copy = changes.copy
         // In a folder of several repositories the file's project stops on its own.
-        if let place = CopyProject.project(of: path, in: targetProjects) {
-            let stopped = target.isMain ? project?.reviewedRepository(of: place)?.reviewGit.inProgress : nil
+        if let place = CopyProject.project(of: path, in: changes.places) {
+            let stopped = copy.isMain ? project?.reviewedRepository(of: place)?.reviewGit.inProgress : nil
             return stopped?.unmergedPaths.contains(place.path(of: path)) == true ? "Resolve the conflict first" : nil
         }
-        let stopped = target.isMain ? project?.reviewGit.inProgress : target.stoppedOperation
+        let stopped = copy.isMain ? project?.reviewGit.inProgress : copy.stoppedOperation
         return stopped?.unmergedPaths.contains(path) == true ? "Resolve the conflict first" : nil
     }
 
     /// What notices say a block went back to.
     private static let head = "HEAD"
 
-    /// Rolls blocks of changes of the shown file back to HEAD, the left side of the review, without asking.
+    /// Rolls blocks of changes of the file at `path` of `changes` back to HEAD, the left side of the review, without asking.
     ///
     /// The blocks go back to the commit HEAD was at when the diff was read, not to where it is now: a
     /// commit since would put other lines in their place. A file written since its diff was shown, or a
     /// commit that changed the lines the diff started from, leaves it alone and the diff reloads.
-    /// - Parameter blocks: Blocks of the shown file's diff.
-    package func rollBack(_ blocks: [ChangeBlock]) async {
-        guard let workspace = target, let selection, rollsBackBlocks, blockRollbackRefusal == nil, !blocks.isEmpty,
-            !isRunning,
+    /// - Parameters:
+    ///   - blocks: Blocks of the file's diff.
+    ///   - path: The file, open in a tab.
+    ///   - changes: The changes it is one of.
+    package func rollBack(_ blocks: [ChangeBlock], of path: String, in changes: ReviewChanges) async {
+        let workspace = changes.copy
+        guard let selection = changes.selection(of: path), rollsBackBlocks(of: path, in: changes),
+            blockRollbackRefusal(of: path, in: changes) == nil, !blocks.isEmpty, !isRunning,
             let rollBackBlocks = services?.rollBackBlocks, let lines = selection.newFileLines
         else { return }
         let file = selection.file
         // In a folder of several repositories the file goes back in its own project.
-        let place = CopyProject.project(of: file.path, in: targetProjects)
-        let facts = place.map { slice(of: $0.prefix)?.facts } ?? targetFacts
+        let place = CopyProject.project(of: file.path, in: changes.places)
+        let facts = place.map { changes.slice(of: $0.prefix)?.facts } ?? changes.facts
         guard let head = facts?.status.head else { return }
         isRunning = true
         defer { isRunning = false }

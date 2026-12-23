@@ -56,11 +56,11 @@ package final class AskStore {
 
     // MARK: - What the panel shows
 
-    /// The copy the panel is about: Review's target in Review, else the copy of the tab in front.
+    /// The copy the panel is about: of the tab in front, or of the file its diff shows, which may be another's.
     package var copy: URL? {
         guard let project else { return nil }
-        if project.shownMode == .review { return project.reviewTarget?.path }
-        return project.model.activeTab.map { project.workspace(of: $0).path } ?? project.model.main.path
+        guard let tab = project.model.activeTab else { return project.model.main.path }
+        return tab.reviewDiff?.copy ?? project.workspace(of: tab).path
     }
 
     /// The unfinished conversations of `copy`, in the order they began: the panel's list to switch between.
@@ -352,11 +352,10 @@ package final class AskStore {
 
     // MARK: - Private
 
-    /// What shows code in front: Review, or the tab in front in Workspaces.
+    /// What shows code in front: the tab in front in Workspaces, with the diff it shows now.
     private var front: AskFront? {
-        guard let project else { return nil }
-        let mode = project.shownMode
-        return AskFront(mode: mode, tab: mode == .review ? nil : project.model.activeTabID)
+        guard let project, project.isShowingTabs, let tab = project.model.activeTab else { return nil }
+        return AskFront(tab: tab.id, content: tab.content)
     }
 
     /// Why an answer under way when the project closed has no end.
@@ -589,10 +588,10 @@ package struct AskSelection: Hashable, Sendable {
     var front: AskFront?
 }
 
-/// What shows code in front: the mode, and in Workspaces the tab in front.
+/// What shows code in front: a tab and what is in it, as the preview tab goes from file to file.
 struct AskFront: Hashable, Sendable {
-    var mode: WorkMode
-    var tab: UUID?
+    var tab: UUID
+    var content: TabContent
 }
 
 /// What the panel of a copy shows.

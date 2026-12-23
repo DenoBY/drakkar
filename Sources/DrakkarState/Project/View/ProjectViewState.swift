@@ -35,7 +35,7 @@ package final class ProjectViewState {
     package internal(set) var mode: WorkMode = .workspaces
     /// The session ``showSession(_:)`` asked for; the Sessions mode takes it once its list holds it.
     var sessionToShow: String?
-    /// The copy and file the Review mode shows, saved for the next launch; Review keeps it current.
+    /// The copy the Changes panel shows, saved for the next launch; Review keeps it current.
     package internal(set) var reviewPosition: ReviewPosition?
     /// Width the user dragged the Backlog's task card to, saved with the project; `nil` for the default.
     package internal(set) var backlogCardWidth: Double?
@@ -46,6 +46,8 @@ package final class ProjectViewState {
     var commitUnversionedFolds = CopyFolds()
     /// Grows each time a menu or ⇧⌘A asks for the keyboard in the Ask panel's field; the window gives it.
     package internal(set) var askFieldRequests = 0
+    /// The tab that came forward from a list the keyboard stays in, such as CHANGED FILES; `nil` once another does.
+    @ObservationIgnored package internal(set) var tabWithoutKeyboard: UUID?
     package internal(set) var renaming: RenameTarget?
     /// The panels of the project's tab when this is the view of its store; the view of a server's place reads its
     /// tab's (``panels``).
@@ -73,9 +75,8 @@ package final class ProjectViewState {
         return window.isInboxOpen && window.selectedProject?.shownStore.viewState === self
     }
 
-    /// Switches the work area and shows the new mode's panel; a folder without repositories has no Review.
+    /// Switches the work area and shows the new mode's panel.
     package func show(_ mode: WorkMode) {
-        guard mode != .review || delegate?.hasRepositories == true else { return }
         closeInbox()
         if mode != self.mode { isSidebarHidden = false }
         self.mode = mode
@@ -137,49 +138,82 @@ package final class ProjectViewState {
         set {
             var panels = panels
             panels.isSidebarHidden = newValue
-            panels.isSidebarHiddenForAsk = false
+            panels.isSidebarHiddenForColumn = false
             self.panels = panels
         }
     }
 
-    /// Hides the side panel to make room for the Ask panel beside the work area; closing Ask shows it again, unless
+    /// Hides the side panel to make room for Changes or Ask beside the work area; closing them shows it again, unless
     /// the side panel was shown or hidden meanwhile.
-    package func hideSidebarForAsk() {
-        guard isAskPanelShown, mode.hasPanel, !isSidebarHidden else { return }
+    package func hideSidebarForColumn() {
+        guard panels.right.changes || panels.right.ask, mode.hasPanel, !isSidebarHidden else { return }
         var panels = panels
         panels.isSidebarHidden = true
-        panels.isSidebarHiddenForAsk = true
+        panels.isSidebarHiddenForColumn = true
         self.panels = panels
     }
 
-    /// The Files panel right of the Workspaces work area (⇧⌘E); hidden at launch, and only ⇧⌘E and its button change it.
+    /// The Files panel in the right column (⇧⌘E); hidden at launch.
     ///
-    /// Shown, it takes the slot from Ask.
+    /// Shown, it takes the column from Changes and Ask.
     package var isFilesPanelShown: Bool {
-        get { panels.rightPanel == .files }
-        set { show(.files, newValue) }
+        get { panels.right.files }
+        set { changeRight { $0.showFiles(newValue) } }
     }
 
-    /// The Ask panel right of the Workspaces or Review work area; hidden at launch.
+    /// The Changes panel in the right column, above Ask when both are open; kept for the next launch.
     ///
-    /// Shown, it takes the slot from Files.
-    package var isAskPanelShown: Bool {
-        get { panels.rightPanel == .ask }
-        set { show(.ask, newValue) }
+    /// True also while a low window gives the whole column to Ask (``isChangesPanelCovered``).
+    package var isChangesPanelShown: Bool {
+        get { panels.right.changes && delegate?.hasRepositories != false }
+        set {
+            guard !newValue || delegate?.hasRepositories == true else { return }
+            changeRight { $0.showChanges(newValue) }
+        }
     }
 
-    private func show(_ panel: RightPanel, _ isShown: Bool) {
+    /// The Ask panel in the right column, under Changes when both are open; kept for the next launch.
+    package var isAskPanelShown: Bool {
+        get { panels.right.ask }
+        set { changeRight { $0.showAsk(newValue) } }
+    }
+
+    /// True while Ask has the whole column of a window too low for both panels: closing it brings Changes back.
+    package var isChangesPanelCovered: Bool {
+        isChangesPanelShown && isAskPanelShown && !fitsBothPanels
+    }
+
+    /// Whether the right column is tall enough for Changes and Ask together; the window tells it as it lays out.
+    package var fitsBothPanels: Bool {
+        get { panels.fitsBothPanels }
+        set { if panels.fitsBothPanels != newValue { panels.fitsBothPanels = newValue } }
+    }
+
+    private func changeRight(_ change: (inout RightColumn) -> Void) {
         var panels = panels
-        if isShown {
-            panels.rightPanel = panel
-        } else if panels.rightPanel == panel {
-            panels.rightPanel = nil
-        }
-        if panels.rightPanel != .ask, panels.isSidebarHiddenForAsk {
+        change(&panels.right)
+        if !panels.right.ask, !panels.right.changes, panels.isSidebarHiddenForColumn {
             panels.isSidebarHidden = false
-            panels.isSidebarHiddenForAsk = false
+            panels.isSidebarHiddenForColumn = false
         }
-        if panels != self.panels { self.panels = panels }
+        guard panels != self.panels else { return }
+        self.panels = panels
+        app?.scheduleSave()
+    }
+
+    /// The panels of the right column as they are saved; `nil` for none.
+    var savedRightPanels: [String]? {
+        let shown = [(RightColumn.changesName, panels.right.changes), (RightColumn.askName, panels.right.ask)]
+        let names = shown.filter(\.1).map(\.0)
+        return names.isEmpty ? nil : names
+    }
+
+    /// Opens the panels of the right column saved as `names`.
+    func restoreRightPanels(_ names: [String]?) {
+        var panels = panels
+        panels.right.showChanges(names?.contains(RightColumn.changesName) == true)
+        panels.right.showAsk(names?.contains(RightColumn.askName) == true)
+        self.panels = panels
     }
 
     /// The Git log panel at the bottom of the work area (⌘9).
@@ -204,19 +238,38 @@ package final class ProjectViewState {
         isFilesPanelShown = true
     }
 
-    /// Shows or hides the Ask panel of the Workspaces and Review modes; from another mode, goes to Workspaces with it
-    /// shown, and from under the Inbox shows it.
+    /// Shows or hides the Changes panel; covered by Ask in a low window, it takes the column back from Ask.
+    ///
+    /// From another mode, goes to Workspaces with it shown.
+    package func toggleChangesPanel() {
+        if mode != .workspaces || isInboxOpen || isChangesPanelCovered || !isChangesPanelShown {
+            showChangesPanel()
+        } else {
+            isChangesPanelShown = false
+        }
+    }
+
+    /// Shows the Changes panel on screen: from another mode in Workspaces, in a low window in place of Ask.
+    package func showChangesPanel() {
+        guard delegate?.hasRepositories == true else { return }
+        if mode != .workspaces || isInboxOpen { show(.workspaces) }
+        isChangesPanelShown = true
+        if isChangesPanelCovered { isAskPanelShown = false }
+    }
+
+    /// Shows or hides the Ask panel; from another mode, goes to Workspaces with it shown, and from under the Inbox
+    /// shows it.
     package func toggleAskPanel() {
-        if mode == .workspaces || mode == .review, !isInboxOpen {
+        if mode == .workspaces, !isInboxOpen {
             isAskPanelShown.toggle()
         } else {
             showAskPanel()
         }
     }
 
-    /// Shows the Ask panel of the Workspaces and Review modes; from another mode, in Workspaces.
+    /// Shows the Ask panel; from another mode, in Workspaces.
     package func showAskPanel() {
-        if mode == .workspaces || mode == .review { closeInbox() } else { show(.workspaces) }
+        if mode == .workspaces { closeInbox() } else { show(.workspaces) }
         isAskPanelShown = true
     }
 
@@ -266,23 +319,38 @@ package final class ProjectViewState {
 
 /// The panels of a project's tab, the same whichever of its places is in front.
 ///
-/// The tree in Files and the log in the Git log are those of the place in front. None is saved: a launch shows the
-/// side panel, Files, Ask and the Git log hidden.
+/// The tree in Files, the changes and the log in the Git log are those of the place in front. Changes and Ask are kept
+/// for the next launch; it shows the side panel and hides Files and the Git log.
 struct TabPanels: Equatable {
     var isSidebarHidden = false
-    /// The side panel went to make room for Ask: Ask's closing brings it back.
-    var isSidebarHiddenForAsk = false
-    /// The panel in the slot right of the work area: Files or Ask, one at a time.
-    var rightPanel: RightPanel?
+    /// The side panel went to make room for Changes or Ask: their closing brings it back.
+    var isSidebarHiddenForColumn = false
+    var right = RightColumn()
+    var fitsBothPanels = true
     var isGitLogOpen = false
-    /// `Project | Changes` of Files.
-    var filesFilter: TreeFilter = .project
 }
 
-/// A panel of the slot right of the work area.
-enum RightPanel: Equatable {
-    /// The tree of the copy in front, in Workspaces only.
-    case files
-    /// The conversation about the copy's code, in Workspaces and Review.
-    case ask
+/// The panels of the column right of the work area: Files alone, or Changes and Ask, each open by itself.
+struct RightColumn: Equatable {
+    static let changesName = "changes"
+    static let askName = "ask"
+
+    private(set) var files = false
+    private(set) var changes = false
+    private(set) var ask = false
+
+    mutating func showFiles(_ isShown: Bool) {
+        files = isShown
+        if isShown { (changes, ask) = (false, false) }
+    }
+
+    mutating func showChanges(_ isShown: Bool) {
+        changes = isShown
+        if isShown { files = false }
+    }
+
+    mutating func showAsk(_ isShown: Bool) {
+        ask = isShown
+        if isShown { files = false }
+    }
 }
