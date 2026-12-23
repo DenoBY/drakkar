@@ -268,18 +268,6 @@ struct DeleteWorkspaceToolTests {
 
     // MARK: - Refused
 
-    @Test("Uncommitted changes keep it, and the answer names them")
-    func uncommittedRefused() async throws {
-        let fixture = try await fixture()
-        try fixture.disk.write("draft.txt", "draft\n", in: fixture.workspace.path)
-        expectRefused(
-            await deleteByName(fixture),
-            fixture,
-            "\(fixture.workspace.name) has uncommitted files: draft.txt.",
-            notice: "It has uncommitted files: draft.txt."
-        )
-    }
-
     @Test("Commits not merged into the branch it merges into keep it: the user confirms losing them in Review")
     func unmergedRefused() async throws {
         let fixture = try await fixture(commit: true)
@@ -309,27 +297,6 @@ struct DeleteWorkspaceToolTests {
             fixture,
             "\(fixture.workspace.name)'s agent is still working.",
             notice: "Its agent is still working."
-        )
-    }
-
-    @Test("A setup or full setup running there keeps it")
-    func setupRefused() async throws {
-        let fixture = try await fixture()
-        let key = PathKey.normalized(fixture.workspace.path)
-        fixture.project.setups.runningFull[key] = "make full"
-        expectRefused(
-            await deleteByName(fixture),
-            fixture,
-            "\(fixture.workspace.name)'s setup or teardown is running. Try again once it ends.",
-            notice: "Its setup or teardown is running. Try again once it ends."
-        )
-        fixture.project.setups.runningFull[key] = nil
-        #expect(fixture.project.setups.markRunning(at: fixture.workspace.path))
-        expectRefused(
-            await deleteByName(fixture),
-            fixture,
-            "\(fixture.workspace.name)'s setup or teardown is running. Try again once it ends.",
-            notice: "Its setup or teardown is running. Try again once it ends."
         )
     }
 

@@ -200,34 +200,6 @@ struct MergeWorkspacePinTests {
 
     // MARK: - Conflicts
 
-    @Test("A code conflict: the answer says how to resolve it, the notice names the files")
-    func codeConflict() async throws {
-        let fixture = try await fixture(commit: false)
-        let disk = fixture.disk
-        try disk.write("shared.txt", "main's\n", in: fixture.repo)
-        try await disk.commitAll("main's", in: fixture.repo)
-        try disk.write("shared.txt", "workspace's\n", in: fixture.workspace.path)
-        try await disk.commitAll("workspace's", in: fixture.workspace.path)
-        await refresh(fixture.project)
-        let result = await fixture.mergeByName(["delete": true])
-        let folder = WorkspaceEnvironment.path(of: fixture.workspace.path)
-        #expect(result.isError)
-        #expect(
-            result.text
-                == "Not merged: \(fixture.name) can't merge cleanly into main. Nothing changed.\n"
-                + "Conflicts: shared.txt (1 conflict).\n"
-                + "To resolve: in \(folder), merge main into the workspace's branch, resolve the conflicts keeping the "
-                + "intent of both sides, run the tests, commit, then call merge_workspace again."
-        )
-        #expect(
-            fixture.review.notice
-                == .failure(
-                    title: "Not merged: \(fixture.workspace.name) can’t merge cleanly into main",
-                    detail: "Conflicts: shared.txt (1 conflict)."
-                )
-        )
-    }
-
     @Test("Uncommitted changes of main in the way: the answer asks the user to put them aside")
     func uncommittedInTarget() async throws {
         let fixture = try await fixture(commit: false)
@@ -251,50 +223,6 @@ struct MergeWorkspacePinTests {
                     title: "Not merged: \(fixture.workspace.name) can’t merge cleanly into main",
                     detail: "Conflicts: shared.txt."
                 )
-        )
-    }
-
-    @Test("A synced-file conflict marks the file; settled, the next call merges and carries it")
-    func syncedConflict() async throws {
-        let fixture = try await fixture(commit: false, agentFiles: true)
-        let disk = fixture.disk
-        let path = fixture.workspace.path
-        try disk.write(Self.skill, "one\nmain's\nthree\nfour\n", in: fixture.repo)
-        try disk.write(Self.skill, "one\nworkspace's\nthree\nfour\n", in: path)
-        try disk.write("work.txt", "work\n", in: path)
-        try await disk.commitAll("work", in: path)
-        await refresh(fixture.project)
-        let marked = WorkspaceEnvironment.path(of: path.appending(path: Self.skill))
-        let first = await fixture.mergeByName()
-        #expect(first.isError)
-        #expect(
-            first.text
-                == "Not merged: \(fixture.name) can't merge cleanly into main. Nothing was merged.\n"
-                + "Conflicts: \(Self.skill) (synced file).\n"
-                + AgentFileWording.settleMarkers(
-                    target: "main",
-                    paths: [marked],
-                    then: "call merge_workspace again to merge."
-                )
-        )
-        #expect(
-            fixture.review.notice
-                == .failure(
-                    title: "Not merged: \(fixture.workspace.name) can’t merge cleanly into main",
-                    detail: "Conflicts: \(Self.skill) (synced file)."
-                )
-        )
-        let unsettled = await fixture.mergeByName()
-        let reason = "Conflict markers are still in \(Self.skill). Settle them, then merge again."
-        #expect(unsettled.text == "Not merged: \(reason)")
-        #expect(fixture.review.notice == .failure(title: "\(fixture.name) not merged", detail: reason))
-
-        try disk.write(Self.skill, "one\nboth\nthree\nfour\n", in: path)
-        let settled = await fixture.mergeByName()
-        #expect(!settled.isError, "\(settled.text)")
-        #expect(
-            settled.text
-                == "Merged \(fixture.name) into main: 1 commit, 1 file.\nCarried 1 synced file into main."
         )
     }
 
@@ -421,38 +349,6 @@ struct MergeWorkspacePinTests {
             result.text
                 == "Merged \(fixture.name) into main: 1 commit, 1 file.\n"
                 + "main's own uncommitted changes could not come back and stay in stash \(stash)."
-        )
-    }
-
-    @Test("Merged without delete, an agent's child workspace goes by itself")
-    func deletesByItself() async throws {
-        let fixture = try await fixture()
-        let made = await fixture.broker.call(
-            tool: DrakkarMCPTools.createWorkspaces,
-            arguments: ["tasks": [["task": "Do the form", "name": "form", "type": "feature"]]],
-            agentID: fixture.ownAgent
-        )
-        #expect(!made.isError, "\(made.text)")
-        #expect(await eventually { fixture.project.creations.pending.isEmpty })
-        let child = try #require(fixture.project.children(of: fixture.workspace).first)
-        try fixture.disk.write("form.txt", "form\n", in: child.path)
-        try await fixture.disk.commitAll("form", in: child.path)
-        await refresh(fixture.project)
-        let childAgent = try #require(fixture.project.tabs(for: child).first?.agentPane)
-        #expect(await eventually { childAgent.command != nil })
-        fixture.disk.app.handle(
-            ClaudeHookEvent(name: .stop, sessionID: childAgent.hookSession, agentID: childAgent.agentID)
-        )
-        let result = await fixture.merge(
-            ["workspace": .string(fixture.project.toolName(of: child))],
-            by: fixture.ownAgent
-        )
-        let branch = try #require(fixture.workspace.branch)
-        #expect(!result.isError, "\(result.text)")
-        #expect(
-            result.text
-                == "Merged form into \(branch): 1 commit, 1 file. Drakkar deletes it on its own once its agents stop "
-                + "working; Undo for 2 minutes."
         )
     }
 

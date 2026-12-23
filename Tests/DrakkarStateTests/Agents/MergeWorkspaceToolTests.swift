@@ -325,18 +325,6 @@ struct MergeWorkspaceToolTests {
         #expect(fixture.disk.exists(fixture.workspace.path))
     }
 
-    @Test("A workspace whose agent is working is not merged when the main checkout's agent asks")
-    func refusedWhileItsAgentWorks() async throws {
-        let fixture = try await fixture()
-        fixture.disk.app.handle(
-            ClaudeHookEvent(name: .userPromptSubmit, sessionID: workspaceSession, agentID: fixture.ownAgent)
-        )
-        let result = await merge(fixture, ["workspace": .string(fixture.name), "delete": true])
-        #expect(result.isError)
-        #expect(result.text == "Not merged: \(fixture.workspace.name)'s agent is still working.")
-        #expect(read("work.txt", in: fixture.repo) == nil)
-    }
-
     @Test("A workspace's agent cannot merge its own workspace while another agent there works")
     func refusedWhileAnotherOwnAgentWorks() async throws {
         let fixture = try await fixture()
@@ -804,15 +792,6 @@ struct MergeWorkspaceToolTests {
         #expect(list.isError)
     }
 
-    @Test("A workspace open in Review's Merge dialog is not merged by the tool")
-    func refusedUnderOpenDialog() async throws {
-        let fixture = try await fixture()
-        await fixture.review.finish.beginMerge(fixture.workspace)
-        let result = await merge(fixture, ["workspace": .string(fixture.name)])
-        #expect(result.text == "Not merged: \(fixture.workspace.name) is open in Review's Merge dialog.")
-        #expect(read("work.txt", in: fixture.repo) == nil)
-    }
-
     // MARK: - Conflicts
 
     @Test("A code conflict merges nothing: main, the workspace and their files stay as they were")
@@ -829,13 +808,14 @@ struct MergeWorkspaceToolTests {
 
         let result = await merge(fixture, ["workspace": .string(fixture.name), "delete": true])
         #expect(result.isError)
+        let folder = WorkspaceEnvironment.path(of: fixture.workspace.path)
         #expect(
-            result.text.hasPrefix(
-                "Not merged: \(fixture.workspace.name) can't merge cleanly into main. Nothing changed."
-            )
+            result.text
+                == "Not merged: \(fixture.name) can't merge cleanly into main. Nothing changed.\n"
+                + "Conflicts: shared.txt (1 conflict).\n"
+                + "To resolve: in \(folder), merge main into the workspace's branch, resolve the conflicts keeping the "
+                + "intent of both sides, run the tests, commit, then call merge_workspace again."
         )
-        #expect(result.text.contains("Conflicts: shared.txt"))
-        #expect(result.text.contains("merge main into the workspace's branch"))
         #expect(try await head(fixture.repo, disk) == mainHead)
         #expect(try await head(fixture.workspace.path, disk) == ownHead)
         #expect(try await disk.git("status", "--porcelain", in: fixture.repo).isEmpty)
@@ -864,10 +844,24 @@ struct MergeWorkspaceToolTests {
 
         let first = await merge(fixture, ["workspace": .string(fixture.name)])
         #expect(first.isError)
-        #expect(first.text.contains("Conflicts: \(Self.skill) (synced file)."), "\(first.text)")
         let marked = WorkspaceEnvironment.path(of: path.appending(path: Self.skill))
-        #expect(first.text.contains("between conflict markers: \(marked)."))
-        #expect(first.text.hasSuffix("then call merge_workspace again to merge."))
+        #expect(
+            first.text
+                == "Not merged: \(fixture.name) can't merge cleanly into main. Nothing was merged.\n"
+                + "Conflicts: \(Self.skill) (synced file).\n"
+                + AgentFileWording.settleMarkers(
+                    target: "main",
+                    paths: [marked],
+                    then: "call merge_workspace again to merge."
+                )
+        )
+        #expect(
+            fixture.review.notice
+                == .failure(
+                    title: "Not merged: \(fixture.workspace.name) can’t merge cleanly into main",
+                    detail: "Conflicts: \(Self.skill) (synced file)."
+                )
+        )
         #expect(try await head(fixture.repo, disk) == mainHead)
         #expect(read(Self.skill, in: fixture.repo) == "one\nmain's\nthree\nfour\n")
         let joined = try #require(read(Self.skill, in: path))
@@ -875,15 +869,17 @@ struct MergeWorkspaceToolTests {
 
         let unsettled = await merge(fixture, ["workspace": .string(fixture.name)])
         #expect(unsettled.isError)
-        #expect(
-            unsettled.text == "Not merged: Conflict markers are still in \(Self.skill). Settle them, then merge again."
-        )
+        let reason = "Conflict markers are still in \(Self.skill). Settle them, then merge again."
+        #expect(unsettled.text == "Not merged: \(reason)")
+        #expect(fixture.review.notice == .failure(title: "\(fixture.name) not merged", detail: reason))
         #expect(try await head(fixture.repo, disk) == mainHead)
 
         try disk.write(Self.skill, "one\nboth\nthree\nfour\n", in: path)
         let settled = await merge(fixture, ["workspace": .string(fixture.name)])
         #expect(!settled.isError, "\(settled.text)")
-        #expect(settled.text.contains("Carried 1 synced file into main."))
+        #expect(
+            settled.text == "Merged \(fixture.name) into main: 1 commit, 1 file.\nCarried 1 synced file into main."
+        )
         #expect(read("work.txt", in: fixture.repo) == "work\n")
         #expect(read(Self.skill, in: fixture.repo) == "one\nboth\nthree\nfour\n")
     }
@@ -1187,7 +1183,12 @@ struct MergeWorkspaceToolTests {
             by: fixture.ownAgent
         )
         #expect(!result.isError, "\(result.text)")
-        #expect(result.text.contains("Drakkar deletes it on its own once its agents stop working; Undo for 2 minutes."))
+        let branch = try #require(fixture.workspace.branch)
+        #expect(
+            result.text
+                == "Merged form into \(branch): 1 commit, 1 file. Drakkar deletes it on its own once its agents stop "
+                + "working; Undo for 2 minutes."
+        )
     }
 }
 
