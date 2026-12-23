@@ -56,6 +56,7 @@ package final class MarkdownPreviewView: FlippedView, EditorMenuCommands, NSMenu
     private let scroller = ChromeScroller(frame: NSRect(x: 0, y: 0, width: 10, height: 100))
     private let navigation = NavigationGuard()
     private static let log = DrakkarLog(.editor)
+    private static let scriptCallsLand = Duration.milliseconds(30)
 
     /// Creates the preview of a file of a copy.
     ///
@@ -281,6 +282,18 @@ package final class MarkdownPreviewView: FlippedView, EditorMenuCommands, NSMenu
     func topLine() async -> Double? {
         guard isLoaded else { return pendingLine }
         return await evaluate("return drakkar.topLine()", [:]) as? Double
+    }
+
+    func textHeight() async -> CGFloat? {
+        try? await Task.sleep(for: Self.scriptCallsLand)
+        // Measured after the fonts: they change where lines wrap.
+        let script = """
+            document.documentElement.style.overflow = 'hidden';
+            document.body.style.overflow = 'hidden';
+            await document.fonts.ready;
+            return Math.ceil(document.getElementById('md-root').getBoundingClientRect().bottom);
+            """
+        return (await evaluate(script, [:]) as? NSNumber).map { CGFloat(truncating: $0) }
     }
 
     /// Loads the page with `page` in it, at the file's folder in the copy.

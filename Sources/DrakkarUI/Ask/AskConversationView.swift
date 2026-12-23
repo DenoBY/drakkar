@@ -48,8 +48,6 @@ package final class AskConversationView: FlippedView, MarkdownPreviewOwner {
     /// Whether the column is to follow the end of the conversation as it grows.
     private var followsEnd = true
 
-    private static let pageTakesItsText = Duration.milliseconds(30)
-
     override init(frame: NSRect) {
         super.init(frame: frame)
         page.owner = self
@@ -130,21 +128,12 @@ package final class AskConversationView: FlippedView, MarkdownPreviewOwner {
         measuring = Task { [weak self] in
             guard let self else { return }
             if page.bounds.width != bounds.width { layoutSubtreeIfNeeded() }
-            // The page takes the text and its width on a turn of its own, after the call that gave them.
-            try? await Task.sleep(for: Self.pageTakesItsText)
             measured = (html, page.bounds.width)
-            // Measured after the fonts: they change where lines wrap. The column scrolls, so the page never does.
-            let script = """
-                document.documentElement.style.overflow = 'hidden';
-                document.body.style.overflow = 'hidden';
-                await document.fonts.ready;
-                return Math.ceil(document.getElementById('md-root').getBoundingClientRect().bottom);
-                """
-            let value = await page.evaluate(script, [:]) as? NSNumber
+            let height = await page.textHeight()
             measuring = nil
             guard !Task.isCancelled else { return }
-            if let value, CGFloat(truncating: value) != pageHeight {
-                pageHeight = CGFloat(truncating: value)
+            if let height, height != pageHeight {
+                pageHeight = height
                 needsLayout = true
             }
             if measured?.html != html || measured?.width != bounds.width { measure() }

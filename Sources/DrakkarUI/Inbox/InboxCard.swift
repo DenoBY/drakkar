@@ -555,10 +555,6 @@ final class InboxBodyView: FlippedView, MarkdownPreviewOwner {
     /// Told when the page has its height, or never will.
     var onSettled: (() -> Void)?
 
-    /// How long the page has to load before its height is asked again.
-    private static let loadPoll = Duration.milliseconds(30)
-    private static let loadPolls = 200
-
     /// Creates the page.
     ///
     /// - Parameters:
@@ -570,6 +566,7 @@ final class InboxBodyView: FlippedView, MarkdownPreviewOwner {
         super.init(frame: .zero)
         preview.owner = self
         preview.passScrollUp()
+        preview.onEachLoad = { [weak self] in self?.measure() }
         addSubview(preview)
     }
 
@@ -595,32 +592,17 @@ final class InboxBodyView: FlippedView, MarkdownPreviewOwner {
 
     private func measure() {
         measuring?.cancel()
+        guard preview.isLoaded else { return }
         let width = bounds.width
         let wanted = text
         measured = (wanted, width)
         measuring = Task { [weak self] in
             guard let self else { return }
-            for _ in 0..<Self.loadPolls where !preview.isLoaded {
-                try? await Task.sleep(for: Self.loadPoll)
-                if Task.isCancelled { return }
-            }
-            // The page takes the text on a turn of its own, after the call that gave it.
-            try? await Task.sleep(for: Self.loadPoll)
-            // Measured after the fonts: they change where lines wrap. The card scrolls, so the page never does.
-            let script = """
-                document.documentElement.style.overflow = 'hidden';
-                document.body.style.overflow = 'hidden';
-                await document.fonts.ready;
-                return Math.ceil(document.getElementById('md-root').getBoundingClientRect().bottom);
-                """
-            let value = await preview.evaluate(script, [:]) as? NSNumber
+            let height = await preview.textHeight()
             guard !Task.isCancelled else { return }
-            if let value {
-                let height = CGFloat(truncating: value)
-                if height != contentHeight {
-                    contentHeight = height
-                    onHeightChange?()
-                }
+            if let height, height != contentHeight {
+                contentHeight = height
+                onHeightChange?()
             }
             onSettled?()
         }
