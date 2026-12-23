@@ -11,6 +11,7 @@ protocol AskProject: AnyObject {
     var shownMode: WorkMode { get }
     var reviewTarget: WorkspaceModel? { get }
     var copiesWereListed: Bool { get }
+    var fileInFront: (code: AskCode, copy: URL)? { get }
     func openSession(_ start: AgentStart, of agent: AgentKind, in copy: WorkspaceModel, directory: URL)
 }
 
@@ -21,6 +22,23 @@ extension ProjectStore: AskProject {
 }
 
 extension ProjectStore {
+    /// The file the editor or Review's diff shows, which a question goes with while no lines are selected; `nil` for a
+    /// file of a commit and a deleted one.
+    package var fileInFront: (code: AskCode, copy: URL)? {
+        switch shownMode {
+        case .review:
+            guard let review, let target = review.target, let shown = review.selection, shown.commit == nil,
+                shown.file.kind != .deleted
+            else { return nil }
+            return (AskCode(path: shown.file.path), target.path)
+        case .workspaces:
+            guard model.activeTab?.isFile == true, let document = files?.active else { return nil }
+            return (AskCode(path: document.path), document.copy)
+        case .sessions, .backlog:
+            return nil
+        }
+    }
+
     /// The conversations about the code of the place's copies, made on first use.
     package var ask: AskStore {
         if let askStore { return askStore }

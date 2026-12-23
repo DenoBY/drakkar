@@ -16,7 +16,7 @@ extension SiteShotsScenario {
     /// The place in code of the answer its link goes to.
     static let askLink = (path: "bookmarks/store.py", line: 38)
 
-    /// The tour's film: lines 19–20 of app.py selected, ⇧⌘A, the question typed and sent with ⌘↵, the answer streamed,
+    /// The tour's film: lines 19–20 of app.py selected, ⇧⌘A, the question typed and sent with ↵, the answer streamed,
     /// and its first link followed to that line of store.py's diff; the picture is where it leads.
     static let askShot = Shot(id: "ask", seconds: 12) { site, s in
         try await closeSettings(s: s)
@@ -112,11 +112,11 @@ extension SiteShotsScenario {
         }
     }
 
-    /// Presses ⌘↵ and waits for the replayed answer, its places in code linked.
+    /// Presses ↵ and waits for the replayed answer, its places in code linked.
     private static func sendAskQuestion(_ site: Site, s: ScenarioContext) async throws {
         let window = site.window
-        try await s.step("Press ⌘↵", within: .seconds(60)) {
-            try s.user.press("\r", .command, in: window)
+        try await s.step("Press ↵", within: .seconds(60)) {
+            s.user.type("\n", in: window)
         } expect: {
             let ask = site.project.ask
             let copy = try s.found(ask.copy, "the copy Ask is about")

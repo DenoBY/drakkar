@@ -395,25 +395,10 @@ package final class ProjectView: FlippedView {
             return
         }
         let place = project.shownStore
-        if let file = askFile(), place.ask.liveCode(in: file.copy) == nil {
+        if !project.viewState.isInboxOpen, let file = place.fileInFront, place.ask.liveCode(in: file.copy) == nil {
             place.askInPanel(about: file.code, in: file.copy)
         } else {
             place.askInPanel()
-        }
-    }
-
-    /// The file shown in front, for Ask about file: the diff's in Review, the file tab's in Workspaces.
-    private func askFile() -> (code: AskCode, copy: URL)? {
-        guard !project.viewState.isInboxOpen else { return nil }
-        switch project.viewState.mode {
-        case .review:
-            return (provided[.review] as? ReviewView)?.askFile
-        case .workspaces:
-            let place = project.shownStore
-            guard place.activeTab?.isFile == true, let document = place.files?.active else { return nil }
-            return (AskCode(path: document.path), document.copy)
-        case .sessions, .backlog:
-            return nil
         }
     }
 

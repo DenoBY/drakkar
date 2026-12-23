@@ -9,11 +9,11 @@ import Foundation
 
 /// Ask about code in Review and in Workspaces, answered by the fake agent.
 ///
-/// In Review, lines dragged over in the diff are the Ask panel's live chip once ⇧⌘A opens it; ⌘↵ sends the question
+/// In Review, lines dragged over in the diff are the Ask panel's live chip once ⇧⌘A opens it; ↵ sends the question
 /// with them to a new session that only reads: the read-only tools, the git commands it may run, the sandbox in its
-/// settings and four lines of instructions, as no session ran in the copy yet; the chip goes. The answer streams into
+/// settings and the instructions, as no session ran in the copy yet; the chip goes. The answer streams into
 /// the panel and its place in code goes to that line of the diff. A follow-up about lines of that other file resumes
-/// the session, now with the copy's folder of session transcripts beside it, read-only, and the fifth line; Finish
+/// the session, now with the copy's folder of session transcripts beside it, read-only, and the line about them; Finish
 /// conversation leaves it to Sessions, marked `ask` with its files. In Workspaces, with a terminal in front, a
 /// question about the project starts a new session, and commands that would write into the copy or its transcripts
 /// are refused by the sandbox. On a narrow window Ask hides the side panel it does not fit beside, and closing it shows
@@ -47,7 +47,7 @@ enum AskAboutCodeScenario {
             "Sources/DrakkarUI/Window/ProjectView.swift",
             "Sources/DrakkarState/Project/Places/ProjectStore+Places.swift",
         ),
-        summary: "Ask about code: lines selected in Review's diff go with ⇧⌘A and ⌘↵ to a new read-only session, "
+        summary: "Ask about code: lines selected in Review's diff go with ⇧⌘A and ↵ to a new read-only session, "
             + "its answer links to code, a follow-up from another file resumes it, Finish leaves it to Sessions "
             + "marked ask; with a terminal in front a question about the project, its sandbox refusing a write; "
             + "with no claude in Settings a question runs the launch's own; "
@@ -132,7 +132,7 @@ enum AskAboutCodeScenario {
         }
         try await select(from: "def read():", to: "    return 1", in: window, s: s, expecting: (other, 4...5))
         try await askFromCode(in: window, chip: "\(other):4–5", s: s)
-        _ = try await send(followUp, in: window, project: project, messages: 2, s: s)
+        _ = try await send(followUp, in: window, project: project, messages: 2, withCommand: true, s: s)
         try await s.step("Look at what the agent got for the follow-up") {
         } expect: {
             let args = try arguments(in: record)
@@ -217,7 +217,7 @@ enum AskAboutCodeScenario {
         }
     }
 
-    /// Types `text` in the panel's field and presses ⌘↵; returns the session of the conversation once its answer came.
+    /// Types `text` in the panel's field and presses ↵, or ⌘↵; returns the session of the conversation once its answer came.
     private static func send(
         _ text: String,
         in window: NSWindow,
@@ -225,6 +225,7 @@ enum AskAboutCodeScenario {
         messages: Int,
         answer: String = answer,
         links: Int? = nil,
+        withCommand: Bool = false,
         s: ScenarioContext
     ) async throws -> String {
         let copy = project.main.path
@@ -234,8 +235,8 @@ enum AskAboutCodeScenario {
             try ScenarioCheckFailure.requireEqual(try field(in: window, s: s).string, text, "the field's text")
         }
         var answered: String?
-        try await s.step("Press ⌘↵") {
-            try s.user.press("\r", .command, in: window)
+        try await s.step(withCommand ? "Press ⌘↵" : "Press ↵") {
+            if withCommand { try s.user.press("\r", .command, in: window) } else { s.user.type("\n", in: window) }
         } expect: {
             let open = try s.found(project.ask.openConversation(of: copy), "the conversation")
             try ScenarioCheckFailure.requireEqual(open.messages.count, messages, "its messages")

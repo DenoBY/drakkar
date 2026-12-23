@@ -22,8 +22,8 @@ package final class AskStore {
     package private(set) var shownCopy: URL?
     /// The code selected in the editor or in Review's diff, and its copy; `nil` without a selection.
     package private(set) var selection: AskSelection?
-    /// The selection the next question leaves out: the user dismissed its chip, or a question took it.
-    private var leftOut: AskSelection?
+    /// The code the next question leaves out: the user dismissed its chip, or a question took it.
+    private var leftOut: Set<AskSelection> = []
     /// How the answer to the last question of each conversation goes, by session; done when not here.
     ///
     /// A failure is kept in its message too, so that it shows again after a launch.
@@ -107,13 +107,18 @@ package final class AskStore {
         markShownSeen()
     }
 
-    /// The selection the next question in `copy` is sent with: the live chip; `nil` without one, in another copy,
-    /// once what showed it is no longer in front, or when it was left out.
+    /// The code the next question in `copy` is sent with, the live chip: the selection, else the file in front; `nil`
+    /// without them, in another copy, or when it was left out.
     package func liveCode(in copy: URL) -> AskCode? {
-        guard let selection, selection != leftOut, selection.front == front,
-            PathKey.normalized(selection.copy) == PathKey.normalized(copy)
+        guard let code = codeInFront, !leftOut.contains(code),
+            PathKey.normalized(code.copy) == PathKey.normalized(copy)
         else { return nil }
-        return selection.code
+        return code.code
+    }
+
+    private var codeInFront: AskSelection? {
+        if let selection, selection.front == front { return selection }
+        return project?.fileInFront.map { AskSelection(code: $0.code, copy: $0.copy, front: front) }
     }
 
     /// Takes the code selected in the editor or in Review's diff of `copy`; `nil` once nothing is selected.
@@ -123,20 +128,22 @@ package final class AskStore {
     package func select(_ code: AskCode?, in copy: URL) {
         let next = code.map { AskSelection(code: $0, copy: copy, front: front) }
         if selection != next { selection = next }
-        if next == nil, leftOut != nil { leftOut = nil }
+        if next == nil, leftOut.contains(where: { $0.code.lines != nil }) {
+            leftOut = leftOut.filter { $0.code.lines == nil }
+        }
     }
 
     /// Takes `code` for the next question, from a menu or ⇧⌘A: its chip shows even when the same was left out.
     package func askAbout(_ code: AskCode, in copy: URL) {
         select(code, in: copy)
-        leftOut = nil
+        if let selection { leftOut.remove(selection) }
     }
 
-    /// Leaves the selection out of the next question: the × of its chip.
+    /// Leaves the live chip's code out of the next questions: the × of the chip.
     ///
-    /// A new selection comes back.
+    /// Other code brings a chip again, and so does a new conversation.
     package func dismissLiveCode() {
-        leftOut = selection
+        if let codeInFront { leftOut.insert(codeInFront) }
     }
 
     // MARK: - Conversations
@@ -144,6 +151,7 @@ package final class AskStore {
     /// Starts a new conversation in `copy` (`+`); one whose answer runs goes on into its own conversation.
     package func startNew(in copy: URL) {
         picks[PathKey.normalized(copy)] = .new
+        leftOut = []
     }
 
     /// Shows the conversation of `sessionID` in the panel of its copy.
@@ -160,10 +168,11 @@ package final class AskStore {
         replace(conversation)
         keep(conversation)
         unseen.remove(sessionID)
+        leftOut = []
     }
 
     /// Sends `question` to the open conversation of `copy`, or starts one with it, with the live chip's code: the
-    /// chip goes, and the next question leaves that selection out.
+    /// chip goes, and the next question leaves that code out.
     ///
     /// - Returns: False when nothing went: an empty question, or an answer of the conversation still runs.
     @discardableResult
@@ -198,7 +207,7 @@ package final class AskStore {
         if let code, !conversation.places.contains(code.path) { conversation.places.append(code.path) }
         if conversation.messages.count == 1 { conversations.append(conversation) } else { replace(conversation) }
         picks[PathKey.normalized(copy)] = .conversation(conversation.sessionID)
-        if code != nil { leftOut = selection }
+        if code != nil { dismissLiveCode() }
         let prompt = AskCode.prompt(question, about: code)
         prompts[conversation.sessionID] = prompt
         keep(conversation)

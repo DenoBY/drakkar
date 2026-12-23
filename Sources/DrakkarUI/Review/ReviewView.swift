@@ -521,14 +521,6 @@ final class ReviewView: FlippedView {
         resizeNotes()
     }
 
-    /// The file the diff shows, as Ask about file takes it; `nil` without one or for a commit's.
-    var askFile: (code: AskCode, copy: URL)? {
-        guard let target = store.target, let file = shownSelection?.file, shownSelection?.commit == nil,
-            file.kind != .deleted
-        else { return nil }
-        return (AskCode(path: file.path), target.path)
-    }
-
     /// Gives the diff the keyboard.
     func focusDiff() {
         diffView.takeKeyboard()

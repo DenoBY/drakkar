@@ -5,7 +5,7 @@ import DrakkarState
 /// The bottom of the Ask panel: the live chip of the code selected now, the field for the question and its key
 /// hint line.
 package final class AskInputView: Surface {
-    /// ⌘↵ in the field: the question typed.
+    /// ↵ or ⌘↵ in the field: the question typed.
     var onSend: ((String) -> Void)?
     /// Esc in the field.
     var onEscape: (() -> Void)?
@@ -15,11 +15,11 @@ package final class AskInputView: Surface {
     let field = DescriptionField(
         font: DesignTokens.Text.body.nsFont,
         lineHeight: AskMetrics.fieldLine,
-        placeholder: AskPanelText.placeholder(hasConversation: false, hasLiveCode: false),
+        placeholder: AskPanelText.placeholder(hasConversation: false, liveCode: nil),
         textColor: Theme.Color.textPrimary,
         placeholderColor: Theme.Color.textMuted
     )
-    private let hint = KeyHintLine([KeyHint("⌘↵", "ask"), KeyHint("Esc", "to code")])
+    private let hint = KeyHintLine([KeyHint("↵", "ask"), KeyHint("⇧↵", "new line"), KeyHint("Esc", "to code")])
 
     init() {
         super.init(background: Theme.Color.surfaceSidebar)
@@ -27,6 +27,7 @@ package final class AskInputView: Surface {
         chip.isHidden = true
         chip.onDismiss = { [weak self] in self?.onDismissCode?() }
         field.onEscape = { [weak self] in self?.onEscape?() }
+        field.onReturn = { [weak self] in self?.send() }
         field.editor.setAccessibilityLabel("Question")
         [chip, field, hint].forEach(addSubview)
     }
@@ -43,7 +44,7 @@ package final class AskInputView: Surface {
             chip.isHidden = code == nil
             needsLayout = true
         }
-        field.placeholder = AskPanelText.placeholder(hasConversation: hasConversation, hasLiveCode: code != nil)
+        field.placeholder = AskPanelText.placeholder(hasConversation: hasConversation, liveCode: code)
     }
 
     /// The height of the area: the chip's row only while it shows.
@@ -54,8 +55,8 @@ package final class AskInputView: Surface {
             + padding.bottom
     }
 
-    /// Sends the question typed with ⌘↵.
     func send() {
+        guard !field.editor.hasMarkedText() else { return }
         onSend?(field.text)
     }
 
