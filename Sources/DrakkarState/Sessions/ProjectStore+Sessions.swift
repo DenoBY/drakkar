@@ -79,8 +79,7 @@ extension ProjectStore {
 
     /// Continues or forks a session in a new agent tab, in the folder it ran in.
     ///
-    /// A session of a workspace whose tab is open joins that tab as a split, since a workspace has
-    /// one tab; any other gets a tab of its own.
+    /// A session of a workspace with a tab open joins the one shown last as a split; any other gets a tab of its own.
     package func reopen(_ session: SessionSummary, as reopen: SessionReopen) async {
         let start: AgentStart =
             switch reopen {
@@ -108,8 +107,8 @@ extension ProjectStore {
         }
     }
 
-    /// Starts a session of `agent` in `directory` of `copy`: a split of the tab of a workspace whose tab is open, as a
-    /// workspace has one tab, else a tab of its own.
+    /// Starts a session of `agent` in `directory` of `copy`: a split of the workspace's tab shown last, else a tab
+    /// of its own.
     func openSession(_ start: AgentStart, of agent: AgentKind, in copy: WorkspaceModel, directory: URL) {
         guard !copy.isMain else {
             openAgentTab(agent, in: copy.path, directory: directory, start: start)

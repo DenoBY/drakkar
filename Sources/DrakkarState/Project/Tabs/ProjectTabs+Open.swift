@@ -6,8 +6,6 @@ extension ProjectTabs {
     // MARK: - Opening tabs
 
     /// The terminal tab of a workspace that was shown last, or its first one.
-    ///
-    /// A workspace has one tab until a pane moves out of it into a tab of its own.
     package func tab(for workspace: WorkspaceModel) -> TabModel? {
         let own = model.tabs(for: workspace)
         return own.first { $0.id == lastTabID(of: workspace.path) } ?? own.first

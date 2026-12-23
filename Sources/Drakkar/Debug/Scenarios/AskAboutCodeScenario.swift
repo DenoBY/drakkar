@@ -87,6 +87,7 @@ enum AskAboutCodeScenario {
             try s.check(!tab.isFile, "a terminal tab in front", got: "a file")
         }
         try await openReview(in: window, s: s)
+        try await askAboutShownFile(in: window, project: project, s: s)
 
         try await select(from: "    cache = {}", to: "    return cache", in: window, s: s, expecting: (file, 2...3))
         try await askFromCode(in: window, chip: "\(file):2–3", s: s)
@@ -173,6 +174,50 @@ enum AskAboutCodeScenario {
             let diff = try s.ui.diffView(in: window)
             try s.check(diff.rows.contains { $0.line?.text == "    cache = {}" }, "\(file) in the diff", got: "not yet")
         }
+    }
+
+    private static func askAboutShownFile(in window: NSWindow, project: ProjectStore, s: ScenarioContext) async throws {
+        func point(of line: String) throws -> NSPoint {
+            let diff = try s.ui.diffView(in: window)
+            let document = try s.found(try ReviewWideLineScenario.scrollView(of: diff).documentView, "the diff's rows")
+            let y = try ReviewWideLineScenario.middle(of: line, in: diff)
+            return document.convert(NSPoint(x: document.bounds.width / 3, y: y), to: nil)
+        }
+        try await s.step("Right-click “return cache” with nothing selected") {
+            try s.user.rightClick(at: try point(of: "    return cache"), in: window)
+        } expect: {
+            _ = try s.ui.menuItem("Ask about file", in: window)
+            _ = try s.ui.menuItem("Add note to line 3…", in: window)
+            let clears = (try? s.ui.menuItem("Clear selection", in: window)) != nil
+            try s.check(!clears, "no Clear selection", got: "one")
+        }
+        await s.shot("menu-file", of: window)
+        try await s.step("Click Ask about file") {
+            try s.user.press(try s.ui.menuItem("Ask about file", in: window))
+        } expect: {
+            let chip = try s.found(try liveChip(in: window, s: s), "the live chip")
+            try ScenarioCheckFailure.requireEqual(chip.accessibilityLabel(), file, "the live chip")
+        }
+        await s.shot("file-chip", of: window)
+        try await s.step("Click × of the chip") {
+            let chip = try s.found(try liveChip(in: window, s: s), "the live chip")
+            let remove = UIProbe.subtree(chip).compactMap { $0 as? ChromeButton }.first
+            try s.user.press(try s.found(remove, "the chip's ×"))
+        } expect: {
+            try s.check(try liveChip(in: window, s: s) == nil, "no live chip", got: "a chip")
+        }
+        try await s.step("Click “cache = {}”: the cursor moves and the chip stays away") {
+            try s.user.drag(at: try point(of: "    cache = {}"), to: try point(of: "    cache = {}"), in: window)
+        } expect: {
+            let rows = try s.ui.diffView(in: window).pick?.rows.map(\.newNumber)
+            try ScenarioCheckFailure.requireEqual(rows, [2], "the line the cursor is on")
+            try s.check(try liveChip(in: window, s: s) == nil, "no live chip", got: "a chip")
+        }
+    }
+
+    private static func liveChip(in window: NSWindow, s: ScenarioContext) throws -> AskLiveChip? {
+        UIProbe.subtree(try askPanel(in: window, s: s)).compactMap { $0 as? AskLiveChip }
+            .first { !$0.isHiddenOrHasHiddenAncestor }
     }
 
     /// Drags in the diff from the row of `start` to the row of `end`, which picks the lines.
