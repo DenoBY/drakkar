@@ -33,6 +33,11 @@ enum AskPanelText {
         code.lines == nil ? nil : selection
     }
 
+    static func liveToolTip(of code: AskCode) -> String {
+        code.lines == nil
+            ? "The file open now: goes with the question" : "The code selected now: goes with the question"
+    }
+
     /// The field's placeholder: a follow-up in a conversation, else a question about the live chip or the project.
     static func placeholder(hasConversation: Bool, liveCode: AskCode?) -> String {
         if hasConversation { return "Ask a follow-up…" }

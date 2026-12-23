@@ -178,7 +178,6 @@ package final class AskLiveChip: Surface {
 
     init() {
         super.init(cornerRadius: DesignTokens.Radius.xs)
-        toolTip = "The code selected now: goes with the question"
         remove.iconSize = AskMetrics.chipRemoveIcon
         remove.toolTip = "Not for this question"
         remove.setAccessibilityLabel("Not for this question")
@@ -197,6 +196,7 @@ package final class AskLiveChip: Surface {
 
     /// Shows `code`: `Selection ·` and its lines, or a whole file by its name.
     func show(_ code: AskCode) {
+        toolTip = AskPanelText.liveToolTip(of: code)
         let label = AskPanelText.place(of: code.chip)
         let leads = AskPanelText.liveLead(of: code) != nil
         guard placeLabel.stringValue != label || lead.isHidden == leads || icon.path != code.path else { return }
