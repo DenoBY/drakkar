@@ -144,9 +144,7 @@ struct AgentCopyExclusionTests {
         store.expandAll()
         #expect(await eventually { store.rows.contains { $0.path == ".claude/settings.json" } })
         #expect(!store.rows.contains { $0.path.hasPrefix(".claude/worktrees") })
-        store.filter = .changes
-        #expect(store.rows.isEmpty)
-        store.filter = .project
+        #expect(!store.rows.contains { $0.mark?.isChange == true })
 
         // Read once the copy is listed, without and with Include excluded.
         #expect(await eventually { store.ignoredFiles[store.copyPath] != nil })

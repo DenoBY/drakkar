@@ -11,7 +11,7 @@ import DrakkarTerminal
 import DrakkarUI
 import Foundation
 
-/// The project window on a real throwaway repository with workspaces, in the Review mode.
+/// The project window on a real throwaway repository with workspaces, with the Changes panel and a diff.
 ///
 /// Run with `DRAKKAR_HARNESS=review`, `DRAKKAR_DEMO_ROOT=<empty folder>` and `DRAKKAR_HARNESS_STATE`:
 /// review, nonotes (fix-reattach without notes), notes, sendmany (main with a note and a second claude tab, the two
@@ -26,7 +26,7 @@ import Foundation
 /// navigation by keyboard: linetree (keyboard in CHANGED FILES, a cursor left in the diff), cursor, range (old 46–47 and new 47–49
 /// picked), linemenu, copied, rangenote (its editor open), rangenoted (saved), outdated (the notes of
 /// daemon/conn.py and one on lines 47–49 after the agent rewrote two of them), drafts (a note draft left in
-/// tests/test_daemon.py), draftback (that file shown again, its editor back with the keyboard); the Review mode itself:
+/// tests/test_daemon.py), draftback (that file shown again, its editor back with the keyboard); the panel itself:
 /// picker (the target list open on fix-reattach), empty (main without changes), gitlog (fix-reattach
 /// with the Git log open), find (⌘F in daemon/conn.py, `daemon` and ↵); Ask: ask (the Ask panel on a conversation about
 /// daemon/conn.py, lines 52–53 selected and a follow-up typed), ask-reading (that follow-up sent, its answer running
@@ -51,8 +51,8 @@ import Foundation
 /// conflicts-deleted
 /// (daemon/helper.py selected: Keep, Delete), conflicts-binary (assets/Drakkar.icns selected), conflicts-replace
 /// (assets/Drakkar.icns changed after the stop, Accept main pressed: the question it asks), conflicts-rebase (on
-/// the rebase onto main), conflicts-done (every file resolved); Conflicts closed halfway: stopped (the bar over
-/// Review and a grey Merge), stopped-rebase (the same for a rebase), stopped-menu (the menu of Merge),
+/// the rebase onto main), conflicts-done (every file resolved); Conflicts closed halfway: stopped (the yellow last
+/// line of the panel), stopped-rebase (the same for a rebase), stopped-menu (its menu),
 /// stopped-sidebar (the workspace's yellow row in the Workspaces sidebar). Git runs for real (a bare `origin` sits next to the project); claude is a
 /// stand-in script.
 @MainActor
@@ -141,9 +141,8 @@ final class ReviewHarness {
         review = ReviewCoordinator(center: center, pool: pool, hooks: hooks)
         var parts = WindowParts.none
         parts.review = review
-        parts.reviewMode = review.mode
         parts.git = gitFeature
-        parts.tabContent = gitFeature.tabContent
+        parts.tabContent = gitFeature.tabContent.merging(review.tabContent) { git, _ in git }
         parts.windows = coordinator
         hooks.install(parts)
     }
@@ -212,6 +211,7 @@ final class ReviewHarness {
         name == "main" ? project.main : project.workspaces.first { $0.folderName == name }
     }
 
+    // swiftlint:disable:next cyclomatic_complexity
     private func apply(_ state: String, to project: ProjectStore) async {
         let reviewStore = center.store(for: project)
         let target =
@@ -227,6 +227,8 @@ final class ReviewHarness {
         }
         reviewStore.review(shown)
         await settle()
+        reviewStore.openFirstFile()
+        await settle(0.3)
         addNotes(for: state, reviewed: reviewed, store: reviewStore)
         await settle(0.6)
         if await runFinish(state, store: reviewStore, fix: fix, project: project) { return }
@@ -246,7 +248,7 @@ final class ReviewHarness {
         case "gitlog":
             project.viewState.isGitLogOpen = true
         default:
-            pressSendMore(state)
+            if state == "sendmany" { pressSplitMore() }
             leaveDraft(state, store: reviewStore)
             await showWorkspaceMenu(state, in: project)
             await rewriteNotedLines(state, store: reviewStore)
@@ -281,8 +283,8 @@ final class ReviewHarness {
     private func showAsk(in project: ProjectStore, fix: WorkspaceModel) async {
         guard state.hasPrefix("ask") else { return }
         guard state != "ask-term" else {
-            project.viewState.show(.workspaces)
-            if let tab = project.tabs.first(where: { project.workspace(of: $0) === fix }) {
+            project.viewState.isChangesPanelShown = false
+            if let tab = project.tabs(for: fix).first {
                 project.tabState.activate(tab)
             }
             await settle(0.4)
@@ -311,7 +313,6 @@ final class ReviewHarness {
     /// `wsmenu`: the context menu of `fresh`, a workspace without commits.
     private func showWorkspaceMenu(_ state: String, in project: ProjectStore) async {
         guard state == "wsmenu" else { return }
-        project.viewState.show(.workspaces)
         await settle()
         let root = NSApp.windows.first(where: { $0.windowController is ProjectWindowController })?.contentView
         views(of: WorkspacesSidebar.self, in: root).first?.showMenu(forWorkspace: "fresh")
@@ -368,7 +369,9 @@ final class ReviewHarness {
         diff.placeCursor(on: line)
         // Time to find the window before the block goes; the notice then fades in 3 s.
         await settle(4)
-        await reviewStore.rollBack([block])
+        if let changes = reviewStore.changes {
+            await reviewStore.rollBack([block], of: "daemon/conn.py", in: changes)
+        }
         return true
     }
 
@@ -548,7 +551,7 @@ final class ReviewHarness {
         await settle(0.4)
         switch state {
         case "stopped-menu": pressSplitMore()
-        case "stopped-sidebar": project.viewState.show(.workspaces)
+        case "stopped-sidebar": project.viewState.isChangesPanelShown = false
         default: break
         }
     }
@@ -636,13 +639,14 @@ final class ReviewHarness {
             }
         case "rangenote": diff.askNote()
         case "rangenoted":
-            if let pick = diff.pick {
+            if let pick = diff.pick, let place = reviewStore.changes?.notesPlace {
                 reviewStore.notebook.addRangeNote(
                     pick.excerpt,
                     block: pick.block,
                     rowLine: 49,
                     onRemovedLine: false,
-                    text: "Spawn through the helper we already have, not a second Popen path."
+                    text: "Spawn through the helper we already have, not a second Popen path.",
+                    at: place
                 )
             }
             diff.placeCursor(on: .new(49))
@@ -664,12 +668,14 @@ final class ReviewHarness {
             path: "daemon/conn.py",
             rows: rows.enumerated().map { DiffExcerpt.Row(kind: .added, text: $1, line: 47 + $0) }
         )
+        guard let place = reviewStore.changes?.notesPlace else { return }
         reviewStore.notebook.addRangeNote(
             excerpt,
             block: excerpt.block(asDiff: true, newFileLines: nil),
             rowLine: 49,
             onRemovedLine: false,
-            text: "Spawn through the helper we already have, not a second Popen path."
+            text: "Spawn through the helper we already have, not a second Popen path.",
+            at: place
         )
         let file = root.appending(path: "drakkar/.worktrees/fix-reattach/daemon/conn.py")
         guard var text = try? String(contentsOf: file, encoding: .utf8) else { return }
@@ -693,7 +699,12 @@ final class ReviewHarness {
         let row = "    assert c.attach(\"s\") is c.attach(\"s\")"
         let place = NoteDraft.Place(line: 10, onRemovedLine: false, rowText: row)
         let text = "Check the session id too, not only that reattach returned"
-        reviewStore.notebook.keepDraft(NoteDraft(place: place, text: text), inFile: "tests/test_daemon.py")
+        guard let changes = reviewStore.changes else { return }
+        reviewStore.notebook.keepDraft(
+            NoteDraft(place: place, text: text),
+            inFile: "tests/test_daemon.py",
+            at: changes.notesPlace
+        )
         guard state == "draftback" else { return }
         // Coming back from the diff, as with a click on the file: the editor takes the keyboard.
         if let window = NSApp.windows.first(where: { $0.windowController is ProjectWindowController }) {
@@ -704,21 +715,21 @@ final class ReviewHarness {
 
     /// Three notes on fix-reattach: two in daemon/conn.py, one in tests/test_daemon.py.
     private func addBoardNotes(_ reviewStore: ReviewStore) {
-        reviewStore.notebook.addNote(
+        reviewStore.addNote(
             path: "daemon/conn.py",
             line: 47,
             onRemovedLine: false,
             code: "        argv = ['ssh', self.host, 'drakkar-daemon', '--stdio']",
             text: "Take the daemon command from settings instead of hardcoding drakkar-daemon."
         )
-        reviewStore.notebook.addNote(
+        reviewStore.addNote(
             path: "daemon/conn.py",
             line: 53,
             onRemovedLine: false,
             code: "            return self._attached[session_id]",
             text: "If the ssh master dropped, reconnect once before failing the attach."
         )
-        reviewStore.notebook.addNote(
+        reviewStore.addNote(
             path: "tests/test_daemon.py",
             line: 3,
             onRemovedLine: false,
@@ -735,7 +746,7 @@ final class ReviewHarness {
 
     /// A note on your branch's uncommitted change in daemon/__init__.py.
     private func addMainNote(_ reviewStore: ReviewStore) {
-        reviewStore.notebook.addNote(
+        reviewStore.addNote(
             path: "daemon/__init__.py",
             line: 1,
             onRemovedLine: false,
@@ -856,15 +867,6 @@ final class ReviewHarness {
         }
         let chip = views(of: ReviewTargetChip.self, in: window.contentView).first { !$0.isHiddenOrHasHiddenAncestor }
         chip?.onPress?()
-    }
-
-    /// `sendmany`: opens the menu of Send's `⌄`.
-    private func pressSendMore(_ state: String) {
-        guard state == "sendmany",
-            let window = NSApp.windows.first(where: { $0.windowController is ProjectWindowController })
-        else { return }
-        let send = views(of: SendNotesButton.self, in: window.contentView).first { !$0.isHiddenOrHasHiddenAncestor }
-        send?.more.onPress?()
     }
 
     private func pressSplitMore() {

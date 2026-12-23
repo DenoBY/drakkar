@@ -50,7 +50,7 @@ extension ProjectTabs {
 
     /// Opens `kind` on `start` in the folder of `workspace`, this place shown.
     ///
-    /// A tab that appeared meanwhile gets the pane as a split, since a workspace has one tab.
+    /// A workspace's tab that appeared meanwhile gets the pane as a split.
     private func openTab(_ kind: AgentKind, start: AgentStart?, in workspace: WorkspaceModel) {
         if !workspace.isMain, let tab = tab(for: workspace) {
             delegate?.showThisPlace()

@@ -96,7 +96,7 @@ final class AgentWorkspacesHarness {
         review = ReviewCoordinator(center: center, pool: pool, hooks: hooks)
         var parts = WindowParts.none
         parts.review = review
-        parts.reviewMode = review.mode
+        parts.tabContent = review.tabContent
         parts.windows = coordinator
         hooks.install(parts)
     }
@@ -160,18 +160,15 @@ final class AgentWorkspacesHarness {
         await settle()
         if state == "merge", let child = children.first {
             center.store(for: backend).review(child)
-            backend.viewState.show(.review)
             await settle()
             hooks.perform(.merge(backend, child))
         } else if state == "targets", let child = children.first {
             center.store(for: backend).review(child)
-            backend.viewState.show(.review)
             await settle()
             let chips = NSApp.windows.flatMap { views(of: ReviewTargetChip.self, in: $0.contentView) }
             chips.first { !$0.isHiddenOrHasHiddenAncestor }?.onPress?()
         } else if state == "delete" {
             center.store(for: backend).review(parent)
-            backend.viewState.show(.review)
             await settle()
             hooks.perform(.deleteWorkspace(backend, parent))
         } else {

@@ -125,8 +125,12 @@ package struct PanelSizes: Sendable, Hashable, Codable {
     package var sidebarWidth: Double?
     /// Width of the Files panel right of the Workspaces work area in points, its own apart from the sidebar's.
     package var filesPanelWidth: Double?
-    /// Width of the Ask panel, in the same slot as Files, in points.
+    /// Width of the right column while it holds the Ask panel, in points.
     package var askPanelWidth: Double?
+    /// Width of the right column while it holds the Changes panel alone, in points.
+    package var changesPanelWidth: Double?
+    /// Share of the right column's height the Changes panel takes above Ask, from 0 to 1.
+    package var changesPanelShare: Double?
     /// Height of the Git log panel in points.
     package var gitLogHeight: Double?
     /// Width of the branches column of the Git log panel in points.
@@ -148,8 +152,8 @@ package struct PanelSizes: Sendable, Hashable, Codable {
 
     // A `reviewFilesWidth` in older files sizes no column and is ignored when read.
     private enum CodingKeys: String, CodingKey {
-        case sidebarWidth, filesPanelWidth, askPanelWidth, gitLogHeight, gitTreeWidth, gitTreeHidden, gitDetailsWidth
-        case gitCommitFilesShare
+        case sidebarWidth, filesPanelWidth, askPanelWidth, changesPanelWidth, changesPanelShare
+        case gitLogHeight, gitTreeWidth, gitTreeHidden, gitDetailsWidth, gitCommitFilesShare
         case pushCommitsWidth
         case sessionPromptsWidth, dialogs, scratchWindow
     }
@@ -158,6 +162,8 @@ package struct PanelSizes: Sendable, Hashable, Codable {
         sidebarWidth: Double? = nil,
         filesPanelWidth: Double? = nil,
         askPanelWidth: Double? = nil,
+        changesPanelWidth: Double? = nil,
+        changesPanelShare: Double? = nil,
         gitLogHeight: Double? = nil,
         gitTreeWidth: Double? = nil,
         gitTreeHidden: Bool = false,
@@ -171,6 +177,8 @@ package struct PanelSizes: Sendable, Hashable, Codable {
         self.sidebarWidth = sidebarWidth
         self.filesPanelWidth = filesPanelWidth
         self.askPanelWidth = askPanelWidth
+        self.changesPanelWidth = changesPanelWidth
+        self.changesPanelShare = changesPanelShare
         self.gitLogHeight = gitLogHeight
         self.gitTreeWidth = gitTreeWidth
         self.gitTreeHidden = gitTreeHidden
@@ -188,6 +196,8 @@ package struct PanelSizes: Sendable, Hashable, Codable {
         sidebarWidth = try? container.decodeIfPresent(Double.self, forKey: .sidebarWidth)
         filesPanelWidth = try? container.decodeIfPresent(Double.self, forKey: .filesPanelWidth)
         askPanelWidth = try? container.decodeIfPresent(Double.self, forKey: .askPanelWidth)
+        changesPanelWidth = try? container.decodeIfPresent(Double.self, forKey: .changesPanelWidth)
+        changesPanelShare = try? container.decodeIfPresent(Double.self, forKey: .changesPanelShare)
         gitLogHeight = try? container.decodeIfPresent(Double.self, forKey: .gitLogHeight)
         gitTreeWidth = try? container.decodeIfPresent(Double.self, forKey: .gitTreeWidth)
         gitTreeHidden = (try? container.decodeIfPresent(Bool.self, forKey: .gitTreeHidden)) == true
@@ -205,6 +215,8 @@ package struct PanelSizes: Sendable, Hashable, Codable {
         try container.encodeIfPresent(sidebarWidth, forKey: .sidebarWidth)
         try container.encodeIfPresent(filesPanelWidth, forKey: .filesPanelWidth)
         try container.encodeIfPresent(askPanelWidth, forKey: .askPanelWidth)
+        try container.encodeIfPresent(changesPanelWidth, forKey: .changesPanelWidth)
+        try container.encodeIfPresent(changesPanelShare, forKey: .changesPanelShare)
         try container.encodeIfPresent(gitLogHeight, forKey: .gitLogHeight)
         try container.encodeIfPresent(gitTreeWidth, forKey: .gitTreeWidth)
         // Written only when hidden, as the sizes only when dragged: a file of the default reads as before.
@@ -279,16 +291,18 @@ package struct WindowLayout: Sendable, Hashable, Codable {
     }
 }
 
-/// An open project: its workspaces with their tabs, the mode it showed and where Review stood.
+/// An open project: its workspaces with their tabs, the mode and the panels it showed.
 package struct ProjectLayout: Sendable, Hashable, Codable {
     package var root: URL
     package var workspaces: [WorkspaceLayout]
     /// Path of the workspace shown in the window.
     package var selectedWorkspace: URL?
-    /// The mode the window showed, such as `review`; `nil` or a name this Drakkar does not know
+    /// The mode the window showed, such as `backlog`; `nil` or a name this Drakkar does not know
     /// opens Workspaces.
     package var mode: String?
-    /// The copy and file the Review mode showed.
+    /// The panels of the right column that were open, `changes` and `ask`; `nil` for none.
+    package var rightPanels: [String]?
+    /// The copy the Changes panel showed.
     package var review: ReviewPosition?
     /// Width the Backlog's task card was dragged to, in points; `nil` for the default.
     package var backlogCardWidth: Double?
@@ -296,14 +310,14 @@ package struct ProjectLayout: Sendable, Hashable, Codable {
     package var places: [PlaceLayout]?
     /// The host id of the server whose place the project's tab showed; `nil` for this Mac's.
     package var shownPlace: String?
-    /// The tabs of files of commits opened from the Git log, in the strip's order; `nil` for none.
-    package var commitDiffs: [CommitDiffLayout]?
-    /// Index in `commitDiffs` of the tab the window showed; `nil` when it showed another.
-    package var selectedCommitDiff: Int?
+    /// The tabs of diffs, in the strip's order; `nil` for none.
+    package var diffs: [DiffTabLayout]?
+    /// Index in `diffs` of the tab the window showed; `nil` when it showed another.
+    package var selectedDiff: Int?
 
     private enum CodingKeys: String, CodingKey {
-        case root, workspaces, selectedWorkspace, mode, review, backlogCardWidth, places, shownPlace
-        case commitDiffs, selectedCommitDiff
+        case root, workspaces, selectedWorkspace, mode, rightPanels, review, backlogCardWidth, places, shownPlace
+        case diffs, selectedDiff
     }
 
     package init(
@@ -311,23 +325,25 @@ package struct ProjectLayout: Sendable, Hashable, Codable {
         workspaces: [WorkspaceLayout] = [],
         selectedWorkspace: URL? = nil,
         mode: String? = nil,
+        rightPanels: [String]? = nil,
         review: ReviewPosition? = nil,
         backlogCardWidth: Double? = nil,
         places: [PlaceLayout]? = nil,
         shownPlace: String? = nil,
-        commitDiffs: [CommitDiffLayout]? = nil,
-        selectedCommitDiff: Int? = nil
+        diffs: [DiffTabLayout]? = nil,
+        selectedDiff: Int? = nil
     ) {
         self.root = root
         self.workspaces = workspaces
         self.selectedWorkspace = selectedWorkspace
         self.mode = mode
+        self.rightPanels = rightPanels
         self.review = review
         self.backlogCardWidth = backlogCardWidth
         self.places = places
         self.shownPlace = shownPlace
-        self.commitDiffs = commitDiffs
-        self.selectedCommitDiff = selectedCommitDiff
+        self.diffs = diffs
+        self.selectedDiff = selectedDiff
     }
 
     package init(from decoder: any Decoder) throws {
@@ -338,15 +354,16 @@ package struct ProjectLayout: Sendable, Hashable, Codable {
         // Where the window stood is a convenience: a value this Drakkar cannot read opens
         // Workspaces rather than losing the project's tabs.
         mode = try? container.decodeIfPresent(String.self, forKey: .mode)
+        rightPanels = try? container.decodeIfPresent([String].self, forKey: .rightPanels)
         review = try? container.decodeIfPresent(ReviewPosition.self, forKey: .review)
         backlogCardWidth = try? container.decodeIfPresent(Double.self, forKey: .backlogCardWidth)
         // The servers' tabs come back when they can: a place this Drakkar cannot read leaves this Mac's as they are.
         places = (try? container.decodeIfPresent([Lossy<PlaceLayout>].self, forKey: .places))?.compactMap(\.value)
         shownPlace = try? container.decodeIfPresent(String.self, forKey: .shownPlace)
-        let diffs = try? container.decodeIfPresent([Lossy<CommitDiffLayout>].self, forKey: .commitDiffs)
-        (commitDiffs, selectedCommitDiff) = CommitDiffLayout.readable(
-            diffs,
-            selected: try? container.decodeIfPresent(Int.self, forKey: .selectedCommitDiff)
+        let saved = try? container.decodeIfPresent([Lossy<DiffTabLayout>].self, forKey: .diffs)
+        (diffs, selectedDiff) = DiffTabLayout.readable(
+            saved,
+            selected: try? container.decodeIfPresent(Int.self, forKey: .selectedDiff)
         )
     }
 }
@@ -371,6 +388,59 @@ package struct CommitDiffLayout: Sendable, Hashable, Codable {
         self.project = project
         self.subject = subject
     }
+}
+
+/// A tab of a diff: of a changed file of a working copy, or of a file of a commit.
+package struct DiffTabLayout: Sendable, Hashable, Codable {
+    /// What the tab shows.
+    package enum Content: Sendable, Hashable {
+        /// The changes of the file at `path` of the copy whose root is `copy`.
+        case changes(copy: URL, path: String)
+        case commit(CommitDiffLayout)
+    }
+
+    package var content: Content
+    /// The copy the tab was opened from, whose row the sidebar selects with it.
+    package var openedFrom: URL?
+    /// True for the one tab the next file opens in.
+    package var isPreview: Bool
+
+    private enum CodingKeys: String, CodingKey {
+        case copy, path, commit, openedFrom, preview
+    }
+
+    package init(_ content: Content, openedFrom: URL? = nil, isPreview: Bool = false) {
+        self.content = content
+        self.openedFrom = openedFrom
+        self.isPreview = isPreview
+    }
+
+    package init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        if let commit = try container.decodeIfPresent(CommitDiffLayout.self, forKey: .commit) {
+            content = .commit(commit)
+        } else {
+            content = .changes(
+                copy: try container.decode(URL.self, forKey: .copy),
+                path: try container.decode(String.self, forKey: .path)
+            )
+        }
+        openedFrom = try? container.decodeIfPresent(URL.self, forKey: .openedFrom)
+        isPreview = (try? container.decodeIfPresent(Bool.self, forKey: .preview)) == true
+    }
+
+    package func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch content {
+        case .changes(let copy, let path):
+            try container.encode(copy, forKey: .copy)
+            try container.encode(path, forKey: .path)
+        case .commit(let commit):
+            try container.encode(commit, forKey: .commit)
+        }
+        try container.encodeIfPresent(openedFrom, forKey: .openedFrom)
+        if isPreview { try container.encode(true, forKey: .preview) }
+    }
 
     /// The saved tabs this Drakkar can read and the index of the selected one among them.
     ///
@@ -391,27 +461,27 @@ package struct PlaceLayout: Sendable, Hashable, Codable {
     /// The place's main checkout on the server.
     package var root: URL
     package var workspaces: [WorkspaceLayout]
-    /// The tabs of files of commits opened from the place's Git log, in the strip's order; `nil` for none.
-    package var commitDiffs: [CommitDiffLayout]?
-    /// Index in `commitDiffs` of the tab the place showed; `nil` when it showed another.
-    package var selectedCommitDiff: Int?
+    /// The place's tabs of diffs, in the strip's order; `nil` for none.
+    package var diffs: [DiffTabLayout]?
+    /// Index in `diffs` of the tab the place showed; `nil` when it showed another.
+    package var selectedDiff: Int?
 
     private enum CodingKeys: String, CodingKey {
-        case hostId, root, workspaces, commitDiffs, selectedCommitDiff
+        case hostId, root, workspaces, diffs, selectedDiff
     }
 
     package init(
         hostId: String,
         root: URL,
         workspaces: [WorkspaceLayout],
-        commitDiffs: [CommitDiffLayout]? = nil,
-        selectedCommitDiff: Int? = nil
+        diffs: [DiffTabLayout]? = nil,
+        selectedDiff: Int? = nil
     ) {
         self.hostId = hostId
         self.root = root
         self.workspaces = workspaces
-        self.commitDiffs = commitDiffs
-        self.selectedCommitDiff = selectedCommitDiff
+        self.diffs = diffs
+        self.selectedDiff = selectedDiff
     }
 
     package init(from decoder: any Decoder) throws {
@@ -419,24 +489,21 @@ package struct PlaceLayout: Sendable, Hashable, Codable {
         hostId = try container.decode(String.self, forKey: .hostId)
         root = try container.decode(URL.self, forKey: .root)
         workspaces = try container.decode([WorkspaceLayout].self, forKey: .workspaces)
-        let diffs = try? container.decodeIfPresent([Lossy<CommitDiffLayout>].self, forKey: .commitDiffs)
-        (commitDiffs, selectedCommitDiff) = CommitDiffLayout.readable(
-            diffs,
-            selected: try? container.decodeIfPresent(Int.self, forKey: .selectedCommitDiff)
+        let saved = try? container.decodeIfPresent([Lossy<DiffTabLayout>].self, forKey: .diffs)
+        (diffs, selectedDiff) = DiffTabLayout.readable(
+            saved,
+            selected: try? container.decodeIfPresent(Int.self, forKey: .selectedDiff)
         )
     }
 }
 
-/// What the Review mode of a project shows: a working copy and its selected file.
+/// What the Changes panel of a project shows.
 package struct ReviewPosition: Sendable, Hashable, Codable {
     /// Root of the copy: the project's own checkout or a workspace.
     package var target: URL
-    /// The selected file relative to the copy's root.
-    package var file: String?
 
-    package init(target: URL, file: String? = nil) {
+    package init(target: URL) {
         self.target = target
-        self.file = file
     }
 }
 

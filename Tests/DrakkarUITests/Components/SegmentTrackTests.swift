@@ -137,14 +137,16 @@ struct SegmentTrackTests {
         let control = ReviewCompareSwitch()
         let label = ReviewCompareLabel(branch: "feature/payments", base: "main", opensBaseList: true)
         control.show(.sinceBase, label: label)
-        _ = Self.laidOut(control)
+        control.frame = NSRect(x: 0, y: 0, width: 400, height: SegmentedControl.Size.medium.height)
+        control.layoutSubtreeIfNeeded()
         #expect(control.background == Theme.Color.surfaceTerminal)
         #expect(control.border == Theme.Color.borderDivider)
-        #expect(control.fittingSize.height == 30)
+        #expect(control.frame.height == 30)
         let cells = Self.cells(in: control)
         #expect(cells.map(\.frame.minY) == [3, 3])
         #expect(cells.map(\.frame.height) == [24, 24])
         #expect(cells[1].frame.minX == cells[0].frame.maxX + 2)
+        #expect(cells[1].frame.maxX == control.bounds.maxX - 3)
         #expect(cells.map(\.background) == [nil, Theme.Color.surfacePressed])
         #expect(Self.textColors(in: cells[0]).first == Theme.Color.textBody)
         #expect(Array(Self.textColors(in: cells[1]).prefix(4)) == Array(repeating: Theme.Color.textPrimary, count: 4))
@@ -158,7 +160,7 @@ struct SegmentTrackTests {
     }
 
     @Test(
-        "A segment not chosen lights one step over its track, a disabled one stays as it is",
+        "A segment not chosen lights one step over its track",
         arguments: [
             SegmentedControl.Size.large, SegmentedControl.Size.medium, SegmentedControl.Size.small,
             SegmentedControl.Size.row,
@@ -166,34 +168,14 @@ struct SegmentTrackTests {
     )
     func quietHover(size: SegmentedControl.Size) throws {
         let control = Self.laidOut(
-            SegmentedControl([Segment("copy"), Segment("sync"), Segment("link")], selectedIndex: 0, size: size)
+            SegmentedControl([Segment("copy"), Segment("sync")], selectedIndex: 0, size: size)
         )
-        control.setDisabledReason("Not here", at: 2)
         let cells = Self.cells(in: control)
         for cell in cells { cell.mouseEntered(with: try Self.pointer(.mouseEntered)) }
-        #expect(cells.map(\.background) == [Theme.Color.surfacePressed, Theme.Color.surfaceChrome, nil])
+        #expect(cells.map(\.background) == [Theme.Color.surfacePressed, Theme.Color.surfaceChrome])
         #expect(Self.textColors(in: cells[1]) == [Theme.Color.textPrimary])
-        #expect(Self.textColors(in: cells[2]) == [Theme.Color.textDisabled])
         cells[1].mouseExited(with: try Self.pointer(.mouseExited))
         #expect(cells[1].background == nil)
         #expect(Self.textColors(in: cells[1]) == [size.unchosenText])
-    }
-
-    @Test("Review's project picker fills its one segment as a button with an open menu while its menu is open")
-    func projectPicker() {
-        let control = ReviewProjectPicker()
-        control.show("api")
-        _ = Self.laidOut(control)
-        let cell = Self.cells(in: control)[0]
-        #expect(control.fittingSize.height == 30)
-        #expect(cell.frame == NSRect(x: 3, y: 3, width: control.fittingSize.width - 6, height: 24))
-        #expect(cell.background == nil)
-        #expect(Self.textColors(in: cell) == Array(repeating: Theme.Color.textBody, count: 3))
-        control.isOpen = true
-        #expect(cell.background == Theme.Color.surfaceSelected)
-        #expect(Self.textColors(in: cell) == Array(repeating: Theme.Color.textPrimary, count: 3))
-        control.isOpen = false
-        #expect(cell.background == nil)
-        #expect(Self.textColors(in: cell) == Array(repeating: Theme.Color.textBody, count: 3))
     }
 }

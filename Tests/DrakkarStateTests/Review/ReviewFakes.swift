@@ -3,6 +3,7 @@ import DrakkarHost
 import DrakkarHostDarwin
 import DrakkarModel
 import DrakkarServices
+import DrakkarTestSupport
 import Foundation
 import Synchronization
 
@@ -852,4 +853,103 @@ final class SentText: Sendable {
     let items = Mutex<[String]>([])
     /// The pane each item went to.
     let panes = Mutex<[UUID]>([])
+}
+
+/// What tests read of the panel's changes and of the tab in front.
+extension ReviewStore {
+    /// The file of the panel's changes the tab in front shows, once it is read.
+    var selection: ReviewSelection? {
+        selectedPath.flatMap { changes?.selection(of: $0) }
+    }
+
+    /// Opens the first changed file in the preview tab, as a click on it does.
+    func openFirstFile() {
+        let first = changes?.shownFiles.first?.path ?? agentFiles.files.first?.path
+        if let first { select(first) }
+    }
+
+    /// Waits for the panel's changes, then shows their first file unless one is shown.
+    ///
+    /// - Returns: True once the file is read.
+    func showsFirstFile() async -> Bool {
+        guard await eventually({ self.changes != nil && !self.isLoading }) else { return false }
+        if selectedPath == nil { openFirstFile() }
+        guard selectedPath != nil else { return false }
+        return await eventually { self.selection != nil }
+    }
+
+    /// Whether blocks of the file in front roll back one at a time.
+    var rollsBackBlocks: Bool {
+        guard let changes, let selectedPath else { return false }
+        return rollsBackBlocks(of: selectedPath, in: changes)
+    }
+
+    /// Why they do not roll back now.
+    var blockRollbackRefusal: String? {
+        guard let changes, let selectedPath else { return nil }
+        return blockRollbackRefusal(of: selectedPath, in: changes)
+    }
+
+    func rollBack(_ blocks: [ChangeBlock]) async {
+        guard let changes, let selectedPath else { return }
+        await rollBack(blocks, of: selectedPath, in: changes)
+    }
+}
+
+/// Notes on what the panel shows.
+extension ReviewNotebook {
+    private var panel: ReviewNotesPlace? { delegate?.notesPlace }
+
+    @discardableResult
+    func addNote(path: String, line: Int, onRemovedLine: Bool, code: String, text: String) -> LineNote? {
+        panel.flatMap { addNote(path: path, line: line, onRemovedLine: onRemovedLine, code: code, text: text, at: $0) }
+    }
+
+    @discardableResult
+    func addRangeNote(_ excerpt: DiffExcerpt, block: String, rowLine: Int, onRemovedLine: Bool, text: String)
+        -> LineNote?
+    {
+        panel.flatMap {
+            addRangeNote(excerpt, block: block, rowLine: rowLine, onRemovedLine: onRemovedLine, text: text, at: $0)
+        }
+    }
+
+    func updateNote(_ id: UUID, text: String) {
+        if let panel { updateNote(id, text: text, at: panel) }
+    }
+
+    @discardableResult
+    func restoreNote(_ note: LineNote, text: String) -> LineNote? {
+        panel.flatMap { restoreNote(note, text: text, at: $0) }
+    }
+
+    func notes(inFile path: String) -> [LineNote] {
+        panel.map { notes(inFile: path, at: $0) } ?? []
+    }
+
+    func draft(inFile path: String) -> NoteDraft? {
+        panel.flatMap { draft(inFile: path, at: $0) }
+    }
+
+    func keepDraft(_ draft: NoteDraft, inFile path: String) {
+        if let panel { keepDraft(draft, inFile: path, at: panel) }
+    }
+
+    func discardDraft(inFile path: String) {
+        if let panel { discardDraft(inFile: path, at: panel) }
+    }
+
+    @discardableResult
+    func save(_ text: String, on line: NoteDraft.Place, inFile path: String, newFileLines: [String]?) -> Bool {
+        guard let panel else { return false }
+        return save(text, on: line, inFile: path, newFileLines: newFileLines, at: panel)
+    }
+
+    func settle(_ line: NoteDraft.Place, inFile path: String, in document: DiffDocument) -> NoteDraft.Place {
+        panel.map { settle(line, inFile: path, in: document, at: $0) } ?? line
+    }
+
+    func outdatedNote(of line: NoteDraft.Place) -> LineNote? {
+        panel.flatMap { outdatedNote(of: line, at: $0) }
+    }
 }

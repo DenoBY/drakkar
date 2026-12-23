@@ -200,7 +200,7 @@ struct AgentFilesEndToEndTests {
 
     // MARK: - Review
 
-    /// Shows `workspace` in Review and waits for its changes, agent files among them.
+    /// Shows the changes of `workspace` in the panel and waits for them, agent files among them.
     private func review(_ workspace: WorkspaceModel, in fixture: Fixture) async -> ReviewStore {
         // Review lists SYNCED FILES only once the project's check found the workspace syncing them; under a parallel
         // run that check could still be on its way.
@@ -221,11 +221,12 @@ struct AgentFilesEndToEndTests {
         #expect(review.agentFiles.files.first?.additions == 1)
         #expect(review.agentFiles.baseName == fixture.project.mainName)
         #expect(review.files.isEmpty)
-        // Nothing else changed: SYNCED FILES is open and the agent file is the one shown.
-        #expect(review.isAgentFilesOpen)
+        // Nothing else changed: SYNCED FILES is open.
+        #expect(review.changes?.isAgentFilesOpen == true)
+        review.select(Self.skill)
         #expect(review.selection?.file.path == Self.skill)
         #expect(review.selection?.diff.hunks.flatMap(\.lines).filter { $0.kind == .added }.map(\.text) == ["five"])
-        #expect(review.selectedAgentConflict == nil)
+        #expect(review.agentFiles.conflicts.isEmpty)
 
         review.pick(fixture.project.main)
         _ = await eventually { review.target === fixture.project.main && !review.isLoading }
@@ -240,28 +241,26 @@ struct AgentFilesEndToEndTests {
         try await commitWork(fixture)
         let review = await review(workspace, in: fixture)
         #expect(review.agentFiles.files.map(\.path) == [Self.skill])
-        #expect(!review.isAgentFilesOpen)
-        // The first file's diff loads after the list.
-        _ = await eventually { review.selection != nil }
-        #expect(review.selection?.file.path == "work.txt")
+        #expect(review.changes?.isAgentFilesOpen == false)
+        #expect(review.changes?.shownFiles.map(\.path) == ["work.txt"])
 
         review.select(Self.skill)
-        #expect(review.isAgentFilesOpen)
+        #expect(review.changes?.isAgentFilesOpen == true)
         #expect(review.selection?.file.path == Self.skill)
 
-        // Closed over the shown agent file: a reload shows the code file and keeps it closed.
-        review.setAgentFilesOpen(false)
+        // Closed over the shown agent file: a reload keeps it closed and the file in its tab.
+        review.changes?.setAgentFilesOpen(false)
         review.reload()
-        _ = await eventually { !review.isLoading && review.selection?.file.path == "work.txt" }
-        #expect(review.selection?.file.path == "work.txt")
-        #expect(!review.isAgentFilesOpen)
+        #expect(await eventually { !review.isLoading })
+        #expect(review.selection?.file.path == Self.skill)
+        #expect(review.changes?.isAgentFilesOpen == false)
 
-        review.setAgentFilesOpen(true)
+        review.changes?.setAgentFilesOpen(true)
         review.pick(project.main)
         _ = await eventually { review.target === project.main && !review.isLoading }
         review.pick(workspace)
         _ = await eventually { review.target === workspace && !review.isLoading }
-        #expect(review.isAgentFilesOpen)
+        #expect(review.changes?.isAgentFilesOpen == true)
     }
 
     /// Spoils the agent files record of `workspace`, so its comparison cannot read it, and lets the app
@@ -314,7 +313,7 @@ struct AgentFilesEndToEndTests {
         review.pick(workspace)
         _ = await eventually { review.target === workspace && !review.isLoading }
         #expect(review.agentFiles == ReviewAgentFiles())
-        #expect(await review.readAgentFiles(of: workspace) == nil)
+        #expect(await review.changes?.readAgentFiles() == nil)
     }
 
     @Test("An agent file the workspace cannot read is listed once, without a diff, beside the ones it reads")
@@ -495,13 +494,13 @@ struct AgentFilesEndToEndTests {
         let review = await review(workspace, in: fixture)
         #expect(review.agentFiles.files.first?.kind == .conflicted)
         review.select(Self.skill)
-        let conflict = try #require(review.selectedAgentConflict)
+        let conflict = try #require(review.agentFiles.conflicts[Self.skill])
         #expect(
             AgentFileWording.notCarried(conflict, base: review.agentFiles.baseName).text
                 == "Not carried: \(project.mainName) changed the same lines of \(Self.skill)"
         )
 
-        await review.bringBaseIntoAgentFile()
+        await review.bringBase(into: conflict, of: try #require(review.changes))
         let joined = try #require(read(Self.skill, in: workspace.path))
         #expect(joined.contains("<<<<<<<") && joined.contains("main's") && joined.contains("workspace's"))
         #expect(workspace.agentFileConflicts.isEmpty)
@@ -630,7 +629,7 @@ struct AgentFilesEndToEndTests {
         #expect(read(Self.skill, in: disk.repo()) == "one\ntwo\nthree\nfour\n")
     }
 
-    @Test("Open in Review on a file of the workspace Review already shows selects that agent file")
+    @Test("Open in Review on an agent file of the workspace the panel shows opens it in the preview tab")
     func reviewFileOfShownWorkspace() async throws {
         let fixture = try await fixture()
         let workspace = fixture.workspace

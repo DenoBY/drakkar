@@ -106,15 +106,8 @@ struct DisabledLookTests {
         #expect(matches(try color(of: button, at: NSPoint(x: 0.5, y: button.bounds.midY)), Theme.Color.borderControl))
     }
 
-    @Test("A disabled segment and select draw their labels in text-disabled")
+    @Test("A disabled select draws its labels in text-disabled")
     func labelControls() {
-        let segments = SegmentedControl([Segment("All"), Segment("Changes")], selectedIndex: 0)
-        segments.setDisabledReason("Nothing changed", at: 1)
-        let changes = labels(in: segments).first { $0.stringValue == "Changes" }
-        #expect(changes?.color == Theme.Color.textDisabled)
-        segments.setDisabledReason(nil, at: 1)
-        #expect(changes?.color == Theme.Color.textBody)
-
         let select = FormSelect()
         select.show(name: "main")
         select.isEnabled = false

@@ -30,7 +30,7 @@ struct SetupAssistantEndToEndTests {
         #expect(await eventually { mainPane.command != nil })
         let workspaceTab = try #require(project.tabState.tab(for: workspace))
         project.tabState.activate(workspaceTab)
-        project.viewState.mode = .review
+        project.viewState.mode = .sessions
         let before = project.tabs.map(\.id)
         let mainCommand = mainPane.command
         let mainGeneration = mainPane.generation

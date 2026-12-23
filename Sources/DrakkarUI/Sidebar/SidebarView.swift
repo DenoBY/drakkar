@@ -14,17 +14,11 @@ private enum SidebarMetrics {
 
 /// The side panel right of the mode rail, with the mode's first row on the inner tab strip's line.
 ///
-/// It names no mode, the rail shows it; Review heads its content with its own row (the target).
-///
-/// Only Workspaces and Review have a panel (`WorkMode.hasPanel`); the window hides it in the others. The Files panel
-/// is another one, on the right (``FilesPanelView``).
+/// Only Workspaces has a panel (`WorkMode.hasPanel`); the window hides it in the other modes. Files, Changes and Ask
+/// are others, on the right (``PanelRail``).
 package final class SidebarView: Surface {
-    private weak var project: ProjectStore?
-    private let hooks: WindowHooks
     private let scroll = ChromeScrollView()
     private let workspaces: WorkspacesSidebar
-    private var providedSidebars: [WorkMode: NSView] = [:]
-    private var loop: ObservationLoop?
 
     /// Creates the panel of `project`; `copyGroups` is the window's, `onNewWorkspaceWithOptions` opens the New
     /// workspace form.
@@ -34,8 +28,6 @@ package final class SidebarView: Surface {
         copyGroups: CopyGroupStates,
         onNewWorkspaceWithOptions: @escaping (NewWorkspaceRequest?) -> Void
     ) {
-        self.project = project
-        self.hooks = hooks
         workspaces = WorkspacesSidebar(project: project, hooks: hooks, copyGroups: copyGroups)
         super.init(background: Theme.Color.surfaceSidebar)
         dividers = [.right]
@@ -51,7 +43,6 @@ package final class SidebarView: Surface {
         )
         scroll.documentView = workspaces
         addSubview(scroll)
-        loop = ObservationLoop { [weak self] in self?.render() }
     }
 
     @available(*, unavailable)
@@ -59,61 +50,21 @@ package final class SidebarView: Surface {
         fatalError("init(coder:) is not supported")
     }
 
-    private func render() {
-        guard let project else { return }
-        let content = sidebarContent(for: project.viewState.mode, project: project)
-        if scroll.documentView !== content {
-            scroll.documentView = content
-            scroll.clipInsets =
-                content is SidebarPaddedContent
-                ? NSEdgeInsets()
-                : NSEdgeInsets(
-                    top: 0,
-                    left: Metrics.sidebarPadding,
-                    bottom: 0,
-                    right: Metrics.sidebarTrailingPadding
-                )
-        }
-        scroll.isHidden = content == nil
-        needsLayout = true
-    }
-
-    private func sidebarContent(for mode: WorkMode, project: ProjectStore) -> NSView? {
-        switch mode {
-        case .workspaces:
-            return workspaces
-        case .sessions, .review, .backlog:
-            if let view = providedSidebars[mode] { return view }
-            let view = hooks.provider(for: mode)?.makeSidebar(for: project)
-            providedSidebars[mode] = view
-            return view
-        }
-    }
-
     override package func layout() {
         super.layout()
-        // The first row on the tab strip's line. The scrollers lie at the divider; only the content keeps the
-        // padding. Content with scrollers of its own pads itself, so those reach the divider too.
+        // The first row on the tab strip's line. The scroller lies at the divider; only the content keeps the padding.
         let top = Metrics.panelContentTop
         let height = max(0, bounds.height - top - Metrics.sidebarPadding)
         scroll.frame = NSRect(x: 0, y: top, width: bounds.width - 1, height: height)
-        if let document = scroll.documentView {
-            let documentWidth = scroll.contentSize.width
-            // The new width first: wrapping cards and links measure their height at it.
-            if let document = document as? ClipWidthDocument {
-                document.resize(width: documentWidth)
-            }
-            let height = (document as? WorkspacesSidebar)?.contentHeight ?? scroll.frame.height
-            document.frame = NSRect(
-                origin: .zero,
-                size: NSSize(width: documentWidth, height: max(height, scroll.frame.height))
-            )
-        }
+        let width = scroll.contentSize.width
+        // The new width first: wrapping cards and links measure their height at it.
+        workspaces.resize(width: width)
+        workspaces.frame = NSRect(
+            origin: .zero,
+            size: NSSize(width: width, height: max(workspaces.contentHeight, scroll.frame.height))
+        )
     }
 }
-
-/// Sidebar content that keeps the sidebar's side padding itself, for the scrollers of its own to reach the divider.
-protocol SidebarPaddedContent: NSView {}
 
 /// The status bar: where the active tab runs (not for this Mac's main checkout), its branch when it is not the title
 /// bar's, the focused agent's model and limits, the focused pane's grid while it resizes, the shell, and the corner of
@@ -131,12 +82,12 @@ package final class StatusBarView: Surface {
     private let shellLabel = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     /// The tab of a commit's file: the file's path left of the commit's hash, where a terminal tab has its shell.
     private let commitFileLabel = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
-    /// Review: the file shown in the diff, relative to the copy, after the branch as a file tab's bar has its path.
+    /// The tab of a diff: its file, relative to the copy, after the branch as a file tab's bar has its path.
     private let fileLabel = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private var filePath = ""
     /// The focused agent's usage, `Opus 5.5 (Concise) · high · 51% of 1M · week 29% → Sat 04:00`; layout folds it.
     private let usageLabel = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
-    /// What the focused agent reported and the parts the user ticked; `nil` for a shell, no agent or Review.
+    /// What the focused agent reported and the parts the user ticked; `nil` for a shell or no agent.
     private var usage: (report: AgentUsage, parts: StatusBarParts)?
     private var loop: ObservationLoop?
     /// The pane and grid last rendered: a change of the same pane's grid is a resize.
@@ -165,10 +116,9 @@ package final class StatusBarView: Surface {
     private func render() {
         guard let project else { return }
         let tab = project.activeTab
-        // In Review the bar tells the copy under review, as the tab's copy elsewhere.
-        let reviewed =
-            project.viewState.mode == .review
-            ? project.viewState.reviewPosition.flatMap { project.workspace(at: $0.target) } : nil
+        // A diff's copy may be another than the one selected in the sidebar.
+        let diff = project.viewState.mode == .workspaces ? tab?.reviewDiff : nil
+        let reviewed = diff.flatMap { project.workspace(at: $0.copy) }
         let workspace = reviewed ?? tab.map(project.workspace(of:)) ?? project.main
         locationPath =
             Self.showsLocation(isMain: workspace.isMain, onServer: project.isServerPlace)
@@ -182,25 +132,25 @@ package final class StatusBarView: Surface {
         // without git.
         branch.attributedStringValue = project.repository.hasRepositories ? NSAttributedString() : Self.noGit
         trackResize(of: tab?.focusedPane)
-        // The grid and the shell belong to terminal tabs, which Review does not show.
-        let inReview = project.viewState.mode == .review
+        // The grid and the shell belong to terminal tabs.
         let commitFile = project.viewState.mode == .workspaces ? tab?.commitFile : nil
         shellLabel.stringValue =
-            inReview ? "" : commitFile?.shortHash ?? PaneView.shellName(project.windowApp?.settings.shell)
+            diff.map { $0.commit.map { GitText.short($0.hash) } ?? "" } ?? commitFile?.shortHash
+            ?? PaneView.shellName(project.windowApp?.settings.shell)
         commitFileLabel.stringValue = commitFile?.path ?? ""
-        if let grid = tab?.focusedPane?.terminalGrid, showsGrid, !inReview {
+        if let grid = tab?.focusedPane?.terminalGrid, showsGrid {
             gridLabel.stringValue = "\(grid.columns)×\(grid.rows)"
         } else {
             gridLabel.stringValue = ""
         }
-        // Only the agent in focus of the tab in front; Review shows a copy, not a pane.
+        // Only the agent in focus of the tab in front.
         let agent =
             project.viewState.mode == .workspaces ? tab?.focusedPane.flatMap { $0.kind.isAgent ? $0 : nil } : nil
         let parts = project.windowApp?.settings.statusBarParts ?? StatusBarParts()
         usage = agent?.usage.map { ($0, parts) }
         usageLabel.toolTip = agent?.usage.flatMap(UsageText.toolTip)
         // An untracked nested repository is listed as `folder/`.
-        var shown = inReview ? (project.viewState.reviewPosition?.file ?? "") : ""
+        var shown = diff?.path ?? ""
         if shown.hasSuffix("/") { shown.removeLast() }
         filePath = shown
         fileLabel.toolTip = shown.isEmpty ? nil : workspace.path.appending(path: shown).path(percentEncoded: false)
@@ -234,8 +184,8 @@ package final class StatusBarView: Surface {
         )
     }
 
-    /// Returns whether the bar names where the copy is: not for this Mac's main checkout, whose folder the project's tab
-    /// names already; a workspace and any copy on a server have a path worth telling.
+    /// Returns whether the bar names where the copy is: not for this Mac's main checkout, whose folder the project's
+    /// tab names already; a workspace and any copy on a server have a path worth telling.
     static func showsLocation(isMain: Bool, onServer: Bool) -> Bool {
         !isMain || onServer
     }

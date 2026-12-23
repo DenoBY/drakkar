@@ -26,7 +26,7 @@ struct ReviewDraftTests {
         let (project, review) = await harness.open()
         let workspace = try #require(project.workspaces.first { $0.folderName == "fix" })
         review.review(workspace)
-        #expect(await eventually { !review.isLoading && review.selection != nil })
+        #expect(await review.showsFirstFile())
         return Reviewed(harness: harness, project: project, review: review, workspace: workspace)
     }
 

@@ -1,7 +1,7 @@
 import Observation
 
 /// What Review keeps of each copy while Drakkar runs, by ``ReviewStore/key(_:)``: what it compares with, the base and
-/// project picked, the commit it shows, the file shown last and its folded groups; nothing of it outlives the project.
+/// project picked, the commit it shows and its folded groups; nothing of it outlives the project.
 @MainActor
 @Observable
 final class ReviewCopyMemory {
@@ -12,7 +12,7 @@ final class ReviewCopyMemory {
     private(set) var agentFilesFolds = CopyFolds()
     /// Bases picked in the base list, by branch; they last until the project closes.
     var pickedBases: [String: String] = [:]
-    /// The project picked in the header of each copy of several repositories: its prefix.
+    /// The project picked in the panel for each copy of several repositories: its prefix.
     ///
     /// A copy not in it shows all its projects; a pick lasts until the project closes.
     var pickedProjects: [String: String] = [:]
@@ -20,11 +20,8 @@ final class ReviewCopyMemory {
     @ObservationIgnored var comparisons: [String: ReviewComparison] = [:]
     /// Bases found per copy, so the switch shows at once when the review comes back to it.
     @ObservationIgnored var foundBases: [String: ReviewBase] = [:]
-    /// The commit each copy shows instead of its changes, with the file last shown in it; it stays until the × of its
-    /// chip or the project closes.
+    /// The commit each copy shows instead of its changes; it stays until the × of its chip or the project closes.
     @ObservationIgnored var openCommits: [String: OpenCommit] = [:]
-    /// The file last selected in each copy the review left.
-    @ObservationIgnored var lastFiles: [String: String] = [:]
 
     /// Opens or closes the UNVERSIONED group `group` of the copy keyed `copy`.
     func setUnversionedOpen(_ isOpen: Bool, group: String, in copy: String) {
@@ -51,7 +48,6 @@ final class ReviewCopyMemory {
         if agentFolds != agentFilesFolds { agentFilesFolds = agentFolds }
         comparisons[key] = nil
         foundBases[key] = nil
-        lastFiles[key] = nil
         openCommits[key] = nil
     }
 }

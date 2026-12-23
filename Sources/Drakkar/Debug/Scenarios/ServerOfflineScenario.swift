@@ -253,7 +253,7 @@ enum ServerOfflineScenario {
         try await s.step("Wait for \(server.name) to go offline", within: .seconds(60)) {
         } expect: {
             try s.check(store.machines.reached[server.name] == nil, "\(server.name) not answering", got: "answering")
-            let strip = try s.found(strip(in: window), "the offline strip over the diff")
+            let strip = try s.found(strip(in: window), "the offline strip in the Changes panel")
             try s.check(
                 strip.sentence.hasPrefix("No connection to \(server.name) since"),
                 "the strip naming \(server.name)",
@@ -303,7 +303,6 @@ enum ServerOfflineScenario {
         try await s.step("Click Merge into main…") {
             let merge = try footerButton("Merge into main…", in: window, s: s)
             try s.check(!merge.isEnabled, "Merge off", got: "on")
-            try s.check(!(try footerButton("Delete workspace…", in: window, s: s).isEnabled), "Delete off", got: "on")
             try s.user.click(
                 at: merge.convert(NSPoint(x: merge.bounds.midX, y: merge.bounds.midY), to: nil),
                 in: window
@@ -312,6 +311,20 @@ enum ServerOfflineScenario {
             _ = try s.notice("Can't merge: \(server.name) is offline", in: window)
         }
         await s.shot("merge-offline", of: window)
+        try await s.step("Click ⌄ beside Merge into main…") {
+            try s.user.press(try s.ui.finishButton(in: window).more)
+        } expect: {
+            for title in ["Push branch", "Delete workspace…"] {
+                let item = try s.ui.menuItem(title, in: window)
+                try s.check(!item.isAccessibilityEnabled(), "\(title) off", got: "on")
+            }
+        }
+        await s.shot("finish-menu-offline", of: window)
+        try await s.step("Press Esc") {
+            s.user.pressInFocus("\u{1b}", [], in: window)
+        } expect: {
+            try s.check(menuLabels(in: window, s: s).isEmpty, "the menu closed", got: "still open")
+        }
 
         try await s.step("Click the line number of \(changed)") {
             let diff = try s.ui.diffView(in: window)
@@ -355,6 +368,12 @@ enum ServerOfflineScenario {
         try await s.step("Press ⇧⌘E (Files)") {
             try s.user.press("e", [.command, .shift], in: window)
         } expect: {
+            // The tree of the place's files, which the next step clicks in.
+            _ = try s.ui.treeRow(startingWith: file, in: window)
+        }
+        try await s.step("Click \(file) in the tree") {
+            try s.user.press(try s.ui.treeRow(startingWith: file, in: window))
+        } expect: {
             let strip = try s.found(strip(in: window), "the offline strip over Files")
             try s.check(
                 strip.sentence.hasPrefix("Read-only: no connection to \(server.name) since"),
@@ -362,7 +381,6 @@ enum ServerOfflineScenario {
                 got: strip.sentence
             )
             try s.check(!(try s.ui.editorText(in: window).isEditable), "the editor read-only", got: "editable")
-            // The tree of the place's files, which the next step clicks in.
             _ = try s.ui.treeRow(startingWith: other, in: window)
         }
         try await s.step("Click \(other) in the tree", within: .seconds(30)) {
@@ -435,7 +453,7 @@ enum ServerOfflineScenario {
         try await s.quitForNextLaunch(from: window)
     }
 
-    /// The button of Review's footer titled `title`, on screen.
+    /// The button of the Changes panel's last line titled `title`, on screen.
     private static func footerButton(_ title: String, in window: NSWindow, s: ScenarioContext) throws -> ChromeButton {
         let button = s.ui.views(in: window).compactMap { $0 as? ChromeButton }
             .first { $0.title == title && !$0.isHiddenOrHasHiddenAncestor }

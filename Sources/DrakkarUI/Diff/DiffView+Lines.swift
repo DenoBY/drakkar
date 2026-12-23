@@ -425,18 +425,13 @@ extension DiffView {
                 key: Keymap.keys(ofDiff: .copyReferenceWithCode, in: keymap())
             ) { $0.copyReferenceWithCode() },
         ]
+        let ask = askEntry()
+        if options.lines == .review, pick.excerpt.lines == nil, let ask { entries += [.divider, ask] }
         if options.lines == .review, let lines = pick.excerpt.lines {
             let range = lines.count == 1 ? "line \(lines.lowerBound)" : "lines \(lines.lowerBound)–\(lines.upperBound)"
             entries.append(.divider)
             entries.append(menuItem("Add note to \(range)…", .note, key: "↵") { $0.askNote() })
-            if revision == nil {
-                let code = pick.excerpt.askCode(newFileLines: document?.newFileLines)
-                entries.append(
-                    menuItem(AskPanelText.askAbout(lines), .ask, key: askKeys) {
-                        $0.delegate?.diffView($0, askAbout: code)
-                    }
-                )
-            }
+            if let ask { entries.append(ask) }
             // A commit's line numbers are not the working copy's: the editor opens the file as it is now.
             if revision == nil {
                 entries.append(
@@ -465,9 +460,19 @@ extension DiffView {
                 }
             )
         }
-        entries.append(.divider)
-        entries.append(menuItem("Clear selection", .close, key: "Esc") { $0.clearSelection() })
+        if picks.isPicking {
+            entries.append(.divider)
+            entries.append(menuItem("Clear selection", .close, key: "Esc") { $0.clearSelection() })
+        }
         return entries
+    }
+
+    private func askEntry() -> MenuEntry? {
+        guard revision == nil, let change = document?.diff.change, change.kind != .deleted else { return nil }
+        let code = selectedCode ?? AskCode(path: change.path)
+        return menuItem(AskPanelText.askAbout(code.lines), .ask, key: nil) {
+            $0.delegate?.diffView($0, askAbout: code)
+        }
     }
 
     /// A menu row that runs `action` on this view, if it is still there.
@@ -600,8 +605,7 @@ extension DiffView {
         window?.makeFirstResponder(self)
         let onPickedText = picks.text?.line == line.id
         if !onPickedText, picks.selectedRows(in: table)?.contains(index) != true {
-            picks.select(from: line.id, to: line.id)
-            showPicks()
+            setCursor(index, extend: false)
         }
         showLineMenu(at: event.locationInWindow)
     }

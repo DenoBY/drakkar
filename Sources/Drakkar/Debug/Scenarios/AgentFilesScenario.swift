@@ -85,16 +85,21 @@ enum AgentFilesScenario {
         try await s.step("Press ⌘4 (Review of the workspace)") {
             try s.user.choose("View", "Review", in: window)
         } expect: {
-            try s.check(project.viewState.mode == .review, "the Review mode", got: "\(project.viewState.mode)")
+            try s.check(project.viewState.isChangesPanelShown, "the Changes panel", got: "hidden")
             _ = try s.ui.label("SYNCED FILES", in: window)
             _ = try s.ui.carrySyncedFiles(in: window)
             _ = try s.ui.changedFileRow(file, in: window)
+        }
+        await s.shot("agent-files", of: window)
+        try await foldBesideCode(made, window: window, s: s)
+        try await s.step("Click \(file) under SYNCED FILES") {
+            try s.user.press(try s.ui.changedFileRow(file, in: window))
+        } expect: {
             let diff = try s.ui.diffView(in: window)
             let shown = try s.found(diff.document, "a file in the diff")
             try ScenarioCheckFailure.requireEqual(shown.diff.change.path, file, "the file in the diff")
         }
-        await s.shot("agent-files", of: window)
-        try await foldBesideCode(made, window: window, s: s)
+        await s.shot("synced-file-diff", of: window)
 
         var sawNotice = false
         try await s.step("Click Carry synced files") {
@@ -216,17 +221,17 @@ enum AgentFilesScenario {
         }
         await s.shot("kept-after-merge", of: window)
 
-        try await s.step("Press ⌘1 (Workspaces)") {
-            try s.user.press("1", .command, in: window)
+        try await s.step("Click Changes in the right rail: the panel hides") {
+            try s.user.press(try s.ui.railButton("Changes", in: window))
         } expect: {
-            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .workspaces, "the mode")
+            try s.check(!project.viewState.isChangesPanelShown, "no Changes panel", got: "shown")
             _ = try s.ui.button("Open in Review", in: window)
         }
 
         try await s.step("Click Open in Review on the notice") {
             try s.user.press(try s.ui.button("Open in Review", in: window))
         } expect: {
-            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .review, "the mode")
+            try s.check(project.viewState.isChangesPanelShown, "the Changes panel", got: "hidden")
         }
     }
 
@@ -247,7 +252,7 @@ enum AgentFilesScenario {
         try await s.step("Press ⌘4 (Review of the workspace)", within: limit) {
             try s.user.choose("View", "Review", in: window)
         } expect: {
-            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .review, "the mode")
+            try s.check(project.viewState.isChangesPanelShown, "the Changes panel", got: "hidden")
             if let label { _ = try s.ui.label(label, in: window) }
             // On once Review has read the commit the workspace is ahead with.
             let merge = try s.ui.button("Merge into main…", in: window)
@@ -262,7 +267,7 @@ enum AgentFilesScenario {
         }
     }
 
-    /// ⌘1, then ⌘N: a new workspace whose agent files are synced. `ready` adds what ⌘N still waits for and
+    /// ⌘N: a new workspace whose agent files are synced. `ready` adds what ⌘N still waits for and
     /// makes what the caller keeps.
     private static func newSyncedWorkspace<Value>(
         window: NSWindow,
@@ -271,11 +276,6 @@ enum AgentFilesScenario {
         found: String = "the new workspace",
         ready: (WorkspaceModel) throws -> Value
     ) async throws -> Value {
-        try await s.step("Press ⌘1 (Workspaces)") {
-            try s.user.press("1", .command, in: window)
-        } expect: {
-            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .workspaces, "the mode")
-        }
         let known = Set(project.workspaces.map(\.path))
         var kept: Value?
         try await s.step("Press ⌘N (claude in a new workspace)", within: .seconds(30)) {
@@ -321,7 +321,12 @@ enum AgentFilesScenario {
         try await s.step("Press ⌘4 (Review of the workspace)", within: .seconds(30)) {
             try s.user.choose("View", "Review", in: window)
         } expect: {
-            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .review, "the mode")
+            try s.check(project.viewState.isChangesPanelShown, "the Changes panel", got: "hidden")
+            _ = try s.ui.changedFileRow(file, in: window)
+        }
+        try await s.step("Click \(file) under SYNCED FILES") {
+            try s.user.press(try s.ui.changedFileRow(file, in: window))
+        } expect: {
             _ = try s.ui.label("Not carried: \(file) still has conflict markers", in: window)
             try s.check((try? s.ui.button("Update project", in: window)) == nil, "no Update project", got: "shown")
             try ScenarioCheckFailure.requireEqual(try s.disk.read(file, in: repo), mains, "main's \(file)")
@@ -353,11 +358,6 @@ enum AgentFilesScenario {
     private static func unreadableStaysOut(repo: URL, window: NSWindow, project: ProjectStore, s: ScenarioContext)
         async throws
     {
-        try await s.step("Press ⌘1 (Workspaces)") {
-            try s.user.press("1", .command, in: window)
-        } expect: {
-            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .workspaces, "the mode")
-        }
         try await s.prepare("shop keeps a reviewer agent in .claude/agents") {
             try s.disk.write(reviews, to: reviewer, in: repo)
         }
@@ -387,7 +387,7 @@ enum AgentFilesScenario {
         try await s.step("Press ⌘4 (Review of the workspace)", within: .seconds(30)) {
             try s.user.choose("View", "Review", in: window)
         } expect: {
-            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .review, "the mode")
+            try s.check(project.viewState.isChangesPanelShown, "the Changes panel", got: "hidden")
             let row = try s.ui.agentFilesRow(in: window)
             try ScenarioCheckFailure.requireEqual(row.accessibilityValue() as? String, "closed", "SYNCED FILES")
             // Two files changed; the red number past them counts the one not read.
@@ -441,7 +441,7 @@ enum AgentFilesScenario {
         try await s.step("Press ⌘4 (Review of the workspace)", within: .seconds(30)) {
             try s.user.choose("View", "Review", in: window)
         } expect: {
-            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .review, "the mode")
+            try s.check(project.viewState.isChangesPanelShown, "the Changes panel", got: "hidden")
             let row = try s.ui.agentFilesRow(in: window)
             try ScenarioCheckFailure.requireEqual(
                 row.accessibilityLabel(),
@@ -567,12 +567,6 @@ enum AgentFilesScenario {
             try s.disk.write(editedAgain, to: file, in: made.path)
         }
 
-        try await s.step("Press ⌘1 (Workspaces)") {
-            try s.user.press("1", .command, in: window)
-        } expect: {
-            _ = try s.ui.workspaceRow(made.name, in: window)
-        }
-
         try await s.step("Right-click \(made.name)") {
             try s.user.rightClick(try s.ui.workspaceRow(made.name, in: window))
         } expect: {
@@ -634,7 +628,7 @@ enum AgentFilesScenario {
         try await s.step("Press ⌘4 (Review of the workspace)", within: .seconds(30)) {
             try s.user.choose("View", "Review", in: window)
         } expect: {
-            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .review, "the mode")
+            try s.check(project.viewState.isChangesPanelShown, "the Changes panel", got: "hidden")
             // On once Review has read the commit the workspace is ahead with.
             let merge = try s.ui.button("Merge into \(main)…", in: window)
             try s.check(merge.isEnabled, "Merge into \(main)… enabled", got: "disabled")

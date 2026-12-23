@@ -78,18 +78,6 @@ struct OutdatedNoteViewsTests {
         #expect(editor.height(forWidth: 900) == plain)
     }
 
-    @Test("The footer counts the notes on changed lines after the notes, only when there are some")
-    func footerLabel() {
-        let notes = [lineNote(outdated: true), rangeNote(), lineNote(outdated: false)]
-        #expect(
-            ReviewNotesLabel.text(notes: notes, drafts: 1).string
-                == "● 3 notes in 1 file · 2 on changed lines · 1 draft"
-        )
-        let label = ReviewNotesLabel.text(notes: [rangeNote()], drafts: 0).string
-        #expect(label == "● 1 note in 1 file · 1 on changed line")
-        #expect(ReviewNotesLabel.text(notes: [lineNote(outdated: false)], drafts: 0).string == "● 1 note in 1 file")
-    }
-
     @Test("The gutter marks an outdated note's line with a ring, another note's with a dot")
     func gutterMarks() {
         let view = DiffView(options: DiffView.Options(lines: .review))

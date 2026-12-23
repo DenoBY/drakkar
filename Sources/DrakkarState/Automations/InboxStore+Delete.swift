@@ -235,7 +235,7 @@ extension InboxStore {
                 if tab.orderedPanes.count > 1 {
                     project.tabsOfInbox.removePane(agent, from: tab)
                 } else {
-                    project.tabsOfInbox.close(tab, answer: .stop)
+                    project.tabsOfInbox.close(tab, answer: .stop, canReopen: false)
                 }
             } else {
                 // A setup that waits for Allow, or failed: nothing that comes later may start the agent of a deleted task.

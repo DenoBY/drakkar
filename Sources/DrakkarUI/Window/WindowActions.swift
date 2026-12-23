@@ -3,21 +3,21 @@ import DrakkarCore
 import DrakkarModel
 import DrakkarState
 
-/// What Review does for the window: its mode on a copy, a branch, a file or a commit, and a workspace row's
+/// What Review does for the window: the Changes panel on a copy, a branch, a file or a commit, and a workspace row's
 /// Rollback, Merge, Push and Delete.
 package enum ReviewAction {
-    /// The Review mode on the changes of a workspace, or of the main checkout.
+    /// The changes of a workspace, or of the main checkout, in the Changes panel.
     case review(ProjectStore, WorkspaceModel)
-    /// The Review mode on a copy's own changes, as its row's counts and the Review of its menu ask: a commit open
+    /// A copy's own changes in the Changes panel, as its row's counts and the Review of its menu ask: a commit open
     /// there gives way to them.
     case reviewChanges(ProjectStore, WorkspaceModel)
-    /// The Review mode on your branch compared with a branch, as picking it in the base list: Diff with of a
+    /// Your branch compared with a branch in the Changes panel, as picking it in the base list: Diff with of a
     /// branch's menu; the project is the branch's repository, a project of a folder of several for its own branch.
     case reviewAgainst(ProjectStore, branch: String)
-    /// The Review mode on one file of a workspace's or main checkout's changes.
+    /// The diff of one file of a workspace's or main checkout's changes, with the Changes panel.
     case reviewFile(ProjectStore, WorkspaceModel, path: String)
-    /// Open in Review of the Git log: a commit in the Review of the copy in front, at a file of it, a path in the
-    /// commit's repository, when given; a merge commit against the parent given, its first when `nil`.
+    /// Open in Review of the Git log: a commit in the Changes panel of the copy in front, at a file of it, a path in
+    /// the commit's repository, when given; a merge commit against the parent given, its first when `nil`.
     case reviewCommit(ProjectStore, Commit, file: String?, parent: String?)
     /// Rollback Changes on a copy's uncommitted changes, the files of a scope checked: Rollback… in the Files tree.
     case rollback(ProjectStore, WorkspaceModel, ReviewScope)
@@ -34,6 +34,12 @@ package enum ReviewAction {
 /// Performs every ``ReviewAction`` of the window.
 package protocol ReviewPerformer: AnyObject {
     func perform(_ action: ReviewAction)
+    /// The Changes panel of the right column.
+    func changesPanel(for project: ProjectStore) -> NSView
+    /// Shows a place in code in the diff of a changed file, the cursor on its one-based line when given.
+    ///
+    /// - Returns: False when the tab in front is no diff of `copy`, or the file is not among its changes.
+    func showLine(_ line: Int?, of path: String, in copy: URL, of project: ProjectStore) -> Bool
 }
 
 /// What the Git screens do for the window: Commit, Push, Update, the branch dialogs and the Git log.
@@ -88,6 +94,7 @@ package enum FilesAction {
 /// The files of the window: performs every ``FilesAction`` and answers for the projects' files.
 package protocol FilesPerformer: WorkAreaProvider {
     func perform(_ action: FilesAction)
+    func makeSidebar(for project: ProjectStore) -> NSView
     /// The files of a project, made the first time they are asked for: Review asks their language servers.
     func store(for project: ProjectStore) -> FilesStore
     /// Opens the file a file-line link names, at its line, in the first of the copies (their roots) that has it.

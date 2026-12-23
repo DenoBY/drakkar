@@ -30,10 +30,12 @@ struct LineChangesTests {
         #expect(LineChanges.summary(base, buffer: "one\ntwo\nthree\nfour\n").lines.isEmpty)
     }
 
-    @Test("A file the revision lacks is all new; an untracked one counts its lines without bars")
+    @Test("A file the revision lacks and an untracked one count their lines without bars; one it holds empty has them")
     func newFiles() {
-        let absent = LineChanges.summary(.text(lines: [], against: "uncommitted"), buffer: "a\nb\n")
-        #expect(absent.lines == [LineChange(lines: 1...2, kind: .added)] && absent.additions == 2)
+        let absent = LineChanges.summary(.absent(against: "vs main"), buffer: "a\nb\n")
+        #expect(absent.lines.isEmpty && absent.additions == 2 && absent.against == "vs main")
+        let filled = LineChanges.summary(.text("", against: "uncommitted"), buffer: "a\nb\n")
+        #expect(filled.lines == [LineChange(lines: 1...2, kind: .added)])
 
         let untracked = LineChanges.summary(.untracked, buffer: "a\nb\nc")
         #expect(untracked.isNew && untracked.additions == 3 && untracked.lines.isEmpty)

@@ -356,7 +356,7 @@ package final class ProjectStore: Identifiable {
     /// The second line of the workspace's row in the sidebar: a stopped merge or rebase before the agent's word, and
     /// why a merged workspace whose agents rest stays: `merged · 2 files not carried`.
     ///
-    /// Review's header and agents keep ``note(for:)``, the agent's word.
+    /// The Changes panel, its targets and agents keep ``note(for:)``, the agent's word.
     package func rowNote(for workspace: WorkspaceModel) -> String {
         rowLine(for: workspace).text
     }
@@ -497,26 +497,24 @@ package final class ProjectStore: Identifiable {
     /// The tabs and panes to restore on the next launch.
     func layout() -> ProjectLayout {
         if let saved = tabState.layoutToRestore { return saved }
-        let commitFiles = tabState.commitFileLayouts
+        let diffs = tabState.diffLayouts
         return ProjectLayout(
             root: project.root,
             workspaces: tabState.workspaceLayouts(),
             selectedWorkspace: activeTab.map(\.workspacePath),
             mode: viewState.mode.rawValue,
+            rightPanels: viewState.savedRightPanels,
             review: viewState.reviewPosition,
             backlogCardWidth: viewState.backlogCardWidth,
             places: places.savedLayouts(),
             shownPlace: places.savedShown?.rawValue,
-            commitDiffs: commitFiles.tabs.isEmpty ? nil : commitFiles.tabs,
-            selectedCommitDiff: commitFiles.selected
+            diffs: diffs.tabs.isEmpty ? nil : diffs.tabs,
+            selectedDiff: diffs.selected
         )
     }
 
-    /// Opens the saved tabs again, agents resuming their sessions, and the saved mode; a project
+    /// Opens the saved tabs again, agents resuming their sessions, and the saved mode and panels; a project
     /// left without tabs shows the empty state, where the user picks a shell or an agent himself.
-    ///
-    /// Only terminal tabs were ever saved, so a Review tab of an older Drakkar never comes back:
-    /// Review is a mode now, restored from `mode` and `review`.
     ///
     /// - Parameters:
     ///   - layout: The saved tabs and mode.
@@ -527,6 +525,8 @@ package final class ProjectStore: Identifiable {
         places.restore(layout)
         tabState.restoreTabs(layout, startingPanes: startingPanes)
         viewState.reviewPosition = layout.review
+        let isServerPlaceOfATab = places.home != nil
+        if !isServerPlaceOfATab { viewState.restoreRightPanels(layout.rightPanels) }
         viewState.backlogCardWidth = layout.backlogCardWidth
         // After the tabs: activating one switches to Workspaces.
         viewState.show(layout.mode.flatMap(WorkMode.init(rawValue:)) ?? .workspaces)

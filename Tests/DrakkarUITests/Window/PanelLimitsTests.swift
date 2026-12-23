@@ -37,20 +37,39 @@ struct PanelLimitsTests {
         #expect(PanelLimits.askPanelWidth(nil, totalWidth: 500) == 300)
     }
 
-    @Test("In Review the Ask panel leaves the narrowest header room")
-    func askPanelLeavesReviewHeader() {
-        let review = Metrics.reviewWorkAreaMinWidth
-        #expect(PanelLimits.askPanelWidth(nil, totalWidth: 850, workArea: review) == 850 - review)
-        #expect(PanelLimits.askPanelWidth(nil, totalWidth: 780, workArea: review) == 300)
+    @Test("The Changes panel alone is 320 wide until dragged; dragged, it stays between 280 and 560")
+    func changesPanelRange() {
+        #expect(PanelLimits.changesPanelWidth(nil, totalWidth: 1440) == 320)
+        #expect(PanelLimits.changesPanelWidth(420, totalWidth: 1440) == 420)
+        #expect(PanelLimits.changesPanelWidth(120, totalWidth: 1440) == 280)
+        #expect(PanelLimits.changesPanelWidth(900, totalWidth: 1440) == 560)
+        #expect(PanelLimits.changesPanelWidth(560, totalWidth: 900) == 500)
+        #expect(PanelLimits.changesPanelWidth(nil, totalWidth: 500) == 280)
     }
 
-    @Test("The sidebar goes for Ask only when the panel at 300 and the work area do not fit beside it")
-    func askHidesSidebar() {
-        let review = Metrics.reviewWorkAreaMinWidth
-        #expect(PanelLimits.askHidesSidebar(panelsWidth: 780, sidebarWidth: 280, workArea: review))
-        #expect(PanelLimits.askHidesSidebar(panelsWidth: 1000, sidebarWidth: 280, workArea: 421))
-        #expect(!PanelLimits.askHidesSidebar(panelsWidth: 1000, sidebarWidth: 280, workArea: 420))
-        #expect(!PanelLimits.askHidesSidebar(panelsWidth: 1360, sidebarWidth: 280, workArea: review))
+    @Test("Over Ask the Changes panel takes 45% until dragged; each keeps its least height")
+    func changesOverAsk() {
+        let changes = Metrics.changesPanelMinHeight
+        let ask = Metrics.askPanelMinHeight
+        #expect(PanelLimits.changesHeight(nil, columnHeight: 800) == 360)
+        #expect(PanelLimits.changesHeight(0.6, columnHeight: 800) == 480)
+        #expect(PanelLimits.changesHeight(0.05, columnHeight: 800) == changes)
+        #expect(PanelLimits.changesHeight(0.95, columnHeight: 800) == 800 - ask - Metrics.borderWidth)
+    }
+
+    @Test("A column a point too low for both panels gives no height for Changes")
+    func columnTooLowForBoth() {
+        let least = Metrics.changesPanelMinHeight + Metrics.askPanelMinHeight + Metrics.borderWidth
+        #expect(PanelLimits.changesHeight(nil, columnHeight: least) == Metrics.changesPanelMinHeight)
+        #expect(PanelLimits.changesHeight(0.95, columnHeight: least) == Metrics.changesPanelMinHeight)
+        #expect(PanelLimits.changesHeight(nil, columnHeight: least - 1) == nil)
+    }
+
+    @Test("The sidebar goes for the right column only when its narrowest and the work area do not fit beside it")
+    func columnHidesSidebar() {
+        #expect(PanelLimits.columnHidesSidebar(panelsWidth: 979, sidebarWidth: 280, narrowest: 300))
+        #expect(!PanelLimits.columnHidesSidebar(panelsWidth: 980, sidebarWidth: 280, narrowest: 300))
+        #expect(!PanelLimits.columnHidesSidebar(panelsWidth: 960, sidebarWidth: 280, narrowest: 280))
     }
 
     @Test("The Session screen's PROMPTS column is 340 wide until dragged")

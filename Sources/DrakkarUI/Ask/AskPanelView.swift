@@ -3,8 +3,8 @@ import DrakkarCore
 import DrakkarModel
 import DrakkarState
 
-/// The Ask panel in the slot right of the work area, left of the right rail: a header on the tab strip's line and
-/// Review header's, the conversation under it, the field at the bottom, its divider on the left.
+/// The Ask panel in the right column, alone or under Changes: a header, the conversation under it, the field at the
+/// bottom.
 ///
 /// It shows the open conversation of the copy the shown place's ``AskStore`` is about; the header's `⌄` lists the
 /// copy's others and what to do with this one, `+` starts a new one.
@@ -17,7 +17,7 @@ package final class AskPanelView: Surface {
     package var onEscape: (() -> Void)?
 
     private let project: ProjectStore
-    /// The row on top, as tall as the tab strip and Review's header: its bottom divider runs on with theirs.
+    /// The row on top, as tall as the tab strip: its bottom divider runs on with the strip's.
     let header = Surface(background: Theme.Color.surfaceSidebar)
     private let title = AskTitleButton()
     private let newButton = ChromeButton(icon: .plus, style: .statusIcon)
@@ -113,7 +113,7 @@ package final class AskPanelView: Surface {
                 agent: open.agent,
                 messages: open.messages,
                 answer: ask.answerState(of: open.sessionID),
-                reading: ask.reading(of: open.sessionID),
+                activity: ask.activity(of: open.sessionID),
                 location: location(of: copy)
             )
         )

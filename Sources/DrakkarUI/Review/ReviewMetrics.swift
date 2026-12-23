@@ -1,21 +1,26 @@
 import AppKit
 import DrakkarCore
 
-/// Sizes of the Review mode and its dialogs.
+/// Sizes of the Changes panel, the diffs in tabs and Review's dialogs.
 enum ReviewMetrics {
     // MARK: - Header
 
-    /// As tall as the inner tab strip, its parts on the strip's line; `padding: 0 16px`, items 10 apart.
-    static let headerHeight = Metrics.tabStripHeight
+    /// The header of the panel is as tall as the inner tab strip, its bottom divider going on with the strip's.
+    static let panelHeaderHeight = Metrics.tabStripHeight
+    /// The line over a diff in a tab: its name and the view switch, 10 apart.
+    static let diffHeaderHeight: CGFloat = DesignTokens.Size.s36
     static let headerGap: CGFloat = DesignTokens.Space.s10
     /// The compare switch: segments of the medium ``SegmentedControl``, `padding: 0 8px 0 10px` and a 10-point
     /// chevron 6 after the base; its base list is 320 wide.
     static let compareBaseRight: CGFloat = DesignTokens.Space.s8
     static let compareChevron: CGFloat = 10
     static let compareMenuWidth = Scale.length(320)
-    /// The project picker before it: a 13-point folder 6 before the name in a segment as the switch's; its list
-    /// of projects is 240 wide.
-    static let projectPickerIcon: CGFloat = 13
+    /// The switch in the panel: `padding: 8px 12px 6px`.
+    static let compareTop: CGFloat = DesignTokens.Space.s8
+    static let compareSide: CGFloat = DesignTokens.Space.s12
+    static let compareBottom: CGFloat = DesignTokens.Space.s6
+    /// The project picker in the row of CHANGED FILES, 24 tall; its list of projects is 240 wide.
+    static let projectPickerHeight: CGFloat = DesignTokens.Size.s24
     static let projectMenuWidth = Scale.length(240)
     /// The commit chip in the compare switch's track: `padding: 0 4px 0 8px`, parts 6 apart; a 12-point commit
     /// icon and a 16-point × with a 10-point icon.
@@ -26,13 +31,13 @@ enum ReviewMetrics {
     static let commitChipCloseIcon: CGFloat = 10
     /// The tab of a file of a commit the repository no longer has: `gap: 14px` between its sentence and Close tab.
     static let missingCommitGap: CGFloat = DesignTokens.Space.s14
-    /// The dotted underline of the status link.
+    /// The dotted underline of a link in a header.
     static let linkDash: [CGFloat] = [1, 2]
 
     // MARK: - Files
 
-    /// CHANGED FILES in the sidebar: `margin: 0 -4px; padding: 8px` inside the sidebar's 12 puts the
-    /// rows 4 inside the sidebar's content.
+    /// CHANGED FILES in the panel: `margin: 0 -4px; padding: 8px` inside the panel's 12 puts the
+    /// rows 4 inside the panel's content.
     static let filesPadding: CGFloat = DesignTokens.Space.s4
     static let filesTop: CGFloat = DesignTokens.Space.s8
     static let fileRowHeight: CGFloat = DesignTokens.Size.s26
@@ -73,14 +78,10 @@ enum ReviewMetrics {
 
     // MARK: - Target
 
-    /// The target chip, the sidebar's header row.
-    ///
-    /// `size-panel-header` tall, `padding: 0 6px; gap: 8px`, 4 above the tree. Without a target the row stays,
-    /// empty, so CHANGED FILES keeps its place.
+    /// The target chip in the panel's header: `size-panel-header` tall, `padding: 0 6px; gap: 8px`.
     static var targetChipHeight: CGFloat { DesignTokens.Size.panelHeader }
     static let targetChipPadding: CGFloat = DesignTokens.Space.s6
     static let targetChipGap: CGFloat = DesignTokens.Space.s8
-    static let targetChipBottom: CGFloat = DesignTokens.Space.s4
     static let targetDot: CGFloat = 8
     static let targetChevron: CGFloat = 10
     /// The target menu: 340 wide, `top: 32px` under the chip's top, `padding: 6px`.
@@ -149,25 +150,20 @@ enum ReviewMetrics {
 
     // MARK: - Footer
 
-    /// `min-height: 52px; padding: 8px 16px`, buttons 32 tall, 8 apart.
-    static let footerHeight = Scale.length(52)
-    static let footerButtonHeight: CGFloat = DesignTokens.Size.s32
+    /// The last line of the panel: `padding: 10px 12px`, a 30-tall button and the divider above, 8 between its parts.
+    static let footerButtonHeight: CGFloat = DesignTokens.Size.s30
+    static let footerHeight = footerButtonHeight + DesignTokens.Space.s10 * 2 + 1
     static let footerGap: CGFloat = DesignTokens.Space.s8
-    /// Send's menu of agents: `min-width: 220px`.
-    static let sendMenuWidth = Scale.length(220)
-    static let sendMenuMaxWidth = Scale.length(420)
-    /// The `▾` part of the split button.
+    /// From the mark of the line to its words.
+    static let footerMark: CGFloat = DesignTokens.Space.s14
+    /// The menu of the line's button.
+    static let finishMenuWidth = Scale.length(230)
+    static let finishMenuMaxWidth = Scale.length(420)
+    /// The `⌄` part of the split button.
     static let splitChevronWidth: CGFloat = DesignTokens.Size.s28
-    /// Between Send and its `⌄`.
-    static let sendSplitGap: CGFloat = 1
+    /// Between a filled button and its `⌄`.
+    static let primarySplitGap: CGFloat = 1
     static let splitChevronIcon: CGFloat = 10
-    static let endMenuWidth = Scale.length(320)
-    /// The ⋯ menu of the notes in a narrow footer.
-    static let noteMenuWidth = Scale.length(220)
-    /// Space between the ⋯ of the notes and its menu above it.
-    static let noteMenuGap: CGFloat = DesignTokens.Space.s6
-    /// The menu's padding.
-    static let menuPadding: CGFloat = DesignTokens.Space.s6
 
     // MARK: - Dialogs
 
@@ -285,7 +281,7 @@ enum ReviewMetrics {
     static let pushDialogWidth = Scale.length(480)
 }
 
-/// Fonts of the Review mode between the token sizes.
+/// Fonts of Review between the token sizes.
 enum ReviewType {
     /// 13-point semibold words.
     static var strong: NSFont { DesignTokens.Text.bodySemibold.nsFont }

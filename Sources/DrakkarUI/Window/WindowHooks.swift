@@ -3,28 +3,21 @@ import DrakkarCore
 import DrakkarModel
 import DrakkarState
 
-/// A work area another part of the app draws: the Sessions, Review and Backlog modes, and the files of the Files panel
+/// A work area another part of the app draws: the Sessions and Backlog modes, and the files of the Files panel
 /// and the file tabs.
 @MainActor
 package protocol WorkAreaProvider: AnyObject {
-    /// Content of the side panel, its first row on the panel's top padding; `nil` for a mode without a panel
-    /// (Sessions, Backlog).
-    func makeSidebar(for project: ProjectStore) -> NSView?
     /// The whole work area right of the rail and the side panel.
     func makeWorkArea(for project: ProjectStore) -> NSView
     /// Status bar content for this mode, drawn instead of the project's; `nil` keeps the project's.
     ///
     /// The view fills the whole bar, background included.
     func makeStatusBar(for project: ProjectStore) -> NSView?
-    /// The working copy this mode shows, which Commit ⌘K works on; `nil` when it shows none.
-    func shownCopy(of project: ProjectStore) -> WorkspaceModel?
 }
 
 extension WorkAreaProvider {
     /// Keeps the project's status bar.
     package func makeStatusBar(for project: ProjectStore) -> NSView? { nil }
-    /// Shows no particular copy.
-    package func shownCopy(of project: ProjectStore) -> WorkspaceModel? { nil }
 }
 
 /// What the Commit window is asked to do.
@@ -67,6 +60,7 @@ package final class WindowHooks {
         self.parts = parts
     }
 
+    package var review: (any ReviewPerformer)? { parts.review }
     package var git: (any GitPerformer)? { parts.git }
     package var files: (any FilesPerformer)? { parts.files }
     package var tabContent: [String: (ProjectStore, TabModel) -> NSView] { parts.tabContent }
@@ -114,18 +108,16 @@ package final class WindowHooks {
         switch mode {
         case .workspaces: nil
         case .sessions: parts.sessions
-        case .review: parts.reviewMode
         case .backlog: parts.backlog
         }
     }
 
-    /// The copy of the current context, for Commit ⌘K: the active tab's in Workspaces, a file tab's too, the shown
-    /// one in Review, else the main checkout.
+    /// The copy of the current context, for Commit ⌘K and View › Review: the active tab's in Workspaces, a file tab's
+    /// too, else the main checkout.
     package func currentCopy(of project: ProjectStore) -> WorkspaceModel {
         switch project.viewState.mode {
         case .workspaces: project.activeTab.map(project.workspace(of:)) ?? project.main
         case .sessions, .backlog: project.main
-        case .review: provider(for: project.viewState.mode)?.shownCopy(of: project) ?? project.main
         }
     }
 }

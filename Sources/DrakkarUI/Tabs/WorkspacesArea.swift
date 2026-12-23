@@ -119,7 +119,9 @@ package final class WorkspacesArea: FlippedView {
         fileArea?.isHidden = !showsFile
         if active != shownTabID {
             shownTabID = active
-            if let active, let view = tabViews[active] {
+            if active != nil, active == project.viewState.tabWithoutKeyboard {
+                // Opened from a list: the arrows go on there.
+            } else if let active, let view = tabViews[active] {
                 DispatchQueue.main.async { [weak view] in view?.focus() }
             } else if showsFile, let area = fileArea as? FilesWorkArea {
                 DispatchQueue.main.async { [weak area] in area?.takeKeyboard() }

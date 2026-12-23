@@ -17,7 +17,7 @@ protocol CommitDiffTabProject: CommitFileDiffProject {
 extension ProjectStore: CommitDiffTabProject {}
 
 final class CommitDiffTabView: FlippedView, DiffViewDelegate, CustomTabView {
-    private let model: CommitFileDiff
+    private var model: CommitFileDiff
     private weak var project: (any CommitDiffTabProject)?
     private weak var tab: TabModel?
     /// Open commit in Review: the whole commit in Review at this file.
@@ -62,10 +62,10 @@ final class CommitDiffTabView: FlippedView, DiffViewDelegate, CustomTabView {
         header.isHidden = true
         header.modes.onChange = { [weak self] index in
             guard let self else { return }
-            diffView.mode = CommitDiffHeader.modes[index]
+            diffView.mode = DiffModeSegments.modes[index]
             pictures.mode = diffView.mode
         }
-        header.modes.selectedIndex = CommitDiffHeader.modes.firstIndex(of: diffView.mode) ?? 1
+        header.modes.selectedIndex = DiffModeSegments.modes.firstIndex(of: diffView.mode) ?? 1
         header.review.onPress = { [weak self] in
             guard let self, let commit = shown?.commit else { return }
             self.openInReview(commit, model.file)
@@ -78,6 +78,17 @@ final class CommitDiffTabView: FlippedView, DiffViewDelegate, CustomTabView {
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) is not supported")
+    }
+
+    func show(_ content: CustomTabContent) -> Bool {
+        guard let file = CommitFileTab(content) else { return false }
+        guard file != model.file, let project else { return true }
+        model = CommitFileDiff(file, project: project)
+        shown = nil
+        diffView.revision = file.shortHash
+        loop?.renderNow()
+        model.load()
+        return true
     }
 
     func takeKeyboard() {
@@ -95,7 +106,7 @@ final class CommitDiffTabView: FlippedView, DiffViewDelegate, CustomTabView {
         if let mode = openMode.take(project?.windowApp?.settings.reviewOpenMode ?? .diff) {
             diffView.mode = mode
             pictures.mode = mode
-            header.modes.selectedIndex = CommitDiffHeader.modes.firstIndex(of: mode) ?? 1
+            header.modes.selectedIndex = DiffModeSegments.modes.firstIndex(of: mode) ?? 1
         }
         switch phase {
         case .loading:
@@ -147,7 +158,7 @@ final class CommitDiffTabView: FlippedView, DiffViewDelegate, CustomTabView {
 
     override func layout() {
         super.layout()
-        let headerHeight = header.isHidden ? 0 : ReviewMetrics.headerHeight
+        let headerHeight = header.isHidden ? 0 : ReviewMetrics.diffHeaderHeight
         header.frame = NSRect(x: 0, y: 0, width: bounds.width, height: headerHeight)
         diffView.frame = NSRect(
             x: 0,
@@ -166,7 +177,7 @@ final class CommitDiffTabView: FlippedView, DiffViewDelegate, CustomTabView {
     // MARK: - DiffViewDelegate
 
     func diffView(_ diffView: DiffView, didChangeModeTo mode: DiffMode) {
-        header.modes.selectedIndex = CommitDiffHeader.modes.firstIndex(of: mode) ?? 1
+        header.modes.selectedIndex = DiffModeSegments.modes.firstIndex(of: mode) ?? 1
         pictures.mode = mode
     }
 }
@@ -175,23 +186,15 @@ final class CommitDiffTabView: FlippedView, DiffViewDelegate, CustomTabView {
 @MainActor
 protocol CustomTabView: NSView {
     func takeKeyboard()
+    /// Shows what the tab holds now, as the preview tab goes from file to file; false when the view cannot.
+    func show(_ content: CustomTabContent) -> Bool
 }
 
 // MARK: - Header
 
-/// `daemon/session.py  ◦ a41c9e2  +18 −4  Open commit in Review` and the view switch, as Review's header.
+/// `daemon/session.py  ◦ a41c9e2  +18 −4  Open commit in Review` and the view switch.
 private final class CommitDiffHeader: Surface {
-    static let modes: [DiffMode] = [.wholeFile, .changes, .final]
-
-    let modes = SegmentedControl(
-        [
-            Segment("Whole file", key: "w"),
-            Segment("Changes", key: "c"),
-            Segment("Final", key: "f", hint: "The code as it will be: no +/−, markers in the margin"),
-        ],
-        selectedIndex: 1,
-        size: .medium
-    )
+    let modes = SegmentedControl(DiffModeSegments.all, selectedIndex: 1, size: .medium)
     /// Open commit in Review.
     let review = DottedLink("Open commit in Review", font: DesignTokens.Text.small.nsFont, color: Theme.Color.textMuted)
     private let icon = FileIconView(outlineSize: FilesMetrics.tabIcon, outlineColor: Theme.Color.textPrimary)
@@ -241,14 +244,15 @@ private final class CommitDiffHeader: Surface {
         var x = DesignTokens.Space.s16
         place(icon, x: x, height: height, width: FileIcon.slot)
         x += FileIcon.slot + DesignTokens.Space.s8
-        typealias Part = ReviewHeaderFit.Part
+        typealias Part = CommitDiffHeaderFit.Part
+        let pathMinimum = CommitDiffHeaderFit.textMinimum
         let parts: [(NSView, Part)] = [
-            (path, Part(width: path.fittingWidth, gap: 0, gives: .shortens(to: ReviewHeaderFit.textMinimum), rank: 3)),
+            (path, Part(width: path.fittingWidth, gap: 0, gives: .shortens(to: pathMinimum), rank: 3)),
             (chip, Part(width: chip.fittingWidth, gap: gap, gives: .goes, rank: 2)),
             (stats, Part(width: stats.isHidden ? 0 : stats.fittingWidth, gap: gap, gives: .goes, rank: 1)),
             (review, Part(width: review.fittingSize.width, gap: gap, gives: .goes, rank: 0)),
         ]
-        let widths = ReviewHeaderFit.plan(budget: modesX - gap - x, parts: parts.map(\.1))
+        let widths = CommitDiffHeaderFit.plan(budget: modesX - gap - x, parts: parts.map(\.1))
         for ((view, part), width) in zip(parts, widths) {
             view.isHidden = width == nil || (view === stats && stats.attributedStringValue.length == 0)
             guard let width, !view.isHidden else { continue }

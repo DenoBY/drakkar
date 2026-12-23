@@ -174,8 +174,13 @@ enum DeleteUnsavedFilesScenario {
     ) async throws {
         let files = try s.ui.files(of: project)
         let unsavedRow = "1 unsaved file in \(made.folderName): \(file)"
-        try await s.step("Click Delete workspace… in Review", within: .seconds(30)) {
-            try s.user.press(try s.ui.button("Delete workspace…", in: window))
+        try await s.step("Click ⌄ beside Merge into main… in the Changes panel") {
+            try s.user.press(try s.ui.finishButton(in: window).more)
+        } expect: {
+            _ = try s.ui.menuItem("Delete workspace…", in: window)
+        }
+        try await s.step("Click Delete workspace…", within: .seconds(30)) {
+            try s.user.press(try s.ui.menuItem("Delete workspace…", in: window))
         } expect: {
             let dialog = try s.ui.requireDialog("Delete workspace", in: window)
             _ = try s.ui.label("LOST WITH IT", in: window, inside: dialog)

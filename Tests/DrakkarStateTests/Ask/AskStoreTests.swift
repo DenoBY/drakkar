@@ -17,8 +17,7 @@ final class ScriptedAsker: AgentAskRunning {
         case missing
         /// Answers in part and runs, listed among the live sessions, until ``release`` opens or it is stopped.
         case hold
-        /// Reads the file of the copy at this path from its root, then holds.
-        case holdReading(String)
+        case holdReading
         /// Holds as ``hold`` does, but a stop does not end it: its program outlives the stop.
         case outliveStop
 
@@ -66,10 +65,11 @@ final class ScriptedAsker: AgentAskRunning {
                         throwing: AgentHeadlessRefusal(cause: .programNotFound, description: "claude not found")
                     )
                 case .hold, .holdReading, .outliveStop:
-                    if case .holdReading(let path) = reply { continuation.yield(.reading(path: path)) }
                     registry?.live.withLock { $0.append(AgentPresence(pid: 4242, sessionID: session)) }
                     continuation.yield(.textDelta("Because "))
+                    if case .holdReading = reply { continuation.yield(.readingFiles) }
                     await release.wait()
+                    continuation.yield(.readingEnded)
                     continuation.yield(.text("Because it is held."))
                     continuation.yield(.finished(AgentHeadlessResult(isError: false, exitStatus: 0)))
                     continuation.finish()
@@ -332,23 +332,23 @@ struct AskStoreTests {
         #expect(store.openConversation(of: main)?.sessionID == held)
     }
 
-    @Test("An answer under way tells the file it reads; Stop ends it with what it wrote, and the next question goes")
+    @Test("An answer under way tells that it reads files; Stop ends it with what it wrote, and the next question goes")
     func readingAndStop() async throws {
         let harness = harness()
         let project = await harness.open()
         let store = project.ask
         await store.restored()
         let main = project.main.path
-        asker.replies.withLock { $0 = [.holdReading("daemon/conn.py")] }
+        asker.replies.withLock { $0 = [.holdReading] }
         #expect(store.send("Why?", in: main))
         let id = try #require(store.openConversation(of: main)?.sessionID)
-        #expect(await eventually { store.reading(of: id) == "daemon/conn.py" })
+        #expect(await eventually { store.activity(of: id) == .readingFiles })
         #expect(await eventually { store.openConversation(of: main)?.messages.first?.answer == "Because " })
 
         await store.stop(id)
         #expect(harness.sessions.live.withLock { $0.isEmpty })
         #expect(store.answerState(of: id) == .done)
-        #expect(store.reading(of: id) == nil)
+        #expect(store.activity(of: id) == .thinking)
         #expect(store.openConversation(of: main)?.messages.first?.answer == "Because ")
         #expect(store.canSend(in: main))
         #expect(store.send("And?", in: main))

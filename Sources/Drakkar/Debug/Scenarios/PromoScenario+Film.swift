@@ -326,7 +326,7 @@ extension PromoScenario {
         let health = try s.found(site.workspaces[.health], "health-endpoint")
         timeline.beat("review", caption: "Review it like a PR", readme: true)
         try await pause(0.5)
-        try await s.step("Click +N of health-endpoint in the sidebar: Review", within: .seconds(30)) {
+        try await s.step("Click +N of health-endpoint in the sidebar: Changes", within: .seconds(30)) {
             let row = try s.ui.workspaceRow(health.name, in: window)
             let chip = try s.found(UIProbe.subtree(row).first { $0 is DiffStatChip }, "the +N of health-endpoint")
             let point = middle(of: chip)
@@ -334,17 +334,38 @@ extension PromoScenario {
             try s.user.click(at: point, in: window)
         } expect: {
             try s.check(
-                site.project.viewState.mode == .review,
-                "the Review mode",
-                got: "\(site.project.viewState.mode)"
+                site.project.viewState.isChangesPanelShown,
+                "the Changes panel shown",
+                got: "hidden"
             )
-            let diff = try s.ui.diffView(in: window)
-            let app = diff.rows.contains { $0.line?.text.contains("/health") == true }
-            try s.check(app, "app.py's diff", got: "another file")
+            let review = try s.found(s.app.store.reviews?.store(for: site.project), "the review of bookmarks")
+            try s.check(review.target === health, "health-endpoint in the panel", got: "another copy")
+            _ = try s.ui.changedFileRow("bookmarks/app.py", in: window)
         }
+        try await pause(0.6)
+        try await clickAppInChanges("the diff in a tab", showing: "/health", in: window, s: s, timeline: timeline)
         let diff = frame(of: try s.ui.diffView(in: window))
         timeline.move(to: NSPoint(x: diff.minX + diff.width * 0.78, y: diff.maxY - diff.height * 0.4))
         try await pause(1.2)
+    }
+
+    /// Clicks app.py in CHANGED FILES; its diff in the preview tab has `words`.
+    private static func clickAppInChanges(
+        _ outcome: String,
+        showing words: String,
+        in window: NSWindow,
+        s: ScenarioContext,
+        timeline: FilmTimeline
+    ) async throws {
+        try await s.step("Click app.py in CHANGED FILES: \(outcome)", within: .seconds(30)) {
+            let point = try UIProbe.spot(of: try s.ui.changedFileRow("bookmarks/app.py", in: window))
+            timeline.click(at: point)
+            try s.user.click(at: point, in: window)
+        } expect: {
+            let diff = try s.ui.diffView(in: window)
+            let shown = diff.rows.contains { $0.line?.text.contains(words) == true }
+            try s.check(shown, "“\(words)” in app.py's diff", got: "not there")
+        }
     }
 
     /// A note on a line of health-endpoint's diff, sent to its claude, which fixes the line and commits.
@@ -402,15 +423,14 @@ extension PromoScenario {
         caret.removeFromSuperview()
         try await pause(1.1)
         try await s.step("Click Send to claude in health-endpoint", within: .seconds(20)) {
-            let send = s.ui.views(in: window).compactMap { $0 as? ChromeButton }
-                .first { $0.title.hasPrefix("Send") && !$0.isHiddenOrHasHiddenAncestor }
-            let button = try s.found(send, "Send in Review's footer")
+            let button = try s.ui.finishButton(in: window).main
+            try s.check(button.title.hasPrefix("Send to"), "Send in the Changes panel", got: button.title)
             timeline.beat("send", caption: "Send them to the agent at once", readme: true)
             timeline.click(at: middle(of: button))
             try s.user.press(button)
         } expect: {
             let inFront = project.viewState.mode == .workspaces && project.activeTab === tab
-            try s.check(inFront, "its claude in front", got: "\(project.viewState.mode)")
+            try s.check(inFront, "its claude in front", got: "another tab")
             let screen = try s.ui.screen(of: pane)
             try s.check(screen.contains("Review comments"), "the note at its claude", got: s.tail(screen))
         }
@@ -429,25 +449,12 @@ extension PromoScenario {
         let health = try s.found(site.workspaces[.health], "health-endpoint")
         timeline.beat("merge", caption: "Merge when ready", readme: true)
         try await pause(0.2)
-        try await s.step("Click +N of health-endpoint in the sidebar: Review of the fix", within: .seconds(30)) {
-            let row = try s.ui.workspaceRow(health.name, in: window)
-            let chip = try s.found(UIProbe.subtree(row).first { $0 is DiffStatChip }, "the +N of health-endpoint")
-            let point = middle(of: chip)
-            timeline.click(at: point)
-            try s.user.click(at: point, in: window)
-        } expect: {
-            try s.check(
-                site.project.viewState.mode == .review,
-                "the Review mode",
-                got: "\(site.project.viewState.mode)"
-            )
-            let diff = try s.ui.diffView(in: window)
-            let fixed = diff.rows.contains { $0.line?.text.contains("store.count()") == true }
-            try s.check(fixed, "the fixed line in the diff", got: "the line before the fix")
-        }
+        // The Changes panel stayed open beside its claude: the fix is a click away.
+        try await clickAppInChanges("the fix", showing: "store.count()", in: window, s: s, timeline: timeline)
         try await pause(0.8)
         try await s.step("Click Merge into main…", within: .seconds(30)) {
-            let button = try s.ui.button("Merge into main…", in: window)
+            let button = try s.ui.finishButton(in: window).main
+            try ScenarioCheckFailure.requireEqual(button.title, "Merge into main…", "the panel's button")
             timeline.click(at: middle(of: button))
             try s.user.press(button)
         } expect: {

@@ -511,11 +511,13 @@ enum LanguageServerScenario {
     /// - Parameters:
     ///   - root: The scenario's root.
     ///   - servers: The name the stand-in goes by, which decides what it does, by language.
+    ///   - missing: The name of a server that is not on the disk, by language.
     ///   - script: The stand-in's program.
     /// - Throws: The file error when the stand-in or `lsp.json` cannot be written.
     static func installServer(
         root: URL,
         servers: [String: String] = ["python": "pyright-langserver", "php": "intelephense"],
+        missing: [String: String] = [:],
         script: String = script
     ) throws {
         let manager = FileManager.default
@@ -527,6 +529,9 @@ enum LanguageServerScenario {
             try Data(script.utf8).write(to: server)
             try manager.setAttributes([.posixPermissions: 0o755], ofItemAtPath: server.path(percentEncoded: false))
             commands[language] = ["command": [server.path(percentEncoded: false), "--stdio"]]
+        }
+        for (language, name) in missing {
+            commands[language] = ["command": [bin.appending(path: name).path(percentEncoded: false), "--stdio"]]
         }
         let support = root.appending(path: "support", directoryHint: .isDirectory)
         try manager.createDirectory(at: support, withIntermediateDirectories: true)

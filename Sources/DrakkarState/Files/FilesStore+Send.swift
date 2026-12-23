@@ -179,7 +179,6 @@ extension FilesStore {
     package func reveal(_ item: FileSendItem) {
         guard let project else { return }
         if copyPath != project.model.main.path { showCopy(project.model.main.path) }
-        if filter == .changes { filter = .project }
         // The folder opens first: opening the folders above reads every folder shown, its own too.
         if item.isFolder { expanded[copyPath, default: []].insert(item.path) }
         expandParents(of: item.path)

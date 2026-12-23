@@ -95,7 +95,7 @@ struct PaneMoveTests {
         #expect(!project.tabState.canMove(pane, to: .tab(main.id)))
         #expect(!project.tabState.canMove(pane, to: .newTabAfter(main.id)))
         #expect(!project.tabState.canMove(pane, to: .tab(fix.id)))
-        let diff = project.tabState.openCustomTab(CustomTabContent(kind: "commit-diff", key: "abc", title: "abc"))
+        let diff = project.tabState.showDiff(CustomTabContent(kind: "commit-diff", key: "abc", title: "abc"))
         #expect(!project.tabState.canMove(pane, to: .newTabAfter(diff.id)))
         #expect(project.tabState.move(pane, to: .tab(main.id)) == nil)
         #expect(fix.panes[pane.id] === pane)

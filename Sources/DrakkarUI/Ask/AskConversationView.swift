@@ -9,8 +9,7 @@ struct AskConversationContent: Equatable {
     var agent: AgentKind
     var messages: [AskMessage]
     var answer: AskAnswerState
-    /// The file the answer under way reads, from the copy's root.
-    var reading: String?
+    var activity: AskActivity
     /// The copy's files and root, which the answers' places in code link in.
     var location: MarkdownLocation
 }
@@ -49,14 +48,14 @@ package final class AskConversationView: FlippedView, MarkdownPreviewOwner {
     /// Whether the column is to follow the end of the conversation as it grows.
     private var followsEnd = true
 
-    /// How long the page has to load before its height is asked again.
-    private static let loadPoll = Duration.milliseconds(30)
-    private static let loadPolls = 200
-
     override init(frame: NSRect) {
         super.init(frame: frame)
         page.owner = self
         page.passScrollUp()
+        page.onEachLoad = { [weak self] in
+            self?.measured = nil
+            self?.measure()
+        }
         askAgain.textFont = DesignTokens.Text.small.nsFont
         askAgain.onPress = { [weak self] in self?.onAskAgain?() }
         live.onStop = { [weak self] in self?.onStop?() }
@@ -94,7 +93,8 @@ package final class AskConversationView: FlippedView, MarkdownPreviewOwner {
             measure()
         }
         live.isHidden = !isAnswering
-        live.show(AskPanelText.reading(content.reading))
+        live.show(content.activity)
+        live.isSpinning = isAnswering
         switch content.answer {
         case .failed(let reason, let output):
             failure.isHidden = false
@@ -124,29 +124,16 @@ package final class AskConversationView: FlippedView, MarkdownPreviewOwner {
 
     /// Asks the page for the height of its text; again once that answer is in when the text or width changed since.
     private func measure() {
-        guard measuring == nil, bounds.width > 0 else { return }
+        guard measuring == nil, page.isLoaded, bounds.width > 0 else { return }
         measuring = Task { [weak self] in
             guard let self else { return }
-            for _ in 0..<Self.loadPolls where !page.isLoaded {
-                try? await Task.sleep(for: Self.loadPoll)
-                if Task.isCancelled { return }
-            }
             if page.bounds.width != bounds.width { layoutSubtreeIfNeeded() }
-            // The page takes the text and its width on a turn of its own, after the call that gave them.
-            try? await Task.sleep(for: Self.loadPoll)
             measured = (html, page.bounds.width)
-            // Measured after the fonts: they change where lines wrap. The column scrolls, so the page never does.
-            let script = """
-                document.documentElement.style.overflow = 'hidden';
-                document.body.style.overflow = 'hidden';
-                await document.fonts.ready;
-                return Math.ceil(document.getElementById('md-root').getBoundingClientRect().bottom);
-                """
-            let value = await page.evaluate(script, [:]) as? NSNumber
+            let height = await page.textHeight()
             measuring = nil
             guard !Task.isCancelled else { return }
-            if let value, CGFloat(truncating: value) != pageHeight {
-                pageHeight = CGFloat(truncating: value)
+            if let height, height != pageHeight {
+                pageHeight = height
                 needsLayout = true
             }
             if measured?.html != html || measured?.width != bounds.width { measure() }

@@ -53,6 +53,10 @@ struct BranchActionsMenuTests {
             guard case .reviewAgainst(let project, let branch) = action else { return }
             against.append((project, branch))
         }
+
+        func changesPanel(for project: ProjectStore) -> NSView { NSView() }
+
+        func showLine(_ line: Int?, of path: String, in copy: URL, of project: ProjectStore) -> Bool { false }
     }
 
     /// The items of `entries`, dividers and headers left out.

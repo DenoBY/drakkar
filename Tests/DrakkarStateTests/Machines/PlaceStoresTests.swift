@@ -486,14 +486,14 @@ struct PlaceStoresTests {
         #expect(await eventually { !place.workspaces.isEmpty })
         let first = CommitFileTab(hash: "a41c9e2f00", path: "daemon/session.py", subject: "Ring buffer")
         let merge = CommitFileTab(hash: "9b4f310e00", path: "README.md", parent: "77aa", subject: "Merge")
-        place.tabState.openCommitFile(first)
-        place.tabState.openCommitFile(merge)
+        place.tabState.openCommitFile(first, keeps: true)
+        place.tabState.openCommitFile(merge, keeps: true)
 
         // The place has no terminal tabs: its diff tabs alone keep its layout.
         let saved = try #require(project.layout().places?.first)
         #expect(saved.workspaces.isEmpty)
-        #expect(saved.commitDiffs?.map(\.path) == ["daemon/session.py", "README.md"])
-        #expect(saved.selectedCommitDiff == 1)
+        #expect(saved.diffs?.map(\.content) == [.commit(first.layout), .commit(merge.layout)])
+        #expect(saved.selectedDiff == 1)
 
         let relaunch = Harness(servers: server.parts)
         let reopened = await relaunch.open()

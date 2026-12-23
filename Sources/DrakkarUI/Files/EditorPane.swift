@@ -535,8 +535,7 @@ extension EditorPane: CodeTextViewCommands {
             review: review,
             path: store.absolutePath(document.path, in: document.copy),
             replaceKeys: Keymap.keys(ofCommand: "replaceInFile", in: keymap),
-            askLines: document.selectedCode?.lines,
-            askKeys: Keymap.keys(ofCommand: "ask", in: keymap)
+            askLines: document.selectedCode?.lines
         )
     }
 

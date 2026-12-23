@@ -3,7 +3,7 @@ import DrakkarCore
 import DrakkarModel
 import DrakkarState
 
-/// CHANGED FILES in the sidebar of the Review mode: the header and a ``ChangedFilesTree`` of the changed
+/// CHANGED FILES in the Changes panel: the header and a ``ChangedFilesTree`` of the changed
 /// files with note counts and line counts; under it SYNCED FILES, the agent files a workspace changed,
 /// while it has any or could not compare them: one row, closed until opened, and open a tree like
 /// CHANGED FILES of at most half the height, so CHANGED FILES keeps the rest.
@@ -22,6 +22,13 @@ package final class ReviewFileList: Surface {
                 self?.picker = self?.agentTree
                 self?.onSelect?(path)
             }
+        }
+    }
+    var onKeep: ((String) -> Void)? {
+        get { tree.onKeep }
+        set {
+            tree.onKeep = newValue
+            agentTree.onKeep = newValue
         }
     }
     /// Whether the file ``onSelect`` reports was clicked rather than reached by the keyboard.
@@ -82,6 +89,8 @@ package final class ReviewFileList: Surface {
     private let header = TextLabel("CHANGED FILES", style: DesignTokens.Text.labelCaps, color: Theme.Color.textMuted)
     private let count = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private let noFiles = TextLabel("No changed files", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
+    /// `All projects ▾` of a copy of several repositories, before the tree buttons.
+    let projectPicker = ChromeButton("All projects", style: .plain)
     private let controls = TreeControls(locates: false)
     private let scrollView = ChromeScrollView()
     private let tree = ChangedFilesTree()
@@ -117,7 +126,11 @@ package final class ReviewFileList: Surface {
         scrollView.tracksContentWidth = true
         noFiles.isHidden = true
         controls.update(TreeFolds(canExpand: false, canCollapse: false))
-        [header, count, controls, noFiles, scrollView].forEach(addSubview)
+        projectPicker.trailingIcon = .chevronDown
+        projectPicker.textFont = DesignTokens.Text.small.nsFont
+        projectPicker.toolTip = "Show the changes of one project"
+        projectPicker.isHidden = true
+        [header, count, projectPicker, controls, noFiles, scrollView].forEach(addSubview)
         [agentHeader, agentScrollView].forEach {
             $0.isHidden = true
             addSubview($0)
@@ -194,7 +207,7 @@ package final class ReviewFileList: Surface {
         let showsFiles = !files.isEmpty || !shows.agentFiles
         if shows.files != showsFiles {
             shows.files = showsFiles
-            [header, count, controls].forEach { $0.isHidden = !showsFiles }
+            [header, controls].forEach { $0.isHidden = !showsFiles }
             agentHeader.canFold = showsFiles
             needsLayout = true
         }
@@ -311,6 +324,19 @@ package final class ReviewFileList: Surface {
         let countX = textInset + headerWidth + ReviewMetrics.filesCountGap
         place(count, x: countX, top: headerTop, height: rowHeight, width: count.fittingWidth)
         let controlsWidth = controls.width
+        var controlsLeft = padding + inner - controlsWidth
+        if !projectPicker.isHidden {
+            let width = min(projectPicker.intrinsicContentSize.width, max(0, controlsLeft - countX))
+            controlsLeft -= width
+            let height = ReviewMetrics.projectPickerHeight
+            projectPicker.frame = NSRect(
+                x: controlsLeft,
+                y: headerTop + (rowHeight - height) / 2,
+                width: width,
+                height: height
+            )
+        }
+        count.isHidden = !shows.files || countX + count.fittingWidth > controlsLeft
         controls.frame = NSRect(
             x: padding + inner - controlsWidth,
             y: headerTop,

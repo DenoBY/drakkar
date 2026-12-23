@@ -7,26 +7,12 @@ import Testing
 
 @Suite("Tree folds")
 struct TreeFoldsTests {
-    @Test("Folders of a listing: every level once, Changes only above changed files")
+    @Test("Folders of a listing: every level once")
     func folders() {
         let tree = FileTree(
-            files: ["src/app/a.py", "src/b.py", "docs/x/y/z.md", "top.py"],
-            marks: ["src/app/a.py": .modified, "top.py": .untracked]
+            files: ["src/app/a.py", "src/b.py", "docs/x/y/z.md", "top.py"]
         )
-        #expect(tree.folders(filter: .project) == ["src", "src/app", "docs", "docs/x", "docs/x/y"])
-        #expect(tree.folders(filter: .changes) == ["src", "src/app"])
-    }
-
-    @Test("Changes opens only the folders in expanded, like Project")
-    func changesCollapsed() {
-        let tree = FileTree(
-            files: ["src/app/a.py", "src/b.py"],
-            marks: ["src/app/a.py": .modified, "src/b.py": .added]
-        )
-        let closed = tree.rows(filter: .changes, expanded: [], showsExcluded: true)
-        #expect(closed.map(\.id) == ["src/"])
-        #expect(closed.first?.isExpanded == false)
-        #expect(tree.rows(filter: .changes, expanded: ["src"], showsExcluded: true).count == 3)
+        #expect(tree.listedFileFolders() == ["src", "src/app", "docs", "docs/x", "docs/x/y"])
     }
 
     @Test("The shown rows decide what Expand all and Collapse all can do")
@@ -79,7 +65,7 @@ struct FilesTreeButtonsTests {
         return listing
     }()
 
-    @Test("Expand all in Project opens every listed folder but excluded ones; Collapse all closes all")
+    @Test("Expand all opens every listed folder but excluded ones; Collapse all closes all")
     func expandAndCollapseAll() async {
         let (store, project) = await makeStore(Self.listing)
         store.toggleExcludedShown()
@@ -125,31 +111,14 @@ struct FilesTreeButtonsTests {
         #expect(store.folds(of: store.rows) == TreeFolds(canExpand: false, canCollapse: true))
     }
 
-    @Test("Changes folds on its own: Collapse all, a click and Expand all leave Project as the reveal left it")
-    func changesFolds() async {
-        let (store, project) = await makeStore(Self.listing)
-        store.filter = .changes
-        #expect(store.rows.map(\.id) == ["src/app/"])
-        #expect(store.folds(of: store.rows) == TreeFolds(canExpand: true, canCollapse: false))
-        store.expandParents(of: "src/app/a.py")
-        #expect(store.rows.count == 2)
-        store.toggle(store.rows[0])
-        #expect(store.rows.count == 1)
-        store.expandAll()
-        #expect(store.rows.count == 2)
-        #expect(store.expanded[project.main.path] == ["src", "src/app"])
-    }
-
-    @Test("Select opened file opens the file's folders; in Changes an unchanged file switches to Project")
+    @Test("Select opened file opens the folders above the file of the tab in front")
     func revealActive() async {
         let (store, project) = await makeStore(Self.listing)
         #expect(store.revealActive() == nil)
         files.put(project.main.path.appending(path: "src/b.py"), "b\n")
         store.open("src/b.py", in: project.main.path)
-        store.filter = .changes
         store.collapseAll()
         #expect(store.revealActive() == "src/b.py")
-        #expect(store.filter == .project)
         #expect(await eventually { store.rows.contains { $0.id == "src/b.py" } })
     }
 
@@ -161,17 +130,5 @@ struct FilesTreeButtonsTests {
         #expect(store.revealActive() == ".venv/pyvenv.cfg")
         #expect(store.showsExcluded)
         #expect(await eventually { store.rows.contains { $0.id == ".venv/pyvenv.cfg" } })
-    }
-
-    @Test("Select opened file keeps Changes for a changed file and opens its folders there")
-    func revealChangedInChanges() async {
-        let (store, project) = await makeStore(Self.listing)
-        files.put(project.main.path.appending(path: "src/app/a.py"), "a\n")
-        store.open("src/app/a.py", in: project.main.path)
-        store.filter = .changes
-        store.collapseAll()
-        #expect(store.revealActive() == "src/app/a.py")
-        #expect(store.filter == .changes)
-        #expect(store.rows.map(\.id) == ["src/app/", "src/app/a.py"])
     }
 }

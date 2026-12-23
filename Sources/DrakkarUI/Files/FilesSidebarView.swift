@@ -3,21 +3,14 @@ import DrakkarCore
 import DrakkarModel
 import DrakkarState
 
-/// The Files panel's content: its header row with `Project | Changes` and the tree buttons, the copy the tree shows
+/// The Files panel's content: its header row with the tree buttons, the copy the tree shows
 /// under it (only with workspaces, on its own row: the copy of the tab in front), and the tree of the copy.
-package final class FilesSidebarView: FlippedView, SidebarPaddedContent {
+package final class FilesSidebarView: FlippedView {
     let store: FilesStore
     private(set) weak var project: ProjectStore?
     let actions: FilesActions
     private let copyButton = CopyLabel()
-    private let filter = SegmentedControl(
-        [
-            Segment("Project"),
-            Segment("Changes"),
-        ],
-        selectedIndex: 0,
-        size: .small
-    )
+    private let header = TextLabel("FILES", style: DesignTokens.Text.labelCaps, color: Theme.Color.textMuted)
     private let controls = TreeControls(locates: true, togglesExcluded: true)
     private let scroll = ChromeScrollView()
     private let table = TreeTableView()
@@ -47,7 +40,6 @@ package final class FilesSidebarView: FlippedView, SidebarPaddedContent {
         self.project = project
         self.actions = actions
         super.init(frame: .zero)
-        filter.onChange = { [weak store] index in store?.filter = index == 0 ? .project : .changes }
         controls.onLocate = { [weak self] in self?.revealActiveFile() }
         controls.onExpandAll = { [weak store] in store?.expandAll() }
         controls.onCollapseAll = { [weak store] in store?.collapseAll() }
@@ -76,7 +68,7 @@ package final class FilesSidebarView: FlippedView, SidebarPaddedContent {
             right: Metrics.sidebarTrailingPadding
         )
         scroll.documentView = table
-        [filter, controls, copyButton, scroll].forEach(addSubview)
+        [header, controls, copyButton, scroll].forEach(addSubview)
         loop = ObservationLoop { [weak self] in self?.render() }
     }
 
@@ -104,8 +96,6 @@ package final class FilesSidebarView: FlippedView, SidebarPaddedContent {
         copyButton.title = store.name(of: store.copyPath)
         copyButton.machine = project.flatMap { actions.machine(of: store.copyPath, in: $0) }
         copyButton.isHidden = store.copies.count < 2
-        filter.selectedIndex = store.shownFilter == .project ? 0 : 1
-        filter.setDisabledReason(store.isRepository ? nil : "Not a git repository: nothing to compare with", at: 1)
         let rows = store.rows
         controls.update(store.folds(of: rows), canLocate: store.active != nil, hidesExcluded: !store.showsExcluded)
         let loading = store.treeListings.loadingFolders[store.copyPath] ?? []
@@ -250,15 +240,10 @@ package final class FilesSidebarView: FlippedView, SidebarPaddedContent {
         let headerHeight: CGFloat = DesignTokens.Size.panelHeader
         let left = Metrics.sidebarPadding
         let right = bounds.width - Metrics.sidebarTrailingPadding
-        let filterSize = filter.fittingSize
-        filter.frame = NSRect(
-            x: left,
-            y: (headerHeight - filterSize.height) / 2,
-            width: filterSize.width,
-            height: filterSize.height
-        )
-        // A narrow panel drops tree buttons rather than lay them over Project | Changes.
-        let controlsWidth = controls.fit(in: right - filter.frame.maxX - DesignTokens.Space.s8)
+        let titleLeft = left + DesignTokens.Space.s2
+        place(header, x: titleLeft, height: headerHeight, width: header.fittingWidth)
+        // A narrow panel drops tree buttons rather than lay them over the title.
+        let controlsWidth = controls.fit(in: right - header.frame.maxX - DesignTokens.Space.s8)
         controls.frame = NSRect(x: right - controlsWidth, y: 0, width: controlsWidth, height: headerHeight)
         var top = headerHeight
         if !copyButton.isHidden {
@@ -282,7 +267,7 @@ package final class FilesSidebarView: FlippedView, SidebarPaddedContent {
         if row.isFolder {
             // The second click of a double click is the double action's.
             if NSApp.currentEvent?.clickCount ?? 1 == 1, isOnChevron(row, index: index) { store.toggle(row) }
-        } else if !row.isDeleted {
+        } else {
             store.open(row.path, in: store.copyPath)
         }
         render()
@@ -295,7 +280,7 @@ package final class FilesSidebarView: FlippedView, SidebarPaddedContent {
         if window?.firstResponder !== table { window?.makeFirstResponder(table) }
         if row.isFolder {
             store.toggle(row)
-        } else if !row.isDeleted {
+        } else {
             store.open(row.path, in: store.copyPath)
         }
         render()
@@ -374,7 +359,6 @@ package final class FilesSidebarView: FlippedView, SidebarPaddedContent {
             store.toggle(row)
             return
         }
-        guard !row.isDeleted else { return }
         store.open(row.path, in: store.copyPath)
         if let project { actions.focusEditor(project) }
     }
@@ -392,8 +376,6 @@ package final class FilesSidebarView: FlippedView, SidebarPaddedContent {
     }
 
     private func perform(_ command: TreeCommand, on row: FileTreeRow) {
-        // A deleted file is only a path: there is nothing on disk to reveal, rename or delete.
-        if row.isDeleted, ![.copyPath, .copyReference].contains(command) { return }
         switch command {
         case .copyPath:
             let path = store.absolutePath(row.path)
@@ -444,17 +426,13 @@ package final class FilesSidebarView: FlippedView, SidebarPaddedContent {
     private func fileMenu(_ row: FileTreeRow) -> [MenuEntry] {
         let copy = store.copyPath
         let open: () -> Void = { [weak store] in store?.open(row.path, in: copy) }
-        var entries: [MenuEntry] = row.isDeleted ? [] : [.item(MenuItem("Open", icon: .file, action: open))]
+        var entries: [MenuEntry] = [.item(MenuItem("Open", icon: .file, action: open))]
         if store.isInRepository(row.path, in: copy), let project {
             let review: () -> Void = { [weak self] in self?.actions.review(project, copy, file: row.path) }
             entries.append(.item(MenuItem("Open in Review", icon: .review, action: review)))
         }
-        if !row.isDeleted {
-            let ask: () -> Void = { [weak project] in
-                project?.askInPanel(about: AskCode(path: row.path), in: copy)
-            }
-            entries.append(.item(MenuItem(AskPanelText.askAbout(nil), icon: .ask, action: ask)))
-        }
+        let ask: () -> Void = { [weak project] in project?.askInPanel(about: AskCode(path: row.path), in: copy) }
+        entries.append(.item(MenuItem(AskPanelText.askAbout(nil), icon: .ask, action: ask)))
         return entries + rowEntries(row)
     }
 
@@ -479,8 +457,7 @@ package final class FilesSidebarView: FlippedView, SidebarPaddedContent {
         return entries + rowEntries(row)
     }
 
-    /// The items files and folders share, with the tree's shortcuts; a deleted file's are its path and Git, whose
-    /// Rollback… brings it back.
+    /// The items files and folders share, with the tree's shortcuts.
     private func rowEntries(_ row: FileTreeRow) -> [MenuEntry] {
         let keymap = project?.windowApp?.settings.keymap ?? [:]
         func item(_ command: TreeCommand, _ title: String, _ icon: Icon, hint: String?) -> MenuItem {
@@ -495,7 +472,6 @@ package final class FilesSidebarView: FlippedView, SidebarPaddedContent {
             .item(item(.copyPath, "Copy path", .copy, hint: store.absolutePath(row.path))),
             .item(item(.copyReference, TreeCommand.copyReference.command.name, .at, hint: atHint)),
         ]
-        guard !row.isDeleted else { return paths + gitEntries(row) }
         return paths + [.item(item(.reveal, "Reveal in Finder", .reveal, hint: nil))]
             + sendEntries(row) + exclusionEntries(row) + gitEntries(row) + [
                 .divider,
@@ -723,7 +699,7 @@ final class TreeCell: Surface {
     /// The arrow on a link's icon, on a patch of the sidebar's colour.
     private let linkBadge = Surface(background: Theme.Color.surfaceSidebar, cornerRadius: DesignTokens.Radius.xs)
     private let linkArrow = IconView(.symlink, size: FilesMetrics.treeLinkBadge, color: Theme.Color.textBody)
-    /// Where a link points, `→ ../shared`, or the lines a deleted file had, `−42`.
+    /// Where a link points: `→ ../shared`.
     private let target = TextLabel("", font: FilesFonts.monoSmall, color: Theme.Color.textMuted)
     private var depth = 0
     /// A note's icon stands in place of the chevron and folder icon.
@@ -749,9 +725,7 @@ final class TreeCell: Surface {
         depth = row.depth
         chevron.isHidden = !row.isFolder || row.isLoop
         chevron.icon = row.isExpanded ? .chevronDown : .chevronRight
-        icon.content =
-            row.isFolder
-            ? .folder : row.isDeleted ? GitColors.icon(row.name, kind: .deleted) : FileIconContent(fileName: row.name)
+        icon.content = row.isFolder ? .folder : FileIconContent(fileName: row.name)
         icon.outlineColor = row.excludesItself ? Theme.Color.excluded : Theme.Color.textMuted
         icon.outlineFill = row.excludesItself ? Theme.Color.excludedFill : nil
         label.stringValue = row.name
@@ -760,15 +734,9 @@ final class TreeCell: Surface {
         let plain =
             row.isInsideExcluded ? Theme.Color.textMuted : isActive ? Theme.Color.textPrimary : Theme.Color.textBody
         label.color = markColor ?? plain
-        // A deleted file as Review's CHANGED FILES shows one: struck through, its lines gone on the right.
-        if let struck = row.isDeleted ? GitColors.struckName(row.name, kind: .deleted, font: FilesFonts.row) : nil {
-            label.attributedStringValue = struck
-        }
         linkBadge.isHidden = row.link == nil
-        let trailing = row.link.map { "→ " + $0 } ?? row.deletions.map { "−\($0)" }
-        target.isHidden = trailing == nil
-        target.stringValue = trailing ?? ""
-        target.color = row.link == nil ? Theme.Color.statusError : Theme.Color.textMuted
+        target.isHidden = row.link == nil
+        target.stringValue = row.link.map { "→ " + $0 } ?? ""
         isCurrent = highlight != nil
         background = menuOpen ? Theme.Color.surfaceSelected : highlight
         if let link = row.link {

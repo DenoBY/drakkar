@@ -117,6 +117,7 @@ extension ReviewGroupFinish {
         guard let project, let app else { throw CancellationError() }
         // The host names a deleted workspace to its creator by the names it keeps: a rename a moment ago goes first.
         await project.flushPreferences(through: app.preferencesFlush)
+        await app.groupCopies.sendRecordsToHost()
         var members: [GroupDeleteTold.Member] = []
         for member in group.members {
             let store = groupStore(at: member.project)

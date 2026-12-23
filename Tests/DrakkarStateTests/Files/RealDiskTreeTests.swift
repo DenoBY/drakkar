@@ -44,7 +44,7 @@ struct RealDiskTreeTests {
         return root
     }
 
-    @Test("Opening Files on a repository lists the root at once, and Changes lists the changes")
+    @Test("Opening Files on a repository lists the root at once, its changes coloured")
     func rootRowsOnOpen() async throws {
         let root = try await Self.makeRepository()
         defer { try? FileManager.default.removeItem(at: root.deletingLastPathComponent()) }
@@ -68,8 +68,8 @@ struct RealDiskTreeTests {
         store.expandAll()
         #expect(await eventually { store.rows.contains { $0.path == "app/Http/Kernel.php" } })
 
-        store.filter = .changes
-        #expect(store.rows.map(\.name) == ["composer.json", "NEW.md"])
+        let changed = store.rows.filter { $0.mark?.isChange == true }
+        #expect(changed.map(\.name) == ["composer.json", "NEW.md"])
     }
 
     @Test("Find in files reads ignored files, never the workspaces folder, and an excluded folder only as asked")

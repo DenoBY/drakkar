@@ -105,8 +105,7 @@ enum NewTabMachinesScenario {
         await s.shot("server-shell", of: window)
     }
 
-    /// The sections of the open "+" menu top to bottom: each header's caps and its branch.
-    private static func menuHeaders(in window: NSWindow, s: ScenarioContext) -> [String] {
+    static func menuHeaders(in window: NSWindow, s: ScenarioContext) -> [String] {
         s.ui.views(in: window).compactMap { $0 as? PopupMenu }.flatMap(UIProbe.subtree)
             .filter { String(describing: type(of: $0)) == "MenuHeaderView" && !$0.isHiddenOrHasHiddenAncestor }
             .sorted { $0.convert($0.bounds, to: nil).maxY > $1.convert($1.bounds, to: nil).maxY }

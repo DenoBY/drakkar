@@ -4,7 +4,7 @@ import Foundation
 
 /// The actions of the CHANGED FILES menu: Rollback, Add to git, Delete….
 extension ReviewStore {
-    /// True when the footer under the diff has something to show.
+    /// True when the last line of the Changes panel has something to show.
     ///
     /// Your branch has only the note actions there; a workspace keeps Merge and Delete workspace while
     /// it has changes or commits to merge, whatever the review compares with, and Delete workspace once
@@ -12,10 +12,11 @@ extension ReviewStore {
     package var showsFooter: Bool {
         guard let target else { return false }
         if target.isMain || comparison.commit != nil { return !notebook.notes.isEmpty }
+        if stoppedOperation(of: target) != nil { return true }
         let hasCommits = !(targetFacts?.commits.isEmpty ?? true) || projects.contains { !$0.facts.commits.isEmpty }
-        // Merge and Delete are the whole copy's, whatever project the header picked.
+        // Merge and Delete are the whole copy's, whatever project the panel picked.
         let isClean =
-            targetFiles.allSatisfy(\.isKeptForNotes) && !hasCommits && !isLoading && loadError == nil
+            (changes?.allFiles ?? []).allSatisfy(\.isKeptForNotes) && !hasCommits && !isLoading && loadError == nil
         return !isClean || isTargetMerged || !notebook.notes.isEmpty
     }
 
@@ -81,7 +82,7 @@ extension ReviewStore {
         }
         // Re-check after await: the review may show another copy, or an action may have started.
         guard target === workspace, !isRunning else { return }
-        let head = (targetFacts ?? soleProject?.facts)?.status.head
+        let head = (targetFacts ?? changes?.soleProject?.facts)?.status.head
         showRollback(listed, checked: checked, shown: shown, head: head, in: workspace)
     }
 

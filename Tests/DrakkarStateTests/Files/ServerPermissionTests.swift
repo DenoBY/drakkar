@@ -9,7 +9,7 @@ import Testing
 @testable import DrakkarState
 
 /// A python server pool that counts the servers it starts and stops them all on `stopAll`.
-private final class CountingServers: LanguageServerProvider, Sendable {
+final class CountingServers: LanguageServerProvider, Sendable {
     static let key = LanguageServerKey(language: "python", root: "/")
     let installed: Bool
     let sessions = Mutex<[FakeSession]>([])

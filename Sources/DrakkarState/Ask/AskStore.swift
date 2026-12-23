@@ -22,14 +22,13 @@ package final class AskStore {
     package private(set) var shownCopy: URL?
     /// The code selected in the editor or in Review's diff, and its copy; `nil` without a selection.
     package private(set) var selection: AskSelection?
-    /// The selection the next question leaves out: the user dismissed its chip, or a question took it.
-    private var leftOut: AskSelection?
+    /// The code the next question leaves out: the user dismissed its chip, or a question took it.
+    private var leftOut: Set<AskSelection> = []
     /// How the answer to the last question of each conversation goes, by session; done when not here.
     ///
     /// A failure is kept in its message too, so that it shows again after a launch.
     private var answers: [String: AskAnswerState] = [:]
-    /// The file each answer under way read last, by session.
-    private var readings: [String: String] = [:]
+    private var readingFiles: Set<String> = []
     /// What the panel of each copy shows, by its normalized path; the copy's last unfinished conversation when not
     /// here.
     private var picks: [String: AskPick] = [:]
@@ -57,11 +56,11 @@ package final class AskStore {
 
     // MARK: - What the panel shows
 
-    /// The copy the panel is about: Review's target in Review, else the copy of the tab in front.
+    /// The copy the panel is about: of the tab in front, or of the file its diff shows, which may be another's.
     package var copy: URL? {
         guard let project else { return nil }
-        if project.shownMode == .review { return project.reviewTarget?.path }
-        return project.model.activeTab.map { project.workspace(of: $0).path } ?? project.model.main.path
+        guard let tab = project.model.activeTab else { return project.model.main.path }
+        return tab.reviewDiff?.copy ?? project.workspace(of: tab).path
     }
 
     /// The unfinished conversations of `copy`, in the order they began: the panel's list to switch between.
@@ -86,10 +85,8 @@ package final class AskStore {
         answers[sessionID] ?? .done
     }
 
-    /// The file the answer under way in the conversation of `sessionID` read last, its path from the copy's root;
-    /// `nil` before it read one and once the answer ended.
-    package func reading(of sessionID: String) -> String? {
-        readings[sessionID]
+    package func activity(of sessionID: String) -> AskActivity {
+        readingFiles.contains(sessionID) ? .readingFiles : .thinking
     }
 
     /// Whether a question may go to the open conversation of `copy`: not while its answer runs.
@@ -110,13 +107,18 @@ package final class AskStore {
         markShownSeen()
     }
 
-    /// The selection the next question in `copy` is sent with: the live chip; `nil` without one, in another copy,
-    /// once what showed it is no longer in front, or when it was left out.
+    /// The code the next question in `copy` is sent with, the live chip: the selection, else the file in front; `nil`
+    /// without them, in another copy, or when it was left out.
     package func liveCode(in copy: URL) -> AskCode? {
-        guard let selection, selection != leftOut, selection.front == front,
-            PathKey.normalized(selection.copy) == PathKey.normalized(copy)
+        guard let code = codeInFront, !leftOut.contains(code),
+            PathKey.normalized(code.copy) == PathKey.normalized(copy)
         else { return nil }
-        return selection.code
+        return code.code
+    }
+
+    private var codeInFront: AskSelection? {
+        if let selection, selection.front == front { return selection }
+        return project?.fileInFront.map { AskSelection(code: $0.code, copy: $0.copy, front: front) }
     }
 
     /// Takes the code selected in the editor or in Review's diff of `copy`; `nil` once nothing is selected.
@@ -126,20 +128,22 @@ package final class AskStore {
     package func select(_ code: AskCode?, in copy: URL) {
         let next = code.map { AskSelection(code: $0, copy: copy, front: front) }
         if selection != next { selection = next }
-        if next == nil, leftOut != nil { leftOut = nil }
+        if next == nil, leftOut.contains(where: { $0.code.lines != nil }) {
+            leftOut = leftOut.filter { $0.code.lines == nil }
+        }
     }
 
     /// Takes `code` for the next question, from a menu or ⇧⌘A: its chip shows even when the same was left out.
     package func askAbout(_ code: AskCode, in copy: URL) {
         select(code, in: copy)
-        leftOut = nil
+        if let selection { leftOut.remove(selection) }
     }
 
-    /// Leaves the selection out of the next question: the × of its chip.
+    /// Leaves the live chip's code out of the next questions: the × of the chip.
     ///
-    /// A new selection comes back.
+    /// Other code brings a chip again, and so does a new conversation.
     package func dismissLiveCode() {
-        leftOut = selection
+        if let codeInFront { leftOut.insert(codeInFront) }
     }
 
     // MARK: - Conversations
@@ -147,6 +151,7 @@ package final class AskStore {
     /// Starts a new conversation in `copy` (`+`); one whose answer runs goes on into its own conversation.
     package func startNew(in copy: URL) {
         picks[PathKey.normalized(copy)] = .new
+        leftOut = []
     }
 
     /// Shows the conversation of `sessionID` in the panel of its copy.
@@ -163,10 +168,11 @@ package final class AskStore {
         replace(conversation)
         keep(conversation)
         unseen.remove(sessionID)
+        leftOut = []
     }
 
     /// Sends `question` to the open conversation of `copy`, or starts one with it, with the live chip's code: the
-    /// chip goes, and the next question leaves that selection out.
+    /// chip goes, and the next question leaves that code out.
     ///
     /// - Returns: False when nothing went: an empty question, or an answer of the conversation still runs.
     @discardableResult
@@ -201,7 +207,7 @@ package final class AskStore {
         if let code, !conversation.places.contains(code.path) { conversation.places.append(code.path) }
         if conversation.messages.count == 1 { conversations.append(conversation) } else { replace(conversation) }
         picks[PathKey.normalized(copy)] = .conversation(conversation.sessionID)
-        if code != nil { leftOut = selection }
+        if code != nil { dismissLiveCode() }
         let prompt = AskCode.prompt(question, about: code)
         prompts[conversation.sessionID] = prompt
         keep(conversation)
@@ -241,7 +247,7 @@ package final class AskStore {
     /// this one would make a second writer of it.
     package func stop(_ sessionID: String) async {
         guard let run = runs.removeValue(forKey: sessionID) else { return }
-        readings[sessionID] = nil
+        readingFiles.remove(sessionID)
         do throws(HostError) {
             try await host?.stop(run.id)
         } catch {
@@ -274,7 +280,7 @@ package final class AskStore {
                 return Self.log.error("A question did not stop for its terminal", error: error)
             }
             run.task.cancel()
-            readings[sessionID] = nil
+            readingFiles.remove(sessionID)
             answers[sessionID] = .done
         }
         // Re-check after await: the conversation may have been finished, the project closed.
@@ -346,11 +352,10 @@ package final class AskStore {
 
     // MARK: - Private
 
-    /// What shows code in front: Review, or the tab in front in Workspaces.
+    /// What shows code in front: the tab in front in Workspaces, with the diff it shows now.
     private var front: AskFront? {
-        guard let project else { return nil }
-        let mode = project.shownMode
-        return AskFront(mode: mode, tab: mode == .review ? nil : project.model.activeTabID)
+        guard let project, project.isShowingTabs, let tab = project.model.activeTab else { return nil }
+        return AskFront(tab: tab.id, content: tab.content)
     }
 
     /// Why an answer under way when the project closed has no end.
@@ -409,7 +414,7 @@ package final class AskStore {
     private func ask(_ prompt: String, session: AskSession, of conversation: AskConversation) {
         let id = conversation.sessionID
         answers[id] = .running
-        readings[id] = nil
+        readingFiles.remove(id)
         unseen.remove(id)
         guard let host, let projectKey else {
             return ended(id, run: nil, as: .failed(reason: "The copy's machine can't be reached.", output: ""))
@@ -430,10 +435,14 @@ package final class AskStore {
                 case .started:
                     self?.began(id)
                     continue
-                case .textDelta(let piece): answer.add(piece: piece)
-                case .text(let message): answer.add(message: message)
-                case .reading(let path):
-                    self?.read(path, in: id, run: runID)
+                case .textDelta(let piece):
+                    self?.note(.thinking, in: id, run: runID)
+                    answer.add(piece: piece)
+                case .text(let message):
+                    self?.note(.thinking, in: id, run: runID)
+                    answer.add(message: message)
+                case .reading:
+                    self?.note(.readingFiles, in: id, run: runID)
                     continue
                 case .finished: outcome = .done
                 case .failed(let reason, let output): outcome = .failed(reason: reason, output: output)
@@ -467,10 +476,12 @@ package final class AskStore {
         keep(conversation)
     }
 
-    /// Notes the file the run `runID` reads, unless another run took its place.
-    private func read(_ path: String, in sessionID: String, run runID: UUID) {
-        guard runs[sessionID]?.id == runID, readings[sessionID] != path else { return }
-        readings[sessionID] = path
+    private func note(_ activity: AskActivity, in sessionID: String, run runID: UUID) {
+        guard runs[sessionID]?.id == runID, activity != self.activity(of: sessionID) else { return }
+        switch activity {
+        case .readingFiles: readingFiles.insert(sessionID)
+        case .thinking: readingFiles.remove(sessionID)
+        }
     }
 
     /// Ends the answer of the run `runID`, unless another took its place or it was stopped.
@@ -479,7 +490,7 @@ package final class AskStore {
             guard runs[sessionID]?.id == runID else { return }
             runs[sessionID] = nil
         }
-        readings[sessionID] = nil
+        readingFiles.remove(sessionID)
         answers[sessionID] = outcome
         guard var conversation = conversation(sessionID) else { return }
         if let last = conversation.messages.indices.last {
@@ -577,10 +588,10 @@ package struct AskSelection: Hashable, Sendable {
     var front: AskFront?
 }
 
-/// What shows code in front: the mode, and in Workspaces the tab in front.
+/// What shows code in front: a tab and what is in it, as the preview tab goes from file to file.
 struct AskFront: Hashable, Sendable {
-    var mode: WorkMode
-    var tab: UUID?
+    var tab: UUID
+    var content: TabContent
 }
 
 /// What the panel of a copy shows.

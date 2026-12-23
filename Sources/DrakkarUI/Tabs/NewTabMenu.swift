@@ -1,54 +1,59 @@
 import DrakkarModel
 import DrakkarState
 
-/// A machine's part of the "+" menu of a project on a server: its name over Claude and Shell, which open a tab in
-/// the main checkout there.
+/// A part of the "+" menu: a place's name over Claude and Shell, which open a tab there.
 struct NewTabSection {
-    /// The machine's name as Settings › Machines shows it: `This Mac`, `HardBox`.
-    var machine: String
-    /// The branch of the machine's main checkout, the last known one while the machine does not answer; the
-    /// folder's name outside git.
-    var branch: String
+    /// `IN WORKSPACE`, `IN YOUR BRANCH`, `IN THIS FOLDER` outside git, or for a project on a server the machine's name
+    /// as Settings › Machines shows it: `This Mac`, `HardBox`.
+    var title: String
+    /// The workspace's name, or the branch of the main checkout, the last known one while its machine does not answer;
+    /// the folder's name outside git.
+    var place: String
     var icon: Icon
     /// Why the rows are grey: `HardBox is offline since 22:53`; `nil` while the machine answers.
     var refusal: String?
-    /// The machine of the place the strip shows: ↵ opens a shell there while it answers.
+    /// Whether it is of the place the strip shows: ↵ opens a shell there while its machine answers.
     var isHere: Bool
-    /// Opens a tab of the kind in the main checkout there.
     var open: (AgentKind) -> Void
 }
 
 enum NewTabMenu {
-    /// The rows of the "+" menu of a project on several machines: a section per machine, This Mac first, then the
-    /// servers as Settings › Machines lists them, each with its agents and Shell.
+    /// The rows of the "+" menu: the workspace of the tab in front, then the main checkout, or, for a project on
+    /// several machines, the main checkout of each: This Mac first, then the servers as Settings › Machines lists them.
     ///
     /// The digits run on through the sections. A machine that does not answer keeps its place, its rows and digits
-    /// grey and its refusal in their tooltip. ↵ opens a shell on the machine of the place shown, or, while that one
-    /// does not answer, on the first that does.
+    /// grey and its refusal in their tooltip. ↵ opens a shell in the first section of the place shown, or, while its
+    /// machine does not answer, in the first that does.
     ///
     /// - Parameters:
-    ///   - sections: The machines of the project's places, in any order.
+    ///   - sections: The main checkouts of the project's places, in any order.
     ///   - order: The machines' names in the order of Settings › Machines, This Mac first.
+    ///   - workspace: The workspace of the tab in front; `nil` in a main checkout.
     /// - Returns: The menu's entries, sections parted by dividers.
-    static func entries(_ sections: [NewTabSection], order: [String]) -> [MenuEntry] {
-        let rank = { (section: NewTabSection) in order.firstIndex(of: section.machine) ?? order.count }
-        let sorted = sections.enumerated()
+    static func entries(
+        _ sections: [NewTabSection],
+        order: [String],
+        workspace: NewTabSection? = nil
+    ) -> [MenuEntry] {
+        let rank = { (section: NewTabSection) in order.firstIndex(of: section.title) ?? order.count }
+        let places = sections.enumerated()
             .sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }
             .map(\.element)
-        let answering = sorted.filter { $0.refusal == nil }
-        let returnMachine = (answering.first(where: \.isHere) ?? answering.first)?.machine
+        let shown = [workspace].compactMap(\.self) + places
+        let returnIndex =
+            shown.firstIndex { $0.refusal == nil && $0.isHere } ?? shown.firstIndex { $0.refusal == nil }
         var entries: [MenuEntry] = []
         var number = 0
-        for section in sorted {
+        for (index, section) in shown.enumerated() {
             if !entries.isEmpty { entries.append(.divider) }
-            entries.append(.header(section.machine.uppercased(), trailingIcon: section.icon, trailing: section.branch))
+            entries.append(.header(section.title.uppercased(), trailingIcon: section.icon, trailing: section.place))
             for kind in AgentKind.agents + [.shell] {
                 number += 1
                 let key = String(number)
                 var item = MenuItem(kind.name.capitalized, glyph: kind.mark, key: key) { section.open(kind) }
                 item.iconColor = kind.markColor
                 item.accessKey = key.count == 1 ? key.first : nil
-                item.isReturnDefault = !kind.isAgent && section.machine == returnMachine
+                item.isReturnDefault = !kind.isAgent && index == returnIndex
                 if let refusal = section.refusal {
                     item.isEnabled = false
                     item.hint = refusal

@@ -2,20 +2,17 @@ import AppKit
 import DrakkarModel
 import DrakkarState
 
-/// Plugs Review into the project window: the Review mode (View › Review), the workspace row's Merge, Push and
-/// Delete, and the dialogs and notices of each project's ``ReviewStore``.
+/// Plugs Review into the project window: the Changes panel (View › Review) and the tabs of diffs, the workspace row's
+/// Merge, Push and Delete, and the dialogs and notices of each project's ``ReviewStore``.
 @MainActor
 package final class ReviewCoordinator {
     private let center: ReviewCenter
     private let pool: TerminalPool
     private weak var hooks: WindowHooks?
-    /// What lives on which machine, for the labels of copies on servers.
-    var machines: MachineMarks? { hooks?.machines }
     private var presenters: [ObjectIdentifier: Presenter] = [:]
+    private var screens: [ObjectIdentifier: ReviewScreen] = [:]
     /// The open Push branch dialog of a `ws-N` workspace; held here, as Review's store does not show it.
     private var pushDialog: PushBranchDialog?
-    /// The Review mode of the window.
-    package private(set) lazy var mode: any WorkAreaProvider = ReviewModeProvider(coordinator: self)
 
     /// Creates the coordinator; `hooks` lead to the window's other parts.
     package init(center: ReviewCenter, pool: TerminalPool, hooks: WindowHooks) {
@@ -91,18 +88,39 @@ package final class ReviewCoordinator {
         dialog.show(in: window)
     }
 
-    fileprivate func actions(for project: ProjectStore) -> ReviewActions {
+    /// The Changes panel and the tabs of diffs of `project`, which share it.
+    private func screen(of project: ProjectStore) -> ReviewScreen {
+        let store = store(for: project)
+        screens = screens.filter { $0.value.project != nil }
+        if let known = screens[ObjectIdentifier(store)] { return known }
+        let made = ReviewScreen(store: store, project: project, actions: actions(for: project))
+        screens[ObjectIdentifier(store)] = made
+        return made
+    }
+
+    /// The views of the tabs of diffs.
+    package var tabContent: [String: (ProjectStore, TabModel) -> NSView] {
+        [
+            ReviewDiffTab.kind: { [weak self] project, tab in
+                self.map { ReviewDiffTabView(tab: tab, screen: $0.screen(of: project)) } ?? NSView()
+            }
+        ]
+    }
+
+    private func actions(for project: ProjectStore) -> ReviewActions {
         ReviewActions(
-            showEndMenu: { [weak self] store, workspace, anchor in
-                self?.showEndMenu(store: store, workspace: workspace, anchor: anchor)
+            finishItems: { [weak self, weak project] store, workspace in
+                let window = project.flatMap(Self.window(of:))
+                return self?.finishItems(store: store, workspace: workspace, window: window)
+                    ?? (MenuItem("Merge"), MenuItem("Push branch"))
+            },
+            delete: { [weak self, weak project] workspace in
+                guard let project else { return }
+                self?.perform(.deleteWorkspace(project, workspace))
             },
             openFile: { [weak self, weak project] url, line in
                 guard let project else { return }
                 self?.hooks?.perform(.openFileInEditor(project, url, line: line))
-            },
-            showLog: { [weak self, weak project] branch in
-                guard let project else { return }
-                self?.hooks?.perform(.showGitLog(project, branch.map(GitLogFocus.branch)))
             },
             machines: { [weak self] in self?.hooks?.machines },
             files: { [weak self, weak project] in
@@ -120,13 +138,13 @@ package final class ReviewCoordinator {
         git.perform(.commit(project, CommitRequest(copy: copy, allFiles: false, message: nil, completion: completion)))
     }
 
-    /// Merge into main… / Push branch, opening upward from the split button.
-    private func showEndMenu(store: ReviewStore, workspace: WorkspaceModel, anchor: NSView) {
-        guard let window = anchor.window else { return }
-        if store.isGroup(workspace) {
-            showGroupEndMenu(store: store, workspace: workspace, anchor: anchor, in: window)
-            return
-        }
+    /// Merge into main… and Push branch of a workspace, each with why it is off.
+    private func finishItems(
+        store: ReviewStore,
+        workspace: WorkspaceModel,
+        window: NSWindow?
+    ) -> (merge: MenuItem, push: MenuItem) {
+        if store.isGroup(workspace) { return groupFinishItems(store: store, workspace: workspace, window: window) }
         let main = store.mergeTarget(of: workspace).name
         var merge = MenuItem("Merge into \(main)…", icon: .merge) {
             Task { await store.finish.beginMerge(workspace) }
@@ -155,11 +173,16 @@ package final class ReviewCoordinator {
         } else if upToDate {
             push.isEnabled = false
         }
-        showEndMenu(merge: merge, push: push, anchor: anchor, window: window)
+        return (merge, push)
     }
 
-    /// Merge N projects… / Push branch of a workspace of several repositories.
-    private func showGroupEndMenu(store: ReviewStore, workspace: WorkspaceModel, anchor: NSView, in window: NSWindow) {
+    /// Merge N projects… and Push branch of a workspace of several repositories; the hint of Merge names each
+    /// project's branches.
+    private func groupFinishItems(
+        store: ReviewStore,
+        workspace: WorkspaceModel,
+        window: NSWindow?
+    ) -> (merge: MenuItem, push: MenuItem) {
         let ahead = store.target === workspace ? store.projectsWithCommits : []
         let count = store.groupFinishCount
         let single = store.targetProjects.count == 1
@@ -168,6 +191,11 @@ package final class ReviewCoordinator {
         var merge = MenuItem(mergeTitle, icon: .merge) { Task { await store.groupFinish.beginGroupMerge(workspace) } }
         merge.note =
             ahead.isEmpty ? "local" : ahead.map { "\($0.project.name) → \($0.mergeBranch)" }.joined(separator: " · ")
+        if !single, !ahead.isEmpty {
+            merge.hint =
+                ahead.map { "Merge \($0.facts.branch ?? "") into \($0.mergeBranch) in \($0.project.name)" }
+                .joined(separator: "; ")
+        }
         var push = MenuItem("Push branch", icon: .push) { [weak self, weak window] in
             self?.pushGroup(workspace, store: store, in: window)
         }
@@ -182,17 +210,7 @@ package final class ReviewCoordinator {
             push.note = block.note
             push.hint = block.reason
         }
-        showEndMenu(merge: merge, push: push, anchor: anchor, window: window)
-    }
-
-    /// Opens the end menu above `anchor`, its right edge on the anchor's.
-    private func showEndMenu(merge: MenuItem, push: MenuItem, anchor: NSView, window: NSWindow) {
-        let entries: [MenuEntry] = [.item(merge), .divider, .item(push)]
-        let menu = PopupMenu(entries, width: ReviewMetrics.endMenuWidth)
-        if let split = anchor as? FooterSplitButton { split.more.isOn = true }
-        menu.show(in: window, anchor: anchor.convert(anchor.bounds, to: nil), placement: .aboveTrailing) {
-            (anchor as? FooterSplitButton)?.more.isOn = false
-        }
+        return (merge, push)
     }
 
     /// The window that shows `project`: a server's place shows in its project's tab, a project of a folder of
@@ -206,62 +224,6 @@ extension ReviewCoordinator {
     /// The tooltip of Undo after Delete while the project's teardown waits for the purge.
     static func undoHint(_ undo: DeleteUndo) -> String? {
         undo.teardownWaits ? "Brings the folder and the branch back; teardown has not run yet" : nil
-    }
-}
-
-/// The Review mode of a project window: the target chip and CHANGED FILES in the sidebar, the diff
-/// in the work area.
-///
-/// The window asks for the two halves one after the other when the mode first shows; the first
-/// makes CHANGED FILES and parks it, the second takes it, so both halves share one tree.
-@MainActor
-private final class ReviewModeProvider: WorkAreaProvider {
-    private weak var coordinator: ReviewCoordinator?
-    private var parked: [ObjectIdentifier: (project: WeakProject, list: ReviewFileList)] = [:]
-
-    struct WeakProject {
-        // swiftlint:disable:previous ui_logic_whole_store - only tells whose list is parked
-        weak var value: ProjectStore?
-    }
-
-    init(coordinator: ReviewCoordinator) {
-        self.coordinator = coordinator
-    }
-
-    func makeSidebar(for project: ProjectStore) -> NSView? {
-        guard let coordinator else { return nil }
-        let store = coordinator.store(for: project)
-        store.resume()
-        return ReviewSidebarView(
-            store: store,
-            project: project,
-            fileList: fileList(for: project),
-            machines: { [weak coordinator] in coordinator?.machines }
-        )
-    }
-
-    func makeWorkArea(for project: ProjectStore) -> NSView {
-        guard let coordinator else { return EmptyStateView(title: "Review") }
-        let store = coordinator.store(for: project)
-        store.resume()
-        return ReviewView(
-            store: store,
-            project: project,
-            fileList: fileList(for: project),
-            actions: coordinator.actions(for: project)
-        )
-    }
-
-    func shownCopy(of project: ProjectStore) -> WorkspaceModel? {
-        coordinator?.store(for: project).target
-    }
-
-    private func fileList(for project: ProjectStore) -> ReviewFileList {
-        parked = parked.filter { $0.value.project.value != nil }
-        if let waiting = parked.removeValue(forKey: ObjectIdentifier(project)) { return waiting.list }
-        let list = ReviewFileList()
-        parked[ObjectIdentifier(project)] = (WeakProject(value: project), list)
-        return list
     }
 }
 
@@ -324,6 +286,14 @@ private final class Presenter {
 }
 
 extension ReviewCoordinator: ReviewPerformer {
+    package func changesPanel(for project: ProjectStore) -> NSView {
+        ReviewPanelView(screen: screen(of: project))
+    }
+
+    package func showLine(_ line: Int?, of path: String, in copy: URL, of project: ProjectStore) -> Bool {
+        screen(of: project).diffInFront?.showLine(line, of: path, in: copy) == true
+    }
+
     // swiftlint:disable:next cyclomatic_complexity
     package func perform(_ action: ReviewAction) {
         switch action {
@@ -340,7 +310,7 @@ extension ReviewCoordinator: ReviewPerformer {
             store(for: project).review(workspace, file: path)
         case .reviewCommit(let project, let commit, let file, let parent):
             guard let hooks else { return }
-            // The copy in front, as View › Review picks it: the shown one in Review.
+            // The copy in front, as View › Review picks it.
             store(for: project).review(hooks.currentCopy(of: project), commit: commit, file: file, parent: parent)
         case .rollback(let project, let workspace, let scope):
             let store = store(for: project)

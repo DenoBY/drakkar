@@ -44,6 +44,7 @@ package final class MarkdownPreviewView: FlippedView, EditorMenuCommands, NSMenu
     package private(set) var isDrawn = false
     /// Told once, when ``isDrawn`` turns true.
     var onDrawn: (() -> Void)?
+    var onEachLoad: (() -> Void)?
     private var isSplit = true
     /// The page to show once the first load finished, the line to scroll it to and whether it is split.
     private var pending: MarkdownPage?
@@ -55,6 +56,7 @@ package final class MarkdownPreviewView: FlippedView, EditorMenuCommands, NSMenu
     private let scroller = ChromeScroller(frame: NSRect(x: 0, y: 0, width: 10, height: 100))
     private let navigation = NavigationGuard()
     private static let log = DrakkarLog(.editor)
+    private static let scriptCallsLand = Duration.milliseconds(30)
 
     /// Creates the preview of a file of a copy.
     ///
@@ -247,7 +249,8 @@ package final class MarkdownPreviewView: FlippedView, EditorMenuCommands, NSMenu
         call("drakkar.scrollToPosition(position)", ["position": scroller.doubleValue])
     }
 
-    /// Hands the wheel to the scroll view around: the page is as tall as its text and has nothing to scroll.
+    /// Hands the wheel to the scroll view around, but for a gesture sideways, which scrolls a wide code block or table:
+    /// the page is as tall as its text and has nothing else to scroll.
     func passScrollUp() {
         webView.passesScrollUp = true
     }
@@ -279,6 +282,18 @@ package final class MarkdownPreviewView: FlippedView, EditorMenuCommands, NSMenu
     func topLine() async -> Double? {
         guard isLoaded else { return pendingLine }
         return await evaluate("return drakkar.topLine()", [:]) as? Double
+    }
+
+    func textHeight() async -> CGFloat? {
+        try? await Task.sleep(for: Self.scriptCallsLand)
+        // Measured after the fonts: they change where lines wrap.
+        let script = """
+            document.documentElement.style.overflow = 'hidden';
+            document.body.style.overflow = 'hidden';
+            await document.fonts.ready;
+            return Math.ceil(document.getElementById('md-root').getBoundingClientRect().bottom);
+            """
+        return (await evaluate(script, [:]) as? NSNumber).map { CGFloat(truncating: $0) }
     }
 
     /// Loads the page with `page` in it, at the file's folder in the copy.
@@ -326,6 +341,7 @@ package final class MarkdownPreviewView: FlippedView, EditorMenuCommands, NSMenu
             pendingLine = nil
             scroll(toLine: line)
         }
+        onEachLoad?()
     }
 
     /// Sets ``isDrawn`` once the loaded page has its fonts and has gone to the screen.
@@ -380,6 +396,8 @@ package final class MarkdownPreviewView: FlippedView, EditorMenuCommands, NSMenu
     }
 
     package func evaluate(_ body: String, _ arguments: [String: Any]) async -> Any? {
+        // The load replaces the empty page: WebKit answers a script awaiting there only once its garbage is collected.
+        guard isLoaded else { return nil }
         do {
             return try await webView.callAsyncJavaScript(
                 body,
@@ -453,14 +471,30 @@ package final class MarkdownPreviewView: FlippedView, EditorMenuCommands, NSMenu
 
 /// The web view with the editor's find and save keys.
 private final class PreviewWebView: WKWebView {
-    /// True when the view around scrolls the page's text, and the page itself never does: the wheel goes there.
+    /// True when the view around scrolls the page's text, and the page itself only its wide blocks sideways.
     var passesScrollUp = false
+    private var gesture = WheelGesture()
+    private var eventsBeforeAxis: [NSEvent] = []
 
     override func scrollWheel(with event: NSEvent) {
-        if passesScrollUp, let outer = enclosingScrollView {
-            outer.scrollWheel(with: event)
-        } else {
-            super.scrollWheel(with: event)
+        guard passesScrollUp, let outer = enclosingScrollView else { return super.scrollWheel(with: event) }
+        eventsBeforeAxis.append(event)
+        let axis = gesture.axis(
+            of: WheelGesture.Move(
+                x: event.scrollingDeltaX,
+                y: event.scrollingDeltaY,
+                phase: event.phase,
+                momentum: event.momentumPhase
+            )
+        )
+        guard let axis else { return }
+        let events = eventsBeforeAxis
+        eventsBeforeAxis = []
+        for event in events {
+            switch axis {
+            case .horizontal: super.scrollWheel(with: event)
+            case .vertical: outer.scrollWheel(with: event)
+            }
         }
     }
 

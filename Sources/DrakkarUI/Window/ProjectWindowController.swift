@@ -3,8 +3,7 @@ import DrakkarCore
 import DrakkarState
 
 /// Sizes of the project window: 1440×900 by default; below 860×420 the sidebar and a pane no
-/// longer fit side by side, nor does Review's header beside the right rail: its compare switch at its shortest
-/// keeps a branch of any length to four characters at each end (`feat…ents`) before Whole file / Changes / Final.
+/// longer fit side by side.
 private enum WindowMetrics {
     static let defaultSize = NSSize(width: 1440, height: 900)
     static let minimumSize = NSSize(width: 860, height: 420)
@@ -499,14 +498,14 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         titleBar.showNotifications()
     }
 
-    /// Opens a shell tab in the main checkout.
     @objc package func newShellTab(_ sender: Any?) {
-        project?.tabState.newTab(.shell)
+        guard let tabs = project?.tabState else { return }
+        tabs.newTab(.shell, in: tabs.copyForNewTab)
     }
 
-    /// Opens a tab of the default agent in the main checkout.
     @objc package func newAgentTab(_ sender: Any?) {
-        project?.tabState.newTab(.defaultAgent)
+        guard let tabs = project?.tabState else { return }
+        tabs.newTab(.defaultAgent, in: tabs.copyForNewTab)
     }
 
     /// Creates a workspace with the default agent (⌘N); in a folder of several repositories, opens the form to check
@@ -583,16 +582,15 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         BacklogAddDialog.show(for: project, in: window, screen: screen)
     }
 
-    /// Switches to the Review mode (View › Review) on the current copy: the active tab's in Workspaces, a file tab's too.
-    ///
-    /// In the Review mode it shows or hides the panel: the review stays on its copy, file and line.
+    /// Opens the Changes panel (View › Review) on the current copy: the active tab's in Workspaces, a file tab's too.
     @objc package func showReview(_ sender: Any?) {
         guard let project, project.repository.hasRepositories else { return }
-        if project.viewState.mode == .review {
-            project.viewState.pick(.review)
-        } else {
-            hooks.perform(.review(project, hooks.currentCopy(of: project)))
-        }
+        hooks.perform(.review(project, hooks.currentCopy(of: project)))
+    }
+
+    /// Gives the keyboard to the tab in front when the window shows `project`.
+    func focusTab(of project: ProjectStore) {
+        if self.project === project { projectView?.focusWorkspaces() }
     }
 
     /// Opens or closes the Inbox (⌘8).

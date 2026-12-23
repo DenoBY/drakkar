@@ -17,6 +17,7 @@ final class TabContentView: FlippedView {
     private var paneViews: [UUID: PaneView] = [:]
     private var builtTree: PaneTree?
     private var custom: NSView?
+    private var shownContent: CustomTabContent?
     private var loop: ObservationLoop?
 
     init(tab: TabModel, project: ProjectStore, pool: TerminalPool, hooks: WindowHooks) {
@@ -28,13 +29,22 @@ final class TabContentView: FlippedView {
         wantsLayer = true
         // Opaque behind the translucent split dividers, so they read as one hairline.
         layer?.backgroundColor = Theme.Color.surfaceTerminal.nsColor.cgColor
-        if case .custom(let content) = tab.content {
-            let view = hooks.tabContent[content.kind]?(project, tab) ?? EmptyStateView(title: content.title)
-            addSubview(view)
-            custom = view
-        } else {
-            loop = ObservationLoop { [weak self] in self?.reconcile() }
+        loop = ObservationLoop { [weak self] in
+            guard let self else { return }
+            if case .custom(let content) = self.tab.content { showCustom(content) } else { reconcile() }
         }
+    }
+
+    /// Shows `content` in the view there, or in one of its kind in its place.
+    private func showCustom(_ content: CustomTabContent) {
+        guard let project, shownContent != content else { return }
+        shownContent = content
+        if (custom as? CustomTabView)?.show(content) == true { return }
+        custom?.removeFromSuperview()
+        let view = hooks.tabContent[content.kind]?(project, tab) ?? EmptyStateView(title: content.title)
+        view.frame = bounds
+        addSubview(view)
+        custom = view
     }
 
     @available(*, unavailable)

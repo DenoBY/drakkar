@@ -5,11 +5,11 @@ import DrakkarServices
 import Foundation
 import Observation
 
-/// The Review mode of a project: the changes of one working copy, notes on its lines, and the ways a
-/// workspace ends (merge, push, delete); changed files are rolled back, added to git or
+/// Review of a project: the changes of one working copy in the Changes panel, the diffs of files in tabs, notes on
+/// their lines, and the ways a workspace ends (merge, push, delete); changed files are rolled back, added to git or
 /// deleted from CHANGED FILES.
 ///
-/// One review per project; the target picker in its sidebar and View › Review point it at another copy.
+/// One review per project; its panel follows the workspace in front, and the target picker points it at another copy.
 @Observable
 package final class ReviewStore {
     /// Lines of context around changes, as `git diff` gives by default.
@@ -17,24 +17,8 @@ package final class ReviewStore {
     /// Untracked files larger than this are listed without their lines.
     nonisolated static let largestUntrackedFile = 2_000_000
 
-    /// The working copy being reviewed.
-    package private(set) var target: WorkspaceModel?
-    /// Every changed file read for the target: of all its projects in a copy of several repositories.
-    package private(set) var targetFiles: [ReviewFile] = []
-    package internal(set) var isLoading = false
-    /// Why the changes could not be read.
-    package internal(set) var loadError: String?
-    /// What was read of each project of a target of a folder of several repositories, in the target's order;
-    /// empty for a copy of one repository.
-    package internal(set) var projects: [ReviewProjectSlice] = []
-    package internal(set) var selection: ReviewSelection?
-    /// The target's changed agent files (SYNCED FILES under CHANGED FILES), with what the base did to the
-    /// same files; empty for the main checkout and for copies whose agent files are not synced.
-    package internal(set) var agentFiles = ReviewAgentFiles()
-    /// Diffs and lines of ``agentFiles``, by path.
-    @ObservationIgnored var agentDiffs: [String: (diff: FileDiff, lines: [String]?)] = [:]
-    /// Branch, upstream and commits of the target.
-    package private(set) var targetFacts: CopyFacts?
+    /// The changes the panel shows: of its target, or of the commit open in it; `nil` before the panel first shows.
+    package private(set) var changes: ReviewChanges?
     package internal(set) var dialog: ReviewDialog? {
         // This Mac's host keeps a workspace a dialog is open about from a Delete it runs at an agent's end of turn.
         didSet {
@@ -56,18 +40,6 @@ package final class ReviewStore {
     package internal(set) var isRunning = false
     /// "Delete local copies of added files" in the Rollback dialog, kept for the next time it opens.
     package internal(set) var deletesAddedCopies = false
-    /// What the changes shown, or being read, are compared with.
-    package internal(set) var comparison: ReviewComparison = .uncommitted
-    /// The base found for the target's branch; `nil` until it is read, or when the branch has none.
-    package internal(set) var foundBase: ReviewBase?
-    /// Commits of the target since it left ``compareBase``; 0 outside "vs".
-    package internal(set) var commitsAhead = 0
-    /// Why Merge of the target cannot run now, as its last read found.
-    ///
-    /// Its parent workspace holds uncommitted changes; the footer and its menu say so before the dialog opens.
-    package internal(set) var targetMergeRefusal: MergeRefusal?
-    /// The commit whose changes ``files`` hold: a reload while it is shown has nothing new to read.
-    @ObservationIgnored var commitRead: String?
     @ObservationIgnored private(set) weak var project: (any ReviewStoreProject)?
     package var reviewedProject: (any ReviewedProject)? { project }
     @ObservationIgnored weak var center: ReviewCenter?
@@ -83,15 +55,10 @@ package final class ReviewStore {
     package let finish: ReviewFinish
     /// Merge, Push and Delete of workspaces of several repositories.
     package let groupFinish: ReviewGroupFinish
-    @ObservationIgnored private var diffs: [String: FileDiff] = [:]
-    /// Lines of files read for the diff, by path: new files, the selected file and files with notes.
-    @ObservationIgnored var fileLines: [String: [String]] = [:]
-    @ObservationIgnored private var loadTask: Task<Void, Never>?
-    @ObservationIgnored private var selectTask: Task<Void, Never>?
-    /// The file picked last while its lines are still being read: ``selection`` shows the one before.
-    @ObservationIgnored private var pickedFile: String?
-    /// A file asked for while the target stays the same; the next load selects it.
-    @ObservationIgnored private var requestedFile: String?
+    /// The changes read so far that the panel or a tab shows, by the copy and the commit.
+    private var kept: [ReviewChangesKey: ReviewChanges] = [:]
+    /// The copy in front when the panel last followed it (``followShownCopy()``).
+    @ObservationIgnored private weak var followed: WorkspaceModel?
 
     static let log = DrakkarLog(.git)
     /// The remote whose default branch and branch copies are the found bases.
@@ -115,7 +82,7 @@ package final class ReviewStore {
     }
 
     /// Drops what the review keeps for the copy at `path`: its notes and drafts, also those kept for the next
-    /// launch, comparison, bases, last file and the folds of UNVERSIONED and SYNCED FILES.
+    /// launch, comparison, bases and the folds of UNVERSIONED and SYNCED FILES.
     ///
     /// Called when the user deletes the copy and before a new workspace is made at its path: a `ws-N`
     /// path is used again, and the new workspace must not inherit any of it.
@@ -124,6 +91,7 @@ package final class ReviewStore {
         notebook.forget(copy: key)
         memory.forget(key)
         conflicts.conflictSessions[key] = nil
+        drop(kept.filter { $0.key.copy == key })
     }
 
     /// Forgets what the review keeps for each folder `result` removed, as ``forget(copyAt:)`` does: a folder a
@@ -161,85 +129,27 @@ package final class ReviewStore {
         workspace.isMain ? (project?.mainName ?? workspace.name) : workspace.name
     }
 
-    /// The changed files Review shows: the target's, or in a copy of several repositories those of the project
-    /// picked in the header.
-    package var files: [ReviewFile] {
-        guard let prefix = shownProject else { return targetFiles }
-        return targetFiles.filter { $0.projectPrefix == prefix }
-    }
-
     /// The changed files shown split into tracked ones and the UNVERSIONED group.
     package var groups: ReviewFileGroups {
         ReviewFileGroups(files)
     }
 
-    /// Every changed file of the target split as ``groups`` splits the shown ones: the target chip counts the
-    /// whole copy whatever project the header picked.
+    /// Every changed file of the target split as ``groups`` splits the shown ones: the panel's header counts
+    /// the whole copy whatever project the panel picked.
     package var targetGroups: ReviewFileGroups {
-        ReviewFileGroups(targetFiles)
-    }
-
-    /// The target's UNVERSIONED groups that show their files (``ReviewTreeRow/unversionedGroup``).
-    package var openUnversioned: Set<String> {
-        target.flatMap { memory.unversionedFolds[Self.key($0)] } ?? []
-    }
-
-    /// Opens or closes the target's UNVERSIONED group `group`: the prefix of the project picked among several,
-    /// else empty; the copy keeps it while Drakkar runs.
-    package func setUnversionedOpen(_ isOpen: Bool, group: String = "") {
-        guard let target, openUnversioned.contains(group) != isOpen else { return }
-        memory.setUnversionedOpen(isOpen, group: group, in: Self.key(target))
-    }
-
-    /// The UNVERSIONED group the untracked `file` is in, as ``openUnversioned`` names it: of the project picked
-    /// among several, else the one group of the copy.
-    private func unversionedGroup(of file: ReviewFile) -> String {
-        shownProject != nil ? file.projectPrefix : ""
-    }
-
-    /// True when SYNCED FILES lists its files: opened by the user, or the target's only changes, with no
-    /// CHANGED FILES to show instead (then the section does not fold).
-    package var isAgentFilesOpen: Bool {
-        guard let target else { return false }
-        // The fold first: read on every render, so a fold made while it is forced open still redraws.
-        return memory.agentFilesFolds.isOpen(in: Self.key(target)) || changedFiles.isEmpty
-    }
-
-    /// Opens or closes the target's SYNCED FILES; the copy keeps it while Drakkar runs.
-    package func setAgentFilesOpen(_ isOpen: Bool) {
-        guard let target else { return }
-        memory.setAgentFilesOpen(isOpen, in: Self.key(target))
-    }
-
-    /// The files CHANGED FILES shows, in its order: the untracked ones only while their group is open.
-    package var shownFiles: [ReviewFile] {
-        let open = openUnversioned
-        return files.filter { $0.kind != .untracked || open.contains(unversionedGroup(of: $0)) }
-    }
-
-    /// The file `offset` places from `path` among the shown files (next or previous file), `nil` past an end.
-    package func file(_ offset: Int, from path: String) -> String? {
-        let shown = shownFiles
-        guard let index = shown.firstIndex(where: { $0.path == path }), shown.indices.contains(index + offset)
-        else { return nil }
-        return shown[index + offset].path
-    }
-
-    /// True when Review can show the file at `path` of `copy` among its changes, as for a definition: the copy is
-    /// the target, its changes are shown rather than a commit, and the file is changed and still there.
-    package func showsChangedFile(_ path: String, of copy: URL) -> Bool {
-        guard let target, shownCommit == nil, copy.standardizedFileURL == target.path.standardizedFileURL else {
-            return false
-        }
-        // A file of another project than the one picked shows too: selecting it picks its project.
-        return targetFiles.contains { $0.path == path && $0.kind != .deleted }
+        ReviewFileGroups(changes?.allFiles ?? [])
     }
 
     /// True when the target is a workspace merged into the main branch with nothing new since; never while a
     /// commit is shown, whose counts are its own.
     package var isTargetMerged: Bool {
-        guard comparison.commit == nil else { return false }
+        guard changes?.commit == nil else { return false }
         return target.map { !$0.isMain && $0.isMerged } ?? false
+    }
+
+    /// The running agent the notes on `workspace` are sent to, `nil` when there is none.
+    package func agent(of workspace: WorkspaceModel) -> PaneModel? {
+        runningAgent(of: workspace)
     }
 
     /// The running agent the target's notes are sent to, `nil` when there is none.
@@ -261,149 +171,176 @@ package final class ReviewStore {
 
     // MARK: - Target
 
-    /// Shows the changes of `workspace` in the Review mode, switching the window to it.
+    /// Shows the changes of `workspace` in the Changes panel, the row of the workspace selected with its last tab.
+    ///
+    /// A workspace without tabs has nothing to bring forward: only the panel shows it.
     package func review(_ workspace: WorkspaceModel) {
         guard let project, project.repository.hasRepositories else { return }
+        project.reviewTabs.bringForward(workspace)
         pick(workspace)
-        project.windowMode.show(.review)
+        project.windowMode.showChangesPanel()
     }
 
-    /// Shows `file` of `workspace` in the Review mode; the requested file wins over the one the copy left selected.
-    ///
-    /// A file without changes is not in the list: the review then keeps its own choice.
+    /// Shows `file` of `workspace` in the preview tab, with the changes of the workspace in the Changes panel.
     package func review(_ workspace: WorkspaceModel, file: String) {
         guard let project, project.repository.hasRepositories else { return }
-        if target === workspace, targetFiles.contains(where: { $0.path == file }) || agentFiles.file(file) != nil {
-            select(file)
-            review(workspace)
-            return
-        }
-        memory.lastFiles[Self.key(workspace)] = file
+        leaveCommit(of: workspace)
         pick(workspace)
-        // Set after `pick`, which drops a file asked for in the copy it leaves.
-        requestedFile = file
-        project.windowMode.show(.review)
+        project.windowMode.showChangesPanel()
+        guard let changes else { return }
+        open(file, of: changes, in: workspace)
+        followed = workspace
     }
 
-    /// Points the review at `workspace` without changing the mode: the target picker of the sidebar.
-    ///
-    /// Each copy keeps its notes and the file selected in it, so coming back to a copy shows that file.
+    /// Points the panel at `workspace` alone, as its target picker does: the tabs and the row of the sidebar stay.
     package func pick(_ workspace: WorkspaceModel) {
         guard let project, project.repository.hasRepositories else { return }
-        if target !== workspace {
-            keepShownFile()
-            target = workspace
-            requestedFile = nil
-            pickedFile = nil
-            targetFiles = []
-            selection = nil
-            targetFacts = nil
-            projects = []
-            loadError = nil
-            diffs = [:]
-            fileLines = [:]
-            if agentFiles != ReviewAgentFiles() { agentFiles = ReviewAgentFiles() }
-            agentDiffs = [:]
-            let key = Self.key(workspace)
-            foundBase = memory.foundBases[key]
-            // A commit opened in the copy is what it shows until its chip's ×.
-            comparison =
-                memory.openCommits[key].map { .commit($0.commit) } ?? memory.comparisons[key]
-                ?? .initial(kind: workspace.kind)
-            commitRead = nil
-            commitsAhead = 0
-        }
-        rememberPosition(file: pickedFile ?? selection?.file.path ?? lastFile(of: workspace))
-        reload()
+        followed = project.shownCopy
+        // A commit opened in the copy is what it shows until its chip's ×.
+        show(changes(of: workspace, commit: memory.openCommits[Self.key(workspace)]))
     }
 
-    /// Keeps the file shown, or being read, as the one the target's view comes back to: its changes', or the
-    /// commit's it shows.
-    func keepShownFile() {
-        guard let target, let path = pickedFile ?? selection?.file.path else { return }
-        let key = Self.key(target)
-        if comparison.commit != nil { memory.openCommits[key]?.file = path } else { memory.lastFiles[key] = path }
-    }
-
-    /// The file the view of `workspace` shown now comes back to: the one last shown in its changes, or in the
-    /// commit it shows.
-    func lastFile(of workspace: WorkspaceModel) -> String? {
-        let key = Self.key(workspace)
-        return comparison.commit != nil ? memory.openCommits[key]?.file : memory.lastFiles[key]
-    }
-
-    /// Asks the view of the target that is read next to show `file` first.
-    func request(_ file: String?) {
-        requestedFile = file
-    }
-
-    /// Drops the changes shown, as another comparison or commit is read in their place.
-    func clearShown() {
-        selectTask?.cancel()
-        targetFiles = []
-        selection = nil
-        pickedFile = nil
-        diffs = [:]
-        fileLines = [:]
-        commitsAhead = 0
-        commitRead = nil
-    }
-
-    /// Shows what the review showed before: the copy and file saved with the project, or your branch.
+    /// Points the panel at the copy of the tab in front once another one comes forward, and at first at the target
+    /// saved with the project; a target picked meanwhile stays until then.
     ///
-    /// Does nothing once a target is set.
-    package func resume() {
-        guard let project, target == nil, project.repository.hasRepositories else { return }
-        let saved = project.windowMode.reviewPosition
-        guard let saved, let workspace = project.workspace(at: saved.target) else {
-            pick(project.main)
-            return
-        }
-        if let file = saved.file { memory.lastFiles[Self.key(workspace)] = file }
-        pick(workspace)
+    /// Does nothing while the panel is not on screen: it follows when it shows.
+    package func followShownCopy() {
+        guard let project, project.windowMode.isChangesPanelShown, project.repository.hasRepositories else { return }
+        let copy = project.shownCopy
+        guard changes == nil || followed !== copy else { return }
+        let saved =
+            changes == nil ? project.windowMode.reviewPosition.flatMap { project.workspace(at: $0.target) } : nil
+        pick(saved ?? copy)
     }
 
-    /// Saves the target and its file with the project, for the next launch; a commit's file is not: the commit
-    /// does not outlive the project.
-    private func rememberPosition(file: String?) {
-        guard let project, let target, comparison.commit == nil else { return }
-        let position = ReviewPosition(target: target.path, file: file)
+    /// Shows `changes` in the panel and reads them again.
+    private func show(_ changes: ReviewChanges) {
+        if self.changes !== changes { self.changes = changes }
+        forgetUnusedChanges()
+        rememberPosition()
+        changes.reload()
+    }
+
+    /// The changes of `workspace`, or of a commit in it, read before for the panel or a tab, else new ones to read.
+    private func changes(of workspace: WorkspaceModel, commit: OpenCommit?) -> ReviewChanges {
+        let key = ReviewChangesKey(
+            copy: Self.key(workspace),
+            commit: commit.map { ReviewDiffTab.ShownCommit(hash: $0.commit.hash, parent: $0.parent) }
+        )
+        if let known = kept[key], known.copy === workspace { return known }
+        let made = ReviewChanges(copy: workspace, commit: commit, delegate: self)
+        kept[key] = made
+        return made
+    }
+
+    private func forgetUnusedChanges() {
+        drop(kept.filter { $0.value !== changes && openPaths(of: $0.value).isEmpty })
+    }
+
+    private func drop(_ dropped: [ReviewChangesKey: ReviewChanges]) {
+        for (key, changes) in dropped {
+            changes.stopReading()
+            kept[key] = nil
+        }
+    }
+
+    /// Saves the target with the project, for the next launch.
+    private func rememberPosition() {
+        guard let project, let target else { return }
+        let position = ReviewPosition(target: target.path)
         guard project.windowMode.reviewPosition != position else { return }
         project.windowMode.reviewPosition = position
         app?.scheduleSave()
     }
 
-    /// Reads the target's changes again, keeping the selected file when it is still changed.
+    /// Reads the changes of the panel and of the tabs again.
     package func reload() {
-        guard let target else { return }
-        if let commit = comparison.commit {
-            // A commit does not change: once read, it has nothing new for a reload.
-            guard commitRead != commit.hash else { return }
-            loadTask?.cancel()
-            isLoading = true
-            loadTask = Task { [weak self] in await self?.loadCommit(commit, of: target) }
-            return
-        }
-        loadTask?.cancel()
-        isLoading = true
-        // A copy of a folder of several repositories is read a project at a time.
-        let places = project?.projects(of: target) ?? []
-        loadTask = Task { [weak self] in
-            if places.isEmpty { await self?.load(target) } else { await self?.loadProjects(target, places) }
-        }
+        forgetUnusedChanges()
+        for changes in kept.values { changes.reload() }
+    }
+
+    // MARK: - Diffs in tabs
+
+    /// Shows the file at `path` of the panel's changes in the preview tab, the keyboard staying in the panel; `keeps`
+    /// gives it a tab of its own.
+    package func select(_ path: String, keeps: Bool = false) {
+        guard let changes else { return }
+        open(path, of: changes, keeps: keeps, takesKeyboard: false)
+    }
+
+    /// Shows the file at `path` of `changes` in the preview tab.
+    ///
+    /// - Parameters:
+    ///   - path: The file's path from the copy's root.
+    ///   - changes: The changes it is one of.
+    ///   - keeps: Keeps the tab: the next file opens in another one.
+    ///   - copy: The copy whose row the sidebar selects with the tab; `nil` for the one selected now.
+    ///   - takesKeyboard: False to leave the keyboard in the list the file was picked in.
+    package func open(
+        _ path: String,
+        of changes: ReviewChanges,
+        keeps: Bool = false,
+        in copy: WorkspaceModel? = nil,
+        takesKeyboard: Bool = true
+    ) {
+        let content = diffTab(of: path, in: changes).content
+        project?.reviewTabs.showDiff(content, keeps: keeps, in: copy, takesKeyboard: takesKeyboard)
+        changes.open(path)
+    }
+
+    /// The changes the tab `diff` shows a file of; `nil` while nothing read them.
+    package func changes(showing diff: ReviewDiffTab) -> ReviewChanges? {
+        guard let known = kept[ReviewChangesKey(copy: PathKey.normalized(diff.copy), commit: diff.commit)],
+            project?.workspace(at: diff.copy) === known.copy
+        else { return nil }
+        return known
+    }
+
+    /// Reads the changes the tab `diff` shows a file of, unless they are read: a tab of the last launch.
+    ///
+    /// - Returns: The changes; `nil` once their copy is gone, or their commit was closed with the project.
+    package func readChanges(for diff: ReviewDiffTab) -> ReviewChanges? {
+        if let known = changes(showing: diff) { return known }
+        guard diff.commit == nil, let workspace = project?.workspace(at: diff.copy) else { return nil }
+        let made = changes(of: workspace, commit: nil)
+        made.reload()
+        return made
+    }
+
+    /// The folder of the copy the tab `diff` shows a file of, once git lists the copy no more: it went outside Drakkar.
+    package func goneCopy(of diff: ReviewDiffTab) -> String? {
+        guard let project, project.workspaceLayout != nil, project.workspace(at: diff.copy) == nil else { return nil }
+        return diff.copy.lastPathComponent
+    }
+
+    /// The name of the copy whose file the diff in `tab` shows; `nil` for the one the sidebar selects with the tab.
+    package func otherWorkspaceName(in tab: TabModel) -> String? {
+        guard let diff = tab.reviewDiff, let copy = project?.workspace(at: diff.copy),
+            copy !== project?.workspace(at: tab.workspacePath)
+        else { return nil }
+        return name(of: copy)
+    }
+
+    private func diffTab(of path: String, in changes: ReviewChanges) -> ReviewDiffTab {
+        let commit = changes.openCommit.map { ReviewDiffTab.ShownCommit(hash: $0.commit.hash, parent: $0.parent) }
+        return ReviewDiffTab(copy: changes.copy.path, path: path, commit: commit)
+    }
+
+    func openPaths(of changes: ReviewChanges) -> Set<String> {
+        Set((project?.diffsInTabs ?? []).filter { isOf($0, changes) }.map(\.path))
+    }
+
+    private func isOf(_ diff: ReviewDiffTab, _ changes: ReviewChanges) -> Bool {
+        diff.commit == diffTab(of: diff.path, in: changes).commit && PathKey.normalized(diff.copy) == changes.key
+    }
+
+    /// The file of the panel's changes the tab in front shows: its row in CHANGED FILES is the selected one.
+    package var selectedPath: String? {
+        guard let changes, let diff = project?.diffInFront, isOf(diff, changes) else { return nil }
+        return diff.path
     }
 
     // MARK: - Comparison
-
-    /// The base "vs" compares the target with: the one picked in the base list, else the found one;
-    /// `nil` when there is none, and the review shows only uncommitted changes.
-    ///
-    /// A copy of several repositories has one only while Review shows a single project: that project's.
-    package var compareBase: String? {
-        guard let target else { return nil }
-        guard targetProjects.isEmpty else { return shownSlice?.compareBase }
-        return memory.pickedBases[Self.branchKey(target)] ?? foundBase?.name
-    }
 
     /// True when ``compareBase`` is the target branch's own copy on origin: "vs" shows what is not pushed.
     package var comparesWithOwnRemote: Bool {
@@ -414,213 +351,39 @@ package final class ReviewStore {
     /// Shows the target's uncommitted changes or everything since its base; the copy keeps the choice
     /// until the project closes.
     package func compare(_ comparison: ReviewComparison) {
-        guard let target, comparison != self.comparison, comparison.commit == nil,
-            comparison == .uncommitted || canCompareWithBase
+        guard let changes, comparison != changes.comparison, comparison.commit == nil,
+            comparison == .uncommitted || changes.canCompareWithBase
         else { return }
-        leaveCommit()
-        memory.comparisons[Self.key(target)] = comparison
-        self.comparison = comparison
-        readAgain()
+        compare(changes.copy, comparison)
     }
 
     /// Compares the target with `base` from the base list, for its branch until the project closes;
     /// the found base forgets an earlier pick.
     package func pickBase(_ base: String) {
-        guard let target else { return }
-        if let shown = shownSlice { return pickBase(base, inProject: shown.project.prefix) }
-        let branch = Self.branchKey(target)
-        memory.pickedBases[branch] = base == foundBase?.name ? nil : base
-        leaveCommit()
-        memory.comparisons[Self.key(target)] = .sinceBase
-        comparison = .sinceBase
-        readAgain()
+        guard let changes else { return }
+        if let shown = changes.shownSlice { return pickBase(base, inProject: shown.project.prefix) }
+        memory.pickedBases[Self.branchKey(changes.copy)] = base == changes.foundBase?.name ? nil : base
+        compare(changes.copy, .sinceBase)
     }
 
-    /// Drops the changes shown and reads them again for another comparison, keeping the selected file.
-    func readAgain() {
-        guard target != nil else { return }
-        keepShownFile()
-        clearShown()
-        reload()
+    /// Shows `workspace` compared with `comparison` and reads it again, a commit open in it closed.
+    func compare(_ workspace: WorkspaceModel, _ comparison: ReviewComparison) {
+        memory.comparisons[Self.key(workspace)] = comparison
+        leaveCommit(of: workspace)
+        let changes = changes(of: workspace, commit: nil)
+        changes.comparison = comparison
+        changes.clear()
+        show(changes)
     }
 
-    /// Closes the commit the target shows, its file kept nowhere, before another comparison takes its place.
-    func leaveCommit() {
-        guard let target, comparison.commit != nil else { return }
-        memory.openCommits[Self.key(target)] = nil
-        clearShown()
+    /// Closes the commit the panel shows in `workspace`; a tab of a file of it stays.
+    func leaveCommit(of workspace: WorkspaceModel) {
+        memory.openCommits[Self.key(workspace)] = nil
     }
 
     /// Picked bases follow the branch, not the folder; a detached copy keeps its own.
     static func branchKey(_ workspace: WorkspaceModel) -> String {
         workspace.branch ?? key(workspace)
-    }
-
-    /// Switches to the tab of the target's agent (the status link in the header).
-    ///
-    /// For your branch it is the tab of the agent notes go to, or the last main tab without one.
-    package func openAgentTab() {
-        guard let project, let target else { return }
-        guard target.isMain, let pane = targetAgent, let tab = project.tab(of: pane) else {
-            project.reviewTabs.open(target)
-            return
-        }
-        tab.focusedPaneID = pane.id
-        project.reviewTabs.activate(tab)
-    }
-
-    private func load(_ workspace: WorkspaceModel) async {
-        guard let project else { return }
-        let git = project.services.git
-        let key = Self.key(workspace)
-        // The notes kept from the last launch are checked against the files this load reads.
-        await notebook.notesReady()
-        do {
-            var facts = try await copyFacts(of: workspace, base: mainBranch)
-            // Worktrees nested in the copy show up as untracked folders; they are not its work.
-            let nested = project.nestedWorktrees(in: workspace.path)
-            facts.status = facts.status.excluding(nested: nested)
-            let base = await findBase(of: workspace, branch: facts.branch)
-            let compared = memory.pickedBases[Self.branchKey(workspace)] ?? base?.name
-            let comparison =
-                compared == nil ? .uncommitted : (memory.comparisons[key] ?? .initial(kind: workspace.kind))
-            let diffBase = comparison == .sinceBase ? compared : nil
-            let target: DiffTarget = diffBase.map { .sinceMergeBase(base: $0) } ?? .workingTree
-            var found = try await git.diff(target, paths: [], contextLines: Self.contextLines, in: workspace.path)
-            var ahead = 0
-            if let diffBase { ahead = try await git.commitCount("\(diffBase)..HEAD", in: workspace.path) }
-            let into = project.mergeTarget(of: workspace)
-            // Unread counts as clean: the dialog reads the parent again before merging.
-            let parentUncommitted = into.isParent ? (try? await uncommittedCount(in: into)) ?? 0 : 0
-            // Lines of new files are read once here; selecting one later does not read it again.
-            var lines: [String: [String]] = [:]
-            for change in facts.status.changes where change.kind == .untracked && !NoisePaths.isNoise(change.path) {
-                // A newer read replaced this one: the rest of the new files are its to read.
-                guard !Task.isCancelled else { return }
-                let untracked = await untrackedDiff(change.path, in: workspace.path)
-                found.append(untracked.diff)
-                lines[change.path] = untracked.lines
-            }
-            var agent: AgentFilesRead?
-            // SYNCED FILES is a workspace's: an agent's copy carries its files with its merge, unlisted.
-            if workspace.syncsAgentFiles, project.workspaces.contains(where: { $0 === workspace }) {
-                agent = await readAgentFiles(of: workspace)
-            }
-            let noted = await notebook.readNotedFiles(in: workspace, found: found, read: lines, agent: agent)
-            lines.merge(noted.lines) { read, _ in read }
-            let keptForNotes = notebook.keptForNotes(
-                of: workspace,
-                found: found,
-                agent: agent,
-                unreadable: noted.unreadable
-            )
-            found += keptForNotes
-            let anchored = await notebook.anchoredNotes(
-                of: workspace,
-                found: found,
-                lines: lines,
-                agent: agent,
-                previous: fileLines
-            )
-            // Re-check after await: the target picker or View › Review may have pointed the review elsewhere.
-            guard !Task.isCancelled, self.target === workspace else { return }
-            memory.foundBases[key] = base
-            foundBase = base
-            self.comparison = comparison
-            commitsAhead = ahead
-            targetMergeRefusal = refusal(into: into, uncommitted: parentUncommitted)
-            if agent != nil || agentFiles != ReviewAgentFiles() { take(agent) }
-            // Before the files show: the diff puts each note under the line it moved to.
-            notebook.take(anchored, of: workspace)
-            apply(found, lines: lines, facts: facts, keptForNotes: Set(keptForNotes.map(\.change.path)))
-        } catch {
-            guard !Task.isCancelled, self.target === workspace else { return }
-            if !files.isEmpty, isPlaceOffline || Self.isOffline(error) {
-                // The server does not answer: Review keeps the last known changes until it does.
-                isLoading = false
-                return
-            }
-            Self.log.error("Review failed to read changes", error: error)
-            loadError = ErrorText.of(error)
-            isLoading = false
-        }
-    }
-
-    /// Shows what a load read; `facts` is `nil` for a copy of several repositories, whose projects keep theirs.
-    func apply(_ found: [FileDiff], lines: [String: [String]], facts: CopyFacts?, keptForNotes: Set<String>) {
-        diffs = Dictionary(found.map { ($0.change.path, $0) }, uniquingKeysWith: { first, _ in first })
-        fileLines = lines
-        let projects = targetProjects
-        targetFiles = ReviewTree.ordered(
-            found.map { diff in
-                var file = ReviewFile(diff)
-                file.isKeptForNotes = keptForNotes.contains(file.path)
-                file.projectPrefix = CopyProject.project(of: file.path, in: projects)?.prefix ?? ""
-                return file
-            },
-            projects: targetTreeProjects
-        )
-        targetFacts = facts
-        loadError = nil
-        isLoading = false
-        let requested = requestedFile
-        // A file asked for in another project than the one picked shows with its project.
-        if let requested, let file = targetFiles.first(where: { $0.path == requested }) { showProject(of: file) }
-        let wanted = requested ?? pickedFile ?? selection?.file.path ?? target.flatMap(lastFile(of:))
-        requestedFile = nil
-        // A closed UNVERSIONED group or SYNCED FILES is opened only by a pick: a reload, a launch or a return
-        // to the copy shows a tracked file, and a copy with only untracked files shows none.
-        let open = openUnversioned
-        let shown = { (file: ReviewFile) in
-            file.path == requested || file.kind != .untracked || open.contains(self.unversionedGroup(of: file))
-        }
-        let keep = wanted.flatMap { path in files.first { $0.path == path } }.flatMap { shown($0) ? $0 : nil }
-        let agentWanted = agentFiles.file(wanted).flatMap { isAgentFilesOpen || $0.path == requested ? $0 : nil }
-        let agentFirst = isAgentFilesOpen ? agentFiles.firstUnless(files.contains(where: shown)) : nil
-        if keep == nil, let agentFile = agentWanted ?? agentFirst {
-            if agentFile.path == requested { setAgentFilesOpen(true) }
-            showAgentFile(agentFile.path)
-        } else if let file = keep ?? files.first(where: shown) {
-            show(file.path, opensGroup: file.path == requested)
-        } else {
-            pickedFile = nil
-            selection = nil
-        }
-    }
-
-    /// The diff of a new file git does not track yet, every line added, and its lines.
-    func untrackedDiff(_ path: String, in folder: URL) async -> (diff: FileDiff, lines: [String]?) {
-        let change = FileChange(path: path, kind: .untracked)
-        let file = folder.appending(path: path)
-        let data: Data?
-        do {
-            // Sized first: a large file is listed without its lines and need not be read at all.
-            if let size = try await services?.fileSize(file), size > Self.largestUntrackedFile {
-                return (FileDiff(change: change, hunks: [], unreadable: .tooLarge(bytes: size)), nil)
-            }
-            data = try await services?.readFile(file)
-        } catch {
-            Self.log.error("Reading a new file failed", error: error)
-            data = nil
-        }
-        // Gone or unreadable since git listed it: no lines, and no reason to give.
-        guard let data else { return (FileDiff(change: change, hunks: []), nil) }
-        let lines: [String]
-        do {
-            lines = Self.lines(of: try Self.text(of: data))
-        } catch {
-            return (FileDiff(change: change, hunks: [], unreadable: error), nil)
-        }
-        guard !lines.isEmpty else { return (FileDiff(change: change, hunks: []), lines) }
-        let hunk = Hunk(
-            oldStart: 0,
-            oldCount: 0,
-            newStart: 1,
-            newCount: lines.count,
-            header: "",
-            lines: lines.enumerated().map { DiffLine(kind: .added, text: $1, oldNumber: nil, newNumber: $0 + 1) }
-        )
-        return (FileDiff(change: change, hunks: [hunk]), lines)
     }
 
     /// Decodes a new file for its diff, or says why it has no lines: larger than Review reads (it may
@@ -633,105 +396,6 @@ package final class ReviewStore {
     }
 
     // MARK: - Files
-
-    /// Shows the diff of a changed file; an untracked one opens the UNVERSIONED group and an agent file
-    /// SYNCED FILES, as a link or a note leading to it does.
-    package func select(_ path: String) {
-        if let file = targetFiles.first(where: { $0.path == path }) { showProject(of: file) }
-        if !files.contains(where: { $0.path == path }), agentFiles.file(path) != nil {
-            setAgentFilesOpen(true)
-            showAgentFile(path)
-            return
-        }
-        show(path, opensGroup: true)
-    }
-
-    /// Shows the first file of the list when the file shown left it, as another project was picked; a synced file
-    /// stays.
-    func keepSelectionShown() {
-        guard let path = pickedFile ?? selection?.file.path, !files.contains(where: { $0.path == path }),
-            agentFiles.file(path) == nil
-        else { return }
-        let open = openUnversioned
-        if let file = files.first(where: { $0.kind != .untracked || open.contains(unversionedGroup(of: $0)) }) {
-            show(file.path, opensGroup: false)
-            return
-        }
-        selectTask?.cancel()
-        pickedFile = nil
-        selection = nil
-    }
-
-    private func show(_ path: String, opensGroup: Bool) {
-        guard let file = files.first(where: { $0.path == path }), let diff = diffs[path], let target else { return }
-        if opensGroup, file.kind == .untracked { setUnversionedOpen(true, group: unversionedGroup(of: file)) }
-        selectTask?.cancel()
-        rememberPosition(file: path)
-        let commit = comparison.commit
-        if commit != nil { memory.openCommits[Self.key(target)]?.file = path }
-        let showsPictures = Self.showsPictures(file)
-        if !showsPictures, let cached = fileLines[path] ?? (file.kind == .deleted ? [] : nil) {
-            pickedFile = nil
-            selection = ReviewSelection(file: file, diff: diff, newFileLines: cached, commit: commit?.hash)
-            return
-        }
-        // A load ending before the lines are read keeps this file, not the one still shown.
-        pickedFile = path
-        selectTask = Task { [weak self] in
-            guard let self else { return }
-            let isText = file.unreadable == nil
-            let lines =
-                if let commit {
-                    await self.commitLines(path, of: commit, in: target, isText: isText)
-                } else {
-                    await self.readLines(path, in: target.path, isText: isText)
-                }
-            let pictures = showsPictures ? await self.readPictures(of: file, in: target, commit: commit) : nil
-            // Re-check after await: another file, copy or commit may have been picked meanwhile.
-            guard !Task.isCancelled, self.target === target, self.comparison.commit == commit,
-                self.files.contains(file)
-            else { return }
-            self.pickedFile = nil
-            if let lines { self.fileLines[path] = lines }
-            self.selection = ReviewSelection(
-                file: file,
-                diff: diff,
-                newFileLines: lines,
-                commit: commit?.hash,
-                pictures: pictures
-            )
-        }
-    }
-
-    /// Shows the diff of a changed agent file: its lines were read with the list.
-    ///
-    /// An unreadable one has none, so the diff empties rather than keep the file shown before.
-    private func showAgentFile(_ path: String) {
-        guard let file = agentFiles.file(path) else { return }
-        let read = agentDiffs[path]
-        guard read != nil || agentFiles.unreadable.contains(path) else { return }
-        selectTask?.cancel()
-        rememberPosition(file: path)
-        pickedFile = nil
-        selection = read.map { ReviewSelection(file: file, diff: $0.diff, newFileLines: $0.lines) }
-    }
-
-    func readLines(_ path: String, in folder: URL, isText: Bool) async -> [String]? {
-        guard isText else { return nil }
-        do {
-            guard let data = try await services?.readFile(folder.appending(path: path)) else { return nil }
-            return await Self.utf8Lines(of: data)
-        } catch {
-            Self.log.error("Review failed to read a file", error: error)
-            return nil
-        }
-    }
-
-    /// The lines of UTF-8 file contents, `nil` when they are not UTF-8; decoded off the main actor.
-    @concurrent
-    private nonisolated static func utf8Lines(of data: Data) async -> [String]? {
-        String(data: data, encoding: .utf8).map(lines(of:))
-    }
 
     /// Splits file contents into lines as git counts them: no extra line after a final newline, no `\r`.
     nonisolated static func lines(of text: String) -> [String] {
@@ -815,4 +479,12 @@ package enum ReviewWording {
     package static func mergeOfflineDetail(_ machine: String) -> String {
         "Merge and Push run on \(machine), so they wait for the connection. They are not queued."
     }
+}
+
+extension ReviewStore: ReviewChangesDelegate {}
+
+/// The changes of a copy, by its normalized path, or of a commit in it.
+private struct ReviewChangesKey: Hashable {
+    var copy: String
+    var commit: ReviewDiffTab.ShownCommit?
 }

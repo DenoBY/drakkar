@@ -12,9 +12,9 @@ import Foundation
 ///
 /// A tool, not a check (``Scenarios/tools``): `Scripts/promo.sh <folder>` runs it and writes `promo.mp4` with
 /// `promo.timeline.json`, which the post-processing turns into the finished films. Every claude is ``ReplayClaude``
-/// with `Scripts/replay/promo.py`: a short Claude Code session replayed with the hooks a real one sends, so each take is
-/// the same and takes a few minutes. The projects live in `~/Projects` (``SiteShotsScenario/realHome``) for paths that
-/// read as on any Mac, marked as the run's own as the site's shots mark theirs.
+/// with `Scripts/replay/promo.py`: a short Claude Code session replayed with the hooks a real one sends, so each take
+/// is the same and takes a few minutes. The projects live in `~/Projects` (``SiteShotsScenario/realHome``) for paths
+/// that read as on any Mac, marked as the run's own as the site's shots mark theirs.
 enum PromoScenario {
     /// The workspaces of bookmarks as the film opens, and what each claude was asked.
     enum Agent: CaseIterable {
@@ -444,7 +444,8 @@ enum PromoScenario {
         return panel
     }
 
-    /// Opens Review of health-endpoint once, so what it asks the first time is answered before the film.
+    /// Opens a diff of health-endpoint from the Changes panel once, so what it asks the first time is answered before
+    /// the film, and closes both: the film opens them itself.
     private static func visitReview(_ site: Site, s: ScenarioContext) async throws {
         let health = try s.found(site.workspaces[.health], "health-endpoint")
         let tab = try s.found(site.project.tabState.tab(for: health), "the tab of health-endpoint")
@@ -455,14 +456,22 @@ enum PromoScenario {
             try s.user.choose("View", "Review", in: site.window)
         } expect: {
             try s.check(
-                site.project.viewState.mode == .review,
-                "the Review mode",
-                got: "\(site.project.viewState.mode)"
+                site.project.viewState.isChangesPanelShown,
+                "the Changes panel shown",
+                got: "hidden"
             )
             _ = try s.ui.changedFileRow("bookmarks/app.py", in: site.window)
         }
+        try await s.step("Click bookmarks/app.py in CHANGED FILES") {
+            try s.user.press(try s.ui.changedFileRow("bookmarks/app.py", in: site.window))
+        } expect: {
+            let diff = try s.ui.diffView(in: site.window)
+            try s.check(diff.rows.contains { $0.line?.kind == .added }, "added lines in the diff", got: "none")
+        }
+        // The question about the language servers comes over the diff once the file shows.
         try await Task.sleep(for: .seconds(2))
         try await SiteShotsScenario.dismissLanguageServers(in: site.window, s: s)
+        try await SiteShotsScenario.closeReview(site.project, in: site.window, s: s)
     }
 
     /// Holds the window's notices from now to the end of the film, as a pointer resting on them does.

@@ -4,7 +4,7 @@ import DrakkarModel
 import DrakkarState
 
 /// The Git screens: Commit, the branch menu's actions and the Git log panel, whose commits open in Review and whose
-/// commits' files open in tabs of their own.
+/// commits' files open in the preview tab of diffs.
 ///
 /// The composition root creates one and installs it as ``WindowParts/git``; each project gets
 /// its own scenarios and log model, made when first needed.
@@ -117,21 +117,29 @@ package final class GitFeature {
         hooks?.perform(.reviewCommit(host(of: project), commit, file: path, parent: parent))
     }
 
-    /// Opens a file of a commit of the Git log: in a tab of its own, or in Review of the commit while the window shows
-    /// Review.
+    /// Opens a file of a commit of the Git log in the preview tab of diffs, the keyboard going to it; the Changes panel
+    /// stays on what it shows.
     ///
     /// - Parameters:
     ///   - project: The project of the Git log.
     ///   - commit: The commit.
     ///   - path: The file's path in the commit's repository.
     ///   - parent: The parent of a merge commit to show it against; `nil` for its first parent.
-    package func openFile(_ project: ProjectStore, commit: Commit, path: String, parent: String? = nil) {
+    ///   - keeps: Keeps its tab: the next file opens in another one.
+    package func openFile(
+        _ project: ProjectStore,
+        commit: Commit,
+        path: String,
+        parent: String? = nil,
+        keeps: Bool = false
+    ) {
         let window = host(of: project)
-        if window.viewState.mode == .review {
-            openInReview(project, commit: commit, path: path, parent: parent)
-            return
+        window.tabState.openCommitFile(CommitFileTab(commit: commit, path: path, parent: parent), keeps: keeps)
+        // The preview tab in front already takes the next file without coming forward.
+        DispatchQueue.main.async { [weak window] in
+            guard let window else { return }
+            ProjectWindowController.holding(window)?.focusTab(of: window)
         }
-        window.tabState.openCommitFile(CommitFileTab(commit: commit, path: path, parent: parent))
     }
 
     /// The Git log of a project, for the harness and the panel.

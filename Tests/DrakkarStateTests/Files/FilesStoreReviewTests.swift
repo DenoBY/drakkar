@@ -105,19 +105,41 @@ struct FilesStoreReviewTests {
         #expect(session.texts.withLock { $0[path(project, "a.py")] } == edited)
     }
 
+    @Test("A definition that comes once Review shows another file goes nowhere, also through a tab of the file")
+    func lateAnswer() async throws {
+        let (store, project) = await makeStore()
+        let document = store.open("a.py", in: project.main.path)
+        #expect(await eventually { document.languageServer.status == .ready("pyright") })
+        let file = reviewed(project)
+        await store.languages.holdInReview(file)
+        answerRun(project)
+        let session = try #require(servers.current)
+        let pauses = HeldPauses()
+        session.definitionPause.withLock { $0 = pauses }
+
+        let answer = Task { await store.languages.definition(in: file, at: position, quietly: false) }
+        #expect(await eventually { pauses.isWaiting })
+        await store.languages.holdInReview(
+            ReviewedFile(copy: project.main.path, path: "b.py", text: "def run():\n    pass\n")
+        )
+        session.definitionPause.withLock { $0 = nil }
+        pauses.release()
+        #expect(await answer.value == nil)
+    }
+
     @Test("Leaving Review's file closes it on the server unless a tab has it open")
     func releaseCloses() async throws {
         let (store, project) = await makeStore()
         await store.languages.holdInReview(reviewed(project))
         let session = try #require(servers.current)
-        await store.languages.releaseReviewedFile()
+        await store.languages.releaseReviewedFile(reviewed(project))
         #expect(session.closed.withLock { $0 } == [path(project, "a.py")])
         #expect(store.languages.reviewServerStatus == .none)
 
         await store.languages.holdInReview(reviewed(project))
         let document = store.open("a.py", in: project.main.path)
         #expect(await eventually { document.languageServer.status == .ready("pyright") })
-        await store.languages.releaseReviewedFile()
+        await store.languages.releaseReviewedFile(reviewed(project))
         #expect(session.closed.withLock { $0 } == [path(project, "a.py")])
 
         // A tab that closes under Review leaves the file to the next question, which opens it again.
@@ -158,9 +180,27 @@ struct FilesStoreReviewTests {
         #expect(servers.starts.withLock { $0 } == 2)
     }
 
-    @Test("The crashes of a server only Review holds count: the fifth in a row ends the restarts")
-    func reviewCrashesCount() async {
+    @Test("The crashes of a server only Review holds count: the fifth in a row ends the restarts until the menu asks")
+    func reviewCrashesCount() async throws {
         let (store, project) = await makeStore()
+        await crashForGood(store, project)
+        #expect(await store.languages.definition(in: reviewed(project), at: position, quietly: true) == nil)
+        #expect(servers.sessions.withLock { $0.count } == RestartPolicy.limit)
+
+        _ = await store.languages.definition(in: reviewed(project), at: position, quietly: false)
+        #expect(servers.sessions.withLock { $0.count } == RestartPolicy.limit + 1)
+        #expect(store.languages.reviewServerStatus == .ready("pyright"))
+        answerRun(project)
+        let target = try #require(await store.languages.definition(in: reviewed(project), at: position, quietly: false))
+        #expect(target.path == "b.py")
+        // The crashes are forgotten: another one is restarted again.
+        await servers.crash()
+        #expect(await eventually { servers.sessions.withLock { $0.count } == RestartPolicy.limit + 2 })
+        #expect(await eventually { store.languages.reviewServerStatus == .ready("pyright") })
+    }
+
+    /// Holds `a.py` and crashes its server until it is not started again on its own.
+    private func crashForGood(_ store: FilesStore, _ project: ProjectStore) async {
         await store.languages.holdInReview(reviewed(project))
         for crash in 1...RestartPolicy.limit {
             #expect(await eventually { servers.sessions.withLock { $0.count } == crash })
@@ -169,7 +209,115 @@ struct FilesStoreReviewTests {
         }
         let crashed = LanguageStatus.crashedRepeatedly("pyright", reason: "exited")
         #expect(await eventually { store.languages.reviewServerStatus == crashed })
-        #expect(await store.languages.definition(in: reviewed(project), at: position, quietly: false) == nil)
-        #expect(servers.sessions.withLock { $0.count } == RestartPolicy.limit)
+    }
+
+    @Test("Letting go of a file leaves another one held meanwhile")
+    func releaseLeavesAnotherFile() async throws {
+        let (store, project) = await makeStore()
+        let other = ReviewedFile(copy: project.main.path, path: "b.py", text: "def run():\n    pass\n")
+        await store.languages.holdInReview(reviewed(project))
+        await store.languages.holdInReview(other)
+        await store.languages.releaseReviewedFile(reviewed(project))
+        #expect(store.languages.reviewHold?.file == other)
+        #expect(store.languages.reviewServerStatus == .ready("pyright"))
+    }
+
+    // MARK: - Why a ⌘-click cannot go
+
+    @Test("A ⌘-click is not refused while the server answers, nor for a file Review does not hold")
+    func noRefusal() async {
+        let (store, project) = await makeStore()
+        await store.languages.holdInReview(reviewed(project))
+        #expect(store.languages.definitionRefusal(in: reviewed(project)) == nil)
+        await servers.crash()
+        let other = ReviewedFile(copy: project.main.path, path: "b.py", text: "")
+        #expect(store.languages.definitionRefusal(in: other) == nil)
+    }
+
+    @Test("Without an installed server the refusal names the language and what to install")
+    func refusedWithoutServer() async {
+        let project = await harness.open()
+        project.allowLanguageServers()
+        let missing = CountingServers(installed: false)
+        let store = FilesStore(
+            project: project,
+            services: FilesServices(files: files, languageServers: { _ in missing })
+        )
+        files.put(project.main.path.appending(path: "a.py"), text)
+        await store.languages.holdInReview(reviewed(project))
+        let refusal = store.languages.definitionRefusal(in: reviewed(project))
+        #expect(refusal == .noServer(server: "pyright", language: "Python"))
+        #expect(refusal?.title == "No language server for Python")
+        #expect(refusal?.detail == "Install pyright: Settings › Languages")
+        #expect(refusal?.passes == false)
+    }
+
+    @Test("A server that failed to start is refused as stopped")
+    func refusedAfterFailedStart() async {
+        let (store, project) = await makeStore()
+        servers.failsNextStart.withLock { $0 = .reportedLater }
+        await store.languages.holdInReview(reviewed(project))
+        #expect(store.languages.definitionRefusal(in: reviewed(project)) == .stopped(server: "pyright"))
+        #expect(store.languages.definitionRefusal(in: reviewed(project))?.title == "pyright stopped")
+        #expect(store.languages.definitionRefusal(in: reviewed(project))?.passes == false)
+    }
+
+    @Test("Crashed for good, the server is refused as stopped")
+    func refusedAfterCrashes() async {
+        let (store, project) = await makeStore()
+        await crashForGood(store, project)
+        #expect(store.languages.definitionRefusal(in: reviewed(project)) == .stopped(server: "pyright"))
+    }
+
+    @Test("Stopped by the pool, the server is refused as stopped")
+    func refusedAfterPoolStop() async {
+        let (store, project) = await makeStore()
+        await store.languages.holdInReview(reviewed(project))
+        await servers.evict()
+        #expect(await eventually { store.languages.reviewServerStatus == .stoppedByPool("pyright") })
+        #expect(store.languages.definitionRefusal(in: reviewed(project)) == .stopped(server: "pyright"))
+    }
+
+    @Test("While a crashed server waits out its pause the refusal says it is starting")
+    func refusedWhileRestarting() async {
+        let pauses = HeldPauses()
+        let (store, project) = await makeStore(pauses: pauses)
+        await store.languages.holdInReview(reviewed(project))
+        await servers.crash()
+        #expect(await eventually { pauses.isWaiting })
+        let refusal = store.languages.definitionRefusal(in: reviewed(project))
+        #expect(refusal == .waits(server: "pyright", isIndexing: false))
+        #expect(refusal?.passes == true)
+        pauses.release()
+        #expect(await eventually { store.languages.definitionRefusal(in: reviewed(project)) == nil })
+    }
+
+    @Test("A tab of the file with edits not saved is the reason, by its name; saved, there is none")
+    func refusedWhileUnsaved() async {
+        let (store, project) = await makeStore()
+        let document = store.open("a.py", in: project.main.path)
+        #expect(await eventually { document.languageServer.status == .ready("pyright") })
+        await store.languages.holdInReview(reviewed(project))
+        #expect(store.languages.definitionRefusal(in: reviewed(project)) == nil)
+        store.edited(document, text: "from b import run\n\nrun()\n")
+        let refusal = store.languages.definitionRefusal(in: reviewed(project))
+        #expect(refusal == .unsaved(file: "a.py"))
+        #expect(refusal?.title == "Save a.py first")
+        store.edited(document, text: text)
+        #expect(await eventually { store.languages.definitionRefusal(in: reviewed(project)) == nil })
+    }
+
+    @Test("A file no server serves and a project that has not allowed its servers refuse nothing")
+    func silentRefusals() async {
+        let (waiting, project) = await makeStore(allowed: false)
+        await waiting.languages.holdInReview(reviewed(project))
+        #expect(waiting.languages.reviewServerStatus.isOff)
+        #expect(waiting.languages.definitionRefusal(in: reviewed(project)) == nil)
+
+        let services = FilesServices(files: files, languageServers: { _ in NoLanguageServers() })
+        let unserved = FilesStore(project: project, services: services)
+        await unserved.languages.holdInReview(reviewed(project))
+        #expect(unserved.languages.reviewServerStatus == .none)
+        #expect(unserved.languages.definitionRefusal(in: reviewed(project)) == nil)
     }
 }

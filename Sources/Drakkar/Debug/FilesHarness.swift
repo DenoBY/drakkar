@@ -13,7 +13,7 @@ import Foundation
 ///
 /// Run with `DRAKKAR_HARNESS=files`, `DRAKKAR_DEMO_ROOT=<a git repository with a
 /// .worktrees/fix-reattach worktree>`, `DRAKKAR_SUPPORT_DIR=<scratch folder>` and
-/// `DRAKKAR_HARNESS_STATE=<state>`: editor, notabs, changes, scrolled, lsp, link (⌘ held over
+/// `DRAKKAR_HARNESS_STATE=<state>`: editor, notabs, scrolled, lsp, link (⌘ held over
 /// `reconnect`: the definition link), quick, quickexcluded (Include
 /// excluded ticked), find, findempty, findbar, replace, conflict, deleted, diff (Show difference: Merge… with the
 /// places only the agent changed, added to or deleted and the one only you changed taken, two both changed waiting),
@@ -199,8 +199,6 @@ final class FilesHarness {
 
     private func apply(files: FilesStore, project: ProjectStore, window: NSWindow) async {
         switch state {
-        case "changes":
-            files.filter = .changes
         case "quick", "quickexcluded":
             files.setQuickOpenIncludesExcluded(state == "quickexcluded", in: files.active?.copy ?? files.copyPath)
             hooks.perform(.openFile(project))

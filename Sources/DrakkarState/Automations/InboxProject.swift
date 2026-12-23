@@ -61,7 +61,7 @@ protocol InboxProjectTabs: AnyObject {
     func activate(_ tab: TabModel)
     func addTab(in path: URL, kind: AgentKind, start: AgentStart?, activating: Bool) -> TabModel
     func removePane(_ pane: PaneModel, from tab: TabModel)
-    func close(_ tab: TabModel, answer: CloseAnswer)
+    func close(_ tab: TabModel, answer: CloseAnswer, canReopen: Bool)
     func keepsRetiredPane(_ id: UUID) -> Bool
 }
 

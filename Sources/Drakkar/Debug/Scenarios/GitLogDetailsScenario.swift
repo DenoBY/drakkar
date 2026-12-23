@@ -51,6 +51,7 @@ enum GitLogDetailsScenario {
             "Sources/DrakkarUI/Workspaces/SidebarParts.swift",
             "Sources/DrakkarUI/Workspaces/WorkspacesSidebar+Menus.swift",
             "Sources/DrakkarUI/Git/CommitDiffTabView.swift",
+            "Sources/DrakkarUI/Git/CommitDiffHeaderFit.swift",
             "Sources/DrakkarUI/Git/GitFeature.swift",
             "Sources/DrakkarState/Git/CommitFileTab.swift",
             "Sources/DrakkarState/Git/CommitFileDiff.swift",
@@ -58,8 +59,9 @@ enum GitLogDetailsScenario {
         summary:
             "Git log details: a picked commit shows its body without the subject, paragraphs joined, lists and "
             + "trailers on their own lines, hash, author with email, date and In 2 branches; a click on its file opens "
-            + "the file's diff in a tab at the end of the strip, once; its row's menu opens it in Review of main with the "
-            + "commit chip, where a click on its file keeps Review, × brings main's changes back, a double-click opens "
+            + "the file's diff in a preview tab at the end of the strip, its hash beside the name; the file of another "
+            + "commit takes that tab, a double click keeps it, Changes staying on main's changes all the while; the "
+            + "commit's row menu opens it in Changes with the commit chip, × brings main's changes back, a double-click opens "
             + "another; "
             + "Review of the YOUR BRANCH row's menu then shows main's own changes without the chip"
     ) { s in
@@ -160,8 +162,12 @@ enum GitLogDetailsScenario {
         try await openInReview(hash, project: project, window: window, s: s)
     }
 
-    /// A click on a file of the commit opens its diff at the commit in a tab at the end of the strip: the window stays
-    /// in Workspaces with the Git log open; the same click again brings that tab forward, no second one.
+    /// A click on a file of the commit opens its diff at the commit in a preview tab at the end of the strip, the hash
+    /// beside its name.
+    ///
+    /// The window stays in Workspaces with the Git log open; the same click again brings that tab forward, no second
+    /// one. The same file of another commit takes the tab, a double click keeps it, and the next one
+    /// opens beside it; the Changes panel shows main's own changes all the while.
     private static func openFileTab(
         _ hash: String,
         project: ProjectStore,
@@ -183,6 +189,7 @@ enum GitLogDetailsScenario {
             try ScenarioCheckFailure.requireEqual(active.commitFile?.hash, hash, "the commit of the tab")
             try s.check(project.openTabs.last === active, "the tab last in the strip", got: "another place")
             try ScenarioCheckFailure.requireEqual(project.tabState.title(of: active), "receipt.txt", "the tab's title")
+            try requireCommitTab(hash, isPreview: true, in: window, s: s)
             let diff = try shownDiff(in: window, s: s)
             try s.check(diff.rows.contains { $0.line?.kind == .added }, "added lines in the diff", got: "none")
             try s.check(
@@ -201,10 +208,109 @@ enum GitLogDetailsScenario {
             try s.check(project.activeTab === tab, "the same tab in front", got: "another tab")
             try ScenarioCheckFailure.requireEqual(project.openTabs.count, count, "the tabs in the strip")
         }
+        try await otherCommitFile(hash, tab: try s.found(tab, "the file's tab"), project: project, window: window, s: s)
     }
 
-    /// The commit's row menu opens it in Review of main, which it is not part of; the chip names it, the Git log
-    /// stays open, × brings main's own changes back; a double-click opens the newer commit.
+    private static func otherCommitFile(
+        _ hash: String,
+        tab: TabModel,
+        project: ProjectStore,
+        window: NSWindow,
+        s: ScenarioContext
+    ) async throws {
+        let review = try s.found(s.app.store.reviews?.store(for: project), "the project's review")
+        let count = project.openTabs.count
+        let above = try await s.disk.hash(of: feature, in: project.main.path)
+        try await s.prepare("Add a line to \(readme.path) in main, uncommitted") {
+            try s.disk.write(readme.text, to: readme.path, in: project.main.path)
+        }
+        try await s.step("Choose View › Review") {
+            try s.user.choose("View", "Review", in: window)
+        } expect: {
+            try requireMainChanges(review, project: project, in: window, s: s)
+            try s.check(project.activeTab === tab, "the commit's file still in front", got: "another tab")
+        }
+        try await s.step("Click the commit “\(newer)”") {
+            try s.user.press(try s.ui.drawnRow(newer, inListLabeled: "Commits", in: window))
+        } expect: {
+            _ = try metaLabel(of: above, in: window, s: s)
+            _ = try logFileRow("receipt.txt", in: window, s: s)
+        }
+        try await s.step("Click receipt.txt in its files", within: .seconds(20)) {
+            try s.user.press(try logFileRow("receipt.txt", in: window, s: s))
+        } expect: {
+            try s.check(project.activeTab === tab, "the same tab in front", got: "another tab")
+            try ScenarioCheckFailure.requireEqual(tab.commitFile?.hash, above, "the commit of the tab")
+            try ScenarioCheckFailure.requireEqual(project.openTabs.count, count, "the tabs in the strip")
+            try requireCommitTab(above, isPreview: true, in: window, s: s)
+            try requireMainChanges(review, project: project, in: window, s: s)
+        }
+        await s.shot("commit-file-beside-changes", of: window)
+        try await s.step("Double-click receipt.txt: its tab stays") {
+            let row = try logFileRow("receipt.txt", in: window, s: s)
+            try s.user.doubleClick(at: try UIProbe.spot(of: row), in: window)
+        } expect: {
+            try s.check(!tab.isPreview, "the tab kept", got: "a preview")
+            try requireCommitTab(above, isPreview: false, in: window, s: s)
+        }
+        try await s.step("Click the commit “\(subject)”") {
+            try s.user.press(try s.ui.drawnRow(subject, inListLabeled: "Commits", in: window))
+        } expect: {
+            _ = try metaLabel(of: hash, in: window, s: s)
+            _ = try logFileRow("receipt.txt", in: window, s: s)
+        }
+        try await s.step("Click receipt.txt: a new tab beside the kept one", within: .seconds(20)) {
+            try s.user.press(try logFileRow("receipt.txt", in: window, s: s))
+        } expect: {
+            let active = try s.found(project.activeTab, "the tab in front")
+            try s.check(active !== tab && active.isPreview, "another tab, a preview", got: "the kept one")
+            try ScenarioCheckFailure.requireEqual(active.commitFile?.hash, hash, "the commit of the tab")
+            try ScenarioCheckFailure.requireEqual(tab.commitFile?.hash, above, "the commit of the kept tab")
+            try ScenarioCheckFailure.requireEqual(project.openTabs.count, count + 1, "the tabs in the strip")
+            // The diff takes the keyboard once it is read, which closes a menu opened before.
+            let diff = try shownDiff(in: window, s: s)
+            try s.check(diff.hasKeyboard, "the diff with the keyboard", got: s.ui.focus(in: window))
+            try requireMainChanges(review, project: project, in: window, s: s)
+        }
+    }
+
+    /// Fails unless the selected tab names receipt.txt with the short `hash` beside it, in italics while a preview.
+    private static func requireCommitTab(
+        _ hash: String,
+        isPreview: Bool,
+        in window: NSWindow,
+        s: ScenarioContext
+    ) throws {
+        let tab = try s.found(
+            try s.ui.tabStrip(in: window).tabs.first { $0.isAccessibilitySelected() },
+            "the selected tab"
+        )
+        try ScenarioCheckFailure.requireEqual(
+            tab.accessibilityLabel(),
+            "receipt.txt \(GitText.short(hash))",
+            "the selected tab"
+        )
+        try ScenarioCheckFailure.requireEqual(s.ui.isPreview(tab), isPreview, "its name in italics")
+    }
+
+    /// Fails unless the Changes panel shows main's own changes, no commit.
+    private static func requireMainChanges(
+        _ review: ReviewStore,
+        project: ProjectStore,
+        in window: NSWindow,
+        s: ScenarioContext
+    ) throws {
+        try s.check(project.viewState.isChangesPanelShown, "the Changes panel", got: "hidden")
+        try s.check(review.target === project.main, "Changes of main", got: review.target?.name ?? "none")
+        try s.check(review.shownCommit == nil, "main's own changes", got: "a commit")
+        try ScenarioCheckFailure.requireEqual(review.files.map(\.path), [readme.path], "CHANGED FILES")
+        let lists = s.ui.views(in: window).compactMap { $0 as? ReviewFileList }
+        let rows = lists.flatMap { s.ui.changedFileRows(in: window, inside: $0) }.map(\.name)
+        try ScenarioCheckFailure.requireEqual(rows, ["\(readme.path) · modified"], "the rows of CHANGED FILES")
+    }
+
+    /// The commit's row menu opens it in the Changes panel of main, which it is not part of; the chip names it, the Git
+    /// log and the tab in front stay, × brings main's own changes back; a double-click opens the newer commit.
     private static func openInReview(
         _ hash: String,
         project: ProjectStore,
@@ -212,6 +318,7 @@ enum GitLogDetailsScenario {
         s: ScenarioContext
     ) async throws {
         let review = try s.found(s.app.store.reviews?.store(for: project), "the project's review")
+        let front = project.activeTabID
         try await s.step("Right-click the commit “\(subject)”") {
             try s.user.rightClick(at: try rowPoint(subject, in: window, s: s), in: window)
         } expect: {
@@ -221,12 +328,12 @@ enum GitLogDetailsScenario {
         try await s.step("Choose Open in Review", within: .seconds(20)) {
             try s.user.press(try s.ui.menuItem("Open in Review", in: window))
         } expect: {
-            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .review, "the mode")
+            try s.check(project.viewState.isChangesPanelShown, "the Changes panel", got: "hidden")
             try s.check(project.viewState.isGitLogOpen, "the Git log still open", got: "closed")
             try ScenarioCheckFailure.requireEqual(review.shownCommit?.hash, hash, "the commit Review shows")
             try s.check(review.target === project.main, "Review of main, the copy in front", got: "another copy")
             try ScenarioCheckFailure.requireEqual(review.files.map(\.path), ["receipt.txt"], "CHANGED FILES")
-            try s.check(review.selection?.newFileLines != nil, "receipt.txt shown", got: "nothing shown")
+            try ScenarioCheckFailure.requireEqual(project.activeTabID, front, "the tab in front")
             _ = try closeButton(in: window, s: s)
             // Read-only, without notes: no footer.
             try s.check(!review.showsFooter, "no footer", got: "a footer")
@@ -234,14 +341,23 @@ enum GitLogDetailsScenario {
         await s.shot("commit-in-review", of: window)
 
         let tabs = project.openTabs.count
-        try await s.step("Click receipt.txt in the Git log while Review shows the commit") {
-            try s.user.press(try logFileRow("receipt.txt", in: window, s: s))
+        try await s.step("Click receipt.txt in CHANGED FILES of the commit") {
+            let list = try s.found(
+                s.ui.views(in: window).lazy.compactMap { $0 as? ReviewFileList }.first,
+                "CHANGED FILES"
+            )
+            let row = s.ui.changedFileRows(in: window, inside: list).first { $0.name.hasPrefix("receipt.txt · ") }
+            try s.user.press(try s.found(row, "receipt.txt in CHANGED FILES"))
         } expect: {
-            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .review, "the mode")
+            try s.check(project.viewState.isChangesPanelShown, "the Changes panel", got: "hidden")
             try ScenarioCheckFailure.requireEqual(review.shownCommit?.hash, hash, "the commit Review shows")
             try ScenarioCheckFailure.requireEqual(review.selection?.file.path, "receipt.txt", "the file shown")
+            try s.check(review.selection?.newFileLines != nil, "receipt.txt read", got: "not yet")
+            // The preview of the Git log's file gives its place.
             try ScenarioCheckFailure.requireEqual(project.openTabs.count, tabs, "the tabs in the strip")
+            try requireCommitTab(hash, isPreview: true, in: window, s: s)
         }
+        await s.shot("commit-file-from-changes", of: window)
 
         try await s.step("Press × on the commit chip") {
             try s.user.press(try closeButton(in: window, s: s))
@@ -267,13 +383,8 @@ enum GitLogDetailsScenario {
         window: NSWindow,
         s: ScenarioContext
     ) async throws {
-        try await s.prepare("Add a line to \(readme.path) in main, uncommitted") {
-            try s.disk.write(readme.text, to: readme.path, in: project.main.path)
-        }
-        try await s.step("Press ⌘1 (Workspaces)") {
-            try s.user.press("1", .command, in: window)
+        try await s.step("Look at the YOUR BRANCH row") {
         } expect: {
-            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .workspaces, "the mode")
             try ScenarioCheckFailure.requireEqual(project.main.additions, 1, "main's added lines")
             try s.check(UIProbe.isOnScreen(try mainRow(in: window, s: s)), "the YOUR BRANCH row on screen", got: "off")
             try ScenarioCheckFailure.requireEqual(review.shownCommit?.subject, newer, "the commit Review shows")
@@ -286,12 +397,11 @@ enum GitLogDetailsScenario {
         try await s.step("Choose Review") {
             try s.user.press(try s.ui.menuItem("Review", in: window))
         } expect: {
-            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .review, "the mode")
+            try s.check(project.viewState.isChangesPanelShown, "the Changes panel", got: "hidden")
             try s.check(review.shownCommit == nil, "Review on main's own changes", got: "a commit")
             try s.check(review.target === project.main, "Review of main", got: "another copy")
             try ScenarioCheckFailure.requireEqual(review.comparison, .uncommitted, "the comparison")
             try ScenarioCheckFailure.requireEqual(review.files.map(\.path), [readme.path], "CHANGED FILES")
-            try s.check(review.selection?.newFileLines != nil, "\(readme.path) shown", got: "nothing shown")
             try s.check((try? closeButton(in: window, s: s)) == nil, "no commit chip", got: "the commit chip")
         }
         await s.shot("row-review", of: window)
@@ -307,7 +417,7 @@ enum GitLogDetailsScenario {
         )
     }
 
-    /// The row of `path` in the files of the commit the Git log shows, not in Review's CHANGED FILES.
+    /// The row of `path` in the files of the commit the Git log shows, not in CHANGED FILES of the Changes panel.
     static func logFileRow(
         _ path: String,
         in window: NSWindow,
@@ -333,16 +443,16 @@ enum GitLogDetailsScenario {
         try s.found(s.ui.views(in: window).compactMap { $0 as? DiffView }.first(where: UIProbe.isOnScreen), "a diff")
     }
 
-    /// The middle of the log's row `name`, in window coordinates.
+    /// The middle of what shows of the log's row `name`, wider than its list beside Changes, in window coordinates.
     private static func rowPoint(_ name: String, in window: NSWindow, s: ScenarioContext) throws -> NSPoint {
         let row = try s.ui.drawnRow(name, inListLabeled: "Commits", in: window)
         let element = try s.found(row.object as? NSAccessibilityElement, "the row's element")
         let list = try s.found(element.accessibilityParent() as? NSView, "the list drawing the row")
-        let frame = element.accessibilityFrameInParentSpace()
+        let frame = element.accessibilityFrameInParentSpace().intersection(list.visibleRect)
         return list.convert(NSPoint(x: frame.midX, y: frame.midY), to: nil)
     }
 
-    /// The × of the commit chip in Review's header.
+    /// The × of the commit chip in the Changes panel.
     private static func closeButton(in window: NSWindow, s: ScenarioContext) throws -> ChromeButton {
         try s.found(
             s.ui.views(in: window).compactMap { $0 as? ChromeButton }.first {

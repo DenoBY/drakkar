@@ -1,4 +1,5 @@
 import DrakkarModel
+import DrakkarServices
 import DrakkarTestSupport
 import Foundation
 import Testing
@@ -47,6 +48,19 @@ struct PlaceRowMenuTests {
         await fixture.server.client.disconnect()
     }
 
+    @Test("The tabs of a server's place come back without closing the panels of the project's tab")
+    func restoredPlaceKeepsThePanels() async throws {
+        let fixture = try await fixture()
+        let view = fixture.project.viewState
+        view.restoreRightPanels(["changes", "ask"])
+
+        fixture.place.restore(ProjectLayout(root: fixture.place.project.root, workspaces: []))
+
+        #expect(view.isChangesPanelShown)
+        #expect(view.isAskPanelShown)
+        await fixture.server.client.disconnect()
+    }
+
     @Test("New tab of another place's row menu shows that place with the new tab in front")
     func newTabShowsThePlace() async throws {
         let fixture = try await fixture()
@@ -70,7 +84,7 @@ struct PlaceRowMenuTests {
         let project = fixture.project
         let place = fixture.place
         let placeTab = place.tabState.newTab(.shell)
-        project.viewState.show(.review)
+        project.viewState.show(.sessions)
 
         #expect(place.tabState.clickRow(place.main) == .showedTab)
 

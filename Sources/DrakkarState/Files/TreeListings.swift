@@ -13,7 +13,7 @@ protocol TreeListingsDelegate: AnyObject {
     /// Open file's Include excluded box.
     var quickOpenIncludesExcluded: Bool { get }
     func tree(of copy: URL) -> FileTree?
-    /// The folders of a copy Project shows.
+    /// The folders of a copy the tree shows.
     func shownFolders(in copy: URL) -> Set<String>
     func repositories(of copy: URL) -> [CopyRepository]
     /// Files changed on disk under the project, as the watch reported them.
@@ -45,20 +45,18 @@ extension ProjectStore: TreeListingsProject {}
 package final class TreeListings {
     /// What the tree knows about one copy.
     package struct Listing: Sendable, Hashable {
-        /// Files git lists, tracked and new; Open file, Changes and Expand all work from them.
+        /// Files git lists, tracked and new; Open file and Expand all work from them.
         package var files: [String] = []
         /// Ignored entries; a folder ends with `/`.
         package var ignored: [String] = []
         package var marks: [String: GitMark] = [:]
-        /// The lines each deleted file had, by path, for its `−N` in Changes.
-        package var deletions: [String: Int] = [:]
         /// The commit checked out, from git's status; `nil` before the first commit or the first status.
         package var head: String?
         /// The commit checked out in each project of a folder of several, by the project's prefix (`web/`).
         package var projectHeads: [String: String] = [:]
         /// The merge or rebase stopped in the copy with files git could not merge; `nil` otherwise.
         package var operation: GitOperation?
-        /// Folders read from disk for Project, by path without the trailing `/`; `""` is the root.
+        /// Folders read from disk, by path without the trailing `/`; `""` is the root.
         package var contents: [String: FolderRead] = [:]
         /// False until git's listing arrived.
         package var isLoaded = false
@@ -362,7 +360,6 @@ package final class TreeListings {
         let headBefore = listing.head
         if let status {
             listing.marks = status.marks
-            listing.deletions = status.deletions
             listing.head = status.head
             listing.projectHeads = status.heads
             listing.operation = status.operation
@@ -390,7 +387,6 @@ package final class TreeListings {
     /// What git's status says of a copy: its files' colours, its commit and a stop with unmerged files.
     private struct CopyStatus {
         var marks: [String: GitMark]
-        var deletions: [String: Int] = [:]
         var head: String?
         var operation: GitOperation?
         /// The commits of the projects of a folder of several, by prefix.
@@ -407,7 +403,6 @@ package final class TreeListings {
             if let root = status.rootSnapshot { operation = await self.operation(of: copy, status: root) }
             return CopyStatus(
                 marks: status.marks,
-                deletions: status.deletions,
                 head: status.head,
                 operation: operation,
                 heads: status.heads
@@ -417,7 +412,6 @@ package final class TreeListings {
             let snapshot = try await services.git.status(in: copy)
             return CopyStatus(
                 marks: Self.marks(snapshot),
-                deletions: await Self.deletedLines(of: snapshot, in: copy, git: services.git),
                 head: snapshot.head,
                 operation: await operation(of: copy, status: snapshot)
             )
@@ -448,22 +442,6 @@ package final class TreeListings {
         }
         for path in snapshot.ignored { marks[path] = .ignored }
         return marks
-    }
-
-    /// The lines each deleted file of `snapshot` had, by path; none when git cannot say, which is logged: the
-    /// rows show without their `−N`.
-    nonisolated static func deletedLines(of snapshot: StatusSnapshot, in folder: URL, git: any GitClient) async
-        -> [String: Int]
-    {
-        let deleted = snapshot.changes.filter { $0.kind == .deleted }.map(\.path)
-        guard !deleted.isEmpty else { return [:] }
-        do {
-            let stats = try await git.numstat(.workingTree, paths: deleted, in: folder)
-            return Dictionary(stats.compactMap { stat in stat.deletions.map { (stat.path, $0) } }) { first, _ in first }
-        } catch {
-            if !Task.isCancelled { Self.log.error("Lines of deleted files unreadable", error: error) }
-            return [:]
-        }
     }
 
     /// Lists a copy of several repositories: each by git, its paths behind its folder, and, when the root is
@@ -510,19 +488,16 @@ package final class TreeListings {
         let nested = repositories.map(\.prefix).filter { !$0.isEmpty }
         var status = ProjectsStatus()
         do {
-            try await withThrowingTaskGroup(of: (String, StatusSnapshot, [String: Int]).self) { group in
+            try await withThrowingTaskGroup(of: (String, StatusSnapshot).self) { group in
                 for repository in repositories {
                     group.addTask {
-                        let snapshot = try await git.status(in: repository.folder)
-                        let deletions = await Self.deletedLines(of: snapshot, in: repository.folder, git: git)
-                        return (repository.prefix, snapshot, deletions)
+                        (repository.prefix, try await git.status(in: repository.folder))
                     }
                 }
-                for try await (prefix, snapshot, deletions) in group {
+                for try await (prefix, snapshot) in group {
                     for (path, mark) in Self.marks(snapshot)
                     where !prefix.isEmpty || !nested.contains(where: { PathKey.isWithin(path, $0) }) {
                         status.marks[prefix + path] = mark
-                        if let lines = deletions[path] { status.deletions[prefix + path] = lines }
                     }
                     if prefix.isEmpty {
                         status.head = snapshot.head
@@ -544,8 +519,6 @@ package final class TreeListings {
     /// What git's status says of a copy of several repositories.
     struct ProjectsStatus {
         var marks: [String: GitMark] = [:]
-        /// The lines each deleted file had, by path in the folder.
-        var deletions: [String: Int] = [:]
         /// The root repository's commit; `nil` when the root is none.
         var head: String?
         /// The root repository's status, for a stop with unmerged files.

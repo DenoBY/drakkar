@@ -15,16 +15,17 @@ struct ReviewCopyMemoryTests {
             memory.pickedBases[key] = "main"
             memory.pickedProjects[key] = "api/"
             memory.comparisons[key] = .sinceBase
-            memory.lastFiles[key] = "a.swift"
+            memory.openCommits[key] = OpenCommit(commit: commit("a41c", "Add a"))
         }
 
         memory.forget("/a")
 
         #expect(memory.unversionedFolds["/a"] == nil && !memory.agentFilesFolds.isOpen(in: "/a"))
         #expect(memory.pickedBases["/a"] == nil && memory.pickedProjects["/a"] == nil)
-        #expect(memory.comparisons["/a"] == nil && memory.lastFiles["/a"] == nil)
+        #expect(memory.comparisons["/a"] == nil && memory.openCommits["/a"] == nil)
         #expect(memory.unversionedFolds["/b"] == [""] && memory.agentFilesFolds.isOpen(in: "/b"))
         #expect(memory.pickedBases["/b"] == "main" && memory.comparisons["/b"] == .sinceBase)
+        #expect(memory.openCommits["/b"] != nil)
     }
 
     @Test("An UNVERSIONED group opens and closes on its own; another group of the copy stays as it was")

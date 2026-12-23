@@ -206,7 +206,7 @@ enum WorkspaceNumbersScenario {
         try await s.prepare("A Review note on README.md of \(renamed)") {
             review.review(workspace)
             _ = try s.found(
-                review.notebook.addNote(path: "README.md", line: 1, onRemovedLine: false, code: "# shop", text: note),
+                review.addNote(path: "README.md", line: 1, onRemovedLine: false, code: "# shop", text: note),
                 "the note"
             )
         }

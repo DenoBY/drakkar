@@ -58,18 +58,63 @@ struct AskPanelTests {
         #expect(AskPanelText.liveLead(of: AskCode(path: "conn.py")) == nil)
     }
 
-    @Test("The field asks for a follow-up in a conversation, else about the selection or the project")
+    @Test("The field asks for a follow-up in a conversation, else about the selection, the file or the project")
     func placeholder() {
-        #expect(AskPanelText.placeholder(hasConversation: true, hasLiveCode: true) == "Ask a follow-up…")
-        #expect(AskPanelText.placeholder(hasConversation: false, hasLiveCode: true) == "Ask about the selection…")
-        #expect(AskPanelText.placeholder(hasConversation: false, hasLiveCode: false) == "Ask about the project…")
+        let lines = AskCode(path: "a.py", lines: 1...2)
+        let file = AskCode(path: "a.py")
+        #expect(AskPanelText.placeholder(hasConversation: true, liveCode: lines) == "Ask a follow-up…")
+        #expect(AskPanelText.placeholder(hasConversation: false, liveCode: lines) == "Ask about the selection…")
+        #expect(AskPanelText.placeholder(hasConversation: false, liveCode: file) == "Ask about this file…")
+        #expect(AskPanelText.placeholder(hasConversation: false, liveCode: nil) == "Ask about the project…")
     }
 
-    @Test("An answer under way tells the file it reads once it read one, else that it thinks")
-    func reading() {
-        #expect(AskPanelText.reading("tests/test_daemon.py") == "Reading tests/test_daemon.py")
-        #expect(AskPanelText.reading(nil) == "Thinking…")
+    @Test("An answer under way says that the agent reads files, else that it thinks")
+    func activity() {
+        #expect(AskPanelText.words(of: .readingFiles) == "Reading files…")
+        #expect(AskPanelText.words(of: .thinking) == "Thinking…")
         #expect(AskPanelText.notFound(.claude) == "claude not found in your PATH")
+    }
+
+    @Test("↵ sends the question and ⇧↵ breaks its line; neither ↵ nor ⌘↵ sends text an input method composes")
+    func returnKey() throws {
+        let window = OffscreenWindow(size: NSSize(width: 380, height: 200))
+        let input = AskInputView()
+        window.contentView = input
+        var sent: [String] = []
+        input.onSend = { sent.append($0) }
+        input.field.focus()
+        let editor = input.field.editor
+        editor.insertText("Why?", replacementRange: editor.selectedRange())
+        editor.keyDown(with: try Self.returnKey(.shift))
+        #expect(input.field.text == "Why?\n" && sent.isEmpty)
+        editor.keyDown(with: try Self.returnKey([]))
+        #expect(input.field.text == "Why?\n" && sent == ["Why?\n"])
+
+        editor.setMarkedText(
+            "に",
+            selectedRange: NSRange(location: 1, length: 0),
+            replacementRange: editor.selectedRange()
+        )
+        input.send()
+        editor.keyDown(with: try Self.returnKey([]))
+        #expect(sent.count == 1)
+    }
+
+    private static func returnKey(_ modifiers: NSEvent.ModifierFlags) throws -> NSEvent {
+        try #require(
+            NSEvent.keyEvent(
+                with: .keyDown,
+                location: .zero,
+                modifierFlags: modifiers,
+                timestamp: 0,
+                windowNumber: 0,
+                context: nil,
+                characters: "\r",
+                charactersIgnoringModifiers: "\r",
+                isARepeat: false,
+                keyCode: 36
+            )
+        )
     }
 
     @Test("A sent chip links its code's first line, says its place and has the whole path in its tooltip")

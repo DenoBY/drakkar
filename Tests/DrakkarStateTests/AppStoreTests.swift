@@ -329,7 +329,7 @@ struct ProjectStoreTests {
         harness.store.handle(ClaudeHookEvent(name: .stop, sessionID: pane.hookSession, agentID: pane.agentID))
         #expect(await eventually { harness.notifier.posted.withLock { $0.count } == 1 })
         #expect(harness.notifier.posted.withLock { $0.first?.body } == "Finished")
-        project.viewState.mode = .review
+        project.viewState.mode = .sessions
         tab.focusedPaneID = nil
         harness.store.showTab(id: tab.id.uuidString)
         #expect(project.viewState.mode == .workspaces)
@@ -421,7 +421,7 @@ struct ProjectStoreTests {
         let harness = Harness()
         let project = await harness.open()
         let shell = project.tabState.newTab(.shell)
-        project.tabState.openCustomTab(CustomTabContent(kind: "commit-diff", key: "k", title: "a.swift"))
+        project.tabState.showDiff(CustomTabContent(kind: "commit-diff", key: "k", title: "a.swift"))
         #expect(project.mainTabs.count == 1)
         #expect(project.mainNote == "uncommitted")
         project.tabState.openMain()
@@ -454,7 +454,7 @@ struct ProjectStoreTests {
         let harness = Harness(repository: FakeRepository(workspaces: ["ws-1"]))
         let project = await harness.open()
         project.tabState.newTab(.shell)
-        let diff = project.tabState.openCustomTab(CustomTabContent(kind: "commit-diff", key: "k", title: "a.swift"))
+        let diff = project.tabState.showDiff(CustomTabContent(kind: "commit-diff", key: "k", title: "a.swift"))
         let claude = project.tabState.newTab(.claude)
         project.tabState.open(project.workspaces[0])
         #expect(project.openTabs.last === diff)

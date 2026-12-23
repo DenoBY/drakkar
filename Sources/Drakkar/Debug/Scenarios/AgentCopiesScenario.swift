@@ -54,8 +54,8 @@ enum AgentCopiesScenario {
             "Sources/DrakkarState/Project/AgentCopyState.swift",
             "Sources/DrakkarState/Project/Worktrees/",
             "Sources/DrakkarState/Review/ProjectStore+ReviewTargets.swift",
-            "Sources/DrakkarUI/Review/ReviewView.swift",
-            "Sources/DrakkarUI/Review/ReviewHeader.swift",
+            "Sources/DrakkarUI/Review/ReviewDiffTabView.swift",
+            "Sources/DrakkarUI/Review/ReviewPanelView.swift",
             "Sources/DrakkarUI/Review/ReviewTargetMenu.swift",
             "Sources/DrakkarHost/Workspaces/AgentCopyFiller.swift",
             "Sources/DrakkarHost/Workspaces/AgentFileLinks+Run.swift",
@@ -161,10 +161,20 @@ enum AgentCopiesScenario {
         try await s.step("Click \(name)") {
             try s.user.press(try s.ui.sidebarButton(name, in: window))
         } expect: {
-            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .review, "the mode")
+            try s.check(project.viewState.isChangesPanelShown, "the Changes panel", got: "hidden")
             _ = try s.ui.reviewTargetChip(in: window)
+            // A copy ends with Delete alone: beside Open terminal here, or in its menu when both do not fit.
+            let button = try s.ui.finishButton(in: window)
+            try ScenarioCheckFailure.requireEqual(button.main.title, "Open terminal here", "the panel's last line")
+            let beside = (try? s.ui.button("Delete agent worktree…", in: window)) != nil
+            try s.check(
+                beside != button.hasMenu,
+                "Delete beside it or in its menu",
+                got: "\(beside), \(button.hasMenu)"
+            )
             try AgentStatusScenario.requireRings(0, in: window, s: s)
         }
+        await s.shot("line-agent-copy", of: window)
 
         try await s.step("Click the Review target chip") {
             try s.user.press(try s.ui.reviewTargetChip(in: window))
@@ -185,14 +195,6 @@ enum AgentCopiesScenario {
             s.user.pressInFocus("\u{1b}", [], in: window)
         } expect: {
             try s.check(s.ui.reviewTargets(in: window).isEmpty, "the list of targets closed", got: "still open")
-        }
-
-        try await s.step("Press ⌘1 (Workspaces)") {
-            try s.user.press("1", .command, in: window)
-        } expect: {
-            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .workspaces, "the mode")
-            _ = try s.ui.sidebarButton(name, in: window)
-            try AgentStatusScenario.requireRings(0, in: window, s: s)
         }
 
         try await s.step("Right-click \(name)") {

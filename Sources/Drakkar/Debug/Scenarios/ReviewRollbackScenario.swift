@@ -36,7 +36,8 @@ enum ReviewRollbackScenario {
             "Sources/DrakkarState/TreeNavigation.swift",
         ).adding(Scenarios.notices, Scenarios.hostFiles, Scenarios.hostReview),
         summary:
-            "Review two uncommitted files: CHANGED FILES, +3 −2, the header on the tab strip's line; "
+            "Review two uncommitted files: CHANGED FILES, +3 −2, the panel's header on the tab strip's line, the view "
+            + "switch whole over the diff; "
             + "⇧⌘C copies @notes.txt#L2, ⌥⇧⌘C the same with -line 2 as a diff block; "
             + "⌥⌘Z rolls back one block, the rest stays"
     ) { s in
@@ -53,7 +54,7 @@ enum ReviewRollbackScenario {
         try await s.step("Press ⌘4 (Review)") {
             try s.user.choose("View", "Review", in: window)
         } expect: {
-            try s.check(project.viewState.mode == .review, "the Review mode", got: "\(project.viewState.mode)")
+            try s.check(project.viewState.isChangesPanelShown, "the Changes panel", got: "hidden")
             _ = try s.ui.changedFileRow(notes, in: window)
             _ = try s.ui.changedFileRow(todo, in: window)
             // notes.txt: two lines changed (+2 −2); todo.txt: one line added (+1).
@@ -72,12 +73,12 @@ enum ReviewRollbackScenario {
                 "CHANGED FILES focused",
                 got: "\(s.ui.focus(in: window)) focused"
             )
-            try requireHeaderOnStripLine(in: window, s: s)
+            try requireHeaders(in: window, s: s)
         }
         await s.shot("review", of: window)
 
         for (title, mode) in [("Whole file", DiffMode.wholeFile), ("Changes", .changes)] {
-            try await s.step("Press \(title) in the header as VoiceOver does") {
+            try await s.step("Press \(title) over the diff as VoiceOver does") {
                 try s.user.press(try modeSegment(title, in: window, s: s))
             } expect: {
                 let diff = try s.ui.diffView(in: window)
@@ -139,13 +140,22 @@ enum ReviewRollbackScenario {
         await s.shot("rolled-back", of: window)
     }
 
-    /// Fails unless the header is as tall as the inner tab strip, with Whole file / Changes / Final as tall as the
-    /// compare switch and it and the counts on the strip's line, level with the rail icons.
+    /// Fails unless the panel's header is as tall as the inner tab strip with the target and the counts on its line,
+    /// level with the rail icons, and the line over the diff names the file and holds Whole file / Changes / Final
+    /// whole, as tall as the compare switch and in the middle of its height.
     @MainActor
-    private static func requireHeaderOnStripLine(in window: NSWindow, s: ScenarioContext) throws {
-        let modes = try s.found(modeSegment("Whole file", in: window, s: s).superview, "Whole file / Changes / Final")
-        let header = try s.found(modes.superview, "the review header")
-        try s.ui.requireStripHigh(header, in: window)
+    private static func requireHeaders(in window: NSWindow, s: ScenarioContext) throws {
+        let chip = try s.ui.reviewTargetChip(in: window)
+        let panelHeader = try s.found(chip.superview, "the panel's header")
+        try s.ui.requireStripHigh(panelHeader, in: window)
+        try s.ui.requireOnStripLine(chip, in: window)
+        let counts = panelHeader.subviews.filter { $0 is NSTextField && !$0.isHidden }
+        try s.check(!counts.isEmpty, "the counts in the panel's header", got: "no text")
+        for text in counts { try s.ui.requireOnStripLine(text, in: window) }
+
+        let (name, modes) = try s.ui.diffHeader(in: window)
+        try ScenarioCheckFailure.requireEqual(name, notes, "the name over the diff")
+        try UIProbe.requireWhole(modes, "Whole file / Changes / Final")
         // As the compare switch: 24-point segments in a track of 2-point padding and a 1-point border.
         let wanted = DesignTokens.Size.s30
         try s.check(
@@ -153,20 +163,24 @@ enum ReviewRollbackScenario {
             "Whole file / Changes / Final \(wanted) tall, as the compare switch",
             got: "\(modes.frame.height)"
         )
-        try s.ui.requireOnStripLine(modes, in: window)
-        let texts = header.subviews.filter { $0 is NSTextField && !$0.isHidden }
-        try s.check(!texts.isEmpty, "the target's name and the counts in the header", got: "no text")
-        for text in texts { try s.ui.requireOnStripLine(text, in: window) }
+        let header = try s.found(modes.superview, "the line over the diff")
+        // Its bottom divider aside.
+        let middle = (header.bounds.height - 1) / 2
+        try s.check(
+            abs(modes.frame.midY - middle) <= 1,
+            "the switch in the middle of its line, \(middle)",
+            got: "\(modes.frame.midY)"
+        )
     }
 
-    /// The segment `title` of Whole file / Changes / Final in the review header.
+    /// The segment `title` of Whole file / Changes / Final over the diff.
     @MainActor
     private static func modeSegment(_ title: String, in window: NSWindow, s: ScenarioContext) throws -> NSView {
         try s.found(
             s.ui.views(in: window).first {
                 $0.accessibilityRole() == .radioButton && $0.accessibilityLabel() == title && UIProbe.isOnScreen($0)
             },
-            "the \(title) segment in the review header"
+            "the \(title) segment over the diff"
         )
     }
 }

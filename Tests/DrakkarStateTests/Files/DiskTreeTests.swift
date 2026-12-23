@@ -222,14 +222,12 @@ struct DiskTreeTests {
         #expect(store.folds(of: store.rows).canExpand == false)
     }
 
-    @Test("Without git: Changes is unavailable and tool folders count as ignored")
+    @Test("Without git, tool folders count as ignored")
     func plainFolder() async throws {
         let (store, project) = await makeStore(git: false)
         store.toggleExcludedShown()
         disk(project, ["node_modules/x.js", "index.html"], ignored: ["node_modules/"])
         await store.refresh(project.main.path)
-        store.filter = .changes
-        #expect(store.shownFilter == .project)
         #expect(row(store, "node_modules")?.mark == .ignored)
         #expect(row(store, "index.html")?.mark == nil)
     }

@@ -152,7 +152,7 @@ extension ProjectStore {
             if let saved = tab.savedLayout {
                 moved.append(MovedTab(title: saved.title, content: saved.content, workspace: workspace.path))
             }
-            tabState.close(tab, answer: .stop)
+            tabState.close(tab, answer: .stop, canReopen: false)
         }
         return moved
     }

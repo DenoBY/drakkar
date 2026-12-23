@@ -112,6 +112,8 @@
   .tab { position: relative; display: flex; align-items: center; gap: 8px; max-width: 240px; padding: 0 8px 0 14px; border-right: 1px solid var(--border-divider); font-size: var(--text-body-size); color: var(--text-body); white-space: nowrap; }
   .tab > .glyph { flex: none; width: 14px; display: flex; justify-content: center; color: var(--text-muted); }
   .tab .count { font: 400 var(--text-caption-size)/16px var(--font-sans); color: var(--text-muted); }
+  .tab.preview .name { font-style: italic; }
+  .tab .mark { font: 400 var(--text-mono-small-size)/16px var(--font-mono); color: var(--text-muted); }
   .tab.shell { color: var(--text-muted); }
   .newtab { flex: none; align-self: center; display: flex; align-items: center; justify-content: center; width: 28px; height: 26px; margin-left: 4px; border-radius: var(--radius-sm); color: var(--text-muted); }
   .newtab .ic { width: 13px; height: 13px; }
@@ -128,6 +130,56 @@
   .panehead .path { font: 400 var(--text-mono-small-size)/16px var(--font-mono); color: var(--text-muted); }
   .panehead .status { margin-left: auto; }
   .term { flex: 1 1 auto; padding: 12px 16px; background: var(--term-background); color: var(--term-foreground); font: 400 var(--text-mono-label-size)/1.55 var(--font-mono); overflow: hidden; }
+
+  /* ── Right column (RightColumnView): Changes over Ask, a line between them to drag; either alone takes its height.
+       320 wide with Changes alone (280–560), 380 with Ask (300–560); Changes at least 220 tall, Ask 230 ── */
+  .rcol { flex: none; width: 320px; display: flex; flex-direction: column; min-height: 0; border-left: 1px solid var(--border-divider); }
+  .rcol.ask { width: 380px; }
+  .rcol > .changes, .rcol > .askpanel { flex: 1 1 0; width: auto; min-height: 0; border: 0; }
+  .rcol.both > .changes { flex: 0 0 45%; min-height: 220px; }
+  .rcol-line { position: relative; flex: none; height: 1px; background: var(--border-control); cursor: row-resize; }
+  .rcol-line::after { content: ""; position: absolute; inset: -4px 0; }
+
+  /* ── Changes panel (ReviewPanelView): head 36, the switch 8 12 6, CHANGED FILES 16 from the sides, last line 51 ── */
+  .changes { width: 320px; display: flex; flex-direction: column; background: var(--surface-sidebar); }
+  .ch-head { flex: none; display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px 0 8px; border-bottom: 1px solid var(--border-divider); }
+  .ch-target { display: flex; align-items: center; gap: 8px; min-width: 0; height: 28px; padding: 0 6px; border-radius: var(--radius-sm); }
+  .ch-target.on { background: var(--surface-selected); }
+  .ch-target .name { font: 400 var(--text-mono-row-size)/18px var(--font-mono); color: var(--text-primary); }
+  .ch-target .ic { color: var(--text-muted); }
+  .ch-target .fork { width: 13px; height: 13px; margin: 0 -2.5px; }
+  .ch-num { flex: none; margin-left: auto; font: 400 var(--text-mono-small-size)/16px var(--font-mono); color: var(--text-muted); }
+  .ch-num .add { color: var(--status-done); } .ch-num .del { color: var(--status-error); }
+  .ch-switch { flex: none; display: flex; padding: 8px 12px 6px; }
+  .ch-switch .seg { flex: 1 1 auto; min-width: 0; }
+  .ch-switch .seg button { flex: none; }
+  .ch-switch .seg .vs { flex: 1 1 0; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 0 8px 0 10px; }
+  .ch-switch .vs .mono { font-size: var(--text-mono-label-size); }
+  .ch-switch .seg.commit { flex: none; }
+  .ch-commit { display: flex; align-items: center; gap: 6px; padding: 0 4px 0 8px; border-radius: var(--radius-sm); background: var(--surface-pressed); font: 400 var(--text-mono-label-size)/16px var(--font-mono); color: var(--text-primary); }
+  .ch-commit .x { width: 16px; height: 16px; margin: 0; }
+  .ch-files { flex: 1 1 auto; min-height: 0; overflow: hidden; }
+  .ch-files .tree { padding: 8px 15px 4px 16px; }
+  .ch-none { flex: 1 1 auto; display: flex; align-items: center; justify-content: center; padding: 0 12px; text-align: center; color: var(--text-muted); }
+  .ch-foot { flex: none; display: flex; align-items: center; gap: 8px; height: 51px; padding: 0 12px; border-top: 1px solid var(--border-divider); background: var(--surface-chrome); font-size: var(--text-small-size); color: var(--text-body); }
+  .ch-foot .mark { flex: none; display: flex; align-items: center; width: 14px; margin-right: -8px; }
+  .ch-foot .say { flex: 1 1 0; min-width: 0; }
+  .ch-foot .btn.plain { color: var(--text-muted); }
+  .ch-foot .split, .ch-foot > .btn { flex: none; }
+  .notedot { flex: none; display: inline-block; width: 8px; height: 8px; border-radius: var(--radius-full); background: var(--accent); }
+
+  /* ── Diff in a tab (ReviewDiffTabView): line 36 with the name and the view switch, then the lines ── */
+  .diffhead { flex: none; display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 8px 0 14px; background: var(--surface-sidebar); border-bottom: 1px solid var(--border-divider); }
+  .diffhead > .name { font: 400 var(--text-mono-small-size)/16px var(--font-mono); color: var(--text-muted); }
+  .diffhead b { font-weight: 400; color: var(--text-body); }
+  .diffview { flex: 1 1 auto; min-height: 0; overflow: hidden; background: var(--surface-terminal); }
+  .diffview .diffline { white-space: pre; }
+  .diffview .diffline .no { flex: none; width: 34px; padding-right: 8px; }
+  .diffview .diffline .sg { flex: none; width: 24px; text-align: center; }
+  .diffview .diffline.sel { background: var(--diff-selection); }
+  .difffold { display: flex; align-items: center; justify-content: center; height: 24px; background: var(--surface-sidebar); font-size: var(--text-small-size); color: var(--text-muted); }
+  .diffnote { display: flex; align-items: center; gap: 10px; height: 38px; padding: 0 16px 0 90px; background: var(--surface-sidebar); color: var(--text-primary); }
+  .diffnote .acts { display: flex; gap: 4px; margin-left: auto; color: var(--text-muted); }
 
   /* ── Ask panel (AskPanelView): right slot 380 (300–560) on surface-sidebar, header 36, messages 12 14 14 and 14 apart,
        the field's area 10 12 8 with 6 between chip, field 64 and hint ── */
@@ -177,11 +229,10 @@
   .btn.icon:hover, .btn.icon.on { background: var(--surface-selected); color: var(--text-body); }
   /* Split button: the main part and ⌄ share one border; ⌄ opens its menu from itself, right edges aligned */
   .split { display: inline-flex; }
-  .split > .btn:first-child { height: 32px; border-radius: var(--radius-sm) 0 0 var(--radius-sm); color: var(--text-primary); }
-  .split > .more { display: flex; align-items: center; justify-content: center; width: 28px; height: 32px; border: 1px solid var(--border-control); border-left: 0; border-radius: 0 var(--radius-sm) var(--radius-sm) 0; color: var(--text-muted); }
+  .split > .btn:first-child { height: 30px; border-radius: var(--radius-sm) 0 0 var(--radius-sm); color: var(--text-primary); }
+  .split > .more { display: flex; align-items: center; justify-content: center; width: 28px; height: 30px; border: 1px solid var(--border-control); border-left: 0; border-radius: 0 var(--radius-sm) var(--radius-sm) 0; color: var(--text-muted); }
   .split > .more:hover, .split > .more.on { background: var(--surface-selected); background-clip: padding-box; }
-  .split.primary > .btn:first-child { height: 30px; border: 0; color: var(--on-accent); }
-  .split.primary > .more { height: 30px; }
+  .split.primary > .btn:first-child { border: 0; color: var(--on-accent); }
   .split.primary > .more, .split.primary > .more:hover { border: 0; margin-left: 1px; background: var(--accent); color: var(--on-accent); }
   .split.primary > .more.on { box-shadow: inset 0 0 0 32px var(--on-accent-shade); }
 
@@ -261,7 +312,7 @@
   .scroller.wide i { width: var(--size-scroller-knob-hover); border-radius: calc(var(--size-scroller-knob-hover) / 2); background: var(--scroller-knob-hover); }
 
   /* ── Find bar (⌘F; FindBar): row 38 on surface-sidebar, bottom divider; the editor's ⌄ Replace 22 at x 10, the field 8
-     after it (Review has no Replace: the field at x 10); field 320×28 r6, search icon 13, Aa W .* 24×22 mono 11.5;
+     after it (a diff has no Replace: the field at x 10); field 320×28 r6, search icon 13, Aa W .* 24×22 mono 11.5;
      the count mono 11.5 8 after the field; ↑ ↓ 24×22; × 26 at 16 from the right; Replace row 36 under it ── */
   .findbar { display: grid; grid-template-columns: auto 320px auto auto auto 1fr auto; grid-template-rows: 38px; align-items: center; padding: 0 16px 0 10px; background: var(--surface-sidebar); border-bottom: 1px solid var(--border-divider); }
   .findbar.replace { grid-template-rows: 38px 36px; }
@@ -290,7 +341,9 @@
 
   /* ── Menu / popover: padding 6, rows 28 r6, ✓ column 16, icon column 16, header 26 caps ── */
   .menu { display: flex; flex-direction: column; width: 260px; padding: 6px; border-radius: var(--radius-lg); background: var(--surface-chrome); border: 1px solid var(--border-control); box-shadow: var(--shadow-menu); }
-  .menu-head { display: flex; align-items: center; height: 26px; padding: 0 8px; font: 600 var(--text-caption-size)/16px var(--font-sans); letter-spacing: .1em; color: var(--text-muted); }
+  .menu-head { display: flex; align-items: center; height: 26px; padding: 0 8px; font: 600 var(--text-caption-size)/16px var(--font-sans); letter-spacing: .1em; color: var(--text-muted); white-space: nowrap; }
+  .menu-head .place { display: flex; align-items: center; gap: 6px; min-width: 0; margin-left: auto; padding-left: 8px; font: 400 var(--text-mono-small-size)/16px var(--font-mono); letter-spacing: 0; color: var(--text-body); }
+  .menu-head .place .ic { width: 12px; height: 12px; color: var(--status-remote); }
   .mi { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 8px; border-radius: var(--radius-sm); font-size: var(--text-body-size); color: var(--text-primary); }
   .mi.hl { background: var(--surface-selected); }
   .mi .tick { flex: none; width: 16px; text-align: center; font-size: var(--text-caption-size); color: var(--text-body); }
@@ -318,7 +371,7 @@
   /* ── Key hint line: mono-small muted, key first, " · " between ── */
   .hint { font: 400 var(--text-mono-small-size)/16px var(--font-mono); color: var(--text-muted); white-space: nowrap; }
 
-  /* ── Tree rows (Files, Review CHANGED FILES): 26 tall; chevron 10, 3, icon 16, 3, name; each level +16 ── */
+  /* ── Tree rows (Files, CHANGED FILES of the Changes panel): 26 tall; chevron 10, 3, icon 16, 3, name; each level +16 ── */
   .tree { display: flex; flex-direction: column; gap: 1px; padding: 0 8px; }
   .tree-head { display: flex; align-items: center; height: 26px; padding-left: 8px; margin-bottom: 4px; color: var(--text-muted); }
   .tree-head .caps { font: 600 var(--text-caption-size)/16px var(--font-sans); letter-spacing: .1em; }
@@ -333,6 +386,8 @@
   .tr > .ficon { flex: none; width: 16px; height: 16px; margin-right: 3px; color: var(--text-muted); }
   .tr .cnt { margin-left: 8px; font: 400 var(--text-mono-small-size)/16px var(--font-mono); color: var(--text-muted); }
   .tr .cnt .add { color: var(--status-done); } .tr .cnt .del { color: var(--status-error); }
+  .tr .cnt .notes { margin-right: 6px; color: var(--accent-text); }
+  .tr.dir .nm { font-weight: 600; color: var(--text-primary); }
   .tr.modified .nm { color: var(--status-working); }
   .tr.added .nm { color: var(--status-done); }
   .tr.untracked .nm, .tr.conflict .nm { color: var(--status-error); }
@@ -354,6 +409,8 @@
   .lrow .meta { flex: none; align-self: flex-start; margin-top: 7px; font: 400 var(--text-mono-small-size)/18px var(--font-mono); color: var(--text-muted); }
   .lrow.sel .meta { color: var(--text-body); }
   .pick { display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 8px; border-radius: var(--radius-sm); font-size: var(--text-small-size); color: var(--text-body); }
+  .tree-head { white-space: nowrap; }
+  .tree-head .pick { height: 24px; color: var(--text-body); }
   .pick b { font-weight: 500; color: var(--text-primary); }
   .pick:hover { background: var(--surface-selected); }
 
@@ -499,6 +556,10 @@
   <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5"/></symbol>
   <symbol id="i-review" viewBox="0 0 24 24"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2zM9 10h6M12 13V7M9 17h6"/></symbol>
   <symbol id="i-branch" viewBox="0 0 24 24"><path d="M6 3v12M21 6a3 3 0 1 1-6 0 3 3 0 0 1 6 0M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0M18 9a9 9 0 0 1-9 9"/></symbol>
+  <symbol id="i-merge" viewBox="0 0 24 24"><path d="M6 3v18M6 8a7 7 0 0 0 7 7h5M15 12l3 3-3 3"/></symbol>
+  <symbol id="i-push" viewBox="0 0 24 24"><path d="M12 20V8M6 14l6-6 6 6M4 4h16"/></symbol>
+  <symbol id="i-rollback" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5M4 9h11a5 5 0 0 1 0 10h-4"/></symbol>
+  <symbol id="i-worktree" viewBox="0 0 24 24"><path d="M8 5a2 2 0 1 1-4 0 2 2 0 0 1 4 0M20 5a2 2 0 1 1-4 0 2 2 0 0 1 4 0M14 19a2 2 0 1 1-4 0 2 2 0 0 1 4 0M6 7v1a4 4 0 0 0 4 4h4a4 4 0 0 0 4-4V7M12 12v5"/></symbol>
   <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 9.5a6 6 0 0 1 12 0c0 4.6 1.3 6.9 2.4 8H3.6C4.7 16.4 6 14.1 6 9.5ZM10 20.6a2.3 2.3 0 0 0 4 0"/></symbol>
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
   <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
@@ -553,13 +614,13 @@
     <li>Variant labels (<code>&lt;figcaption&gt;</code>, grey mono) belong to this page only: don't copy them into a draft.</li>
   </ul>
   <nav class="toc" aria-label="Blocks">
-    <a href="#window">Window</a><a href="#tabs">Tabs</a><a href="#sidebar-rows">Sidebar</a><a href="#buttons">Buttons</a><a href="#fields">Fields</a><a href="#find-bar">Find bar</a><a href="#menu">Menu</a><a href="#dialog">Dialogs</a><a href="#tree">Tree</a><a href="#list">List</a><a href="#settings">Settings</a><a href="#status">Statuses</a><a href="#spinner">Spinner</a><a href="#context-meter">Context meter</a><a href="#scroller">Scroller</a><a href="#notice">Notices</a><a href="#empty">Empty</a><a href="#hints">Hints</a><a href="#errors">Errors</a>
+    <a href="#window">Window</a><a href="#changes">Changes</a><a href="#diff-tab">Diff in a tab</a><a href="#tabs">Tabs</a><a href="#sidebar-rows">Sidebar</a><a href="#buttons">Buttons</a><a href="#fields">Fields</a><a href="#find-bar">Find bar</a><a href="#menu">Menu</a><a href="#dialog">Dialogs</a><a href="#tree">Tree</a><a href="#list">List</a><a href="#settings">Settings</a><a href="#status">Statuses</a><a href="#spinner">Spinner</a><a href="#context-meter">Context meter</a><a href="#scroller">Scroller</a><a href="#notice">Notices</a><a href="#empty">Empty</a><a href="#hints">Hints</a><a href="#errors">Errors</a>
   </nav>
 
   <!-- ═══════════════════════════════════════════════════════════════ -->
   <section class="kb" id="window">
     <div class="kb-label"><h2>Window</h2><span class="id">KIT: window</span></div>
-    <ul class="kb-note"><li>Title bar 40: traffic lights, project tabs (the active one on <code>surface-chrome</code>), «+»; on the right only the branch and the bell.</li><li>Left rail 40: Workspaces, Sessions, Backlog at the top; Scratch, Inbox, Git log at the bottom, 4 apart.</li><li>Sidebar 280 — only in Workspaces and Review.</li><li>Tab strip 36; the active tab is <code>surface-terminal</code> with a 2 px <code>accent</code> line on top.</li><li>Pane header 26.</li><li>Right rail (Workspaces and Review): Files ⇧⌘E, 4 below it Ask ⇧⌘A; one panel at a time in the right slot (Files only in Workspaces). An answer that came while Ask is hidden — a <code>done</code> dot on its button. The open panel — block window-ask.</li><li>Status bar 26, mono-small: location, <code>⎇ branch → target</code>; on the right the model and usage, the pane grid (only while resizing), the shell.</li><li>The first row of the rails, the sidebar and area headers sits on the tab strip's line (<code>padding-top: 3.5px</code>).</li><li>Ask panel (window-ask): 380 (edge 300–560) on <code>surface-sidebar</code>, the area on its left narrows; with no room for the sidebar too, the sidebar goes until Ask closes. Header 36: the title — the first question, 13 medium, cut — with <code>⌄</code> opens the conversations menu (block menu); <code>+</code> New conversation; no ×. Messages 14 apart, the last at the bottom: a question — <code>surface-chrome</code> box, radius 8, its sent chips on top; an answer — markdown 13/20, <code>path:line</code> links <code>code-link</code>. At the bottom: the live chip, the field 64 (<code>accent</code> with the keyboard), <code>⌘↵ ask · Esc to code</code>; no buttons.</li><li>Code chip 22, radius 4, mono-small, a file icon 13: sent — solid <code>border-control</code>; live (the selection now, goes with the next question) — dashed, <code>Selection ·</code> caption, × 16 at its end; no selection — no chip.</li></ul>
+    <ul class="kb-note"><li>Title bar 40: traffic lights, project tabs (the active one on <code>surface-chrome</code>), «+»; on the right only the branch and the bell.</li><li>Left rail 40: Workspaces, Sessions, Backlog at the top; Scratch, Inbox, Git log at the bottom, 4 apart.</li><li>Sidebar 280 — only in Workspaces.</li><li>Tab strip 36; the active tab is <code>surface-terminal</code> with a 2 px <code>accent</code> line on top.</li><li>Pane header 26.</li><li>Right rail — only in Workspaces: Files ⇧⌘E, Changes (the review icon, no key of its own; none in a folder without git), Ask ⇧⌘A, 4 apart. Changes and Ask open and close each by itself, both <code>surface-selected</code> while shown, and are kept for the next launch; Files takes the column alone and is hidden at launch. An answer that came while Ask is hidden — a <code>done</code> dot on its button.</li><li>Right column (window-ask): either panel alone takes its height; both share it, Changes on top, 45% by default, a <code>border-control</code> line between them to drag. At least 220 and 230: in a window too low for both Ask takes the whole column and the Changes button turns to <code>surface-selected-inactive</code> (class <code>on-hidden</code>) until Ask closes. Width 320 with Changes alone (280–560), 380 with Ask (300–560), 280 with Files.</li><li>Status bar 26, mono-small: location, <code>⎇ branch → target</code>; on the right the model and usage, the pane grid (only while resizing), the shell.</li><li>The first row of the rails, the sidebar and area headers sits on the tab strip's line (<code>padding-top: 3.5px</code>).</li><li>With no room for the sidebar beside the column, the sidebar goes until Changes and Ask close.</li><li>Ask panel on <code>surface-sidebar</code>: header 36: the title — the first question, 13 medium, cut — with <code>⌄</code> opens the conversations menu (block menu); <code>+</code> New conversation; no ×. Messages 14 apart, the last at the bottom: a question — <code>surface-chrome</code> box, radius 8, its sent chips on top; an answer — markdown 13/20, <code>path:line</code> links <code>code-link</code>. At the bottom: the live chip, the field 64 (<code>accent</code> with the keyboard), <code>↵ ask · ⇧↵ new line · Esc to code</code>; no buttons. While the answer is under way, a line under the messages: spinner 12, 8, <code>Thinking…</code> or <code>Reading files…</code> (no file names), <code>Stop</code> at the right.</li><li>Code chip 22, radius 4, mono-small, a file icon 13: sent — solid <code>border-control</code>; live (the selection now, goes with the next question) — dashed, <code>Selection ·</code> caption, × 16 at its end; nothing selected — the open file, without the caption; no open file, or × pressed — no chip.</li></ul>
     <div class="spec">
 <!-- KIT: window -->
 <div class="k win" style="width: 900px; height: 520px">
@@ -618,6 +679,7 @@
     </main>
     <nav class="rail right" aria-label="Panels">
       <button class="rail-btn" title="Files (⇧⌘E)"><svg class="ic"><use href="#i-folder"/></svg></button>
+      <button class="rail-btn" title="Changes"><svg class="ic"><use href="#i-review"/></svg></button>
       <button class="rail-btn" title="Ask (⇧⌘A)"><svg class="ic"><use href="#i-ask"/></svg></button>
     </nav>
   </div>
@@ -629,9 +691,9 @@
 </div>
 <!-- /KIT: window -->
       <div style="height: 20px"></div>
-<div class="vh">window-ask — the Ask panel in the right slot; no room for the sidebar beside it, so it went (Workspaces quieter)</div>
+<div class="vh">window-ask — Changes over Ask in the right column, a diff in the tab in front; no room for the sidebar beside them, so it went (Workspaces quieter)</div>
 <!-- KIT: window-ask -->
-<div class="k win" style="width: 980px; height: 640px">
+<div class="k win" style="width: 980px; height: 760px">
   <div class="titlebar">
     <div class="lights" aria-hidden="true"><i></i><i></i><i></i></div>
     <div style="display: flex; align-items: stretch; flex: 1 1 auto; min-width: 0" role="tablist" aria-label="Projects">
@@ -655,19 +717,51 @@
     </nav>
     <main class="work">
       <div class="tabstrip" role="tablist">
-        <div class="tab on"><span class="glyph"><svg class="claude"><use href="#i-claude"/></svg></span><span>fix-reattach</span><span class="dot d7 needs"></span><span class="x" title="Close tab"><svg class="ic ic-12"><use href="#i-close"/></svg></span></div>
+        <div class="tab"><span class="glyph"><svg class="claude"><use href="#i-claude"/></svg></span><span>fix-reattach</span><span class="dot d7 needs"></span><span class="pad"></span></div>
+        <div class="tab on preview" title="daemon/conn.py"><span class="glyph"><svg class="ic-14"><use href="#fti-d-python"/></svg></span><span class="name">conn.py</span><span class="mark">diff</span><span class="x" title="Close tab"><svg class="ic ic-12"><use href="#i-close"/></svg></span></div>
         <button class="newtab" title="New tab (⌘T)"><svg class="ic"><use href="#i-plus"/></svg></button>
         <div class="strip-tools">
           <button class="tool" title="Split right (⌘D)"><svg class="ic"><use href="#i-split-right"/></svg></button>
           <button class="tool" title="Split down (⇧⌘D)"><svg class="ic"><use href="#i-split-down"/></svg></button>
         </div>
       </div>
-      <div class="panehead"><svg class="claude" style="width: 12px; height: 12px"><use href="#i-claude"/></svg><span class="who">claude</span><span class="path ell">drakkar/.worktrees/fix-reattach</span><span class="status needs"><span class="dot d6 needs"></span>needs you</span></div>
-      <div class="term">
-        <div><span style="color: var(--text-muted)">❯</span> reconnect once if the ssh master dropped</div>
-        <div><span style="color: var(--ansi-2)">⏺</span> Read <span style="color: var(--ansi-3)">daemon/conn.py</span> <span style="color: var(--text-muted)">(58 lines)</span></div>
+      <div class="diffhead"><span class="name grow ell" title="daemon/conn.py">conn.py</span><div class="seg review"><button>Whole file<span class="k">w</span></button><button class="on">Changes<span class="k">c</span></button><button>Final<span class="k">f</span></button></div></div>
+      <div class="diffview">
+        <div class="difffold">39 unchanged lines · ↵ expands</div>
+        <div class="diffline"><span class="no">41</span><span class="no">41</span><span class="sg"></span><span>    <span style="color: var(--syntax-keyword)">def</span> <span style="color: var(--syntax-function)">__init__</span>(<span style="color: var(--syntax-self)">self</span>, host):</span></div>
+        <div class="diffline"><span class="no">42</span><span class="no">42</span><span class="sg"></span><span>        <span style="color: var(--syntax-self)">self</span>.host = host</span></div>
+        <div class="diffline del"><span class="no">43</span><span class="no"></span><span class="sg">−</span><span>        <span style="color: var(--syntax-self)">self</span>._proc = <span style="color: var(--syntax-keyword)">None</span></span></div>
+        <div class="diffline add"><span class="no"></span><span class="no">43</span><span class="sg">+</span><span>        <span style="color: var(--syntax-self)">self</span>._daemon = <span style="color: var(--syntax-keyword)">None</span></span></div>
+        <div class="diffline add"><span class="no"></span><span class="no">44</span><span class="sg">+</span><span>        <span style="color: var(--syntax-self)">self</span>._attached = {}</span></div>
+        <div class="diffline"><span class="no">44</span><span class="no">45</span><span class="sg"></span><span></span></div>
+        <div class="diffline"><span class="no">45</span><span class="no">46</span><span class="sg"></span><span>    <span style="color: var(--syntax-keyword)">def</span> <span style="color: var(--syntax-function)">open</span>(<span style="color: var(--syntax-self)">self</span>):</span></div>
+        <div class="diffline del"><span class="no">46</span><span class="no"></span><span class="sg">−</span><span>        argv = [<span style="color: var(--syntax-string)">&#39;ssh&#39;</span>, <span style="color: var(--syntax-string)">&#39;python3&#39;</span>]</span></div>
+        <div class="diffline add"><span class="no"></span><span class="no">47</span><span class="sg">+</span><span>        argv = [<span style="color: var(--syntax-string)">&#39;ssh&#39;</span>, <span style="color: var(--syntax-string)">&#39;drakkar-daemon&#39;</span>]</span></div>
+        <div class="diffnote"><span class="notedot"></span><span class="ell">Take the command from settings.</span><span class="acts"><button class="tc" title="Edit note"><svg class="ic ic-12"><use href="#i-pencil"/></svg></button><button class="tc" title="Delete note"><svg class="ic ic-12"><use href="#i-close"/></svg></button></span></div>
+        <div class="diffline add"><span class="no"></span><span class="no">48</span><span class="sg">+</span><span>        <span style="color: var(--syntax-self)">self</span>._daemon = spawn(argv)</span></div>
+        <div class="diffline"><span class="no">48</span><span class="no">49</span><span class="sg"></span><span></span></div>
+        <div class="diffline"><span class="no">49</span><span class="no">50</span><span class="sg"></span><span>    <span style="color: var(--syntax-keyword)">def</span> <span style="color: var(--syntax-function)">attach</span>(<span style="color: var(--syntax-self)">self</span>, id):</span></div>
+        <div class="diffline add sel"><span class="no"></span><span class="no">52</span><span class="sg">+</span><span>        <span style="color: var(--syntax-keyword)">if</span> id <span style="color: var(--syntax-keyword)">in</span> <span style="color: var(--syntax-self)">self</span>._attached:</span></div>
+        <div class="diffline add sel"><span class="no"></span><span class="no">53</span><span class="sg">+</span><span>            <span style="color: var(--syntax-keyword)">return</span> <span style="color: var(--syntax-self)">self</span>._attached[id]</span></div>
+        <div class="difffold">4 unchanged lines · ↵ expands</div>
       </div>
     </main>
+    <div class="rcol ask both">
+<aside class="changes" aria-label="Changes">
+  <div class="ch-head"><button class="ch-target" title="fix-reattach"><span class="dot needs" title="needs you"></span><span class="name ell">fix-reattach</span><svg class="ic ic-10"><use href="#i-chevron-down"/></svg></button><span class="ch-num"><span class="add">+13</span> <span class="del">−3</span></span></div>
+  <div class="ch-switch"><div class="seg review"><button>Uncommitted</button><button class="vs on" title="4 commits ahead of main"><span class="mono ell">fix-reattach</span>vs<span class="mono">main</span><svg class="ic ic-10"><use href="#i-chevron-down"/></svg></button></div></div>
+  <div class="ch-files"><div class="tree">
+    <div class="tree-head"><span class="caps">CHANGED FILES</span><span class="n">3 files</span><span class="grow"></span><button class="tc"><svg class="ic"><use href="#i-expand-all"/></svg></button><button class="tc" style="margin-left: 2px"><svg class="ic"><use href="#i-collapse-all"/></svg></button></div>
+    <div class="tr dir" style="--lvl: 0"><span class="chev"><svg class="ic ic-10"><use href="#i-chevron-down"/></svg></span><svg class="ic ficon"><use href="#i-folder"/></svg><span class="grow ell nm">daemon</span><span class="cnt">2</span></div>
+    <div class="tr modified sel-inactive" style="--lvl: 1"><span class="chev"></span><svg class="ficon"><use href="#fti-d-python"/></svg><span class="grow ell nm">conn.py</span><span class="cnt"><span class="notes">● 2</span> <span class="add">+7</span> <span class="del">−3</span></span></div>
+    <div class="tr added" style="--lvl: 1"><span class="chev"></span><svg class="ficon"><use href="#fti-d-python"/></svg><span class="grow ell nm">session.py</span><span class="cnt"><span class="add">+1</span></span></div>
+    <div class="tr dir" style="--lvl: 0"><span class="chev"><svg class="ic ic-10"><use href="#i-chevron-down"/></svg></span><svg class="ic ficon"><use href="#i-folder"/></svg><span class="grow ell nm">tests</span><span class="cnt">1</span></div>
+    <div class="tr modified" style="--lvl: 1"><span class="chev"></span><svg class="ficon"><use href="#fti-d-python"/></svg><span class="grow ell nm">test_daemon.py</span><span class="cnt"><span class="notes">● 1</span> <span class="add">+5</span></span></div>
+    <div class="tree-head" style="margin: 0; padding-right: 8px"><span class="caps">UNVERSIONED</span><span class="n">1 file</span><span class="grow"></span><svg class="ic ic-10"><use href="#i-chevron-right"/></svg></div>
+  </div></div>
+  <div class="ch-foot" title="3 notes in 2 files"><span class="mark"><span class="notedot"></span></span><span class="say ell">3 notes</span><div class="split primary"><button class="btn primary">Send to <svg class="claude" style="fill: currentColor"><use href="#i-claude"/></svg>claude</button><button class="more" title="More actions"><svg class="ic ic-10"><use href="#i-chevron-down"/></svg></button></div></div>
+</aside>
+<div class="rcol-line" title="Drag to resize"></div>
     <aside class="askpanel" aria-label="Ask">
       <div class="ask-head">
         <button class="ask-title" title="Conversations"><span class="ell">Who clears _attached when the ssh master drops?</span><svg class="ic ic-10"><use href="#i-chevron-down"/></svg></button>
@@ -675,30 +769,24 @@
       </div>
       <div class="ask-msgs">
         <div class="ask-q"><span class="codechip"><svg><use href="#fti-d-python"/></svg>conn.py:43–44</span><div>Who clears <code>_attached</code> when the ssh master drops?</div></div>
-        <div class="ask-a">
-          <p>Nobody yet. <code>_attached</code> is filled in <code>attach()</code> (<a href="#"><code>daemon/conn.py:52–55</code></a>) and never emptied: <code>close()</code> (<a href="#"><code>daemon/conn.py:58</code></a>) does nothing.</p>
-          <p>Simplest fix — drop the cache when the connection opens again:</p>
-          <pre><span style="color: var(--syntax-keyword)">def</span> <span style="color: var(--syntax-function)">open</span>(<span style="color: var(--syntax-self)">self</span>) → <span style="color: var(--syntax-keyword)">None</span>:
-    ...
-    <span style="color: var(--syntax-self)">self</span>._attached.clear()</pre>
-        </div>
-        <div class="ask-q">Is that covered by a test?</div>
-        <div class="ask-a"><p>No. <a href="#"><code>tests/test_daemon.py:4–5</code></a> only checks the host name.</p></div>
+        <div class="ask-a"><p>Nobody yet: it is filled in <code>attach()</code> (<a href="#"><code>daemon/conn.py:52–55</code></a>) and never emptied.</p></div>
       </div>
       <div class="ask-input">
         <span class="codechip live" title="The code selected now: goes with the question"><svg><use href="#fti-d-python"/></svg><span class="chip-lead">Selection ·</span>conn.py:52–53<span class="rm" title="Not for this question"><svg class="ic ic-10"><use href="#i-close"/></svg></span></span>
         <div class="ask-field focus">Would this check still return a session from the old daemon after open() clears the cache?</div>
-        <span class="hint">⌘↵ ask · Esc to code</span>
+        <span class="hint">↵ ask · ⇧↵ new line · Esc to code</span>
       </div>
     </aside>
+    </div>
     <nav class="rail right" aria-label="Panels">
       <button class="rail-btn" title="Files (⇧⌘E)"><svg class="ic"><use href="#i-folder"/></svg></button>
+      <button class="rail-btn on" title="Changes"><svg class="ic"><use href="#i-review"/></svg></button>
       <button class="rail-btn on" title="Ask (⇧⌘A)"><svg class="ic"><use href="#i-ask"/></svg></button>
     </nav>
   </div>
   <div class="statusbar">
     <span>drakkar/.worktrees/fix-reattach</span>
-    <span class="push">zsh</span>
+    <span>daemon/conn.py</span>
   </div>
 </div>
 <!-- /KIT: window-ask -->
@@ -706,12 +794,158 @@
   </section>
 
   <!-- ═══════════════════════════════════════════════════════════════ -->
+  <section class="kb" id="changes">
+    <div class="kb-label"><h2>Changes panel</h2><span class="id">KIT: changes</span></div>
+    <ul class="kb-note"><li>Opened by the right rail, the <code>+N −M</code> chip of a branch or workspace row, Review in its menu and View › Review. It shows the workspace of the tab in front; its target menu moves only the panel: the tab and the row on the left stay.</li><li>Head 36, its divider going on with the tab strip's: the target, 28 tall — dot 8 (the status in its tooltip; an agent's copy has a fork 13 in its place), the name in mono 12.5, <code>⌄</code> 10 — and at the right <code>+N −M</code> of the whole copy in mono-small, <code>±0</code> without changes. <code>in fix-reattach</code> (the parent) is in the tooltip of the name. No words about status or commits in the panel.</li><li>The switch 30, padding 8 12 6: <code>Uncommitted</code>, and the rest of the width <code>branch vs base ⌄</code>; the branch shortens in the middle, then the base at its end. The tooltip of <code>vs</code> says <code>4 commits ahead of main</code> or <code>2 commits not pushed</code>; pressed again, it opens the list of bases. A commit opened from the Git log — its chip with × in place of both sides.</li><li>CHANGED FILES (block tree) 8 under the switch, 16 from the sides; a workspace of several repositories has <code>All projects ⌄</code> before the tree buttons, the count goes first when there is no room. UNVERSIONED and SYNCED FILES under it.</li><li>No changes — one <code>text-muted</code> line centred in place of the files; a failed read — <code>Changes not read</code> (block empty).</li><li>The last line (<code>ReviewFooter</code>) 51 with its divider, on <code>surface-chrome</code>: a mark (● <code>accent</code> — notes, a dot 7 — a state), the words 14 after its start in <code>text-small</code>, one button 30 at the right with <code>⌄</code> for everything else (block menu). The whole sentence is in the tooltip. Notes wait — <code>Send to ✻ claude</code>, else <code>Merge into main…</code>.</li><li>Not enough width: <code>· 3 notes</code> after a state goes first, <code>No notes yet</code> goes whole, other words are cut at their end; a second button goes into the menu.</li><li>Changes button of the right rail while Ask has the whole column of a low window — <code>on-hidden</code>.</li></ul>
+    <div class="spec">
+<!-- KIT: changes -->
+<div class="k" style="display: flex; flex-direction: column; gap: 24px">
+<div style="display: flex; flex-wrap: wrap; align-items: flex-start; gap: 24px">
+  <figure class="v">
+<aside class="changes" aria-label="Changes" style="height: 360px">
+  <div class="ch-head"><button class="ch-target" title="fix-reattach"><span class="dot needs" title="needs you"></span><span class="name ell">fix-reattach</span><svg class="ic ic-10"><use href="#i-chevron-down"/></svg></button><span class="ch-num"><span class="add">+13</span> <span class="del">−3</span></span></div>
+  <div class="ch-switch"><div class="seg review"><button>Uncommitted</button><button class="vs on" title="4 commits ahead of main"><span class="mono ell">fix-reattach</span>vs<span class="mono">main</span><svg class="ic ic-10"><use href="#i-chevron-down"/></svg></button></div></div>
+  <div class="ch-files"><div class="tree">
+    <div class="tree-head"><span class="caps">CHANGED FILES</span><span class="n">3 files</span><span class="grow"></span><button class="tc"><svg class="ic"><use href="#i-expand-all"/></svg></button><button class="tc" style="margin-left: 2px"><svg class="ic"><use href="#i-collapse-all"/></svg></button></div>
+    <div class="tr dir" style="--lvl: 0"><span class="chev"><svg class="ic ic-10"><use href="#i-chevron-down"/></svg></span><svg class="ic ficon"><use href="#i-folder"/></svg><span class="grow ell nm">daemon</span><span class="cnt">2</span></div>
+    <div class="tr modified sel-inactive" style="--lvl: 1"><span class="chev"></span><svg class="ficon"><use href="#fti-d-python"/></svg><span class="grow ell nm">conn.py</span><span class="cnt"><span class="notes">● 2</span> <span class="add">+7</span> <span class="del">−3</span></span></div>
+    <div class="tr added" style="--lvl: 1"><span class="chev"></span><svg class="ficon"><use href="#fti-d-python"/></svg><span class="grow ell nm">session.py</span><span class="cnt"><span class="add">+1</span></span></div>
+    <div class="tr dir" style="--lvl: 0"><span class="chev"><svg class="ic ic-10"><use href="#i-chevron-down"/></svg></span><svg class="ic ficon"><use href="#i-folder"/></svg><span class="grow ell nm">tests</span><span class="cnt">1</span></div>
+    <div class="tr modified" style="--lvl: 1"><span class="chev"></span><svg class="ficon"><use href="#fti-d-python"/></svg><span class="grow ell nm">test_daemon.py</span><span class="cnt"><span class="notes">● 1</span> <span class="add">+5</span></span></div>
+    <div class="tree-head" style="margin: 0; padding-right: 8px"><span class="caps">UNVERSIONED</span><span class="n">1 file</span><span class="grow"></span><svg class="ic ic-10"><use href="#i-chevron-right"/></svg></div>
+  </div></div>
+  <div class="ch-foot" title="3 notes in 2 files"><span class="mark"><span class="notedot"></span></span><span class="say ell">3 notes</span><div class="split primary"><button class="btn primary">Send to <svg class="claude" style="fill: currentColor"><use href="#i-claude"/></svg>claude</button><button class="more" title="More actions"><svg class="ic ic-10"><use href="#i-chevron-down"/></svg></button></div></div>
+</aside>
+  <figcaption>a workspace with notes</figcaption></figure>
+  <figure class="v">
+<aside class="changes" aria-label="Changes" style="height: 360px">
+  <div class="ch-head"><button class="ch-target" title="payments"><span class="dot working" title="working"></span><span class="name ell">payments</span><svg class="ic ic-10"><use href="#i-chevron-down"/></svg></button><span class="ch-num"><span class="add">+56</span> <span class="del">−8</span></span></div>
+  <div class="ch-switch"><div class="seg review"><button>Uncommitted</button><button class="vs on" title="api: 2 commits ahead of main"><span class="mono ell">payments</span>vs<span class="mono">base</span><svg class="ic ic-10"><use href="#i-chevron-down"/></svg></button></div></div>
+  <div class="ch-files"><div class="tree">
+    <div class="tree-head"><span class="caps">CHANGED FILES</span><span class="grow"></span><button class="pick" title="Show the changes of one project">All projects<svg class="ic ic-10"><use href="#i-chevron-down"/></svg></button><button class="tc"><svg class="ic"><use href="#i-expand-all"/></svg></button><button class="tc" style="margin-left: 2px"><svg class="ic"><use href="#i-collapse-all"/></svg></button></div>
+    <div class="tr dir" style="--lvl: 0"><span class="chev"><svg class="ic ic-10"><use href="#i-chevron-down"/></svg></span><svg class="ic ficon"><use href="#i-folder"/></svg><span class="nm">api</span><button class="pick" style="margin-left: 8px; padding: 0; font: 400 var(--text-mono-small-size)/16px var(--font-mono); color: var(--text-muted)" title="Compared with main: click to pick another base">vs main<svg class="ic ic-10"><use href="#i-chevron-down"/></svg></button><span class="grow"></span><span class="cnt"><span class="add">+38</span> <span class="del">−6</span></span></div>
+    <div class="tr modified" style="--lvl: 1"><span class="chev"></span><svg class="ficon"><use href="#fti-d-python"/></svg><span class="grow ell nm">routes.py</span><span class="cnt"><span class="add">+30</span> <span class="del">−6</span></span></div>
+    <div class="tr added" style="--lvl: 1"><span class="chev"></span><svg class="ficon"><use href="#fti-d-python"/></svg><span class="grow ell nm">schema.py</span><span class="cnt"><span class="add">+8</span></span></div>
+    <div class="tr dir" style="--lvl: 0"><span class="chev"><svg class="ic ic-10"><use href="#i-chevron-down"/></svg></span><svg class="ic ficon"><use href="#i-folder"/></svg><span class="nm">web</span><button class="pick" style="margin-left: 8px; padding: 0; font: 400 var(--text-mono-small-size)/16px var(--font-mono); color: var(--text-muted)" title="Compared with develop: click to pick another base">vs develop<svg class="ic ic-10"><use href="#i-chevron-down"/></svg></button><span class="grow"></span><span class="cnt"><span class="add">+18</span> <span class="del">−2</span></span></div>
+    <div class="tr modified" style="--lvl: 1"><span class="chev"></span><svg class="ficon"><use href="#fti-d-python"/></svg><span class="grow ell nm">client.py</span><span class="cnt"><span class="add">+18</span> <span class="del">−2</span></span></div>
+  </div></div>
+  <div class="ch-foot"><span class="mark"><span class="notedot"></span></span><span class="say ell">No notes yet</span><div class="split"><button class="btn secondary">Merge 2 projects…</button><button class="more" title="More actions"><svg class="ic ic-10"><use href="#i-chevron-down"/></svg></button></div></div>
+</aside>
+  <figcaption>a workspace of several repositories</figcaption></figure>
+  <figure class="v">
+<aside class="changes" aria-label="Changes" style="height: 170px">
+  <div class="ch-head"><button class="ch-target" title="main"><span class="dot idle" title="idle"></span><span class="name ell">main</span><svg class="ic ic-10"><use href="#i-chevron-down"/></svg></button><span class="ch-num">±0</span></div>
+  <div class="ch-switch"><div class="seg review"><button class="on">Uncommitted</button><button class="vs" title="2 commits not pushed"><span class="mono ell">main</span>vs<span class="mono">origin/main</span><svg class="ic ic-10"><use href="#i-chevron-down"/></svg></button></div></div>
+  <div class="ch-none">main has no uncommitted changes.</div>
+</aside>
+  <figcaption>your branch: no changes, no last line</figcaption></figure>
+  <figure class="v">
+<aside class="changes" aria-label="Changes" style="height: 176px">
+  <div class="ch-head"><button class="ch-target" title="fix-reattach"><span class="dot needs"></span><span class="name ell">fix-reattach</span><svg class="ic ic-10"><use href="#i-chevron-down"/></svg></button><span class="ch-num"><span class="add">+5</span></span></div>
+  <div class="ch-switch"><div class="seg review commit"><span class="ch-commit" title="Reconnect once before failing the attach"><svg class="ic ic-12"><use href="#i-commit"/></svg>a41c9e2<button class="x" title="Close commit"><svg class="ic ic-10"><use href="#i-close"/></svg></button></span></div></div>
+  <div class="ch-files"><div class="tree">
+    <div class="tree-head"><span class="caps">CHANGED FILES</span><span class="n">1 file</span><span class="grow"></span><button class="tc"><svg class="ic"><use href="#i-expand-all"/></svg></button><button class="tc" style="margin-left: 2px"><svg class="ic"><use href="#i-collapse-all"/></svg></button></div>
+    <div class="tr dir" style="--lvl: 0"><span class="chev"><svg class="ic ic-10"><use href="#i-chevron-down"/></svg></span><svg class="ic ficon"><use href="#i-folder"/></svg><span class="grow ell nm">tests</span><span class="cnt">1</span></div>
+    <div class="tr modified" style="--lvl: 1"><span class="chev"></span><svg class="ficon"><use href="#fti-d-python"/></svg><span class="grow ell nm">test_daemon.py</span><span class="cnt"><span class="add">+5</span></span></div>
+  </div></div>
+</aside>
+  <figcaption>a commit from the Git log</figcaption></figure>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 16px 24px">
+  <figure class="v">
+  <div style="width: 320px">
+  <div class="ch-foot"><span class="mark"><span class="notedot"></span></span><span class="say ell">3 notes</span><div class="split primary"><button class="btn primary">Send to <svg class="claude" style="fill: currentColor"><use href="#i-claude"/></svg>claude</button><button class="more" title="More actions"><svg class="ic ic-10"><use href="#i-chevron-down"/></svg></button></div></div>
+  </div>
+  <figcaption>notes</figcaption></figure>
+  <figure class="v">
+  <div style="width: 320px">
+  <div class="ch-foot"><span class="mark"><span class="notedot"></span></span><span class="say ell">No notes yet</span><div class="split"><button class="btn secondary">Merge into main…</button><button class="more" title="More actions"><svg class="ic ic-10"><use href="#i-chevron-down"/></svg></button></div></div>
+  </div>
+  <figcaption>no notes: the text goes when it does not fit</figcaption></figure>
+  <figure class="v">
+  <div style="width: 320px">
+  <div class="ch-foot"><span class="mark"><span class="notedot"></span></span><span class="say ell">1 note</span><div class="split primary"><button class="btn primary">Send to <svg class="claude" style="fill: currentColor"><use href="#i-claude"/></svg>claude</button><button class="more" title="More actions"><svg class="ic ic-10"><use href="#i-chevron-down"/></svg></button></div></div>
+  </div>
+  <figcaption>your branch, a commit: only with notes</figcaption></figure>
+  <figure class="v">
+  <div style="width: 320px">
+  <div class="ch-foot"><span class="mark"><span class="notedot"></span></span><span class="say ell">2 notes</span><div class="split primary"><button class="btn primary">Copy as markdown</button><button class="more" title="More actions"><svg class="ic ic-10"><use href="#i-chevron-down"/></svg></button></div></div>
+  </div>
+  <figcaption>notes, no running agent to take them</figcaption></figure>
+  <figure class="v">
+  <div style="width: 320px">
+  <div class="ch-foot"><span class="mark"><span class="dot d7 error"></span></span><span class="say ell">Conflict</span><div class="split primary"><button class="btn primary">Ask <svg class="claude" style="fill: currentColor"><use href="#i-claude"/></svg>claude to resolve</button><button class="more" title="More actions"><svg class="ic ic-10"><use href="#i-chevron-down"/></svg></button></div></div>
+  </div>
+  <figcaption>conflict in a workspace of several repositories</figcaption></figure>
+  <figure class="v">
+  <div style="width: 320px">
+  <div class="ch-foot"><span class="mark"><span class="dot d7 needs"></span></span><span class="say ell">Merging · 2 conflicts</span><div class="split"><button class="btn secondary">Resolve…</button><button class="more" title="More actions"><svg class="ic ic-10"><use href="#i-chevron-down"/></svg></button></div></div>
+  </div>
+  <figcaption>merge or rebase stopped in the workspace</figcaption></figure>
+  <figure class="v">
+  <div style="width: 320px">
+  <div class="ch-foot"><span class="mark"><span class="dot d7 done"></span></span><span class="say ell">merged into main · nothing left to merge</span><button class="btn outline" style="font-size: var(--text-row-size)">Delete workspace…</button></div>
+  </div>
+  <figcaption>merged</figcaption></figure>
+  <figure class="v">
+  <div style="width: 320px">
+  <div class="ch-foot"><span class="mark"><span class="notedot"></span></span><span class="say ell">No notes yet</span><div class="split"><button class="btn secondary">Open terminal here</button><button class="more" title="More actions"><svg class="ic ic-10"><use href="#i-chevron-down"/></svg></button></div></div>
+  </div>
+  <figcaption>an agent's copy: Delete in the menu</figcaption></figure>
+  <figure class="v">
+  <div style="width: 440px">
+  <div class="ch-foot"><span class="mark"><span class="notedot"></span></span><span class="say ell">No notes yet</span><button class="btn outline" style="font-size: var(--text-row-size)">Open terminal here</button><button class="btn plain">Delete agent worktree…</button></div>
+  </div>
+  <figcaption>an agent's copy, the column wide enough for both</figcaption></figure>
+</div>
+<div style="display: flex; gap: 24px">
+  <figure class="v"><nav class="rail right" style="height: 112px"><button class="rail-btn" title="Files (⇧⌘E)"><svg class="ic"><use href="#i-folder"/></svg></button><button class="rail-btn on" title="Changes"><svg class="ic"><use href="#i-review"/></svg></button><button class="rail-btn" title="Ask (⇧⌘A)"><svg class="ic"><use href="#i-ask"/></svg></button></nav><figcaption>Changes</figcaption></figure>
+  <figure class="v"><nav class="rail right" style="height: 112px"><button class="rail-btn" title="Files (⇧⌘E)"><svg class="ic"><use href="#i-folder"/></svg></button><button class="rail-btn on" title="Changes"><svg class="ic"><use href="#i-review"/></svg></button><button class="rail-btn on" title="Ask (⇧⌘A)"><svg class="ic"><use href="#i-ask"/></svg></button></nav><figcaption>both</figcaption></figure>
+  <figure class="v"><nav class="rail right" style="height: 112px"><button class="rail-btn" title="Files (⇧⌘E)"><svg class="ic"><use href="#i-folder"/></svg></button><button class="rail-btn on-hidden" title="Changes"><svg class="ic"><use href="#i-review"/></svg></button><button class="rail-btn on" title="Ask (⇧⌘A)"><svg class="ic"><use href="#i-ask"/></svg></button></nav><figcaption>low window: Ask over Changes</figcaption></figure>
+</div>
+</div>
+<!-- /KIT: changes -->
+    </div>
+  </section>
+
+  <!-- ═══════════════════════════════════════════════════════════════ -->
+  <section class="kb" id="diff-tab">
+    <div class="kb-label"><h2>Diff in a tab</h2><span class="id">KIT: diff-tab</span></div>
+    <ul class="kb-note"><li>Under the tab strip a line 36 on <code>surface-sidebar</code>: the file's name in mono-small <code>text-muted</code> (the path in its tooltip) and at the right the switch Whole file / Changes / Final. A file of another workspace than the one selected in the sidebar — the workspace's name in <code>text-body</code> and <code> · </code> before it.</li><li>Under it, when they show, the bars: a synced file not carried, the question about language servers, the find bar.</li><li>Lines 22: the old and the new number, the sign, the code; a fold 24. A note is a row under its line; notes belong to the workspace, not to the tab.</li></ul>
+    <div class="spec">
+<!-- KIT: diff-tab -->
+<div class="k" style="display: flex; flex-direction: column; gap: 16px; width: 640px">
+<div class="work" style="border: 1px solid var(--border-divider)">
+<div class="diffhead"><span class="name grow ell" title="daemon/conn.py">conn.py</span><div class="seg review"><button>Whole file<span class="k">w</span></button><button class="on">Changes<span class="k">c</span></button><button>Final<span class="k">f</span></button></div></div>
+<div class="diffview">
+  <div class="difffold">39 unchanged lines · ↵ expands</div>
+  <div class="diffline"><span class="no">41</span><span class="no">41</span><span class="sg"></span><span>    <span style="color: var(--syntax-keyword)">def</span> <span style="color: var(--syntax-function)">__init__</span>(<span style="color: var(--syntax-self)">self</span>, host):</span></div>
+  <div class="diffline"><span class="no">42</span><span class="no">42</span><span class="sg"></span><span>        <span style="color: var(--syntax-self)">self</span>.host = host</span></div>
+  <div class="diffline del"><span class="no">43</span><span class="no"></span><span class="sg">−</span><span>        <span style="color: var(--syntax-self)">self</span>._proc = <span style="color: var(--syntax-keyword)">None</span></span></div>
+  <div class="diffline add"><span class="no"></span><span class="no">43</span><span class="sg">+</span><span>        <span style="color: var(--syntax-self)">self</span>._daemon = <span style="color: var(--syntax-keyword)">None</span></span></div>
+  <div class="diffline add"><span class="no"></span><span class="no">44</span><span class="sg">+</span><span>        <span style="color: var(--syntax-self)">self</span>._attached = {}</span></div>
+  <div class="diffline"><span class="no">44</span><span class="no">45</span><span class="sg"></span><span></span></div>
+  <div class="diffline"><span class="no">45</span><span class="no">46</span><span class="sg"></span><span>    <span style="color: var(--syntax-keyword)">def</span> <span style="color: var(--syntax-function)">open</span>(<span style="color: var(--syntax-self)">self</span>):</span></div>
+  <div class="diffline del"><span class="no">46</span><span class="no"></span><span class="sg">−</span><span>        argv = [<span style="color: var(--syntax-string)">&#39;ssh&#39;</span>, <span style="color: var(--syntax-string)">&#39;python3&#39;</span>]</span></div>
+  <div class="diffline add"><span class="no"></span><span class="no">47</span><span class="sg">+</span><span>        argv = [<span style="color: var(--syntax-string)">&#39;ssh&#39;</span>, <span style="color: var(--syntax-string)">&#39;drakkar-daemon&#39;</span>]</span></div>
+  <div class="diffnote"><span class="notedot"></span><span class="ell">Take the command from settings.</span><span class="acts"><button class="tc" title="Edit note"><svg class="ic ic-12"><use href="#i-pencil"/></svg></button><button class="tc" title="Delete note"><svg class="ic ic-12"><use href="#i-close"/></svg></button></span></div>
+  <div class="diffline add"><span class="no"></span><span class="no">48</span><span class="sg">+</span><span>        <span style="color: var(--syntax-self)">self</span>._daemon = spawn(argv)</span></div>
+</div>
+</div>
+<figure class="v" style="align-items: stretch"><div class="diffhead"><span class="name grow ell" title="daemon/ring_buffer.py"><b>ring-buffer</b> · ring_buffer.py</span><div class="seg review"><button>Whole file<span class="k">w</span></button><button class="on">Changes<span class="k">c</span></button><button>Final<span class="k">f</span></button></div></div><figcaption>a file of another workspace than the selected one</figcaption></figure>
+</div>
+<!-- /KIT: diff-tab -->
+    </div>
+  </section>
+
+  <!-- ═══════════════════════════════════════════════════════════════ -->
   <section class="kb" id="tabs">
     <div class="kb-label"><h2>Tabs</h2><span class="id">KIT: tabs</span></div>
-    <ul class="kb-note"><li>Strip 36 on <code>surface-sidebar</code>. Tab: padding 14, icon column 14, 8 between parts, name 13 (a shell tab's name is <code>text-muted</code>), dot 7, count in caption; × 20 on the active tab and under the pointer; the same × removes a line of a list in SwiftUI (<code>KitCloseButton</code>, Workspace settings).</li><li><code>+</code> 28×26 sits 4 after the last tab; «▾ all tabs» only when the tabs don't fit, before <code>+</code>; on the right only Split right and Split down, 32×28, 2 apart, 8 from the edge.</li><li>Icon: the claude mark in <code>claude-mark</code>, shell — <code>&gt;_</code>.</li><li>Parts give way in this order: the context bar, the count, the percent, the name; the status never.</li></ul>
+    <ul class="kb-note"><li>Strip 36 on <code>surface-sidebar</code>. Tab: padding 14, icon column 14, 8 between parts, name 13 (a shell tab's name is <code>text-muted</code>), dot 7, count in caption; × 20 on the active tab and under the pointer; the same × removes a line of a list in SwiftUI (<code>KitCloseButton</code>, Workspace settings).</li><li><code>+</code> 28×26 sits 4 after the last tab; «▾ all tabs» only when the tabs don't fit, before <code>+</code>; on the right only Split right and Split down, 32×28, 2 apart, 8 from the edge.</li><li>Icon: the claude mark in <code>claude-mark</code>, shell — <code>&gt;_</code>, a file and a diff — the file type.</li><li>A diff: the file's name, then <code>diff</code> in mono-small <code>text-muted</code>, or the short hash for a file of a commit. A name in italics is the preview tab: the next file picked in CHANGED FILES or in the Git log takes its place; one in the whole strip. A double click on the file or the tab keeps it, the name upright.</li><li>Parts give way in this order: the context bar, the count, the percent, the name; the status never.</li></ul>
     <div class="spec">
 <!-- KIT: tabs -->
-<div class="k tabstrip" style="width: 820px" role="tablist">
+<div class="k" style="display: flex; flex-direction: column; gap: 16px">
+<div class="tabstrip" style="width: 820px" role="tablist">
   <div class="tab shell"><span class="glyph"><svg class="ic ic-12"><use href="#i-terminal"/></svg></span><span>shell</span><span class="count">2 panes</span><span class="pad"></span></div>
   <div class="tab on"><span class="glyph"><svg class="claude"><use href="#i-claude"/></svg></span><span>fix-reattach</span><span class="dot d7 needs"></span><span class="count">3 panes</span><span class="x"><svg class="ic ic-12"><use href="#i-close"/></svg></span></div>
   <div class="tab"><span class="glyph"><svg class="claude"><use href="#i-claude"/></svg></span><span>ring-buffer</span><span class="dot d7 working"></span><span class="pad"></span></div>
@@ -722,6 +956,16 @@
     <button class="tool" title="Split right (⌘D)"><svg class="ic"><use href="#i-split-right"/></svg></button>
     <button class="tool" title="Split down (⇧⌘D)"><svg class="ic"><use href="#i-split-down"/></svg></button>
   </div>
+</div>
+<figure class="v" style="align-items: stretch">
+<div class="tabstrip" style="width: 820px" role="tablist">
+  <div class="tab"><span class="glyph"><svg class="claude"><use href="#i-claude"/></svg></span><span>fix-reattach</span><span class="dot d7 needs"></span><span class="pad"></span></div>
+  <div class="tab" title="daemon/session.py"><span class="glyph"><svg class="ic-14"><use href="#fti-d-python"/></svg></span><span class="name">session.py</span><span class="mark">diff</span><span class="pad"></span></div>
+  <div class="tab" title="daemon/test_daemon.py"><span class="glyph"><svg class="ic-14"><use href="#fti-d-python"/></svg></span><span class="name">test_daemon.py</span><span class="mark">a41c9e2</span><span class="pad"></span></div>
+  <div class="tab on preview" title="daemon/conn.py"><span class="glyph"><svg class="ic-14"><use href="#fti-d-python"/></svg></span><span class="name">conn.py</span><span class="mark">diff</span><span class="x"><svg class="ic ic-12"><use href="#i-close"/></svg></span></div>
+  <button class="newtab" title="New tab (⌘T)"><svg class="ic"><use href="#i-plus"/></svg></button>
+</div>
+<figcaption>diffs: two kept, one of them of a commit; the preview tab in italics, in front</figcaption></figure>
 </div>
 <!-- /KIT: tabs -->
     </div>
@@ -750,7 +994,7 @@
   <!-- ═══════════════════════════════════════════════════════════════ -->
   <section class="kb" id="buttons">
     <div class="kb-label"><h2>Buttons</h2><span class="id">KIT: buttons</span></div>
-    <ul class="kb-note"><li>Height 30, radius 6.</li><li><b>primary</b> — the one main action: <code>accent</code> fill, <code>on-accent</code> text, 600.</li><li><b>secondary</b> — <code>border-control</code> border.</li><li><b>plain</b> — Cancel.</li><li><b>destructive</b> — border and red text (Delete, Stop).</li><li><b>danger</b> — red fill: deleting a workspace or a connection, Rollback; every other delete is destructive.</li><li>Disabled — never by transparency: <code>fill-disabled</code> fill or <code>text-disabled</code> text.</li><li>Shortcuts go in the tooltip and the key hint line, never in the button.</li><li>A secondary button that opens a menu: an icon 14 before the title, a chevron 10 <code>text-muted</code> 6 after it (<code>+ Add ⌄</code>, <code>History ⌄</code>); <code>surface-selected</code> inside the border while its menu is open.</li><li>Settings, Workspace settings and the machine screens (SwiftUI) draw the same button, <code>KitButton</code>.</li><li><b>row</b> — <code>+ New workspace</code> under the sidebar's rows (32) and <code>+ Add file or folder</code> at the end of a list (28, the list's row height): left-aligned across its width, icon 14, 10 to the title 13 <code>accent-text</code>, no fill or border.</li><li>A button that names an agent draws its mark in the agent's colour (<code>Ask ✻ claude to set up</code>, <code>Ask ✻ claude to resolve</code>): <code>ChromeButton.accentsAgentMark</code>, <code>KitButton(accentsAgentMark:)</code>; on a disabled or filled button the mark takes the text's colour.</li><li>Split: <code>⌄</code> opens its menu from itself, right edges aligned; <code>⌄</code> stays lit while its menu is open: on the primary split it darkens, on the bordered one (Review footer, 32) it gets the <code>surface-selected</code> fill inside the border.</li><li><b>small</b> — an action in a list row (<code>Install in terminal</code> in Settings › Languages): height 24, the title 10 from the border's outer edge, <code>text-small</code>, <code>border-control</code>; <code>surface-selected</code> under the pointer, as every bordered button, <code>surface-pressed</code> while its note is shown. <code>KitButton(size: .small)</code>.</li><li>▶ (Run now in Automations, Play after a sound in Notifications) is one outlined icon button: the icon 16, <code>text-muted</code>, <code>text-body</code> on <code>surface-selected</code> under the pointer. <code>SettingsIconButton</code>.</li></ul>
+    <ul class="kb-note"><li>Height 30, radius 6.</li><li><b>primary</b> — the one main action: <code>accent</code> fill, <code>on-accent</code> text, 600.</li><li><b>secondary</b> — <code>border-control</code> border.</li><li><b>plain</b> — Cancel.</li><li><b>destructive</b> — border and red text (Delete, Stop).</li><li><b>danger</b> — red fill: deleting a workspace or a connection, Rollback; every other delete is destructive.</li><li>Disabled — never by transparency: <code>fill-disabled</code> fill or <code>text-disabled</code> text.</li><li>Shortcuts go in the tooltip and the key hint line, never in the button.</li><li>A secondary button that opens a menu: an icon 14 before the title, a chevron 10 <code>text-muted</code> 6 after it (<code>+ Add ⌄</code>, <code>History ⌄</code>); <code>surface-selected</code> inside the border while its menu is open.</li><li>Settings, Workspace settings and the machine screens (SwiftUI) draw the same button, <code>KitButton</code>.</li><li><b>row</b> — <code>+ New workspace</code> under the sidebar's rows (32) and <code>+ Add file or folder</code> at the end of a list (28, the list's row height): left-aligned across its width, icon 14, 10 to the title 13 <code>accent-text</code>, no fill or border.</li><li>A button that names an agent draws its mark in the agent's colour (<code>Ask ✻ claude to set up</code>, <code>Ask ✻ claude to resolve</code>): <code>ChromeButton.accentsAgentMark</code>, <code>KitButton(accentsAgentMark:)</code>; on a disabled or filled button the mark takes the text's colour.</li><li>Split: <code>⌄</code> opens its menu from itself, right edges aligned; <code>⌄</code> stays lit while its menu is open: on the primary split it darkens, on the bordered one (the last line of the Changes panel) it gets the <code>surface-selected</code> fill inside the border.</li><li><b>small</b> — an action in a list row (<code>Install in terminal</code> in Settings › Languages): height 24, the title 10 from the border's outer edge, <code>text-small</code>, <code>border-control</code>; <code>surface-selected</code> under the pointer, as every bordered button, <code>surface-pressed</code> while its note is shown. <code>KitButton(size: .small)</code>.</li><li>▶ (Run now in Automations, Play after a sound in Notifications) is one outlined icon button: the icon 16, <code>text-muted</code>, <code>text-body</code> on <code>surface-selected</code> under the pointer. <code>SettingsIconButton</code>.</li></ul>
     <div class="spec">
 <!-- KIT: buttons -->
 <div class="k" style="display: flex; flex-direction: column; gap: 18px">
@@ -779,8 +1023,8 @@
     <figure class="v"><button class="tool" title="Split right (⌘D)"><svg class="ic"><use href="#i-split-right"/></svg></button><figcaption>toolbar</figcaption></figure>
   </div>
   <div style="display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px">
-    <figure class="v"><div class="split"><button class="btn secondary">Merge into main…</button><button class="more" title="Merge, push or create a PR"><svg class="ic ic-10"><use href="#i-chevron-down"/></svg></button></div><figcaption>split, Review footer</figcaption></figure>
-    <figure class="v"><div class="split"><button class="btn secondary">Merge into main…</button><button class="more on" title="Merge, push or create a PR"><svg class="ic ic-10"><use href="#i-chevron-down"/></svg></button></div><figcaption>split, Review footer, menu open</figcaption></figure>
+    <figure class="v"><div class="split"><button class="btn secondary">Merge into main…</button><button class="more" title="More actions"><svg class="ic ic-10"><use href="#i-chevron-down"/></svg></button></div><figcaption>split, Changes panel</figcaption></figure>
+    <figure class="v"><div class="split"><button class="btn secondary">Merge into main…</button><button class="more on" title="More actions"><svg class="ic ic-10"><use href="#i-chevron-down"/></svg></button></div><figcaption>split, Changes panel, menu open</figcaption></figure>
     <figure class="v"><div class="split primary"><button class="btn primary">Commit</button><button class="more"><svg class="ic ic-10"><use href="#i-chevron-down"/></svg></button></div><figcaption>primary split</figcaption></figure>
     <figure class="v"><div class="split primary"><button class="btn primary">Commit</button><button class="more on"><svg class="ic ic-10"><use href="#i-chevron-down"/></svg></button></div><figcaption>primary split, menu open</figcaption></figure>
   </div>
@@ -792,7 +1036,7 @@
   <!-- ═══════════════════════════════════════════════════════════════ -->
   <section class="kb" id="fields">
     <div class="kb-label"><h2>Fields</h2><span class="id">KIT: fields</span></div>
-    <ul class="kb-note"><li>Form field 34: <code>surface-terminal</code> fill, <code>border-control</code> border; <code>accent</code> with the keyboard; an error — <code>status-error</code> and a red line under it.</li><li>Names, branches, commands — mono.</li><li>Label above a field — small <code>text-muted</code>.</li><li>A search field opened by ⌘F shows <code>⌘F</code> inside on the right.</li><li>A secret (value, passphrase) is dots with an eye at the right end: icon 16, <code>text-muted</code>, in a 20 button 6 from the border, the text stops 8 before it; a press shows the value as plain text with eye-off and hides it again, the keyboard staying in the field.</li><li>Checkbox 14, radius 4 — <code>accent</code> fill with a dark tick; unchecked has no fill; its label 12.5 <code>text-body</code> 8 after. Held (on, but its set is off) — <code>fill-disabled</code> with a <code>text-muted</code> tick; disabled — the label <code>text-disabled</code>, the reason in the tooltip (<code>Allow it first</code>). SwiftUI draws the same box (<code>KitCheckbox</code>).</li><li>The filters of Sessions (<code>.check.filter</code>) put the same box in a 28 toggle with a <code>border-control</code> border, padding 10, 6 to the title 12 and 6 to the count in mono-small; the toggle on is <code>surface-pressed</code>.</li><li>Segments — one <code>SegmentedControl</code> (SwiftUI: <code>KitSegmented</code>) in three heights, the chosen one on <code>surface-pressed</code> with <code>text-primary</code>: large 34 for forms (radius 8, segment 6, <code>border-control</code>, 12.5); medium 30 for Review's header and Add to Backlog (<code>.review</code>: radius 8, segment 6, <code>border-divider</code>, inset 2, 12), the key in mono <code>text-muted</code> after the label, a segment may carry its own colour (Backlog labels, mono 11.5) or a chevron; small 26 for panels (<code>.panel</code>: radius 6, segment 5, <code>border-divider</code>, inset 1, padding 7, 11.5), in Settings with labels 12.5 and padding 10 (<code>.panel.in-settings</code>); row 18 for a choice inside a list's row (<code>.row</code>, <code>copy | sync</code> of Workspace settings: segments 18, radius 6, segment 4, <code>border-divider</code>, inset 1, no fill, padding 7, 11, the unchosen <code>text-muted</code>). Under the pointer a segment not chosen lights quietly — <code>surface-chrome</code> with <code>text-primary</code> — so it never reads as a second chosen one. A choice that can't be picked is <code>text-disabled</code>, does not light and says why in its tooltip.</li><li>Floating group over a file (<code>.float</code>, <code>SegmentedControl.Size.floating</code>): Markdown's Editor | Split | Preview and the picture zoom — track 28 on <code>surface-chrome</code> with a <code>border-control</code> border, radius 8, inset 2; segments 22, radius 6, 2 apart, 11.5 <code>text-muted</code>, an icon segment 26 wide with icon 14 (<code>Segment(icon:named:)</code>); <code>surface-selected-inactive</code> under the pointer, the chosen one on <code>surface-pressed</code>, both <code>text-primary</code>. The zoom's percent is mono-small <code>text-body</code> 46 wide, its divider 1×14 <code>border-divider</code> 2 off its neighbours.</li><li>Radio 14 — a ring 1 <code>border-control</code>; chosen — the ring <code>accent</code> and a dot 6 <code>accent</code> (<code>KitRadio</code> in SwiftUI, <code>RadioRing</code> in AppKit, sizes in <code>RadioMetrics</code>).</li><li>Dropdown — 28 tall, 260 wide, chevron 10 on the right, <code>accent</code> border while open; its list looks like a menu.</li><li>Switch 28×16: on — <code>accent</code> with a light knob; its sentence 10 after.</li></ul>
+    <ul class="kb-note"><li>Form field 34: <code>surface-terminal</code> fill, <code>border-control</code> border; <code>accent</code> with the keyboard; an error — <code>status-error</code> and a red line under it.</li><li>Names, branches, commands — mono.</li><li>Label above a field — small <code>text-muted</code>.</li><li>A search field opened by ⌘F shows <code>⌘F</code> inside on the right.</li><li>A secret (value, passphrase) is dots with an eye at the right end: icon 16, <code>text-muted</code>, in a 20 button 6 from the border, the text stops 8 before it; a press shows the value as plain text with eye-off and hides it again, the keyboard staying in the field.</li><li>Checkbox 14, radius 4 — <code>accent</code> fill with a dark tick; unchecked has no fill; its label 12.5 <code>text-body</code> 8 after. Held (on, but its set is off) — <code>fill-disabled</code> with a <code>text-muted</code> tick; disabled — the label <code>text-disabled</code>, the reason in the tooltip (<code>Allow it first</code>). SwiftUI draws the same box (<code>KitCheckbox</code>).</li><li>The filters of Sessions (<code>.check.filter</code>) put the same box in a 28 toggle with a <code>border-control</code> border, padding 10, 6 to the title 12 and 6 to the count in mono-small; the toggle on is <code>surface-pressed</code>.</li><li>Segments — one <code>SegmentedControl</code> (SwiftUI: <code>KitSegmented</code>) in three heights, the chosen one on <code>surface-pressed</code> with <code>text-primary</code>: large 34 for forms (radius 8, segment 6, <code>border-control</code>, 12.5); medium 30 for the switches of Changes and of a diff and for Add to Backlog (<code>.review</code>: radius 8, segment 6, <code>border-divider</code>, inset 2, 12), the key in mono <code>text-muted</code> after the label, a segment may carry its own colour (Backlog labels, mono 11.5) or a chevron; small 26 for panels (<code>.panel</code>: radius 6, segment 5, <code>border-divider</code>, inset 1, padding 7, 11.5), in Settings with labels 12.5 and padding 10 (<code>.panel.in-settings</code>); row 18 for a choice inside a list's row (<code>.row</code>, <code>copy | sync</code> of Workspace settings: segments 18, radius 6, segment 4, <code>border-divider</code>, inset 1, no fill, padding 7, 11, the unchosen <code>text-muted</code>). Under the pointer a segment not chosen lights quietly — <code>surface-chrome</code> with <code>text-primary</code> — so it never reads as a second chosen one. A choice that can't be picked is <code>text-disabled</code>, does not light and says why in its tooltip.</li><li>Floating group over a file (<code>.float</code>, <code>SegmentedControl.Size.floating</code>): Markdown's Editor | Split | Preview and the picture zoom — track 28 on <code>surface-chrome</code> with a <code>border-control</code> border, radius 8, inset 2; segments 22, radius 6, 2 apart, 11.5 <code>text-muted</code>, an icon segment 26 wide with icon 14 (<code>Segment(icon:named:)</code>); <code>surface-selected-inactive</code> under the pointer, the chosen one on <code>surface-pressed</code>, both <code>text-primary</code>. The zoom's percent is mono-small <code>text-body</code> 46 wide, its divider 1×14 <code>border-divider</code> 2 off its neighbours.</li><li>Radio 14 — a ring 1 <code>border-control</code>; chosen — the ring <code>accent</code> and a dot 6 <code>accent</code> (<code>KitRadio</code> in SwiftUI, <code>RadioRing</code> in AppKit, sizes in <code>RadioMetrics</code>).</li><li>Dropdown — 28 tall, 260 wide, chevron 10 on the right, <code>accent</code> border while open; its list looks like a menu.</li><li>Switch 28×16: on — <code>accent</code> with a light knob; its sentence 10 after.</li></ul>
     <div class="spec">
 <!-- KIT: fields -->
 <div class="k" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 20px 24px; max-width: 900px">
@@ -839,7 +1083,7 @@
   <!-- ═══════════════════════════════════════════════════════════════ -->
   <section class="kb" id="find-bar">
     <div class="kb-label"><h2>Find bar</h2><span class="id">KIT: find-bar</span></div>
-    <ul class="kb-note"><li>⌘F in a file: the editor of Files and Review's diff share it (<code>FindBar</code>); a row 38 on <code>surface-sidebar</code> with a bottom divider, full width over the text, under the tab strip or Review's header and any bars there.</li><li>The editor: <code>›</code> / <code>⌄</code> Replace 22 at x 10, the field 8 after it; ⌘R or the chevron opens the Replace row 36 under it (field and <code>Replace</code>, <code>Replace all</code> 26 under the arrows). Review only reads files: no chevron, the field at x 10.</li><li>Field 320×28 (<code>surface-terminal</code>, radius 6): search icon 13 <code>text-muted</code>, the query in mono 12.5, <code>Aa W .*</code> 24×22 mono 11.5 at the right end — on: <code>surface-pressed</code>, <code>text-primary</code>; their keys from Keymap in the tooltips.</li><li>Border: <code>border-control</code> while empty, <code>accent</code> with matches, <code>status-error</code> without; the count <code>2 of 7</code> mono 11.5 <code>text-body</code> 8 after the field, red <code>No matches</code> / <code>Bad regex</code> with a muted hint after the arrows.</li><li>↑ ↓ 24×22 right after the count (off without matches); × 26 at 16 from the right edge, tooltip <code>Close find (Esc)</code>.</li><li>↵ / ⇧↵ and ⌘G / ⇧⌘G step round; matches <code>search-match</code>, the current one the pill <code>search-match-current</code>, the text keeping its colour.</li></ul>
+    <ul class="kb-note"><li>⌘F in a file: the editor and a diff in a tab share it (<code>FindBar</code>); a row 38 on <code>surface-sidebar</code> with a bottom divider, full width over the text, under the tab strip or the line over a diff and any bars there.</li><li>The editor: <code>›</code> / <code>⌄</code> Replace 22 at x 10, the field 8 after it; ⌘R or the chevron opens the Replace row 36 under it (field and <code>Replace</code>, <code>Replace all</code> 26 under the arrows). A diff is only read: no chevron, the field at x 10.</li><li>Field 320×28 (<code>surface-terminal</code>, radius 6): search icon 13 <code>text-muted</code>, the query in mono 12.5, <code>Aa W .*</code> 24×22 mono 11.5 at the right end — on: <code>surface-pressed</code>, <code>text-primary</code>; their keys from Keymap in the tooltips.</li><li>Border: <code>border-control</code> while empty, <code>accent</code> with matches, <code>status-error</code> without; the count <code>2 of 7</code> mono 11.5 <code>text-body</code> 8 after the field, red <code>No matches</code> / <code>Bad regex</code> with a muted hint after the arrows.</li><li>↑ ↓ 24×22 right after the count (off without matches); × 26 at 16 from the right edge, tooltip <code>Close find (Esc)</code>.</li><li>↵ / ⇧↵ and ⌘G / ⇧⌘G step round; matches <code>search-match</code>, the current one the pill <code>search-match-current</code>, the text keeping its colour.</li></ul>
     <div class="spec">
 <!-- KIT: find-bar -->
 <div class="k" style="display: flex; flex-direction: column; gap: 20px; max-width: 900px">
@@ -870,7 +1114,7 @@
     <span class="farrows"><button title="Previous match (⇧⌘G)"><svg class="ic"><use href="#i-chevron-up"/></svg></button><button title="Next match (⌘G)"><svg class="ic"><use href="#i-chevron-down"/></svg></button></span>
     <button class="x" title="Close find (Esc)"><svg class="ic ic-12"><use href="#i-close"/></svg></button>
   </div>
-  <figcaption>Review: no Replace, the field at the left</figcaption></figure>
+  <figcaption>a diff: no Replace, the field at the left</figcaption></figure>
   <figure class="v" style="align-items: stretch">
   <div class="findbar" role="search" aria-label="Find in file">
     <div class="fbox miss"><svg class="ic"><use href="#i-search"/></svg><input value="reconnect_once" aria-label="Find"><button class="fopt" title="Match case (⌥C)">Aa</button><button class="fopt" title="Whole words (⌥W)">W</button><button class="fopt" title="Regex: the query is a regular expression (⌥X)">.*</button></div>
@@ -897,7 +1141,7 @@
   <!-- ═══════════════════════════════════════════════════════════════ -->
   <section class="kb" id="menu">
     <div class="kb-label"><h2>Menu and popover</h2><span class="id">KIT: menu</span></div>
-    <ul class="kb-note"><li><code>surface-chrome</code> fill, <code>border-control</code> border, radius 10, shadow <code>shadow-menu</code>, padding 6.</li><li>Rows 28, radius 6, the row under the pointer on <code>surface-selected</code>; a menu of actions opens with no row lit, only a choice lights the value it holds.</li><li>Columns: <code>✓</code> 16 (caption <code>text-body</code>, empty on other rows; the same ✓ in every menu and list — Settings dropdowns, the project picker, Review's target menu, whose sidebar rows move right by the column — <code>MenuTick</code>), icon 16 (14, <code>text-muted</code>), on the right a shortcut in mono-small or <code>›</code>.</li><li>A row that shows its own content across its width (a sidebar row in Review's target menu) is still the menu's row: the <code>✓</code> column, the fill under the pointer and the height stay (<code>MenuItem.makeContent</code>).</li><li>Header in caps.</li><li>Unavailable — <code>text-disabled</code>, the reason on the right in mono (<code>Commit first</code>).</li><li>Delete goes last, after a separator, red text and icon.</li><li><code>…</code> only on an item that opens a dialog.</li><li>A hint line at the bottom only when keys do different things.</li><li>Ask: <code>Ask about lines N–M</code> <code>⇧⌘A</code> (one line — <code>Ask about line N</code>; no selection in the editor — <code>Ask about file</code>) with the Ask icon (none in the editor, whose rows have no icons), after <code>Add note…</code> in the diff and after Cut/Copy/Paste in the editor; <code>Ask about file</code> on a CHANGED FILES row and in the Files tree; the menu bar — View › Ask <code>⇧⌘A</code> after Files.</li></ul>
+    <ul class="kb-note"><li><code>surface-chrome</code> fill, <code>border-control</code> border, radius 10, shadow <code>shadow-menu</code>, padding 6.</li><li>Rows 28, radius 6, the row under the pointer on <code>surface-selected</code>; a menu of actions opens with no row lit, only a choice lights the value it holds.</li><li>Columns: <code>✓</code> 16 (caption <code>text-body</code>, empty on other rows; the same ✓ in every menu and list — Settings dropdowns, the project picker, the target menu of Changes, whose sidebar rows move right by the column — <code>MenuTick</code>), icon 16 (14, <code>text-muted</code>), on the right a shortcut in mono-small or <code>›</code>.</li><li>A row that shows its own content across its width (a sidebar row in the target menu of Changes) is still the menu's row: the <code>✓</code> column, the fill under the pointer and the height stay (<code>MenuItem.makeContent</code>).</li><li>Header in caps.</li><li>Unavailable — <code>text-disabled</code>, the reason on the right in mono (<code>Commit first</code>).</li><li>Delete goes last, after a separator, red text and icon.</li><li><code>…</code> only on an item that opens a dialog.</li><li>A hint line at the bottom only when keys do different things.</li><li>Ask: <code>Ask about lines N–M</code> <code>⇧⌘A</code> (one line — <code>Ask about line N</code>; no selection in the editor — <code>Ask about file</code>) with the Ask icon (none in the editor, whose rows have no icons), after <code>Add note…</code> in the diff and after Cut/Copy/Paste in the editor; <code>Ask about file</code> on a CHANGED FILES row and in the Files tree; the menu bar — View › Review, then Files <code>⇧⌘E</code> and Ask <code>⇧⌘A</code>.</li><li>The <code>⌄</code> of the last line of Changes opens above its button, right edges aligned, 230 to 420 wide: what is about the button first (Abort, Resolve myself), then the notes, then Merge and Push, Delete last, a separator between the groups. An action the button does itself is not repeated.</li></ul>
     <div class="spec">
 <!-- KIT: menu -->
 <div class="k" style="display: flex; flex-wrap: wrap; align-items: flex-start; gap: 32px">
@@ -924,6 +1168,17 @@
   </div>
   <figcaption>choice: ✓ and a hint line</figcaption></figure>
   <figure class="v">
+  <div class="menu" role="menu" aria-label="New tab" style="width: 260px">
+    <div class="menu-head">IN WORKSPACE<span class="place"><svg class="ic"><use href="#i-branch"/></svg><span class="ell">parallel-names</span></span></div>
+    <button class="mi" role="menuitem"><span class="mic"><svg class="claude"><use href="#i-claude"/></svg></span>Claude<span class="key">1</span></button>
+    <button class="mi" role="menuitem"><span class="mic mono">❯</span>Shell<span class="key">2</span></button>
+    <div class="msep"></div>
+    <div class="menu-head">IN YOUR BRANCH<span class="place"><svg class="ic"><use href="#i-branch"/></svg><span class="ell">develop</span></span></div>
+    <button class="mi" role="menuitem"><span class="mic"><svg class="claude"><use href="#i-claude"/></svg></span>Claude<span class="key">3</span></button>
+    <button class="mi" role="menuitem"><span class="mic mono">❯</span>Shell<span class="key">4</span></button>
+  </div>
+  <figcaption>sections by place: icon and name at the right of the caps</figcaption></figure>
+  <figure class="v">
   <div class="menu" role="menu" aria-label="Branches and git actions" style="width: 300px">
     <label class="msearch"><svg class="ic ic-14"><use href="#i-search"/></svg><span style="color: var(--text-muted)">Search branches and actions</span></label>
     <button class="mi" role="menuitem"><span class="mic"><svg class="ic"><use href="#i-branch"/></svg></span>New branch…<span class="key">⌥⌘N</span></button>
@@ -939,10 +1194,10 @@
     <button class="mi" role="menuitem"><span class="mic"><svg class="ic"><use href="#i-code"/></svg></span>Copy reference with code<span class="key">⌥⇧⌘C</span></button>
     <div class="msep"></div>
     <button class="mi" role="menuitem"><span class="mic"><svg class="ic"><use href="#i-note"/></svg></span>Add note to lines 52–53…<span class="key">↵</span></button>
-    <button class="mi hl" role="menuitem"><span class="mic"><svg class="ic"><use href="#i-ask"/></svg></span>Ask about lines 52–53<span class="key">⇧⌘A</span></button>
+    <button class="mi hl" role="menuitem"><span class="mic"><svg class="ic"><use href="#i-ask"/></svg></span>Ask about lines 52–53</button>
     <button class="mi" role="menuitem"><span class="mic"><svg class="ic"><use href="#i-pencil"/></svg></span>Open in editor at line 52<span class="key">i</span></button>
   </div>
-  <figcaption>diff lines (Review)</figcaption></figure>
+  <figcaption>diff lines</figcaption></figure>
   <figure class="v">
   <div class="menu" role="menu" aria-label="Conversations" style="width: 366px">
     <div class="menu-head">CONVERSATIONS</div>
@@ -955,6 +1210,54 @@
     <button class="mi" role="menuitem"><span class="tick"></span>Finish conversation</button>
   </div>
   <figcaption>Ask ⌄: under the title, 14 short of the panel's right edge</figcaption></figure>
+  <figure class="v">
+  <div class="menu" role="menu" aria-label="More actions" style="width: 240px">
+    <button class="mi" role="menuitem"><span class="mic"><svg class="ic"><use href="#i-copy"/></svg></span>Copy as markdown</button>
+    <button class="mi" role="menuitem"><span class="mic"><svg class="ic"><use href="#i-close"/></svg></span>Clear notes</button>
+    <div class="msep"></div>
+    <button class="mi" role="menuitem"><span class="mic"><svg class="ic"><use href="#i-merge"/></svg></span>Merge into main…<span class="key">local</span></button>
+    <button class="mi" role="menuitem"><span class="mic"><svg class="ic"><use href="#i-push"/></svg></span>Push branch<span class="key">origin</span></button>
+    <div class="msep"></div>
+    <button class="mi danger" role="menuitem"><span class="mic"><svg class="ic"><use href="#i-trash"/></svg></span>Delete workspace…</button>
+  </div>
+  <figcaption>last line of Changes: Send on the button</figcaption></figure>
+  <figure class="v">
+  <div class="menu" role="menu" aria-label="More actions" style="width: 240px">
+    <button class="mi" role="menuitem"><span class="mic"><svg class="ic"><use href="#i-push"/></svg></span>Push branch<span class="key">origin</span></button>
+    <div class="msep"></div>
+    <button class="mi danger" role="menuitem"><span class="mic"><svg class="ic"><use href="#i-trash"/></svg></span>Delete workspace…</button>
+  </div>
+  <figcaption>Merge on the button</figcaption></figure>
+  <figure class="v">
+  <div class="menu" role="menu" aria-label="More actions" style="width: 240px">
+    <button class="mi" role="menuitem"><span class="mic"><svg class="ic"><use href="#i-rollback"/></svg></span>Abort merge</button>
+    <div class="msep"></div>
+    <button class="mi" role="menuitem"><span class="mic"><svg class="claude"><use href="#i-claude"/></svg></span>Send 3 notes to claude</button>
+    <button class="mi" role="menuitem"><span class="mic"><svg class="ic"><use href="#i-copy"/></svg></span>Copy as markdown</button>
+    <button class="mi" role="menuitem"><span class="mic"><svg class="ic"><use href="#i-close"/></svg></span>Clear notes</button>
+    <div class="msep"></div>
+    <button class="mi danger" role="menuitem"><span class="mic"><svg class="ic"><use href="#i-trash"/></svg></span>Delete workspace…</button>
+  </div>
+  <figcaption>Resolve… of a stopped merge, with notes</figcaption></figure>
+  <figure class="v">
+  <div class="menu" role="menu" aria-label="More actions" style="width: 240px">
+    <button class="mi" role="menuitem"><span class="mic"><svg class="ic"><use href="#i-pencil"/></svg></span>Resolve myself</button>
+    <div class="msep"></div>
+    <button class="mi" role="menuitem"><span class="mic"><svg class="claude"><use href="#i-claude"/></svg></span>Send 3 notes to claude</button>
+    <button class="mi" role="menuitem"><span class="mic"><svg class="ic"><use href="#i-copy"/></svg></span>Copy as markdown</button>
+    <button class="mi" role="menuitem"><span class="mic"><svg class="ic"><use href="#i-close"/></svg></span>Clear notes</button>
+  </div>
+  <figcaption>Ask claude to resolve, with notes</figcaption></figure>
+  <figure class="v">
+  <div class="menu" role="menu" aria-label="Review target" style="width: 340px">
+    <div class="menu-head">YOUR BRANCH</div>
+    <button class="mi" role="menuitemradio" aria-checked="false" style="height: 44px; gap: 0"><span class="tick" style="margin-right: 14px"></span><span class="dot working" style="margin-right: 7px"></span><span class="grow"><div class="ell" style="font-weight: 500; line-height: 18px">main</div><div class="ell" style="font-size: var(--text-caption-size); line-height: 16px; color: var(--text-muted)">uncommitted</div></span><span class="chip" style="padding: 0 5px"><span class="add">+2</span><span class="del">−1</span></span></button>
+    <div class="msep"></div>
+    <div class="menu-head">WORKSPACES</div>
+    <button class="mi" role="menuitemradio" aria-checked="true" style="height: 44px; gap: 0"><span class="tick" style="margin-right: 14px">✓</span><span class="dot needs" style="margin-right: 7px"></span><span class="grow"><div class="ell" style="font-weight: 500; line-height: 18px">fix-reattach</div><div class="ell" style="font-size: var(--text-caption-size); line-height: 16px; color: var(--status-waiting)">needs you</div></span><span class="chip" style="padding: 0 5px"><span class="add">+13</span><span class="del">−3</span></span></button>
+    <button class="mi" role="menuitemradio" aria-checked="false" style="height: 44px; gap: 0"><span class="tick" style="margin-right: 14px"></span><span class="dot working" style="margin-right: 7px"></span><span class="grow"><div class="ell" style="font-weight: 500; line-height: 18px">ring-buffer</div><div class="ell" style="font-size: var(--text-caption-size); line-height: 16px; color: var(--text-muted)">working</div></span><span class="chip" style="padding: 0 5px"><span class="add">+62</span></span></button>
+  </div>
+  <figcaption>target of Changes: sidebar rows with a ✓ column, 4 under the name</figcaption></figure>
 </div>
 <!-- /KIT: menu -->
     </div>
@@ -1029,13 +1332,13 @@
 
   <!-- ═══════════════════════════════════════════════════════════════ -->
   <section class="kb" id="tree">
-    <div class="kb-label"><h2>Tree: Files and Review</h2><span class="id">KIT: tree</span></div>
-    <ul class="kb-note"><li>Row 26, radius 6. Chevron 10, 3, icon 16, 3, name; each level +16 (<code>--lvl</code>); the chevron sits under the centre of the parent's icon; a file leaves the chevron slot empty.</li><li>Folders — the <code>folder</code> outline, never coloured; files — Material icon and the name coloured by git: modified <code>status-working</code>, added <code>status-done</code>, untracked and conflict <code>status-error</code>, ignored <code>ignored</code>, deleted — struck through <code>text-muted</code> with <code>−N</code>.</li><li>Files header (right panel, 280) — segments <code>Project | Changes</code> and TreeControls: Select opened file, Expand all, Collapse all, the eye for ignored files; Review header — <code>CHANGED FILES</code> in <code>label-caps</code>, count in mono, Expand and Collapse. TreeControls 24, 2 apart, no tooltips.</li><li>The Files tree pads 6 on the left and spaces rows 2 apart; Review — 1. Selection without focus — <code>surface-selected-inactive</code>.</li></ul>
+    <div class="kb-label"><h2>Tree: Files and Changes</h2><span class="id">KIT: tree</span></div>
+    <ul class="kb-note"><li>Row 26, radius 6. Chevron 10, 3, icon 16, 3, name; each level +16 (<code>--lvl</code>); the chevron sits under the centre of the parent's icon; a file leaves the chevron slot empty.</li><li>Folders — the <code>folder</code> outline, never coloured; files — Material icon and the name coloured by git: modified <code>status-working</code>, added <code>status-done</code>, untracked and conflict <code>status-error</code>, ignored <code>ignored</code>, deleted — struck through <code>text-muted</code> with <code>−N</code>.</li><li>Files header (right panel, 280) — <code>FILES</code> in <code>label-caps</code> at x 14 and TreeControls: Select opened file, Expand all, Collapse all, the eye for ignored files; Changes — <code>CHANGED FILES</code>, the count in mono, <code>All projects ⌄</code> 24 in a workspace of several repositories, Expand and Collapse. TreeControls 24, 2 apart, no tooltips; a narrow panel drops buttons, not the title.</li><li>The Files tree pads 6 on the left and spaces rows 2 apart; Changes — 1, folders in <code>text-primary</code> 600, notes of a file as <code>● 2</code> in <code>accent-text</code> before its lines. UNVERSIONED — a caps row with its count and a chevron at the right, closed at first.</li><li>Selection without focus — <code>surface-selected-inactive</code>; in Changes the selected row is the file of the diff in front.</li></ul>
     <div class="spec">
 <!-- KIT: tree -->
 <div class="k" style="display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start">
 <div class="tree" style="width: 300px; gap: 2px; padding-left: 6px; background: var(--surface-sidebar); padding-top: 4px; padding-bottom: 8px; border-radius: 8px">
-  <div class="tree-head" style="padding-left: 0; height: 36px; margin-top: -4px; margin-bottom: 4px"><div class="seg panel"><button class="on">Project</button><button>Changes</button></div><span class="grow"></span><button class="tc"><svg class="ic"><use href="#i-locate"/></svg></button><button class="tc" style="margin-left: 2px"><svg class="ic"><use href="#i-expand-all"/></svg></button><button class="tc" style="margin-left: 2px"><svg class="ic"><use href="#i-collapse-all"/></svg></button><button class="tc" style="margin-left: 2px"><svg class="ic"><use href="#i-eye-off"/></svg></button></div>
+  <div class="tree-head" style="padding-left: 0; height: 36px; margin-top: -4px; margin-bottom: 4px"><span class="caps" style="margin-left: 8px">FILES</span><span class="grow"></span><button class="tc"><svg class="ic"><use href="#i-locate"/></svg></button><button class="tc" style="margin-left: 2px"><svg class="ic"><use href="#i-expand-all"/></svg></button><button class="tc" style="margin-left: 2px"><svg class="ic"><use href="#i-collapse-all"/></svg></button><button class="tc" style="margin-left: 2px"><svg class="ic"><use href="#i-eye-off"/></svg></button></div>
   <div class="tr" style="--lvl: 0"><span class="chev"><svg class="ic ic-10"><use href="#i-chevron-right"/></svg></span><svg class="ic ficon"><use href="#i-folder"/></svg><span class="grow ell nm">config</span></div>
   <div class="tr ignored" style="--lvl: 0"><span class="chev"><svg class="ic ic-10"><use href="#i-chevron-right"/></svg></span><svg class="ic ficon"><use href="#i-folder"/></svg><span class="grow ell nm">logs</span></div>
   <div class="tr" style="--lvl: 0"><span class="chev"><svg class="ic ic-10"><use href="#i-chevron-down"/></svg></span><svg class="ic ficon"><use href="#i-folder"/></svg><span class="grow ell nm">src</span></div>
@@ -1044,13 +1347,13 @@
 </div>
 <div class="tree" style="width: 300px; background: var(--surface-sidebar); padding-top: 4px; padding-bottom: 8px; border-radius: 8px">
   <div class="tree-head"><span class="caps">CHANGED FILES</span><span class="n">5 files</span><span class="grow"></span><button class="tc"><svg class="ic"><use href="#i-expand-all"/></svg></button><button class="tc" style="margin-left: 2px"><svg class="ic"><use href="#i-collapse-all"/></svg></button></div>
-  <div class="tr" style="--lvl: 0"><span class="chev"><svg class="ic ic-10"><use href="#i-chevron-down"/></svg></span><svg class="ic ficon"><use href="#i-folder"/></svg><span class="grow ell nm">daemon</span><span class="cnt">3</span></div>
-  <div class="tr modified sel" style="--lvl: 1"><span class="chev"></span><svg class="ficon"><use href="#fti-d-python"/></svg><span class="grow ell nm">ring_buffer.py</span><span class="cnt"><span class="add">+62</span></span></div>
+  <div class="tr dir" style="--lvl: 0"><span class="chev"><svg class="ic ic-10"><use href="#i-chevron-down"/></svg></span><svg class="ic ficon"><use href="#i-folder"/></svg><span class="grow ell nm">daemon</span><span class="cnt">3</span></div>
+  <div class="tr modified sel-inactive" style="--lvl: 1"><span class="chev"></span><svg class="ficon"><use href="#fti-d-python"/></svg><span class="grow ell nm">ring_buffer.py</span><span class="cnt"><span class="notes">● 2</span> <span class="add">+62</span></span></div>
   <div class="tr added" style="--lvl: 1"><span class="chev"></span><svg class="ficon"><use href="#fti-d-python"/></svg><span class="grow ell nm">session.py</span><span class="cnt"><span class="add">+18</span> <span class="del">−4</span></span></div>
   <div class="tr deleted" style="--lvl: 1"><span class="chev"></span><svg class="ic ficon"><use href="#i-file"/></svg><span class="grow ell nm">legacy.py</span><span class="cnt"><span class="del">−41</span></span></div>
-  <div class="tr" style="--lvl: 0"><span class="chev"><svg class="ic ic-10"><use href="#i-chevron-right"/></svg></span><svg class="ic ficon"><use href="#i-folder"/></svg><span class="grow ell nm">tests</span><span class="cnt">1</span></div>
+  <div class="tr dir" style="--lvl: 0"><span class="chev"><svg class="ic ic-10"><use href="#i-chevron-right"/></svg></span><svg class="ic ficon"><use href="#i-folder"/></svg><span class="grow ell nm">tests</span><span class="cnt">1</span></div>
+  <div class="tree-head" style="margin: 0; padding-right: 8px"><span class="caps">UNVERSIONED</span><span class="n">1 file</span><span class="grow"></span><svg class="ic ic-10"><use href="#i-chevron-down"/></svg></div>
   <div class="tr untracked" style="--lvl: 0"><span class="chev"></span><svg class="ic ficon"><use href="#i-file"/></svg><span class="grow ell nm">notes.txt</span><span class="cnt"><span class="add">+3</span></span></div>
-  <div class="tr ignored" style="--lvl: 0"><span class="chev"></span><svg class="ficon"><use href="#fti-d-python"/></svg><span class="grow ell nm">local_settings.py</span></div>
 </div>
 </div>
 <!-- /KIT: tree -->
@@ -1161,7 +1464,7 @@
   <!-- ═══════════════════════════════════════════════════════════════ -->
   <section class="kb" id="spinner">
     <div class="kb-label"><h2>Spinner</h2><span class="id">KIT: spinner</span></div>
-    <ul class="kb-note"><li>Something is on its way and there is no share to show: a ring 12 with a line 1.5 in <code>border-control</code> and a quarter of it brighter, going round; it stands where a status dot or a step's mark would, centred on the text's line.</li><li>One look everywhere: the arc with round ends, a turn a second (<code>SpinnerMetrics.secondsPerTurn</code>). The machine screens and Settings draw it as <code>Spinner</code> (SwiftUI), the arc <code>status-working</code>.</li><li>The window and the update window draw it as <code>SpinnerView(diameter:line:arc:)</code> (AppKit), still under Reduce motion: 12 <code>status-working</code> in a machine's banner and loading line and before <code>Asking drakkar.run…</code>, 11 <code>text-muted</code> in the footer of Open file and Find in files, 11 <code>text-body</code> in the file name dialog, 12 <code>text-muted</code> before <code>Searching…</code> in the middle of Find in files.</li><li>The sizes are written once: 12 and 1.5 in <code>SpinnerMetrics</code>, the 11 of the Files footers in <code>FilesMetrics.footerSpinner</code> with <code>spinnerLine</code> 1.5.</li><li>The words beside it end in <code>…</code> and say what is awaited (<code>Loading sessions from dev-1…</code>).</li></ul>
+    <ul class="kb-note"><li>Something is on its way and there is no share to show: a ring 12 with a line 1.5 in <code>border-control</code> and a quarter of it brighter, going round; it stands where a status dot or a step's mark would, centred on the text's line.</li><li>One look everywhere: the arc with round ends, a turn a second (<code>SpinnerMetrics.secondsPerTurn</code>). The machine screens and Settings draw it as <code>Spinner</code> (SwiftUI), the arc <code>status-working</code>.</li><li>The window and the update window draw it as <code>SpinnerView(diameter:line:arc:)</code> (AppKit), still under Reduce motion: 12 <code>status-working</code> in a machine's banner and loading line, before <code>Asking drakkar.run…</code> and in Ask's line of an answer under way, 11 <code>text-muted</code> in the footer of Open file and Find in files, 11 <code>text-body</code> in the file name dialog, 12 <code>text-muted</code> before <code>Searching…</code> in the middle of Find in files.</li><li>The sizes are written once: 12 and 1.5 in <code>SpinnerMetrics</code>, the 11 of the Files footers in <code>FilesMetrics.footerSpinner</code> with <code>spinnerLine</code> 1.5.</li><li>The words beside it end in <code>…</code> and say what is awaited (<code>Loading sessions from dev-1…</code>).</li></ul>
     <div class="spec">
 <!-- KIT: spinner -->
 <div class="k" style="display: flex; flex-wrap: wrap; align-items: flex-end; gap: 24px">

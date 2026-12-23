@@ -109,7 +109,7 @@ enum ReviewFindScenario {
         for (title, mode, count) in [
             ("Whole file", DiffMode.wholeFile, 5), ("Final", .final, 4), ("Changes", .changes, 3),
         ] {
-            try await s.step("Press \(title) in the header as VoiceOver does") {
+            try await s.step("Press \(title) over the diff as VoiceOver does") {
                 try s.user.press(try modeSegment(title, in: window, s: s))
             } expect: {
                 try ScenarioCheckFailure.requireEqual(try s.ui.diffView(in: window).mode, mode, "the diff mode")
@@ -220,7 +220,7 @@ enum ReviewFindScenario {
             s.ui.views(in: window).first {
                 $0.accessibilityRole() == .radioButton && $0.accessibilityLabel() == title && UIProbe.isOnScreen($0)
             },
-            "the \(title) segment in the review header"
+            "the \(title) segment over the diff"
         )
     }
 }

@@ -31,7 +31,14 @@ protocol ReviewStoreProject: ReviewedProject, ReviewedRepository {
     var services: StoreServices { get }
     var mainTabs: [TabModel] { get }
     var mainName: String { get }
+    var workspaceLayout: WorktreeLayout? { get }
     var review: ReviewStore? { get set }
+    /// The copy of the tab in front, whose row the sidebar selects.
+    var shownCopy: WorkspaceModel { get }
+    /// The files of changes open in tabs.
+    var diffsInTabs: [ReviewDiffTab] { get }
+    /// The file of changes the tab in front shows.
+    var diffInFront: ReviewDiffTab? { get }
     func tab(of pane: PaneModel) -> TabModel?
     func parentWorkspace(of copy: WorkspaceModel) -> WorkspaceModel?
     func projects(of copy: WorkspaceModel) -> [CopyProject]
@@ -60,6 +67,9 @@ extension ProjectStore: ReviewStoreProject {
     var windowMode: any ReviewWindowMode { viewState }
     var defaultBases: any ReviewDefaultBases { worktrees }
     var placeLink: any ReviewPlaceLink { places }
+    var shownCopy: WorkspaceModel { tabState.shownCopy }
+    var diffsInTabs: [ReviewDiffTab] { tabs.compactMap(\.reviewDiff) }
+    var diffInFront: ReviewDiffTab? { activeTab?.reviewDiff }
 
     func nestedWorktrees(in copy: URL) -> [String] { watch.nested(in: copy) }
 
@@ -128,7 +138,9 @@ extension AgentCopies: ReviewSyncedFiles {}
 @MainActor
 protocol ReviewTabs: AnyObject {
     func activate(_ tab: TabModel)
-    func open(_ workspace: WorkspaceModel)
+    func bringForward(_ workspace: WorkspaceModel)
+    @discardableResult
+    func showDiff(_ content: CustomTabContent, keeps: Bool, in copy: WorkspaceModel?, takesKeyboard: Bool) -> TabModel
     func title(of pane: PaneModel) -> String
 }
 
@@ -136,7 +148,8 @@ extension ProjectTabs: ReviewTabs {}
 
 @MainActor
 protocol ReviewWindowMode: AnyObject {
-    func show(_ mode: WorkMode)
+    var isChangesPanelShown: Bool { get }
+    func showChangesPanel()
     var reviewPosition: ReviewPosition? { get set }
 }
 

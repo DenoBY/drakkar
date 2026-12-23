@@ -75,7 +75,7 @@ struct ReviewBlockRollbackTests {
         await setup.review.rollBack([try block(setup.review)])
         #expect(setup.requests.isEmpty)
         setup.review.compare(.uncommitted)
-        _ = await eventually { !setup.review.isLoading && setup.review.selection != nil }
+        _ = await setup.review.showsFirstFile()
         #expect(!setup.review.rollsBackBlocks)
     }
 
@@ -90,10 +90,10 @@ struct ReviewBlockRollbackTests {
         let harness = ReviewHarness(repository)
         let (project, review) = await harness.open()
         review.review(project.main)
-        _ = await eventually { !review.isLoading && review.selection != nil }
+        _ = await review.showsFirstFile()
         #expect(review.rollsBackBlocks)
         review.compare(.sinceBase)
-        _ = await eventually { !review.isLoading && review.selection != nil }
+        _ = await review.showsFirstFile()
         #expect(review.comparison == .sinceBase)
         #expect(!review.rollsBackBlocks)
     }

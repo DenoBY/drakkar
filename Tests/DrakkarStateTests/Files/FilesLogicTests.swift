@@ -42,9 +42,9 @@ struct FileTreeTests {
         isListed: true
     )
 
-    @Test("Project shows the disk: folders first, ignored entries marked, a read chain of single folders joined")
+    @Test("The tree shows the disk: folders first, ignored entries marked, a read chain of single folders joined")
     func projectRows() {
-        let rows = tree.rows(filter: .project, expanded: ["daemon"], showsExcluded: true)
+        let rows = tree.rows(expanded: ["daemon"], showsExcluded: true)
         #expect(
             rows.map(\.name) == [
                 ".venv", "daemon", "__pycache__", "conn.py", "session.py", "node_modules", "Sources/Drakkar", ".env",
@@ -63,38 +63,27 @@ struct FileTreeTests {
         #expect(rows.first { $0.name == "conn.py" }?.depth == 1)
     }
 
-    @Test("Without the eye excluded folders stay out, ignored files show; Changes lists changed files, folders closed")
-    func hiddenAndChanges() {
-        let hidden = tree.rows(filter: .project, expanded: ["daemon"], showsExcluded: false)
+    @Test("Without the eye excluded folders stay out and ignored files show")
+    func excludedHidden() {
+        let hidden = tree.rows(expanded: ["daemon"], showsExcluded: false)
         #expect(
             hidden.map(\.name) == [
                 "daemon", "conn.py", "session.py", "Sources/Drakkar", ".env", ".gitignore", "README.md", "scratch.py",
             ]
         )
-        let changes = tree.rows(filter: .changes, expanded: ["daemon"], showsExcluded: true)
-        #expect(changes.map(\.name) == ["daemon", "conn.py", "scratch.py"])
-        #expect(tree.rows(filter: .changes, expanded: [], showsExcluded: true).first?.isExpanded == false)
     }
 
-    @Test("A deleted file shows only in Changes, with its lines, whether git still lists it or its deletion is staged")
+    @Test("A file gone from disk has no row; one only git deleted (git rm --cached) stays, marked deleted")
     func deletedFiles() {
         var tree = tree
-        // `session.py` gone from disk only; `old.py` deleted with `git rm`, so git no longer lists it.
         tree.contents["daemon"] = Self.folder("__pycache__/", "conn.py")
         tree.marks["daemon/session.py"] = .deleted
-        tree.marks["daemon/old.py"] = .deleted
-        tree.deletions = ["daemon/session.py": 42]
-        let changes = tree.rows(filter: .changes, expanded: ["daemon"], showsExcluded: true)
-        #expect(changes.map(\.name) == ["daemon", "conn.py", "old.py", "session.py", "scratch.py"])
-        let session = changes.first { $0.name == "session.py" }
-        #expect(session?.isDeleted == true)
-        #expect(session?.deletions == 42)
-        #expect(session?.word == "deleted")
-        #expect(changes.first { $0.name == "old.py" }?.deletions == nil)
-        #expect(changes.first { $0.name == "conn.py" }?.deletions == nil)
-        #expect(tree.folders(filter: .changes) == ["daemon"])
-        let project = tree.rows(filter: .project, expanded: ["daemon"], showsExcluded: true)
-        #expect(!project.contains { $0.isDeleted })
+        tree.marks[".env"] = .deleted
+        let rows = tree.rows(expanded: ["daemon"], showsExcluded: true)
+        #expect(!rows.contains { $0.name == "session.py" })
+        let kept = rows.first { $0.name == ".env" }
+        #expect(kept?.mark == .deleted)
+        #expect(kept?.word == "deleted")
     }
 
     @Test("Git's deleted files take their own mark")
@@ -124,7 +113,7 @@ struct FileTreeTests {
             marks: [".idea/workspace.xml": .untracked, "src/vendor/a.swift": .modified],
             isListed: true
         )
-        let rows = disk.rows(filter: .project, expanded: [".claude", "src"], showsExcluded: false)
+        let rows = disk.rows(expanded: [".claude", "src"], showsExcluded: false)
         // `vendor` is excluded only at the root: in `src` it is sources.
         #expect(
             rows.map(\.id) == [
@@ -136,7 +125,7 @@ struct FileTreeTests {
         #expect(rows.first { $0.id == ".claude/" }?.word == "ignored")
         #expect(rows.first { $0.id == ".claude/" }?.opensWithExpandAll == true)
 
-        let all = disk.rows(filter: .project, expanded: [".idea"], showsExcluded: true)
+        let all = disk.rows(expanded: [".idea"], showsExcluded: true)
         let shownAgain = all.map(\.id).filter { !$0.hasPrefix(".claude") && !$0.hasPrefix("src") }
         #expect(shownAgain == [".idea/", ".idea/workspace.xml", "Vendor/", "CLAUDE.md"])
         #expect(all.first { $0.id == ".idea/workspace.xml" }?.isExcluded == true)
@@ -156,7 +145,7 @@ struct FileTreeTests {
             marks: [".idea/added.xml": .added, ".idea/misc.xml": .modified, ".idea/workspace.xml": .untracked],
             isListed: true
         )
-        let rows = disk.rows(filter: .project, expanded: [".idea"], showsExcluded: true)
+        let rows = disk.rows(expanded: [".idea"], showsExcluded: true)
         let untracked = rows.first { $0.id == ".idea/workspace.xml" }
         #expect(untracked?.showsIgnored == false)
         #expect(untracked?.isInsideExcluded == true)
@@ -214,7 +203,7 @@ struct FileTreeTests {
                 "private": .unreadable,
             ]
         )
-        let rows = disk.rows(filter: .project, expanded: ["loop", "private", "shared"], showsExcluded: true)
+        let rows = disk.rows(expanded: ["loop", "private", "shared"], showsExcluded: true)
         #expect(rows.map(\.name) == ["loop", "private", "shared", "proto"])
         // A link is never joined with what it holds.
         #expect(rows.first { $0.name == "shared" }?.link == "../shared")
@@ -242,7 +231,7 @@ struct FileTreeTests {
         // `a` is read down to `b`, which git lists nothing in; `dust` holds only `.DS_Store`; `sub` is a
         // submodule git lists as one entry; the empty `gone` and `z/c` leave one folder to join with.
         // A folder holding only ignored files shows with them.
-        let rows = disk.rows(filter: .project, expanded: [], showsExcluded: false)
+        let rows = disk.rows(expanded: [], showsExcluded: false)
         #expect(rows.map(\.name) == ["env", "src/app", "sub", "z/keep", "README.md"])
     }
 
@@ -256,7 +245,7 @@ struct FileTreeTests {
                 ])
             ]
         )
-        #expect(disk.rows(filter: .project, expanded: [], showsExcluded: true).map(\.name) == ["src"])
+        #expect(disk.rows(expanded: [], showsExcluded: true).map(\.name) == ["src"])
     }
 
     @Test("A joined row stands for each of its folders")

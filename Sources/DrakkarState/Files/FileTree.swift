@@ -10,10 +10,10 @@ package nonisolated enum GitMark: Sendable, Hashable {
     case untracked
     case conflicted
     case ignored
-    /// Gone from disk, still in git: the Changes view lists it, struck through, and nothing opens it.
+    /// Gone from disk, still in git: CHANGED FILES lists it, and Open file leaves it out.
     case deleted
 
-    /// True for marks the Changes view lists.
+    /// True for a file git sees as changed or new.
     package var isChange: Bool {
         self != .ignored
     }
@@ -50,14 +50,6 @@ package nonisolated enum TreeRollback: Sendable, Hashable {
     case untracked
     /// No uncommitted changes.
     case clean
-}
-
-/// Which files the tree shows (`Project | Changes`).
-package enum TreeFilter: Sendable, Hashable {
-    /// The copy's folder as it is on disk.
-    case project
-    /// Only changed and new files.
-    case changes
 }
 
 /// What reading one folder from disk gave.
@@ -110,13 +102,6 @@ package struct FileTreeRow: Sendable, Hashable, Identifiable {
     package var isLoop = false
     /// An open folder that could not be read; the tree says so under it.
     package var isUnreadable = false
-    /// The lines a deleted file had, for its `−N`; `nil` for any other row and a binary file.
-    package var deletions: Int?
-
-    /// True for a file gone from disk that git still has: there is nothing to open or reveal.
-    package var isDeleted: Bool {
-        mark == .deleted
-    }
 
     /// The path without the folder's trailing `/`.
     package var path: String {
@@ -128,7 +113,7 @@ package struct FileTreeRow: Sendable, Hashable, Identifiable {
         TreeNode(depth: depth, isFolder: isFolder && !isLoop, isExpanded: isExpanded)
     }
 
-    /// True for a folder Expand all opens in Project.
+    /// True for a folder Expand all opens.
     ///
     /// Excluded folders (`.venv`, `node_modules`) can hold thousands of files: they stay closed until
     /// opened by hand, like links, which lead out of the copy.
@@ -182,13 +167,11 @@ package struct FileTreeRow: Sendable, Hashable, Identifiable {
 package struct FileTree: Sendable {
     /// Contents of the folders read so far, by path without the trailing `/`; `""` is the root.
     package var contents: [String: FolderRead]
-    /// Files git lists (tracked and new), relative to the copy's root; Changes is built from them.
+    /// Files git lists (tracked and new), relative to the copy's root.
     package var files: [String]
     package var ignored: IgnoredPaths
     /// Git marks of changed files.
     package var marks: [String: GitMark]
-    /// The lines each deleted file had, by path.
-    package var deletions: [String: Int]
     /// Paths never shown, such as the workspaces' folder.
     package var hidden: Set<String>
     /// True once ``files`` and the ignored entries arrived: an unread folder they leave out holds nothing to show.
@@ -204,7 +187,6 @@ package struct FileTree: Sendable {
         files: [String] = [],
         ignored: [String] = [],
         marks: [String: GitMark] = [:],
-        deletions: [String: Int] = [:],
         hidden: Set<String> = [],
         isListed: Bool = false,
         roots: [String] = [],
@@ -214,7 +196,6 @@ package struct FileTree: Sendable {
         self.files = files
         self.ignored = IgnoredPaths(ignored)
         self.marks = marks
-        self.deletions = deletions
         self.hidden = hidden
         self.isListed = isListed
         self.roots = roots
@@ -232,33 +213,14 @@ package struct FileTree: Sendable {
     /// Visible rows, folders before files at every level.
     ///
     /// - Parameters:
-    ///   - filter: The disk, or changes only.
     ///   - expanded: Folder paths (no trailing `/`) that are open; every other folder is closed.
-    ///   - showsExcluded: False leaves excluded folders (`node_modules`) out of Project; ignored files show either way.
+    ///   - showsExcluded: False leaves excluded folders (`node_modules`) out; ignored files show either way.
     /// - Returns: The rows top to bottom.
-    package func rows(filter: TreeFilter, expanded: Set<String>, showsExcluded: Bool) -> [FileTreeRow] {
+    package func rows(expanded: Set<String>, showsExcluded: Bool) -> [FileTreeRow] {
         var rows: [FileTreeRow] = []
-        switch filter {
-        case .project:
-            let pass = pass(showsExcluded: showsExcluded)
-            projectRows(in: "", depth: 0, expanded: expanded, pass: pass, into: &rows)
-        case .changes:
-            let root = Node(name: "", path: "")
-            for file in changedFiles {
-                root.insert(file, mark: marks[file], deletions: deletions[file])
-            }
-            root.flatten(into: &rows, depth: 0, isOpen: { expanded.contains($0) })
-        }
+        let pass = pass(showsExcluded: showsExcluded)
+        addRows(in: "", depth: 0, expanded: expanded, pass: pass, into: &rows)
         return rows
-    }
-
-    /// The files Changes lists: git's changed files, and the deleted ones its list leaves out once the deletion
-    /// is staged.
-    private var changedFiles: [String] {
-        let listed = files.filter { marks[$0]?.isChange == true }
-        let known = Set(listed)
-        let staged = marks.filter { $0.value == .deleted && !known.contains($0.key) }.keys.sorted()
-        return (listed + staged).filter { !isHidden($0) }
     }
 
     /// The colour of a path: its change, else ignored when git ignores it.
@@ -284,18 +246,13 @@ package struct FileTree: Sendable {
         return only.path
     }
 
-    /// Every folder above the files `filter` shows, paths without the trailing `/`.
+    /// Every folder above the files git lists, paths without the trailing `/`.
     ///
     /// Taken from git's list, nothing read from disk: Expand all and Collapse all stay fast on a large
     /// repository. Ignored folders, which git lists as one entry, are not among them.
-    package func folders(filter: TreeFilter) -> Set<String> {
+    package func listedFileFolders() -> Set<String> {
         var folders = Set<String>()
-        switch filter {
-        case .project:
-            for file in files where !isHidden(file) { insertFolders(above: file, into: &folders) }
-        case .changes:
-            for file in changedFiles { insertFolders(above: file, into: &folders) }
-        }
+        for file in files where !isHidden(file) { insertFolders(above: file, into: &folders) }
         return folders
     }
 
@@ -310,13 +267,13 @@ package struct FileTree: Sendable {
         }
     }
 
-    /// The folders Expand all opens in Project: git's folders and the ignored ones with their subfolders, but
+    /// The folders Expand all opens: git's folders and the ignored ones with their subfolders, but
     /// excluded folders (`node_modules`).
     ///
     /// - Parameter ignoredFiles: The files read from disk inside the ignored entries; their folders count too.
     /// - Returns: Paths without the trailing `/`.
     package func expandableFolders(ignoredFiles: [String]) -> Set<String> {
-        var folders = listedFolders(showsExcluded: false) ?? folders(filter: .project)
+        var folders = listedFolders(showsExcluded: false) ?? listedFileFolders()
         for entry in ignoredEntries where entry.hasSuffix("/") {
             let path = String(entry.dropLast())
             if !isHidden(path) { folders.insert(path) }
@@ -330,7 +287,7 @@ package struct FileTree: Sendable {
     /// Every folder above an ignored entry counts too; above an excluded one only with excluded folders shown.
     private func listedFolders(showsExcluded: Bool) -> Set<String>? {
         guard isListed else { return nil }
-        var folders = folders(filter: .project)
+        var folders = listedFileFolders()
         for entry in ignoredEntries where showsExcluded || !isExcluded(entry) {
             let path = PathKey.plain(entry)
             if !isHidden(path) { insertFolders(above: path, into: &folders) }
@@ -408,7 +365,7 @@ package struct FileTree: Sendable {
         return shows
     }
 
-    private func projectRows(
+    private func addRows(
         in folder: String,
         depth: Int,
         expanded: Set<String>,
@@ -456,72 +413,8 @@ package struct FileTree: Sendable {
             row.isUnreadable = read == .unreadable
             rows.append(row)
             if open {
-                projectRows(in: shown, depth: depth + 1, expanded: expanded, pass: pass, into: &rows)
+                addRows(in: shown, depth: depth + 1, expanded: expanded, pass: pass, into: &rows)
             }
-        }
-    }
-}
-
-/// A folder or file while the Changes tree is built.
-private final class Node {
-    let name: String
-    let path: String
-    var isFolder = true
-    var mark: GitMark?
-    var deletions: Int?
-    var children: [String: Node] = [:]
-
-    init(name: String, path: String) {
-        self.name = name
-        self.path = path
-    }
-
-    func insert(_ relative: String, mark: GitMark?, deletions: Int?) {
-        var node = self
-        let parts = relative.split(separator: "/").map(String.init)
-        for (index, part) in parts.enumerated() {
-            let childPath = node.path.isEmpty ? part : node.path + "/" + part
-            let child = node.children[part] ?? Node(name: part, path: childPath)
-            node.children[part] = child
-            if index == parts.count - 1 {
-                child.isFolder = false
-                child.mark = mark
-                child.deletions = deletions
-            }
-            node = child
-        }
-    }
-
-    func flatten(into rows: inout [FileTreeRow], depth: Int, isOpen: (String) -> Bool) {
-        let sorted = children.values.sorted { lhs, rhs in
-            if lhs.isFolder != rhs.isFolder { return lhs.isFolder }
-            return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
-        }
-        for child in sorted {
-            guard child.isFolder else {
-                var row = FileTreeRow(
-                    id: child.path,
-                    name: child.name,
-                    depth: depth,
-                    isFolder: false,
-                    isExpanded: false,
-                    mark: child.mark
-                )
-                row.deletions = child.deletions
-                rows.append(row)
-                continue
-            }
-            var shown = child
-            var name = child.name
-            while shown.children.count == 1, let only = shown.children.values.first, only.isFolder {
-                shown = only
-                name += "/" + only.name
-            }
-            let open = isOpen(shown.path)
-            rows.append(
-                FileTreeRow(id: shown.path + "/", name: name, depth: depth, isFolder: true, isExpanded: open)
-            )
-            if open { shown.flatten(into: &rows, depth: depth + 1, isOpen: isOpen) }
         }
     }
 }

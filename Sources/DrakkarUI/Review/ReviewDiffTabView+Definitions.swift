@@ -3,15 +3,15 @@ import DrakkarCore
 import DrakkarModel
 import DrakkarState
 
-extension ReviewView: DiffDefinitionProvider {
+extension ReviewDiffTabView: DiffDefinitionProvider {
     func diffViewCanAskDefinitions(_ diffView: DiffView) -> Bool {
         guard let heldFile, let files else { return false }
         return files.languages.canAskDefinitions(in: heldFile)
     }
 
-    func diffViewDefinitionsWait(_ diffView: DiffView) -> String? {
+    func diffViewDefinitionRefusal(_ diffView: DiffView) -> DefinitionRefusal? {
         guard let heldFile, let files else { return nil }
-        return files.languages.definitionsWait(in: heldFile)?.message
+        return files.languages.definitionRefusal(in: heldFile)
     }
 
     func diffView(_ diffView: DiffView, hasDefinitionAt position: BufferPosition) async -> Bool {
@@ -21,40 +21,47 @@ extension ReviewView: DiffDefinitionProvider {
 
     func diffView(_ diffView: DiffView, goToDefinitionAt position: BufferPosition, quietly: Bool) {
         guard let heldFile, let files else { return }
+        let asked = heldFile
         Task { [weak self] in
-            guard let target = await files.languages.definition(in: heldFile, at: position, quietly: quietly) else {
-                return
-            }
-            // Re-check after await: Review may be gone, or show another copy or a commit.
-            guard let self else { return files.languages.openDefinition(target) }
+            let target = await files.languages.definition(in: asked, at: position, quietly: quietly)
+            // Re-check after await: the tab may be gone, behind another one, or show another file.
+            guard let target, let self, self.heldFile?.isSameFile(as: asked) == true else { return }
             self.goToDefinition(target, files: files)
         }
     }
 
-    /// Shows a definition: in a file Review lists as changed, that file with the cursor on its line; in any
-    /// other file, the file in Files.
+    /// Shows a definition: in a file changed in the same copy, its diff with the cursor on its line; in any other
+    /// file, the file in a tab beside this one.
     private func goToDefinition(_ target: DefinitionTarget, files: FilesStore) {
         guard showLine(target.start.line + 1, of: target.path, in: target.copy) else {
             return files.languages.openDefinition(target)
         }
     }
 
-    /// Shows a file of `copy` Review lists as changed with the cursor on its one-based `line`, or the file alone
-    /// without one: a definition, a place in code an Ask answer links.
+    /// Shows the diff of a changed file of `copy` with the cursor on its one-based `line`, or the diff alone without
+    /// one: a definition, a place in code an Ask answer links.
     ///
-    /// - Returns: False when Review does not show such a file of the copy, or shows a commit: nothing changes.
+    /// - Returns: False when the file is not one of the changes shown, or they are a commit's: nothing changes.
     func showLine(_ line: Int?, of path: String, in copy: URL) -> Bool {
-        guard store.showsChangedFile(path, of: copy) else { return false }
+        guard let changes, changes.copy.path.standardizedFileURL == copy.standardizedFileURL,
+            changes.showsForDefinition(path)
+        else { return false }
         let id = line.map(DiffLineID.new)
         if shownSelection?.file.path == path, shownSelection?.commit == nil {
-            // Picking the file shown again would not show it again.
             if let id { revealDefinition(id) }
             return true
         }
         closeEditor()
-        pendingDefinition = id.map { (path, $0) }
-        store.select(path)
+        screen.pendingDefinition = id.map { (path, $0) }
+        screen.store.open(path, of: changes)
         return true
+    }
+
+    /// Puts the cursor on the definition its tab came forward for; the wait ends with whatever file it shows.
+    func revealPendingDefinition() {
+        guard isShownInWindow, let pending = screen.pendingDefinition, let selection = shownSelection else { return }
+        screen.pendingDefinition = nil
+        if selection.file.path == pending.path, selection.commit == nil { revealDefinition(pending.line) }
     }
 
     /// Puts the cursor on a definition's line of the file shown, opening the fold it is in.
@@ -64,11 +71,11 @@ extension ReviewView: DiffDefinitionProvider {
         if !diffView.hasKeyboard { window?.makeFirstResponder(diffView) }
     }
 
-    /// Holds the file shown on its language server while Review shows it: the working copy's text file.
+    /// Holds the file shown on its language server while its tab is in front: the working copy's text file.
     func holdShownFile() {
         guard isShownInWindow, let selection = shownSelection, selection.commit == nil,
-            selection.file.kind != .deleted, let lines = selection.newFileLines, let copy = store.target,
-            let files = files ?? actions.files()
+            selection.file.kind != .deleted, let lines = selection.newFileLines, let copy = changes?.copy,
+            let files = files ?? screen.actions.files()
         else { return releaseHeldFile() }
         self.files = files
         let file = ReviewedFile(
@@ -78,15 +85,18 @@ extension ReviewView: DiffDefinitionProvider {
         )
         guard file != heldFile else { return }
         heldFile = file
+        // The server of the tab in front before may wait for the same Start: its state does not change, and nothing
+        // renders the question here.
+        if let project = screen.project { showPermissionQuestion(project) }
         Task { await files.languages.holdInReview(file) }
     }
 
-    /// Lets go of the file shown: Review left it, or the view went.
+    /// Lets go of the file shown: its tab left the front, or closed.
     func releaseHeldFile() {
-        guard heldFile != nil else { return }
+        guard let held = heldFile else { return }
         heldFile = nil
         guard let files else { return }
-        Task { await files.languages.releaseReviewedFile() }
+        Task { await files.languages.releaseReviewedFile(held) }
     }
 
     /// The question over the diff while the shown file's server waits for the project's Start, as in Files.

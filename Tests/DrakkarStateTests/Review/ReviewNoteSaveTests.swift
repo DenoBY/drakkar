@@ -24,7 +24,7 @@ struct ReviewNoteSaveTests {
         let (project, review) = await harness.open()
         let workspace = try #require(project.workspaces.first { $0.folderName == "fix" })
         review.review(workspace)
-        #expect(await eventually { !review.isLoading && review.selection != nil })
+        #expect(await review.showsFirstFile())
         return Reviewed(harness: harness, review: review)
     }
 
@@ -37,9 +37,9 @@ struct ReviewNoteSaveTests {
         let setup = try await reviewed()
         let notebook = setup.review.notebook
         let lines = ["one", "new"]
-        #expect(!notebook.save("Why?", at: place(line: 2), inFile: "a.py", newFileLines: lines))
-        #expect(!notebook.save("And this?", at: place(line: 1, rowText: "row"), inFile: "a.py", newFileLines: lines))
-        notebook.save("Past the end", at: place(line: 9), inFile: "a.py", newFileLines: lines)
+        #expect(!notebook.save("Why?", on: place(line: 2), inFile: "a.py", newFileLines: lines))
+        #expect(!notebook.save("And this?", on: place(line: 1, rowText: "row"), inFile: "a.py", newFileLines: lines))
+        notebook.save("Past the end", on: place(line: 9), inFile: "a.py", newFileLines: lines)
         #expect(notebook.notes.map(\.note.code) == ["new", "row", ""])
         #expect(notebook.notes.map(\.note.line) == [2, 1, 9])
         #expect(notebook.notes.allSatisfy { $0.note.path == "a.py" })
@@ -59,7 +59,7 @@ struct ReviewNoteSaveTests {
         )
         var range = place(line: 2)
         range.range = NoteRange(excerpt: excerpt, block: "one\nnew")
-        #expect(notebook.save("Both", at: range, inFile: "a.py", newFileLines: nil))
+        #expect(notebook.save("Both", on: range, inFile: "a.py", newFileLines: nil))
         let note = try #require(notebook.notes.first)
         #expect(note.note.line == 1)
         #expect(note.note.endLine == 2)
@@ -74,11 +74,11 @@ struct ReviewNoteSaveTests {
         let saved = try #require(
             notebook.addNote(path: "a.py", line: 2, onRemovedLine: false, code: "new", text: "Why?")
         )
-        notebook.save("Why new?", at: place(line: 2, note: saved), inFile: "a.py", newFileLines: nil)
+        notebook.save("Why new?", on: place(line: 2, note: saved), inFile: "a.py", newFileLines: nil)
         #expect(notebook.notes.map(\.id) == [saved.id])
         #expect(notebook.notes.first?.note.text == "Why new?")
         notebook.clearNotes()
-        notebook.save("Back", at: place(line: 1, note: saved), inFile: "a.py", newFileLines: nil)
+        notebook.save("Back", on: place(line: 1, note: saved), inFile: "a.py", newFileLines: nil)
         let restored = try #require(notebook.notes.first)
         #expect(notebook.notes.count == 1)
         #expect(restored.id != saved.id)

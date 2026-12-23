@@ -21,10 +21,6 @@ package final class SessionsMode: WorkAreaProvider {
         return store
     }
 
-    package func makeSidebar(for project: ProjectStore) -> NSView? {
-        nil
-    }
-
     package func makeWorkArea(for project: ProjectStore) -> NSView {
         SessionsArea(store: store(for: project), project: project, machines: machines)
     }

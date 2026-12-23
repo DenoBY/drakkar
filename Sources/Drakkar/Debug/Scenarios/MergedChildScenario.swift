@@ -301,12 +301,6 @@ enum MergedChildScenario {
     ) async throws {
         let (repo, window, project) = (place.repo, place.window, place.project)
         let name = child.name
-        try await s.step("Press ⌘1 (Workspaces)") {
-            try s.user.press("1", .command, in: window)
-        } expect: {
-            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .workspaces, "the mode")
-            _ = try s.ui.workspaceRow(name, in: window)
-        }
         try await s.step("Click the \(name) row") {
             try s.user.press(try s.ui.workspaceRow(name, in: window))
         } expect: {
@@ -316,7 +310,7 @@ enum MergedChildScenario {
         try await s.step("Press ⌘4 (Review of \(name))", within: .seconds(30)) {
             try s.user.choose("View", "Review", in: window)
         } expect: {
-            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .review, "the mode")
+            try s.check(project.viewState.isChangesPanelShown, "the Changes panel", got: "hidden")
             // On once Review has read the commit the workspace is ahead with.
             let merge = try s.ui.button("Merge into main…", in: window)
             try s.check(merge.isEnabled, "Merge into main… enabled", got: "disabled")

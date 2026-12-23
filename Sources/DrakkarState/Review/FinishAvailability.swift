@@ -2,7 +2,7 @@ import DrakkarModel
 
 /// Why Merge or Push is not offered for a workspace yet.
 ///
-/// One mapping for the workspace context menu and the Review footer, so both say the same.
+/// One mapping for the menu of a workspace's row and the Changes panel, so both say the same.
 package enum FinishBlock: Equatable, Sendable {
     /// The branch has no commits of its own against the base.
     case noCommits
@@ -15,7 +15,7 @@ package enum FinishBlock: Equatable, Sendable {
     /// A merge or rebase stopped halfway in a project of a workspace of several repositories: `web`.
     case stoppedIn(GitOperation, project: String)
 
-    /// The reason shown in a tooltip and beside the Review footer's Merge; a menu row shows ``note``.
+    /// The reason shown in a tooltip and in a notice; a menu row shows ``note``.
     package var reason: String {
         switch self {
         case .noCommits: "No commits yet"

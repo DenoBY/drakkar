@@ -17,6 +17,8 @@ import DrakkarState
 package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
     /// A file was clicked, or reached by the keyboard when `selectsOnMove` is on.
     var onSelect: ((String) -> Void)?
+    /// A file was double-clicked, after ``onSelect`` reported its first click; `nil` where files open in no tabs.
+    var onKeep: ((String) -> Void)?
     /// Whether the file ``onSelect`` reports was clicked rather than reached by the keyboard.
     private(set) var selectedByClick = false
     /// Whether a file reached by the keyboard is selected.
@@ -509,6 +511,7 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
             }
         case .file:
             guard takesKeyboard else { return }
+            if count == 2, let onKeep, case .file(let file, _) = row { return onKeep(file.path) }
             pick(row, select: true, byClick: true)
         }
     }

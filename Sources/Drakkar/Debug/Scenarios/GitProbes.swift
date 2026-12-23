@@ -269,22 +269,66 @@ extension UIProbe {
         return found
     }
 
-    /// What the "vs" side of Review's compare switch on screen says: `feature/payments vs main`.
+    /// What the "vs" side of the compare switch of the Changes panel says: `feature/payments vs main`.
     func compareText(in window: NSWindow) throws(ScenarioCheckFailure) -> String {
         let found = views(in: window).compactMap { $0 as? ReviewCompareSwitch }.first(where: UIProbe.isOnScreen)
         guard let found else {
-            throw ScenarioCheckFailure(expected: "the compare switch in Review's header", actual: "none on screen")
+            throw ScenarioCheckFailure(expected: "the compare switch in the Changes panel", actual: "none on screen")
         }
         return found.baseText
     }
 
-    /// The project picker of Review's header on screen: `All projects ▾`.
-    func projectPicker(in window: NSWindow) throws(ScenarioCheckFailure) -> ReviewProjectPicker {
-        let found = views(in: window).compactMap { $0 as? ReviewProjectPicker }.first(where: UIProbe.isOnScreen)
+    /// The project picker in the row of CHANGED FILES: `All projects ▾`.
+    func projectPicker(in window: NSWindow) throws(ScenarioCheckFailure) -> ChromeButton {
+        let found = views(in: window).compactMap { $0 as? ChromeButton }.first {
+            $0.toolTip == "Show the changes of one project" && UIProbe.isOnScreen($0)
+        }
         guard let found else {
-            throw ScenarioCheckFailure(expected: "the project picker in Review's header", actual: "none on screen")
+            throw ScenarioCheckFailure(expected: "the project picker by CHANGED FILES", actual: "none on screen")
         }
         return found
+    }
+
+    /// The button of the last line of the Changes panel: ``FooterSplitButton/main`` and the `⌄` of its menu.
+    func finishButton(in window: NSWindow) throws(ScenarioCheckFailure) -> FooterSplitButton {
+        let found = views(in: window).compactMap { $0 as? FooterSplitButton }.first(where: UIProbe.isOnScreen)
+        guard let found else {
+            throw ScenarioCheckFailure(expected: "the button under CHANGED FILES", actual: summary(of: window))
+        }
+        return found
+    }
+
+    /// What the last line of the Changes panel says left of its button, `nil` while it does not fit, and the whole of
+    /// it as its tooltip and VoiceOver have it.
+    func finishLine(in window: NSWindow) throws(ScenarioCheckFailure) -> (text: String?, hint: String) {
+        guard let line = try finishButton(in: window).superview else {
+            throw ScenarioCheckFailure(expected: "the last line of the Changes panel", actual: "a button without it")
+        }
+        let text = line.subviews.compactMap { $0 as? NSTextField }
+            .first { !$0.isHidden && !$0.stringValue.isEmpty && $0.stringValue != "●" }
+        return (text?.stringValue, line.accessibilityLabel() ?? "")
+    }
+
+    /// The titles of the items of the menus open in `window`, top to bottom.
+    func menuTitles(in window: NSWindow) -> [String] {
+        menuItems(in: window).filter(Self.isOnScreen).compactMap { $0.accessibilityLabel() }
+    }
+
+    /// The line over the diff on screen: what it names, `fix-reattach · conn.py` or `conn.py`, and its Whole file /
+    /// Changes / Final.
+    func diffHeader(in window: NSWindow) throws(ScenarioCheckFailure) -> (name: String, modes: SegmentedControl) {
+        let modes = views(in: window).compactMap { $0 as? SegmentedControl }.first { control in
+            Self.subtree(control).contains { $0.accessibilityLabel() == "Whole file" }
+        }
+        guard let modes, let header = modes.superview,
+            let name = header.subviews.lazy.compactMap({ $0 as? NSTextField }).first(where: { !$0.isHidden })
+        else {
+            throw ScenarioCheckFailure(
+                expected: "Whole file / Changes / Final over a diff",
+                actual: summary(of: window)
+            )
+        }
+        return (name.stringValue, modes)
     }
 
     /// The rows of the trees of changed files on screen in `window`, inside `container` when given, as VoiceOver
@@ -328,7 +372,7 @@ extension UIProbe {
         return point
     }
 
-    /// The SYNCED FILES row of Review's sidebar; its VoiceOver value says whether it is open.
+    /// The SYNCED FILES row of the Changes panel; its VoiceOver value says whether it is open.
     func agentFilesRow(in window: NSWindow) throws(ScenarioCheckFailure) -> AgentFilesHeader {
         guard let row = views(in: window).compactMap({ $0 as? AgentFilesHeader }).first else {
             throw ScenarioCheckFailure(expected: "the SYNCED FILES row", actual: summary(of: window))

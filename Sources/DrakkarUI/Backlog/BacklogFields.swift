@@ -141,11 +141,18 @@ private final class SpellingFieldCell: NSTextFieldCell {
 final class BacklogTextView: NSTextView {
     /// Runs with true when the view takes the keyboard and false when it leaves it.
     var onFocus: ((Bool) -> Void)?
+    /// Runs on ↵ in place of a line break, which ⇧↵ still makes; an input method finishing its text keeps its ↵.
+    var onReturn: (() -> Void)?
 
     override func keyDown(with event: NSEvent) {
         // Esc becomes `cancelOperation` only in the active app.
         if event.keyCode == BacklogKey.escape, !NSApp.isActive {
             doCommand(by: #selector(cancelOperation(_:)))
+            return
+        }
+        let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
+        if let onReturn, [.carriageReturn, .enter].contains(event.specialKey), modifiers.isEmpty, !hasMarkedText() {
+            onReturn()
             return
         }
         super.keyDown(with: event)
@@ -173,6 +180,10 @@ package final class DescriptionField: Surface, NSTextViewDelegate {
     var onChange: ((String) -> Void)?
     /// Runs on Esc.
     var onEscape: (() -> Void)?
+    var onReturn: (() -> Void)? {
+        get { textView.onReturn }
+        set { textView.onReturn = newValue }
+    }
     private let scroll = ChromeScrollView()
     private let textView = BacklogTextView()
     private let noteLabel: TextLabel?

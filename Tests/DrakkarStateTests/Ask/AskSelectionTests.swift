@@ -31,7 +31,7 @@ struct AskSelectionTests {
         return Opened(project: project, store: store, document: document)
     }
 
-    @Test("A selection in the editor is the live chip with its whole lines; a caret clears it")
+    @Test("A selection in the editor is the live chip with its whole lines; with a caret the file is")
     func editorSelection() async {
         let opened = await open("daemon/conn.py", "one\ntwo\nthree\nfour")
         let (project, store, document) = (opened.project, opened.store, opened.document)
@@ -58,8 +58,30 @@ struct AskSelectionTests {
         )
         #expect(project.ask.liveCode(in: main) == AskCode(path: "daemon/conn.py", lines: 3...4, text: "three\nfour"))
 
+        let file = AskCode(path: "daemon/conn.py")
         store.caretMoved(document, to: BufferPosition(line: 2, column: 2), selection: 0)
+        #expect(project.ask.liveCode(in: main) == file)
+        store.caretMoved(document, to: BufferPosition(line: 3, column: 1), selection: 0)
+        #expect(project.ask.liveCode(in: main) == file)
+    }
+
+    @Test("The file's chip once dismissed stays away as the caret moves, until a new conversation")
+    func dismissedFile() async {
+        let opened = await open("a.py", "one\ntwo\n")
+        let (project, store, document) = (opened.project, opened.store, opened.document)
+        let main = project.main.path
+        #expect(project.ask.liveCode(in: main) == AskCode(path: "a.py"))
+        project.ask.dismissLiveCode()
+        store.caretMoved(document, to: BufferPosition(line: 1, column: 0), selection: 0)
         #expect(project.ask.liveCode(in: main) == nil)
+
+        store.caretMoved(document, to: BufferPosition(line: 0, column: 0), selection: 3, end: .init(line: 0, column: 3))
+        #expect(project.ask.liveCode(in: main)?.lines == 1...1)
+        store.caretMoved(document, to: BufferPosition(line: 0, column: 3), selection: 0)
+        #expect(project.ask.liveCode(in: main) == nil)
+
+        project.ask.startNew(in: main)
+        #expect(project.ask.liveCode(in: main) == AskCode(path: "a.py"))
     }
 
     @Test("The live chip goes while what showed it is not in front, and comes back with it")

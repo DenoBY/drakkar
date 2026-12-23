@@ -18,6 +18,10 @@ package struct ReviewedFile: Sendable, Hashable {
         self.text = text
     }
 
+    package func isSameFile(as other: ReviewedFile) -> Bool {
+        url == other.url
+    }
+
     /// The file on disk.
     var url: URL {
         copy.appending(path: path, directoryHint: .notDirectory)
@@ -47,20 +51,40 @@ package struct DefinitionTarget: Sendable, Hashable {
     package var encoding: PositionEncoding
 }
 
-/// Why the ⌘-hover link of a file cannot ask its language server yet: the server starts or indexes.
-package struct DefinitionsWait: Sendable, Hashable {
-    /// The server's short name: `intelephense`.
-    package var server: String
-    package var isIndexing: Bool
+/// Why a ⌘-click in a diff cannot go to a definition now.
+package enum DefinitionRefusal: Sendable, Hashable {
+    /// The server starts or indexes; `server` is its short name: `intelephense`.
+    case waits(server: String, isIndexing: Bool)
+    /// No server of the file's language is installed.
+    case noServer(server: String, language: String)
+    /// The server failed, crashed or was stopped, and only the user's own action starts it again.
+    case stopped(server: String)
+    /// A tab of the file, named so, holds edits not saved: the server has them, not the lines of the diff.
+    case unsaved(file: String)
 
-    package init(server: String, isIndexing: Bool) {
-        self.server = server
-        self.isIndexing = isIndexing
+    /// `intelephense is still indexing`, `No language server for Swift`.
+    package var title: String {
+        switch self {
+        case .waits(let server, let isIndexing): "\(server) is still \(isIndexing ? "indexing" : "starting")"
+        case .noServer(_, let language): "No language server for \(language)"
+        case .stopped(let server): "\(server) stopped"
+        case .unsaved(let file): "Save \(file) first"
+        }
     }
 
-    /// `intelephense is still indexing`.
-    package var message: String {
-        "\(server) is still \(isIndexing ? "indexing" : "starting")"
+    /// What to do about it.
+    package var detail: String {
+        switch self {
+        case .waits: "Go to definition works once it is ready"
+        case .noServer(let server, _): "Install \(server): Settings › Languages"
+        case .stopped: "Go to definition in the line menu starts it again"
+        case .unsaved: "It has edits not saved yet"
+        }
+    }
+
+    /// True while waiting is all there is to do.
+    package var passes: Bool {
+        if case .waits = self { true } else { false }
     }
 }
 
@@ -101,8 +125,10 @@ extension FileLanguageServers {
     }
 
     /// Lets go of the file Review showed: it is closed on its server unless a tab has it open.
-    package func releaseReviewedFile() async {
-        guard let hold = reviewHold else { return }
+    ///
+    /// Another file held meanwhile stays: the diff that comes forward holds its own before this one lets go.
+    package func releaseReviewedFile(_ file: ReviewedFile) async {
+        guard let hold = reviewHold, hold.file.url == file.url else { return }
         reviewHold = nil
         reviewServerStatus = .none
         await close(hold)
@@ -119,21 +145,25 @@ extension FileLanguageServers {
         return reviewHold?.server?.capabilities.hasDefinition == true
     }
 
-    /// Why the ⌘-hover link of Review's file cannot ask a server yet; `nil` when it can, or when waiting would not
-    /// help: no server, one that failed or a tab with edits not saved.
-    package func definitionsWait(in file: ReviewedFile) -> DefinitionsWait? {
+    /// Why a ⌘-click in Review's file cannot ask a server; `nil` when it can, when the file has no server to install,
+    /// and while the project has not allowed its servers, which the question over the diff asks.
+    package func definitionRefusal(in file: ReviewedFile) -> DefinitionRefusal? {
         let status: LanguageStatus
         if let shown = tabs(showing: file) {
-            guard let tab = shown.clean else { return nil }
+            guard let tab = shown.clean else { return .unsaved(file: shown.tabs[0].name) }
             status = tab.languageServer.status
         } else {
             guard reviewHold?.file.url == file.url else { return nil }
             status = reviewServerStatus
         }
         switch status {
-        case .starting(let name): return DefinitionsWait(server: name, isIndexing: false)
-        case .indexing(let name): return DefinitionsWait(server: name, isIndexing: true)
-        default: return nil
+        case .starting(let name): return .waits(server: name, isIndexing: false)
+        case .indexing(let name): return .waits(server: name, isIndexing: true)
+        case .notInstalled(let name, _):
+            return .noServer(server: name, language: SyntaxLanguage.forPath(file.path)?.displayName ?? name)
+        case .failed(let name, _), .crashedRepeatedly(let name, _), .stoppedByPool(let name):
+            return .stopped(server: name)
+        case .none, .ready, .off: return nil
         }
     }
 
@@ -174,23 +204,16 @@ extension FileLanguageServers {
     /// Where the symbol at a position of Review's file is defined (⌘-click, the context menu); `nil`
     /// when nowhere in the project, after a notice that says why unless `quietly`.
     ///
-    /// Starts a server the pool stopped, and one that failed unless `quietly`, as Go to definition
-    /// in a tab does.
+    /// Starts a server the pool stopped, and one that failed or crashed too often unless `quietly`.
     package func definition(in file: ReviewedFile, at position: BufferPosition, quietly: Bool) async
         -> DefinitionTarget?
     {
         if let shown = tabs(showing: file) {
-            guard let tab = shown.clean else {
-                if !quietly {
-                    project?.notice = .done(
-                        title: "No definition found",
-                        detail: "\(shown.tabs[0].name) has edits not saved yet"
-                    )
-                }
-                return nil
-            }
-            return await definition(in: tab, at: position, quietly: quietly)
+            let target = await definition(in: shown, at: position, quietly: quietly)
+            // Re-check after await: Review may have left the file.
+            return reviewHold?.file.isSameFile(as: file) == true ? target : nil
         }
+        if !quietly { await forgetReviewedCrashes() }
         guard reviewHold?.file.url == file.url, let server = await liveReviewedServer(restartingFailed: !quietly),
             server.capabilities.hasDefinition
         else {
@@ -213,6 +236,23 @@ extension FileLanguageServers {
         }
         guard reviewHold?.file.url == file.url else { return nil }
         return target(of: locations, encoding: server.capabilities.positionEncoding, quietly: quietly)
+    }
+
+    /// ``definition(in:at:quietly:)`` of a file open in `tabs`, asked through one without edits.
+    private func definition(in tabs: TabsOfFile, at position: BufferPosition, quietly: Bool) async
+        -> DefinitionTarget?
+    {
+        guard let tab = tabs.clean else {
+            if !quietly {
+                project?.notice = .done(
+                    title: "No definition found",
+                    detail: "\(tabs.tabs[0].name) has edits not saved yet"
+                )
+            }
+            return nil
+        }
+        if !quietly, case .crashedRepeatedly = tab.languageServer.status { await startServer(of: tab) }
+        return await definition(in: tab, at: position, quietly: quietly)
     }
 
     // MARK: - Server of Review's file
@@ -323,6 +363,14 @@ extension FileLanguageServers {
         guard reviewHold?.starts == 0 else { return nil }
         await startReviewedServer()
         return reviewHold?.id == hold.id ? reviewHold?.server : nil
+    }
+
+    /// Starts the server of Review's file that crashed too often, its crashes forgotten, as a click on the status of a
+    /// tab does.
+    private func forgetReviewedCrashes() async {
+        guard case .crashedRepeatedly = reviewServerStatus else { return }
+        if let key = reviewHold?.server?.key { serverCrashes.reset(key) }
+        await startReviewedServer()
     }
 
     /// Starts the crashed server of Review's file again after its pause, as a tab's.

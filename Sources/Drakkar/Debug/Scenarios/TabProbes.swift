@@ -64,6 +64,28 @@ extension UIProbe {
         return TabStripProbe(strip: strip, scroller: scroller, overflow: overflow, newTab: newTab, tabs: tabs)
     }
 
+    /// The tab of the strip named `name`, whole: its file or the title of its pane.
+    func tab(_ name: String, in window: NSWindow) throws(ScenarioCheckFailure) -> NSView {
+        let tabs = try tabStrip(in: window).tabs
+        // A tab of an agent shows its glyph before its title.
+        let named = tabs.first { tab in
+            Self.isOnScreen(tab) && Self.subtree(tab).contains { ($0 as? NSTextField)?.stringValue == name }
+        }
+        guard let tab = named else {
+            throw ScenarioCheckFailure(
+                expected: "a tab “\(name)” in the strip",
+                actual: "tabs: \(tabs.map { title(of: $0) }.joined(separator: " | "))"
+            )
+        }
+        return tab
+    }
+
+    /// True for a tab whose next file takes its place: its name is in italics.
+    func isPreview(_ tab: NSView) -> Bool {
+        let name = Self.subtree(tab).compactMap { $0 as? NSTextField }.first { !$0.stringValue.isEmpty }
+        return name?.font?.fontDescriptor.symbolicTraits.contains(.italic) == true
+    }
+
     /// The items of the pop-up menus open in `window`, top to bottom.
     func menuItems(in window: NSWindow) -> [NSView] {
         views(in: window).compactMap { $0 as? PopupMenu }.flatMap(Self.subtree)

@@ -23,7 +23,7 @@ enum ReviewImageScenario {
         block: .review,
         covers: ScenarioPaths(
             "Sources/DrakkarUI/Review/ReviewPictureCompare.swift",
-            "Sources/DrakkarUI/Review/ReviewView.swift",
+            "Sources/DrakkarUI/Review/ReviewDiffTabView.swift",
             "Sources/DrakkarState/Review/ReviewStore+Pictures.swift",
             "Sources/DrakkarUI/Files/PictureViewer.swift",
             "Sources/DrakkarHost/Git/CLIGitClient.swift",

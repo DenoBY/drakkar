@@ -308,6 +308,19 @@ struct UserInput {
         view.mouseDown(with: try mouseEvent(.leftMouseDown, at: point, in: window))
     }
 
+    /// Double-clicks `point` of `window` on a view that follows its own press, as ``clickTracked(at:in:)`` clicks one:
+    /// each press goes to the view there then, as the first may remake the tabs.
+    ///
+    /// - Throws: ``ScenarioCheckFailure`` when nothing in the window is at `point`.
+    func doubleClickTracked(at point: NSPoint, in window: NSWindow) throws(ScenarioCheckFailure) {
+        for clicks in 1...2 {
+            window.contentView?.layoutSubtreeIfNeeded()
+            let view = try viewAt(point, in: window)
+            NSApp.postEvent(try mouseEvent(.leftMouseUp, at: point, in: window, clicks: clicks), atStart: false)
+            view.mouseDown(with: try mouseEvent(.leftMouseDown, at: point, in: window, clicks: clicks))
+        }
+    }
+
     /// Drags `view` from `point` of `window` to `end` and lets go, for a view that follows its press in a loop of its
     /// own until the release, as a pane's header does: the moves wait in the app's event queue, `held` runs over `end`
     /// with the button still down, inside that loop, and the release follows it.

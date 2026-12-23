@@ -151,11 +151,11 @@ package final class FilesWorkAreaProvider: FilesPerformer, FilesActions {
         weak var project: ProjectStore?
     }
 
-    // MARK: - WorkAreaProvider
-
-    package func makeSidebar(for project: ProjectStore) -> NSView? {
+    package func makeSidebar(for project: ProjectStore) -> NSView {
         FilesSidebarView(store: store(for: project), project: project, actions: self)
     }
+
+    // MARK: - WorkAreaProvider
 
     package func makeWorkArea(for project: ProjectStore) -> NSView {
         let area = FilesWorkArea(
@@ -228,7 +228,6 @@ package final class FilesWorkAreaProvider: FilesPerformer, FilesActions {
 
     func review(_ project: ProjectStore, _ copy: URL, file: String?) {
         guard let workspace = project.workspace(at: copy) else { return }
-        project.viewState.show(.workspaces)
         if let file {
             hooks?.perform(.reviewFile(project, workspace, path: file))
         } else {

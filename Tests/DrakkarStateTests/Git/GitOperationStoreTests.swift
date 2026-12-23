@@ -408,7 +408,7 @@ struct OperationTextTests {
         #expect(OperationText.mergeLeft(rebase) == .init(name: "main", role: "commit 2 of 5"))
         #expect(OperationText.mergeRight(rebase) == .init(name: "origin/main", role: "onto"))
         #expect(OperationText.mergeResult(rebase) == "main after the rebase")
-        #expect(OperationText.resolveBarHint(merge).hasPrefix("Opens Conflicts"))
+        #expect(OperationText.resolveStopHint(merge).hasPrefix("Opens Conflicts"))
         #expect(
             OperationText.fileBar(rebase, conflicts: 2) == "Rebase stopped at commit 2 of 5 · 2 conflicts in this file"
         )

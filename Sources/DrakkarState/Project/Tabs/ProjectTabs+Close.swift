@@ -212,7 +212,7 @@ extension ProjectTabs {
     }
 
     /// Closes a tab: kept running in the background, or stopped with its processes.
-    func close(_ tab: TabModel, answer: CloseAnswer) {
+    func close(_ tab: TabModel, answer: CloseAnswer, canReopen: Bool = true) {
         // A file's tab closes once its edits are on disk, as the editor decides.
         if tab.isFile, let files = delegate?.files, let document = files.document(id: tab.id) {
             files.closeTab(document)
@@ -231,8 +231,9 @@ extension ProjectTabs {
             workspace.lastAgent = agent.kind
             workspace.lastSessionID = agent.hasTranscript ? agent.sessionID : nil
             if busy && answer == .stop { workspace.markStopped(agent.kind) }
-        } else if workspace.isMain, let layout = tab.savedLayout {
-            noteClosed(tab, layout: layout, among: model.mainTabs)
+        }
+        if canReopen, workspace.isMain || workspace.isWorkspace, let layout = tab.savedLayout {
+            noteClosed(tab, of: workspace, layout: layout)
         }
         removeTab(tab)
     }
@@ -329,12 +330,12 @@ extension ProjectTabs {
         app?.visibilityChanged()
     }
 
-    /// Opens the most recently closed tab of the main checkout again (⇧⌘T), back in its place in the
+    /// Opens the most recently closed tab of the main checkout or a workspace again (⇧⌘T), back in its place in the
     /// strip (``ProjectTabs/reopenIndex(of:in:among:)``).
     package func reopenClosedTab() {
-        guard let closed = takeLastClosed() else { return }
+        guard let (closed, copy) = takeLastClosed() else { return }
         let layout = closed.layout
-        let tab = TabModel(workspacePath: model.main.path)
+        let tab = TabModel(workspacePath: copy.path)
         var started: [(PaneModel, PaneState)] = []
         tab.tree = PaneTree.restore(layout.content) { state in
             let pane = PaneModel(kind: state.kind, directory: state.directory)
@@ -346,10 +347,14 @@ extension ProjectTabs {
         }
         tab.focusedPaneID = tab.tree?.firstLeaf
         tab.rename(layout.title)
-        model.tabs.insert(tab, at: ProjectTabs.reopenIndex(of: closed, in: model.tabs, among: model.mainTabs))
+        model.tabs.insert(tab, at: ProjectTabs.reopenIndex(of: closed, in: model.tabs, among: model.tabs(for: copy)))
         noteReopened(closed, as: tab.id)
         for (pane, state) in started {
             programs.launch(pane, start: state.sessionID.map { .resume(sessionID: $0) })
+        }
+        if !copy.isMain, let agent = tab.agentPane {
+            copy.lastAgent = agent.kind
+            copy.markStopped(nil)
         }
         activate(tab)
     }

@@ -3,7 +3,7 @@ import DrakkarCore
 import DrakkarModel
 import DrakkarState
 
-extension ReviewView {
+extension ReviewDiffTabView {
     func showNotes(_ fileNotes: [LineNote]) {
         var wanted: [DiffLineID: LineNote] = [:]
         for note in fileNotes { wanted[note.rowID] = note }
@@ -26,13 +26,23 @@ extension ReviewView {
                 right: noteRight
             )
             view.onEdit = { [weak self] in self?.beginEditing(line, note: self?.notes[line], rowText: nil) }
-            view.onDelete = { [weak self] in self?.store.notebook.removeNote(note.id) }
+            view.onDelete = { [weak self] in self?.removeNote(note.id) }
             install(view, below: line)
         }
         // A note in lines folded away opens its fold, so no note is out of sight.
         if let document = diffView.document {
             for line in wanted.keys where document.isInGap(line) { diffView.reveal(line) }
         }
+    }
+
+    private var notebook: ReviewNotebook { screen.store.notebook }
+
+    private func draft(inFile path: String) -> NoteDraft? {
+        changes.flatMap { notebook.draft(inFile: path, at: $0.notesPlace) }
+    }
+
+    private func removeNote(_ id: UUID) {
+        if let place = changes?.notesPlace { notebook.removeNote(id, at: place) }
     }
 
     private func install(_ view: NSView, below line: DiffLineID) {
@@ -121,17 +131,19 @@ extension ReviewView {
     }
 
     private func openEditor(_ editing: Editing, text: String, focus: Bool) {
-        guard let target = store.target else { return }
-        let outdated = store.notebook.outdatedNote(of: editing.place)
+        guard let changes else { return }
+        let (store, target) = (screen.store, changes.copy)
+        let outdated = store.notebook.outdatedNote(of: editing.place, at: changes.notesPlace)
         var lines = outdated?.changeWording ?? Self.caption(of: editing.place)
         // Written while the server does not answer, the note waits here.
-        if let offline { lines += " · kept on this Mac until \(offline.name) is back" }
+        if let offline = screen.offline { lines += " · kept on this Mac until \(offline.name) is back" }
+        let agent = store.agent(of: target)
         let editor = NoteEditorView(
             text: text,
             // swiftlint:disable:next default_agent_fallback - no agent runs in it: the one that would take the note
-            agent: target.isMain && store.targetAgent == nil ? nil : store.targetAgent?.kind ?? .defaultAgent,
+            agent: target.isMain && agent == nil ? nil : agent?.kind ?? .defaultAgent,
             lines: lines,
-            commit: store.shownCommit.map { NoteCommit(copy: store.name(of: target), hash: GitText.short($0.hash)) },
+            commit: changes.commit.map { NoteCommit(copy: store.name(of: target), hash: GitText.short($0.hash)) },
             inset: noteInset,
             right: noteRight
         )
@@ -151,7 +163,7 @@ extension ReviewView {
     /// A draft whose line is folded away, or removed while Final is shown, is brought on screen first:
     /// the keyboard must never go into an editor the user cannot see.
     private func focusDraft() -> Bool {
-        guard let editing, store.notebook.draft(inFile: editing.path) != nil,
+        guard let editing, draft(inFile: editing.path) != nil,
             let editor = noteViews[editing.line] as? NoteEditorView
         else { return false }
         // Still a draft when its line cannot be shown: another note must not take its place.
@@ -185,7 +197,8 @@ extension ReviewView {
     /// Hands the editor's text to the review as the file's draft, so it outlives the editor.
     private func keepDraft() {
         guard let editing, let editor = noteViews[editing.line] as? NoteEditorView else { return }
-        store.notebook.keepDraft(NoteDraft(place: editing.place, text: editor.text), inFile: editing.path)
+        guard let place = changes?.notesPlace else { return }
+        notebook.keepDraft(NoteDraft(place: editing.place, text: editor.text), inFile: editing.path, at: place)
     }
 
     /// Opens the draft of a file shown again on its line with its text.
@@ -194,10 +207,12 @@ extension ReviewView {
     /// keyboard: the user came back to write. Arrows in CHANGED FILES only pass by, so the keyboard
     /// stays in the list.
     func reopenDraft(inFile path: String) {
-        let takesKeyboard = draftKeyboardPath == path || diffView.hasKeyboard
-        draftKeyboardPath = nil
-        guard let draft = store.notebook.draft(inFile: path), let document = diffView.document else { return }
-        let editing = Editing(path: path, place: store.notebook.settle(draft.place, inFile: path, in: document))
+        let takesKeyboard = screen.clickedFile == path || diffView.hasKeyboard
+        screen.clickedFile = nil
+        guard let draft = draft(inFile: path), let document = diffView.document, let place = changes?.notesPlace else {
+            return
+        }
+        let editing = Editing(path: path, place: notebook.settle(draft.place, inFile: path, in: document, at: place))
         openEditor(editing, text: draft.text, focus: false)
         // The file comes back with its folds closed and maybe in Final: the editor must show.
         _ = showLine(editing.line, leavingFinal: true)
@@ -212,12 +227,12 @@ extension ReviewView {
     }
 
     /// Keeps the note being written on its code after the file was read again
-    /// (``ReviewNotebook/settle(_:inFile:in:)``).
+    /// (``ReviewNotebook/settle(_:inFile:in:at:)``).
     func followEditedLine() {
-        guard let editing, let document = diffView.document else { return }
+        guard let editing, let document = diffView.document, let place = changes?.notesPlace else { return }
         let settled = Editing(
             path: editing.path,
-            place: store.notebook.settle(editing.place, inFile: editing.path, in: document)
+            place: notebook.settle(editing.place, inFile: editing.path, in: document, at: place)
         )
         if settled.line != editing.line, let editor = noteViews[editing.line] as? NoteEditorView {
             let hadKeyboard = (window?.firstResponder as? NSView)?.isDescendant(of: editor) == true
@@ -232,7 +247,7 @@ extension ReviewView {
         }
         if let editor = noteViews[settled.line] as? NoteEditorView {
             // A write may have changed the code of the note being edited, or brought it back.
-            let outdated = store.notebook.outdatedNote(of: settled.place)
+            let outdated = notebook.outdatedNote(of: settled.place, at: place)
             editor.lines = outdated?.changeWording ?? Self.caption(of: settled.place)
             if (editor.changed == nil) != (outdated == nil) {
                 editor.showChanged(outdated)
@@ -248,14 +263,15 @@ extension ReviewView {
     }
 
     private func saveNote(_ text: String) {
-        guard let editing, let selection = shownSelection else { return }
-        store.notebook.discardDraft(inFile: editing.path)
+        guard let editing, let selection = shownSelection, let place = changes?.notesPlace else { return }
+        notebook.discardDraft(inFile: editing.path, at: place)
         closeEditor()
-        let notedRange = store.notebook.save(
+        let notedRange = notebook.save(
             text,
-            at: editing.place,
+            on: editing.place,
             inFile: selection.file.path,
-            newFileLines: selection.newFileLines
+            newFileLines: selection.newFileLines,
+            at: place
         )
         // The range is noted: the cursor stays on the note's line, the selection goes.
         if notedRange { diffView.placeCursor(on: editing.line) }
@@ -264,7 +280,7 @@ extension ReviewView {
     /// Cancel or Esc: the note being written goes, and its draft with it.
     private func discardEditor() {
         guard let editing else { return }
-        store.notebook.discardDraft(inFile: editing.path)
+        if let place = changes?.notesPlace { notebook.discardDraft(inFile: editing.path, at: place) }
         closeEditor()
     }
 

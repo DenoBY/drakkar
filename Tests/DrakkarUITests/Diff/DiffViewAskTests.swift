@@ -71,12 +71,11 @@ struct DiffViewAskTests {
         #expect(recorder.told == [code, nil])
     }
 
-    @Test("Ask about lines sits after Add note with Ask's shortcut and asks about the pick")
+    @Test("Ask about lines sits after Add note without its shortcut and asks about the pick")
     func menuItem() throws {
         let view = makeView()
         let recorder = Recorder()
         view.delegate = recorder
-        view.askKeys = "⇧⌘A"
         view.selectLines(from: .new(51), to: .new(53))
         let entries = try #require(view.lineMenuEntries(at: nil))
         let titles = entries.compactMap { entry -> String? in
@@ -86,11 +85,60 @@ struct DiffViewAskTests {
         let note = try #require(titles.firstIndex(of: "Add note to lines 51–53…"))
         #expect(titles[note + 1] == "Ask about lines 51–53")
         let ask = try #require(item("Ask about lines 51–53", in: entries))
-        #expect(ask.key == "⇧⌘A")
+        #expect(ask.key == nil)
+        #expect(item("Clear selection", in: entries) != nil)
         ask.action?()
         #expect(recorder.asked.map(\.lines) == [51...53])
 
         view.revision = "a41c9e2"
         #expect(item("Ask about lines 51–53", in: try #require(view.lineMenuEntries(at: nil))) == nil)
+    }
+
+    @Test("With nothing selected the menu asks about the file, on a removed line too; the rest is of the cursor's line")
+    func menuWithoutSelection() throws {
+        let view = makeView()
+        let recorder = Recorder()
+        view.delegate = recorder
+        view.placeCursor(on: .new(52))
+        let entries = try #require(view.lineMenuEntries(at: nil))
+        #expect(item("Add note to line 52…", in: entries) != nil)
+        #expect(item("Open in editor at line 52", in: entries) != nil)
+        #expect(item("Clear selection", in: entries) == nil)
+        try #require(item("Ask about file", in: entries)).action?()
+
+        view.placeCursor(on: .old(51))
+        let onRemovedLine = try #require(view.lineMenuEntries(at: nil))
+        try #require(item("Ask about file", in: onRemovedLine)).action?()
+        #expect(recorder.asked == [AskCode(path: "app.py"), AskCode(path: "app.py")])
+    }
+
+    @Test("A right click off the selection moves the cursor and selects nothing; one on it keeps it")
+    func rightClick() throws {
+        let view = makeView()
+        view.selectLines(from: .new(51), to: .new(52))
+        try rightClick(on: .new(52), in: view)
+        #expect(view.selectedCode?.lines == 51...52)
+        try rightClick(on: .new(53), in: view)
+        #expect(view.selectedCode == nil)
+        #expect(view.pick?.rows.map(\.newNumber) == [53])
+    }
+
+    private func rightClick(on line: DiffLineID, in view: DiffView) throws {
+        let row = try #require(view.table.index(of: line))
+        let inContent = NSPoint(x: 200, y: view.content.layout.top(of: row) + 4)
+        let event = try #require(
+            NSEvent.mouseEvent(
+                with: .rightMouseDown,
+                location: view.content.convert(inContent, to: nil),
+                modifierFlags: [],
+                timestamp: 0,
+                windowNumber: 0,
+                context: nil,
+                eventNumber: 0,
+                clickCount: 1,
+                pressure: 1
+            )
+        )
+        view.handleMouse(.right, event)
     }
 }

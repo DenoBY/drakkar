@@ -232,33 +232,34 @@ struct UnversionedReviewTests {
         let project: ProjectStore
     }
 
-    /// Opens Review on the main checkout and waits until the first load ended and picked its file, or
-    /// none when nothing tracked changed.
+    /// Shows the changes of the main checkout with the first tracked file in the preview tab, or none when nothing
+    /// tracked changed.
     private func open(_ repository: ReviewRepository) async -> Opened {
         let harness = ReviewHarness(repository)
         let (project, review) = await harness.open()
         review.review(project.main)
-        #expect(await eventually { !review.isLoading && (review.selection != nil || review.groups.tracked.isEmpty) })
+        #expect(await eventually { !review.isLoading })
+        if !review.groups.tracked.isEmpty { #expect(await review.showsFirstFile()) }
         return Opened(harness: harness, review: review, project: project)
     }
 
-    @Test("With tracked changes the group starts closed, the first tracked file shown, next file stops before it")
+    @Test("With tracked changes the group starts closed and next file stops before it; opening a file of it opens it")
     func startsClosed() async throws {
         var repository = ReviewRepository()
         repository.diffs = [modifiedDiff("a.py"), modifiedDiff("b.py")]
         repository.untracked = ["new.py"]
         let opened = await open(repository)
         let review = opened.review
-        #expect(review.openUnversioned.isEmpty)
+        #expect(review.changes?.openUnversioned.isEmpty == true)
         #expect(review.selection?.file.path == "a.py")
         #expect(review.groups.tracked.count == 2)
-        #expect(review.shownFiles.map(\.path) == ["a.py", "b.py"])
-        #expect(review.file(1, from: "a.py") == "b.py")
-        #expect(review.file(1, from: "b.py") == nil)
+        #expect(review.changes?.shownFiles.map(\.path) == ["a.py", "b.py"])
+        #expect(review.changes?.file(1, from: "a.py") == "b.py")
+        #expect(review.changes?.file(1, from: "b.py") == nil)
         review.select("new.py")
         #expect(await eventually { review.selection?.file.path == "new.py" })
-        #expect(review.openUnversioned == [""])
-        #expect(review.file(-1, from: "new.py") == "b.py")
+        #expect(review.changes?.openUnversioned == [""])
+        #expect(review.changes?.file(-1, from: "new.py") == "b.py")
         withExtendedLifetime(opened) {}
     }
 
@@ -268,30 +269,32 @@ struct UnversionedReviewTests {
         repository.untracked = ["b.py", "a.py"]
         let opened = await open(repository)
         let review = opened.review
-        #expect(review.openUnversioned.isEmpty)
+        #expect(review.changes?.openUnversioned.isEmpty == true)
         #expect(review.selection == nil)
-        #expect(review.shownFiles.isEmpty)
+        #expect(review.changes?.shownFiles.isEmpty == true)
         review.select("a.py")
         #expect(await eventually { review.selection?.file.path == "a.py" })
-        #expect(review.openUnversioned == [""])
+        #expect(review.changes?.openUnversioned == [""])
         review.reload()
         #expect(await eventually { !review.isLoading })
         #expect(review.selection?.file.path == "a.py")
         withExtendedLifetime(opened) {}
     }
 
-    @Test("A launch that restores an untracked file keeps the group closed and shows the first tracked file")
+    @Test("A launch that restores the tab of an untracked file keeps the group closed")
     func restoredUntracked() async throws {
         var repository = ReviewRepository()
         repository.diffs = [modifiedDiff("a.py")]
         repository.untracked = ["new.py"]
         let harness = ReviewHarness(repository)
         let (project, review) = await harness.open()
-        project.viewState.reviewPosition = ReviewPosition(target: project.main.path, file: "new.py")
-        review.resume()
-        #expect(await eventually { !review.isLoading && review.selection != nil })
-        #expect(review.selection?.file.path == "a.py")
-        #expect(review.openUnversioned.isEmpty)
+        let diff = DiffTabLayout(.changes(copy: project.main.path, path: "new.py"), isPreview: true)
+        project.restore(
+            ProjectLayout(root: project.project.root, rightPanels: ["changes"], diffs: [diff], selectedDiff: 0)
+        )
+        review.followShownCopy()
+        #expect(await eventually { !review.isLoading && review.selection?.file.path == "new.py" })
+        #expect(review.changes?.openUnversioned.isEmpty == true)
         withExtendedLifetime(harness) {}
     }
 
@@ -304,13 +307,13 @@ struct UnversionedReviewTests {
         let (review, project) = (opened.review, opened.project)
         let workspace = try #require(project.workspaces.first)
         review.review(workspace, file: "new.py")
-        #expect(await eventually { !review.isLoading && review.selection != nil })
+        #expect(await review.showsFirstFile())
         #expect(review.selection?.file.path == "new.py")
-        #expect(review.openUnversioned == [""])
+        #expect(review.changes?.openUnversioned == [""])
         withExtendedLifetime(opened) {}
     }
 
-    @Test("A group closed over a shown untracked file stays closed on a reload, the first tracked file shown")
+    @Test("A group closed over a shown untracked file stays closed on a reload, its tab still showing the file")
     func reloadKeepsFold() async throws {
         var repository = ReviewRepository()
         repository.diffs = [modifiedDiff("a.py")]
@@ -319,22 +322,21 @@ struct UnversionedReviewTests {
         let (review, project) = (opened.review, opened.project)
         review.select("new.py")
         #expect(await eventually { review.selection?.file.path == "new.py" })
-        review.setUnversionedOpen(false)
+        review.changes?.setUnversionedOpen(false)
         review.reload()
-        // The tracked file is read in a task after the load ends, so the old selection lingers until then.
-        #expect(await eventually { !review.isLoading && review.selection?.file.path == "a.py" })
-        #expect(review.selection?.file.path == "a.py")
-        #expect(review.openUnversioned.isEmpty)
+        #expect(await eventually { !review.isLoading })
+        #expect(review.selection?.file.path == "new.py")
+        #expect(review.changes?.openUnversioned.isEmpty == true)
         let workspace = try #require(project.workspaces.first)
         review.pick(workspace)
         #expect(await eventually { !review.isLoading })
-        #expect(review.openUnversioned.isEmpty)
-        review.setUnversionedOpen(true)
+        #expect(review.changes?.openUnversioned.isEmpty == true)
+        review.changes?.setUnversionedOpen(true)
         review.pick(project.main)
         #expect(await eventually { !review.isLoading })
-        #expect(review.openUnversioned.isEmpty)
+        #expect(review.changes?.openUnversioned.isEmpty == true)
         review.pick(workspace)
-        #expect(review.openUnversioned == [""])
+        #expect(review.changes?.openUnversioned == [""])
         withExtendedLifetime(opened) {}
     }
 }

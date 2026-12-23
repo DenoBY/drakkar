@@ -80,20 +80,26 @@ struct ClaudeAskCommandTests {
         #expect(!arguments.contains("--add-dir"))
         let instructions = ClaudeAskCommand.instructions(sessions: nil)
         #expect(values(after: "--append-system-prompt", in: arguments) == [instructions])
-        #expect(instructions.split(separator: "\n").count == 4)
+        #expect(instructions.split(separator: "\n").count == 8)
         #expect(!instructions.contains("Past sessions"))
     }
 
-    @Test("The instructions are the four approved lines and the one of the past sessions, word for word")
+    @Test("The instructions are the approved lines and the one of the past sessions, word for word")
     func instructions() {
         #expect(
             ClaudeAskCommand.instructions(sessions: sessions) == """
                 You answer questions about the code in this working copy.
-                You cannot edit files: show a change as a snippet.
-                Answer first, briefly; expand only when asked.
+                Reply in the language of the question.
+                Start with the direct answer, in 1–5 sentences of plain words. No headings, no retelling of the code, \
+                no list of what you checked.
+                Stay on what was asked and on the code sent with it. Do not add a review, other problems or advice \
+                nobody asked for.
+                Give details, steps or a longer explanation only when the user asks for them.
+                If the question can be read in two ways, answer the likelier one and say in one line how you read it.
+                You cannot edit files: show a change as a short snippet, only when it helps.
                 Give file paths from the copy root.
                 Past sessions of agents in this copy are in /home/dev/.claude/projects/-work-sundial as JSONL \
-                transcripts, one file per session: search them to find why the code is the way it is.
+                transcripts, one file per session: search them only when asked why the code is the way it is.
                 """
         )
     }

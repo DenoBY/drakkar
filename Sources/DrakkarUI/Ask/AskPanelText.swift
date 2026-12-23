@@ -7,7 +7,7 @@ enum AskPanelText {
     static let newTitle = "ASK"
     static let emptyTitle = "No conversations"
     static let emptyMessage =
-        "Select code in a file to ask about it, or just ask about the project. Type below and press ⌘↵."
+        "Select code in a file to ask about it, or just ask about the project. Type below and press ↵."
     /// Whether the empty panel says ``emptyTitle``: not beside the copy's other conversations, where it is untrue.
     static func showsEmptyTitle(hasOtherConversations: Bool) -> Bool {
         !hasOtherConversations
@@ -33,19 +33,24 @@ enum AskPanelText {
         code.lines == nil ? nil : selection
     }
 
-    /// The field's placeholder: a follow-up in a conversation, else a question about the selection or the project.
-    static func placeholder(hasConversation: Bool, hasLiveCode: Bool) -> String {
+    static func liveToolTip(of code: AskCode) -> String {
+        code.lines == nil
+            ? "The file open now: goes with the question" : "The code selected now: goes with the question"
+    }
+
+    /// The field's placeholder: a follow-up in a conversation, else a question about the live chip or the project.
+    static func placeholder(hasConversation: Bool, liveCode: AskCode?) -> String {
         if hasConversation { return "Ask a follow-up…" }
-        return hasLiveCode ? "Ask about the selection…" : "Ask about the project…"
+        guard let liveCode else { return "Ask about the project…" }
+        return liveCode.lines == nil ? "Ask about this file…" : "Ask about the selection…"
     }
 
-    /// What the answer under way does, after its dot: `Reading tests/test_daemon.py`; ``thinking`` before it read a
-    /// file.
-    static func reading(_ path: String?) -> String {
-        path.map { "Reading \($0)" } ?? thinking
+    static func words(of activity: AskActivity) -> String {
+        switch activity {
+        case .thinking: "Thinking…"
+        case .readingFiles: "Reading files…"
+        }
     }
-
-    static let thinking = "Thinking…"
 
     /// The menu item that asks about code: `Ask about lines 43–44`, `Ask about line 7`, `Ask about file`.
     static func askAbout(_ lines: ClosedRange<Int>?) -> String {

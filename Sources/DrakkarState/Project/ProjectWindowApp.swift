@@ -64,6 +64,10 @@ package protocol ProjectPanelsApp: AnyObject {
     func resizeFilesPanel(to width: Double?)
     var askPanelWidth: Double? { get }
     func resizeAskPanel(to width: Double?)
+    var changesPanelWidth: Double? { get }
+    func resizeChangesPanel(to width: Double?)
+    var changesPanelShare: Double? { get }
+    func shareRightColumn(_ share: Double?)
     var gitLogHeight: Double? { get }
     func resizeGitLog(to height: Double?)
     var gitTreeWidth: Double? { get }

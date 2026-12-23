@@ -138,13 +138,13 @@ package final class TabPlaces {
                 hostId: store.place.hostId.rawValue,
                 root: store.project.root,
                 workspaces: layout.workspaces,
-                commitDiffs: layout.commitDiffs,
-                selectedCommitDiff: layout.selectedCommitDiff
+                diffs: layout.diffs,
+                selectedDiff: layout.selectedDiff
             )
         }
         let made = Set(open.map { PathKey.normalized($0.root) + "@" + $0.hostId })
         let waiting = pendingLayouts.filter { !made.contains(PathKey.normalized($0.root) + "@" + $0.hostId) }
-        let layouts = (open + waiting).filter { !$0.workspaces.isEmpty || $0.commitDiffs?.isEmpty == false }
+        let layouts = (open + waiting).filter { !$0.workspaces.isEmpty || $0.diffs?.isEmpty == false }
         return layouts.isEmpty ? nil : layouts
     }
 
@@ -160,8 +160,8 @@ package final class TabPlaces {
         return ProjectLayout(
             root: root,
             workspaces: saved.workspaces,
-            commitDiffs: saved.commitDiffs,
-            selectedCommitDiff: saved.selectedCommitDiff
+            diffs: saved.diffs,
+            selectedDiff: saved.selectedDiff
         )
     }
 

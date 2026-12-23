@@ -226,16 +226,7 @@ enum SiteShotsScenario {
 
     /// The row of `path` in the files of the commit selected in the Git log.
     static func commitFileRow(_ path: String, _ site: Site, s: ScenarioContext) throws -> AccessibleElement {
-        let tree = try s.found(
-            s.ui.views(in: site.window).first { $0 is ChangedFilesTree && UIProbe.isOnScreen($0) },
-            "the files of the selected commit"
-        )
-        let rows = s.ui.changedFileRows(in: site.window, inside: tree)
-        return try s.found(
-            rows.first { $0.name.hasPrefix("\(path) · ") },
-            "the row of \(path)",
-            got: rows.map(\.name).joined(separator: " | ")
-        )
+        try GitLogDetailsScenario.logFileRow(path, in: site.window, s: s)
     }
 
     /// The window of every picture, in points.
@@ -264,7 +255,7 @@ enum SiteShotsScenario {
             text: "Can this race with add() when two requests come at once?"
         ),
     ]
-    /// The file Review shows in its picture, the third of the agent's: the film writes ``note`` there.
+    /// The file the film of Review goes to from the one in its picture, the third of the agent's, to write ``note``.
     static let reviewedFile = "tests/test_store.py"
     /// The note the film of Review writes and sends with ``savedNotes``.
     static let note = ReviewLineNote(
@@ -290,20 +281,24 @@ enum SiteShotsScenario {
         } play: { _, _ in
             try await pause(4.5)
         },
-        Shot(id: "review", seconds: 14) { site, s in
+        // The workspaces on the left, app.py's diff with its notes in the preview tab, Changes on the right.
+        Shot(id: "review", seconds: 18) { site, s in
             try await showReview(site, s: s)
             try await openUnversioned(site, s: s)
             for saved in savedNotes { try await writeNote(saved, site, s: s) }
-            try await showChangedFile(reviewedFile, site, s: s)
+            try await showChangedFile("bookmarks/app.py", site, s: s)
         } play: { site, s in
             try await pause(1)
+            try await showChangedFile(reviewedFile, site, s: s)
+            try await pause(0.8)
             try await writeNote(note, site, s: s)
             try await pause(1)
             try await sendNotes(site, s: s)
             try await pause(3)
         }
         .filmUntilPlayEnds(),
-        // Here rather than in the docs' stills: the shots after it change what the agent's terminal shows.
+        // Here rather than in the docs' stills: the shots after it change what the agent's terminal shows. The Changes
+        // panel stands beside the terminal, as Send leaves it.
         Shot.still("review-sent") { site, s in
             try await waitForNotesAnswered(site, s: s)
         },
@@ -331,6 +326,8 @@ enum SiteShotsScenario {
         .filmUntilPlayEnds()
         .pictureAfterFilm { _, _ in },
         Shot(id: "git-log", seconds: 11) { site, s in
+            // The log has the width, and the commit's file opens in a new preview tab.
+            try await closeReview(site.project, in: site.window, s: s)
             try await showTab(of: .health, site, s: s)
             try await s.prepare("The Git log shows its branches, as it does at first") {
                 s.app.store.panels.hideGitTree(false)
@@ -552,7 +549,7 @@ enum SiteShotsScenario {
             + "<id>.png and <id>.mp4; then stills for the docs: Welcome's first run and list, the history under the "
             + "bell, the Sessions list, Find in files, Commit, Merge, a report in the Inbox, pages of Settings, Workspace "
             + "settings, agents' copies, find in a terminal, the status bar, a connection's sign-in, and a film and a still of Ask about "
-            + "code beside Review's diff "
+            + "code beside a diff, under Changes "
             + "(Scripts/site_shots.sh)",
         launches: 2,
         needsServer: true,
@@ -948,6 +945,36 @@ enum SiteShotsScenario {
                 "the Files panel \(shown ? "shown" : "hidden")",
                 got: shown ? "hidden" : "shown"
             )
+        }
+    }
+
+    /// Closes what Review leaves in the window for the shots without it: the diffs in tabs with ⌘W, the Changes panel
+    /// from the right rail.
+    ///
+    /// ⌘W brings a neighbour of the tab forward, whichever workspace that is: the caller shows the tab it wants after.
+    static func closeReview(_ project: ProjectStore, in window: NSWindow, s: ScenarioContext) async throws {
+        guard project.viewState.isChangesPanelShown || project.tabs.contains(where: \.isDiff) else { return }
+        try await s.prepare("The user goes to Workspaces of this Mac") {
+            project.showPlace(project)
+            project.viewState.show(.workspaces)
+        }
+        while let tab = project.tabs.first(where: \.isDiff) {
+            try await s.prepare("The user clicks the tab of the diff") { project.tabState.activate(tab) }
+            try await s.step("Press ⌘W to close the diff") {
+                try s.user.press("w", .command, in: window)
+            } expect: {
+                try s.check(!project.tabs.contains { $0 === tab }, "the diff's tab closed", got: "still open")
+            }
+        }
+        guard project.viewState.isChangesPanelShown else { return }
+        try await s.step("Look at the right rail") {
+        } expect: {
+            _ = try s.ui.railButton("Changes", in: window)
+        }
+        try await s.step("Click Changes on the right rail") {
+            try s.user.press(try s.ui.railButton("Changes", in: window))
+        } expect: {
+            try s.check(!project.viewState.isChangesPanelShown, "the Changes panel hidden", got: "shown")
         }
     }
 
@@ -1347,15 +1374,8 @@ enum SiteShotsScenario {
 
     /// Files beside the editor: the tree with its folders open, store.py open.
     private static func showFiles(_ site: Site, s: ScenarioContext) async throws {
-        // The Git log's film left the commit's file in a tab in front; the shots after it are of health's tab.
-        if site.project.activeTab?.commitFile != nil {
-            try await s.step("Press ⌘W to close the tab of the commit's file") {
-                try s.user.press("w", .command, in: site.window)
-            } expect: {
-                try s.check(site.project.activeTab?.commitFile == nil, "the tab closed", got: "still in front")
-            }
-        }
-        // ⌘W on the strip's last tab brings its left neighbour forward, whichever workspace that is.
+        // The Git log's film left the commit's file in the preview tab; the shots after it are of health's tab.
+        try await closeReview(site.project, in: site.window, s: s)
         try await showTab(of: .health, site, s: s)
         try await s.step("Press ⌘9 to hide the Git log, then ⇧⌘E (Files)") {
             try s.user.press("9", .command, in: site.window)
@@ -1571,9 +1591,10 @@ enum SiteShotsScenario {
     @MainActor private static var clientProcess: Process?
 
     /// main's claude in front, split with a shell on the right that serves the API, as a developer keeps it there, and
-    /// a client sending it requests; the Inbox, the Git log and Files closed.
+    /// a client sending it requests; the Inbox, the Git log and the panels on the right closed.
     private static func serveAPIInMain(_ site: Site, s: ScenarioContext) async throws {
         let tab = try s.found(mainClaude, "main's claude")
+        try await closeReview(site.project, in: site.window, s: s)
         try await s.prepare("The user closes the Inbox and the Git log and clicks main's claude") {
             if site.project.viewState.isInboxOpen { site.project.viewState.toggleInbox() }
             if site.project.viewState.isGitLogOpen { site.project.viewState.toggleGitLog() }
@@ -1783,7 +1804,7 @@ enum SiteShotsScenario {
         }
     }
 
-    /// Review of the health agent's change in app.py.
+    /// The Changes panel on the health agent's work, the diff of its app.py in the preview tab.
     static func showReview(_ site: Site, s: ScenarioContext) async throws {
         let window = site.window
         try await showTab(of: .health, site, s: s)
@@ -1791,19 +1812,15 @@ enum SiteShotsScenario {
             try s.user.choose("View", "Review", in: window)
         } expect: {
             try s.check(
-                site.project.viewState.mode == .review,
-                "the Review mode",
-                got: "\(site.project.viewState.mode)"
+                site.project.viewState.isChangesPanelShown,
+                "the Changes panel shown",
+                got: "hidden"
             )
+            let review = try s.found(s.app.store.reviews?.store(for: site.project), "the review")
+            try s.check(review.target === site.workspaces[.health], "health-endpoint in the panel", got: "another copy")
             _ = try s.ui.changedFileRow("bookmarks/app.py", in: window)
         }
-        try await dismissLanguageServers(in: window, s: s)
-        try await s.step("Click bookmarks/app.py in CHANGED FILES") {
-            try s.user.press(try s.ui.changedFileRow("bookmarks/app.py", in: window))
-        } expect: {
-            let diff = try s.ui.diffView(in: window)
-            try s.check(diff.rows.contains { $0.line?.kind == .added }, "added lines in the diff", got: "none")
-        }
+        try await showChangedFile("bookmarks/app.py", site, s: s)
         // The question about the language servers comes once the file shows.
         try await Task.sleep(for: .seconds(2))
         try await dismissLanguageServers(in: window, s: s)
@@ -1823,7 +1840,7 @@ enum SiteShotsScenario {
         }
     }
 
-    /// Clicks `path` in CHANGED FILES and waits for its diff.
+    /// Clicks `path` in CHANGED FILES and waits for its diff in the preview tab.
     static func showChangedFile(_ path: String, _ site: Site, s: ScenarioContext) async throws {
         let window = site.window
         let review = try s.found(s.app.store.reviews?.store(for: site.project), "the review")
@@ -1833,6 +1850,8 @@ enum SiteShotsScenario {
         } expect: {
             try ScenarioCheckFailure.requireEqual(review.selection?.file.path, path, "the file shown")
             let diff = try s.ui.diffView(in: window)
+            // The preview tab goes from file to file: the diff follows its tab a moment later.
+            try ScenarioCheckFailure.requireEqual(diff.document?.diff.change.path, path, "the file of the diff")
             try s.check(diff.rows.contains { $0.line?.kind == .added }, "added lines in the diff", got: "none")
         }
     }
@@ -1893,20 +1912,22 @@ enum SiteShotsScenario {
         return y
     }
 
-    /// Clicks Send in Review's footer: the notes go to health-endpoint's claude as one message, its tab in front.
+    /// Clicks Send at the bottom of the Changes panel: the notes go to health-endpoint's claude as one message, its tab
+    /// in front, the panel still open beside it.
     private static func sendNotes(_ site: Site, s: ScenarioContext) async throws {
         let window = site.window
         let project = site.project
         let health = try s.found(site.workspaces[.health], "health-endpoint")
         let tab = try s.found(project.tabState.tab(for: health), "the tab of health-endpoint")
         let pane = try s.found(tab.agentPane, "its claude")
-        try await s.step("Click Send to ✻ health-endpoint", within: .seconds(20)) {
-            let send = s.ui.views(in: window).compactMap { $0 as? ChromeButton }
-                .first { $0.title.hasPrefix("Send") && !$0.isHiddenOrHasHiddenAncestor }
-            try s.user.press(try s.found(send, "Send in Review's footer"))
+        try await s.step("Click Send to ✻ claude", within: .seconds(20)) {
+            let send = try s.ui.finishButton(in: window).main
+            try s.check(send.title.hasPrefix("Send to"), "Send in the Changes panel", got: send.title)
+            try s.user.press(send)
         } expect: {
             let inFront = project.viewState.mode == .workspaces && project.activeTab === tab
-            try s.check(inFront, "its claude in front", got: "\(project.viewState.mode)")
+            try s.check(inFront, "its claude in front", got: "another tab")
+            try s.check(project.viewState.isChangesPanelShown, "the Changes panel still open", got: "hidden")
             let screen = try s.ui.screen(of: pane)
             try s.check(screen.contains("# Review comments"), "the notes at its claude", got: s.tail(screen))
         }

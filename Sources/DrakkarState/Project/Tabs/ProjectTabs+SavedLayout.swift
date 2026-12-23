@@ -45,8 +45,8 @@ extension ProjectTabs {
                 activeCandidate = restored[selected]
             }
         }
-        let commitFile = reopenCommitFiles(layout.commitDiffs ?? [], selected: layout.selectedCommitDiff)
-        if let tab = commitFile ?? activeCandidate ?? model.openTabs.first { activate(tab) }
+        let diff = reopenDiffs(layout.diffs ?? [], selected: layout.selectedDiff)
+        if let tab = diff ?? activeCandidate ?? model.openTabs.first { activate(tab) }
     }
 
     /// Opens the saved tabs of copies that git lists again; drops those of copies it no longer

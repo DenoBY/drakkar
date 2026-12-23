@@ -85,8 +85,8 @@ package nonisolated struct GroupFinishReport: Sendable, Hashable {
 }
 
 extension ConflictFacts {
-    /// The footer's line after the merge of a workspace of several repositories stopped here: `Merge stopped:
-    /// conflict in web/README.md · api not merged`, naming what became of the other projects.
+    /// The tooltip of the Changes panel's last line after the merge of a workspace of several repositories stopped
+    /// here: `Merge stopped: conflict in web/README.md · api not merged`, naming what became of the other projects.
     package var stoppedNote: String {
         let prefix = project.map { $0 + "/" } ?? ""
         var parts = ["Merge stopped: conflict in " + files.map { prefix + $0.path }.joined(separator: ", ")]

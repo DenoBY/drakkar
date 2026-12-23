@@ -7,17 +7,18 @@ import DrakkarState
 import DrakkarUI
 import Foundation
 
-/// Ask about code in Review and in Workspaces, answered by the fake agent.
+/// Ask about code in a diff of Review and with a terminal in front, answered by the fake agent.
 ///
-/// In Review, lines dragged over in the diff are the Ask panel's live chip once ⇧⌘A opens it; ⌘↵ sends the question
+/// Lines dragged over in the diff are the Ask panel's live chip once ⇧⌘A opens it; ↵ sends the question
 /// with them to a new session that only reads: the read-only tools, the git commands it may run, the sandbox in its
-/// settings and four lines of instructions, as no session ran in the copy yet; the chip goes. The answer streams into
+/// settings and the instructions, as no session ran in the copy yet; the chip goes. The answer streams into
 /// the panel and its place in code goes to that line of the diff. A follow-up about lines of that other file resumes
-/// the session, now with the copy's folder of session transcripts beside it, read-only, and the fifth line; Finish
-/// conversation leaves it to Sessions, marked `ask` with its files. In Workspaces, with a terminal in front, a
+/// the session, now with the copy's folder of session transcripts beside it, read-only, and the line about them; Finish
+/// conversation leaves it to Sessions, marked `ask` with its files. With a terminal in front, a
 /// question about the project starts a new session, and commands that would write into the copy or its transcripts
-/// are refused by the sandbox. On a narrow window Ask hides the side panel it does not fit beside, and closing it shows
-/// the panel again, unless ⌘B showed or hid the panel meanwhile.
+/// are refused by the sandbox. Changes stays open over Ask all the while, and closes by itself. On a narrow window
+/// Ask hides the side panel it does not fit beside, and closing it shows the panel again, unless ⌘B showed or hid the
+/// panel meanwhile.
 enum AskAboutCodeScenario {
     static let file = "app.py"
     static let committedApp = "def main():\n    return 0\n"
@@ -47,7 +48,7 @@ enum AskAboutCodeScenario {
             "Sources/DrakkarUI/Window/ProjectView.swift",
             "Sources/DrakkarState/Project/Places/ProjectStore+Places.swift",
         ),
-        summary: "Ask about code: lines selected in Review's diff go with ⇧⌘A and ⌘↵ to a new read-only session, "
+        summary: "Ask about code: lines selected in Review's diff go with ⇧⌘A and ↵ to a new read-only session, "
             + "its answer links to code, a follow-up from another file resumes it, Finish leaves it to Sessions "
             + "marked ask; with a terminal in front a question about the project, its sandbox refusing a write; "
             + "with no claude in Settings a question runs the launch's own; "
@@ -87,6 +88,7 @@ enum AskAboutCodeScenario {
             try s.check(!tab.isFile, "a terminal tab in front", got: "a file")
         }
         try await openReview(in: window, s: s)
+        try await askAboutShownFile(in: window, project: project, s: s)
 
         try await select(from: "    cache = {}", to: "    return cache", in: window, s: s, expecting: (file, 2...3))
         try await askFromCode(in: window, chip: "\(file):2–3", s: s)
@@ -132,7 +134,7 @@ enum AskAboutCodeScenario {
         }
         try await select(from: "def read():", to: "    return 1", in: window, s: s, expecting: (other, 4...5))
         try await askFromCode(in: window, chip: "\(other):4–5", s: s)
-        _ = try await send(followUp, in: window, project: project, messages: 2, s: s)
+        _ = try await send(followUp, in: window, project: project, messages: 2, withCommand: true, s: s)
         try await s.step("Look at what the agent got for the follow-up") {
         } expect: {
             let args = try arguments(in: record)
@@ -173,6 +175,50 @@ enum AskAboutCodeScenario {
             let diff = try s.ui.diffView(in: window)
             try s.check(diff.rows.contains { $0.line?.text == "    cache = {}" }, "\(file) in the diff", got: "not yet")
         }
+    }
+
+    private static func askAboutShownFile(in window: NSWindow, project: ProjectStore, s: ScenarioContext) async throws {
+        func point(of line: String) throws -> NSPoint {
+            let diff = try s.ui.diffView(in: window)
+            let document = try s.found(try ReviewWideLineScenario.scrollView(of: diff).documentView, "the diff's rows")
+            let y = try ReviewWideLineScenario.middle(of: line, in: diff)
+            return document.convert(NSPoint(x: document.bounds.width / 3, y: y), to: nil)
+        }
+        try await s.step("Right-click “return cache” with nothing selected") {
+            try s.user.rightClick(at: try point(of: "    return cache"), in: window)
+        } expect: {
+            _ = try s.ui.menuItem("Ask about file", in: window)
+            _ = try s.ui.menuItem("Add note to line 3…", in: window)
+            let clears = (try? s.ui.menuItem("Clear selection", in: window)) != nil
+            try s.check(!clears, "no Clear selection", got: "one")
+        }
+        await s.shot("menu-file", of: window)
+        try await s.step("Click Ask about file") {
+            try s.user.press(try s.ui.menuItem("Ask about file", in: window))
+        } expect: {
+            let chip = try s.found(try liveChip(in: window, s: s), "the live chip")
+            try ScenarioCheckFailure.requireEqual(chip.accessibilityLabel(), file, "the live chip")
+        }
+        await s.shot("file-chip", of: window)
+        try await s.step("Click × of the chip") {
+            let chip = try s.found(try liveChip(in: window, s: s), "the live chip")
+            let remove = UIProbe.subtree(chip).compactMap { $0 as? ChromeButton }.first
+            try s.user.press(try s.found(remove, "the chip's ×"))
+        } expect: {
+            try s.check(try liveChip(in: window, s: s) == nil, "no live chip", got: "a chip")
+        }
+        try await s.step("Click “cache = {}”: the cursor moves and the chip stays away") {
+            try s.user.drag(at: try point(of: "    cache = {}"), to: try point(of: "    cache = {}"), in: window)
+        } expect: {
+            let rows = try s.ui.diffView(in: window).pick?.rows.map(\.newNumber)
+            try ScenarioCheckFailure.requireEqual(rows, [2], "the line the cursor is on")
+            try s.check(try liveChip(in: window, s: s) == nil, "no live chip", got: "a chip")
+        }
+    }
+
+    private static func liveChip(in window: NSWindow, s: ScenarioContext) throws -> AskLiveChip? {
+        UIProbe.subtree(try askPanel(in: window, s: s)).compactMap { $0 as? AskLiveChip }
+            .first { !$0.isHiddenOrHasHiddenAncestor }
     }
 
     /// Drags in the diff from the row of `start` to the row of `end`, which picks the lines.
@@ -217,7 +263,8 @@ enum AskAboutCodeScenario {
         }
     }
 
-    /// Types `text` in the panel's field and presses ⌘↵; returns the session of the conversation once its answer came.
+    /// Types `text` in the panel's field and presses ↵, or ⌘↵; returns the session of the conversation once its answer
+    /// came.
     private static func send(
         _ text: String,
         in window: NSWindow,
@@ -225,6 +272,7 @@ enum AskAboutCodeScenario {
         messages: Int,
         answer: String = answer,
         links: Int? = nil,
+        withCommand: Bool = false,
         s: ScenarioContext
     ) async throws -> String {
         let copy = project.main.path
@@ -234,8 +282,8 @@ enum AskAboutCodeScenario {
             try ScenarioCheckFailure.requireEqual(try field(in: window, s: s).string, text, "the field's text")
         }
         var answered: String?
-        try await s.step("Press ⌘↵") {
-            try s.user.press("\r", .command, in: window)
+        try await s.step(withCommand ? "Press ⌘↵" : "Press ↵") {
+            if withCommand { try s.user.press("\r", .command, in: window) } else { s.user.type("\n", in: window) }
         } expect: {
             let open = try s.found(project.ask.openConversation(of: copy), "the conversation")
             try ScenarioCheckFailure.requireEqual(open.messages.count, messages, "its messages")
@@ -294,7 +342,7 @@ enum AskAboutCodeScenario {
         await s.shot("sessions", of: window)
     }
 
-    /// In Workspaces with a terminal in front: a question about the project starts a new session; the commands that
+    /// With a terminal in front: a question about the project starts a new session; the commands that
     /// write into the copy and into the folder of its session transcripts are refused.
     private static func askAboutProject(
         in window: NSWindow,
@@ -310,7 +358,16 @@ enum AskAboutCodeScenario {
         } expect: {
             try ScenarioCheckFailure.requireEqual(project.viewState.mode, .workspaces, "the mode")
             let tab = try s.found(project.activeTab, "the tab in front")
-            try s.check(!tab.isFile, "the terminal tab in front", got: "a file")
+            try s.check(tab.isDiff, "the diff still in front", got: project.tabState.title(of: tab))
+            _ = try s.ui.reviewTargetChip(in: window)
+            _ = try askPanel(in: window, s: s)
+        }
+        let shell = try s.found(project.openTabs.first { $0.content == .panes }, "the terminal tab")
+        try await s.step("Click the terminal's tab") {
+            try s.user.press(try s.ui.tab(project.tabState.title(of: shell), in: window))
+        } expect: {
+            try s.check(project.activeTab === shell, "the terminal tab in front", got: "another tab")
+            try s.requireTyping(into: try s.found(shell.orderedPanes.first, "its pane"), in: window)
             _ = try askPanel(in: window, s: s)
             _ = try s.ui.label(emptyTitle, in: window)
         }
@@ -380,6 +437,13 @@ enum AskAboutCodeScenario {
             try s.user.press(try s.ui.railButton("Ask", in: window))
         } expect: {
             try s.check(!project.viewState.isAskPanelShown, "Ask closed", got: "open")
+            _ = try s.ui.reviewTargetChip(in: window)
+            try requireSidebar(shown: true, in: window, project: project, s: s)
+        }
+        try await s.step("Click Changes in the right rail") {
+            try s.user.press(try s.ui.railButton("Changes", in: window))
+        } expect: {
+            try s.check((try? s.ui.reviewTargetChip(in: window)) == nil, "Changes closed", got: "open")
             try requireSidebar(shown: true, in: window, project: project, s: s)
         }
         try await s.step("Narrow the window to its narrowest") {

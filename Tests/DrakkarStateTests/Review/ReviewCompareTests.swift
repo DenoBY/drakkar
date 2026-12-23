@@ -315,7 +315,7 @@ struct ReviewCompareTests {
         #expect(review.compareLabel?.branch == review.name(of: opened.project.main))
         #expect(review.compareLabel?.base == "release")
         #expect(opened.lastDiff == .sinceMergeBase(base: "release"))
-        #expect(opened.project.viewState.mode == .review)
+        #expect(opened.project.viewState.isChangesPanelShown)
     }
 
     @Test("The base list names the base compared with, the found one and the other branches")

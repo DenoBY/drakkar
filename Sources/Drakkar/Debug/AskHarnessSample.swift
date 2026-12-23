@@ -18,7 +18,7 @@ enum AskHarnessSample {
     static let editorFollowUp = "And close() — does it leave the helper running?"
 
     /// The harnesses' Ask on this Mac's host: it keeps conversations, and a question gets the start of an answer
-    /// that never ends, its agent reading daemon/session.py.
+    /// that never ends, its agent reading files.
     static var parts: AskParts {
         AskParts(agents: [.claude: Agent()], environment: { [:] })
     }
@@ -33,7 +33,7 @@ enum AskHarnessSample {
                         try? await Task.sleep(for: .seconds(0.15))
                         continuation.yield(.textDelta(piece))
                     }
-                    continuation.yield(.reading(path: "daemon/session.py"))
+                    continuation.yield(.readingFiles)
                     try? await Task.sleep(for: .seconds(3600))
                     continuation.finish()
                 }
