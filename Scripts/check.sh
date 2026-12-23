@@ -10,9 +10,9 @@
 #                                            test targets only (the ones the change touches)
 #        Scripts/check.sh --lint | --build | --tests [targets]
 #                                            one part alone, as CI's jobs run them
-#        Scripts/check.sh --quick [base]     build, lint, every unit test, and of the integration tests those the
-#                                            change since base (develop) touches (Scripts/quick_tests.sh); neither
-#                                            Linux machines nor timed bounds
+#        Scripts/check.sh --quick [base]     build, lint (format of the changed files alone), every unit test, and
+#                                            of the integration tests those the change since base (develop) touches
+#                                            (Scripts/quick_tests.sh); neither Linux machines nor timed bounds
 #        Scripts/check.sh --force …          runs even what already passed on these files (DRAKKAR_FORCE=1 too)
 #
 # A run whose parts (lint, build, each test target) all passed on exactly these files is skipped
@@ -36,7 +36,8 @@ done
 left_out=
 if [ "$quick" = 1 ]; then
     [ -z "$part" ] && [ $# -le 1 ] || { echo "--quick takes a base commit alone" >&2; exit 1; }
-    left_out=$(Scripts/quick_tests.sh "${1:-develop}") || exit 1
+    quick_base=${1:-develop}
+    left_out=$(Scripts/quick_tests.sh "$quick_base") || exit 1
     set --
 fi
 runs() { [ -z "$part" ] || [ "$part" = "$1" ]; }
@@ -133,6 +134,16 @@ kit_tokens() {
     return 1
 }
 
+format_changed() {
+    {
+        git diff --name-only --diff-filter=d "$quick_base...HEAD"
+        git diff --name-only --diff-filter=d HEAD
+        git ls-files --others --exclude-standard
+    } | grep '\.swift$' | sort -u | while IFS= read -r file; do
+        [ ! -f "$file" ] || swift format lint --strict "$file" || exit 1
+    done
+}
+
 # For lint too: check_imports.swift has SwiftPM describe the package, which fails without the xcframework.
 step ghosttykit Scripts/build_ghosttykit.sh
 if runs build; then step build swift build --explicit-target-dependency-import-check error; fi
@@ -144,7 +155,11 @@ if runs lint; then
     step kit kit_tokens
     step lint swiftlint lint --strict --quiet
     step lengths swiftlint lint --strict --quiet --config .swiftlint-length.yml
-    step format swift format lint --strict --recursive Package.swift Sources Tests Scripts
+    if [ "$quick" = 1 ]; then
+        step format format_changed
+    else
+        step format swift format lint --strict --recursive Package.swift Sources Tests Scripts
+    fi
 fi
 # A pass with the timed bounds skipped under load is not remembered: the next run checks them.
 bounds_skipped=0
