@@ -78,8 +78,8 @@ package final class ProjectTabs {
     @ObservationIgnored private var lastShown: [URL: UUID] = [:]
     /// Focus changes so far; stamps ``PaneModel/focusOrder``.
     @ObservationIgnored private var focusCount = 0
-    /// Tabs of the main checkout closed this run, the last one last: what ⇧⌘T brings back.
-    @ObservationIgnored private var closedMain: [ClosedTab] = []
+    /// Tabs of the main checkout and of workspaces closed this run, the last one last: what ⇧⌘T brings back.
+    @ObservationIgnored private var closedTabs: [ClosedTab] = []
     /// Tabs of agents that removals closed, by trash batch: what the batch's Undo, or its stop, opens again.
     @ObservationIgnored private(set) var retired: [UUID: [RetiredTab]] = [:]
     /// The saved layout while the project still loads, kept so a save in the meantime does not lose it.
@@ -184,19 +184,15 @@ package final class ProjectTabs {
         await withCheckedContinuation { openingWaiters.append($0) }
     }
 
-    // MARK: - Closed tabs of the main checkout
+    // MARK: - Closed tabs
 
-    /// Keeps a main checkout's tab that is closing with its layout, for ⇧⌘T.
-    ///
-    /// - Parameters:
-    ///   - tab: The closing tab.
-    ///   - layout: Its saved layout.
-    ///   - own: The main checkout's tabs, `tab` among them.
-    func noteClosed(_ tab: TabModel, layout: TabLayout, among own: [TabModel]) {
+    func noteClosed(_ tab: TabModel, of copy: WorkspaceModel, layout: TabLayout) {
+        let own = model.tabs(for: copy)
         let index = own.firstIndex { $0 === tab } ?? own.count
-        closedMain.append(
+        closedTabs.append(
             ClosedTab(
                 id: tab.id,
+                copy: copy,
                 layout: layout,
                 left: index > 0 ? own[index - 1].id : nil,
                 right: index + 1 < own.count ? own[index + 1].id : nil,
@@ -205,31 +201,40 @@ package final class ProjectTabs {
         )
     }
 
-    /// Takes the most recently closed tab of the main checkout, for ⇧⌘T to open again.
-    func takeLastClosed() -> ClosedTab? {
-        closedMain.popLast()
+    /// Takes the most recently closed tab whose copy is still there, with the copy, for ⇧⌘T to open again.
+    ///
+    /// The closed tabs of workspaces that went are forgotten: a new workspace may take the same folder.
+    func takeLastClosed() -> (tab: ClosedTab, copy: WorkspaceModel)? {
+        closedTabs.removeAll { closed in
+            guard let copy = closed.copy else { return true }
+            return delegate?.workspace(at: copy.path) !== copy
+        }
+        guard let index = closedTabs.lastIndex(where: { $0.copy?.availability == .present }),
+            let copy = closedTabs[index].copy
+        else { return nil }
+        return (closedTabs.remove(at: index), copy)
     }
 
     /// Notes that the closed tab `closed` is back under the id `id`.
     ///
     /// The tabs closed after it find it as their neighbour by the new one: a notice of the closed one cannot open it.
     func noteReopened(_ closed: ClosedTab, as id: UUID) {
-        for index in closedMain.indices {
-            if closedMain[index].left == closed.id { closedMain[index].left = id }
-            if closedMain[index].right == closed.id { closedMain[index].right = id }
+        for index in closedTabs.indices {
+            if closedTabs[index].left == closed.id { closedTabs[index].left = id }
+            if closedTabs[index].right == closed.id { closedTabs[index].right = id }
         }
     }
 
-    /// Where in `tabs` a closed tab of the main checkout goes back.
+    /// Where in `tabs` a closed tab goes back.
     ///
     /// After the tab that was on its left; that one gone, before the one that was on its right; both gone, at its old
-    /// index among the main tabs, clamped to how many there are now. The neighbours come first: tabs opened, closed or
+    /// index among its copy's tabs, clamped to how many there are now. The neighbours come first: tabs opened, closed or
     /// moved elsewhere since shift an index, not the tab next to it.
     ///
     /// - Parameters:
     ///   - closed: The tab to open again.
     ///   - tabs: Every tab of the project.
-    ///   - own: The main checkout's tabs now.
+    ///   - own: The tabs of its copy now.
     /// - Returns: The index in `tabs` to insert the tab at.
     static func reopenIndex(of closed: ClosedTab, in tabs: [TabModel], among own: [TabModel]) -> Int {
         func position(of id: UUID?) -> Int? {
@@ -291,15 +296,15 @@ package final class ProjectTabs {
     }
 }
 
-/// A closed tab of the main checkout that ⇧⌘T can open again, and where it stood among the copy's tabs,
-/// open or in the background.
+/// A closed tab that ⇧⌘T can open again, and where it stood among its copy's tabs, open or in the background.
 struct ClosedTab {
     /// The id the tab had; the tabs closed before it may name it as their neighbour.
     var id: UUID
+    weak var copy: WorkspaceModel?
     var layout: TabLayout
     /// The ids of the tabs on either side of it when it closed.
     var left: UUID?
     var right: UUID?
-    /// Its index among ``ProjectStore/mainTabs`` when it closed.
+    /// Its index among the copy's tabs (``ProjectModel/tabs(for:)``) when it closed.
     var index: Int
 }

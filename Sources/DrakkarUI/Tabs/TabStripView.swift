@@ -509,12 +509,8 @@ package final class TabStripView: Surface {
 
     // MARK: - Menus
 
-    private func placeName(_ project: ProjectStore) -> (String, Icon) {
-        project.repository.isGit ? ("IN YOUR BRANCH", .branch) : ("IN THIS FOLDER", .folder)
-    }
-
-    /// The rows of the agents and Shell in the "+" and split menus; `1`, `2`… pick them, as shown on the
-    /// right and as in the menu of a row without tabs.
+    /// The rows of the agents and Shell in the split menus; `1`, `2`… pick them, as shown on the right and as in the
+    /// menu of a row without tabs.
     ///
     /// The menus open with no row lit; ↵ opens a shell (`isReturnDefault`).
     static func agentRows(pick: @escaping (AgentKind) -> Void) -> [MenuEntry] {
@@ -530,19 +526,42 @@ package final class TabStripView: Surface {
 
     func showNewTabMenu() {
         guard let project, let window else { return }
-        let entries: [MenuEntry]
-        if let machines = newTabSections(of: project) {
-            entries = NewTabMenu.entries(machines.sections, order: machines.order)
-        } else {
-            let (title, icon) = placeName(project)
-            let place = project.repository.isGit ? project.mainName : project.project.name
-            let rows = Self.agentRows { [weak project] kind in project?.tabState.newTab(kind) }
-            entries = [.header(title, trailingIcon: icon, trailing: place)] + rows
-        }
+        let machines = newTabSections(of: project)
+        let entries = NewTabMenu.entries(
+            machines?.sections ?? [mainSection(of: project)],
+            order: machines?.order ?? [],
+            workspace: workspaceSection(of: project)
+        )
         let menu = PopupMenu(entries, width: Metrics.newTabMenuWidth)
         newButton.isOn = true
         let anchor = newButton.convert(newButton.bounds, to: nil)
         menu.show(in: window, anchor: anchor, placement: .belowLeading) { [weak self] in self?.newButton.isOn = false }
+    }
+
+    private func mainSection(of project: ProjectStore) -> NewTabSection {
+        let isGit = project.repository.isGit
+        return NewTabSection(
+            title: isGit ? "IN YOUR BRANCH" : "IN THIS FOLDER",
+            place: isGit ? project.mainName : project.project.name,
+            icon: isGit ? .branch : .folder,
+            isHere: true
+        ) { [weak project] kind in project?.tabState.newTab(kind) }
+    }
+
+    private func workspaceSection(of project: ProjectStore) -> NewTabSection? {
+        let copy = project.tabState.copyForNewTab
+        guard !copy.isMain else { return nil }
+        let root = project.project.root.path
+        return NewTabSection(
+            title: "IN WORKSPACE",
+            place: copy.name,
+            icon: project.repository.isGit ? .branch : .folder,
+            refusal: project.isServerPlace ? hooks.machines?.offline(place: root)?.refusal : nil,
+            isHere: true
+        ) { [weak project, weak copy] kind in
+            guard let project, let copy else { return }
+            project.tabState.newTab(kind, in: copy)
+        }
     }
 
     /// The machines of the "+" menu of `project` and their order in Settings › Machines; `nil` while the project
@@ -553,15 +572,16 @@ package final class TabStripView: Surface {
         let sections = places.map { store in
             let root = store.project.root.path
             return NewTabSection(
-                machine: marks.machineName(of: .branch(root)),
-                branch: store.repository.isGit ? store.mainName : store.project.name,
+                title: marks.machineName(of: .branch(root)),
+                place: store.repository.isGit ? store.mainName : store.project.name,
                 icon: store.repository.isGit ? .branch : .folder,
                 refusal: marks.offline(place: root)?.refusal,
                 isHere: store === project
             ) { [weak store] kind in
                 // As New … tab of a row without tabs: the place shown, the tab in front.
                 guard let store else { return }
-                store.tabState.openNewTab(kind, in: store.main)
+                store.tabStore.showPlace(store)
+                store.tabState.newTab(kind)
             }
         }
         return (sections, marks.machines.all.map(\.name))

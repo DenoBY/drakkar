@@ -499,14 +499,14 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         titleBar.showNotifications()
     }
 
-    /// Opens a shell tab in the main checkout.
     @objc package func newShellTab(_ sender: Any?) {
-        project?.tabState.newTab(.shell)
+        guard let tabs = project?.tabState else { return }
+        tabs.newTab(.shell, in: tabs.copyForNewTab)
     }
 
-    /// Opens a tab of the default agent in the main checkout.
     @objc package func newAgentTab(_ sender: Any?) {
-        project?.tabState.newTab(.defaultAgent)
+        guard let tabs = project?.tabState else { return }
+        tabs.newTab(.defaultAgent, in: tabs.copyForNewTab)
     }
 
     /// Creates a workspace with the default agent (⌘N); in a folder of several repositories, opens the form to check

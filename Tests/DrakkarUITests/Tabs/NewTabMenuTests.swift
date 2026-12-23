@@ -4,7 +4,7 @@ import Testing
 @testable import DrakkarUI
 
 @MainActor
-@Suite("The \"+\" menu of a project on a server: a section per machine")
+@Suite("The \"+\" menu: a section per place")
 struct NewTabMenuTests {
     private static let order = ["This Mac", "HardBox", "dev-1"]
 
@@ -15,7 +15,7 @@ struct NewTabMenuTests {
         isHere: Bool = false,
         opened: @escaping (String, AgentKind) -> Void = { _, _ in }
     ) -> NewTabSection {
-        NewTabSection(machine: machine, branch: branch, icon: .branch, refusal: refusal, isHere: isHere) { kind in
+        NewTabSection(title: machine, place: branch, icon: .branch, refusal: refusal, isHere: isHere) { kind in
             opened(machine, kind)
         }
     }
@@ -110,5 +110,39 @@ struct NewTabMenuTests {
         #expect(returnMachine(here: "This Mac", offline: []) == ["THIS MAC Shell"])
         #expect(returnMachine(here: "HardBox", offline: ["HardBox"]) == ["THIS MAC Shell"])
         #expect(returnMachine(here: "This Mac", offline: ["This Mac"]) == ["HARDBOX Shell"])
+    }
+
+    @Test("The workspace of the tab in front comes first, then your branch; ↵ opens a shell in the workspace")
+    func workspaceFirst() {
+        var opened: [String] = []
+        let entries = NewTabMenu.entries(
+            [Self.section("IN YOUR BRANCH", branch: "develop", isHere: true) { opened.append("\($0) \($1.name)") }],
+            order: [],
+            workspace: Self.section("IN WORKSPACE", branch: "names", isHere: true) {
+                opened.append("\($0) \($1.name)")
+            }
+        )
+        #expect(Self.headers(entries) == ["IN WORKSPACE names", "IN YOUR BRANCH develop"])
+        let items = Self.items(entries)
+        #expect(items.map(\.title) == ["Claude", "Shell", "Claude", "Shell"])
+        #expect(items.map(\.key) == ["1", "2", "3", "4"])
+        #expect(items.map(\.isReturnDefault) == [false, true, false, false])
+        items.forEach { $0.action?() }
+        #expect(
+            opened == ["IN WORKSPACE claude", "IN WORKSPACE shell", "IN YOUR BRANCH claude", "IN YOUR BRANCH shell"]
+        )
+    }
+
+    @Test("With servers, the workspace of the tab in front stands over every machine")
+    func workspaceOverMachines() {
+        let entries = NewTabMenu.entries(
+            [Self.section("HardBox", branch: "main", isHere: true), Self.section("This Mac", branch: "master")],
+            order: Self.order,
+            workspace: Self.section("IN WORKSPACE", branch: "names", isHere: true)
+        )
+        #expect(Self.headers(entries) == ["IN WORKSPACE names", "THIS MAC master", "HARDBOX main"])
+        let items = Self.items(entries)
+        #expect(items.map(\.key) == ["1", "2", "3", "4", "5", "6"])
+        #expect(items.firstIndex(where: \.isReturnDefault) == 1)
     }
 }

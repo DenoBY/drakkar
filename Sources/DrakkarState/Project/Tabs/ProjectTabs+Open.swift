@@ -13,10 +13,44 @@ extension ProjectTabs {
         return own.first { $0.id == lastTabID(of: workspace.path) } ?? own.first
     }
 
-    /// Opens a shell or agent tab in the main checkout (the "+" menu, ⌘T).
+    package var copyForNewTab: WorkspaceModel {
+        guard let copy = model.activeTab.map(workspace(of:)), copy.isWorkspace, copy.availability == .present else {
+            return model.main
+        }
+        return copy
+    }
+
+    /// Opens a shell or agent tab in the main checkout, as ``newTab(_:in:)`` places it.
     @discardableResult
     package func newTab(_ kind: AgentKind) -> TabModel {
-        addTab(in: model.main.path, kind: kind, start: kind.isAgent ? .new(sessionID: UUID()) : nil)
+        insertTab(
+            in: model.main.path,
+            kind: kind,
+            start: kind.isAgent ? .new(sessionID: UUID()) : nil,
+            at: indexOfNewTab(in: model.main.path)
+        )
+    }
+
+    /// Opens a shell or agent tab in the folder of `copy`: right after the tab in front when that one is a terminal
+    /// tab of the same copy, else after the copy's last one.
+    ///
+    /// - Returns: The tab; `nil` when the copy went meanwhile.
+    @discardableResult
+    package func newTab(_ kind: AgentKind, in copy: WorkspaceModel) -> TabModel? {
+        guard delegate?.workspace(at: copy.path) === copy else { return nil }
+        return insertTab(
+            in: copy.path,
+            kind: kind,
+            start: kind.isAgent ? .new(sessionID: UUID()) : nil,
+            at: indexOfNewTab(in: copy.path)
+        )
+    }
+
+    private func indexOfNewTab(in path: URL) -> Int {
+        guard let active = model.tabs.firstIndex(where: { $0.id == model.activeTabID }),
+            model.tabs[active].content == .panes, model.tabs[active].workspacePath == path
+        else { return model.tabs.endIndex }
+        return active + 1
     }
 
     /// Switches to a tab; a tab running in the background comes back to the strip.
@@ -110,15 +144,28 @@ extension ProjectTabs {
 
     @discardableResult
     func addTab(in path: URL, kind: AgentKind, start: AgentStart?, activating: Bool = true) -> TabModel {
+        insertTab(in: path, kind: kind, start: start, at: model.tabs.endIndex, activating: activating)
+    }
+
+    private func insertTab(
+        in path: URL,
+        kind: AgentKind,
+        start: AgentStart?,
+        at index: Int,
+        activating: Bool = true
+    ) -> TabModel {
         let tab = TabModel(workspacePath: path)
         let pane = PaneModel(kind: kind, directory: path)
         tab.add(pane, beside: nil, axis: .sideBySide)
-        model.tabs.append(tab)
+        model.tabs.insert(tab, at: index)
         if kind.isAgent { pane.isStarting = true }
         if kind == .shell || start != nil { programs.launch(pane, start: start) }
         if let workspace = delegate?.workspace(at: path), !workspace.isMain {
-            workspace.lastAgent = kind
-            workspace.markStopped(nil)
+            let isShellBesideOtherTabs = !kind.isAgent && model.tabs(for: workspace).count > 1
+            if !isShellBesideOtherTabs {
+                workspace.lastAgent = kind
+                workspace.markStopped(nil)
+            }
         }
         if activating {
             activate(tab)

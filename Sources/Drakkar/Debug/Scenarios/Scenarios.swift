@@ -44,6 +44,7 @@ enum Scenarios {
         ("review-find", ReviewFindScenario.scenario),
         ("agent-files", AgentFilesScenario.scenario),
         ("tabs", TabsScenario.scenario),
+        ("new-tab-place", NewTabPlaceScenario.scenario),
         ("project-switch-focus", ProjectSwitchFocusScenario.scenario),
         ("flow-sets", FlowSetsScenario.scenario),
         ("inbox", InboxScenario.scenario),

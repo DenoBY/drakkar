@@ -290,7 +290,9 @@
 
   /* ── Menu / popover: padding 6, rows 28 r6, ✓ column 16, icon column 16, header 26 caps ── */
   .menu { display: flex; flex-direction: column; width: 260px; padding: 6px; border-radius: var(--radius-lg); background: var(--surface-chrome); border: 1px solid var(--border-control); box-shadow: var(--shadow-menu); }
-  .menu-head { display: flex; align-items: center; height: 26px; padding: 0 8px; font: 600 var(--text-caption-size)/16px var(--font-sans); letter-spacing: .1em; color: var(--text-muted); }
+  .menu-head { display: flex; align-items: center; height: 26px; padding: 0 8px; font: 600 var(--text-caption-size)/16px var(--font-sans); letter-spacing: .1em; color: var(--text-muted); white-space: nowrap; }
+  .menu-head .place { display: flex; align-items: center; gap: 6px; min-width: 0; margin-left: auto; padding-left: 8px; font: 400 var(--text-mono-small-size)/16px var(--font-mono); letter-spacing: 0; color: var(--text-body); }
+  .menu-head .place .ic { width: 12px; height: 12px; color: var(--status-remote); }
   .mi { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 8px; border-radius: var(--radius-sm); font-size: var(--text-body-size); color: var(--text-primary); }
   .mi.hl { background: var(--surface-selected); }
   .mi .tick { flex: none; width: 16px; text-align: center; font-size: var(--text-caption-size); color: var(--text-body); }
@@ -923,6 +925,17 @@
     <div class="mhint hint">↵ send · ⇧↵ send and switch</div>
   </div>
   <figcaption>choice: ✓ and a hint line</figcaption></figure>
+  <figure class="v">
+  <div class="menu" role="menu" aria-label="New tab" style="width: 260px">
+    <div class="menu-head">IN WORKSPACE<span class="place"><svg class="ic"><use href="#i-branch"/></svg><span class="ell">parallel-names</span></span></div>
+    <button class="mi" role="menuitem"><span class="mic"><svg class="claude"><use href="#i-claude"/></svg></span>Claude<span class="key">1</span></button>
+    <button class="mi" role="menuitem"><span class="mic mono">❯</span>Shell<span class="key">2</span></button>
+    <div class="msep"></div>
+    <div class="menu-head">IN YOUR BRANCH<span class="place"><svg class="ic"><use href="#i-branch"/></svg><span class="ell">develop</span></span></div>
+    <button class="mi" role="menuitem"><span class="mic"><svg class="claude"><use href="#i-claude"/></svg></span>Claude<span class="key">3</span></button>
+    <button class="mi" role="menuitem"><span class="mic mono">❯</span>Shell<span class="key">4</span></button>
+  </div>
+  <figcaption>sections by place: icon and name at the right of the caps</figcaption></figure>
   <figure class="v">
   <div class="menu" role="menu" aria-label="Branches and git actions" style="width: 300px">
     <label class="msearch"><svg class="ic ic-14"><use href="#i-search"/></svg><span style="color: var(--text-muted)">Search branches and actions</span></label>
