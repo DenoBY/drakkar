@@ -76,7 +76,8 @@ package struct ScenarioPlan: Sendable, Equatable {
         shared: ScenarioPaths,
         gone: Set<String> = [],
         manual: [ScenarioPaths] = [],
-        unitTested: ScenarioPaths? = nil
+        unitTested: ScenarioPaths? = nil,
+        alwaysInQuickRun: Set<String>? = nil
     ) {
         let files = Array(Set(changed.filter { !$0.isEmpty })).sorted()
         var sharedFiles: [String] = []
@@ -100,11 +101,15 @@ package struct ScenarioPlan: Sendable, Equatable {
                 outside.append(file)
             }
         }
+        let appFiles = files.filter { $0.hasPrefix("Sources/") && !Self.isHarness($0) }
         picks = scenarios.compactMap { scenario in
-            if !sharedFiles.isEmpty { return Pick(name: scenario.name, files: sharedFiles) }
-            return covered[scenario.name].map { Pick(name: scenario.name, files: $0) }
+            if alwaysInQuickRun == nil, !sharedFiles.isEmpty { return Pick(name: scenario.name, files: sharedFiles) }
+            if let own = covered[scenario.name] { return Pick(name: scenario.name, files: own) }
+            guard let alwaysInQuickRun, alwaysInQuickRun.contains(scenario.name), !(appFiles + sharedFiles).isEmpty
+            else { return nil }
+            return Pick(name: scenario.name, files: appFiles.isEmpty ? sharedFiles : appFiles)
         }
-        self.shared = sharedFiles
+        self.shared = alwaysInQuickRun == nil ? sharedFiles : []
         self.notCovered = notCovered
         self.outside = outside
     }

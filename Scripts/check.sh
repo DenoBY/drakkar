@@ -10,6 +10,9 @@
 #                                            test targets only (the ones the change touches)
 #        Scripts/check.sh --lint | --build | --tests [targets]
 #                                            one part alone, as CI's jobs run them
+#        Scripts/check.sh --quick [base]     build, lint, every unit test, and of the integration tests those the
+#                                            change since base (develop) touches (Scripts/quick_tests.sh); neither
+#                                            Linux machines nor timed bounds
 #        Scripts/check.sh --force …          runs even what already passed on these files (DRAKKAR_FORCE=1 too)
 #
 # A run whose parts (lint, build, each test target) all passed on exactly these files is skipped
@@ -20,14 +23,22 @@ command="Scripts/check.sh $*"
 
 passed_force=${DRAKKAR_FORCE:-0}
 part=
+quick=0
 while [ $# -gt 0 ]; do
     case $1 in
         --force) passed_force=1 ;;
         --lint | --build | --tests) part=${1#--} ;;
+        --quick) quick=1 ;;
         *) break ;;
     esac
     shift
 done
+left_out=
+if [ "$quick" = 1 ]; then
+    [ -z "$part" ] && [ $# -le 1 ] || { echo "--quick takes a base commit alone" >&2; exit 1; }
+    left_out=$(Scripts/quick_tests.sh "${1:-develop}") || exit 1
+    set --
+fi
 runs() { [ -z "$part" ] || [ "$part" = "$1" ]; }
 
 # Run from a Drakkar tab, the tests would inherit its hook address and agent copies folder and reach the running app
@@ -54,7 +65,9 @@ fi
 parts=""
 if runs lint; then parts="lint"; fi
 if runs build; then parts="$parts build"; fi
-if runs tests; then
+if [ "$quick" = 1 ]; then
+    parts="$parts tests-quick:$(printf '%s' "$left_out" | shasum | cut -c1-12)"
+elif runs tests; then
     for target in "$@"; do parts="$parts tests:$target"; done
     if [ $# -eq 0 ]; then
         for target in Tests/*/; do
@@ -200,7 +213,12 @@ timed_step() {
 one_minute_load() {
     if [ -r /proc/loadavg ]; then cut -d' ' -f1 /proc/loadavg; else sysctl -n vm.loadavg | awk '{ print $2 }'; fi
 }
-if [ $# -eq 0 ]; then
+if [ "$quick" = 1 ]; then
+    DRAKKAR_NO_LINUX_MACHINES=1
+    export DRAKKAR_NO_LINUX_MACHINES
+    step test run_tests --skip "$apart${left_out:+|$left_out}"
+    step webkit run_tests --no-parallel --filter "$webkit"
+elif [ $# -eq 0 ]; then
     step test run_tests --skip "$apart"
     timed_step
     step webkit run_tests --no-parallel --filter "$webkit"

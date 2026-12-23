@@ -122,6 +122,18 @@ func coverageUnitTested() {
     #expect(result.outside == ["Sources/Drakkar/SparkleUpdater.swift"])
 }
 
+@Test("A quick run takes the main scenarios and those that cover the change, a shared file no more than that")
+func coverageQuick() {
+    func quick(_ changed: String...) -> [String] {
+        ScenarioPlan(changed: changed, scenarios: scenarios, shared: shared, alwaysInQuickRun: ["merge-tool"])
+            .picks.map(\.name)
+    }
+    #expect(quick("Sources/DrakkarUI/Components/PopupMenu.swift") == ["merge-tool"])
+    #expect(quick("Sources/DrakkarUI/Git/GitViews.swift") == ["branch-switch", "merge-tool"])
+    #expect(quick("Sources/DrakkarServices/Git/Git.swift") == ["merge-tool"])
+    #expect(quick("docs/notes.md").isEmpty)
+}
+
 @Test("A file listed twice or an empty line counts once")
 func coverageDuplicates() {
     let result = plan("Sources/DrakkarUI/Git/GitViews.swift", "", "Sources/DrakkarUI/Git/GitViews.swift")

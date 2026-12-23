@@ -8,6 +8,9 @@
 #        Scripts/scenarios.sh [--shots] [--dry-run] --changed [base]
 #            the scenarios that cover the files changed since base (develop by default), committed or
 #            not; a change to shared code runs them all, one outside the app code runs none
+#        Scripts/scenarios.sh [--shots] [--dry-run] --quick [base]
+#            the main scenarios (Scenarios.alwaysInQuickRun) and those that cover the files changed since base; a change to
+#            shared code runs no more than that
 #        Scripts/scenarios.sh [--shots] [--dry-run] --block <block>   the scenarios of one block
 #        Scripts/scenarios.sh --list      name, block, summary and covered paths of each scenario
 #
@@ -84,8 +87,9 @@ while [ $# -gt 0 ]; do
     --shots) shots=1 ;;
     --dry-run) dry_run=1 ;;
     --force) passed_force=1 ;;
-    --changed)
+    --changed | --quick)
         mode=changed
+        request=$1
         case ${2:-} in '' | -*) ;; *) base=$2 && shift ;; esac
         ;;
     --block)
@@ -100,7 +104,7 @@ while [ $# -gt 0 ]; do
     shift
 done
 if [ "$mode" != names ] && [ -n "$names" ]; then
-    echo "Scenario names go without --changed and --block:$names" >&2
+    echo "Scenario names go without --changed, --quick and --block:$names" >&2
     exit 2
 fi
 
@@ -122,7 +126,7 @@ case $mode in
 changed)
     plan_binary=$(built_binary) || exit 2
     files=$(changed_files) || exit 2
-    plan=$(printf '%s\n' "$files" | DRAKKAR_HARNESS=scenario DRAKKAR_SCENARIO=--changed "$plan_binary") || exit 2
+    plan=$(printf '%s\n' "$files" | DRAKKAR_HARNESS=scenario DRAKKAR_SCENARIO=$request "$plan_binary") || exit 2
     echo "Files changed since $base: $(printf '%s' "$files" | grep -c .)"
     # A shared change gives every scenario the same reason: it is printed once.
     printf '%s\n' "$plan" | awk -F '\t' '

@@ -164,6 +164,11 @@ enum Scenarios {
         "Sources/Drakkar/SparkleUpdater.swift"
     )
 
+    static let alwaysInQuickRun: Set<String> = [
+        "workspace", "tabs", "files-editor", "review-in-window", "review-send", "ask-about-code", "commit",
+        "merge-tool", "delete-unsaved-files", "second-launch",
+    ]
+
     /// Code every scenario goes through: a change here runs them all on `--changed`.
     static let shared = ScenarioPaths(
         "Package.swift",
@@ -412,6 +417,7 @@ enum Scenarios {
     /// The value of `DRAKKAR_SCENARIO` that reads changed files from stdin, one a line, and prints their
     /// ``ScenarioPlan`` instead of running a scenario.
     static let changedRequest = "--changed"
+    static let quickRequest = "--quick"
     /// The value of `DRAKKAR_SCENARIO` that prints the private ssh folder the launches on `DRAKKAR_SCENARIO_ROOT`
     /// make, so the script removes the run's own folder and no other.
     static let sshFolderRequest = "--ssh-folder"
@@ -478,8 +484,11 @@ enum Scenarios {
         let request = environment["DRAKKAR_SCENARIO"]
         if request == sshFolderRequest { return printSSHFolder(root: environment["DRAKKAR_SCENARIO_ROOT"]) }
         if request == clearDemoRequest { return clearDemo() }
-        guard request == listRequest || request == changedRequest else { return nil }
-        let problems = catalog.problems + (request == changedRequest ? missingPaths : [])
+        guard request == listRequest || request == changedRequest || request == quickRequest else { return nil }
+        let unknown = alwaysInQuickRun.subtracting(catalog.names).sorted().map {
+            "alwaysInQuickRun lists \($0), which is no scenario"
+        }
+        let problems = catalog.problems + unknown + (request == listRequest ? [] : missingPaths)
         guard problems.isEmpty else {
             FileHandle.standardError.write(Data((problems.joined(separator: "\n") + "\n").utf8))
             return 1
@@ -499,7 +508,8 @@ enum Scenarios {
             shared: shared,
             gone: gone,
             manual: toolPaths,
-            unitTested: unitTested
+            unitTested: unitTested,
+            alwaysInQuickRun: request == quickRequest ? alwaysInQuickRun : nil
         )
         ScenarioOutput.line(plan.lines.joined(separator: "\n"))
         return 0

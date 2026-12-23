@@ -216,6 +216,9 @@ enum LinuxFixture {
         /// One container of each image, with `drakkar-host` of this Mac's CPU, fresh from `Scripts/build_host.sh`
         /// or given by `DRAKKAR_HOST_PROGRAM`.
         static func start() async -> (LinuxMachines, @Sendable () async -> Void) {
+            guard ProcessInfo.processInfo.environment["DRAKKAR_NO_LINUX_MACHINES"] == nil else {
+                return (.unavailable("A quick check leaves the Linux host's tests out."), {})
+            }
             guard let docker = Docker.program else {
                 return (.unavailable("No Docker on this Mac: the Linux host's tests are skipped."), {})
             }
