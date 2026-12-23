@@ -48,14 +48,16 @@ package final class AskConversationView: FlippedView, MarkdownPreviewOwner {
     /// Whether the column is to follow the end of the conversation as it grows.
     private var followsEnd = true
 
-    /// How long the page has to load before its height is asked again.
-    private static let loadPoll = Duration.milliseconds(30)
-    private static let loadPolls = 200
+    private static let pageTakesItsText = Duration.milliseconds(30)
 
     override init(frame: NSRect) {
         super.init(frame: frame)
         page.owner = self
         page.passScrollUp()
+        page.onEachLoad = { [weak self] in
+            self?.measured = nil
+            self?.measure()
+        }
         askAgain.textFont = DesignTokens.Text.small.nsFont
         askAgain.onPress = { [weak self] in self?.onAskAgain?() }
         live.onStop = { [weak self] in self?.onStop?() }
@@ -124,16 +126,12 @@ package final class AskConversationView: FlippedView, MarkdownPreviewOwner {
 
     /// Asks the page for the height of its text; again once that answer is in when the text or width changed since.
     private func measure() {
-        guard measuring == nil, bounds.width > 0 else { return }
+        guard measuring == nil, page.isLoaded, bounds.width > 0 else { return }
         measuring = Task { [weak self] in
             guard let self else { return }
-            for _ in 0..<Self.loadPolls where !page.isLoaded {
-                try? await Task.sleep(for: Self.loadPoll)
-                if Task.isCancelled { return }
-            }
             if page.bounds.width != bounds.width { layoutSubtreeIfNeeded() }
             // The page takes the text and its width on a turn of its own, after the call that gave them.
-            try? await Task.sleep(for: Self.loadPoll)
+            try? await Task.sleep(for: Self.pageTakesItsText)
             measured = (html, page.bounds.width)
             // Measured after the fonts: they change where lines wrap. The column scrolls, so the page never does.
             let script = """

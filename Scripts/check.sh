@@ -155,7 +155,7 @@ export SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH
 # many tests at once WebKit does not start the process's first page for minutes, and they give up. Those that measure
 # how fast something happens by the clock, which any other work on the Mac slows: they check their bounds only with
 # DRAKKAR_TIMED_TESTS=1, which the timed step sets.
-webkit='^DrakkarUITests\.(MarkdownPreviewControlsTests|FlowCodeEditorPreviewTests|FlowCodeEditorLinkTests|FlowCodeEditorPageTests)'
+webkit='^DrakkarUITests\.(MarkdownPreviewControlsTests|FlowCodeEditorPreviewTests|FlowCodeEditorLinkTests|FlowCodeEditorPageTests|AskConversationViewTests)'
 timed='^DrakkarHostTests\.HostSuites/ShapedLinkTests'
 apart="($webkit|$timed)"
 run_tests() {

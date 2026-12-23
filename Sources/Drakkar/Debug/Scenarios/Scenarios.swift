@@ -39,6 +39,7 @@ enum Scenarios {
         ("review-notes-kept", ReviewNotesKeptScenario.scenario),
         ("review-send", ReviewSendScenario.scenario),
         ("ask-about-code", AskAboutCodeScenario.scenario),
+        ("ask-waiting", AskWaitingScenario.scenario),
         ("review-definition", ReviewDefinitionScenario.scenario),
         ("review-group-definition", ReviewGroupDefinitionScenario.scenario),
         ("review-find", ReviewFindScenario.scenario),

@@ -44,6 +44,7 @@ package final class MarkdownPreviewView: FlippedView, EditorMenuCommands, NSMenu
     package private(set) var isDrawn = false
     /// Told once, when ``isDrawn`` turns true.
     var onDrawn: (() -> Void)?
+    var onEachLoad: (() -> Void)?
     private var isSplit = true
     /// The page to show once the first load finished, the line to scroll it to and whether it is split.
     private var pending: MarkdownPage?
@@ -327,6 +328,7 @@ package final class MarkdownPreviewView: FlippedView, EditorMenuCommands, NSMenu
             pendingLine = nil
             scroll(toLine: line)
         }
+        onEachLoad?()
     }
 
     /// Sets ``isDrawn`` once the loaded page has its fonts and has gone to the screen.
@@ -381,6 +383,8 @@ package final class MarkdownPreviewView: FlippedView, EditorMenuCommands, NSMenu
     }
 
     package func evaluate(_ body: String, _ arguments: [String: Any]) async -> Any? {
+        // The load replaces the empty page: WebKit answers a script awaiting there only once its garbage is collected.
+        guard isLoaded else { return nil }
         do {
             return try await webView.callAsyncJavaScript(
                 body,
