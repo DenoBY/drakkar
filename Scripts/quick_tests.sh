@@ -14,7 +14,7 @@ list=0
 base=${1:-develop}
 git rev-parse --verify --quiet "$base^{commit}" >/dev/null || { echo "No commit $base to compare with" >&2; exit 2; }
 
-starts_programs='DiskWorkspaces|TempRepository|DiskWorktreeManager|SystemProcessRunner|TestProcesses|HostKind|InProcessHost|LinuxMachines|ProcessTransport|WorkspaceSettingsOnDisk'
+starts_programs='DiskWorkspaces|TempRepository|DiskWorktreeManager|SystemProcessRunner|TestProcesses|HostKind|InProcessHost|LinuxMachines|ProcessTransport|WorkspaceSettingsOnDisk|DockerSSHServer|InstallServer'
 
 changed=$({
     git diff --name-only --no-renames "$base...HEAD" && git diff --name-only --no-renames HEAD &&
