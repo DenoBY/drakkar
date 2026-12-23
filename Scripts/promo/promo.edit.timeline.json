@@ -2,277 +2,284 @@
  "beats": [
   {
    "caption": "Your agents, side by side",
-   "end": 4.354,
+   "end": 4.36,
    "name": "overview",
    "readme": true,
-   "start": 0.049
+   "start": 0.046
   },
   {
    "caption": "Start another task",
-   "end": 10.154,
+   "end": 10.325,
    "name": "new",
    "readme": true,
-   "start": 4.354,
+   "start": 4.36,
    "keys": "⌘N"
   },
   {
    "caption": "A real terminal, right beside it",
-   "end": 14.51,
+   "end": 14.645,
    "name": "shell",
    "readme": false,
-   "start": 10.154,
+   "start": 10.325,
    "keys": "⌘D"
   },
   {
    "caption": "Files and editor, built in",
-   "end": 19.9,
+   "end": 20.08,
    "name": "files",
    "readme": false,
-   "start": 14.51,
+   "start": 14.645,
    "keys": "⇧⌘E"
   },
   {
    "caption": "Review it like a PR",
-   "end": 21.772,
+   "end": 22.687,
    "name": "review",
    "readme": true,
-   "start": 19.9
+   "start": 20.08
   },
   {
    "caption": "Leave notes on the diff",
-   "end": 25.625,
+   "end": 26.464,
    "name": "note",
    "readme": true,
-   "start": 21.772,
+   "start": 22.687,
    "lift": 62
   },
   {
    "caption": "Send them to the agent at once",
-   "end": 29.226,
+   "end": 30.024,
    "name": "send",
    "readme": true,
-   "start": 25.625
+   "start": 26.464
   },
   {
    "caption": "Merge when ready",
-   "end": 33.768,
+   "end": 34.528,
    "name": "merge",
    "readme": true,
-   "start": 29.226
+   "start": 30.024
   },
   {
    "caption": "Every commit in the Git log",
-   "end": 35.842,
+   "end": 36.708,
    "name": "gitlog",
    "readme": true,
-   "start": 33.768,
+   "start": 34.528,
    "keys": "⌘9"
   },
   {
    "caption": "It asks. You answer.",
-   "end": 39.854,
+   "end": 40.77,
    "name": "asks",
    "readme": true,
-   "start": 35.842
+   "start": 36.708
   },
   {
    "caption": "Ask an agent anything",
-   "end": 48.508,
+   "end": 49.316,
    "name": "scratch",
    "readme": false,
-   "start": 39.854,
+   "start": 40.77,
    "keys": "⌘J"
   },
   {
    "caption": "Agents keep your backlog",
-   "end": 51.726,
+   "end": 52.792,
    "name": "backlog",
    "readme": false,
-   "start": 48.508,
+   "start": 49.316,
    "keys": "⌘3"
   },
   {
    "caption": "Automations report to your Inbox",
-   "end": 55.297,
+   "end": 56.377,
    "name": "automation",
    "readme": false,
-   "start": 51.726,
+   "start": 52.792,
    "keys": "⌘8"
   },
   {
    "caption": "",
-   "end": 56.314,
+   "end": 57.394,
    "name": "end",
    "readme": false,
-   "start": 55.297
+   "start": 56.377
   }
  ],
  "clicks": [
   {
    "point": [
-    326,
+    338,
     712
    ],
-   "time": 4.782
+   "time": 4.774
   },
   {
    "point": [
     2655,
     133
    ],
-   "time": 10.469
+   "time": 10.636
   },
   {
    "point": [
     2415,
     345
    ],
-   "time": 11.207,
-   "ends": 11.337
+   "time": 11.364,
+   "ends": 11.494
   },
   {
    "point": [
     2834,
     133
    ],
-   "time": 14.833
+   "time": 14.958
   },
   {
    "point": [
     2510,
     403
    ],
-   "time": 15.552
+   "time": 15.695
   },
   {
    "point": [
     2510,
     467
    ],
-   "time": 16.123
+   "time": 16.279
   },
   {
    "point": [
     1120,
     466
    ],
-   "time": 17.249
+   "time": 17.422
   },
   {
    "point": [
     540,
     410
    ],
-   "time": 20.403
+   "time": 20.614
+  },
+  {
+   "point": [
+    2470,
+    456
+   ],
+   "time": 21.332
   },
   {
    "point": [
     732,
-    990
+    1074
    ],
-   "time": 21.774
-  },
-  {
-   "point": [
-    1204,
-    1680
-   ],
-   "time": 25.625,
-   "ends": 25.853
-  },
-  {
-   "point": [
-    540,
-    410
-   ],
-   "time": 29.433
+   "time": 22.69
   },
   {
    "point": [
     2541,
     1680
    ],
-   "time": 30.49
+   "time": 26.464,
+   "ends": 26.692
+  },
+  {
+   "point": [
+    2470,
+    456
+   ],
+   "time": 30.234
+  },
+  {
+   "point": [
+    2549,
+    1680
+   ],
+   "time": 31.161
   },
   {
    "point": [
     1952,
     1441
    ],
-   "time": 31.67
+   "time": 32.333
   },
   {
    "point": [
     2804,
     1438
    ],
-   "time": 32.815
+   "time": 33.485
   },
   {
    "point": [
     46,
     1680
    ],
-   "time": 33.768
+   "time": 34.528
   },
   {
    "point": [
     2052,
-    1659
+    1539
    ],
-   "time": 36.77
+   "time": 37.644
   },
   {
    "point": [
     46,
     1532
    ],
-   "time": 40.483
+   "time": 41.391
   },
   {
    "point": [
     568,
     352
    ],
-   "time": 48.721
+   "time": 49.529
   },
   {
    "point": [
     2028,
     1659
    ],
-   "time": 50.444
+   "time": 51.259
   },
   {
    "point": [
     2028,
     1659
    ],
-   "time": 53.125
+   "time": 54.181
   }
  ],
- "duration": 56.314,
+ "duration": 57.394,
  "height": 1800,
  "keys": [
   {
    "key": "↩",
-   "time": 8.252
+   "time": 8.359
   },
   {
    "key": "↩",
-   "time": 13.483
+   "time": 13.642
   },
   {
    "key": "⌘S",
-   "time": 19.183
+   "time": 19.365
   },
   {
    "key": "↩",
-   "time": 37.973
+   "time": 38.88
   },
   {
    "key": "↩",
-   "time": 44.506
+   "time": 45.409
   }
  ],
  "moves": [
@@ -281,122 +288,122 @@
     1975.84,
     1137.1999999999998
    ],
-   "time": 0.049
+   "time": 0.046
   },
   {
    "point": [
-    1826.6000000000004,
+    1826.6000000000001,
     1317.44
    ],
-   "time": 5.409
+   "time": 5.511
   },
   {
    "point": [
     2146.3999999999996,
     716.6399999999999
    ],
-   "time": 8.358
+   "time": 8.466
   },
   {
    "point": [
     2307.65,
     1287.3999999999999
    ],
-   "time": 11.414
+   "time": 11.571
   },
   {
    "point": [
     1440,
     1036
    ],
-   "time": 16.304
+   "time": 16.473
   },
   {
    "point": [
-    2318.08,
-    753.5999999999999
+    1818.88,
+    852
    ],
-   "time": 20.515
+   "time": 21.446
   },
   {
    "point": [
-    1785.84,
+    1728.24,
     686.5999999999999
    ],
-   "time": 25.756
+   "time": 26.566
   },
   {
    "point": [
-    1700,
-    1062
+    1607,
+    1132
    ],
-   "time": 34.295
+   "time": 35.156
   },
   {
    "point": [
     2402.24,
     1407.56
    ],
-   "time": 36.772
+   "time": 37.646
   },
   {
    "point": [
     1800,
     1164.8000000000002
    ],
-   "time": 41.122
+   "time": 42.013
   },
   {
    "point": [
     1224.8000000000002,
     358
    ],
-   "time": 51.121
+   "time": 52.079
   },
   {
    "point": [
     2666,
     857
    ],
-   "time": 53.745
+   "time": 54.805
   }
  ],
  "readme": [
   [
-   0.497,
-   10.466
+   0.494,
+   10.633
   ],
   [
-   21.373,
-   40.023
+   22.288,
+   40.939
   ]
  ],
  "width": 2880,
  "holds": [
   [
-   16.264,
-   16.409
+   16.433,
+   16.578
   ],
   [
-   24.476,
-   24.531
+   25.315,
+   25.37
   ],
   [
-   50.6,
-   50.9
+   51.415,
+   51.858
   ],
   [
-   53.379,
-   53.521
+   54.435,
+   54.581
   ]
  ],
  "pauses": [
   [
-   19.286,
+   19.468,
    0.167
   ],
   [
-   51.736,
+   52.802,
    0.5
   ]
  ]
