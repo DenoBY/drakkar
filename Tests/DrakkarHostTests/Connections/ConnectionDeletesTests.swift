@@ -70,6 +70,17 @@ struct ConnectionDeletesTests {
             return try payload.decode(ConnectionBookSnapshot.self)
         }
 
+        func agentAdds(_ name: String) async throws {
+            let author = AgentChangeAuthor(agent: .claude, place: "shop", savedAt: Date())
+            try book.state.withLock { state in
+                let index = try #require(state.snapshot.entries.firstIndex { $0.name == name })
+                state.snapshot.entries[index].allowed = nil
+                let added = try #require(state.snapshot.entries[index].current)
+                let change = ConnectionChange(connection: name, kind: .add(added))
+                state.snapshot.requests.append(ConnectionRequest(by: author, change))
+            }
+        }
+
         /// Deletes `name` as the agent of ``root`` does.
         func agentDeletes(_ name: String) async throws -> AgentToolAnswer {
             try await client.agentTool(
@@ -87,6 +98,7 @@ struct ConnectionDeletesTests {
     func leftValuesGoAtStart() async throws {
         let fixture = try await Fixture()
         #expect(await eventually { !fixture.hasValues(of: "GONE") })
+        try await fixture.agentAdds("FREE")
         _ = try await fixture.agentDeletes("FREE")
         #expect(fixture.book.state.withLock { $0.leftRemovals } == 1)
         #expect(fixture.hasValues(of: "FREE"))
@@ -96,6 +108,7 @@ struct ConnectionDeletesTests {
     func undoWithinTheWindow() async throws {
         var fixture = try await Fixture()
         #expect(try await fixture.nextSnapshot().deleting.isEmpty)
+        try await fixture.agentAdds("FREE")
         let answer = try await fixture.agentDeletes("FREE")
         #expect(!answer.isError, "\(answer.text)")
         #expect(answer.text.contains("undo"), "\(answer.text)")
@@ -114,7 +127,7 @@ struct ConnectionDeletesTests {
         let ended = try await fixture.nextEvent()
         #expect(ended.key == "FREE" && ended.body == .connectionDeleteEnded(ConnectionDeleteEnd(undone: true)))
         let back = try await fixture.book.snapshot()
-        #expect(back.entry(named: "FREE")?.allowed != nil)
+        #expect(back.isAddedByAgent("FREE"))
         #expect(back.reaches("FREE", as: .agent(.project(Self.root))))
         #expect(fixture.hasValues(of: "FREE"))
         await #expect(throws: ConnectionsBookError.self) {
@@ -186,7 +199,11 @@ struct ConnectionDeletesTests {
         #expect(fixture.book.state.withLock { $0.erased } == ["FREE"])
         #expect(!fixture.hasValues(of: "FREE"))
         let changed = try await fixture.nextEvent()
-        #expect(changed.body == .connectionsChanged(ConnectionBookChange()))
+        guard case .connectionsChanged(let change) = changed.body else {
+            Issue.record("Not a change: \(changed.body)")
+            return
+        }
+        #expect(change.renames.isEmpty && change.asked?.agentID == "main")
         let after = await fixture.engine.isolated { $0.connections.bookSnapshot }
         #expect(try after.decode(ConnectionBookSnapshot.self).deleting.isEmpty)
     }

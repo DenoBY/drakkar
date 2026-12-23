@@ -17,69 +17,11 @@ package struct AgentChangeLog: Sendable {
         file = SharedAutomationFiles(folder: folder.url).agentChanges
     }
 
-    /// Notes that an agent saved `connection` as it is.
-    ///
-    /// - Parameters:
-    ///   - connection: The settings it saved.
-    ///   - author: The agent.
-    ///   - known: The connections there are, so a gone one's note goes.
-    /// - Throws: `AutomationStoreError.writeFailed`.
-    @concurrent
-    package func noteSave(
-        of connection: Connection,
-        by author: AgentChangeAuthor,
-        known: Set<String>
-    ) async throws(AutomationStoreError) {
-        try await file.updateHoldingLock(log: Self.log) { changes in
-            changes.connections = changes.connections.filter { known.contains($0.key) }
-            changes.connections[connection.name] = .init(version: Self.digest(of: connection), author: author)
-        }
-    }
-
-    /// Moves the note on a renamed connection to its new name, if the agent's version is what was renamed.
-    ///
-    /// - Parameters:
-    ///   - connection: The settings under the old name, as they were renamed.
-    ///   - newName: The new name.
-    /// - Throws: `AutomationStoreError.writeFailed`.
-    @concurrent
-    package func noteRename(of connection: Connection, to newName: String) async throws(AutomationStoreError) {
-        try await file.updateHoldingLock(log: Self.log) { changes in
-            // A note left under the new name was for another connection.
-            changes.connections[newName] = nil
-            guard let note = changes.connections.removeValue(forKey: connection.name),
-                note.version == Self.digest(of: connection)
-            else { return }
-            var renamed = connection
-            renamed.name = newName
-            changes.connections[newName] = .init(version: Self.digest(of: renamed), author: note.author)
-        }
-    }
-
     /// Returns who saved each of the versions, for those an agent saved as they are.
     ///
     /// - Parameter versions: The hash of each automation.
     /// - Returns: The authors, by automation.
     package func authors(ofAutomations versions: [UUID: String]) -> [UUID: AgentChangeAuthor] {
         file.read(log: Self.log).authors(ofAutomations: versions)
-    }
-
-    /// Returns who saved each of the connections, for those an agent saved as they are.
-    ///
-    /// - Parameter connections: The settings the file holds.
-    /// - Returns: The authors, by connection.
-    package func authors(ofConnections connections: [Connection]) -> [String: AgentChangeAuthor] {
-        let saved = file.read(log: Self.log).connections
-        return connections.reduce(into: [:]) { authors, connection in
-            guard let note = saved[connection.name], note.version == Self.digest(of: connection) else { return }
-            authors[connection.name] = note.author
-        }
-    }
-
-    /// A digest of the settings: they can hold what was pasted, so they aren't copied here.
-    private static func digest(of connection: Connection) -> String {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys]
-        return ((try? encoder.encode(connection)) ?? Data()).sha256Hex
     }
 }

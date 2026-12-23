@@ -2,7 +2,7 @@ import DrakkarModel
 import Foundation
 
 @MainActor
-protocol ConnectionsApp: AutomationNoticesApp, KnownProjectsApp {
+protocol ConnectionsApp: AutomationNoticesApp, KnownProjectsApp, AgentRequestOriginApp {
     var machines: MachineStore { get }
     var windowsApp: any ProjectWindowsApp { get }
     var connectionsSync: ConnectionsSyncRunner? { get }
@@ -15,6 +15,7 @@ extension AppStore: ConnectionsApp {
 
 @MainActor
 protocol ConnectionsAutomations: AnyObject {
+    var isLoaded: Bool { get }
     var entries: [AutomationEntry] { get }
     var ownEntries: [AutomationEntry] { get }
     @discardableResult

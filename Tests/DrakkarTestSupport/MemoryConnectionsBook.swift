@@ -10,8 +10,7 @@ package final class MemoryConnectionsBook: ConnectionsBook, ConnectionsBookEdits
         package var snapshot: ConnectionsSnapshot
         /// The secrets with a value.
         package var values: Set<SecretKey>
-        /// What agents proposed, in order.
-        package var proposed: [AgentChangeAuthor] = []
+        package var askedBy: [AgentChangeAuthor] = []
         /// The connections deleted, in order.
         package var removed: [String] = []
         /// The names whose values were erased, in order.
@@ -85,23 +84,77 @@ package final class MemoryConnectionsBook: ConnectionsBook, ConnectionsBookEdits
 
     // MARK: - ConnectionsBookEdits
 
-    package func propose(
-        _ connection: Connection,
-        by author: AgentChangeAuthor,
-        asNew: Bool
-    ) async throws(ConnectionsBookError) -> ConnectionEntry? {
-        try state.withLock { state throws(ConnectionsBookError) -> ConnectionEntry? in
-            let index = state.snapshot.entries.firstIndex { $0.name == connection.name }
-            if asNew, index != nil { throw ConnectionsBookError("\(connection.name) was added meanwhile.") }
-            if let index {
-                state.snapshot.entries[index].current = connection
-            } else {
-                state.snapshot.entries.append(ConnectionEntry(name: connection.name, current: connection, allowed: nil))
+    package func ask(_ connection: Connection, by author: AgentChangeAuthor, asNew: Bool)
+        async throws(ConnectionsBookError) -> ConnectionRequest?
+    {
+        try state.withLock { state throws(ConnectionsBookError) -> ConnectionRequest? in
+            let name = connection.name
+            if asNew, state.snapshot.entry(named: name) != nil {
+                throw ConnectionsBookError("\(name) was added meanwhile.")
             }
-            state.proposed.append(author)
+            state.askedBy.append(author)
+            guard let change = state.snapshot.change(saving: connection) else {
+                Self.drop(name, in: &state)
+                return nil
+            }
+            let request = Self.put(change, by: author, in: &state)
+            guard case .add(let added) = change.kind else { return request }
+            state.snapshot.entries.removeAll { $0.name == name }
+            state.snapshot.entries.append(ConnectionEntry(name: name, current: added, allowed: nil))
             Self.refile(&state.snapshot)
-            return state.snapshot.entry(named: connection.name)
+            return request
         }
+    }
+
+    package func askDelete(_ name: String, by author: AgentChangeAuthor) async throws(ConnectionsBookError)
+        -> ConnectionRequest
+    {
+        try state.withLock { state throws(ConnectionsBookError) -> ConnectionRequest in
+            guard state.snapshot.entry(named: name) != nil else { throw ConnectionsBookError("\(name) is not there.") }
+            state.askedBy.append(author)
+            return Self.put(ConnectionChange(connection: name, kind: .delete), by: author, in: &state)
+        }
+    }
+
+    package func allowRequest(_ shown: ShownConnectionRequest) async throws(ConnectionsBookError) {
+        try state.withLock { state throws(ConnectionsBookError) in
+            let name = shown.entry.name
+            guard let waiting = state.snapshot.shownRequest(about: name), waiting.isAnswered(by: shown),
+                let proposed = waiting.proposed,
+                let index = state.snapshot.entries.firstIndex(where: { $0.name == name })
+            else { throw ConnectionsBookError.changedSinceShown(name) }
+            state.snapshot.entries[index] = ConnectionEntry(name: name, current: proposed, allowed: proposed)
+            Self.drop(name, in: &state)
+        }
+    }
+
+    package func declineRequest(_ shown: ShownConnectionRequest) async throws(ConnectionsBookError) {
+        try state.withLock { state throws(ConnectionsBookError) in
+            let name = shown.entry.name
+            guard state.snapshot.requests.contains(where: { $0.id == shown.request.id }) else {
+                throw ConnectionsBookError.changedSinceShown(name)
+            }
+            Self.drop(name, in: &state)
+            let kept = state.snapshot.entry(named: name).map { [$0.current, $0.allowed] } ?? []
+            let named = Set(kept.compactMap { $0?.secretNames }.joined())
+            for secret in shown.request.change.settings?.secretNames ?? [] where !named.contains(secret) {
+                state.values.remove(SecretKey(connection: name, name: secret))
+            }
+        }
+    }
+
+    private static func put(_ change: ConnectionChange, by author: AgentChangeAuthor, in state: inout State)
+        -> ConnectionRequest
+    {
+        if let same = state.snapshot.requests.first(where: { $0.change == change }) { return same }
+        let request = ConnectionRequest(by: author, change)
+        drop(change.connection, in: &state)
+        state.snapshot.requests.append(request)
+        return request
+    }
+
+    private static func drop(_ name: String, in state: inout State) {
+        state.snapshot.requests.removeAll { $0.change.connection == name }
     }
 
     package func rename(_ name: String, to newName: String, freeing: @escaping ConnectionNamesFreeing)
@@ -194,8 +247,6 @@ package final class MemoryConnectionsBook: ConnectionsBook, ConnectionsBookEdits
         }
     }
 
-    package func authors(of waiting: [Connection]) async -> [String: AgentChangeAuthor] { [:] }
-
     package func setValues(_ values: [String: SecretValue], in connection: String) async throws(ConnectionsBookError) {
         state.withLock { state in
             for secret in values.keys { state.values.insert(SecretKey(connection: connection, name: secret)) }
@@ -251,16 +302,23 @@ package final class MemoryConnectionsBook: ConnectionsBook, ConnectionsBookEdits
         state.withLock { $0.snapshot.bindings = $0.snapshot.bindings.binding(connection: connection, to: binding) }
     }
 
-    package func remove(_ name: String) async throws(ConnectionsBookError) -> RemovedConnection {
+    package func remove(_ name: String, answering shown: ShownConnectionRequest?) async throws(ConnectionsBookError)
+        -> RemovedConnection
+    {
         try state.withLock { state throws(ConnectionsBookError) -> RemovedConnection in
+            if let shown, state.snapshot.shownRequest(about: name)?.isAnswered(by: shown) != true {
+                throw ConnectionsBookError.changedSinceShown(name)
+            }
             guard let entry = state.snapshot.entry(named: name) else {
                 throw ConnectionsBookError("\(name) is not there.")
             }
             let removed = RemovedConnection(
                 entry: entry,
                 place: state.snapshot.layout.place(of: .connection(name)),
-                binding: state.snapshot.bindings.own(name)
+                binding: state.snapshot.bindings.own(name),
+                request: state.snapshot.requests.first { $0.change.connection == name && $0.change.kind != .delete }
             )
+            Self.drop(name, in: &state)
             state.snapshot.entries.removeAll { $0.name == name }
             state.snapshot.bindings = state.snapshot.bindings.removing(connection: name)
             state.removed.append(name)
@@ -274,6 +332,7 @@ package final class MemoryConnectionsBook: ConnectionsBook, ConnectionsBookEdits
             let name = removed.entry.name
             guard state.snapshot.entry(named: name) == nil else { throw ConnectionsBookError("\(name) is taken.") }
             state.snapshot.entries.append(removed.entry)
+            if let request = removed.request { state.snapshot.requests.append(request) }
             state.snapshot.bindings = state.snapshot.bindings.binding(connection: name, to: removed.binding)
             Self.refile(&state.snapshot)
         }
@@ -314,6 +373,9 @@ package final class MemoryConnectionsBook: ConnectionsBook, ConnectionsBookEdits
         entry.current?.name = newName
         entry.allowed?.name = newName
         state.snapshot.entries[index] = entry
+        for index in state.snapshot.requests.indices where state.snapshot.requests[index].change.connection == name {
+            state.snapshot.requests[index].change = state.snapshot.requests[index].change.renamed(to: newName)
+        }
         state.values = Set(
             state.values.map { key in
                 guard key.connection == name else { return key }

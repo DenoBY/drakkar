@@ -103,6 +103,7 @@ extension AgentToolParams: Codable {
         var inScratch: Bool
         var folder: String?
         var users: [ConnectionUser]?
+        var place: String?
     }
 
     /// A flow tool's facts as the wire has them.
@@ -132,7 +133,7 @@ extension AgentToolParams: Codable {
         }
         if let flow, flow.inScratch { return .scratch(.flow(chosenBy: flow.chosenBy ?? [:])) }
         if let connection = try container.decodeIfPresent(WireConnection.self, forKey: .connection) {
-            let facts = ConnectionToolFacts(users: connection.users)
+            let facts = ConnectionToolFacts(users: connection.users, place: connection.place)
             guard connection.inScratch else { return .pane(.connection(facts)) }
             return .scratch(.connection(facts, folder: connection.folder ?? ""))
         }
@@ -179,7 +180,7 @@ extension AgentToolParams: Codable {
         case .scratch(.backlog(let facts)):
             try container.encode(facts, forKey: .backlog)
         case .scratch(.connection(let facts, let folder)):
-            let wire = WireConnection(inScratch: true, folder: folder, users: facts.users)
+            let wire = WireConnection(inScratch: true, folder: folder, users: facts.users, place: facts.place)
             try container.encode(wire, forKey: .connection)
         case .applied(let applied, _):
             try container.encode(applied, forKey: .applied)
@@ -191,7 +192,8 @@ extension AgentToolParams: Codable {
         case .automation(let facts):
             try container.encode(WireAutomation(facts, inScratch: false), forKey: .automation)
         case .connection(let facts):
-            try container.encode(WireConnection(inScratch: false, users: facts.users), forKey: .connection)
+            let wire = WireConnection(inScratch: false, users: facts.users, place: facts.place)
+            try container.encode(wire, forKey: .connection)
         case .flow:
             try container.encode(WireFlow(inScratch: false), forKey: .flow)
         case .settings(let facts, _):

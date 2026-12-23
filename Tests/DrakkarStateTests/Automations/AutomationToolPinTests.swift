@@ -131,7 +131,7 @@ struct AutomationToolPinTests {
     func projectReach() async throws {
         let setup = try await setup()
         let config = ConnectionsConfig(folder: setup.fixture.support, keychain: setup.fixture.keychain)
-        try await config.propose(try Connection.secret(name: "ZEBRA_TOKEN"))
+        try await config.editFile(try Connection.secret(name: "ZEBRA_TOKEN"))
         try await config.bind(connection: "ZEBRA_TOKEN", to: ConnectionBinding(projects: ["/Users/dev/Projects/zebra"]))
         await setup.fixture.connections.refresh()
 

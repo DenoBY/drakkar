@@ -9,9 +9,10 @@ extension AppStore {
     /// Has this Mac's host run the connection tool `tool` for the agent of the pane `agentID`.
     func answerConnectionTool(_ tool: String, arguments: [String: JSONValue], agentID: String) async -> MCPToolResult {
         let users = tool == AutomationMCPTools.connectionDelete ? await connectionUsers(of: arguments["name"]) : []
-        let facts = ConnectionToolFacts(users: users)
+        let caller = toolCaller(ofAgent: agentID)
+        let facts = ConnectionToolFacts(users: users, place: caller.map(requestPlace(of:)))
         let context: ToolContext
-        switch toolCaller(ofAgent: agentID) {
+        switch caller {
         case .project:
             context = .pane(.connection(facts))
         case .scratch(let pane):

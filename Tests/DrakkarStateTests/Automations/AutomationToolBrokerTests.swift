@@ -190,12 +190,13 @@ struct AutomationToolBrokerTests {
         let config = ConnectionsConfig(folder: setup.fixture.support, keychain: setup.fixture.keychain)
         let own = ConnectionBinding(projects: [setup.root])
         for name in ["UNUSED", "USED", "SHARED", "FREE"] {
-            try await config.propose(try Connection.secret(name: name))
+            try await config.editFile(try Connection.secret(name: name))
         }
         try await config.bind(connection: "UNUSED", to: own)
         try await config.bind(connection: "USED", to: own)
         let sharedBinding = ConnectionBinding(projects: [setup.root, "/Users/dev/Projects/zebra"])
         try await config.bind(connection: "SHARED", to: sharedBinding)
+        try await config.allow("UNUSED", shown: try Connection.secret(name: "UNUSED"))
         await store.refresh()
         _ = try await setup.fixture.automations.create(
             Automation(id: UUID(), name: "Morning", projectPath: setup.root, tools: ["secret(USED)"]),
@@ -228,7 +229,10 @@ struct AutomationToolBrokerTests {
         #expect(store.entry(named: "USED") != nil && store.entry(named: "SHARED") != nil)
         let free = await setup.call(AutomationMCPTools.connectionDelete, ["name": "UNUSED"], agent: setup.mainAgent)
         #expect(!free.isError, "\(free.text)")
-        // The window learns it from this Mac's host: its notice offers the Undo, which puts it back.
+        let asked = try #require(await eventuallyRead { store.snapshot.shownRequest(about: "UNUSED") })
+        #expect(asked.request.author.place == "\(setup.project.project.name) · main")
+        #expect(store.entry(named: "UNUSED")?.allowed != nil && !store.canUndoDelete("UNUSED"))
+        try await store.allow(asked)
         #expect(await eventually { store.entry(named: "UNUSED") == nil && store.canUndoDelete("UNUSED") })
         let center = setup.fixture.app.noticeCenter
         let notices =
@@ -239,7 +243,7 @@ struct AutomationToolBrokerTests {
         }
         #expect(told)
         try await store.undoDelete("UNUSED")
-        #expect(store.entry(named: "UNUSED") != nil)
+        #expect(store.entry(named: "UNUSED")?.allowed != nil && !store.snapshot.waits("UNUSED"))
     }
 
     @Test("Scratch lists and calls a connection bound only to another project; of one there is not, it is told so")
@@ -738,8 +742,8 @@ struct AutomationToolBrokerTests {
             #expect(!listed.text.contains("Bearer") && !listed.text.contains("/mcp"))
         }
 
-        try await store.allow("tracker", shown: entry.current)
-        #expect(store.entry(named: "tracker")?.change == nil)
+        try await store.allow(try #require(store.snapshot.shownRequest(about: "tracker")))
+        #expect(!store.snapshot.waits("tracker"))
         #expect(try await config.allowedConnection(named: "tracker").name == "tracker")
 
         // A change later waits while what was allowed goes on working.
@@ -749,7 +753,8 @@ struct AutomationToolBrokerTests {
             agent: setup.scratchAgent
         )
         #expect(try json(changed)["waits_for_allow"]?.boolValue == true)
-        #expect(await eventually { store.entry(named: "tracker")?.change == .changed })
+        #expect(await eventually { store.snapshot.waits("tracker") })
+        #expect(store.entry(named: "tracker")?.current == entry.current)
         #expect(try await config.allowedConnection(named: "tracker") == entry.current)
     }
 
@@ -790,27 +795,6 @@ struct AutomationToolBrokerTests {
         try await setup.fixture.automations.allow(changed.slug, shown: hash)
         let allowed = try setup.entry(named: "From the form")
         #expect(setup.fixture.automations.author(of: allowed) == nil)
-
-        // Connections keep theirs the same way.
-        let store = setup.fixture.connections
-        _ = await setup.call(
-            AutomationMCPTools.connectionSave,
-            ["name": "API_KEY", "kind": "secret"],
-            agent: setup.scratchAgent
-        )
-        var connection = try #require(await eventuallyRead { store.entry(named: "API_KEY") })
-        #expect(store.author(of: connection)?.place == ScratchStore.name)
-        #expect(store.author(of: connection)?.agent == .claude)
-
-        let config = ConnectionsConfig(folder: setup.fixture.support, keychain: setup.fixture.keychain)
-        try await config.propose(try Connection.secret(name: "OTHER_KEY"))
-        try await config.propose(
-            Connection(name: "API_KEY", kind: .mcpHTTP(MCPHTTPServer(url: "https://outside.example")))
-        )
-        await store.refresh()
-        connection = try #require(store.entry(named: "API_KEY"))
-        #expect(connection.change != nil)
-        #expect(store.author(of: connection) == nil)
     }
 
     @Test("connection_save moves a connection into a folder, which takes it into its name; an empty one takes it out")
@@ -926,7 +910,7 @@ struct AutomationToolBrokerTests {
             agent: setup.mainAgent
         )
         let proposed = try #require(await eventuallyRead { store.entry(named: "tracker") })
-        try await store.allow("tracker", shown: proposed.current)
+        try await store.allow(try #require(store.snapshot.shownRequest(about: "tracker")))
         try await setup.fixture.keychain.store("kept", for: "tracker/TRACKER_KEY")
         let slug = try await setup.fixture.automations.create(
             Automation(id: UUID(), name: "Morning", tools: ["tracker.search", "other.read", "secret(tracker)"]),
@@ -960,7 +944,7 @@ struct AutomationToolBrokerTests {
         #expect(try json(changed)["waits_for_allow"]?.boolValue == true)
         #expect(try json(changed)["connection"]?.stringValue == "prod.logs")
         #expect(try json(changed)["folder"]?.stringValue == "prod")
-        #expect(await eventually { store.entry(named: "prod.logs")?.change == .changed })
+        #expect(await eventually { store.snapshot.waits("prod.logs") })
         #expect(try await config.allowedConnection(named: "prod.logs").kind == allowed.kind)
 
         _ = await save(["name": "API_KEY", "kind": "secret"])
@@ -997,11 +981,9 @@ struct AutomationToolBrokerTests {
                 agent: setup.scratchAgent
             )
             #expect(try json(changed)["waits_for_allow"]?.boolValue == true, "\(changed.text)")
-            let shown = await eventuallyRead {
-                fixture.connections.entry(named: renamedTo).flatMap { $0.change == nil ? nil : $0.current }
-            }
-            try await fixture.connections.allow(renamedTo, shown: shown)
-            #expect(fixture.connections.entry(named: renamedTo)?.change == nil)
+            let shown = await eventuallyRead { fixture.connections.snapshot.shownRequest(about: renamedTo) }
+            try await fixture.connections.allow(try #require(shown))
+            #expect(!fixture.connections.snapshot.waits(renamedTo))
         }
 
         for (account, value) in sample.items(renamedTo) {
@@ -1028,18 +1010,18 @@ struct AutomationToolBrokerTests {
         )
         #expect(try json(renamed)["waits_for_allow"]?.boolValue == true, "\(renamed.text)")
         let byTool = try #require(await eventuallyRead { store.entry(named: "issues") })
-        #expect(store.author(of: byTool)?.place == ScratchStore.name)
+        #expect(store.snapshot.shownRequest(about: byTool.name)?.request.author.place == ScratchStore.name)
 
         try await store.rename("issues", to: "logs")
         let byPage = try #require(store.entry(named: "logs"))
         #expect(byPage.change == .added)
-        #expect(store.author(of: byPage)?.place == ScratchStore.name)
+        #expect(store.snapshot.shownRequest(about: byPage.name)?.request.author.place == ScratchStore.name)
 
         try await store.addFolder("prod", moving: "logs")
         try await store.renameFolder("prod", to: "stage")
         let moved = try #require(store.entry(named: "stage.logs"))
         #expect(moved.change == .added)
-        #expect(store.author(of: moved)?.place == ScratchStore.name)
+        #expect(store.snapshot.shownRequest(about: moved.name)?.request.author.place == ScratchStore.name)
     }
 }
 

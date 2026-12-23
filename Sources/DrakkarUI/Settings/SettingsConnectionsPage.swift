@@ -740,16 +740,17 @@ private struct ConnectionsEmptyPane: View {
 extension SettingsModel {
     private static let connectionsLog = DrakkarLog(.automations)
 
-    /// Returns what the MCP server of `entry` waits for from the user, which its row says in place of its binding.
+    /// Returns what `entry` waits for from the user, which its row says in place of its binding.
     func waiting(of entry: ConnectionEntry) -> String? {
-        if signIns.showsGroup(of: entry.name) {
-            return ConnectionsPage.waiting(of: entry, needsSignIn: signIns.needsSignIn(entry.name))
-        }
         let store = app.connections
+        let asked = store.snapshot.shownRequest(about: entry.name)?.request.change
+        if signIns.showsGroup(of: entry.name) {
+            return ConnectionsPage.waiting(of: entry, asked: asked, needsSignIn: signIns.needsSignIn(entry.name))
+        }
         var signIn = store.listings.statuses[entry.name] == .needsSignIn
         if store.callLog.failed[entry.name]?.failure?.cause == .needsSignIn { signIn = true }
         if case .failed(let failure) = store.testing.states[entry.name], failure.cause == .needsSignIn { signIn = true }
-        return ConnectionsPage.waiting(of: entry, needsSignIn: signIn)
+        return ConnectionsPage.waiting(of: entry, asked: asked, needsSignIn: signIn)
     }
 
     /// Opens Add connection, from this page or an automation's Tools tab; what it adds goes into `folder`, `nil` for

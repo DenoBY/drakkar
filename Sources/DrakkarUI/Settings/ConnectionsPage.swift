@@ -113,7 +113,7 @@ package enum ConnectionsPage {
     ///
     /// - Parameters:
     ///   - connection: The version the page shows, `nil` for none.
-    ///   - waiting: What its MCP server waits for from the user (``waiting(of:needsSignIn:)``), `nil` for nothing.
+    ///   - waiting: What its MCP server waits for from the user (``waiting(of:asked:needsSignIn:)``), `nil` for nothing.
     ///   - own: The projects the connection itself is bound to, as the page names them.
     ///   - folder: Those of its folder, `nil` for a row outside folders.
     /// - Returns: The words.
@@ -185,15 +185,22 @@ package enum ConnectionsPage {
         return reach.isEmpty ? head : "\(head)\nBound to \(reach.joined(separator: ", "))"
     }
 
-    /// Returns what an MCP server waits for from the user, which its row says under its name in place of its binding.
+    /// Returns what a connection waits for from the user, which its row says under its name in place of its binding.
     ///
-    /// `waits for Allow` or `needs sign-in`; no test or call colours a row.
+    /// `change waits for Allow` for what an agent asks of any; of an MCP server alone, `waits for Allow` or `needs
+    /// sign-in`; no test or call colours a row.
     ///
     /// - Parameters:
     ///   - entry: The connection.
+    ///   - asked: What an agent asks to change of it.
     ///   - needsSignIn: Whether its server asked for a sign-in the last time anyone talked to it.
     /// - Returns: The words, `nil` while it waits for nothing.
-    static func waiting(of entry: ConnectionEntry, needsSignIn: Bool) -> String? {
+    static func waiting(of entry: ConnectionEntry, asked: ConnectionChange? = nil, needsSignIn: Bool) -> String? {
+        switch asked?.kind {
+        case .save?: return "change waits for Allow"
+        case .delete?: return "removal waits for Allow"
+        case .add?, nil: break
+        }
         switch version(of: entry)?.kind {
         case .mcpStdio, .mcpHTTP:
             if entry.change != nil { return "waits for Allow" }
@@ -248,58 +255,72 @@ package enum ConnectionsPage {
     static func runs(of connection: Connection) -> [ConnectionRunRow] {
         switch connection.kind {
         case .ssh(let server):
-            return [ConnectionRunRow(label: "server", value: server.address())]
+            let key =
+                switch server.key {
+                case .file(let path): ConnectionRunRow(label: "key", value: path)
+                case .stored: ConnectionRunRow(label: "key", value: "in Keychain")
+                }
+            return [ConnectionRunRow(label: "server", value: server.address()), key]
+                + server.machineKeys.sorted { $0.key < $1.key }.map {
+                    ConnectionRunRow(label: "key on \($0.key)", value: $0.value)
+                }
                 + SSHExecTool.toolNames.map { ConnectionRunRow(label: "tool", value: "\(connection.name).\($0)") }
         case .mcpHTTP(let server):
-            return [ConnectionRunRow(label: "url", value: server.url)] + secretRuns(of: connection)
+            return [ConnectionRunRow(label: "url", value: server.url)]
+                + named("header", server.headers) + secretRuns(of: connection)
         case .mcpStdio(let server):
             let line = ([server.command] + server.args).joined(separator: " ")
-            return [ConnectionRunRow(label: "command", value: line)] + secretRuns(of: connection)
+            return [ConnectionRunRow(label: "command", value: line)]
+                + named("env", server.env) + secretRuns(of: connection)
         case .secret:
             return secretRuns(of: connection)
         }
+    }
+
+    private static func named(_ kind: String, _ values: [String: String]) -> [ConnectionRunRow] {
+        values.sorted { $0.key < $1.key }.map { ConnectionRunRow(label: "\(kind) \($0.key)", value: $0.value) }
     }
 
     private static func secretRuns(of connection: Connection) -> [ConnectionRunRow] {
         connection.secretNames.map { ConnectionRunRow(label: "secret", value: $0) }
     }
 
-    /// The rows of the Allow box: what differs from what was allowed, in its groups, as what was allowed needs no
-    /// second look; all a connection removed outside Drakkar ran, as Removed; all it runs without groups when the
-    /// difference is not in what it runs, such as its env.
+    /// The rows of the Allow box: what differs from what was allowed, as what was allowed needs no second look; all it
+    /// runs without groups when the difference is not in what it runs, such as its environment.
+    static func allowRows(of entry: ConnectionEntry) -> [AllowRow] {
+        let rows = rows(from: entry.allowed, to: entry.current)
+        guard rows.isEmpty, let current = entry.current else { return rows }
+        return runs(of: current).map { AllowRow($0.text) }
+    }
+
+    static func requestRows(of shown: ShownConnectionRequest) -> [AllowRow] {
+        guard let proposed = shown.proposed else { return [] }
+        return rows(from: shown.entry.allowed, to: proposed)
+    }
+
+    static func requestNote(of shown: ShownConnectionRequest) -> String? {
+        guard shown.request.change.kind == .delete, shown.entry.shown?.secretNames.isEmpty == false else { return nil }
+        return "The values of its secrets go once its Undo ends"
+    }
+
+    /// What `new` runs besides `old` in Added, and what it no longer runs in Removed.
     ///
     /// A value it has one of, such as its command, is its new row alone in Added when it changed.
-    static func allowRows(of entry: ConnectionEntry) -> [AllowRow] {
-        guard let current = entry.current else {
-            return (entry.allowed.map(runs(of:)) ?? []).map { AllowRow($0.text, in: .removed) }
-        }
-        let now = runs(of: current)
-        guard let allowed = entry.allowed else { return now.map { AllowRow($0.text, in: .added) } }
-        let was = runs(of: allowed)
+    private static func rows(from old: Connection?, to new: Connection?) -> [AllowRow] {
+        let now = new.map(runs(of:)) ?? []
+        let was = old.map(runs(of:)) ?? []
         let added = now.filter { !was.contains($0) }
         let replaced = Set(added.map(\.label)).filter { label in
             now.count { $0.label == label } == 1 && was.count { $0.label == label } == 1
         }
         let removed = was.filter { !now.contains($0) && !replaced.contains($0.label) }
-        let rows = added.map { AllowRow($0.text, in: .added) } + removed.map { AllowRow($0.text, in: .removed) }
-        return rows.isEmpty ? now.map { AllowRow($0.text) } : rows
+        return added.map { AllowRow($0.text, in: .added) } + removed.map { AllowRow($0.text, in: .removed) }
     }
 
-    /// The head of the Allow box.
-    ///
-    /// - Parameters:
-    ///   - entry: What waits.
-    ///   - author: The agent that saved it through Drakkar's tools; `nil` when anything else changed it.
-    /// - Returns: The words.
-    static func allowHead(of entry: ConnectionEntry, author: AgentChangeAuthor? = nil) -> String {
-        if entry.change == .removed {
-            return "This connection was removed outside Drakkar. It keeps working until you allow that:"
-        }
-        if author != nil {
-            let verb = entry.change == .added ? "added" : "changed"
-            return "An agent \(verb) this config. It runs only after you allow it:"
-        }
-        return "This config changed outside Drakkar. It runs only after you allow it:"
+    static func allowHead(of entry: ConnectionEntry) -> String {
+        entry.change == .removed
+            ? "This connection was removed outside Drakkar. It keeps working until you allow that:"
+            : "This config changed outside Drakkar. It runs only after you allow it:"
     }
 
     /// Cuts `path` in its middle to `length` characters: its start and its file name stay.

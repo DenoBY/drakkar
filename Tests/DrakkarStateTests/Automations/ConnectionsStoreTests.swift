@@ -27,7 +27,7 @@ struct ConnectionsStoreTests {
         let store = fixture.connections
         try await store.save(Self.tracker, replacing: nil)
         let outside = ConnectionsConfig(folder: fixture.support, keychain: fixture.keychain)
-        try await outside.propose(Self.changed)
+        try await outside.editFile(Self.changed)
         await store.refresh()
         #expect(store.entry(named: "tracker")?.change == .changed)
 
@@ -174,7 +174,7 @@ struct ConnectionsStoreTests {
         try await store.setValue("deleted one's", for: "TOKEN", in: "tracker")
         try await store.delete("tracker")
         // An agent writes a connection of the name into the file itself, past the store.
-        try await ConnectionsConfig(folder: fixture.support, keychain: fixture.keychain).propose(Self.changed)
+        try await ConnectionsConfig(folder: fixture.support, keychain: fixture.keychain).editFile(Self.changed)
 
         await #expect(throws: AutomationActionError.self) { try await store.undoDelete("tracker") }
 
@@ -275,8 +275,77 @@ struct ConnectionsStoreTests {
         store.stop()
     }
 
-    @Test("An agent's delete offers its Undo in a notice, and the Undo puts the connection back with its values")
-    func agentDeleteTold() async throws {
+    private func agentCalls(_ tool: String, _ arguments: [String: JSONValue], of fixture: AutomationsFixture)
+        async throws
+    {
+        let root = fixture.harness.root.path(percentEncoded: false)
+        let agent = try await otherClient(of: fixture)
+        let place = AgentWorkspace(project: root, folder: root)
+        _ = try await agent.call(.agentPlace, AgentPlacement(agentID: "main", workspace: place))
+        let context = ToolContext.pane(.connection(ConnectionToolFacts(users: [], place: "shop · main")))
+        let answer = try await agent.agentTool(
+            AgentToolParams(agentID: "main", tool: tool, arguments: arguments, context: context)
+        )
+        #expect(!answer.isError, "\(answer.text)")
+        await agent.disconnect()
+    }
+
+    private func requests(_ fixture: AutomationsFixture) -> [AgentRequestNotice] {
+        let center = fixture.app.noticeCenter
+        let all =
+            center.history + center.stack(in: .settings)
+            + fixture.app.appWindows.windows.flatMap { center.stack(in: .project($0.id)) }
+        return all.compactMap { if case .agentRequest(let notice) = $0.content { notice } else { nil } }
+    }
+
+    @Test("An agent's change is told once and answered on the notice; a later one answers for the one before no more")
+    func agentChangeTold() async throws {
+        let fixture = try AutomationsFixture()
+        await fixture.app.start(launchDirectory: nil)
+        let store = fixture.connections
+        let root = fixture.harness.root.path(percentEncoded: false)
+        try await store.save(Self.tracker, replacing: nil)
+        try await store.bind(connection: "tracker", to: ConnectionBinding(projects: [root]), notifying: false)
+        func save(_ url: String) async throws {
+            let change: [String: JSONValue] = ["name": "tracker", "kind": "mcp", "server": ["url": .string(url)]]
+            try await agentCalls(AutomationMCPTools.connectionSave, change, of: fixture)
+        }
+
+        try await save("http://127.0.0.1:2/mcp")
+        #expect(await eventually { requests(fixture).count == 1 })
+        let first = try #require(requests(fixture).first)
+        #expect(first.title == "claude wants to change a connection · tracker" && !first.isWhole)
+        #expect(store.entry(named: "tracker")?.allowed == Self.tracker)
+
+        try await save("http://127.0.0.1:3/mcp")
+        #expect(await eventually { requests(fixture).first?.id != first.id })
+        #expect(!fixture.app.waits(first))
+        await #expect(throws: AgentRequestGone.self) { try await store.allow(first.id, about: "tracker") }
+        let second = try #require(requests(fixture).first)
+        try await store.rename("tracker", to: "issues")
+        #expect(fixture.app.waits(second) && store.connection(ofRequest: second.id) == "issues")
+        await fixture.app.allow(second)
+        let server = MCPHTTPServer(url: "http://127.0.0.1:3/mcp")
+        #expect(store.entry(named: "issues")?.allowed == Connection(name: "issues", kind: .mcpHTTP(server)))
+        #expect(!store.snapshot.waits("issues") && !fixture.app.waits(second))
+        store.stop()
+    }
+
+    @Test("The user's own changes and edits of the file tell no request")
+    func ownChangesTellNoRequest() async throws {
+        let fixture = try AutomationsFixture()
+        await fixture.app.start(launchDirectory: nil)
+        let store = fixture.connections
+        try await store.save(Self.tracker, replacing: nil)
+        try await ConnectionsConfig(folder: fixture.support, keychain: fixture.keychain).editFile(Self.changed)
+        await store.refresh()
+        #expect(store.entry(named: "tracker")?.change == .changed)
+        #expect(requests(fixture).isEmpty && store.snapshot.requests.isEmpty)
+        store.stop()
+    }
+
+    @Test("An agent's delete waits; the user's Allow offers its Undo, which puts the connection back with its values")
+    func agentDeleteAllowed() async throws {
         let fixture = try AutomationsFixture()
         await fixture.app.start(launchDirectory: nil)
         let store = fixture.connections
@@ -284,30 +353,39 @@ struct ConnectionsStoreTests {
         try await store.save(Self.tracker, replacing: nil)
         try await store.bind(connection: "tracker", to: ConnectionBinding(projects: [root]), notifying: false)
         try await store.setValue("kept", for: "KEY", in: "tracker")
-        let agent = try await otherClient(of: fixture)
-        _ = try await agent.call(
-            .agentPlace,
-            AgentPlacement(agentID: "main", workspace: AgentWorkspace(project: root, folder: root))
-        )
+        try await agentCalls(AutomationMCPTools.connectionDelete, ["name": "tracker"], of: fixture)
 
-        let answer = try await agent.agentTool(
-            AgentToolParams(
-                agentID: "main",
-                tool: AutomationMCPTools.connectionDelete,
-                arguments: ["name": "tracker"],
-                context: .pane(.connection(ConnectionToolFacts(users: [])))
-            )
-        )
+        #expect(await eventually { requests(fixture).count == 1 })
+        #expect(deletions(fixture).isEmpty && store.entry(named: "tracker")?.allowed == Self.tracker)
+        _ = try await fixture.create(tools: ["tracker.create"])
+        let shown = try #require(store.snapshot.shownRequest(about: "tracker"))
+        await #expect(throws: AutomationActionError.self) { try await store.allow(shown) }
+        let user = try #require(fixture.automations.entries.first)
+        try await fixture.automations.delete(user.slug)
 
-        #expect(!answer.isError, "\(answer.text)")
-        #expect(await eventually { deletions(fixture) == ["tracker"] })
-        #expect(store.entry(named: "tracker") == nil)
+        try await store.allow(shown)
+        #expect(deletions(fixture) == ["tracker"] && store.entry(named: "tracker") == nil)
         #expect(store.canUndoDelete("tracker"))
         try await store.undoDelete("tracker")
-        #expect(store.entry(named: "tracker")?.allowed == Self.tracker)
+        #expect(store.entry(named: "tracker")?.allowed == Self.tracker && !store.snapshot.waits("tracker"))
         #expect(try await fixture.keychain.value(of: "tracker/KEY") == "kept")
         #expect(!store.canUndoDelete("tracker"))
-        await agent.disconnect()
+        store.stop()
+    }
+
+    @Test("Declining a connection an agent added deletes it with its Undo")
+    func agentAdditionDeclined() async throws {
+        let fixture = try AutomationsFixture()
+        await fixture.app.start(launchDirectory: nil)
+        let store = fixture.connections
+        try await agentCalls(AutomationMCPTools.connectionSave, ["name": "NEW", "kind": "secret"], of: fixture)
+        #expect(await eventually { requests(fixture).count == 1 })
+        let notice = try #require(requests(fixture).first)
+        #expect(notice.title == "claude wants to add a connection · NEW")
+        await fixture.app.decline(notice)
+        #expect(store.entry(named: "NEW") == nil && deletions(fixture) == ["NEW"])
+        try await store.undoDelete("NEW")
+        #expect(fixture.app.waits(notice))
         store.stop()
     }
 

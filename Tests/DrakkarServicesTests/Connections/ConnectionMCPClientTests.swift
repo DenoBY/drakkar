@@ -319,7 +319,7 @@ struct ConnectionMCPClientTests {
         let fixture = try Fixture()
         let script = try FakeStdioServer.write(.answers, in: fixture.temp.url)
         let server = MCPStdioServer(command: script.path(percentEncoded: false), env: ["API_KEY": "${API_KEY}"])
-        try await fixture.config.propose(Connection(name: "srv", kind: .mcpStdio(server)))
+        try await fixture.config.editFile(Connection(name: "srv", kind: .mcpStdio(server)))
 
         let statuses = await fixture.statuses()
 
@@ -333,7 +333,7 @@ struct ConnectionMCPClientTests {
         let fixture = try Fixture()
         _ = try await fixture.saveStdio(.answers)
         let changed = MCPStdioServer(command: "no-such-program-here")
-        try await fixture.config.propose(Connection(name: "srv", kind: .mcpStdio(changed)))
+        try await fixture.config.editFile(Connection(name: "srv", kind: .mcpStdio(changed)))
 
         #expect(toolNames(await fixture.statuses().last) == ["read_logs", "run"])
     }
@@ -520,7 +520,7 @@ struct ConnectionMCPClientTests {
         try await fixture.config.secrets.set(secretValue, for: "API_KEY", in: "srv")
         let resolved = try await fixture.config.resolved(named: "srv")
         let statuses = await fixture.statuses()
-        try await fixture.config.propose(Connection(name: "other", kind: .mcpHTTP(MCPHTTPServer(url: server.url))))
+        try await fixture.config.editFile(Connection(name: "other", kind: .mcpHTTP(MCPHTTPServer(url: server.url))))
         try "broken".write(
             to: fixture.temp.url.appending(path: ConnectionsConfig.allowedFileName),
             atomically: true,

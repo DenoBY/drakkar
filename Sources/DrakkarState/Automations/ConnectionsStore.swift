@@ -17,8 +17,6 @@ package final class ConnectionsStore {
 
     /// Every connection of the file or of what was last allowed, by name, with why the file can't be read.
     package private(set) var snapshot = ConnectionsSnapshot()
-    /// The agent that saved what the file holds, by connection, for those that saved it through Drakkar's tools.
-    private(set) var authors: [String: AgentChangeAuthor] = [:]
     /// True while another part of the app asks to show Settings › Connections.
     package private(set) var isPageToShow = false
     /// The connection whose card the page opens on, as a notice's Open asks; `nil` for the page as it was.
@@ -112,11 +110,6 @@ package final class ConnectionsStore {
         return environment
     }
 
-    /// The agent whose save makes `entry` wait for Allow; `nil` when anything else changed it.
-    package func author(of entry: ConnectionEntry) -> AgentChangeAuthor? {
-        entry.change == nil ? nil : authors[entry.name]
-    }
-
     // MARK: - Start and stop
 
     /// Reads the connections and starts following the engine's word on their changes; a server is only talked to when
@@ -161,9 +154,9 @@ package final class ConnectionsStore {
         guard let book else { return }
         reads += 1
         let current = reads
-        let view: ConnectionBookView
+        let read: ConnectionsSnapshot
         do throws(HostError) {
-            view = try await book.view()
+            read = try await book.view()
         } catch {
             Self.log.error("The connections were not read", error: error)
             return
@@ -172,10 +165,8 @@ package final class ConnectionsStore {
         // what they just wrote even while a newer read, such as an event's, is still under way.
         guard current > applied else { return }
         applied = current
-        let read = view.snapshot
         let synced = SyncedPart(read)
         snapshot = read
-        if view.authors != authors { authors = view.authors }
         isRead = true
         if synced != lastSynced {
             lastSynced = synced
@@ -206,12 +197,7 @@ package final class ConnectionsStore {
         case .event(let event):
             switch event.body {
             case .connectionsChanged(let change):
-                guard change.origin != own else { return }
-                guard !change.renames.isEmpty else { return await refresh() }
-                // The servers get the new names before the read that holds them syncs them, or their sign-ins go.
-                app?.connectionsSync?.renamesStarting()
-                app?.connectionsSync?.renamesEnded(change.renames)
-                await apply(change.renames)
+                if change.origin != own { await take(change) }
             case .connectionDeleted(let deletion):
                 deleting[event.key] = deletion.until.date
                 guard deletion.origin != own else { return }
@@ -226,6 +212,18 @@ package final class ConnectionsStore {
                 break
             }
         }
+    }
+
+    private func take(_ change: ConnectionBookChange) async {
+        if change.renames.isEmpty {
+            await refresh()
+        } else {
+            // The servers get the new names before the read that holds them syncs them, or their sign-ins go.
+            app?.connectionsSync?.renamesStarting()
+            app?.connectionsSync?.renamesEnded(change.renames)
+            await apply(change.renames)
+        }
+        if let asked = change.asked { tellAsked(asked) }
     }
 
     // MARK: - Changing
@@ -315,11 +313,15 @@ package final class ConnectionsStore {
         guard let book, entry(named: name) != nil else { throw .noSuchAutomation }
         let stopped = users(of: name).map(\.name)
         let until = try await calling { () async throws(HostError) in try await book.delete(name) }
+        await noteDeleted(name, stopped: stopped, until: until)
+        return stopped
+    }
+
+    func noteDeleted(_ name: String, stopped: [String] = [], until: Date) async {
         deleting[name] = until
         forgetDeleted(name)
         await refresh()
         tellDeleted(name, stopped: stopped, until: until)
-        return stopped
     }
 
     /// Forgets what goes by the name of a deleted connection: a listing or a test under way would write the status of

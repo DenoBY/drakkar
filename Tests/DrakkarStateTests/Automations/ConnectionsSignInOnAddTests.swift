@@ -151,7 +151,7 @@ struct ConnectionsSignInOnAddTests {
         let setup = try await setup()
         let connections = setup.connections
         let config = ConnectionsConfig(folder: setup.fixture.support, keychain: setup.fixture.keychain)
-        try await config.propose(setup.open("tracker"))
+        try await config.editFile(setup.open("tracker"))
         await connections.refresh()
         let entry = try #require(connections.entry(named: "tracker"))
         #expect(entry.allowed == nil)
@@ -170,7 +170,7 @@ struct ConnectionsSignInOnAddTests {
         let config = ConnectionsConfig(folder: setup.fixture.support, keychain: setup.fixture.keychain)
         var changed = setup.open("tracker")
         changed.kind = .mcpHTTP(MCPHTTPServer(url: setup.server.url + "?v=2"))
-        try await config.propose(changed)
+        try await config.editFile(changed)
         await connections.refresh()
         setup.server.hold.close()
         connections.testing.test("tracker")

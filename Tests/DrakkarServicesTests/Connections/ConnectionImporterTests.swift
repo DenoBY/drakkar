@@ -136,7 +136,7 @@ struct ConnectionImporterTests {
         #expect(await eventually { keychain.items["srv/TOKEN"] != nil })
 
         await #expect(throws: ConnectionsConfigError.nameTaken("srv")) { try await config.add(imported) }
-        try await config.propose(imported.connection)
+        try await config.editFile(imported.connection)
         saved.open()
 
         await #expect(throws: ConnectionsConfigError.nameTaken("srv")) { try await adding.value }

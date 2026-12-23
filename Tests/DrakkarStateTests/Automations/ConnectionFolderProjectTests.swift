@@ -181,7 +181,7 @@ struct ConnectionFolderProjectTests {
             agent: agent
         )
         #expect(!changed.isError, "\(changed.text)")
-        #expect(await eventually { setup.store.entry(named: "other.box")?.change == .changed })
+        #expect(await eventually { setup.store.snapshot.waits("other.box") })
         let deleted = await setup.call(AutomationMCPTools.connectionDelete, ["name": "other.KEY"], agent: agent)
         #expect(!deleted.isError, "\(deleted.text)")
     }

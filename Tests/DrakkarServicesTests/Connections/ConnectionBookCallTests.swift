@@ -141,7 +141,7 @@ struct ConnectionBookCallTests {
     )
     private static let box = Connection(name: "ops.box", kind: .ssh(SSHServer(host: "h", user: "u", key: .stored)))
 
-    @Test("The view holds the snapshot as the files read, who saved what waits and the deletes")
+    @Test("The view holds the snapshot as the files read, with what an agent asks for")
     func view() async throws {
         let fixture = try await MacBookEngine()
         try await fixture.add(Connection(name: "OWN", kind: .secret), values: ["OWN": "v"])
@@ -150,13 +150,13 @@ struct ConnectionBookCallTests {
         try await fixture.config.bind(connection: "OWN", to: ConnectionBinding(projects: [MacBookEngine.root]))
         let author = AgentChangeAuthor(agent: .claude, place: "shop", savedAt: Date(timeIntervalSince1970: 1_000))
         let changed = Connection(name: "tracker", kind: .mcpHTTP(MCPHTTPServer(url: "https://other.example/mcp")))
-        _ = try await fixture.macBook.propose(changed, by: author, asNew: false)
+        _ = try await fixture.macBook.ask(changed, by: author, asNew: false)
 
         let view = try await fixture.book.view()
         var local = await fixture.config.snapshot()
-        local.fileChanged = view.snapshot.fileChanged
-        #expect(view.snapshot == local)
-        #expect(view.authors == ["tracker": author])
+        local.fileChanged = view.fileChanged
+        #expect(view == local)
+        #expect(view.shownRequest(about: "tracker")?.request.author == author)
         await fixture.client.disconnect()
     }
 
@@ -184,11 +184,56 @@ struct ConnectionBookCallTests {
         let author = AgentChangeAuthor(agent: .claude, place: "shop", savedAt: Date())
         var proposed = changed
         proposed.kind = .mcpHTTP(MCPHTTPServer(url: "https://other.example/mcp"))
-        _ = try await fixture.macBook.propose(proposed, by: author, asNew: false)
+        try await fixture.config.editFile(proposed)
         try await fixture.book.allow("tracker", shown: proposed)
         #expect(await fixture.config.snapshot().entry(named: "tracker")?.change == nil)
 
+        _ = try await fixture.macBook.ask(changed, by: author, asNew: false)
+        let shown = try #require(try await fixture.book.view().shownRequest(about: "tracker"))
+        #expect(try await fixture.book.allow(shown, users: []) == nil)
+        #expect(await fixture.config.snapshot().entry(named: "tracker")?.allowed == changed)
+        await #expect(throws: HostError.connections(.changedSinceShown("tracker"))) {
+            _ = try await fixture.book.decline(shown)
+        }
+
         await #expect(throws: HostError.self) { try await fixture.book.save(Self.tracker, replacing: nil) }
+        await fixture.client.disconnect()
+    }
+
+    @Test("An agent's deletion the user allows is refused while an automation uses it, else gone with its Undo")
+    func allowDeletion() async throws {
+        let fixture = try await MacBookEngine()
+        try await fixture.add(Self.tracker, values: ["TOKEN": "t"])
+        let author = AgentChangeAuthor(agent: .claude, place: "shop · main", savedAt: Date())
+        _ = try await fixture.macBook.askDelete("tracker", by: author)
+        let shown = try #require(try await fixture.book.view().shownRequest(about: "tracker"))
+        for users in [nil, [ConnectionUser(name: "Nightly", projectPath: nil)]] {
+            await #expect(throws: HostError.self) { _ = try await fixture.book.allow(shown, users: users) }
+        }
+        #expect(await fixture.config.snapshot().entry(named: "tracker")?.allowed == Self.tracker)
+
+        #expect(try await fixture.book.allow(shown, users: []) != nil)
+        #expect(await fixture.config.snapshot().entry(named: "tracker") == nil)
+        #expect(fixture.value("TOKEN", in: "tracker") == "t")
+        try await fixture.book.undoDelete("tracker")
+        #expect(await fixture.config.snapshot().entry(named: "tracker")?.allowed == Self.tracker)
+        await fixture.client.disconnect()
+    }
+
+    @Test("Declining a connection an agent added deletes it; its Undo puts it back waiting")
+    func declineAddition() async throws {
+        let fixture = try await MacBookEngine()
+        let author = AgentChangeAuthor(agent: .claude, place: "shop · main", savedAt: Date())
+        let asked = try await fixture.macBook.ask(Self.tracker, by: author, asNew: true)
+        try await fixture.config.bind(connection: "tracker", to: ConnectionBinding(projects: [MacBookEngine.root]))
+        let shown = try #require(try await fixture.book.view().shownRequest(about: "tracker"))
+        #expect(try await fixture.book.decline(shown) != nil)
+        let declined = await fixture.config.snapshot()
+        #expect(declined.entry(named: "tracker") == nil && declined.requests.isEmpty)
+        #expect(declined.bindings.own("tracker") == .none)
+
+        try await fixture.book.undoDelete("tracker")
+        #expect(await fixture.config.snapshot().shownRequest(about: "tracker")?.request == asked)
         await fixture.client.disconnect()
     }
 

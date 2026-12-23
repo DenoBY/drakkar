@@ -203,9 +203,12 @@ package struct ConnectionToolFacts: Codable, Hashable, Sendable {
     /// The automations of every machine the window shows that use the connection the call names; `nil` while the
     /// window still reads them.
     package var users: [ConnectionUser]?
+    /// Where the agent asks from, as the yellow block names it, `drakkar · main`; `nil` for its project's name.
+    package var place: String?
 
-    package init(users: [ConnectionUser]?) {
+    package init(users: [ConnectionUser]?, place: String? = nil) {
         self.users = users
+        self.place = place
     }
 }
 

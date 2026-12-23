@@ -65,7 +65,7 @@ extension EngineConnections {
     /// Tells a change of the connections' file that the engine did not tell yet.
     private func fileChanged(on engine: isolated some ConnectionsEngine) {
         guard readFile(on: engine) != deletes.file else { return }
-        tellChanged(renames: [], origin: nil, on: engine)
+        tellChanged(ConnectionBookChange(), on: engine)
     }
 
     /// Takes what the connections' file holds now as told.
@@ -85,6 +85,7 @@ extension EngineConnections {
     ///   - name: The connection.
     ///   - author: The agent that deletes it, `nil` for the user.
     ///   - origin: The connection of the client whose call deletes it, `nil` for an agent's.
+    ///   - shown: The agent's request the user answers with it, refused when it or the connection changed since.
     ///   - stillAsked: Refuses the delete once what asked for it is gone, checked again right before it.
     ///   - engine: The engine whose connections these are.
     /// - Returns: When its Undo ends.
@@ -94,6 +95,7 @@ extension EngineConnections {
         _ name: String,
         by author: AgentChangeAuthor?,
         origin: String?,
+        answering shown: ShownConnectionRequest? = nil,
         stillAsked: () throws(ConnectionsBookError) -> Void = {},
         on engine: isolated some ConnectionsEngine
     ) async throws(ConnectionsBookError) -> Date {
@@ -103,7 +105,7 @@ extension EngineConnections {
             throw ConnectionsBookError.deletedValuesStayed(name, failure)
         }
         try stillAsked()
-        let removed = try await edits.remove(name)
+        let removed = try await edits.remove(name, answering: shown)
         let window = deletes.window
         let until = Date() + window.timeInterval
         let id = UUID()
@@ -187,10 +189,9 @@ extension EngineConnections {
         return (try? JSONValue(encoding: ConnectionBookSnapshot(deleting: deleting))) ?? .null
     }
 
-    /// Tells the subscribers of `connectionBook` that the connections changed, with the new names.
-    func tellChanged(renames: [ConnectionRename], origin: String?, on engine: isolated some ConnectionsEngine) {
+    func tellChanged(_ change: ConnectionBookChange, on engine: isolated some ConnectionsEngine) {
         noteFile(on: engine)
-        engine.publish(.connectionsChanged(ConnectionBookChange(renames: renames, origin: origin)), key: "")
+        engine.publish(.connectionsChanged(change), key: "")
     }
 
     /// What changes the machine's connections.
