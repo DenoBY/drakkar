@@ -16,8 +16,9 @@ import Foundation
 /// the session, now with the copy's folder of session transcripts beside it, read-only, and the line about them; Finish
 /// conversation leaves it to Sessions, marked `ask` with its files. With a terminal in front, a
 /// question about the project starts a new session, and commands that would write into the copy or its transcripts
-/// are refused by the sandbox. Changes stays open over Ask all the while, and closes by itself. On a narrow window Ask hides the side panel it does not fit beside, and closing it shows
-/// the panel again, unless ⌘B showed or hid the panel meanwhile.
+/// are refused by the sandbox. Changes stays open over Ask all the while, and closes by itself. On a narrow window
+/// Ask hides the side panel it does not fit beside, and closing it shows the panel again, unless ⌘B showed or hid the
+/// panel meanwhile.
 enum AskAboutCodeScenario {
     static let file = "app.py"
     static let committedApp = "def main():\n    return 0\n"
@@ -262,7 +263,8 @@ enum AskAboutCodeScenario {
         }
     }
 
-    /// Types `text` in the panel's field and presses ↵, or ⌘↵; returns the session of the conversation once its answer came.
+    /// Types `text` in the panel's field and presses ↵, or ⌘↵; returns the session of the conversation once its answer
+    /// came.
     private static func send(
         _ text: String,
         in window: NSWindow,

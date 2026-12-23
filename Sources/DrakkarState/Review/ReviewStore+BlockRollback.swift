@@ -36,7 +36,8 @@ extension ReviewStore {
     /// What notices say a block went back to.
     private static let head = "HEAD"
 
-    /// Rolls blocks of changes of the file at `path` of `changes` back to HEAD, the left side of the review, without asking.
+    /// Rolls blocks of changes of the file at `path` of `changes` back to HEAD, the left side of the
+    /// diff, without asking.
     ///
     /// The blocks go back to the commit HEAD was at when the diff was read, not to where it is now: a
     /// commit since would put other lines in their place. A file written since its diff was shown, or a

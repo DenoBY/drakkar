@@ -16,9 +16,9 @@ private enum RailMetrics {
 /// The rail of mode buttons at the window's left edge: Workspaces, Sessions and Backlog at the top, the Scratch, Inbox
 /// and Git log buttons at the bottom.
 ///
-/// It stays on screen in every mode, also while the side panel is hidden. The Scratch, Inbox and Git log buttons are no modes: the first shows and hides
-/// the Scratch window, the others open and close the Inbox and the log over the current mode. A folder without
-/// repositories has no Git log, but keeps Scratch and the Inbox.
+/// It stays on screen in every mode, also while the side panel is hidden. The Scratch, Inbox and Git log
+/// buttons are no modes: the first shows and hides the Scratch window, the others open and close the Inbox and the log
+/// over the current mode. A folder without repositories has no Git log, but keeps Scratch and the Inbox.
 package final class ModeRail: Surface {
     private weak var project: ProjectStore?
     private let top: [RailButton]

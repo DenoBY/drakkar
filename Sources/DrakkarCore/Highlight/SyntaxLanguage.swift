@@ -450,7 +450,7 @@ extension SyntaxLanguage {
 }
 
 extension SyntaxLanguage {
-    /// The language as people write it, for the status bar: `Python`, `TypeScript`.
+    /// The language as people write it, for the status bar and notices: `Python`, `TypeScript`.
     package var displayName: String {
         let names = [
             "javascript": "JavaScript", "typescript": "TypeScript", "tsx": "TSX", "php": "PHP", "csharp": "C#",

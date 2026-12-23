@@ -262,8 +262,8 @@ extension ReviewConflicts {
         }
     }
 
-    /// What Abort of the bar over Review asks before it undoes the stop in `workspace`; `nil` when it asks
-    /// nothing.
+    /// What Abort of the Changes panel's last line asks before it undoes the stop in `workspace`; `nil` when it
+    /// asks nothing.
     ///
     /// A stop Conflicts read asks as Abort of Conflicts does; one it never read, as its agent's, asks as Abort
     /// in Commit does.
@@ -279,13 +279,13 @@ extension ReviewConflicts {
         return ConflictsQuestion(operation: operation, changes: changes)
     }
 
-    /// Undoes the merge or rebase stopped in `workspace` from the bar over Review: its branch goes back to
-    /// where it was, taken as Merge takes it.
+    /// Undoes the merge or rebase stopped in `workspace` from the Changes panel's last line: its branch goes
+    /// back to where it was, taken as Merge takes it.
     ///
     /// The synced files stay as they are on disk.
     /// - Parameters:
     ///   - workspace: The workspace in Review.
-    ///   - operation: The stop the user saw: the one Abort's question named, or the bar showed. Git refuses
+    ///   - operation: The stop the user saw: the one Abort's question named, or the line showed. Git refuses
     ///     once another took its place, as when the agent continued the rebase meanwhile.
     package func abortStopped(_ workspace: WorkspaceModel, operation: GitOperation) async {
         guard let project, !isRunning, isCurrent(workspace) else { return }

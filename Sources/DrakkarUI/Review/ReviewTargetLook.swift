@@ -32,10 +32,10 @@ struct ReviewTargetLook: Equatable {
     }
 
     /// Takes the counts of the changes the review read, untracked files left out as CHANGED FILES counts
-    /// them, so the chip and the list agree; the sidebar's counts stay while they are read, when they
+    /// them, so the header and the list agree; the sidebar's counts stay while they are read, when they
     /// measure the same comparison.
     ///
-    /// The chip counts the whole copy, whatever project the panel shows.
+    /// The header counts the whole copy, whatever project the panel shows.
     mutating func useCounts(of store: ReviewStore) {
         let keepsListCounts =
             store.changes?.allFiles.isEmpty != false && store.isLoading && store.showsWorkspaceListCounts

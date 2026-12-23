@@ -10,10 +10,10 @@ package nonisolated enum GitMark: Sendable, Hashable {
     case untracked
     case conflicted
     case ignored
-    /// Gone from disk, still in git: the Changes view lists it, struck through, and nothing opens it.
+    /// Gone from disk, still in git: CHANGED FILES lists it, and Open file leaves it out.
     case deleted
 
-    /// True for marks the Changes view lists.
+    /// True for a file git sees as changed or new.
     package var isChange: Bool {
         self != .ignored
     }

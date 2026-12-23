@@ -50,7 +50,7 @@ extension UIProbe {
         return row
     }
 
-    /// A row is a cell of the tree's table; the sidebar's other buttons (the eye, Project | Changes) are not.
+    /// A row is a cell of the tree's table; the panel's other buttons, such as the eye, are not.
     private static func isTreeRow(_ view: NSView) -> Bool {
         var parent = view.superview
         while let current = parent {

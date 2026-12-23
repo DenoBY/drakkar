@@ -142,7 +142,8 @@ extension FilesStore {
 
     /// Select opened file: shows the active tab's file in the tree.
     ///
-    /// Switches to the tab's copy, then opens the folders above it; a file in an excluded folder shows the excluded folders again.
+    /// Switches to the tab's copy, then opens the folders above it; a file in an excluded folder shows the
+    /// excluded folders again.
     /// - Returns: The file's path in its copy; `nil` without an active tab.
     package func revealActive() -> String? {
         guard let document = active else { return nil }

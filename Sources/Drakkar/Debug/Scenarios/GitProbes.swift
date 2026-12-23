@@ -298,8 +298,8 @@ extension UIProbe {
         return found
     }
 
-    /// What the last line of the Changes panel says left of its button, `nil` while it does not fit, and the whole of it
-    /// as its tooltip and VoiceOver have it.
+    /// What the last line of the Changes panel says left of its button, `nil` while it does not fit, and the whole of
+    /// it as its tooltip and VoiceOver have it.
     func finishLine(in window: NSWindow) throws(ScenarioCheckFailure) -> (text: String?, hint: String) {
         guard let line = try finishButton(in: window).superview else {
             throw ScenarioCheckFailure(expected: "the last line of the Changes panel", actual: "a button without it")

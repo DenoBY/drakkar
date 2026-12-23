@@ -3,8 +3,8 @@ import DrakkarState
 
 /// A part of the "+" menu: a place's name over Claude and Shell, which open a tab there.
 struct NewTabSection {
-    /// `IN WORKSPACE`, `IN YOUR BRANCH`, or for a project on a server the machine's name as Settings › Machines shows
-    /// it: `This Mac`, `HardBox`.
+    /// `IN WORKSPACE`, `IN YOUR BRANCH`, `IN THIS FOLDER` outside git, or for a project on a server the machine's name
+    /// as Settings › Machines shows it: `This Mac`, `HardBox`.
     var title: String
     /// The workspace's name, or the branch of the main checkout, the last known one while its machine does not answer;
     /// the folder's name outside git.

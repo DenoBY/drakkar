@@ -8,11 +8,12 @@ import Foundation
 
 /// Merge of a big workspace, 50 commits over 40 files, from the smallest window and one that fills the screen.
 ///
-/// the Changes panel fits its header, its switch and its last line, the name over the diff gives way to Whole file /
-/// Changes / Final, and the switch says how many commits are ahead in its tooltip. Merge into main… fits with Merge whole, and still does once Show all lists every commit. In the big
-/// window Show all grows the dialog only to half the window and the commits scroll in their own list while
-/// the switches stay put. Then main changes 25 of the files too: Can't merge cleanly fits with Ask claude to
-/// resolve whole, which hands the task to the workspace's claude in its tab and leaves main as it was.
+/// The Changes panel fits its header, its switch and its last line, the name over the diff gives way to Whole file /
+/// Changes / Final, and the switch says how many commits are ahead in its tooltip. Merge into main… fits with Merge
+/// whole, and still does once Show all lists every commit. In the big window Show all grows the dialog only to half the
+/// window and the commits scroll in their own list while the switches stay put. Then main changes 25 of the files too:
+/// Can't merge cleanly fits with Ask claude to resolve whole, which hands the task to the workspace's claude in its tab
+/// and leaves main as it was.
 enum MergeManyScenario {
     static let commits = 50
     static let files = 40

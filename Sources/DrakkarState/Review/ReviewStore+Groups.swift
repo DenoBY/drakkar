@@ -81,7 +81,7 @@ extension ReviewStore {
     }
 
     /// The conflict that stopped the last Merge of the workspace `workspace` of several repositories, while
-    /// nothing merged since; the footer names its project.
+    /// nothing merged since; the tooltip of the Changes panel's last line names its project.
     package func groupConflict(of workspace: WorkspaceModel) -> ConflictFacts? {
         groupFinish.groupConflicts[Self.key(workspace)]
     }
@@ -92,7 +92,7 @@ extension ReviewStore {
         groupMergeBlock(of: workspace) == nil ? groupConflict(of: workspace) : nil
     }
 
-    /// Shows "Can't merge cleanly" again for the conflict the footer names.
+    /// Shows "Can't merge cleanly" again for the conflict the Changes panel's last line tells of.
     package func showGroupConflict(of workspace: WorkspaceModel) {
         guard let conflict = groupConflict(of: workspace) else { return }
         show(.conflict(conflict))
@@ -125,14 +125,14 @@ extension ReviewStore {
         return nil
     }
 
-    /// Resolve… of the bar over a workspace of several repositories: Conflicts of the project where the merge
-    /// or rebase stopped.
+    /// Resolve… of the Changes panel's last line for a workspace of several repositories: Conflicts of the project
+    /// where the merge or rebase stopped.
     package func openTargetProjectConflicts() async {
         guard let stopped = stoppedInTargetProject, let review = review(ofWorktree: stopped.worktree) else { return }
         await review.conflicts.openConflicts(of: stopped.worktree)
     }
 
-    /// What Abort of the bar over a workspace of several repositories asks first, `nil` when it asks nothing.
+    /// What Abort for a workspace of several repositories asks first, `nil` when it asks nothing.
     package func targetProjectAbortQuestion() async -> ConflictsQuestion? {
         guard let stopped = stoppedInTargetProject, let review = review(ofWorktree: stopped.worktree) else {
             return nil
@@ -140,7 +140,7 @@ extension ReviewStore {
         return await review.conflicts.stoppedAbortQuestion(of: stopped.worktree)
     }
 
-    /// Abort of the bar over a workspace of several repositories: undoes `operation` in its project.
+    /// Abort for a workspace of several repositories: undoes `operation` in its project.
     package func abortTargetProject(operation: GitOperation) async {
         guard let stopped = stoppedInTargetProject, let review = review(ofWorktree: stopped.worktree) else { return }
         await review.conflicts.abortStopped(stopped.worktree, operation: operation)

@@ -107,7 +107,6 @@ package final class ReviewTargetChip: Surface {
         onPress?()
     }
 
-    /// Opens the list of targets, as a click does.
     override package func accessibilityPerformPress() -> Bool {
         guard let onPress else { return false }
         onPress()

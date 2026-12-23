@@ -183,7 +183,7 @@ package final class ProjectViewState {
         isChangesPanelShown && isAskPanelShown && !fitsBothPanels
     }
 
-    /// Whether the right column is tall enough for Changes and Ask together; the window tells it as it lays out.
+    /// Whether the right column is tall enough for Changes and Ask together; the window tells it as it is resized.
     package var fitsBothPanels: Bool {
         get { panels.fitsBothPanels }
         set { if panels.fitsBothPanels != newValue { panels.fitsBothPanels = newValue } }
@@ -222,7 +222,8 @@ package final class ProjectViewState {
         set { panels.isGitLogOpen = newValue }
     }
 
-    /// Shows or hides the Files panel (⇧⌘E) of the Workspaces mode; from another mode, goes to Workspaces with it shown.
+    /// Shows or hides the Files panel (⇧⌘E) of the Workspaces mode; from another mode, goes to Workspaces with it
+    /// shown.
     package func toggleFilesPanel() {
         if mode != .workspaces || isInboxOpen {
             show(.workspaces)

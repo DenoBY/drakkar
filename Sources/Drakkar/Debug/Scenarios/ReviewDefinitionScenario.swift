@@ -9,9 +9,9 @@ import Foundation
 /// Go to definition in Review's diff, as in Files.
 ///
 /// A workspace changed two Python files. Review of it asks over the diff whether the project's language servers
-/// may start, in each tab of a diff and again when a tab comes back in front; Start runs the
-/// server. While it indexes, the corner of the status bar shows it with its share, ⌘ over a name says so in the tooltip and ⌘-click in a notice; the corner
-/// empties once it is done. ⌘ over a name of an added line underlines it, the server knowing its
+/// may start, in each tab of a diff and again when a tab comes back in front; Start runs the server. While it indexes,
+/// the corner of the status bar shows it with its share, ⌘ over a name says so in the tooltip and ⌘-click in a notice;
+/// the corner empties once it is done. ⌘ over a name of an added line underlines it, the server knowing its
 /// definition; over the same name on a removed line it does not, that line is not in the file. ⌘-click on a name
 /// defined in the other changed file shows its diff in the same tab, the cursor on the definition's line; on a name
 /// defined in a file the workspace did not change, that file opens in a tab beside it on the definition's line. The
@@ -21,10 +21,11 @@ import Foundation
 /// stopped after its crashes, which Go to definition of the menu starts again, and edits not saved in the file's
 /// editor. A plain click and a ⌘-click on a word without a definition say nothing.
 ///
-/// The server is a stand-in named `pyright-langserver` (``LanguageServerScenario/installServer(root:servers:script:)``),
-/// which answers a definition with the `def` or `class` of the name under the position in the files it was told
-/// of or the `.py` files beside the asked one. It indexes at 42% until `pyright-langserver.indexed` lies beside it and
-/// exits while `pyright-langserver.crash` does. The Ruby server `lsp.json` names is not there.
+/// The server is a stand-in named `pyright-langserver`
+/// (``LanguageServerScenario/installServer(root:servers:script:)``), which answers a definition with the `def` or
+/// `class` of the name under the position in the files it was told of or the `.py` files beside the asked one. It
+/// indexes at 42% until `pyright-langserver.indexed` lies beside it and exits while `pyright-langserver.crash` does.
+/// The Ruby server `lsp.json` names is not there.
 enum ReviewDefinitionScenario {
     static let app = "app.py"
     static let models = "models.py"

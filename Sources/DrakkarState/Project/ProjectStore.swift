@@ -356,7 +356,7 @@ package final class ProjectStore: Identifiable {
     /// The second line of the workspace's row in the sidebar: a stopped merge or rebase before the agent's word, and
     /// why a merged workspace whose agents rest stays: `merged · 2 files not carried`.
     ///
-    /// Review's header and agents keep ``note(for:)``, the agent's word.
+    /// The Changes panel, its targets and agents keep ``note(for:)``, the agent's word.
     package func rowNote(for workspace: WorkspaceModel) -> String {
         rowLine(for: workspace).text
     }

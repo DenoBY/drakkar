@@ -3,8 +3,8 @@ import DrakkarCore
 import DrakkarModel
 import DrakkarState
 
-/// The Ask panel in the slot right of the work area, left of the right rail: a header on the tab strip's line and
-/// Review header's, the conversation under it, the field at the bottom, its divider on the left.
+/// The Ask panel in the right column, alone or under Changes: a header, the conversation under it, the field at the
+/// bottom.
 ///
 /// It shows the open conversation of the copy the shown place's ``AskStore`` is about; the header's `⌄` lists the
 /// copy's others and what to do with this one, `+` starts a new one.

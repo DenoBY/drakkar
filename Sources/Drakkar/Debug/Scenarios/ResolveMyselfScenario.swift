@@ -12,7 +12,7 @@ import Foundation
 /// three columns (»« All, then » and × on the conflict), Apply writes it, and Commit and merge into main
 /// commits the merge in the workspace and merges it into main.
 ///
-/// A second conflict closed halfway shows in the sidebar row and as a bar over Review with Merge grey;
+/// A second conflict closed halfway shows in the sidebar row and in the Changes panel's last line, Merge grey;
 /// Resolve… opens Conflicts again and Abort merge puts the workspace's branch back. A third, merged with
 /// Rebase, stops commit by commit: Continue replays the next one, Continue and merge into main fast-forwards
 /// main.
@@ -61,7 +61,6 @@ enum ResolveMyselfScenario {
             "Sources/DrakkarState/Files/SharedEnds.swift",
             "Sources/DrakkarUI/Files/MergeEditorLayout.swift",
             "Sources/DrakkarUI/Files/MergeControls.swift",
-            "Sources/DrakkarUI/Git/OperationBar.swift",
             "Sources/DrakkarUI/Components/Dialog.swift",
             "Sources/DrakkarUI/Components/DialogResizing.swift",
             "Sources/DrakkarState/Review/Conflicts/ReviewConflicts+Resolve.swift",
@@ -321,8 +320,9 @@ enum ResolveMyselfScenario {
 
     // MARK: - Abort
 
-    /// A second conflict: Resolve myself, Close; the sidebar row, the last line of the Changes panel and a grey Merge in
-    /// the row's menu tell it; Resolve… opens Conflicts again and Abort merge in the line's menu puts the branch back.
+    /// A second conflict: Resolve myself, Close; the sidebar row, the last line of the Changes panel and a grey Merge
+    /// in the row's menu tell it; Resolve… opens Conflicts again and Abort merge in the line's menu puts the branch
+    /// back.
     private static func abortHalfway(
         _ workspace: WorkspaceModel,
         repo: URL,

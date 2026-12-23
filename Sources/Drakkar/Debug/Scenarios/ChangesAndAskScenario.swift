@@ -11,8 +11,9 @@ import Foundation
 /// that leaves each its least height. Files takes the column from both. The next launch opens the panels that were open
 /// with the edge where it was, and the tabs of diffs, the kept one and the preview.
 ///
-/// In a window too low for both, Ask has the column until it closes; closing it brings Changes back, and so does Changes
-/// on the rail, which closes Ask. ⇧⌘A and Ask about file give the column to Ask again, and a taller window shows both.
+/// In a window too low for both, Ask has the column until it closes; closing it brings Changes back, and so does
+/// Changes on the rail, which closes Ask. ⇧⌘A and Ask about file give the column to Ask again, and a taller window
+/// shows both.
 enum ChangesAndAskScenario {
     static let app = "app.py"
     static let lib = "lib.py"

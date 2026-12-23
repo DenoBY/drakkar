@@ -20,7 +20,6 @@ extension ReviewChanges {
         var diffs: [String: (diff: FileDiff, lines: [String]?)]
     }
 
-    /// Reads the changes of a copy of one repository.
     func load() async {
         guard let delegate, let project = delegate.project else { return }
         let git = project.services.git
@@ -226,7 +225,6 @@ extension ReviewChanges {
         return lookup.base(remote: ReviewStore.remote)
     }
 
-    /// Reads what `commit` changed.
     func loadCommit(_ commit: Commit) async {
         guard let delegate, let project = delegate.project else { return }
         let place = delegate.commitPlace(of: commit, in: copy)

@@ -9,10 +9,10 @@ import Foundation
 /// Review's Send with two claude tabs on your branch.
 ///
 /// A note on the branch's uncommitted change: Send is a split button that names the agent it goes to by its tab's
-/// title, `Send to ✻ New session 2`, and its ⌄ lists both agents under Send to, ✓ at that one, then Copy as markdown and
-/// Clear notes. Picking the other sends the note to it at once: the window goes to its tab, its prompt gets the notes and
-/// Review's are gone, the last line of the panel with them, the panel staying. The next note's Send names that agent,
-/// and goes to it.
+/// title, `Send to ✻ New session 2`, and its ⌄ lists both agents under Send to, ✓ at that one, then Copy as markdown
+/// and Clear notes. Picking the other sends the note to it at once: the window goes to its tab, its prompt gets the
+/// notes and Review's are gone, the last line of the panel with them, the panel staying. The next note's Send names
+/// that agent, and goes to it.
 enum ReviewSendScenario {
     static let file = "app.py"
     static let committed = "alpha\nbeta\ngamma\n"

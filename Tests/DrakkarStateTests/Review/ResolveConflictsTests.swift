@@ -222,7 +222,7 @@ struct ResolveConflictsTests {
         #expect(facts.into.name == "main")
         #expect(opened.workspace.stoppedOperation == Self.mergeStop(["a.py", "b.py"]))
         #expect(opened.project.rowNote(for: opened.workspace) == "merging · 2 conflicts")
-        // Review's header and agents keep the agent's word.
+        // The Changes panel and agents keep the agent's word.
         #expect(!opened.project.note(for: opened.workspace).contains("merging"))
         #expect(opened.project.status(of: opened.workspace) == status)
     }

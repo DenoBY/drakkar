@@ -228,8 +228,8 @@ package final class ProjectTabs {
     /// Where in `tabs` a closed tab goes back.
     ///
     /// After the tab that was on its left; that one gone, before the one that was on its right; both gone, at its old
-    /// index among its copy's tabs, clamped to how many there are now. The neighbours come first: tabs opened, closed or
-    /// moved elsewhere since shift an index, not the tab next to it.
+    /// index among its copy's tabs, clamped to how many there are now. The neighbours come first: tabs opened, closed
+    /// or moved elsewhere since shift an index, not the tab next to it.
     ///
     /// - Parameters:
     ///   - closed: The tab to open again.

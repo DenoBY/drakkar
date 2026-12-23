@@ -252,7 +252,7 @@ struct UIProbe {
         return dot.isHiddenOrHasHiddenAncestor ? .hidden : dot.style
     }
 
-    /// The chip on top of Review's sidebar that opens the list of targets.
+    /// The chip in the header of the Changes panel that opens the list of targets.
     func reviewTargetChip(in window: NSWindow) throws(ScenarioCheckFailure) -> ReviewTargetChip {
         guard let chip = views(in: window).compactMap({ $0 as? ReviewTargetChip }).first else {
             throw ScenarioCheckFailure(expected: "the Review target chip on screen", actual: summary(of: window))

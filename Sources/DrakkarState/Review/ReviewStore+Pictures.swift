@@ -57,8 +57,6 @@ package nonisolated struct ReviewPictures: Sendable, Hashable {
     private static let log = DrakkarLog(.git)
 }
 
-/// Changed images and PDFs in Review: their versions read for the picture viewer, the old one from git and the new
-/// one from the copy's disk or the commit shown, both through the host of the place's machine.
 extension ReviewStore {
     /// True for a changed image or PDF without lines, which Review shows as pictures; the file types are the ones
     /// Files opens in its picture viewer.

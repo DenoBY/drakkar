@@ -20,8 +20,8 @@ struct ReviewCommitTests {
         subject: "feat(daemon): ring buffer per session"
     )
 
-    /// Main reviewed on the fakes with `a.py` in the preview tab: `a.py` and `b.py` uncommitted, ``shown`` changing `daemon/session.py` and adding
-    /// `daemon/ring_buffer.py`.
+    /// Main reviewed on the fakes with `a.py` in the preview tab: `a.py` and `b.py` uncommitted, ``shown``
+    /// changing `daemon/session.py` and adding `daemon/ring_buffer.py`.
     private struct Reviewed {
         let harness: ReviewHarness
         let project: ProjectStore

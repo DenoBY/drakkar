@@ -11,8 +11,8 @@ import Foundation
 /// with the rule that ignores it; Add to .gitignore of another new file writes its line to `.gitignore`, which git
 /// shows changed; a tracked file's Adds are greyed with why.
 ///
-/// A file deleted outside the app leaves the tree; CHANGED FILES of the Changes panel lists it as deleted, its menu with
-/// Rollback… and no Open in editor, and a click opens its diff, no editor.
+/// A file deleted outside the app leaves the tree; CHANGED FILES of the Changes panel lists it as deleted, its menu
+/// with Rollback… and no Open in editor, and a click opens its diff, no editor.
 enum FilesGitIgnoreScenario {
     static let excluded = "scratch.py"
     static let ignored = "notes.txt"
@@ -150,8 +150,8 @@ enum FilesGitIgnoreScenario {
         try await deletedFile(repo: repo, mode: mode, project: project, window: window, s: s)
     }
 
-    /// A file deleted outside the app: its row leaves the tree, CHANGED FILES lists it as deleted, its menu without Open in
-    /// editor and with Rollback…, and a click shows its diff without opening it in an editor.
+    /// A file deleted outside the app: its row leaves the tree, CHANGED FILES lists it as deleted, its menu without
+    /// Open in editor and with Rollback…, and a click shows its diff without opening it in an editor.
     private static func deletedFile(
         repo: URL,
         mode: FilesStore,

@@ -428,8 +428,8 @@ enum MultiRepoScenario {
         try await unversioned(project: project, workspace: workspace, window: window, s: s)
     }
 
-    /// `All projects ▾` in the row of CHANGED FILES lists the workspace's projects; web picked, CHANGED FILES holds its files
-    /// alone, without its row, while Merge stays the workspace's; All projects brings both rows back.
+    /// `All projects ▾` in the row of CHANGED FILES lists the workspace's projects; web picked, CHANGED FILES holds its
+    /// files alone, without its row, while Merge stays the workspace's; All projects brings both rows back.
     private static func pickProject(
         project: ProjectStore,
         workspace: WorkspaceModel,

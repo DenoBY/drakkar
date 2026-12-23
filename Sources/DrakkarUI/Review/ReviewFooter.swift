@@ -170,7 +170,6 @@ package final class FooterSplitButton: Surface {
     package var isPrimary = false {
         didSet { if isPrimary != oldValue { restyle() } }
     }
-    /// Shows the `⌄`.
     package var hasMenu = true {
         didSet { if hasMenu != oldValue { restyle() } }
     }

@@ -12,9 +12,9 @@ import Foundation
 ///
 /// A tool, not a check (``Scenarios/tools``): `Scripts/promo.sh <folder>` runs it and writes `promo.mp4` with
 /// `promo.timeline.json`, which the post-processing turns into the finished films. Every claude is ``ReplayClaude``
-/// with `Scripts/replay/promo.py`: a short Claude Code session replayed with the hooks a real one sends, so each take is
-/// the same and takes a few minutes. The projects live in `~/Projects` (``SiteShotsScenario/realHome``) for paths that
-/// read as on any Mac, marked as the run's own as the site's shots mark theirs.
+/// with `Scripts/replay/promo.py`: a short Claude Code session replayed with the hooks a real one sends, so each take
+/// is the same and takes a few minutes. The projects live in `~/Projects` (``SiteShotsScenario/realHome``) for paths
+/// that read as on any Mac, marked as the run's own as the site's shots mark theirs.
 enum PromoScenario {
     /// The workspaces of bookmarks as the film opens, and what each claude was asked.
     enum Agent: CaseIterable {
@@ -444,8 +444,8 @@ enum PromoScenario {
         return panel
     }
 
-    /// Opens a diff of health-endpoint from the Changes panel once, so what it asks the first time is answered before the
-    /// film, and closes both: the film opens them itself.
+    /// Opens a diff of health-endpoint from the Changes panel once, so what it asks the first time is answered before
+    /// the film, and closes both: the film opens them itself.
     private static func visitReview(_ site: Site, s: ScenarioContext) async throws {
         let health = try s.found(site.workspaces[.health], "health-endpoint")
         let tab = try s.found(site.project.tabState.tab(for: health), "the tab of health-endpoint")
