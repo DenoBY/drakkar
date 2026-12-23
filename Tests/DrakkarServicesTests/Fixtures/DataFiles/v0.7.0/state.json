@@ -1,0 +1,142 @@
+{
+  "closedProjects" : [
+    {
+      "diffs" : [
+        {
+          "copy" : "file:///Users/me/code/logs/",
+          "openedFrom" : "file:///Users/me/code/logs/",
+          "path" : "today.log",
+          "preview" : true
+        }
+      ],
+      "mode" : "workspaces",
+      "review" : {
+        "target" : "file:///Users/me/code/logs/"
+      },
+      "rightPanels" : [
+        "changes"
+      ],
+      "root" : "file:///Users/me/code/logs/",
+      "selectedDiff" : 0,
+      "workspaces" : [
+
+      ]
+    }
+  ],
+  "groups" : [
+
+  ],
+  "panels" : {
+    "askPanelWidth" : 420,
+    "dialogs" : {
+
+    },
+    "sidebarWidth" : 240
+  },
+  "projects" : [
+    {
+      "id" : "0B7E4C21-8D2F-4A61-B3E9-5C7A9D1E2F30",
+      "lastOpened" : 800000000,
+      "name" : "shop",
+      "places" : [
+        {
+          "host" : "host-1",
+          "path" : "/home/me/shop/"
+        }
+      ],
+      "root" : "file:///Users/me/code/shop/"
+    },
+    {
+      "id" : "A3D5F7B9-1C2E-4F60-8A9B-C0D1E2F3A4B5",
+      "name" : "logs",
+      "root" : "file:///Users/me/code/logs/"
+    }
+  ],
+  "version" : 6,
+  "windows" : [
+    {
+      "frame" : {
+        "height" : 900,
+        "width" : 1400,
+        "x" : 10,
+        "y" : 20
+      },
+      "projects" : [
+        {
+          "diffs" : [
+            {
+              "commit" : {
+                "hash" : "a41c9e2f0b1d3c5e7f9a8b6c4d2e0f1a3b5c7d9e",
+                "path" : "app/Cart.php",
+                "subject" : "Add the cart"
+              }
+            },
+            {
+              "commit" : {
+                "hash" : "9b4f310e7c2d5a6b8e0f1a2b3c4d5e6f7a8b9c0d",
+                "parent" : "77aa5d3f1b9e7c5a3f1d9b7e5c3a1f8d6b4e2c0a",
+                "path" : "app/Order.php",
+                "subject" : "Merge orders"
+              }
+            },
+            {
+              "copy" : "file:///Users/me/code/shop-ws-1/",
+              "openedFrom" : "file:///Users/me/code/shop-ws-1/",
+              "path" : "app/Cart.php",
+              "preview" : true
+            }
+          ],
+          "mode" : "workspaces",
+          "places" : [
+            {
+              "diffs" : [
+                {
+                  "commit" : {
+                    "hash" : "9b4f310e7c2d5a6b8e0f1a2b3c4d5e6f7a8b9c0d",
+                    "path" : "app/Order.php",
+                    "subject" : "Merge orders"
+                  }
+                }
+              ],
+              "hostId" : "host-1",
+              "root" : "file:///home/me/shop/",
+              "selectedDiff" : 0,
+              "workspaces" : [
+
+              ]
+            }
+          ],
+          "review" : {
+            "target" : "file:///Users/me/code/shop-ws-1/"
+          },
+          "rightPanels" : [
+            "changes",
+            "ask"
+          ],
+          "root" : "file:///Users/me/code/shop/",
+          "selectedDiff" : 2,
+          "selectedWorkspace" : "file:///Users/me/code/shop-ws-1/",
+          "workspaces" : [
+            {
+              "path" : "file:///Users/me/code/shop-ws-1/",
+              "selectedTab" : 0,
+              "tabs" : [
+                {
+                  "content" : {
+                    "pane" : {
+                      "directory" : "file:///Users/me/code/shop-ws-1/",
+                      "kind" : "claude",
+                      "sessionID" : "sess-1"
+                    }
+                  },
+                  "title" : "Claude"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "selectedProject" : "file:///Users/me/code/shop/"
+    }
+  ]
+}
