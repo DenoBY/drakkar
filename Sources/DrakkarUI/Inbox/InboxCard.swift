@@ -551,8 +551,10 @@ final class InboxBodyView: FlippedView, MarkdownPreviewOwner {
     private var measured: (text: String, width: CGFloat)?
     private var text = ""
     private var measuring: Task<Void, Never>?
+    private var givingUp: Task<Void, Never>?
+    private static let loadLimit = Duration.seconds(6)
     var onHeightChange: (() -> Void)?
-    /// Told when the page has its height, or never will.
+    /// Told when the page has its height, or did not load in time: it may still tell its height later.
     var onSettled: (() -> Void)?
 
     /// Creates the page.
@@ -587,7 +589,17 @@ final class InboxBodyView: FlippedView, MarkdownPreviewOwner {
             line: nil
         )
         measure()
+        if !preview.isLoaded { settleWithoutPage() }
         return true
+    }
+
+    private func settleWithoutPage() {
+        givingUp?.cancel()
+        givingUp = Task { [weak self] in
+            try? await Task.sleep(for: Self.loadLimit)
+            guard !Task.isCancelled, let self, !preview.isLoaded else { return }
+            onSettled?()
+        }
     }
 
     private func measure() {
