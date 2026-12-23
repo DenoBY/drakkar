@@ -51,6 +51,7 @@ enum GitLogDetailsScenario {
             "Sources/DrakkarUI/Workspaces/SidebarParts.swift",
             "Sources/DrakkarUI/Workspaces/WorkspacesSidebar+Menus.swift",
             "Sources/DrakkarUI/Git/CommitDiffTabView.swift",
+            "Sources/DrakkarUI/Git/CommitDiffHeaderFit.swift",
             "Sources/DrakkarUI/Git/GitFeature.swift",
             "Sources/DrakkarState/Git/CommitFileTab.swift",
             "Sources/DrakkarState/Git/CommitFileDiff.swift",
