@@ -171,18 +171,6 @@ extension HostPlatform {
     }
 }
 
-/// Keeps a machine from sleeping on its own: its display may still turn off and its screen lock.
-package protocol SleepHold: Sendable {
-    /// Holds the machine awake until ``release()``; holding again only names the new reason.
-    ///
-    /// - Parameter reason: Why, in the engine's words, as the machine's list of what keeps it awake shows it.
-    /// - Returns: False when the machine refused the hold: it may sleep.
-    func hold(reason: String) -> Bool
-
-    /// Lets the machine sleep again; releasing when not held does nothing.
-    func release()
-}
-
 /// Tells what closing a machine's lid does, and when that may have changed.
 package protocol LidState: Sendable {
     /// What closing the lid does now; `nil` when the machine does not tell.

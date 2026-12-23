@@ -27,7 +27,7 @@ Code ported into DrakkarModel
 Icons
   Material Design icons (auto_fix_high)  material-design-icons-Apache-2.0.txt
   Material Icon Theme 5.39.0 ........... material-icon-theme-MIT.txt (file-type icons)
-  Lucide (file-diff, eye, eye-off) ..... lucide-ISC.txt
+  Lucide (file-diff, eye, eye-off, coffee) lucide-ISC.txt
   Feather (settings) ................... feather-MIT.txt
 
 Fonts

@@ -265,18 +265,18 @@ class Panel: NSView {
     }
 }
 
-/// A status bar of the Sessions mode: the Git log toggle, labels on the left, labels on the right and the corner of
-/// background activities last, as the project's bar.
+/// A status bar of the Sessions mode: the Git log toggle, labels on the left, labels on the right and the window's
+/// corner last, as the project's bar.
 class SessionsBarView: Panel {
     private var left: [TextLabel] = []
     private var right: [TextLabel] = []
-    private let tasks: ActivityCorner?
+    private let corner: StatusBarCorner?
 
-    /// - Parameter activities: The background activities its corner shows; `nil` for none.
-    init(activities: ActivityCenter?) {
-        tasks = activities.map(ActivityCorner.init(center:))
+    /// - Parameter app: What its corner shows; `nil` for none.
+    init(app: (any ProjectWindowApp)?) {
+        corner = app.map(StatusBarCorner.init(app:))
         super.init(fill: Theme.Color.surfaceTitlebar, edges: [.top])
-        if let tasks { addSubview(tasks) }
+        corner?.add(to: self)
     }
 
     /// Shows `left` from the left edge and `right` ending at the right edge.
@@ -308,10 +308,8 @@ class SessionsBarView: Panel {
             place(label, x: x, height: bounds.height, width: width)
             x += width + Dims.gap - Dims.labelSlack
         }
-        let barRight = bounds.width - Dims.padding
-        let tasksStart = tasks?.place(atRight: barRight, height: bounds.height) ?? barRight
         // A label's frame reaches half its slack past its text.
-        var end = tasksStart < barRight ? tasksStart - Dims.gap + Dims.labelSlack / 2 : barRight
+        var end = (corner?.place(in: self) ?? bounds.width - Dims.padding) + Dims.labelSlack / 2
         for label in right.reversed() {
             let width = label.fittingWidth
             place(label, x: end - width, height: bounds.height, width: width)

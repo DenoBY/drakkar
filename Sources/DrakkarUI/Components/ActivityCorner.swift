@@ -18,8 +18,8 @@ enum ActivityCornerMetrics {
 /// The corner of the status bar while background activities run: the main one's bar and, with two or more, their
 /// count; its tooltip names the main one, and a click opens the list of all of them (``ActivityPopover``).
 ///
-/// It is the last item on the right of every status bar and never gives way: a bar places it with
-/// ``place(atRight:height:)`` and lays its own items out left of what it returns.
+/// It stands at the right of every status bar and never gives way: a bar places it with ``place(atRight:height:)``, a
+/// project window's through ``StatusBarCorner``, and lays its own items out left of what it returns.
 final class ActivityCorner: PressControl {
     private let center: ActivityCenter
     private let bar = ActivityBar()

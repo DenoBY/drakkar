@@ -67,8 +67,8 @@ package final class SidebarView: Surface {
 }
 
 /// The status bar: where the active tab runs (not for this Mac's main checkout), its branch when it is not the title
-/// bar's, the focused agent's model and limits, the focused pane's grid while it resizes, the shell, and the corner of
-/// background activities.
+/// bar's, the focused agent's model and limits, the focused pane's grid while it resizes, a commit file's path and
+/// hash, and the corner every bar of the window has (``StatusBarCorner``).
 ///
 /// In a narrow window the items give way in the order of ``UsageBarFit``; the corner never does.
 package final class StatusBarView: Surface {
@@ -79,8 +79,8 @@ package final class StatusBarView: Surface {
     /// layout cuts it in the middle when the bar is short.
     private var locationPath = ""
     private let gridLabel = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
-    private let shellLabel = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
-    /// The tab of a commit's file: the file's path left of the commit's hash, where a terminal tab has its shell.
+    private let commitLabel = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+    /// The tab of a commit's file: the file's path left of the commit's hash.
     private let commitFileLabel = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     /// The tab of a diff: its file, relative to the copy, after the branch as a file tab's bar has its path.
     private let fileLabel = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
@@ -94,17 +94,16 @@ package final class StatusBarView: Surface {
     private var lastGrid: (pane: ObjectIdentifier, grid: TerminalGrid)?
     private var gridHider: Timer?
     private var showsGrid = false
-    /// The background activities, last on the right.
-    private let tasks: ActivityCorner?
+    private let corner: StatusBarCorner?
 
     /// Creates the bar for `project`.
     package init(project: ProjectStore) {
         self.project = project
-        tasks = project.windowApp.map { ActivityCorner(center: $0.activitiesApp.activities) }
+        corner = project.windowApp.map(StatusBarCorner.init(app:))
         super.init(background: Theme.Color.surfaceTitlebar)
         dividers = [.top]
-        [location, branch, usageLabel, gridLabel, shellLabel, commitFileLabel, fileLabel].forEach(addSubview)
-        if let tasks { addSubview(tasks) }
+        [location, branch, usageLabel, gridLabel, commitLabel, commitFileLabel, fileLabel].forEach(addSubview)
+        corner?.add(to: self)
         loop = ObservationLoop { [weak self] in self?.render() }
     }
 
@@ -132,11 +131,8 @@ package final class StatusBarView: Surface {
         // without git.
         branch.attributedStringValue = project.repository.hasRepositories ? NSAttributedString() : Self.noGit
         trackResize(of: tab?.focusedPane)
-        // The grid and the shell belong to terminal tabs.
         let commitFile = project.viewState.mode == .workspaces ? tab?.commitFile : nil
-        shellLabel.stringValue =
-            diff.map { $0.commit.map { GitText.short($0.hash) } ?? "" } ?? commitFile?.shortHash
-            ?? PaneView.shellName(project.windowApp?.settings.shell)
+        commitLabel.stringValue = (diff?.commit).map { GitText.short($0.hash) } ?? commitFile?.shortHash ?? ""
         commitFileLabel.stringValue = commitFile?.path ?? ""
         if let grid = tab?.focusedPane?.terminalGrid, showsGrid {
             gridLabel.stringValue = "\(grid.columns)×\(grid.rows)"
@@ -210,12 +206,10 @@ package final class StatusBarView: Surface {
             ceil((text as NSString).size(withAttributes: [.font: font]).width) + Dims.labelSlack
         }
         // The corner keeps its place in the narrowest bar; the rest share what is left of it.
-        let barRight = bounds.width - Dims.statusPadding
-        let tasksStart = tasks?.place(atRight: barRight, height: height) ?? barRight
-        let tasksRoom = tasksStart < barRight ? barRight - tasksStart + Dims.statusGap : 0
+        let itemsEnd = corner?.place(in: self) ?? bounds.width - Dims.statusPadding
         let after = [branch].filter { !$0.attributedStringValue.string.isEmpty }
         let afterWidth = after.reduce(0) { $0 + $1.fittingWidth + gap }
-        let shell = [shellLabel, commitFileLabel, gridLabel].filter { !$0.stringValue.isEmpty }
+        let details = [commitLabel, commitFileLabel, gridLabel].filter { !$0.stringValue.isEmpty }
         // A usage with nothing ticked or reported takes no place; without one nothing gives way to it.
         let now = Date()
         let usage = self.usage.flatMap { usage in
@@ -224,21 +218,21 @@ package final class StatusBarView: Surface {
         let fit =
             usage.map { usage in
                 UsageBarFit.fit(
-                    available: bounds.width - 2 * Dims.statusPadding - tasksRoom,
+                    available: itemsEnd - Dims.statusPadding,
                     left: (locationPath.isEmpty
                         ? 0 : measure(StatusBarFit.shortenings(of: locationPath).last ?? locationPath))
                         + afterWidth,
-                    shell: shell.reduce(0) { $0 + $1.fittingWidth + gap }
+                    details: details.reduce(0) { $0 + $1.fittingWidth + gap }
                 ) { fold in
                     let pieces = UsageText.pieces(usage.report, parts: usage.parts, fold: fold, now: now)
                     return measure(pieces.map(\.text).joined()) + gap
                 }
             } ?? UsageBarFit()
         // A label's frame reaches half its slack past its text.
-        var right = tasksRoom > 0 ? tasksStart - Dims.statusGap + Dims.labelSlack / 2 : barRight
-        for label in shell {
-            label.isHidden = !fit.showsShell
-            guard fit.showsShell else { continue }
+        var right = itemsEnd + Dims.labelSlack / 2
+        for label in details {
+            label.isHidden = !fit.showsDetails
+            guard fit.showsDetails else { continue }
             let width = label.fittingWidth
             place(label, x: right - width, height: height, width: width)
             right -= width + gap

@@ -59,7 +59,12 @@ enum StoreAssembly {
         services.serverTerminals = serverTerminals
         services.machineCache = FileMachineCache(folder: folder)
         return Launched(
-            store: AppStore(services: services, thisMac: host, commandShortcut: Keymap.keys(ofNamed:in:)),
+            store: AppStore(
+                services: services,
+                thisMac: host,
+                screenHold: PowerAssertionHold(keeping: .screen, log: { DrakkarLog(.system).error($0) }),
+                commandShortcut: Keymap.keys(ofNamed:in:)
+            ),
             host: host,
             hooks: hooks,
             claude: claude,

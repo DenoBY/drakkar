@@ -18,6 +18,8 @@ package enum Icon: Sendable, CaseIterable {
     case eye, eyeOff, lock, symlink, gear, worktree, unlock, warning, info, noLineBreak, magicWand
     case backlog, label, chevronLeft, chevronUp, bell, scratch, inbox, replace, alert
     case archive, play, stop, question, list, ring
+    /// A cup with two lines of steam: this Mac's screen kept on, in the status bar.
+    case coffee
     /// A speech bubble with a question mark: the Ask button of the right rail.
     case ask
     /// The sort arrows of a table's header.
@@ -177,6 +179,9 @@ package enum Icon: Sendable, CaseIterable {
         case .archive: "M3 4h18v4H3zM5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8M10 12h4"
         case .play: "M8 5.5v13l10.5-6.5z"
         case .stop: "M7 7h10v10H7z"
+        // Lucide `coffee` with two lines of steam (ISC, notice in `Licenses/lucide-ISC.txt`).
+        case .coffee:
+            "M8 2v2.5M12 2v2.5M16 8a1 1 0 0 1 1 1v8a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1h14a4 4 0 1 1 0 8h-1"
         case .question:
             "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.5 9.2a2.6 2.6 0 0 1 5 .9c0 1.7-2.5 2.2-2.5 3.9M12 17h.01"
         case .ask:

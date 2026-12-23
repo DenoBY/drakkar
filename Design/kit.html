@@ -209,6 +209,10 @@
   .codechip .rm { display: flex; align-items: center; justify-content: center; width: 16px; height: 16px; margin-left: -6px; color: var(--text-muted); }
   .statusbar { flex: none; display: flex; align-items: center; gap: 18px; height: 26px; padding: 0 14px; background: var(--surface-titlebar); border-top: 1px solid var(--border-divider); font: 400 var(--text-mono-small-size)/16px var(--font-mono); color: var(--text-muted); white-space: nowrap; }
   .statusbar .push { margin-left: auto; }
+  .awake { display: inline-flex; align-items: center; height: 20px; margin: 0 -6px 0 -14px; padding: 0 6px; border-radius: var(--radius-xs); color: var(--text-muted); }
+  .awake .ic { width: 14px; height: 14px; }
+  .awake:hover { background: var(--surface-selected); color: var(--text-body); }
+  .awake.on, .awake.on:hover { color: var(--accent-text); }
 
   /* ── Buttons: 30 tall, radius 6. Primary pads 14, the rest 12 ── */
   .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: var(--radius-sm); font-size: var(--text-row-size); white-space: nowrap; color: var(--text-body); }
@@ -561,6 +565,7 @@
   <symbol id="i-rollback" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5M4 9h11a5 5 0 0 1 0 10h-4"/></symbol>
   <symbol id="i-worktree" viewBox="0 0 24 24"><path d="M8 5a2 2 0 1 1-4 0 2 2 0 0 1 4 0M20 5a2 2 0 1 1-4 0 2 2 0 0 1 4 0M14 19a2 2 0 1 1-4 0 2 2 0 0 1 4 0M6 7v1a4 4 0 0 0 4 4h4a4 4 0 0 0 4-4V7M12 12v5"/></symbol>
   <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 9.5a6 6 0 0 1 12 0c0 4.6 1.3 6.9 2.4 8H3.6C4.7 16.4 6 14.1 6 9.5ZM10 20.6a2.3 2.3 0 0 0 4 0"/></symbol>
+  <symbol id="i-coffee" viewBox="0 0 24 24"><path d="M8 2v2.5M12 2v2.5M16 8a1 1 0 0 1 1 1v8a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1h14a4 4 0 1 1 0 8h-1"/></symbol>
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
   <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
   <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
@@ -620,7 +625,7 @@
   <!-- ═══════════════════════════════════════════════════════════════ -->
   <section class="kb" id="window">
     <div class="kb-label"><h2>Window</h2><span class="id">KIT: window</span></div>
-    <ul class="kb-note"><li>Title bar 40: traffic lights, project tabs (the active one on <code>surface-chrome</code>), «+»; on the right only the branch and the bell.</li><li>Left rail 40: Workspaces, Sessions, Backlog at the top; Scratch, Inbox, Git log at the bottom, 4 apart.</li><li>Sidebar 280 — only in Workspaces.</li><li>Tab strip 36; the active tab is <code>surface-terminal</code> with a 2 px <code>accent</code> line on top.</li><li>Pane header 26.</li><li>Right rail — only in Workspaces: Files ⇧⌘E, Changes (the review icon, no key of its own; none in a folder without git), Ask ⇧⌘A, 4 apart. Changes and Ask open and close each by itself, both <code>surface-selected</code> while shown, and are kept for the next launch; Files takes the column alone and is hidden at launch. An answer that came while Ask is hidden — a <code>done</code> dot on its button.</li><li>Right column (window-ask): either panel alone takes its height; both share it, Changes on top, 45% by default, a <code>border-control</code> line between them to drag. At least 220 and 230: in a window too low for both Ask takes the whole column and the Changes button turns to <code>surface-selected-inactive</code> (class <code>on-hidden</code>) until Ask closes. Width 320 with Changes alone (280–560), 380 with Ask (300–560), 280 with Files.</li><li>Status bar 26, mono-small: location, <code>⎇ branch → target</code>; on the right the model and usage, the pane grid (only while resizing), the shell.</li><li>The first row of the rails, the sidebar and area headers sits on the tab strip's line (<code>padding-top: 3.5px</code>).</li><li>With no room for the sidebar beside the column, the sidebar goes until Changes and Ask close.</li><li>Ask panel on <code>surface-sidebar</code>: header 36: the title — the first question, 13 medium, cut — with <code>⌄</code> opens the conversations menu (block menu); <code>+</code> New conversation; no ×. Messages 14 apart, the last at the bottom: a question — <code>surface-chrome</code> box, radius 8, its sent chips on top; an answer — markdown 13/20, <code>path:line</code> links <code>code-link</code>. At the bottom: the live chip, the field 64 (<code>accent</code> with the keyboard), <code>↵ ask · ⇧↵ new line · Esc to code</code>; no buttons. While the answer is under way, a line under the messages: spinner 12, 8, <code>Thinking…</code> or <code>Reading files…</code> (no file names), <code>Stop</code> at the right.</li><li>Code chip 22, radius 4, mono-small, a file icon 13: sent — solid <code>border-control</code>; live (the selection now, goes with the next question) — dashed, <code>Selection ·</code> caption, × 16 at its end; nothing selected — the open file, without the caption; no open file, or × pressed — no chip.</li></ul>
+    <ul class="kb-note"><li>Title bar 40: traffic lights, project tabs (the active one on <code>surface-chrome</code>), «+»; on the right only the branch and the bell.</li><li>Left rail 40: Workspaces, Sessions, Backlog at the top; Scratch, Inbox, Git log at the bottom, 4 apart.</li><li>Sidebar 280 — only in Workspaces.</li><li>Tab strip 36; the active tab is <code>surface-terminal</code> with a 2 px <code>accent</code> line on top.</li><li>Pane header 26.</li><li>Right rail — only in Workspaces: Files ⇧⌘E, Changes (the review icon, no key of its own; none in a folder without git), Ask ⇧⌘A, 4 apart. Changes and Ask open and close each by itself, both <code>surface-selected</code> while shown, and are kept for the next launch; Files takes the column alone and is hidden at launch. An answer that came while Ask is hidden — a <code>done</code> dot on its button.</li><li>Right column (window-ask): either panel alone takes its height; both share it, Changes on top, 45% by default, a <code>border-control</code> line between them to drag. At least 220 and 230: in a window too low for both Ask takes the whole column and the Changes button turns to <code>surface-selected-inactive</code> (class <code>on-hidden</code>) until Ask closes. Width 320 with Changes alone (280–560), 380 with Ask (300–560), 280 with Files.</li><li>Status bar 26, mono-small: location, <code>⎇ branch → target</code>; on the right the model and usage, the pane grid (only while resizing), then the cup, 10 after the text and in every mode: keeps the Mac's screen on, <code>accent-text</code> while it does, only the colour changes.</li><li>The first row of the rails, the sidebar and area headers sits on the tab strip's line (<code>padding-top: 3.5px</code>).</li><li>With no room for the sidebar beside the column, the sidebar goes until Changes and Ask close.</li><li>Ask panel on <code>surface-sidebar</code>: header 36: the title — the first question, 13 medium, cut — with <code>⌄</code> opens the conversations menu (block menu); <code>+</code> New conversation; no ×. Messages 14 apart, the last at the bottom: a question — <code>surface-chrome</code> box, radius 8, its sent chips on top; an answer — markdown 13/20, <code>path:line</code> links <code>code-link</code>. At the bottom: the live chip, the field 64 (<code>accent</code> with the keyboard), <code>↵ ask · ⇧↵ new line · Esc to code</code>; no buttons. While the answer is under way, a line under the messages: spinner 12, 8, <code>Thinking…</code> or <code>Reading files…</code> (no file names), <code>Stop</code> at the right.</li><li>Code chip 22, radius 4, mono-small, a file icon 13: sent — solid <code>border-control</code>; live (the selection now, goes with the next question) — dashed, <code>Selection ·</code> caption, × 16 at its end; nothing selected — the open file, without the caption; no open file, or × pressed — no chip.</li></ul>
     <div class="spec">
 <!-- KIT: window -->
 <div class="k win" style="width: 900px; height: 520px">
@@ -686,7 +691,7 @@
   <div class="statusbar">
     <span>~/.drakkar/worktrees/drakkar-1a2b3c4d/ws-1</span>
     <span><span style="color: var(--status-remote)">⎇</span> fix-reattach → main</span>
-    <span class="push">Opus 5.5 · medium · 4% of 1M</span><span>zsh</span>
+    <span class="push">Opus 5.5 · medium · 4% of 1M</span><button class="awake" title="Keep the screen on and this Mac awake"><svg class="ic"><use href="#i-coffee"/></svg></button>
   </div>
 </div>
 <!-- /KIT: window -->
@@ -787,6 +792,7 @@
   <div class="statusbar">
     <span>drakkar/.worktrees/fix-reattach</span>
     <span>daemon/conn.py</span>
+    <span class="push"></span><button class="awake on" title="The screen stays on until you click again"><svg class="ic"><use href="#i-coffee"/></svg></button>
   </div>
 </div>
 <!-- /KIT: window-ask -->

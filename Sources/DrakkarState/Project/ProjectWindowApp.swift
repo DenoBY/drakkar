@@ -11,6 +11,7 @@ package protocol ProjectWindowApp: ProjectScreensApp {
     var panelsApp: any ProjectPanelsApp { get }
     /// The deleted workspaces whose teardown failed.
     var teardownsApp: any ProjectTeardownsApp { get }
+    var screenAwake: ScreenAwake { get }
 }
 
 extension AppStore: ProjectWindowApp {

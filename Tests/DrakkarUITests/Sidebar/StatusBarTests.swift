@@ -59,17 +59,17 @@ struct StatusBarTests {
     func usageGivesWay() {
         let widths: [UsageFold: CGFloat] = [.none: 60, .effort: 54, .reset: 40, .window: 35, .style: 25, .model: 15]
         func fit(_ available: CGFloat) -> UsageBarFit {
-            UsageBarFit.fit(available: available, left: 10, shell: 12) { widths[$0] ?? 0 }
+            UsageBarFit.fit(available: available, left: 10, details: 12) { widths[$0] ?? 0 }
         }
-        #expect(fit(82) == UsageBarFit(showsShell: true, fold: .none))
-        #expect(fit(81) == UsageBarFit(showsShell: false, fold: .none))
-        #expect(fit(69) == UsageBarFit(showsShell: false, fold: .effort))
-        #expect(fit(63) == UsageBarFit(showsShell: false, fold: .reset))
-        #expect(fit(49) == UsageBarFit(showsShell: false, fold: .window))
-        #expect(fit(44) == UsageBarFit(showsShell: false, fold: .style))
-        #expect(fit(34) == UsageBarFit(showsShell: false, fold: .model))
+        #expect(fit(82) == UsageBarFit(showsDetails: true, fold: .none))
+        #expect(fit(81) == UsageBarFit(showsDetails: false, fold: .none))
+        #expect(fit(69) == UsageBarFit(showsDetails: false, fold: .effort))
+        #expect(fit(63) == UsageBarFit(showsDetails: false, fold: .reset))
+        #expect(fit(49) == UsageBarFit(showsDetails: false, fold: .window))
+        #expect(fit(44) == UsageBarFit(showsDetails: false, fold: .style))
+        #expect(fit(34) == UsageBarFit(showsDetails: false, fold: .model))
         // The shares never go, however narrow.
-        #expect(fit(5) == UsageBarFit(showsShell: false, fold: .model))
+        #expect(fit(5) == UsageBarFit(showsDetails: false, fold: .model))
     }
 
     @Test("Folded in a narrow bar, the usage keeps the shares in their colours")
@@ -85,8 +85,8 @@ struct StatusBarTests {
         let text: (UsageFold) -> String = { fold in
             UsageText.pieces(usage, parts: StatusBarParts(), fold: fold, now: now).map(\.text).joined()
         }
-        let fit = UsageBarFit.fit(available: 42, left: 0, shell: 20) { CGFloat(text($0).count) }
-        #expect(fit == UsageBarFit(showsShell: false, fold: .reset))
+        let fit = UsageBarFit.fit(available: 42, left: 0, details: 20) { CGFloat(text($0).count) }
+        #expect(fit == UsageBarFit(showsDetails: false, fold: .reset))
         #expect(text(fit.fold) == "Opus 5.5 (Concise) · 51% of 1M · week 100%")
         let shown = UsageText.attributed(
             UsageText.pieces(usage, parts: StatusBarParts(), fold: .model, now: now),

@@ -37,14 +37,13 @@ package final class FilesStatusBar: Surface {
     private var loop: ObservationLoop?
     /// The server of the place while it does not answer.
     private let offline: () -> OfflineMachine?
-    /// The background activities, last on the right.
-    private let tasks: ActivityCorner?
+    private let corner: StatusBarCorner?
 
     init(store: FilesStore, project: ProjectStore, offline: @escaping () -> OfflineMachine? = { nil }) {
         self.store = store
         self.project = project
         self.offline = offline
-        tasks = project.windowApp.map { ActivityCorner(center: $0.activitiesApp.activities) }
+        corner = project.windowApp.map(StatusBarCorner.init(app:))
         super.init(background: Theme.Color.surfaceTitlebar)
         dividers = [.top]
         server.onPress = { [weak self] in self?.explainServer() }
@@ -55,7 +54,7 @@ package final class FilesStatusBar: Surface {
         delimiter.onPress = { [weak self] in self?.showDelimiterMenu() }
         [copy, path, save, caret, language, format, server, info, tableSize, malformed, delimiter]
             .forEach(addSubview)
-        if let tasks { addSubview(tasks) }
+        corner?.add(to: self)
         loop = ObservationLoop { [weak self] in self?.render() }
     }
 
@@ -259,11 +258,9 @@ package final class FilesStatusBar: Surface {
         if !text { caret.isHidden = true }
         save.isHidden = !saves
         // The corner keeps its place in the narrowest bar; the rest share what is left of it.
-        let barRight = bounds.width - padding
-        let tasksStart = tasks?.place(atRight: barRight, height: height) ?? barRight
-        let tasksRoom = tasksStart < barRight ? barRight - tasksStart + FilesMetrics.statusGap : 0
+        let itemsEnd = corner?.place(in: self) ?? bounds.width - padding
         let widths = StatusBarWidths(
-            available: bounds.width - start - padding - tasksRoom,
+            available: itemsEnd - start,
             gap: gap,
             copy: copy.isHidden ? 0 : copy.fittingWidth,
             copyMinimum: copy.isHidden ? 0 : measure("⎇ …"),
@@ -285,7 +282,7 @@ package final class FilesStatusBar: Surface {
         language.toolTip = fit.showsFormat ? nil : format.stringValue
 
         // A label's frame reaches half its inset past its text.
-        var right = tasksRoom > 0 ? tasksStart - FilesMetrics.statusGap + DesignTokens.Space.s2 : barRight
+        var right = itemsEnd + DesignTokens.Space.s2
         if !server.isHidden {
             let width = server.fittingWidth
             server.frame = NSRect(x: right - width, y: 0, width: width, height: height)

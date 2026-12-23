@@ -40,7 +40,7 @@ final class InboxScreen: FlippedView, InboxCardActions {
         list = InboxListColumn(store: store)
         list.machines = hooks.machines
         pane = InboxTerminalPane(store: store, pool: pool, hooks: hooks)
-        statusBar = InboxStatusBar(activities: store.activities)
+        statusBar = InboxStatusBar(app: store)
         super.init(frame: .zero)
         list.onSelect = { [weak self] id in self?.select(id) }
         list.onMenu = { [weak self] id, event in self?.showRowMenu(of: id, at: event) }
@@ -721,7 +721,7 @@ final class InboxEmptyState: FlippedView {
     }
 }
 
-/// The status bar while the Inbox is open: where it is, its keys and the corner of background activities.
+/// The status bar while the Inbox is open: where it is, its keys and the window's corner.
 final class InboxStatusBar: Surface {
     private static let oneHints = [KeyHint("↑↓", "select"), KeyHint("Esc", "close")]
     private static let severalHints = [KeyHint("↑↓", "select"), KeyHint("⇧↑↓", "extend"), KeyHint("Esc", "close")]
@@ -732,13 +732,14 @@ final class InboxStatusBar: Surface {
     )
     private let hints = KeyHintLine(InboxStatusBar.oneHints)
     private var showsSeveral = false
-    private let tasks: ActivityCorner
+    private let corner: StatusBarCorner
 
-    init(activities: ActivityCenter) {
-        tasks = ActivityCorner(center: activities)
+    init(app: any ProjectWindowApp) {
+        corner = StatusBarCorner(app: app)
         super.init(background: Theme.Color.surfaceTitlebar)
         dividers = [.top]
-        [location, hints, tasks].forEach(addSubview)
+        [location, hints].forEach(addSubview)
+        corner.add(to: self)
     }
 
     @available(*, unavailable)
@@ -762,10 +763,7 @@ final class InboxStatusBar: Surface {
         typealias Dims = InboxMetrics
         let height = bounds.height
         place(location, x: Dims.barSide, height: height, width: location.fittingWidth)
-        let barRight = bounds.width - Dims.barSide
-        let tasksStart = tasks.place(atRight: barRight, height: height)
-        let right = tasksStart < barRight ? tasksStart - Metrics.statusBarGap : barRight
         let hintsWidth = hints.fittingWidth
-        hints.frame = NSRect(x: right - hintsWidth, y: 0, width: hintsWidth, height: height)
+        hints.frame = NSRect(x: corner.place(in: self) - hintsWidth, y: 0, width: hintsWidth, height: height)
     }
 }

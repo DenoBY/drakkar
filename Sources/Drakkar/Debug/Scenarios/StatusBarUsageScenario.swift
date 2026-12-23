@@ -5,14 +5,15 @@ import DrakkarModel
 import DrakkarState
 import DrakkarUI
 import Foundation
+import IOKit.pwr_mgt
 
 /// The focused claude's usage in the window's status bar, none for a shell; STATUS BAR in Settings.
 ///
-/// The model, effort, context and limits of the claude of a workspace stand before the shell, the tokens in the
-/// tooltip; a shell in focus leaves the bar as it was, with no count of panes. In the smallest window the copy's path
-/// is cut first and the shell gives way before the usage folds, its shares whole. Background tasks stand last in the
-/// right corner: one is a bar alone, three a bar and `3 tasks`, the user's Add to named first in the tooltip; the
-/// corner never gives way, in the smallest window too. Settings › Agents has no choice of the line under the prompt,
+/// The model, effort, context and limits of the claude of a workspace stand in the bar, the tokens in the tooltip; a
+/// shell in focus has no usage, no name of the shell and no count of panes. In the smallest window the copy's path is
+/// cut first, the usage's shares whole. The cup last in the right corner keeps the Mac's screen on until it is pressed
+/// again, in the other modes too. Background tasks stand left of it: one is a bar alone, three a bar and `3 tasks`, the
+/// user's Add to named first in the tooltip; the corner never gives way, in the smallest window too. Settings › Agents has no choice of the line under the prompt,
 /// only STATUS BAR with the parts, Cost not ticked.
 enum StatusBarUsageScenario {
     static let scenario = Scenario(
@@ -25,6 +26,10 @@ enum StatusBarUsageScenario {
             "Sources/DrakkarModel/Settings/StatusBarSettings.swift",
             "Sources/DrakkarUI/Sidebar/SidebarView.swift",
             "Sources/DrakkarUI/Components/ActivityCorner.swift",
+            "Sources/DrakkarUI/Components/StatusBarCorner.swift",
+            "Sources/DrakkarState/App/ScreenAwake.swift",
+            "Sources/DrakkarModel/Power/SleepHold.swift",
+            "Sources/DrakkarHostDarwin/PowerAssertionHold.swift",
             "Sources/DrakkarUI/Components/ActivityBar.swift",
         ),
         summary: "The focused claude's model and limits in the status bar, none for a shell; folded in a narrow "
@@ -65,7 +70,6 @@ enum StatusBarUsageScenario {
         func whole() -> String {
             UsageText.pieces(usage, parts: StatusBarParts(), now: Date()).map(\.text).joined()
         }
-        let shell = PaneView.shellName(s.app.store.settings.shell)
         try await s.step("Look at the status bar") {
         } expect: {
             let start = "Opus 5.5 (Concise) · high · 51% of 1M · 5h 12% → "
@@ -77,11 +81,32 @@ enum StatusBarUsageScenario {
                 "Opus 5.5 (Concise) · 514.8K of 1M tokens · effort high",
                 "the usage's tooltip"
             )
-            let shellLabel = try s.ui.label(shell, in: window, inside: try bar(in: window, s: s))
-            try s.check(label.frame.maxX <= shellLabel.frame.minX, "the usage before \(shell)", got: "\(label.frame)")
+            try requireLast(try cup(in: window, s: s), in: try bar(in: window, s: s), s: s)
             try s.check(s.ui.labels("1 pane", in: window).isEmpty, "no count of panes", got: "1 pane")
         }
         await s.shot("agent-in-focus", of: window)
+
+        try await s.step("Click the cup at the right of the status bar") {
+            try s.user.press(try cup(in: window, s: s))
+        } expect: {
+            try requireScreen(kept: true, s: s)
+        }
+        await s.shot("screen-kept-on", of: window)
+        try await s.step("Press ⌘3 (Backlog)") {
+            try s.user.press("3", .command, in: window)
+        } expect: {
+            try s.check(
+                (try cup(in: window, s: s)).accessibilityValue() as? Bool == true,
+                "the cup on in Backlog's bar",
+                got: "off"
+            )
+        }
+        try await s.step("Press ⌘1 (Workspaces) and click the cup again") {
+            try s.user.press("1", .command, in: window)
+            try s.user.press(try cup(in: window, s: s))
+        } expect: {
+            try requireScreen(kept: false, s: s)
+        }
 
         var tasks: [ActivityHandle] = []
         try await s.prepare("A sync of docs/ to HardBox runs in the background") {
@@ -102,7 +127,7 @@ enum StatusBarUsageScenario {
             let corner = try s.ui.activityCorner(in: window)
             try ScenarioCheckFailure.requireEqual(corner.toolTip, "Syncing docs/ to HardBox", "the corner's tooltip")
             try s.check(s.ui.labels("1 tasks", in: window).isEmpty, "a bar alone for one task", got: "a count")
-            try requireLast(corner, in: bar, s: s)
+            try requireLast(corner, before: try cup(in: window, s: s), in: bar, s: s)
         }
         try await s.prepare("Add to HardBox at 42% and an update of dev-1's host run too") {
             tasks.append(
@@ -136,7 +161,7 @@ enum StatusBarUsageScenario {
                 "Adding shop to HardBox · 42%\n+2 more",
                 "the corner's tooltip"
             )
-            try requireLast(corner, in: bar, s: s)
+            try requireLast(corner, before: try cup(in: window, s: s), in: bar, s: s)
             try ScenarioCheckFailure.requireEqual(
                 try usageLabel(in: window, s: s).stringValue,
                 whole(),
@@ -150,7 +175,9 @@ enum StatusBarUsageScenario {
         } expect: {
             try s.check(project.activeTab?.primaryKind == .shell, "a shell tab in front", got: "another tab")
             try s.check((try? usageLabel(in: window, s: s)) == nil, "no usage for a shell", got: "the usage")
-            _ = try s.ui.label(shell, in: window, inside: try bar(in: window, s: s))
+            let texts = UIProbe.subtree(try bar(in: window, s: s)).compactMap { ($0 as? NSTextField)?.stringValue }
+            let shell = PaneView.shellName(s.app.store.settings.shell)
+            try s.check(!texts.contains(shell), "no name of the shell", got: shell)
         }
         try await s.step("Press ⇧⌘[ (Previous Tab)") {
             try s.user.press("{", .command, in: window)
@@ -168,7 +195,7 @@ enum StatusBarUsageScenario {
             for share in ["51%", "5h 12%", "week 29%"] {
                 try s.check(shown.contains(share), "\(share) in the usage", got: shown)
             }
-            // The copy's path is cut first; only then do the shell and the usage give way.
+            // The copy's path is cut first; only then does the usage give way.
             let path = try s.found(
                 UIProbe.subtree(bar).compactMap { $0 as? NSTextField }.first {
                     !$0.isHidden && $0.stringValue.hasSuffix("ws-1")
@@ -180,13 +207,6 @@ enum StatusBarUsageScenario {
                 "the path cut",
                 got: path.stringValue
             )
-            if shown != whole() {
-                try s.check(
-                    !s.ui.labels(shell, in: window).contains { $0.isDescendant(of: bar) },
-                    "\(shell) given way before the usage folds",
-                    got: "\(shell) beside “\(shown)”"
-                )
-            }
             try s.check(
                 label.frame.width >= label.fittingWidth - 0.5 && label.frame.maxX <= bar.bounds.maxX,
                 "the usage whole in the bar",
@@ -207,7 +227,7 @@ enum StatusBarUsageScenario {
                 "3 tasks whole",
                 got: "\(count.frame.width) of \(count.fittingSize.width)"
             )
-            try requireLast(corner, in: bar, s: s)
+            try requireLast(corner, before: try cup(in: window, s: s), in: bar, s: s)
         }
         await s.shot("smallest-window", of: window)
 
@@ -252,13 +272,39 @@ enum StatusBarUsageScenario {
         try s.found(s.ui.views(in: window).compactMap { $0 as? StatusBarView }.first, "the status bar")
     }
 
-    /// Fails unless `corner` stands last in `bar`, inside its right padding, every text of the bar left of it.
-    private static func requireLast(_ corner: NSView, in bar: StatusBarView, s: ScenarioContext) throws {
+    /// The cup in the status bar on screen, whichever mode's it is.
+    private static func cup(in window: NSWindow, s: ScenarioContext) throws -> NSView {
+        try s.found(
+            s.ui.views(in: window).first { $0.accessibilityIdentifier() == "keepScreenOn" },
+            "the cup in the status bar"
+        )
+    }
+
+    /// Fails unless macOS counts Drakkar's hold of the screen as `kept` says.
+    private static func requireScreen(kept: Bool, s: ScenarioContext) throws {
+        var all: Unmanaged<CFDictionary>?
+        IOPMCopyAssertionsByProcess(&all)
+        let byProcess = all?.takeRetainedValue() as? [NSNumber: [[String: Any]]] ?? [:]
+        let own = byProcess[NSNumber(value: getpid())] ?? []
+        let types = own.compactMap { $0[kIOPMAssertionTypeKey] as? String }
+        let isKept = types.contains(kIOPMAssertPreventUserIdleDisplaySleep)
+        try s.check(isKept == kept, kept ? "the screen kept on" : "the screen let go", got: "\(types)")
+        try ScenarioCheckFailure.requireEqual(s.app.store.screenAwake.isOn, kept, "the switch")
+    }
+
+    /// Fails unless `corner` stands last in `bar`, or right before `cup`, every text of the bar left of it.
+    private static func requireLast(
+        _ corner: NSView,
+        before cup: NSView? = nil,
+        in bar: StatusBarView,
+        s: ScenarioContext
+    ) throws {
         let frame = bar.convert(corner.bounds, from: corner)
+        let end = cup.map { bar.convert($0.bounds, from: $0).minX + Metrics.statusBarPadding } ?? bar.bounds.maxX
         try s.check(
-            frame.maxX <= bar.bounds.maxX && frame.maxX >= bar.bounds.maxX - Metrics.statusBarPadding,
+            frame.maxX <= end && frame.maxX >= end - 2 * Metrics.statusBarPadding,
             "the corner at the right edge",
-            got: "\(frame) in \(bar.bounds)"
+            got: "\(frame) before \(end)"
         )
         let texts = UIProbe.subtree(bar).compactMap { $0 as? NSTextField }
             .filter { !$0.isHidden && !$0.stringValue.isEmpty && !$0.isDescendant(of: corner) }

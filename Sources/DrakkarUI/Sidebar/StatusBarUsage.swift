@@ -16,11 +16,11 @@ extension ContextLevel {
 
 /// What the window's status bar keeps of the focused agent's usage and its other items at its width.
 ///
-/// The copy's path is cut first, down to its folder (``StatusBarFit/shown(_:width:measure:)``); then the grid and the
-/// shell go; then the usage folds one step at a time (``UsageFold``). The shares of the context and the limits never
+/// The copy's path is cut first, down to its folder (``StatusBarFit/shown(_:width:measure:)``); then the grid and a
+/// commit's file go; then the usage folds one step at a time (``UsageFold``). The shares of the context and the limits never
 /// go.
 struct UsageBarFit: Equatable {
-    var showsShell = true
+    var showsDetails = true
     var fold = UsageFold.none
 
     /// Folds the bar.
@@ -28,21 +28,21 @@ struct UsageBarFit: Equatable {
     /// - Parameters:
     ///   - available: The room between the bar's paddings.
     ///   - left: The narrowest the left side gets: the copy's path at its shortest and the branch, each with its gap.
-    ///   - shell: The grid and the shell, each with its gap.
+    ///   - details: The grid, a commit's file and hash, each with its gap.
     ///   - usage: The usage's width at a fold, with its gap.
     /// - Returns: The first step at which the bar fits, or the last one.
     static func fit(
         available: CGFloat,
         left: CGFloat,
-        shell: CGFloat,
+        details: CGFloat,
         usage: (UsageFold) -> CGFloat
     ) -> UsageBarFit {
         var fit = UsageBarFit()
         func fits() -> Bool {
-            left + (fit.showsShell ? shell : 0) + usage(fit.fold) <= available
+            left + (fit.showsDetails ? details : 0) + usage(fit.fold) <= available
         }
         guard !fits() else { return fit }
-        fit.showsShell = false
+        fit.showsDetails = false
         for fold in UsageFold.allCases {
             fit.fold = fold
             if fits() { break }

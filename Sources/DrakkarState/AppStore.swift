@@ -70,6 +70,7 @@ package final class AppStore {
     @ObservationIgnored var tasks: [Task<Void, Never>] = []
     /// This Mac's host keeping the Mac awake while its own agents and automation runs work.
     @ObservationIgnored package let thisMacAwake: ThisMacAwake
+    package let screenAwake: ScreenAwake
     /// Deleted workspaces waiting in this Mac's trash, and those whose teardown failed.
     package let workspaceTrash: WorkspaceTrash
     /// Projects moved to the Trash or deleted on their server, and their purges.
@@ -95,8 +96,14 @@ package final class AppStore {
     /// - Parameters:
     ///   - services: The services the stores call.
     ///   - thisMac: This Mac's host, which only ``machines`` connects to.
+    ///   - screenHold: Keeps this Mac's screen on; `nil` leaves ``screenAwake`` off.
     ///   - commandShortcut: The shortcut a keymap gives a command a text names.
-    package init(services: StoreServices, thisMac: LocalHost, commandShortcut: @escaping CommandShortcut) {
+    package init(
+        services: StoreServices,
+        thisMac: LocalHost,
+        screenHold: (any SleepHold)? = nil,
+        commandShortcut: @escaping CommandShortcut
+    ) {
         let parts = AppStoreParts(services: services, thisMac: thisMac, commandShortcut: commandShortcut)
         let services = parts.services
         self.services = services
@@ -104,6 +111,7 @@ package final class AppStore {
         activities = parts.activities
         setupActivities = parts.setupActivities
         thisMacAwake = parts.thisMacAwake
+        screenAwake = ScreenAwake(hold: screenHold)
         noticeCenter = parts.noticeCenter
         flows = parts.flows
         scratch = parts.scratch
