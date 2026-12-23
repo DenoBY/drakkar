@@ -10,7 +10,8 @@ nonisolated enum ChangeBase: Sendable, Hashable {
     case untracked
     /// Git ignores the file: there is nothing to compare with, so no count and no bars.
     case ignored
-    /// The file at the compared revision; empty when the revision does not hold it.
+    case absent(against: String)
+    /// The file at the compared revision.
     ///
     /// `endsWithLineBreak` tells whether the file's last line has a line break after it, which
     /// ``LineChanges/lines(_:)`` leaves out.
@@ -62,8 +63,16 @@ nonisolated enum LineChanges {
         shouldStop: () -> Bool = { false }
     ) -> FileChangeSummary {
         let new = lines(buffer)
-        guard case .text(let old, let against, let oldEndsWithBreak) = base else {
+        let old: [String]
+        let against: String
+        let oldEndsWithBreak: Bool
+        switch base {
+        case .untracked, .ignored:
             return FileChangeSummary(additions: new.count, deletions: 0, against: FileChangeSummary.notInGit, lines: [])
+        case .absent(let revision):
+            return FileChangeSummary(additions: new.count, deletions: 0, against: revision, lines: [])
+        case .text(let lines, let revision, let endsWithLineBreak):
+            (old, against, oldEndsWithBreak) = (lines, revision, endsWithLineBreak)
         }
         var summary = FileChangeSummary(additions: 0, deletions: 0, against: against, lines: [])
         var nextOld = 0
