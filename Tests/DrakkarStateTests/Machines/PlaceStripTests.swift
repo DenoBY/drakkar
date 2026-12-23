@@ -63,7 +63,7 @@ struct PlaceStripTests {
         let macTab = project.tabState.newTab(.shell)
         let placeTab = place.tabState.newTab(.shell)
         _ = place.tabState.newTab(.shell)
-        project.viewState.show(.review)
+        project.viewState.show(.sessions)
 
         project.activate(try #require(project.strip.tabs.first { $0.tab === placeTab }))
         #expect(project.shownStore === place)
@@ -112,21 +112,44 @@ struct PlaceStripTests {
         await server.client.disconnect()
     }
 
-    @Test func projectOrChangesOfFilesStaysWhenAnotherPlaceIsShown() async throws {
+    @Test func changesAndAskStayWhenAnotherPlaceIsShown() async throws {
         let server = PlaceStoresTests.Server(workspaces: ["ring-buffer"])
         let harness = Harness(servers: server.parts)
         let project = await harness.open()
         let result = try await server.add(to: harness, project: project)
         server.answers(harness, result)
         let place = try #require(project.places.stores.first)
-        let services = FilesServices(files: FakeProjectFiles(), languageServers: { _ in NoLanguageServers() })
-        let macFiles = FilesStore(project: project, services: services)
-        let placeFiles = FilesStore(project: place, services: services)
+        #expect(await eventually { project.repository.hasRepositories && place.repository.hasRepositories })
 
-        placeFiles.filter = .changes
-        #expect(macFiles.filter == .changes)
-        macFiles.filter = .project
-        #expect(placeFiles.filter == .project)
+        place.viewState.showChangesPanel()
+        place.viewState.isAskPanelShown = true
+        #expect(project.viewState.isChangesPanelShown && project.viewState.isAskPanelShown)
+        project.viewState.toggleChangesPanel()
+        #expect(!place.viewState.isChangesPanelShown && place.viewState.isAskPanelShown)
+        await server.client.disconnect()
+    }
+
+    @Test func theStripHasOnePreviewTabWhicheverPlaceAFileOpensIn() async throws {
+        let server = PlaceStoresTests.Server(workspaces: ["ring-buffer"])
+        let harness = Harness(servers: server.parts)
+        let project = await harness.open()
+        let result = try await server.add(to: harness, project: project)
+        server.answers(harness, result)
+        let place = try #require(project.places.stores.first)
+        let kept = project.tabState.openCommitFile(
+            CommitFileTab(hash: "a41c9e2f00", path: "kept.py", subject: "Ring buffer"),
+            keeps: true
+        )
+        let macPreview = project.tabState.openCommitFile(
+            CommitFileTab(hash: "a41c9e2f00", path: "session.py", subject: "Ring buffer")
+        )
+        #expect(ids(project.strip.tabs.map(\.tab)) == ids([kept, macPreview]))
+
+        let placePreview = place.tabState.openCommitFile(
+            CommitFileTab(hash: "9b4f310e00", path: "README.md", subject: "Merge")
+        )
+        #expect(placePreview.isPreview)
+        #expect(ids(project.strip.tabs.map(\.tab)) == ids([kept, placePreview]))
         await server.client.disconnect()
     }
 

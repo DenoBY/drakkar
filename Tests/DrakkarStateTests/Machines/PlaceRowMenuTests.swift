@@ -70,7 +70,7 @@ struct PlaceRowMenuTests {
         let project = fixture.project
         let place = fixture.place
         let placeTab = place.tabState.newTab(.shell)
-        project.viewState.show(.review)
+        project.viewState.show(.sessions)
 
         #expect(place.tabState.clickRow(place.main) == .showedTab)
 

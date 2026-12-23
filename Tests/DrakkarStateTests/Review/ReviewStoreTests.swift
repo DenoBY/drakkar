@@ -10,7 +10,7 @@ import Testing
 @MainActor
 @Suite("Review store")
 struct ReviewStoreTests {
-    /// A project on the fakes with `copy` open in Review.
+    /// A project on the fakes with the changes of `copy` in the panel and their first file in the preview tab.
     private struct Reviewed {
         let harness: ReviewHarness
         let project: ProjectStore
@@ -25,33 +25,38 @@ struct ReviewStoreTests {
         let found = copy == "main" ? project.main : project.workspaces.first { $0.folderName == copy }
         guard let workspace = found else { return nil }
         review.review(workspace)
-        _ = await eventually { !review.isLoading && (review.selection != nil || review.files.isEmpty) }
+        _ = await review.showsFirstFile()
         return Reviewed(harness: harness, project: project, review: review, workspace: workspace)
     }
 
-    @Test("Review opens the Review mode without a tab and lists tracked and untracked changes")
-    func opensMode() async throws {
+    @Test("Review opens the Changes panel with tracked and untracked changes listed, and no file of them")
+    func opensPanel() async throws {
         var repository = ReviewRepository()
         repository.diffs = [modifiedDiff("daemon/conn.py")]
         repository.untracked = ["scratch.py", ".venv/bin/python"]
-        let setup = try #require(await reviewed(repository))
-        let project = setup.project
-        let review = setup.review
-        let workspace = setup.workspace
-        #expect(project.viewState.mode == .review)
-        #expect(project.tabs.allSatisfy { $0.content == .panes })
+        let harness = ReviewHarness(repository)
+        let (project, review) = await harness.open()
+        let workspace = try #require(project.workspaces.first)
+        project.viewState.show(.sessions)
+        review.review(workspace)
+        #expect(await eventually { !review.isLoading && !review.files.isEmpty })
+        #expect(project.viewState.mode == .workspaces)
+        #expect(project.viewState.isChangesPanelShown)
+        #expect(project.tabs.isEmpty)
         #expect(review.files.map(\.path) == ["daemon/conn.py", "scratch.py"])
         #expect(review.files.last?.additions == 2)
+        #expect(review.selectedPath == nil)
+        #expect(await review.showsFirstFile())
         #expect(review.selection?.file.path == "daemon/conn.py")
         #expect(review.selection?.newFileLines == ["one", "two"])
         review.review(project.main)
-        #expect(project.tabs.allSatisfy { $0.content == .panes })
+        #expect(project.tabs.compactMap(\.reviewDiff?.path) == ["daemon/conn.py"])
         #expect(review.target === project.main)
         #expect(workspace.isMerged == false)
     }
 
-    @Test("A requested file wins over the one the copy left selected, on the same and on another copy")
-    func requestedFileWins() async throws {
+    @Test("A file asked for opens in the preview tab, on the copy the panel shows and on another")
+    func requestedFile() async throws {
         var repository = ReviewRepository()
         repository.diffs = [modifiedDiff("a.py"), modifiedDiff("b.py")]
         let setup = try #require(await reviewed(repository))

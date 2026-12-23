@@ -96,7 +96,7 @@ struct ReviewPicturesTests {
         let harness = ReviewHarness(repository)
         let (project, review) = await harness.open()
         review.review(project.main)
-        _ = await eventually { !review.isLoading && review.selection != nil }
+        _ = await review.showsFirstFile()
         review.review(project.main, commit: commit(hash, "new logo"), file: "logo.png")
         #expect(await eventually { review.selection?.commit == hash && review.selection?.file.path == "logo.png" })
         #expect(review.selection?.pictures?.before == .bytes(Data(Self.old.utf8)))

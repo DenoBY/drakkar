@@ -35,12 +35,12 @@ struct CommitFileTabTests {
         return model.phase
     }
 
-    @Test("A file opens in a tab at the end of the strip; the same file of the commit again brings that tab forward")
+    @Test("A kept file has a tab at the end of the strip; the same file of the commit again brings that tab forward")
     func opensOnce() async throws {
         let (project, _) = await ReviewHarness(Self.repository).open()
         let shell = project.tabState.newTab(.shell)
         let file = CommitFileTab(commit: Self.shown, path: "daemon/session.py")
-        let tab = project.tabState.openCommitFile(file)
+        let tab = project.tabState.openCommitFile(file, keeps: true)
         #expect(project.openTabs.last === tab)
         #expect(project.activeTab === tab)
         #expect(tab.commitFile == file)
@@ -55,9 +55,13 @@ struct CommitFileTabTests {
     @Test("A file of a merge against another parent is another tab")
     func otherParent() async throws {
         let (project, _) = await ReviewHarness(Self.repository).open()
-        let first = project.tabState.openCommitFile(CommitFileTab(commit: Self.shown, path: "daemon/session.py"))
+        let first = project.tabState.openCommitFile(
+            CommitFileTab(commit: Self.shown, path: "daemon/session.py"),
+            keeps: true
+        )
         let second = project.tabState.openCommitFile(
-            CommitFileTab(commit: Self.shown, path: "daemon/session.py", parent: "p2")
+            CommitFileTab(commit: Self.shown, path: "daemon/session.py", parent: "p2"),
+            keeps: true
         )
         #expect(first !== second)
         #expect(second.commitFile?.parent == "p2")
@@ -123,12 +127,14 @@ struct CommitFileTabTests {
         let (project, _) = await harness.open()
         project.tabState.newTab(.shell)
         let merge = CommitFileTab(commit: Self.shown, path: "daemon/session.py", parent: "p2")
-        project.tabState.openCommitFile(CommitFileTab(commit: Self.shown, path: "daemon/ring_buffer.py"))
+        let buffer = CommitFileTab(commit: Self.shown, path: "daemon/ring_buffer.py")
+        project.tabState.openCommitFile(buffer, keeps: true)
         project.tabState.openCommitFile(merge)
         let state = harness.store.stateKeeper.snapshot()
         let saved = try #require(state.windows.first?.projects.first)
-        #expect(saved.commitDiffs?.map(\.path) == ["daemon/ring_buffer.py", "daemon/session.py"])
-        #expect(saved.selectedCommitDiff == 1)
+        #expect(saved.diffs?.map(\.content) == [.commit(buffer.layout), .commit(merge.layout)])
+        #expect(saved.diffs?.map(\.isPreview) == [false, true])
+        #expect(saved.selectedDiff == 1)
 
         let appState = FakeAppState()
         appState.saved.withLock { $0 = state }
@@ -137,6 +143,7 @@ struct CommitFileTabTests {
         let (restored, _) = await ReviewHarness(gone, root: harness.root, appState: appState).open()
         let files = restored.openTabs.compactMap(\.commitFile)
         #expect(files.map(\.path) == ["daemon/ring_buffer.py", "daemon/session.py"])
+        #expect(restored.openTabs.filter(\.isPreview).map(\.commitFile) == [merge])
         #expect(restored.activeTab?.commitFile == merge)
         #expect(restored.activeTab?.commitFile?.subject == Self.shown.subject)
         #expect(restored.openTabs.first?.content == .panes)
@@ -151,6 +158,6 @@ struct CommitFileTabTests {
         project.tabState.requestClose(tab)
         #expect(!project.tabs.contains { $0 === tab })
         #expect(project.activeTab === shell)
-        #expect(project.layout().commitDiffs == nil)
+        #expect(project.layout().diffs == nil)
     }
 }

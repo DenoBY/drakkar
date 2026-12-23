@@ -20,7 +20,7 @@ struct ReviewCommitTests {
         subject: "feat(daemon): ring buffer per session"
     )
 
-    /// Main reviewed on the fakes: `a.py` and `b.py` uncommitted, ``shown`` changing `daemon/session.py` and adding
+    /// Main reviewed on the fakes with `a.py` in the preview tab: `a.py` and `b.py` uncommitted, ``shown`` changing `daemon/session.py` and adding
     /// `daemon/ring_buffer.py`.
     private struct Reviewed {
         let harness: ReviewHarness
@@ -36,7 +36,7 @@ struct ReviewCommitTests {
         let harness = ReviewHarness(repository)
         let (project, review) = await harness.open()
         review.review(project.main)
-        guard await eventually({ !review.isLoading && review.selection != nil }) else { return nil }
+        guard await review.showsFirstFile() else { return nil }
         return Reviewed(harness: harness, project: project, review: review)
     }
 
@@ -56,7 +56,7 @@ struct ReviewCommitTests {
         #expect(await waitFor(review, file: "b.py"))
         review.review(project.main, commit: Self.shown, file: "daemon/ring_buffer.py")
         #expect(await waitFor(review, file: "daemon/ring_buffer.py"))
-        #expect(project.viewState.mode == .review)
+        #expect(project.viewState.isChangesPanelShown)
         #expect(review.shownCommit == Self.shown)
         #expect(review.files.map(\.path) == ["daemon/ring_buffer.py", "daemon/session.py"])
         #expect(review.selection?.commit == Self.hash)
@@ -68,18 +68,18 @@ struct ReviewCommitTests {
         #expect(!review.showsFooter)
     }
 
-    @Test("A definition shows in Review only in a changed file of the copy's own changes")
+    @Test("A definition shows in the diff only of a changed file of the copy's own changes")
     func showsChangedFile() async throws {
         let setup = try #require(await reviewed())
         let (project, review) = (setup.project, setup.review)
-        let copy = project.main.path
-        #expect(review.showsChangedFile("a.py", of: copy))
-        #expect(!review.showsChangedFile("c.py", of: copy))
-        #expect(!review.showsChangedFile("a.py", of: copy.appending(path: "other")))
+        let own = try #require(review.changes)
+        #expect(own.showsForDefinition("a.py"))
+        #expect(!own.showsForDefinition("c.py"))
         review.review(project.main, commit: Self.shown, file: "daemon/ring_buffer.py")
         #expect(await waitFor(review, file: "daemon/ring_buffer.py"))
-        #expect(!review.showsChangedFile("a.py", of: copy))
-        #expect(!review.showsChangedFile("daemon/ring_buffer.py", of: copy))
+        let commit = try #require(review.changes)
+        #expect(!commit.showsForDefinition("a.py"))
+        #expect(!commit.showsForDefinition("daemon/ring_buffer.py"))
     }
 
     @Test("A file of a merge's parent group opens the commit against that parent; another parent reads it again")
@@ -95,21 +95,27 @@ struct ReviewCommitTests {
         #expect(harness.git.state.withLock { $0.diffTargets }.last == .commit(Self.hash))
     }
 
-    @Test("× of the chip brings back the comparison and the file Review showed before the commit")
+    @Test("× of the chip brings back the copy's changes and comparison; the tab of the commit's file stays")
     func closeRestores() async throws {
         let setup = try #require(await reviewed())
         let (project, review) = (setup.project, setup.review)
         review.select("b.py")
         #expect(await waitFor(review, file: "b.py"))
         review.review(project.main, commit: Self.shown, file: nil)
-        #expect(await waitFor(review, file: "daemon/ring_buffer.py"))
+        #expect(await eventually { !review.isLoading })
+        #expect(project.activeTab?.reviewDiff?.path == "b.py")
         review.select("daemon/session.py")
-        #expect(await eventually { review.selection?.file.path == "daemon/session.py" })
+        #expect(await waitFor(review, file: "daemon/session.py"))
+        let tab = try #require(project.activeTab?.reviewDiff)
         review.closeCommit()
         #expect(review.shownCommit == nil)
         #expect(review.comparison == .uncommitted)
+        #expect(await eventually { !review.isLoading && review.files.map(\.path) == ["a.py", "b.py"] })
+        #expect(review.selectedPath == nil)
+        #expect(project.activeTab?.reviewDiff == tab)
+        #expect(review.changes(showing: tab)?.selection(of: "daemon/session.py")?.commit == Self.hash)
+        review.select("b.py")
         #expect(await waitFor(review, file: "b.py"))
-        #expect(review.files.map(\.path) == ["a.py", "b.py"])
         #expect(review.selection?.commit == nil)
     }
 
@@ -142,7 +148,7 @@ struct ReviewCommitTests {
         )
         harness.git.state.withLock { $0.commitDiffs[other.hash] = [modifiedDiff("README.md")] }
         review.review(project.main, commit: Self.shown, file: nil)
-        #expect(await waitFor(review, file: "daemon/ring_buffer.py"))
+        #expect(await eventually { !review.isLoading && review.files.count == 2 && review.shownCommit == Self.shown })
         review.review(project.main, commit: other, file: nil)
         #expect(await eventually { !review.isLoading && review.files.map(\.path) == ["README.md"] })
         #expect(review.shownCommit == other)

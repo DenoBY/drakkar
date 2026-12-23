@@ -154,6 +154,16 @@ struct GroupFinishTests {
         )
         #expect(setup.review.groupMergeBlock(of: setup.model) == .merged)
         #expect(setup.review.groupPushBlock(of: setup.model) == nil)
+        let summary = try #require(setup.review.groupMergedSummary(of: setup.model))
+        #expect(
+            setup.review.finishLine
+                == ReviewFinishLine(
+                    mark: .merged,
+                    text: "merged · \(summary)",
+                    hint: "merged · \(summary)",
+                    main: .delete
+                )
+        )
     }
 
     @Test("Delete after a squash removes the workspace: its branches are in their targets at the squashed tips")
@@ -293,6 +303,23 @@ struct GroupFinishTests {
         #expect(setup.review.groupConflict(of: setup.model)?.project == "web")
         #expect(setup.review.shownGroupConflict(of: setup.model)?.project == "web")
 
+        setup.review.review(setup.model)
+        #expect(await eventually { !setup.review.isLoading && setup.review.files.count == 2 })
+        var line = ReviewFinishLine(
+            mark: .conflict,
+            text: "Conflict",
+            hint: "Merge stopped: conflict in web/shared.txt · api not merged",
+            main: .askToResolve,
+            menu: [[.resolveMyself]]
+        )
+        #expect(setup.review.finishLine == line)
+        setup.review.notebook.addNote(path: "api/shared.txt", line: 1, onRemovedLine: false, code: "api", text: "Why?")
+        line.notes = 1
+        line.hint = "Merge stopped: conflict in web/shared.txt · api not merged · 1 note"
+        line.menu = [[.resolveMyself], [.copyNotes, .clearNotes]]
+        #expect(setup.review.finishLine == line)
+        setup.review.notebook.clearNotes()
+
         // Resolve myself goes on in web's own review, in its worktree.
         await setup.review.conflicts.resolveMyself()
 
@@ -312,6 +339,14 @@ struct GroupFinishTests {
             in: setup.worktree("web")
         )
         #expect(!merging.isEmpty)
+        // The stop in web takes the conflict's place in the line of the whole workspace.
+        await refresh(setup.root)
+        let stopped = try #require(setup.review.finishLine)
+        #expect(stopped.mark == .stopped)
+        #expect(stopped.text == "Merging · 1 conflict")
+        #expect(stopped.hint == "web · Merge of main in progress · 1 file with conflicts")
+        #expect(stopped.main == .resolveStop)
+        #expect(stopped.menu == [[.abortStop], [.delete]])
     }
 
     @Test("A merge that fails in the second project puts the first back where it was, its changes back after")

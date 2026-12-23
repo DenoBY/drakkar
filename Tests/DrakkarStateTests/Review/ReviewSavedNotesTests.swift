@@ -62,7 +62,7 @@ struct ReviewSavedNotesTests {
         let (project, review) = await harness.open()
         let fix = try #require(project.workspaces.first { $0.folderName == "fix" })
         review.review(fix)
-        #expect(await eventually { !review.isLoading && review.selection != nil })
+        #expect(await review.showsFirstFile())
         return Opened(project: project, review: review, fix: fix)
     }
 

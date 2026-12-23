@@ -80,7 +80,7 @@ struct ReviewRollbackTests {
         let found = copy == "main" ? project.main : project.workspaces.first { $0.folderName == copy }
         guard let workspace = found else { return nil }
         review.review(workspace)
-        _ = await eventually { !review.isLoading && review.selection != nil }
+        _ = await review.showsFirstFile()
         return Reviewed(harness: harness, project: project, review: review)
     }
 
@@ -156,7 +156,7 @@ struct ReviewRollbackTests {
         let harness = ReviewHarness(repository)
         let (project, review) = await harness.open()
         review.review(project.main)
-        _ = await eventually { !review.isLoading && review.selection != nil }
+        _ = await review.showsFirstFile()
         await review.beginRollback(.all)
         try #require(rollbackFacts(review)?.files.map(\.path).sorted() == ["new.py", "old.py"])
         await review.runRollback(["old.py"], deletingAdded: false)
@@ -216,7 +216,7 @@ struct ReviewRollbackTests {
     func workspaceUncommitted() async throws {
         let setup = try #require(await reviewed("fix"))
         setup.review.compare(.uncommitted)
-        _ = await eventually { !setup.review.isLoading && setup.review.selection != nil }
+        _ = await setup.review.showsFirstFile()
         await setup.review.beginRollback(.file("README.md"))
         let facts = try #require(rollbackFacts(setup.review))
         #expect(facts.revision == "HEAD")
@@ -263,7 +263,7 @@ struct ReviewRollbackTests {
         #expect(setup.review.showsFooter)
         let workspace = try #require(setup.project.workspaces.first)
         setup.review.pick(workspace)
-        _ = await eventually { !setup.review.isLoading && setup.review.selection != nil }
+        _ = await setup.review.showsFirstFile()
         #expect(setup.review.showsFooter)
     }
 }

@@ -9,8 +9,8 @@ struct ModeRailTests {
     func otherModeShowsPanel() async {
         let (project, _) = await ReviewHarness(ReviewRepository()).open()
         project.viewState.isSidebarHidden = true
-        project.viewState.pick(.review)
-        #expect(project.viewState.mode == .review)
+        project.viewState.pick(.backlog)
+        #expect(project.viewState.mode == .backlog)
         #expect(!project.viewState.isSidebarHidden)
     }
 
@@ -22,7 +22,7 @@ struct ModeRailTests {
         #expect(project.viewState.mode == .workspaces && project.viewState.isFilesPanelShown)
         project.viewState.toggleFilesPanel()
         #expect(!project.viewState.isFilesPanelShown)
-        project.viewState.pick(.review)
+        project.viewState.pick(.backlog)
         project.viewState.toggleFilesPanel()
         #expect(project.viewState.mode == .workspaces && project.viewState.isFilesPanelShown)
         project.viewState.pick(.sessions)
@@ -30,56 +30,38 @@ struct ModeRailTests {
         #expect(project.viewState.mode == .workspaces && project.viewState.isFilesPanelShown)
     }
 
-    @Test("Ask shows and hides in Workspaces and in Review; from another mode it goes to Workspaces with it shown")
+    @Test("Ask shows and hides in Workspaces; from another mode it goes to Workspaces with it shown")
     func askPanel() async {
         let (project, _) = await ReviewHarness(ReviewRepository()).open()
         #expect(!project.viewState.isAskPanelShown)
         project.viewState.toggleAskPanel()
         #expect(project.viewState.mode == .workspaces && project.viewState.isAskPanelShown)
-        project.viewState.pick(.review)
-        #expect(project.viewState.isAskPanelShown)
         project.viewState.toggleAskPanel()
-        #expect(project.viewState.mode == .review && !project.viewState.isAskPanelShown)
+        #expect(project.viewState.mode == .workspaces && !project.viewState.isAskPanelShown)
         project.viewState.toggleAskPanel()
-        #expect(project.viewState.mode == .review && project.viewState.isAskPanelShown)
         project.viewState.pick(.backlog)
         project.viewState.toggleAskPanel()
         #expect(project.viewState.mode == .workspaces && project.viewState.isAskPanelShown)
     }
 
-    @Test("Files and Ask share one slot: showing one hides the other")
-    func oneRightPanel() async {
-        let (project, _) = await ReviewHarness(ReviewRepository()).open()
-        project.viewState.toggleFilesPanel()
-        project.viewState.toggleAskPanel()
-        #expect(project.viewState.isAskPanelShown && !project.viewState.isFilesPanelShown)
-        project.viewState.toggleFilesPanel()
-        #expect(project.viewState.isFilesPanelShown && !project.viewState.isAskPanelShown)
-        project.viewState.isFilesPanelShown = false
-        #expect(!project.viewState.isFilesPanelShown && !project.viewState.isAskPanelShown)
-        project.viewState.isAskPanelShown = true
-        project.viewState.isFilesPanelShown = false
-        #expect(project.viewState.isAskPanelShown)
-    }
-
     @Test("The side panel Ask hid for room comes back when Ask closes; one the user hid or showed meanwhile stays")
     func sidebarHiddenForAsk() async {
         let (project, _) = await ReviewHarness(ReviewRepository()).open()
-        project.viewState.hideSidebarForAsk()
+        project.viewState.hideSidebarForColumn()
         #expect(!project.viewState.isSidebarHidden)
         project.viewState.toggleAskPanel()
-        project.viewState.hideSidebarForAsk()
+        project.viewState.hideSidebarForColumn()
         #expect(project.viewState.isSidebarHidden)
         project.viewState.toggleAskPanel()
         #expect(!project.viewState.isAskPanelShown && !project.viewState.isSidebarHidden)
 
         project.viewState.toggleAskPanel()
-        project.viewState.hideSidebarForAsk()
+        project.viewState.hideSidebarForColumn()
         project.viewState.toggleFilesPanel()
         #expect(project.viewState.isFilesPanelShown && !project.viewState.isSidebarHidden)
 
         project.viewState.toggleAskPanel()
-        project.viewState.hideSidebarForAsk()
+        project.viewState.hideSidebarForColumn()
         project.viewState.toggleSidebar()
         project.viewState.toggleSidebar()
         #expect(project.viewState.isSidebarHidden)
@@ -87,12 +69,11 @@ struct ModeRailTests {
         #expect(project.viewState.isSidebarHidden)
 
         project.viewState.toggleAskPanel()
-        project.viewState.hideSidebarForAsk()
-        project.viewState.pick(.review)
+        project.viewState.hideSidebarForColumn()
+        project.viewState.pick(.backlog)
         #expect(!project.viewState.isSidebarHidden)
-        project.viewState.hideSidebarForAsk()
-        project.viewState.toggleAskPanel()
-        #expect(project.viewState.mode == .review && !project.viewState.isSidebarHidden)
+        project.viewState.hideSidebarForColumn()
+        #expect(!project.viewState.isSidebarHidden)
     }
 
     @Test("Picking the current mode with a panel hides and shows the panel")
@@ -116,15 +97,5 @@ struct ModeRailTests {
             project.viewState.toggleSidebar()
             #expect(!project.viewState.isSidebarHidden)
         }
-    }
-
-    @Test("Review in a folder without git changes neither the mode nor the panel")
-    func reviewWithoutGit() async {
-        let (project, _) = await ReviewHarness(ReviewRepository()).open()
-        project.repository = .plainFolder
-        project.viewState.isSidebarHidden = true
-        project.viewState.pick(.review)
-        #expect(project.viewState.mode == .workspaces)
-        #expect(project.viewState.isSidebarHidden)
     }
 }

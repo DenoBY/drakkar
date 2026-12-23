@@ -1,6 +1,7 @@
 import AppKit
 import DrakkarCore
 import DrakkarModel
+import DrakkarState
 import DrakkarTestSupport
 import Testing
 
@@ -40,12 +41,13 @@ private final class Definitions: DiffDefinitionProvider {
     var asked: [BufferPosition] = []
     var opened: [(position: BufferPosition, quietly: Bool)] = []
 
-    /// Why the server cannot be asked yet; `nil` while it can.
-    var wait: String?
+    /// Whether the server can be asked, and why it cannot; a provider may have nothing to say.
+    var canAsk = true
+    var refusal: DefinitionRefusal?
 
-    func diffViewCanAskDefinitions(_ diffView: DiffView) -> Bool { wait == nil }
+    func diffViewCanAskDefinitions(_ diffView: DiffView) -> Bool { canAsk }
 
-    func diffViewDefinitionsWait(_ diffView: DiffView) -> String? { wait }
+    func diffViewDefinitionRefusal(_ diffView: DiffView) -> DefinitionRefusal? { refusal }
 
     func diffView(_ diffView: DiffView, hasDefinitionAt position: BufferPosition) async -> Bool {
         asked.append(position)
@@ -121,7 +123,8 @@ struct DiffViewDefinitionTests {
     func serverStillIndexing() throws {
         let view = makeView()
         let definitions = Definitions()
-        definitions.wait = "pyright is still indexing"
+        definitions.canAsk = false
+        definitions.refusal = .waits(server: "pyright", isIndexing: true)
         view.definitions = definitions
         let stop = try point(of: .new(51), 4..<8, in: view)
 
@@ -136,9 +139,45 @@ struct DiffViewDefinitionTests {
         #expect(definitions.asked.isEmpty)
         #expect(view.picks.cursor == nil)
 
-        definitions.wait = nil
+        definitions.canAsk = true
+        definitions.refusal = nil
         view.hoverDefinition(at: stop, flags: .command)
         #expect(view.content.toolTip == nil)
+    }
+
+    @Test(
+        "A reason that waiting does not end stays out of the tooltip; a ⌘-click takes it and picks nothing",
+        arguments: [
+            DefinitionRefusal.noServer(server: "pyright", language: "Python"), .stopped(server: "pyright"),
+            .unsaved(file: "app.py"),
+        ]
+    )
+    func refusedForGood(refusal: DefinitionRefusal) throws {
+        let view = makeView()
+        let definitions = Definitions()
+        definitions.canAsk = false
+        definitions.refusal = refusal
+        view.definitions = definitions
+        let stop = try point(of: .new(51), 4..<8, in: view)
+        view.hoverDefinition(at: stop, flags: .command)
+        #expect(view.content.toolTip == nil)
+        view.handleMouse(.down, try commandClick(at: stop, in: view))
+        #expect(definitions.opened.isEmpty)
+        #expect(view.picks.cursor == nil)
+        withExtendedLifetime(definitions) {}
+    }
+
+    @Test("Without a server to ask and nothing to say a ⌘-click is a plain click")
+    func silentWithoutReason() throws {
+        let view = makeView()
+        let definitions = Definitions()
+        definitions.canAsk = false
+        view.definitions = definitions
+        let stop = try point(of: .new(51), 4..<8, in: view)
+        view.handleMouse(.down, try commandClick(at: stop, in: view))
+        #expect(definitions.opened.isEmpty)
+        #expect(view.picks.cursor != nil)
+        withExtendedLifetime(definitions) {}
     }
 
     @Test("A removed line, a commit's file and a diff without a provider have no links")

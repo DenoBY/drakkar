@@ -18,58 +18,63 @@ struct ReviewCompareSwitchTests {
         return found
     }
 
-    private static func laidOut(_ label: ReviewCompareLabel, width: CGFloat? = nil) -> ReviewCompareSwitch {
+    /// Wide enough for every word of these tests, as the panel is not.
+    private static let roomy: CGFloat = 800
+
+    private static func laidOut(_ label: ReviewCompareLabel, width: CGFloat = roomy) -> ReviewCompareSwitch {
         let control = ReviewCompareSwitch()
         control.show(.sinceBase, label: label)
-        let size = control.fittingSize
-        control.frame = NSRect(x: 0, y: 0, width: width ?? size.width, height: size.height)
+        control.frame = NSRect(x: 0, y: 0, width: width, height: SegmentedControl.Size.medium.height)
         control.layoutSubtreeIfNeeded()
         for view in control.subviews { view.layoutSubtreeIfNeeded() }
         return control
     }
 
-    @Test("It names both branches; without ▾ it is narrower by the chevron")
-    func namesBoth() {
+    @Test("It names both branches; ▾ stands beside them only when it opens the base list")
+    func namesBoth() throws {
+        func chevron(_ control: ReviewCompareSwitch) throws -> IconView {
+            let side = try #require(Self.labels(of: control)["main"]?.superview)
+            return try #require(side.subviews.compactMap { $0 as? IconView }.first)
+        }
         let opens = Self.laidOut(ReviewCompareLabel(branch: "feature/payments", base: "main", opensBaseList: true))
         let fixed = Self.laidOut(ReviewCompareLabel(branch: "feature/payments", base: "main", opensBaseList: false))
         #expect(opens.baseText == "feature/payments vs main")
-        #expect(fixed.fittingSize.width < opens.fittingSize.width)
+        #expect(try !chevron(opens).isHidden)
+        #expect(try chevron(fixed).isHidden)
     }
 
-    @Test("Narrower, the branch shortens in the middle first and the base stays whole")
+    @Test("Narrower, the branch shortens in the middle first, down to a few characters at each end; then the base")
     func branchShortensFirst() throws {
-        let label = ReviewCompareLabel(branch: "feature/payments-and-refunds", base: "develop", opensBaseList: true)
-        let whole = Self.laidOut(label)
-        let narrow = Self.laidOut(label, width: whole.fittingSize.width - 60)
-        let labels = Self.labels(of: narrow)
-        let branch = try #require(labels["feature/payments-and-refunds"])
-        let base = try #require(labels["develop"])
-        #expect(branch.lineBreakMode == .byTruncatingMiddle)
-        #expect(branch.frame.width < branch.fittingWidth)
-        #expect(base.frame.width >= base.fittingWidth)
-        #expect(narrow.minimumWidth < narrow.frame.width)
-    }
-
-    @Test("However narrow, the branch keeps a few characters at each end; a short one stays whole")
-    func branchKeepsItsEnds() throws {
-        let long = ReviewCompareLabel(
+        let label = ReviewCompareLabel(
             branch: "feature/payments-and-refunds",
             base: "origin/develop",
             opensBaseList: true
         )
-        let shortened = Self.laidOut(long, width: Self.laidOut(long).branchShortenedWidth)
-        let branch = try #require(Self.labels(of: shortened)["feature/payments-and-refunds"])
-        #expect(branch.frame.width < branch.fittingWidth)
-        #expect(branch.frame.width >= branch.middleShortenedWidth(keeping: 4))
+        var (shortensBranch, shortensBase) = (false, false)
+        for width in stride(from: Self.roomy, through: 280, by: -4) {
+            let labels = Self.labels(of: Self.laidOut(label, width: width))
+            let branch = try #require(labels["feature/payments-and-refunds"])
+            let base = try #require(labels["origin/develop"])
+            #expect(branch.lineBreakMode == .byTruncatingMiddle)
+            let least = branch.middleShortenedWidth(keeping: 4)
+            #expect(branch.frame.width >= least, "at \(width)")
+            shortensBranch = shortensBranch || branch.frame.width < branch.fittingWidth
+            guard base.frame.width < base.fittingWidth else { continue }
+            shortensBase = true
+            #expect(branch.frame.width <= max(least, branch.ellipsisWidth), "at \(width)")
+        }
+        #expect(shortensBranch && shortensBase)
+        let branch = try #require(Self.labels(of: Self.laidOut(label))["feature/payments-and-refunds"])
         #expect(branch.middleShortenedWidth(keeping: 4) > branch.ellipsisWidth * 4)
-        let narrowest = Self.laidOut(long, width: Self.laidOut(long).minimumWidth)
-        let least = try #require(Self.labels(of: narrowest)["feature/payments-and-refunds"])
-        #expect(least.frame.width >= least.middleShortenedWidth(keeping: 4))
+    }
 
-        let shortName = ReviewCompareLabel(branch: "master", base: "origin/master", opensBaseList: true)
-        let short = Self.laidOut(shortName, width: Self.laidOut(shortName).minimumWidth)
-        let whole = try #require(Self.labels(of: short)["master"])
-        #expect(whole.frame.width >= whole.fittingWidth)
+    @Test("A short branch stays whole however narrow the panel")
+    func shortBranchStaysWhole() throws {
+        let label = ReviewCompareLabel(branch: "master", base: "origin/master", opensBaseList: true)
+        for width in stride(from: Self.roomy, through: 200, by: -20) {
+            let branch = try #require(Self.labels(of: Self.laidOut(label, width: width))["master"])
+            #expect(branch.frame.width >= branch.fittingWidth, "at \(width)")
+        }
     }
 
     @Test("The hint of projects with different bases is the tooltip of the vs side")

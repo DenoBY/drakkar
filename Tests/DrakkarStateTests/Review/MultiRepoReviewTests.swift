@@ -157,8 +157,8 @@ struct MultiRepoReviewTests {
         #expect(rows.last == .unversioned(fileCount: 1))
         review.select("web/new.txt")
         #expect(await eventually { review.selection?.file.path == "web/new.txt" })
-        #expect(review.openUnversioned == [""])
-        #expect(review.shownFiles.map(\.path) == ["api/shared.txt", "web/new.txt"])
+        #expect(review.changes?.openUnversioned == [""])
+        #expect(review.changes?.shownFiles.map(\.path) == ["api/shared.txt", "web/new.txt"])
         let open = ReviewTree.groupedRows(review.files, projects: review.treeProjects, openUnversioned: [""])
         let web = try #require(review.treeProjects.first { $0.name == "web" })
         #expect(open.suffix(2).map(\.key) == [ReviewTreeRow.unversionedProjectKey("web/"), "web/new.txt"])
@@ -169,7 +169,7 @@ struct MultiRepoReviewTests {
         let picked = ReviewTree.groupedRows(
             review.files,
             projects: review.treeProjects,
-            openUnversioned: review.openUnversioned
+            openUnversioned: try #require(review.changes).openUnversioned
         )
         #expect(picked == [.unversioned(fileCount: 1, project: "web/")])
         review.pickProject(nil)
@@ -224,7 +224,7 @@ struct MultiRepoReviewTests {
         #expect(review.treeProjects.map(\.base) == ["release", "develop"])
     }
 
-    @Test("A project picked in the header is shown alone: its files, base and commits; the chip counts all")
+    @Test("A project picked in the panel is shown alone: its files, base and commits; the chip counts all")
     func pickedProject() async throws {
         let (disk, root) = try await plainRoot(["api", "web"])
         let web = disk.repo("ivroshe/web")
@@ -256,7 +256,7 @@ struct MultiRepoReviewTests {
 
         #expect(review.shownProject == "web/")
         #expect(review.files.map(\.path) == ["web/shared.txt"])
-        #expect(review.targetFiles.count == 2)
+        #expect(review.changes?.allFiles.count == 2)
         #expect(review.targetGroups.additions == 3)
         #expect(review.groups.additions == 2)
         #expect(review.treeProjects.map(\.name) == ["web"])
@@ -266,7 +266,6 @@ struct MultiRepoReviewTests {
         let developLabel = ReviewCompareLabel(branch: "feature/login", base: "develop", opensBaseList: true)
         #expect(review.compareLabel == developLabel)
         #expect(review.commitsAhead == 0)
-        #expect(await eventually { review.selection?.file.path == "web/shared.txt" })
 
         review.pickProject("api/")
         #expect(review.commitsAhead == 1)
@@ -281,7 +280,7 @@ struct MultiRepoReviewTests {
         #expect(await eventually { !review.isLoading && review.target === root.main })
         #expect(review.shownProject == nil)
         review.review(model)
-        #expect(await eventually { !review.isLoading && review.targetFiles.count == 2 })
+        #expect(await eventually { !review.isLoading && review.changes?.allFiles.count == 2 })
         #expect(review.shownProject == "api/")
         #expect(review.files.map(\.path) == ["api/shared.txt"])
         // A file of another project asked for shows with its project.
@@ -386,7 +385,7 @@ struct MultiRepoReviewTests {
         review.pickProject("web/")
 
         #expect(review.comparison == .uncommitted)
-        #expect(!review.canCompareWithBase)
+        #expect(review.changes?.canCompareWithBase == false)
         #expect(review.compareLabel == nil)
         #expect(review.files.map(\.path) == ["web/shared.txt"])
         review.compare(.sinceBase)

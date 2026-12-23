@@ -537,7 +537,7 @@ struct FilesStoreTests {
         await store.refresh(project.main.path)
     }
 
-    @Test("Project starts with every folder closed; revealing a file opens its folders and survives Changes")
+    @Test("The tree starts with every folder closed; revealing a file opens its folders")
     func collapsedByDefault() async {
         let (store, project) = await makeStore()
         await onDisk(["src/app/a.py", "src/c.py", "z.py"], store, project)
@@ -546,9 +546,6 @@ struct FilesStoreTests {
         #expect(
             await eventually { store.rows.map(\.id) == ["src/", "src/app/", "src/app/a.py", "src/c.py", "z.py"] }
         )
-        store.filter = .changes
-        store.filter = .project
-        #expect(store.rows.count == 5)
     }
 
     @Test("Showing a tab opens the folders above its file while the Files panel is shown")
