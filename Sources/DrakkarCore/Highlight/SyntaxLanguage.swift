@@ -448,3 +448,15 @@ extension SyntaxLanguage {
         injectedOnly.first { $0.name == name } ?? forFenceTag(name)
     }
 }
+
+extension SyntaxLanguage {
+    /// The language as people write it, for the status bar: `Python`, `TypeScript`.
+    package var displayName: String {
+        let names = [
+            "javascript": "JavaScript", "typescript": "TypeScript", "tsx": "TSX", "php": "PHP", "csharp": "C#",
+            "sql": "SQL", "json": "JSON", "yaml": "YAML", "toml": "TOML", "c": "C", "cpp": "C++", "html": "HTML",
+            "css": "CSS", "dotenv": ".env",
+        ]
+        return names[name] ?? name.prefix(1).uppercased() + name.dropFirst()
+    }
+}

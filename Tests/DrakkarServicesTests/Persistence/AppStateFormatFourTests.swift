@@ -33,7 +33,8 @@ struct AppStateFormatFourTests {
                             )
                         ],
                         selectedWorkspace: worktree,
-                        mode: "review"
+                        mode: "workspaces",
+                        rightPanels: ["changes"]
                     )
                 ],
                 selectedProject: root
@@ -233,8 +234,8 @@ struct AppStateFormatFourTests {
         try JSONDecoder().decode(JSONValue.self, from: Data(text.utf8))
     }
 
-    @Test("It reads into the window's state; the first save writes format 5 without the host's part, the old file kept")
-    func readsAndSavesFormatFive() async throws {
+    @Test("It reads into the window's state; the first save writes today's format without the host's part")
+    func readsAndSavesTodaysFormat() async throws {
         let folder = try TempFolder()
         _ = try folder.write(Self.formatFour, to: "state.json")
         let store = FileAppStateStore(folder: AppSupportFolder(url: folder.url))
@@ -242,13 +243,18 @@ struct AppStateFormatFourTests {
         #expect(window == Self.windowState)
         try await store.save(window)
 
-        guard case .object(var expected) = try Self.json(Self.formatFour) else {
+        // Review was a mode there: it opens as the Changes panel of Workspaces.
+        let panel = Self.formatFour.replacing(
+            #""mode" : "review","#,
+            with: #""mode" : "workspaces", "rightPanels" : ["changes"],"#
+        )
+        guard case .object(var expected) = try Self.json(panel) else {
             Issue.record("The sample is not an object")
             return
         }
         expected["projectPreferences"] = nil
         expected["workspaceGroups"] = nil
-        expected["version"] = .number(5)
+        expected["version"] = .number(6)
         #expect(try Self.json(Self.stateText(in: folder)) == .object(expected))
         let copy = folder.url.appending(path: "state.v4.json")
         #expect(try String(contentsOf: copy, encoding: .utf8) == Self.formatFour)
@@ -272,11 +278,11 @@ struct AppStateFormatFourTests {
         let folder = try TempFolder()
         let store = FileAppStateStore(folder: AppSupportFolder(url: folder.url))
         try await store.save(Self.windowState)
-        let newer = #"{"version": 6, "projects": [], "groups": [], "windows": []}"#
+        let newer = #"{"version": 7, "projects": [], "groups": [], "windows": []}"#
         let file = try folder.write(newer, to: "state.json")
         let path = file.path(percentEncoded: false)
 
-        await #expect(throws: PersistenceError.unsupportedVersion(path: path, version: 6)) {
+        await #expect(throws: PersistenceError.unsupportedVersion(path: path, version: 7)) {
             try await store.save(Self.windowState)
         }
         try await store.save(Self.windowState)
