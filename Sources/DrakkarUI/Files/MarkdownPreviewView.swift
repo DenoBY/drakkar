@@ -247,7 +247,8 @@ package final class MarkdownPreviewView: FlippedView, EditorMenuCommands, NSMenu
         call("drakkar.scrollToPosition(position)", ["position": scroller.doubleValue])
     }
 
-    /// Hands the wheel to the scroll view around: the page is as tall as its text and has nothing to scroll.
+    /// Hands the wheel to the scroll view around, but for a gesture sideways, which scrolls a wide code block or table:
+    /// the page is as tall as its text and has nothing else to scroll.
     func passScrollUp() {
         webView.passesScrollUp = true
     }
@@ -453,14 +454,30 @@ package final class MarkdownPreviewView: FlippedView, EditorMenuCommands, NSMenu
 
 /// The web view with the editor's find and save keys.
 private final class PreviewWebView: WKWebView {
-    /// True when the view around scrolls the page's text, and the page itself never does: the wheel goes there.
+    /// True when the view around scrolls the page's text, and the page itself only its wide blocks sideways.
     var passesScrollUp = false
+    private var gesture = WheelGesture()
+    private var eventsBeforeAxis: [NSEvent] = []
 
     override func scrollWheel(with event: NSEvent) {
-        if passesScrollUp, let outer = enclosingScrollView {
-            outer.scrollWheel(with: event)
-        } else {
-            super.scrollWheel(with: event)
+        guard passesScrollUp, let outer = enclosingScrollView else { return super.scrollWheel(with: event) }
+        eventsBeforeAxis.append(event)
+        let axis = gesture.axis(
+            of: WheelGesture.Move(
+                x: event.scrollingDeltaX,
+                y: event.scrollingDeltaY,
+                phase: event.phase,
+                momentum: event.momentumPhase
+            )
+        )
+        guard let axis else { return }
+        let events = eventsBeforeAxis
+        eventsBeforeAxis = []
+        for event in events {
+            switch axis {
+            case .horizontal: super.scrollWheel(with: event)
+            case .vertical: outer.scrollWheel(with: event)
+            }
         }
     }
 
