@@ -1,0 +1,139 @@
+#if DEBUG
+import AppKit
+import DrakkarCore
+import DrakkarModel
+import DrakkarState
+import DrakkarUI
+import Foundation
+
+enum AgentRequestsScenario {
+    static let scenario = Scenario(
+        block: .mcp,
+        covers: ScenarioPaths(
+            "Sources/DrakkarModel/Agents/AgentRequest.swift",
+            "Sources/DrakkarLocalFiles/AgentRequestsFile.swift",
+            "Sources/DrakkarState/AgentRequests/",
+            "Sources/DrakkarUI/Settings/SettingsAllowBox.swift",
+            "Sources/DrakkarModel/Flows/FlowRequest.swift",
+            "Sources/DrakkarServices/Flows/FileFlowStore+Requests.swift",
+            "Sources/DrakkarState/Flows/FlowsStore+Proposals.swift",
+            "Sources/DrakkarState/Flows/FlowToolBroker.swift",
+            "Sources/DrakkarHost/Tools/FlowTools.swift",
+        ).adding(Scenarios.notices),
+        summary: "A project's claude changes a rule of its flow with Drakkar's tools: the rule stays as it is, the "
+            + "notice says what claude wants, Show opens the box, Allow writes the change; its deletion of the rule is declined "
+            + "on the notice; a check it adds is allowed on the notice"
+    ) { s in
+        let repo = try await s.prepare("Make the repository backend on main") {
+            try await s.disk.makeGitRepository("backend")
+        }
+        let window = try await s.openProject(repo)
+        let project = try s.ui.project(at: repo)
+        var claude: PaneModel?
+        try await s.step("Choose File › New Claude Tab", within: .seconds(30)) {
+            try s.user.choose("File", "New Claude Tab", in: window)
+        } expect: {
+            claude = try s.runningClaude(in: project)
+        }
+        let pane = try s.found(claude, "the claude pane")
+        let windowID = try s.found(s.app.store.appWindows.window(of: project)?.id, "the window of backend")
+        try await s.prepare("Drakkar is in front, its window key") {
+            s.app.store.appWindows.isActive = true
+            s.app.store.appWindows.keyWindowID = windowID
+        }
+        // Settings is SwiftUI: its buttons are pressed through the accessibility tree, as VoiceOver does.
+        s.ui.exposeSwiftUIAccessibility()
+        try await flowLine(as: pane, window: window, s: s)
+    }
+
+    private static let rule = FlowLine(id: "use-tabs", title: "Use tabs", kind: .rule(text: "Indent with tabs."))
+
+    private static func flowLine(as pane: PaneModel, window: NSWindow, s: ScenarioContext) async throws {
+        let flows = s.app.store.flows
+        let slug = "mine"
+        try await s.prepare("The project's own flow Mine with the user's rule Use tabs") {
+            _ = try await ask(FlowMCPTools.flowSave, ["action": "create", "name": "Mine"], as: pane, s: s)
+            try await flows.saveLine(rule, in: slug, approvedByUser: true)
+        }
+
+        try await s.prepare("The agent changes the rule") {
+            let change: JSONValue = ["id": "use-tabs", "text": "Indent with 4 spaces."]
+            let answer = try await ask(FlowMCPTools.flowLineSave, change, as: pane, s: s)
+            try s.check(answer.text.contains("Not changed yet"), "an answer that it waits", got: answer.text)
+        }
+        let wantsChange = "claude wants to change a rule · Use tabs"
+        try await s.step("Look at the notice and at the rule") {
+        } expect: {
+            let notice = try s.notice(wantsChange, saying: "backend · main · waits for Allow", in: window)
+            _ = try s.ui.button("Decline", in: window, inside: notice)
+            try ScenarioCheckFailure.requireEqual(flows.flow(slug)?.line("use-tabs"), rule, "the rule, as it was")
+        }
+        await s.shot("flow-notice", of: window)
+
+        var shown: NSWindow?
+        try await s.step("Click Show") {
+            let notice = try s.notice(wantsChange, in: window)
+            try s.user.press(try s.ui.button("Show", in: window, inside: notice))
+        } expect: {
+            let settings = try s.ui.settingsWindow()
+            try ScenarioCheckFailure.requireEqual(
+                s.ui.texts(after: "Added", count: 1, in: settings),
+                ["Indent with 4 spaces."],
+                "what comes"
+            )
+            try ScenarioCheckFailure.requireEqual(
+                s.ui.texts(after: "Removed", count: 1, in: settings),
+                ["Indent with tabs."],
+                "what goes"
+            )
+            _ = try s.ui.accessibleButton("Decline", in: settings)
+            shown = settings
+        }
+        let settings = try s.found(shown, "the Settings window")
+        await s.shot("flow-box", of: settings)
+
+        try await s.step("Click Allow") {
+            try s.user.press(try s.ui.accessibleButton("Allow", in: settings))
+        } expect: {
+            let line = flows.flow(slug)?.line("use-tabs")
+            try ScenarioCheckFailure.requireEqual(line?.kind, .rule(text: "Indent with 4 spaces."), "the rule")
+            try s.check(s.ui.accessibleButtons("Allow", in: settings).isEmpty, "no Allow left", got: "an Allow")
+        }
+
+        try await s.prepare("The agent deletes the rule") {
+            _ = try await ask(FlowMCPTools.flowLineDelete, ["id": "use-tabs"], as: pane, s: s)
+        }
+        let wantsRemoval = "claude wants to remove a rule · Use tabs"
+        try await s.step("Click Decline on the notice") {
+            let notice = try s.notice(wantsRemoval, in: window)
+            try s.user.press(try s.ui.button("Decline", in: window, inside: notice))
+        } expect: {
+            try s.check(flows.requests.isEmpty, "nothing waits", got: "\(flows.requests.count) requests")
+            try s.check(flows.flow(slug)?.line("use-tabs") != nil, "the rule still there", got: "gone")
+        }
+
+        try await s.prepare("The agent adds a command run on each message") {
+            let check: JSONValue = [
+                "kind": "message-command", "title": "Status", "about": "Shows the status", "text": "git status",
+            ]
+            _ = try await ask(FlowMCPTools.flowLineSave, check, as: pane, s: s)
+        }
+        let wantsCheck = "claude wants to add a check · git status"
+        try await s.step("Click Allow on the notice") {
+            try s.check(flows.isAwaitingApproval("status", in: slug), "the check waiting", got: "not waiting")
+            let notice = try s.notice(wantsCheck, in: window)
+            try s.user.press(try s.ui.button("Allow", in: window, inside: notice))
+        } expect: {
+            try s.check(!flows.isAwaitingApproval("status", in: slug), "the check allowed", got: "still waiting")
+        }
+    }
+
+    private static func ask(_ tool: String, _ arguments: JSONValue, as pane: PaneModel, s: ScenarioContext) async throws
+        -> MCPToolResult
+    {
+        let answer = try await ConnectionCallScenario.call(tool, arguments, as: pane, s: s)
+        try s.check(!answer.isError, "an answer of \(tool)", got: answer.text)
+        return answer
+    }
+}
+#endif

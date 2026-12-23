@@ -275,16 +275,15 @@ final class RemoteScreensHarness {
             store.noticeCenter.post(.placeRemoved(removed), category: nil, in: .project(window))
             return
         }
-        var notice = FlowNotice(
-            windowID: window,
+        let notice = AgentRequestNotice(
+            id: UUID(),
+            subject: .flowLine(FlowLineRef(flow: "checks", line: "npm-test")),
             agent: .claude,
-            title: "claude added a check · npm test",
-            detail: "claude on dev-1",
-            flow: "checks",
-            change: UUID()
+            title: "claude wants to add a check · npm test",
+            place: "claude on dev-1",
+            machine: "dev-1"
         )
-        notice.machine = "dev-1"
-        store.noticeCenter.post(.flow([notice]), category: nil, in: .project(window))
+        store.noticeCenter.post(.agentRequest(notice), category: nil, in: .project(window))
     }
 
     /// A machine's news of remote-notice-<moved, restarted, signin> in the stack.

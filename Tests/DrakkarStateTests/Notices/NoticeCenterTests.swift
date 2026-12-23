@@ -95,7 +95,7 @@ struct NoticeCenterTests {
         )
     }
 
-    private func flow(_ title: String, line: String, allowing: Bool = false) -> NoticeContent {
+    private func flow(_ title: String, line: String) -> NoticeContent {
         .flow([
             FlowNotice(
                 windowID: UUID(),
@@ -104,7 +104,6 @@ struct NoticeCenterTests {
                 detail: "claude in drakkar · main",
                 flow: "strict-review",
                 line: line,
-                allowing: allowing ? FlowLine(id: line, title: "Run tests", kind: .rule(text: "Run tests")) : nil,
                 change: UUID()
             )
         ])
@@ -294,16 +293,23 @@ struct NoticeCenterTests {
 
     // MARK: - Allow
 
-    @Test("Notices with Allow never join, and a newer one about the line takes Allow off the older")
-    func allowIsNotJoined() {
-        let first = post(flow("claude added a check", line: "tests", allowing: true))
-        center.dismiss(first, reason: .closed)
-        post(flow("claude added a check", line: "tests", allowing: true))
-        post(flow("claude added a check", line: "tests", allowing: true))
-        #expect(stack.count == 2)
-        let line = FlowLineKey(flow: "strict-review", line: "tests")
-        #expect(stack.map { $0.content.offersAllow(of: line) } == [false, true])
-        #expect(center.history.first?.content.offersAllow(of: line) == false)
+    @Test("An agent's requests never join; a newer one about the same thing takes the older one's place")
+    func requestsAreNotJoined() {
+        func request(_ line: String) -> AgentRequestNotice {
+            AgentRequestNotice(
+                id: UUID(),
+                subject: .flowLine(FlowLineRef(flow: "strict-review", line: line)),
+                agent: .claude,
+                title: "claude wants to add a check",
+                place: "claude in drakkar · main"
+            )
+        }
+        let last = request("tests")
+        let other = request("lint")
+        post(.agentRequest(request("tests")))
+        post(.agentRequest(other))
+        post(.agentRequest(last))
+        #expect(stack.map(\.content) == [.agentRequest(other), .agentRequest(last)])
     }
 
     // MARK: - Hold

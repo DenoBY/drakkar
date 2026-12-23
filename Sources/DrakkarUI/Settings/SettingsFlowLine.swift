@@ -160,34 +160,15 @@ struct FlowPaneHead: View {
 }
 
 /// The yellow box of a flow item waiting for Allow: what changed, what it runs in its groups, when, and Allow.
-///
-/// What it runs scrolls inside the box when the pane has no room for all of it, so the editor and the footer under
-/// the box stay in sight.
 struct FlowAllowBox: View {
     var head: String
     var rows: [AllowRow]
     var when: String?
     var allow: () -> Void
-    /// The height of the rows laid out whole, the most the box gives them.
-    @State private var rowsHeight: CGFloat?
 
     var body: some View {
         SettingsAllowBox(head: head, allow: allow) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: AllowBoxMetrics.gap) {
-                    AllowBoxRows(rows: rows)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .onGeometryChange(for: CGFloat.self) {
-                    $0.size.height
-                } action: {
-                    rowsHeight = $0
-                }
-                .padding(.trailing, ScrollerMetrics.strip)
-                .chromeScrollers()
-            }
-            .padding(.trailing, -ScrollerMetrics.strip)
-            .frame(maxHeight: rowsHeight)
+            AllowBoxScrollingRows(rows: rows)
             if let when { AllowBoxCaption(text: when) }
         }
         .padding(FlowsSettingsMetrics.allowMargins)
@@ -259,7 +240,6 @@ private struct FlowLinePane: View {
 
     private var state: FlowsPageState { model.flowsPage }
     private var flows: FlowsStore { model.app.flows }
-    private var isWaiting: Bool { flows.isAwaitingApproval(line.id, in: flow.slug) }
     private var isSaved: Bool { flow.line(line.id) != nil }
 
     var body: some View {
@@ -276,7 +256,7 @@ private struct FlowLinePane: View {
             )
             .onAppear(perform: takeRename)
             .onChange(of: ui.renaming) { _, _ in takeRename() }
-            if isWaiting { FlowLineAllowBox(ui: ui, flows: flows, flow: flow, line: line) }
+            FlowLineAllowBoxes(ui: ui, flows: flows, flow: flow, line: line)
             // An open list of the fields hangs over the footer.
             fields.zIndex(1)
             footer.zIndex(model.openMenu == FlowMenu.history ? 2 : 0)
@@ -362,14 +342,16 @@ private struct FlowFilePane: View {
     var line: FlowLine
 
     private var flows: FlowsStore { model.app.flows }
-    private var isWaiting: Bool { flows.isAwaitingApproval(line.id, in: flow.slug) }
+    private var isWaiting: Bool {
+        flows.isAwaitingApproval(line.id, in: flow.slug) || flows.request(about: line.id, in: flow.slug) != nil
+    }
     private var hasProblem: Bool { model.flowsPage.problem?.line == line.id }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if isWaiting || hasProblem {
                 VStack(alignment: .leading, spacing: 0) {
-                    if isWaiting { FlowLineAllowBox(ui: ui, flows: flows, flow: flow, line: line) }
+                    FlowLineAllowBoxes(ui: ui, flows: flows, flow: flow, line: line)
                     FlowProblemLine(model: model, id: line.id)
                 }
                 .padding(.top, FlowsSettingsMetrics.paneHeadInsets.top)
@@ -381,19 +363,32 @@ private struct FlowFilePane: View {
     }
 }
 
-/// The yellow box of a line waiting for Allow.
-private struct FlowLineAllowBox: View {
+private struct FlowLineAllowBoxes: View {
     var ui: FlowsPageUI
     var flows: FlowsStore
     var flow: Flow
     var line: FlowLine
 
     var body: some View {
-        FlowAllowBox(
-            head: FlowsPage.allowHead(flows.waitReason(of: line.id, in: flow.slug), dialect: flows.dialect),
-            rows: FlowsPage.allowRows(of: line, loading: flows.loading),
-            when: FlowsPage.allowWhen(of: line, in: flow, dialect: flows.dialect)
-        ) { ui.actions.allow(line, in: flow.slug) }
+        let request = flows.request(about: line.id, in: flow.slug)
+        if request?.change.isAddition != true, flows.isAwaitingApproval(line.id, in: flow.slug) {
+            FlowAllowBox(
+                head: FlowsPage.allowHead(flows.waitReason(of: line.id, in: flow.slug), dialect: flows.dialect),
+                rows: FlowsPage.allowRows(of: line, loading: flows.loading),
+                when: FlowsPage.allowWhen(of: line, in: flow, dialect: flows.dialect)
+            ) { ui.actions.allow(line, in: flow.slug) }
+        }
+        if let request {
+            AgentRequestBox(
+                text: flows.requestText(request.change, over: line),
+                author: request.author,
+                rows: FlowsPage.requestRows(request, over: line, loading: flows.loading),
+                note: request.change.isAddition ? FlowsPage.allowWhen(of: line, in: flow, dialect: flows.dialect) : nil,
+                decline: { ui.actions.decline(request) },
+                allow: { ui.actions.allow(request, over: line) }
+            )
+            .padding(FlowsSettingsMetrics.allowMargins)
+        }
     }
 }
 

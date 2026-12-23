@@ -108,6 +108,20 @@ package final class FlowsPageActions {
         }
     }
 
+    @discardableResult
+    package func allow(_ shown: FlowRequest, over line: FlowLine) -> Task<Void, Never> {
+        saves.run { [self] in
+            await perform("allow", line: line.id) { [flows] in try await flows.allow(shown, over: line) }
+        }
+    }
+
+    @discardableResult
+    package func decline(_ shown: FlowRequest) -> Task<Void, Never> {
+        saves.run { [self] in
+            await perform("decline", line: shown.change.line) { [flows] in try await flows.decline(shown) }
+        }
+    }
+
     /// Adds a copy of line `id` after the flow's lines and selects it; a line waiting for Allow
     /// copies as waiting.
     @discardableResult
@@ -116,8 +130,13 @@ package final class FlowsPageActions {
             guard let flow = flows.flow(slug), let original = flow.line(id), !original.isPluginLine else { return }
             let copy = FlowsPage.duplicate(original, in: flow, reserved: flows.reservedNames)
             let approves = !flows.isAwaitingApproval(id, in: slug)
+            let adder = flows.request(about: id, in: slug).flatMap { $0.change.isAddition ? $0.author : nil }
             await perform("duplicate", line: id) { [flows, state] in
-                try await flows.saveLine(copy, in: slug, approvedByUser: approves)
+                if let adder {
+                    try await flows.ask(FlowRequest(by: adder, .init(flow: slug, line: copy.id, kind: .add(copy))))
+                } else {
+                    try await flows.saveLine(copy, in: slug, approvedByUser: approves)
+                }
                 state.showNew(copy, in: slug)
             }
         }

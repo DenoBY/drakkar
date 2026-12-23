@@ -22,6 +22,9 @@ package struct FlowsCopy: Sendable, Hashable, Codable {
     /// The slugs of the flows more than one project has as its own, sorted, which only the user changes; `nil` for
     /// none, and from a Mac that tells none.
     package var shared: [String]?
+    /// The agents' changes of lines that work, sorted, waiting for the user's Allow; `nil` for none, and from a Mac
+    /// that tells none.
+    package var requests: [FlowRequest]?
     /// The copy's version: the SHA-256 of what it holds, the same for the same flows on every machine.
     package var version: String
 
@@ -33,12 +36,14 @@ package struct FlowsCopy: Sendable, Hashable, Codable {
     ///   - defaultFlow: The flow of a project that names none.
     ///   - plugins: The imported plugins each flow links, by the flow's slug.
     ///   - shared: The flows more than one project has as its own.
+    ///   - requests: The agents' changes that wait for the user's Allow; a line one adds is in `awaiting`.
     package init(
         flows: [Flow],
         awaiting: Set<FlowLineRef>,
         defaultFlow: String?,
         plugins: [String: [FlowPluginLink]] = [:],
-        shared: Set<String> = []
+        shared: Set<String> = [],
+        requests: [FlowRequest] = []
     ) {
         self.flows = flows
         self.awaiting = awaiting.sorted { ($0.flow, $0.line) < ($1.flow, $1.line) }
@@ -46,6 +51,9 @@ package struct FlowsCopy: Sendable, Hashable, Codable {
         let linked = plugins.filter { !$0.value.isEmpty }
         self.plugins = linked.isEmpty ? nil : linked
         self.shared = shared.isEmpty ? nil : shared.sorted()
+        let changes = requests.filter { !$0.change.isAddition }
+            .sorted { ($0.change.flow, $0.change.line) < ($1.change.flow, $1.change.line) }
+        self.requests = changes.isEmpty ? nil : changes
         version = ""
         version = Self.version(of: self)
     }

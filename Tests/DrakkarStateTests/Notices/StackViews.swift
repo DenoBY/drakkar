@@ -193,6 +193,12 @@ extension FlowsStore {
         if case .flow(let notices) = notice.content { notices.last } else { nil }
     }
 
+    var requestNotices: [AgentRequestNotice] {
+        (app?.noticeCenter.stacks.values.flatMap(\.self) ?? []).compactMap {
+            if case .agentRequest(let notice) = $0.content { notice } else { nil }
+        }
+    }
+
     /// Closes the flow notice `id` with ×.
     func dismissNotice(id: UUID) {
         let shown = app?.noticeCenter.firstNotice { content in

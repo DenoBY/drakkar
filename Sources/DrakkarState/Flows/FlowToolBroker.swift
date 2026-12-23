@@ -9,8 +9,8 @@ import Foundation
 /// pane gets an error result. The host reads and checks over its copy of the flows, which the window first waits to
 /// reach it with the preferences that name each project's flow, told what only the window knows (`ToolContext`):
 /// whether the caller is the agent of Scratch, which reaches every flow, and the projects that chose each flow. A
-/// change the host checked the window applies as its agent's (``FlowsStore/applyAgentChange(_:by:scope:)``), so a line
-/// that runs something waits for the user's Allow, and answers with what it did. Nothing here runs git or touches
+/// change the host checked the window applies as its agent's (``FlowsStore/applyAgentChange(_:by:scope:)``), so it
+/// waits for the user's Allow, and answers with what it did. Nothing here runs git or touches
 /// files outside the flows (SEC-5).
 @MainActor
 final class FlowToolBroker {
@@ -72,23 +72,6 @@ extension AppStore: FlowToolApp {}
 
 /// The words of a flow notice.
 enum FlowChangeText {
-    /// `<agent> <verb> a <kind> · <name>`: `<agent> added a check · swift test`,
-    /// `<agent> changed a role · Reviewer`, `<agent> turned off a rule · Plan first`.
-    static func lineTitle(
-        _ line: FlowLine,
-        previous: FlowLine?,
-        agent: AgentKind,
-        loading: any FlowLoadCommands
-    ) -> String {
-        guard let previous else { return title(agent, "added", line: line, loading: loading) }
-        var switched = previous
-        switched.enabled = line.enabled
-        if switched == line {
-            return title(agent, line.enabled ? "turned on" : "turned off", line: line, loading: loading)
-        }
-        return title(agent, "changed", line: line, loading: loading)
-    }
-
     /// `<agent> <verb> a set · <name>`: `<agent> created a set · Planning`, `<agent> renamed a set · Plan`,
     /// `<agent> turned off a set · Planning`, `<agent> changed a set · Planning`.
     static func setTitle(_ set: FlowSet, previous: FlowSet?, agent: AgentKind) -> String {
@@ -103,11 +86,6 @@ enum FlowChangeText {
             verb = "created"
         }
         return "\(agent.name) \(verb) a set · \(set.name)"
-    }
-
-    /// `<agent> <verb> a <kind> · <name>` for `line`.
-    static func title(_ agent: AgentKind, _ verb: String, line: FlowLine, loading: any FlowLoadCommands) -> String {
-        "\(agent.name) \(verb) a \(noun(of: line)) · \(subject(of: line, loading: loading))"
     }
 
     /// Whether `title` shows all that an Allow of `line` approves, so its notice may offer Allow.
@@ -126,17 +104,17 @@ enum FlowChangeText {
 
     /// The longest notice title that offers Allow, in characters.
     ///
-    /// The title line is 276 pt of 13-point medium text; ASCII command text averages under 7 pt a
-    /// character, so 38 usually fit. Wide letters (`mmm`, `WWW`) may not: the window measures the
+    /// The title line is 276 pt of 13-point medium text; ASCII command text averages 6.5 pt a
+    /// character, so 42 usually fit. Wide letters (`mmm`, `WWW`) may not: the window measures the
     /// title too and leaves Allow out of one that would be cut (`NoticeView.titleFits`).
-    static let noticeTitleLimit = 38
+    static let noticeTitleLimit = 42
 
     /// The line's title, or its id without one.
     static func name(of line: FlowLine) -> String {
         line.title.isEmpty ? line.id : line.title
     }
 
-    private static func noun(of line: FlowLine) -> String {
+    static func noun(of line: FlowLine) -> String {
         switch line.kind {
         case .rule, .ruleWhenFits: "rule"
         case .skill: "skill"
@@ -148,7 +126,7 @@ enum FlowChangeText {
     }
 
     /// What a command line runs (`swift test`), else the line's title.
-    private static func subject(of line: FlowLine, loading: any FlowLoadCommands) -> String {
+    static func subject(of line: FlowLine, loading: any FlowLoadCommands) -> String {
         if case .rawHook = line.kind { return name(of: line) }
         return line.approvalText(inFlow: "", loading: loading) != nil ? FlowsPage.summary(of: line) : name(of: line)
     }

@@ -114,6 +114,7 @@ package final class NoticePresenter {
         switch notice.content {
         case .agent(let state): return agentFace(state, of: notice, inHistory: inHistory)
         case .backlog(let changes): return backlogFace(changes, of: notice, inHistory: inHistory)
+        case .agentRequest(let request): return requestFace(request, of: notice, inHistory: inHistory)
         case .flow(let changes): return flowFace(changes, of: notice, inHistory: inHistory)
         case .workspace(let shown): return workspaceFace(shown, of: notice, inHistory: inHistory)
         case .teardown(let shown): return teardownFace(shown, of: notice, inHistory: inHistory)
@@ -433,7 +434,38 @@ package final class NoticePresenter {
         return face
     }
 
-    /// `✻ claude added a check · swift test` with Allow, Show and Undo.
+    /// `✻ claude wants to add a check · swift test` with Allow, Decline and Show.
+    private func requestFace(_ request: AgentRequestNotice, of notice: Notice, inHistory: Bool) -> NoticeFace {
+        let words = notice.words
+        var face = NoticeFace(mark: .agent(request.agent), words)
+        // A server's agent has no tab in the window: its place is the agent and its machine, `claude on dev-1`.
+        if request.machine != nil { face.tab = words.author }
+        let show = open("Show", of: notice) { [weak self] in self?.show(request.subject) }
+        var actions = [show]
+        if !request.isProblem {
+            let decline = action("Decline", .change, of: notice) { [store] in Task { await store.decline(request) } }
+            actions = [decline, show]
+            // Allow makes what the title says, so the title must show it uncut: the view also leaves Allow out when
+            // the server's label or a history row's time take the room it needs.
+            if request.isWhole, NoticeView.titleFits(request.title) {
+                var allow = action("Allow", .change, of: notice) { [store] in Task { await store.allow(request) } }
+                allow.needsWholeTitle = true
+                actions.insert(allow, at: 0)
+            } else {
+                actions = [show, decline]
+            }
+        }
+        face.links = links(actions, of: notice, inHistory)
+        return face
+    }
+
+    private func show(_ subject: AgentRequestNotice.Subject) {
+        switch subject {
+        case .flowLine(let line): hooks?.perform(.showFlow(line.flow, line: line.line))
+        }
+    }
+
+    /// `✻ claude created a set · Planning` with Show and Undo.
     private func flowFace(_ changes: [FlowNotice], of notice: Notice, inHistory: Bool) -> NoticeFace {
         guard let last = changes.last else { return NoticeFace(mark: .agent(.defaultAgent), title: "") }
         let words = notice.words
@@ -441,16 +473,6 @@ package final class NoticePresenter {
         // A server's agent has no tab in the window: its place is the agent and its machine, `claude on dev-1`.
         if last.machine != nil { face.tab = words.author }
         var actions: [NoticeAction] = []
-        // Allow approves the command the title shows, so the title must show it uncut: the view also leaves Allow out
-        // when ×N, the server's label or a history row's time take the room it needs.
-        if last.awaitsAllow, NoticeView.titleFits(last.title) {
-            let tip = "Turns it on: Drakkar will run this command in every project with this flow"
-            var allow = action("Allow", .change, tip: tip, of: notice) { [store] in
-                Task { await store.flows.allow(last) }
-            }
-            allow.needsWholeTitle = true
-            actions.append(allow)
-        }
         actions.append(
             open("Show", of: notice) { [weak hooks] in hooks?.perform(.showFlow(last.flow, line: last.line)) }
         )

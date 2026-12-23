@@ -498,39 +498,24 @@ final class AppScreensHarness {
     /// revert and no Undo.
     private func showFlowNotices(in window: NSWindow?) {
         let source = NoticeSource(projectName: "drakkar", tabTitle: "fix-reattach", agent: .claude)
-        let check = FlowLine(
-            id: "tests",
-            title: "swift test",
-            kind: .finishCheck(FlowFinishCheck(condition: .filesChanged, action: .command("swift test")))
-        )
+        func request(_ line: String, _ title: String, isWhole: Bool = false) -> AgentRequestNotice {
+            AgentRequestNotice(
+                id: UUID(),
+                subject: .flowLine(FlowLineRef(flow: "strict-review", line: line)),
+                agent: .claude,
+                title: title,
+                place: "claude in drakkar · fix-reattach",
+                isWhole: isWhole
+            )
+        }
+        var problem = request("lint", "Couldn’t allow: it changed since it was shown")
+        problem.isProblem = true
         let notices = [
-            FlowNotice(
-                windowID: UUID(),
-                agent: .claude,
-                title: "claude added a check · swift test",
-                detail: "claude in drakkar · fix-reattach",
-                flow: "strict-review",
-                line: check.id,
-                allowing: check
-            ),
-            FlowNotice(
-                windowID: UUID(),
-                agent: .claude,
-                title: "claude changed a role · Reviewer",
-                detail: "claude in drakkar · fix-reattach",
-                flow: "strict-review",
-                line: "reviewer"
-            ),
-            FlowNotice(
-                windowID: UUID(),
-                agent: .claude,
-                title: "Couldn’t allow: it changed since it was shown",
-                detail: "look at it again",
-                flow: "strict-review",
-                isProblem: true
-            ),
+            request("tests", "claude wants to add a check · swift test", isWhole: true),
+            request("reviewer", "claude wants to change a role · Reviewer"),
+            problem,
         ]
-        showHeld(notices.map { .flow([$0]) }, from: source)
+        showHeld(notices.map { .agentRequest($0) }, from: source)
     }
 
     /// Posts `notices` to the Welcome window's stack as the app in front, oldest first, and holds the stack

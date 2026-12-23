@@ -15,6 +15,32 @@ struct FlowsPageTests {
         FlowLine(id: id, title: "", kind: .roleDone(FlowRoleDone(role: role, command: "swift build\nmore")))
     }
 
+    @Test("A change that waits lists every line of the file it adds and removes; a removal lists none")
+    func requestRows() {
+        let old = FlowLine(id: "tabs", title: "Tabs", kind: .rule(text: "Indent with tabs.\nAlways."))
+        var new = FlowLine(id: "tabs", title: "Tabs", kind: .rule(text: "Indent with spaces.\nAlways."))
+        new.enabled = false
+        let author = AgentChangeAuthor(agent: .claude, place: "shop · main", savedAt: .now)
+        let change = FlowRequest(by: author, .saving(new, in: "f"))
+        #expect(
+            FlowsPage.requestRows(change, over: old, loading: flowDialect) == [
+                AllowRow("enabled: false\nIndent with spaces.", in: .added),
+                AllowRow("enabled: true\nIndent with tabs.", in: .removed),
+            ]
+        )
+        let removal = FlowRequest(by: author, FlowLineChange(flow: "f", line: "tabs", kind: .delete))
+        #expect(FlowsPage.requestRows(removal, over: old, loading: flowDialect).isEmpty)
+        let addition = FlowRequest(by: author, FlowLineChange(flow: "f", line: "tabs", kind: .add(old)))
+        #expect(
+            FlowsPage.requestRows(addition, over: old, loading: flowDialect)
+                == [AllowRow("Indent with tabs.\nAlways.", in: .added)]
+        )
+
+        let flow = Flow(slug: "f", name: "F", lines: [old])
+        let row = FlowsPage.tree(of: flow, requests: ["tabs": change], dialect: flowDialect).first
+        #expect(row?.when == "change waits for Allow" && row?.isWaiting == true && row?.check == .on)
+    }
+
     @Test("A role holds its finish lines in the tree; one whose role is gone sits at the top after the roles")
     func roleRows() throws {
         let flow = Flow(

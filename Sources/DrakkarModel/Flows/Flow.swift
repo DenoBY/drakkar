@@ -222,23 +222,27 @@ package struct FlowSnapshot: Sendable, Hashable {
     /// Flows sorted by name.
     package var flows: [Flow]
     package var issues: [FlowIssue]
-    /// Lines that run something and whose current text the user has not allowed; Drakkar does not
-    /// run them.
+    /// Lines an agent added, and lines that run something and whose current text the user has not
+    /// allowed; none of them works.
     package var awaitingApproval: Set<FlowLineRef>
     /// Who wrote the current text of a line waiting for Allow, a ``FlowChange/mark``: an agent's raw
     /// value, `imported` or `outside`; a waiting line without one has no change Drakkar saw.
     package var changedBy: [FlowLineRef: String]
+    /// The agents' changes that wait for the user's Allow, by the line they change.
+    package var requests: [FlowLineRef: FlowRequest]
 
     package init(
         flows: [Flow] = [],
         issues: [FlowIssue] = [],
         awaitingApproval: Set<FlowLineRef> = [],
-        changedBy: [FlowLineRef: String] = [:]
+        changedBy: [FlowLineRef: String] = [:],
+        requests: [FlowLineRef: FlowRequest] = [:]
     ) {
         self.flows = flows
         self.issues = issues
         self.awaitingApproval = awaitingApproval
         self.changedBy = changedBy
+        self.requests = requests
     }
 
     /// Whether line `id` of `flow` waits for the user's Allow.

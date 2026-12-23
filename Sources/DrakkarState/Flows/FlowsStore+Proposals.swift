@@ -6,7 +6,7 @@ import Foundation
 // The changes of the flows the agents make with the flow tools: this Mac's window applies those its host checked for
 // its agents (``FlowsStore/applyAgentChange(_:by:scope:)``), and those the agents of a host asked for with no Mac
 // (`flows.proposals`), which the host keeps until the Mac takes them, the same way: with the same refusals, the same
-// wait for the user's Allow on a line that runs something, and the same notice with Allow and Undo.
+// wait for the user's Allow, and the same notice.
 extension FlowsStore {
     /// Applies the proposals of `host` that the store has not taken yet, then tells the host they are taken; one taken
     /// before that the host tells again is told taken again.
@@ -48,7 +48,10 @@ extension FlowsStore {
     }
 
     /// Applies `change` as one `author` made with the flow tools, as far as `scope` lets it: with the flow tools'
-    /// refusals, a line that runs something waiting for the user's Allow, remembered for Undo and shown as a notice.
+    /// refusals, and shown as a notice.
+    ///
+    /// Every change of a line waits for the user's answer (``AgentRequest``). Only what changes nothing an agent does is
+    /// made at once, with Undo: a flow or set created empty, copied for no project, or renamed.
     ///
     /// - Returns: What it did, which the agent's answer tells.
     /// - Throws: `FlowProposalRefusal` when the flow tools or the flows refuse it now.
@@ -89,28 +92,26 @@ extension FlowsStore {
     private func saveLine(_ proposed: FlowLine, in slug: String, by author: FlowChangeAuthor)
         async throws(FlowProposalRefusal) -> AppliedFlowChange
     {
-        let agent = author.agent
         let line = try Self.read(proposed, reserved: reservedNames)
         let existing = try flow(named: slug).line(line.id)
         try Self.check(line, replacing: existing)
-        guard line != existing else { return .answered(FlowToolAnswers.unchanged(flow: slug, "line", line.id)) }
-        try await perform { () throws(FlowStoreError) in
-            try await saveLine(line, in: slug, approvedByUser: false, changedBy: .agent(agent))
-        }
-        let undo = remember(.line(flow: slug, id: line.id, previous: existing, written: line), by: agent)
-        let title = FlowChangeText.lineTitle(line, previous: existing, agent: agent, loading: loading)
-        let waiting = isAwaitingApproval(line.id, in: slug)
-        let allowing = waiting && FlowChangeText.showsAllItRuns(line, title: title) ? line : nil
-        notify(title, by: author, flow: slug, line: line.id, allowing: allowing, undo: undo)
-        return .answered(
-            FlowToolAnswers.lineSaved(
-                flow: slug,
-                line: line.id,
-                created: existing == nil,
-                waiting: waiting,
-                allowOnNotice: allowing != nil
+        let pending = request(about: line.id, in: slug)
+        guard let existing, pending?.change.isAddition != true else {
+            guard line != existing else { return .answered(FlowToolAnswers.unchanged(flow: slug, "line", line.id)) }
+            let isWhole = try await ask(FlowLineChange(flow: slug, line: line.id, kind: .add(line)), over: line, author)
+            let created = existing == nil
+            return .answered(
+                FlowToolAnswers.lineAdded(flow: slug, line: line.id, created: created, allowOnNotice: isWhole)
             )
-        )
+        }
+        guard line != existing else {
+            if let pending {
+                try await perform { () throws(FlowStoreError) in try await decline(pending) }
+            }
+            return .answered(FlowToolAnswers.unchanged(flow: slug, "line", line.id))
+        }
+        try await ask(.saving(line, in: slug), over: existing, author)
+        return .answered(FlowToolAnswers.lineAsked(flow: slug, line: line.id))
     }
 
     private func deleteLine(_ id: String, in slug: String, by author: FlowChangeAuthor)
@@ -119,11 +120,52 @@ extension FlowsStore {
         guard let line = try flow(named: slug).line(id) else {
             throw FlowProposalRefusal("no line \(id)", failure: .noSuchLine(flow: slug, line: id))
         }
-        try await perform { () throws(FlowStoreError) in try await deleteLine(id, in: slug) }
-        let undo = remember(.line(flow: slug, id: id, previous: line, written: nil), by: author.agent)
-        let title = FlowChangeText.title(author.agent, "removed", line: line, loading: loading)
-        notify(title, by: author, flow: slug, line: id, undo: undo)
-        return .answered(FlowToolAnswers.lineDeleted(flow: slug, line: id))
+        if let pending = request(about: id, in: slug), pending.change.isAddition {
+            try await perform { () throws(FlowStoreError) in try await decline(pending) }
+            return .answered(FlowToolAnswers.lineDeleted(flow: slug, line: id))
+        }
+        try await ask(FlowLineChange(flow: slug, line: id, kind: .delete), over: line, author)
+        return .answered(FlowToolAnswers.lineAsked(flow: slug, line: id))
+    }
+
+    /// Keeps `change` of `line` for the user's answer and shows it, unless the same change waits already.
+    ///
+    /// - Returns: Whether the notice offers Allow.
+    @discardableResult
+    private func ask(_ change: FlowLineChange, over line: FlowLine, _ author: FlowChangeAuthor)
+        async throws(FlowProposalRefusal) -> Bool
+    {
+        let shown = change.proposed(over: line) ?? line
+        let title = requestText(change, over: line).title(
+            by: author.agent,
+            of: FlowChangeText.subject(of: shown, loading: loading)
+        )
+        let isWhole = change.isAddition && FlowChangeText.showsAllItRuns(shown, title: title)
+        guard request(about: change.line, in: change.flow)?.change != change else { return isWhole }
+        let machine: String? = if case .server(let name) = author.host { name } else { nil }
+        let origin = app?.requestOrigin(of: author.agent, agentID: author.agentID, machine: machine)
+        let request = FlowRequest(
+            by: AgentChangeAuthor(agent: author.agent, place: origin?.place ?? "", savedAt: .now),
+            change
+        )
+        try await perform { () throws(FlowStoreError) in try await ask(request) }
+        guard let app, let origin else { return isWhole }
+        let notice = AgentRequestNotice(
+            id: request.id,
+            subject: .flowLine(change.subject),
+            agent: author.agent,
+            title: title,
+            place: origin.words(of: author.agent),
+            isWhole: isWhole,
+            machine: origin.machine
+        )
+        app.noticeCenter.post(
+            .agentRequest(notice),
+            category: .projectChanged,
+            from: origin.source,
+            in: origin.window
+        )
+        return isWhole
     }
 
     private func saveSet(_ set: FlowSet, in slug: String, by author: FlowChangeAuthor)
@@ -258,62 +300,33 @@ extension FlowsStore {
         }
     }
 
-    /// Refuses a set the flow tools would not write: one turned on, which only the user does, and a new set with an
-    /// id lines already name, which would wake them.
+    /// Refuses a set the flow tools would not write: one turned on or off, which only the user does, and a new set
+    /// with an id lines already name, which would wake them.
     private static func check(_ set: FlowSet, replacing existing: FlowSet?, in flow: Flow) throws(FlowProposalRefusal) {
         if let existing {
-            if set.enabled, !existing.enabled { throw FlowProposalRefusal("a set turned on") }
+            if set.enabled != existing.enabled {
+                throw FlowProposalRefusal("a set turned on or off", answer: FlowToolAnswers.setSwitch)
+            }
         } else if flow.lines.contains(where: { $0.set == set.id }) {
             throw FlowProposalRefusal("a new set lines already name")
         }
     }
 
-    /// Shows the change of `author` as the notice of an agent's change: in the window of its tab for an agent of a
-    /// project of this Mac, in the front window for the agent of Scratch and for one of a server, named by its machine.
-    private func notify(
-        _ title: String,
-        by author: FlowChangeAuthor,
-        flow: String,
-        line: String? = nil,
-        allowing: FlowLine? = nil,
-        undo: UUID
-    ) {
-        guard let app else { return }
-        let agent = author.agent
-        var window = app.appNoticeWindow
-        var detail = agent.name
-        var source = NoticeSource.app
-        var server: String?
-        switch (author.host, author.agentID.flatMap(app.toolCaller(ofAgent:))) {
-        case (.server(let machine), _):
-            detail = "\(agent.name) on \(machine)"
-            server = machine
-        case (.thisMac, .project(let place)?):
-            // The place names the workspace (its branch's name), not the tab: a tab may be titled "flow: Mine".
-            let workspace = place.project.workspace(of: place.tab)
-            let name = workspace.isMain ? place.project.mainName : workspace.name
-            window = app.noticeWindow(for: place.project)
-            detail = "\(agent.name) in \(place.project.project.name) · \(name)"
-            source = place.project.noticeSource(of: place.tab, agent: agent)
-        case (.thisMac, .scratch?):
-            detail = "\(agent.name) in \(ScratchStore.name)"
-            source = .scratch(agent: agent)
-        case (.thisMac, nil):
-            break
-        }
-        guard case .project(let windowID)? = window else { return }
+    private func notify(_ title: String, by author: FlowChangeAuthor, flow: String, undo: UUID) {
+        let machine: String? = if case .server(let name) = author.host { name } else { nil }
+        guard let origin = app?.requestOrigin(of: author.agent, agentID: author.agentID, machine: machine),
+            case .project(let windowID)? = origin.window
+        else { return }
         var notice = FlowNotice(
             windowID: windowID,
-            agent: agent,
+            agent: author.agent,
             title: title,
-            detail: detail,
+            detail: origin.words(of: author.agent),
             flow: flow,
-            line: line,
-            allowing: allowing,
             change: undo
         )
-        notice.machine = server
-        show(notice, from: source)
+        notice.machine = machine
+        show(notice, from: origin.source)
     }
 
     private static let proposalLog = DrakkarLog(.flows)

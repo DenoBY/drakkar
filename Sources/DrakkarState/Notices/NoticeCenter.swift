@@ -99,6 +99,8 @@ package final class NoticeCenter {
         return history.first { matches($0.content) }
     }
 
+    func window(of id: UUID) -> NoticeWindow? { locate(id)?.0 }
+
     /// Returns true while the actions of `notice` can run: in the stack, or in the history until
     /// ``Notice/actionsUntil``, and never after an Undo, after work an action started went through, or once the
     /// thing they act on is gone.
@@ -163,7 +165,6 @@ package final class NoticeCenter {
     }
 
     private func take(_ notice: Notice, in window: NoticeWindow?, seen: Bool, at now: ContinuousClock.Instant) -> UUID {
-        if let line = notice.content.flowLine { withdrawAllow(of: line) }
         let shown = settings(of: notice.category)
         if isAppActive, shown.inWindow, !seen, let window {
             let placed = place(notice, in: window, at: now)
@@ -473,19 +474,6 @@ package final class NoticeCenter {
         row.countsAsMissed = row.countsAsMissed || (missed && !isHistoryOpen)
         history.insert(row, at: 0)
         return row.id
-    }
-
-    /// Takes Allow off every notice that offers it for `line`: a newer change of the line came, and Allow
-    /// approves only the text a notice shows.
-    private func withdrawAllow(of line: FlowLineKey) {
-        for (window, stack) in stacks {
-            for index in stack.indices where stack[index].content.offersAllow(of: line) {
-                stacks[window]?[index].content = stack[index].content.withoutAllow()
-            }
-        }
-        for index in history.indices where history[index].content.offersAllow(of: line) {
-            history[index].content = history[index].content.withoutAllow()
-        }
     }
 
     // MARK: - Timers

@@ -112,12 +112,33 @@ struct NoticeWordsTests {
         let problem = FlowNotice(
             windowID: UUID(),
             agent: .claude,
-            title: "Couldn’t allow: it changed since it was shown",
+            title: "Couldn’t undo: it changed since",
             detail: "look at it again",
             flow: "mine",
             isProblem: true
         )
         #expect(notice(.flow([problem])).words == NoticeWords(problem.title, "look at it again"))
+    }
+
+    @Test("An agent's request says it waits for Allow, unless its title says all and the notice offers it")
+    func agentRequest() {
+        func request(isWhole: Bool) -> AgentRequestNotice {
+            AgentRequestNotice(
+                id: UUID(),
+                subject: .flowLine(FlowLineRef(flow: "mine", line: "tabs")),
+                agent: .claude,
+                title: AgentRequestText(.change, "automation").title(by: .claude, of: "Morning logs"),
+                place: "claude in shop · main",
+                isWhole: isWhole
+            )
+        }
+        let told = notice(.agentRequest(request(isWhole: false)), from: Self.project)
+        #expect(told.words.title == "claude wants to change an automation · Morning logs")
+        #expect(told.words.text == "waits for Allow" && told.words.author == "claude in shop · main")
+        #expect(notice(.agentRequest(request(isWhole: true))).words.text == nil)
+        let removal = AgentRequestText(.remove, "check").head(hasRows: false)
+        #expect(removal.hasSuffix("It works as it is until you allow it."))
+        #expect(AgentRequestText(.add, "rule").head(hasRows: true).hasSuffix("It works only after you allow it:"))
     }
 
     private func workspaceNotice(_ kind: WorkspaceNotice.Kind, of project: String) -> WorkspaceNotice {

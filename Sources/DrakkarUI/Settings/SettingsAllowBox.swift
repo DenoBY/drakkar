@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 import SwiftUI
 
@@ -22,6 +23,7 @@ enum AllowBoxMetrics {
 struct SettingsAllowBox<Head: View, Content: View>: View {
     var allowTitle = "Allow"
     var isPrimary = true
+    var decline: (() -> Void)?
     var allow: () -> Void
     @ViewBuilder var head: Head
     @ViewBuilder var content: Content
@@ -33,6 +35,7 @@ struct SettingsAllowBox<Head: View, Content: View>: View {
                 content
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            if let decline { KitButton(title: "Decline", action: decline) }
             KitButton(title: allowTitle, style: isPrimary ? .primary : .secondary, action: allow)
         }
         .padding(AllowBoxMetrics.insets)
@@ -43,8 +46,13 @@ struct SettingsAllowBox<Head: View, Content: View>: View {
 
 extension SettingsAllowBox where Head == AllowBoxHead {
     /// The box whose head says what changed.
-    init(head: String, allow: @escaping () -> Void, @ViewBuilder content: () -> Content) {
-        self.init(allow: allow, head: { AllowBoxHead(text: head) }, content: content)
+    init(
+        head: String,
+        decline: (() -> Void)? = nil,
+        allow: @escaping () -> Void,
+        @ViewBuilder content: () -> Content
+    ) {
+        self.init(decline: decline, allow: allow, head: { AllowBoxHead(text: head) }, content: content)
     }
 }
 
@@ -93,6 +101,49 @@ struct AllowBoxRows: View {
                 .foregroundStyle(Theme.Color.textPrimary.color)
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
+        }
+    }
+}
+
+/// The rows of an Allow box that scroll inside it when the pane has no room for all of them, so what is under the box
+/// stays in sight.
+struct AllowBoxScrollingRows: View {
+    var rows: [AllowRow]
+    @State private var rowsHeight: CGFloat?
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: AllowBoxMetrics.gap) {
+                AllowBoxRows(rows: rows)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .onGeometryChange(for: CGFloat.self) {
+                $0.size.height
+            } action: {
+                rowsHeight = $0
+            }
+            .padding(.trailing, ScrollerMetrics.strip)
+            .chromeScrollers()
+        }
+        .padding(.trailing, -ScrollerMetrics.strip)
+        .frame(maxHeight: rowsHeight)
+    }
+}
+
+struct AgentRequestBox: View {
+    var text: AgentRequestText
+    var author: AgentChangeAuthor
+    var rows: [AllowRow]
+    /// A muted line under the rows, such as when a new command runs.
+    var note: String?
+    var decline: () -> Void
+    var allow: () -> Void
+
+    var body: some View {
+        SettingsAllowBox(head: text.head(hasRows: !rows.isEmpty), decline: decline, allow: allow) {
+            if !rows.isEmpty { AllowBoxScrollingRows(rows: rows) }
+            if let note { AllowBoxCaption(text: note) }
+            AllowBoxCaption(text: AgentRequestText.author(author, now: .now))
         }
     }
 }
