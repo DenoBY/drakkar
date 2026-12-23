@@ -7,6 +7,10 @@ set -u
 cd "$(dirname "$0")/.." || exit 2
 base=${1:-develop}
 limit=300
+keep_screen_unlocked_for_scenarios() {
+    caffeinate -d -i -w $$ &
+}
+keep_screen_unlocked_for_scenarios
 began=$(date +%s)
 Scripts/check.sh --quick "$base" || exit 1
 checked=$(date +%s)
