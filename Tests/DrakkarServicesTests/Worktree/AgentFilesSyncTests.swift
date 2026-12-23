@@ -318,6 +318,28 @@ struct AgentFilesSyncTests {
         return workspace
     }
 
+    @Test("A conflict closes by itself once both sides hold the same file")
+    func sameFileClosesConflict() async throws {
+        let project = try await Project()
+        let workspace = try await project.workspace()
+        try project.repo.write(Self.skill, Self.edited("four", to: "main's"))
+        try project.repo.write(Self.skill, Self.edited("four", to: "workspace's"), in: workspace.path)
+        try await project.commitWork(in: workspace)
+        _ = await project.check(workspace)
+        try await project.mergeIntoMain(workspace)
+        let carry = try #require(Self.carry(of: await project.check(workspace)))
+        #expect(carry.conflicts == [AgentFileConflict(path: Self.skill, direction: .toBase, reason: .bothChanged)])
+
+        let both = Self.edited("four", to: "both")
+        try project.repo.write(Self.skill, both)
+        #expect(await project.check(workspace) == .unchanged(carry.conflicts))
+        try project.repo.write(Self.skill, both, in: workspace.path)
+        #expect(await project.check(workspace) == .unchanged([]))
+        #expect(await project.sync.record(of: workspace.path)?.conflicts == [])
+        let versions = try #require(await project.sync.versions(of: Self.skill, copy: workspace.path))
+        #expect(versions.snapshot == Data(both.utf8))
+    }
+
     static let quoted = "Git writes:\n```\n<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> topic\n```\n"
 
     @Test("Markers Drakkar joined in stay out of main even when main's skill quotes a conflict of its own")

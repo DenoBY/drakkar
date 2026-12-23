@@ -207,6 +207,7 @@ package struct AgentFilesSync: AgentFilesSyncing {
         guard WorkspaceNotes.folder(of: copy) == nil else { return .unchanged(record.conflicts) }
         // Before the memory of checks: a path comes back readable without any commit moving.
         let caughtUp = await catchUpSkipped(copy, base: base.folder, store: store, record: &record)
+        await dropSettled(copy, base: base.folder, store: store, record: &record)
         let outcome = await checkCommits(copy, base: base, mergedTip: mergedTip, store: store, record: record)
         if case .carried = outcome { return outcome }
         return caughtUp.map(AgentFilesCheck.carried) ?? outcome
@@ -275,6 +276,36 @@ package struct AgentFilesSync: AgentFilesSyncing {
             }
         }
         return reported
+    }
+
+    /// Closes the conflicts whose file is the same on both sides now, as when the user copied one over the other:
+    /// that version becomes the agreed one.
+    private func dropSettled(_ copy: URL, base: URL, store: URL, record: inout AgentFilesRecord) async {
+        guard !record.conflicts.isEmpty else { return }
+        let before = record
+        var pass = Pass(
+            direction: .toBase,
+            copy: copy,
+            base: base,
+            store: store,
+            record: record,
+            agents: agents,
+            copyFile: copyFile,
+            tree: tree
+        )
+        let same = Set(record.conflicts.map(\.path)).filter(pass.isSame)
+        guard !same.isEmpty else { return }
+        do throws(AgentFilesError) {
+            record = try await withLock(of: copy) { () async throws(AgentFilesError) -> AgentFilesRecord in
+                var settled = before
+                pass.agree(on: same.sorted())
+                _ = pass.finish(into: &settled)
+                try Self.writeRecord(settled, in: store)
+                return settled
+            }
+        } catch {
+            log.error("Closing settled agent file conflicts failed", error: error)
+        }
     }
 
     /// Checks whether a merge either way happened since the last sync and carries the files when one did.
@@ -1035,6 +1066,23 @@ private struct Pass {
             )
         }
         skipped = aside
+    }
+
+    /// True when the source and the target hold the same file at `path`.
+    func isSame(_ path: String) -> Bool {
+        guard let state = tree.state(of: path, in: source) else { return false }
+        return state == tree.state(of: path, in: target)
+    }
+
+    /// Makes the version both sides hold of each of `paths` the agreed one; a path that differs again is left as it is.
+    mutating func agree(on paths: [String]) {
+        defer { try? FileManager.default.removeItem(at: staging) }
+        for path in paths where isSame(path) {
+            let failure = Self.failure { () throws(AgentFileTree.Failure) in
+                try copyOver(path, source: tree.state(of: path, in: source), target: nil)
+            }
+            if failure == nil { decided.insert(path) }
+        }
     }
 
     /// Settles the conflict at `path` by joining the base's edits into the copy; a file that does not join
