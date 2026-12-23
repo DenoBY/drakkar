@@ -91,7 +91,7 @@ package final class ReviewStore {
         notebook.forget(copy: key)
         memory.forget(key)
         conflicts.conflictSessions[key] = nil
-        kept = kept.filter { $0.key.copy != key }
+        drop(kept.filter { $0.key.copy == key })
     }
 
     /// Forgets what the review keeps for each folder `result` removed, as ``forget(copyAt:)`` does: a folder a
@@ -234,8 +234,14 @@ package final class ReviewStore {
     }
 
     private func forgetUnusedChanges() {
-        let unused = kept.filter { $0.value !== changes && openPaths(of: $0.value).isEmpty }
-        for key in unused.keys { kept[key] = nil }
+        drop(kept.filter { $0.value !== changes && openPaths(of: $0.value).isEmpty })
+    }
+
+    private func drop(_ dropped: [ReviewChangesKey: ReviewChanges]) {
+        for (key, changes) in dropped {
+            changes.stopReading()
+            kept[key] = nil
+        }
     }
 
     /// Saves the target with the project, for the next launch.

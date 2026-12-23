@@ -525,7 +525,8 @@ package final class ProjectStore: Identifiable {
         places.restore(layout)
         tabState.restoreTabs(layout, startingPanes: startingPanes)
         viewState.reviewPosition = layout.review
-        viewState.restoreRightPanels(layout.rightPanels)
+        let isServerPlaceOfATab = places.home != nil
+        if !isServerPlaceOfATab { viewState.restoreRightPanels(layout.rightPanels) }
         viewState.backlogCardWidth = layout.backlogCardWidth
         // After the tabs: activating one switches to Workspaces.
         viewState.show(layout.mode.flatMap(WorkMode.init(rawValue:)) ?? .workspaces)

@@ -273,6 +273,15 @@ package final class ReviewChanges {
         }
     }
 
+    /// Ends the reads under way: nothing shows these changes any more.
+    func stopReading() {
+        loadTask?.cancel()
+        reads.values.forEach { $0.cancel() }
+        reads = [:]
+        reading = []
+        isLoading = false
+    }
+
     /// Reads the changes again after git saw the copy change since they were read.
     ///
     /// What shows them calls it, so changes nobody sees wait until they are on screen.

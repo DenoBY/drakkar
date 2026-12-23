@@ -89,6 +89,26 @@ struct ReviewStoreTests {
         #expect(await eventually { review.selection?.file.path == "b.py" })
     }
 
+    @Test("Picking another target ends the read of the one left")
+    func leftTargetStopsReading() async throws {
+        var repository = ReviewRepository()
+        repository.untrackedByCopy = ["fix": ["1.txt", "2.txt"]]
+        let harness = ReviewHarness(repository)
+        let (project, review) = await harness.open()
+        let workspace = try #require(project.workspaces.first { $0.folderName == "fix" })
+        harness.heldReads.hold("1.txt")
+        review.pick(workspace)
+        #expect(await eventually { harness.heldReads.waiting == 1 })
+        let left = try #require(review.changes)
+        review.pick(project.main)
+        #expect(!left.isLoading)
+        harness.heldReads.release()
+        #expect(await eventually { harness.git.state.withLock { $0.fileReads.contains { $0.hasSuffix("1.txt") } } })
+        #expect(await eventually { !review.isLoading })
+        #expect(left.allFiles.isEmpty)
+        #expect(!harness.git.state.withLock { $0.fileReads.contains { $0.hasSuffix("2.txt") } })
+    }
+
     @Test("Notes are kept per copy, edited, removed and rendered as one markdown message")
     func notes() async throws {
         let setup = try #require(await reviewed())

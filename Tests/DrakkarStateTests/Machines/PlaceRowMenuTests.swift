@@ -1,4 +1,5 @@
 import DrakkarModel
+import DrakkarServices
 import DrakkarTestSupport
 import Foundation
 import Testing
@@ -44,6 +45,19 @@ struct PlaceRowMenuTests {
         #expect(project.activeTab === fixture.macTab)
         #expect(project.viewState.mode == .workspaces)
         #expect(place.tabs.isEmpty)
+        await fixture.server.client.disconnect()
+    }
+
+    @Test("The tabs of a server's place come back without closing the panels of the project's tab")
+    func restoredPlaceKeepsThePanels() async throws {
+        let fixture = try await fixture()
+        let view = fixture.project.viewState
+        view.restoreRightPanels(["changes", "ask"])
+
+        fixture.place.restore(ProjectLayout(root: fixture.place.project.root, workspaces: []))
+
+        #expect(view.isChangesPanelShown)
+        #expect(view.isAskPanelShown)
         await fixture.server.client.disconnect()
     }
 
