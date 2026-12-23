@@ -446,26 +446,32 @@ extension HostSuites.HostConformanceTests {
                     )
                 )
             )
-            let answer = try await HostWorkspaceDeletes(client: client).delete(
-                WorkspaceDeleteRequest(
-                    project: fixture.repository,
-                    layout: layout,
-                    workspace: child,
-                    caller: "own",
-                    told: DeleteTold(
-                        name: child.lastPathComponent,
-                        toolName: child.lastPathComponent,
-                        mergedTip: nil,
-                        agentFilesBaseName: nil,
-                        preferences: preferences,
-                        branchChoice: .ifMerged
-                    )
+            let request = WorkspaceDeleteRequest(
+                project: fixture.repository,
+                layout: layout,
+                workspace: child,
+                caller: "own",
+                told: DeleteTold(
+                    name: child.lastPathComponent,
+                    toolName: child.lastPathComponent,
+                    mergedTip: nil,
+                    agentFilesBaseName: nil,
+                    preferences: preferences,
+                    branchChoice: .ifMerged
                 )
             )
-            let reason =
-                "\(child.lastPathComponent) has 1 commit not merged into feature/form. Ask the user to delete it from "
-                + "Review, confirming the loss."
-            #expect(answer == .refused(DeleteRefusal(reason: reason)))
+            let deletes = HostWorkspaceDeletes(client: client)
+            let unmerged = "\(child.lastPathComponent) has 1 commit not merged into feature/form"
+            let lost = "\(unmerged). Ask the user to delete it from Review, confirming the loss."
+            #expect(try await deletes.delete(request) == .refused(DeleteRefusal(reason: lost)))
+
+            _ = try await host.disk.run(
+                ["git", "merge", "--quiet", "--ff-only", child.lastPathComponent],
+                in: fixture.repository
+            )
+            let held =
+                "\(unmerged), the branch it merges into, but main has them all. Ask the user to delete it from Review."
+            #expect(try await deletes.delete(request) == .refused(DeleteRefusal(reason: held)))
             await client.disconnect()
         }
     }

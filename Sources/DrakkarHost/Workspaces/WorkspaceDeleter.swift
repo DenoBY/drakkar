@@ -111,11 +111,17 @@ struct WorkspaceDeleter: Sendable {
         let squashed = told.mergedTip != nil && told.mergedTip == head && commits > 0
         if commits > 0, !squashed {
             let counted = plural(commits, "commit", "commits")
-            return .failure(
-                DeleteRefusal(
-                    reason: "\(told.name) has \(counted) not merged into \(target.branch). Ask the user to delete it "
-                        + "from Review, confirming the loss."
+            let unmerged = "\(told.name) has \(counted) not merged into \(target.branch)"
+            if let main = await mainBranch(of: request.project, holding: head, besides: target.branch) {
+                return .failure(
+                    DeleteRefusal(
+                        reason: "\(unmerged), the branch it merges into, but \(main) has them all. "
+                            + "Ask the user to delete it from Review."
+                    )
                 )
+            }
+            return .failure(
+                DeleteRefusal(reason: "\(unmerged). Ask the user to delete it from Review, confirming the loss.")
             )
         }
         // Every commit up to its tip is in the parent's branch or the base: nothing is lost with the branch there.
@@ -128,6 +134,14 @@ struct WorkspaceDeleter: Sendable {
         }
         let deferred = DeferredDelete(request: request, squashed: squashed, tip: head, commits: commits)
         return .success((deferred, checked))
+    }
+
+    /// The branch of the main checkout when it is not `target` and has every commit of `head`.
+    private func mainBranch(of project: URL, holding head: String?, besides target: String) async -> String? {
+        guard let head, let main = try? await git.worktrees(in: project).first?.branch, main != target,
+            (try? await git.commitCount("\(main)..\(head)", in: project)) == 0
+        else { return nil }
+        return main
     }
 
     // MARK: - Now
