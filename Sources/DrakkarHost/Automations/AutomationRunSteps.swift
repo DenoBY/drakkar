@@ -452,7 +452,7 @@ struct AutomationRunSteps: Sendable {
                     keep(chunk, of: place.context.run, into: &outcome)
                 case .finished(let result):
                     final = result
-                case .text, .textDelta, .toolUse, .reading, .toolRefused:
+                case .text, .textDelta, .toolUse, .readingFiles, .readingEnded, .toolRefused:
                     break
                 }
             }

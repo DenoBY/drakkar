@@ -21,7 +21,6 @@ enum AskMetrics {
     static let messageGap: CGFloat = DesignTokens.Space.s14
     static let liveGap: CGFloat = DesignTokens.Space.s8
     static let liveHeight = CGFloat(DesignTokens.Text.small.lineHeight)
-    static let liveDot: CGFloat = 6
     static let inputPadding = NSEdgeInsets(
         top: DesignTokens.Space.s10,
         left: DesignTokens.Space.s12,
@@ -255,10 +254,14 @@ package final class AskLiveChip: Surface {
     }
 }
 
-/// The line under an answer being written, `● Reading tests/test_daemon.py   Stop`.
+/// The line under an answer being written, `Reading files…   Stop` after a spinner.
 package final class AskLiveLine: FlippedView {
     var onStop: (() -> Void)?
-    private let dot = StatusDotView(.working, diameter: AskMetrics.liveDot)
+    private let spinner = SpinnerView(
+        diameter: SpinnerMetrics.diameter,
+        line: SpinnerMetrics.line,
+        arc: Theme.Color.statusWorking
+    )
     private let words = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
     private let stop = ChromeButton("Stop", style: .link)
 
@@ -267,7 +270,7 @@ package final class AskLiveLine: FlippedView {
         stop.textFont = DesignTokens.Text.small.nsFont
         stop.toolTip = "Stop the answer"
         stop.onPress = { [weak self] in self?.onStop?() }
-        [dot, words, stop].forEach(addSubview)
+        [spinner, words, stop].forEach(addSubview)
     }
 
     @available(*, unavailable)
@@ -275,25 +278,26 @@ package final class AskLiveLine: FlippedView {
         fatalError("init(coder:) is not supported")
     }
 
-    /// Shows what the answer does now, `nil` for nothing to tell.
-    func show(_ text: String?) {
-        guard words.stringValue != (text ?? "") else { return }
-        words.stringValue = text ?? ""
+    var isSpinning: Bool {
+        get { spinner.isSpinning }
+        set { spinner.isSpinning = newValue }
+    }
+
+    func show(_ activity: AskActivity) {
+        let text = AskPanelText.words(of: activity)
+        guard words.stringValue != text else { return }
+        words.stringValue = text
         needsLayout = true
     }
 
     override package func layout() {
         super.layout()
         let height = bounds.height
-        dot.frame = NSRect(
-            x: 0,
-            y: (height - AskMetrics.liveDot) / 2,
-            width: AskMetrics.liveDot,
-            height: AskMetrics.liveDot
-        )
+        let side = SpinnerMetrics.diameter
+        spinner.frame = NSRect(x: 0, y: (height - side) / 2, width: side, height: side)
         let stopWidth = stop.intrinsicContentSize.width
         stop.frame = NSRect(x: bounds.width - stopWidth, y: 0, width: stopWidth, height: height)
-        let x = AskMetrics.liveDot + AskMetrics.liveGap
+        let x = side + AskMetrics.liveGap
         place(words, x: x, height: height, width: max(0, stop.frame.minX - AskMetrics.liveGap - x))
     }
 }

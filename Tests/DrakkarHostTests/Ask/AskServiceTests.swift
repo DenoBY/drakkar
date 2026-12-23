@@ -56,7 +56,7 @@ struct AskServiceTests {
         [ -z "${FAKE_CLAUDE_STDERR:-}" ] || printf '%s\n' "$FAKE_CLAUDE_STDERR" >&2
         printf '{"type":"system","subtype":"init","session_id":"%s"}\n' "$session"
         [ -z "${FAKE_CLAUDE_READ:-}" ] ||
-            printf '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Read","input":{"file_path":"%s"}}]}}\n' "$FAKE_CLAUDE_READ"
+            printf '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"r","name":"Read","input":{"file_path":"%s"}}]}}\n{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"r"}]}}\n' "$FAKE_CLAUDE_READ"
         delta='{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"%s"}}}\n'
         [ -z "$partial" ] || printf "$delta" 'Because '
         case "${FAKE_CLAUDE_HANG:-}" in
@@ -237,14 +237,11 @@ struct AskServiceTests {
         )
     }
 
-    @Test("A file of the copy the agent reads is told by its path from the copy's root; one outside it is not")
+    @Test("A read is told in words an earlier client shows, its end by an empty piece that client takes too")
     func reading() async throws {
-        let inside = try await Bench(reads: "daemon/conn.py")
-        let lines = await inside.lines(of: inside.question(.new(Self.session)))
-        #expect(lines.prefix(2) == [.started(sessionID: Self.session), .reading("daemon/conn.py")])
-        let outside = try await Bench(reads: "/etc/hosts")
-        let outsideLines = await outside.lines(of: outside.question(.new(Self.session)))
-        #expect(!outsideLines.contains { if case .reading = $0 { true } else { false } })
+        let bench = try await Bench(reads: "daemon/conn.py")
+        let lines = await bench.lines(of: bench.question(.new(Self.session)))
+        #expect(lines.prefix(3) == [.started(sessionID: Self.session), .reading("files…"), .textDelta("")])
     }
 
     @Test("The agent starts in the copy with the question on stdin, read-only")

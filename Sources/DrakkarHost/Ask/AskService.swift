@@ -137,7 +137,8 @@ struct AskService: CallService {
                 ended = true
                 guard result.isError else { return .finished }
                 return failure(result.failureReason ?? "\(agent.name) ended with status \(result.exitStatus).")
-            case .reading(let path): return .reading(path)
+            case .readingFiles: return .readingFiles
+            case .readingEnded: return .notReading
             case .toolUse, .toolRefused: return nil
             }
         }

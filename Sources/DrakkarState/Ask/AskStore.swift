@@ -28,8 +28,7 @@ package final class AskStore {
     ///
     /// A failure is kept in its message too, so that it shows again after a launch.
     private var answers: [String: AskAnswerState] = [:]
-    /// The file each answer under way read last, by session.
-    private var readings: [String: String] = [:]
+    private var readingFiles: Set<String> = []
     /// What the panel of each copy shows, by its normalized path; the copy's last unfinished conversation when not
     /// here.
     private var picks: [String: AskPick] = [:]
@@ -86,10 +85,8 @@ package final class AskStore {
         answers[sessionID] ?? .done
     }
 
-    /// The file the answer under way in the conversation of `sessionID` read last, its path from the copy's root;
-    /// `nil` before it read one and once the answer ended.
-    package func reading(of sessionID: String) -> String? {
-        readings[sessionID]
+    package func activity(of sessionID: String) -> AskActivity {
+        readingFiles.contains(sessionID) ? .readingFiles : .thinking
     }
 
     /// Whether a question may go to the open conversation of `copy`: not while its answer runs.
@@ -241,7 +238,7 @@ package final class AskStore {
     /// this one would make a second writer of it.
     package func stop(_ sessionID: String) async {
         guard let run = runs.removeValue(forKey: sessionID) else { return }
-        readings[sessionID] = nil
+        readingFiles.remove(sessionID)
         do throws(HostError) {
             try await host?.stop(run.id)
         } catch {
@@ -274,7 +271,7 @@ package final class AskStore {
                 return Self.log.error("A question did not stop for its terminal", error: error)
             }
             run.task.cancel()
-            readings[sessionID] = nil
+            readingFiles.remove(sessionID)
             answers[sessionID] = .done
         }
         // Re-check after await: the conversation may have been finished, the project closed.
@@ -409,7 +406,7 @@ package final class AskStore {
     private func ask(_ prompt: String, session: AskSession, of conversation: AskConversation) {
         let id = conversation.sessionID
         answers[id] = .running
-        readings[id] = nil
+        readingFiles.remove(id)
         unseen.remove(id)
         guard let host, let projectKey else {
             return ended(id, run: nil, as: .failed(reason: "The copy's machine can't be reached.", output: ""))
@@ -430,10 +427,14 @@ package final class AskStore {
                 case .started:
                     self?.began(id)
                     continue
-                case .textDelta(let piece): answer.add(piece: piece)
-                case .text(let message): answer.add(message: message)
-                case .reading(let path):
-                    self?.read(path, in: id, run: runID)
+                case .textDelta(let piece):
+                    self?.note(.thinking, in: id, run: runID)
+                    answer.add(piece: piece)
+                case .text(let message):
+                    self?.note(.thinking, in: id, run: runID)
+                    answer.add(message: message)
+                case .reading:
+                    self?.note(.readingFiles, in: id, run: runID)
                     continue
                 case .finished: outcome = .done
                 case .failed(let reason, let output): outcome = .failed(reason: reason, output: output)
@@ -467,10 +468,12 @@ package final class AskStore {
         keep(conversation)
     }
 
-    /// Notes the file the run `runID` reads, unless another run took its place.
-    private func read(_ path: String, in sessionID: String, run runID: UUID) {
-        guard runs[sessionID]?.id == runID, readings[sessionID] != path else { return }
-        readings[sessionID] = path
+    private func note(_ activity: AskActivity, in sessionID: String, run runID: UUID) {
+        guard runs[sessionID]?.id == runID, activity != self.activity(of: sessionID) else { return }
+        switch activity {
+        case .readingFiles: readingFiles.insert(sessionID)
+        case .thinking: readingFiles.remove(sessionID)
+        }
     }
 
     /// Ends the answer of the run `runID`, unless another took its place or it was stopped.
@@ -479,7 +482,7 @@ package final class AskStore {
             guard runs[sessionID]?.id == runID else { return }
             runs[sessionID] = nil
         }
-        readings[sessionID] = nil
+        readingFiles.remove(sessionID)
         answers[sessionID] = outcome
         guard var conversation = conversation(sessionID) else { return }
         if let last = conversation.messages.indices.last {

@@ -381,24 +381,30 @@ struct ClaudeHeadlessStreamTests {
         #expect(parser.consume(Data((textDelta("") + "\n").utf8)).isEmpty)
     }
 
-    @Test("A read of a file in the read folder is told by its path from there; any other read is a tool's use")
+    @Test("Reads are told from the start of the first call to the result of the last; a search is none")
     func reading() {
-        let files = ["/work/sundial/daemon/conn.py", "/work/sundial-old/conn.py", "/etc/hosts", "/work/sundial/"]
-        let reads = files.map { file in
-            #"{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Read","#
-                + #""input":{"file_path":"\#(file)"}}]}}"#
+        func start(_ tool: String, _ id: String) -> String {
+            #"{"type":"stream_event","event":{"type":"content_block_start","content_block":"#
+                + #"{"type":"tool_use","id":"\#(id)","name":"\#(tool)"}}}"#
         }
-        let lines = Data(reads.map { $0 + "\n" }.joined().utf8)
-        var parser = ClaudeStreamParser(readFolder: "/work/sundial")
-        #expect(
-            parser.consume(lines) == [
-                .reading(path: "daemon/conn.py"),
-                .toolUse(name: "Read", detail: "/work/sundial-old/conn.py"),
-                .toolUse(name: "Read", detail: "/etc/hosts"),
-                .toolUse(name: "Read", detail: "/work/sundial/"),
-            ]
-        )
+        func call(_ tool: String, _ id: String) -> String {
+            #"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"\#(id)","name":"\#(tool)","#
+                + #""input":{"file_path":"/work/conn.py"}}]}}"#
+        }
+        func result(_ id: String) -> String {
+            #"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"\#(id)","content":"x"}]}}"#
+        }
+        var parser = ClaudeStreamParser(tellsReads: true)
+        func events(_ line: String) -> [AgentHeadlessEvent] { parser.consume(Data((line + "\n").utf8)) }
+        #expect(events(start("Read", "a")) == [.readingFiles])
+        #expect(events(call("Read", "a")) == [.toolUse(name: "Read", detail: "/work/conn.py")])
+        #expect(events(start("Read", "b")).isEmpty)
+        #expect(events(result("a")).isEmpty)
+        #expect(events(result("b")) == [.readingEnded])
+        #expect(events(start("Grep", "c")).isEmpty)
+        #expect(events(result("c")).isEmpty)
+
         var automation = ClaudeStreamParser()
-        #expect(automation.consume(lines).first == .toolUse(name: "Read", detail: "/work/sundial/daemon/conn.py"))
+        #expect(automation.consume(Data((start("Read", "a") + "\n").utf8)).isEmpty)
     }
 }

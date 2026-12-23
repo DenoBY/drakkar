@@ -52,7 +52,8 @@ package enum AskLine: Codable, Hashable, Sendable {
     case textDelta(String)
     /// A whole message of the answer: it takes the place of every ``textDelta(_:)`` since the message before it.
     case text(String)
-    /// The agent reads a file of the copy, its path from the copy's root.
+    /// The agent reads files until the next ``textDelta(_:)`` or ``text(_:)``. A host of an earlier version names the
+    /// file, and a client of one shows the name after `Reading`.
     case reading(String)
     /// The answer is complete; the stream ends after it.
     case finished
@@ -61,4 +62,10 @@ package enum AskLine: Codable, Hashable, Sendable {
     case failed(reason: String, output: String)
     /// The agent's program is not on the host's machine; the stream ends after it.
     case programNotFound(reason: String)
+
+    package static let readingFiles = AskLine.reading("files…")
+
+    /// The agent reads no file now: an empty piece, which adds nothing to the answer of a client that knows no such
+    /// line; a case of its own would end the answer there.
+    package static let notReading = AskLine.textDelta("")
 }

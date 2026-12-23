@@ -9,8 +9,7 @@ struct AskConversationContent: Equatable {
     var agent: AgentKind
     var messages: [AskMessage]
     var answer: AskAnswerState
-    /// The file the answer under way reads, from the copy's root.
-    var reading: String?
+    var activity: AskActivity
     /// The copy's files and root, which the answers' places in code link in.
     var location: MarkdownLocation
 }
@@ -94,7 +93,8 @@ package final class AskConversationView: FlippedView, MarkdownPreviewOwner {
             measure()
         }
         live.isHidden = !isAnswering
-        live.show(AskPanelText.reading(content.reading))
+        live.show(content.activity)
+        live.isSpinning = isAnswering
         switch content.answer {
         case .failed(let reason, let output):
             failure.isHidden = false

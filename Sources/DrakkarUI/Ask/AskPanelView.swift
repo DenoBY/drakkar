@@ -113,7 +113,7 @@ package final class AskPanelView: Surface {
                 agent: open.agent,
                 messages: open.messages,
                 answer: ask.answerState(of: open.sessionID),
-                reading: ask.reading(of: open.sessionID),
+                activity: ask.activity(of: open.sessionID),
                 location: location(of: copy)
             )
         )

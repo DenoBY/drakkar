@@ -102,6 +102,11 @@ package enum AskAnswerState: Hashable, Sendable {
     }
 }
 
+package enum AskActivity: Hashable, Sendable {
+    case thinking
+    case readingFiles
+}
+
 /// The text of an answer as its lines come: whole messages, then the pieces of the one under way.
 struct AskAnswerText {
     private var whole: [String] = []

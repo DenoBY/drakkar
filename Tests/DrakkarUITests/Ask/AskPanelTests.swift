@@ -65,10 +65,10 @@ struct AskPanelTests {
         #expect(AskPanelText.placeholder(hasConversation: false, hasLiveCode: false) == "Ask about the project…")
     }
 
-    @Test("An answer under way tells the file it reads once it read one, else that it thinks")
-    func reading() {
-        #expect(AskPanelText.reading("tests/test_daemon.py") == "Reading tests/test_daemon.py")
-        #expect(AskPanelText.reading(nil) == "Thinking…")
+    @Test("An answer under way says that the agent reads files, else that it thinks")
+    func activity() {
+        #expect(AskPanelText.words(of: .readingFiles) == "Reading files…")
+        #expect(AskPanelText.words(of: .thinking) == "Thinking…")
         #expect(AskPanelText.notFound(.claude) == "claude not found in your PATH")
     }
 

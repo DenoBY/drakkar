@@ -187,7 +187,7 @@ package struct ClaudeHeadlessRunner: AgentHeadlessRunning, AgentAskRunning {
         process.stopsProcessGroup = true
         process.stop = request.stop
         // Its stdout is the answer, every piece of it many times over: only what else it says is kept.
-        try await follow(process, parser: ClaudeStreamParser(readFolder: copy), outputsStdout: false, emit: emit)
+        try await follow(process, parser: ClaudeStreamParser(tellsReads: true), outputsStdout: false, emit: emit)
     }
 
     /// The folder of the transcripts of the sessions that ran in `copy`, at its real path, in ``sessionFolders`` or

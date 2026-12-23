@@ -39,8 +39,8 @@ package struct ClaudeStreamParser: Sendable {
     private var lastAPIError: String?
     private var refusals: [String] = []
     private var ending: Ending?
-    /// The folder whose files the agent reads are told as `.reading`, at its real path.
-    private let readFolder: String?
+    private let tellsReads: Bool
+    private var readsUnderWay: Set<String> = []
 
     /// The tool of `claude` that reads a file.
     private static let readTool = "Read"
@@ -49,11 +49,9 @@ package struct ClaudeStreamParser: Sendable {
     ///
     /// - Parameters:
     ///   - servers: The connections' full names.
-    ///   - readFolder: The folder, at its real path, whose files the agent reads are told as `.reading`; `nil` for
-    ///     none.
-    package init(servers: some Sequence<String> = [], readFolder: String? = nil) {
+    package init(servers: some Sequence<String> = [], tellsReads: Bool = false) {
         self.servers = ClaudeHeadlessCommand.serverNames(of: servers)
-        self.readFolder = readFolder
+        self.tellsReads = tellsReads
     }
 
     /// Returns what a line of a run's output says for a person: the session's start, what the agent said and
@@ -77,7 +75,7 @@ package struct ClaudeStreamParser: Sendable {
             case .toolUse("Skill", let detail?): ["⏺ Loading skill \(detail)"]
             case .toolUse(let name, let detail): ["⏺ \(name)\(detail.map { "  \($0)" } ?? "")"]
             case .toolRefused(let name): ["  ⎿ \(name) refused"]
-            case .started, .textDelta, .reading, .output, .finished: []
+            case .started, .textDelta, .readingFiles, .readingEnded, .output, .finished: []
             }
         }
         .map { RunOutputLine($0) }
@@ -218,8 +216,11 @@ package struct ClaudeStreamParser: Sendable {
             return readSystem(object)
         case "assistant":
             return readAssistant(object)
+        case "user":
+            return readToolResults(object)
         case "stream_event":
-            return Self.textDelta(in: object).map { [.textDelta($0)] } ?? []
+            if let text = Self.textDelta(in: object) { return [.textDelta(text)] }
+            return readStarted(by: object["event"]?["content_block"])
         case "result":
             readResult(object)
             return []
@@ -270,10 +271,7 @@ package struct ClaudeStreamParser: Sendable {
                 guard let tool = part["name"]?.stringValue else { continue }
                 let input = part["input"]
                 let detail = (input?["file_path"] ?? input?["command"] ?? input?["skill"])?.stringValue
-                if tool == Self.readTool, let detail, let path = readPath(detail) {
-                    events.append(.reading(path: path))
-                    continue
-                }
+                events += readStarted(by: part)
                 events.append(
                     .toolUse(name: ClaudeHeadlessCommand.neutralToolName(tool, servers: servers), detail: detail)
                 )
@@ -284,10 +282,21 @@ package struct ClaudeStreamParser: Sendable {
         return events
     }
 
-    /// The path of `file` from the root of ``readFolder``, `nil` outside it or without it.
-    private func readPath(_ file: String) -> String? {
-        guard let readFolder, let path = PathKey.relative(file, to: readFolder), !path.isEmpty else { return nil }
-        return path
+    private mutating func readStarted(by toolUse: JSONValue?) -> [AgentHeadlessEvent] {
+        guard tellsReads, toolUse?["type"]?.stringValue == "tool_use",
+            toolUse?["name"]?.stringValue == Self.readTool, let id = toolUse?["id"]?.stringValue
+        else { return [] }
+        let wasReading = !readsUnderWay.isEmpty
+        readsUnderWay.insert(id)
+        return wasReading ? [] : [.readingFiles]
+    }
+
+    private mutating func readToolResults(_ object: JSONValue) -> [AgentHeadlessEvent] {
+        guard !readsUnderWay.isEmpty else { return [] }
+        for part in object["message"]?["content"]?.arrayValue ?? [] {
+            if let id = part["tool_use_id"]?.stringValue { readsUnderWay.remove(id) }
+        }
+        return readsUnderWay.isEmpty ? [.readingEnded] : []
     }
 
     private mutating func readResult(_ object: JSONValue) {
