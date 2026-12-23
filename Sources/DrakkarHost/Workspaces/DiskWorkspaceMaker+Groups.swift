@@ -101,6 +101,7 @@ extension DiskWorkspaceMaker {
                 ports: added.projectPorts[PathKey.standard(project.project)],
                 groupPorts: added.ports,
                 in: project.project,
+                startingAt: project.base,
                 preferences: project.preferences,
                 progress: { events(.copied(before.adding($0))) }
             )
@@ -158,8 +159,8 @@ extension DiskWorkspaceMaker {
             ports: given.ports,
             groupPorts: given.groupPorts,
             in: project.project,
-            preferences: project.preferences,
-            progress: nil
+            startingAt: project.base,
+            preferences: project.preferences
         )
     }
 
@@ -372,7 +373,7 @@ extension DiskWorkspaceMaker {
     }
 
     /// Gives the worktree of a root that is a repository its agent files and the `.drakkar/workspace/` its checkout
-    /// lacks, as ``prepare(_:ports:groupPorts:in:agentFilesBase:preferences:progress:)`` does, without its copy list.
+    /// lacks, as ``prepare(_:ports:groupPorts:in:startingAt:agentFilesBase:preferences:progress:)`` does, without its copy list.
     func provideOwnRootFiles(_ root: URL, into folder: URL, preferences: ProjectPreferences) async -> [FailedCopy] {
         let settings = await self.settings(of: root, preferences: preferences)
         await provideAgentFiles(from: root, into: folder, roots: settings.syncedRoots)

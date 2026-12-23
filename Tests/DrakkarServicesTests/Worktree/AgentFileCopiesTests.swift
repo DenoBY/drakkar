@@ -147,6 +147,41 @@ struct AgentFileCopiesTests {
         Self.expectMainIntact(repo)
     }
 
+    @Test("A workspace made from another one's branch takes its files, and its merge takes them to the main checkout")
+    func startsFromAnotherWorkspace() async throws {
+        let (repo, layout) = try await ignoringProject()
+        try repo.write(".claude/rules.md", "old\n")
+        let first = try await create(in: repo, layout: layout).workspace
+        try repo.write(".claude/skills/build/SKILL.md", "first's\n", in: first.path)
+        try repo.write("first.txt", "first\n", in: first.path)
+        try await TempRepository.git(["add", "first.txt"], in: first.path)
+        try await TempRepository.git(["commit", "--quiet", "-m", "first"], in: first.path)
+        try repo.write(".claude/rules.md", "new\n")
+
+        let branch = try #require(first.branch)
+        let second = try await create(WorkspaceOptions(base: branch), in: repo, layout: layout).workspace
+        #expect(repo.read(".claude/skills/build/SKILL.md", in: second.path) == "first's\n")
+        #expect(repo.read(".claude/rules.md", in: second.path) == "old\n")
+        let sync = AgentFilesSync(git: TempRepository.client)
+        let record = try #require(await sync.record(of: second.path))
+        #expect(AgentFilesSync.samePlace(record.base, repo.url))
+        #expect(record.baseTip == (try await repo.git("rev-parse", "HEAD")))
+
+        try repo.write("second.txt", "second\n", in: second.path)
+        try await TempRepository.git(["add", "second.txt"], in: second.path)
+        try await TempRepository.git(["commit", "--quiet", "-m", "second"], in: second.path)
+        try await repo.git("merge", "--quiet", "--no-edit", second.branch ?? "")
+        let check = await sync.check(second.path, base: AgentFilesBase(folder: repo.url, ref: "HEAD"), mergedTip: nil)
+        guard case .carried(let carry) = check else {
+            Issue.record("Nothing carried: \(check)")
+            return
+        }
+        #expect(carry.carried.map(\.path) == [".claude/skills/build/SKILL.md"])
+        #expect(carry.conflicts.isEmpty)
+        #expect(repo.read(".claude/rules.md") == "new\n")
+        #expect(repo.read(".claude/skills/build/SKILL.md") == "first's\n")
+    }
+
     @Test("A branch that tracks part of .claude gets nothing there, and new files in it show in status")
     func trackedClaudeFolder() async throws {
         let (repo, layout) = try await ignoringProject()

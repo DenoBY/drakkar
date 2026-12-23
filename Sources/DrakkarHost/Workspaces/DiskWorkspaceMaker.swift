@@ -141,6 +141,7 @@ package struct DiskWorkspaceMaker: WorkspaceMaker {
             workspace,
             ports: block,
             in: project,
+            startingAt: options.base,
             agentFilesBase: options.parent,
             preferences: preferences,
             progress: { events(.copied($0)) }
@@ -254,7 +255,7 @@ package struct DiskWorkspaceMaker: WorkspaceMaker {
     }
 
     /// Copies the chosen files into a worktree that was just added and gives it its own copy of the synced files
-    /// of `agentFilesBase` git ignores (``AgentFileCopies``) and the main checkout's `.drakkar/workspace/` when it
+    /// git ignores (``provideAgentFiles(startingAt:base:into:roots:)``) and the main checkout's `.drakkar/workspace/` when it
     /// lacks one.
     ///
     /// The files git sees of a copied line that waits for the user's Allow are not copied
@@ -265,9 +266,10 @@ package struct DiskWorkspaceMaker: WorkspaceMaker {
         ports: PortBlock?,
         groupPorts: PortBlock? = nil,
         in project: URL,
+        startingAt start: String,
         agentFilesBase: URL? = nil,
         preferences: ProjectPreferences,
-        progress: (@Sendable (CopyProgress) -> Void)?
+        progress: (@Sendable (CopyProgress) -> Void)? = nil
     ) async -> PreparedWorkspace {
         var prepared = PreparedWorkspace(workspace: workspace, ports: ports, groupPorts: groupPorts)
         let settings = await self.settings(of: project, preferences: preferences)
@@ -281,7 +283,12 @@ package struct DiskWorkspaceMaker: WorkspaceMaker {
             progress: progress
         )
         // After the copy, so the files it copies, such as `.claude/settings.local.json`, stay the workspace's own.
-        await provideAgentFiles(from: agentFilesBase ?? project, into: workspace.path, roots: synced)
+        await provideAgentFiles(
+            startingAt: start,
+            base: agentFilesBase ?? project,
+            into: workspace.path,
+            roots: synced
+        )
         prepared.copied = copy.copied
         prepared.failedCopies = copy.failures
         // A `.drakkar/workspace/` the checkout lacks, such as one kept out of git, comes along; the branch's own
@@ -292,13 +299,6 @@ package struct DiskWorkspaceMaker: WorkspaceMaker {
             prepared.failedCopies += await copyDrakkarFolder(from: project, to: workspace.path)
         }
         return prepared
-    }
-
-    /// Gives `folder` its own copy of the synced files of `base` (``AgentFileCopies``), recorded for the agent
-    /// whose files they are (``AgentRegistry/fileSet(syncing:)``).
-    func provideAgentFiles(from base: URL, into folder: URL, roots: [String]) async {
-        guard let files = agents.fileSet(syncing: roots) else { return }
-        await AgentFileCopies.provide(from: base, into: folder, roots: roots, files: files, platform: platform)
     }
 
     /// The workspace settings of `project`, its files read on this disk now.
