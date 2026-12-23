@@ -576,7 +576,6 @@ package class SegmentedControl: SegmentTrack {
     /// Runs after the user picked another segment.
     package var onChange: ((Int) -> Void)?
     private var buttons: [SegmentButton] = []
-    private var hints: [String?]
 
     /// Creates a control.
     ///
@@ -586,7 +585,6 @@ package class SegmentedControl: SegmentTrack {
     ///   - size: How tall it is; the default is 34 points for forms.
     package init(_ segments: [Segment], selectedIndex: Int?, size: Size = .large) {
         choice = selectedIndex
-        hints = segments.map(\.hint)
         super.init(size: size)
         for (index, segment) in segments.enumerated() {
             let button = SegmentButton(segment: segment, size: size)
@@ -630,8 +628,7 @@ package class SegmentedControl: SegmentTrack {
 
     package func setHint(_ hint: String?, at index: Int) {
         guard buttons.indices.contains(index) else { return }
-        hints[index] = hint
-        if buttons[index].isEnabled { buttons[index].toolTip = hint }
+        buttons[index].toolTip = hint
     }
 
     private func updateSegments() {
@@ -651,16 +648,6 @@ package class SegmentedControl: SegmentTrack {
         guard buttons.indices.contains(index) else { return }
         buttons[index].setCount(count.map(String.init))
         needsLayout = true
-    }
-
-    /// Greys out a segment that cannot be picked now, with a tooltip that says why; `nil` restores its hint.
-    package func setDisabledReason(_ reason: String?, at index: Int) {
-        guard buttons.indices.contains(index) else { return }
-        let button = buttons[index]
-        let enabled = reason == nil
-        guard button.isEnabled != enabled || (reason != nil && button.toolTip != reason) else { return }
-        button.isEnabled = enabled
-        button.toolTip = reason ?? hints[index]
     }
 
     final class SegmentButton: SegmentCell {

@@ -4,7 +4,7 @@ import Testing
 
 @testable import DrakkarUI
 
-/// Whole file w / Changes c / Final f in Review's header: 30 tall, as the compare switch beside it, keys in mono
+/// Whole file w / Changes c / Final f over a diff: 30 tall, as the compare switch of the Changes panel, keys in mono
 /// after the titles.
 @MainActor
 @Suite("The medium size of SegmentedControl")
@@ -55,8 +55,6 @@ struct SegmentedControlMediumSizeTests {
         #expect(colors(0) == [Theme.Color.textBody, Theme.Color.textMuted])
         #expect(colors(1) == [Theme.Color.textPrimary, Theme.Color.textBody])
         #expect(colors(2) == [Theme.Color.textBody, Theme.Color.textMuted])
-        control.setDisabledReason("Nothing changed", at: 2)
-        #expect(colors(2) == [Theme.Color.textDisabled, Theme.Color.textDisabled])
     }
 
     @Test func voiceOverReadsTheChoice() {

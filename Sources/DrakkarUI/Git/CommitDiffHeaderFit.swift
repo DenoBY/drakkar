@@ -2,7 +2,7 @@ import CoreGraphics
 
 /// How the left of the row over a commit's diff gives up room, part by part in the order the row ranks them, when it
 /// does not fit before the view switch on the right, which stays whole.
-enum ReviewHeaderFit {
+enum CommitDiffHeaderFit {
     /// A text shorter than this says nothing: it goes instead.
     static let textMinimum = Scale.length(64)
 

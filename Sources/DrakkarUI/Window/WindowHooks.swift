@@ -7,9 +7,6 @@ import DrakkarState
 /// and the file tabs.
 @MainActor
 package protocol WorkAreaProvider: AnyObject {
-    /// Content of the side panel, its first row on the panel's top padding; `nil` for a mode without a panel
-    /// (Sessions, Backlog).
-    func makeSidebar(for project: ProjectStore) -> NSView?
     /// The whole work area right of the rail and the side panel.
     func makeWorkArea(for project: ProjectStore) -> NSView
     /// Status bar content for this mode, drawn instead of the project's; `nil` keeps the project's.

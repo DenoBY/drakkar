@@ -13,10 +13,7 @@ package enum PanelLimits {
     /// - Returns: The width within `Metrics.sidebarWidthRange`, leaving the work area at least
     ///   `Metrics.workAreaMinWidth` unless that would take the sidebar under its narrowest.
     package static func sidebarWidth(_ wanted: Double?, totalWidth: CGFloat) -> CGFloat {
-        let range = Metrics.sidebarWidthRange
-        let widest = min(range.upperBound, totalWidth - Metrics.workAreaMinWidth)
-        let width = wanted.map { CGFloat($0) } ?? Metrics.sidebarWidth
-        return max(range.lowerBound, min(width, widest))
+        columnWidth(wanted ?? Metrics.sidebarWidth, in: Metrics.sidebarWidthRange, totalWidth: totalWidth)
     }
 
     /// The width to lay the right column out at while it holds the Ask panel.
@@ -43,13 +40,14 @@ package enum PanelLimits {
     /// The height of the Changes panel over Ask in the right column.
     ///
     /// - Parameters:
-    ///   - share: Share of the column the user dragged Changes to, `nil` for the default 45%.
+    ///   - share: Share of the column the user dragged Changes to, `nil` for the default.
     ///   - columnHeight: Height of the column.
     /// - Returns: The height, leaving each panel its least; `nil` in a column too low for both.
     package static func changesHeight(_ share: Double?, columnHeight: CGFloat) -> CGFloat? {
         let tallest = columnHeight - Metrics.askPanelMinHeight - Metrics.borderWidth
         guard tallest >= Metrics.changesPanelMinHeight else { return nil }
-        return min(max((columnHeight * (share ?? 0.45)).rounded(), Metrics.changesPanelMinHeight), tallest)
+        let wanted = (columnHeight * (share ?? Metrics.changesPanelShare)).rounded()
+        return min(max(wanted, Metrics.changesPanelMinHeight), tallest)
     }
 
     /// Whether the sidebar goes as a panel comes in the right column: the column at its narrowest and the work area do

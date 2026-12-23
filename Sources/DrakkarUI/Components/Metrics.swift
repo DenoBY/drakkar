@@ -19,6 +19,7 @@ package enum Metrics {
     package static let changesPanelWidth: CGFloat = 320
     /// Widths it can be dragged between.
     package static let changesPanelWidthRange: ClosedRange<CGFloat> = 280...560
+    package static let changesPanelShare: CGFloat = 0.45
     /// The least height of the Changes panel and of Ask, one over the other.
     package static let changesPanelMinHeight = Scale.length(220)
     package static let askPanelMinHeight = Scale.length(230)

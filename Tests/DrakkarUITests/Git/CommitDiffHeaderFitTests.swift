@@ -4,8 +4,8 @@ import Testing
 @testable import DrakkarUI
 
 /// The left of the row over a commit's diff gives up room in its order and never runs under the view switch.
-struct ReviewHeaderFitTests {
-    private typealias Part = ReviewHeaderFit.Part
+struct CommitDiffHeaderFitTests {
+    private typealias Part = CommitDiffHeaderFit.Part
 
     /// Five parts of every kind, the last two of one rank.
     private let parts = [
@@ -17,7 +17,7 @@ struct ReviewHeaderFitTests {
     ]
 
     private func plan(_ budget: CGFloat) -> [CGFloat?] {
-        ReviewHeaderFit.plan(budget: budget, parts: parts)
+        CommitDiffHeaderFit.plan(budget: budget, parts: parts)
     }
 
     @Test func everythingFitsAsItIs() {
@@ -58,7 +58,7 @@ struct ReviewHeaderFitTests {
 
     @Test func neverWiderThanTheRoom() {
         for budget in stride(from: CGFloat(100), through: 1000, by: 7) {
-            #expect(ReviewHeaderFit.used(by: parts, plan(budget)) <= budget, "at \(budget)")
+            #expect(CommitDiffHeaderFit.used(by: parts, plan(budget)) <= budget, "at \(budget)")
         }
     }
 }

@@ -30,10 +30,6 @@ package final class BacklogMode: WorkAreaProvider {
         controller(for: project).screen
     }
 
-    package func makeSidebar(for project: ProjectStore) -> NSView? {
-        nil
-    }
-
     package func makeWorkArea(for project: ProjectStore) -> NSView {
         BacklogArea(controller: controller(for: project))
     }

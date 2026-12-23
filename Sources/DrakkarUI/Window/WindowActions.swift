@@ -16,8 +16,8 @@ package enum ReviewAction {
     case reviewAgainst(ProjectStore, branch: String)
     /// The diff of one file of a workspace's or main checkout's changes, with the Changes panel.
     case reviewFile(ProjectStore, WorkspaceModel, path: String)
-    /// Open in Review of the Git log: a commit in the Changes panel of the copy in front, at a file of it, a path in the
-    /// commit's repository, when given; a merge commit against the parent given, its first when `nil`.
+    /// Open in Review of the Git log: a commit in the Changes panel of the copy in front, at a file of it, a path in
+    /// the commit's repository, when given; a merge commit against the parent given, its first when `nil`.
     case reviewCommit(ProjectStore, Commit, file: String?, parent: String?)
     /// Rollback Changes on a copy's uncommitted changes, the files of a scope checked: Rollback… in the Files tree.
     case rollback(ProjectStore, WorkspaceModel, ReviewScope)
@@ -94,6 +94,7 @@ package enum FilesAction {
 /// The files of the window: performs every ``FilesAction`` and answers for the projects' files.
 package protocol FilesPerformer: WorkAreaProvider {
     func perform(_ action: FilesAction)
+    func makeSidebar(for project: ProjectStore) -> NSView
     /// The files of a project, made the first time they are asked for: Review asks their language servers.
     func store(for project: ProjectStore) -> FilesStore
     /// Opens the file a file-line link names, at its line, in the first of the copies (their roots) that has it.

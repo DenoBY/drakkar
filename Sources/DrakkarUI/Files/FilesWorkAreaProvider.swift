@@ -151,11 +151,11 @@ package final class FilesWorkAreaProvider: FilesPerformer, FilesActions {
         weak var project: ProjectStore?
     }
 
-    // MARK: - WorkAreaProvider
-
-    package func makeSidebar(for project: ProjectStore) -> NSView? {
+    package func makeSidebar(for project: ProjectStore) -> NSView {
         FilesSidebarView(store: store(for: project), project: project, actions: self)
     }
+
+    // MARK: - WorkAreaProvider
 
     package func makeWorkArea(for project: ProjectStore) -> NSView {
         let area = FilesWorkArea(

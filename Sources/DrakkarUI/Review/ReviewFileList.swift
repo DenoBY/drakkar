@@ -24,7 +24,6 @@ package final class ReviewFileList: Surface {
             }
         }
     }
-    /// A file was double-clicked.
     var onKeep: ((String) -> Void)? {
         get { tree.onKeep }
         set {
@@ -270,11 +269,6 @@ package final class ReviewFileList: Surface {
     /// Lays the section out again when a tree grows or shrinks: it sits right under the changed files.
     private func relayoutForAgentFiles() {
         if shows.agentFiles { needsLayout = true }
-    }
-
-    /// Whether one of its trees has the keyboard.
-    var hasKeyboard: Bool {
-        (window?.firstResponder as? NSView)?.isDescendant(of: self) == true
     }
 
     /// Gives the tree the keyboard; false when the window keeps it elsewhere.

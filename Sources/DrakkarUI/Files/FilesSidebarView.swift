@@ -5,7 +5,7 @@ import DrakkarState
 
 /// The Files panel's content: its header row with the tree buttons, the copy the tree shows
 /// under it (only with workspaces, on its own row: the copy of the tab in front), and the tree of the copy.
-package final class FilesSidebarView: FlippedView, SidebarPaddedContent {
+package final class FilesSidebarView: FlippedView {
     let store: FilesStore
     private(set) weak var project: ProjectStore?
     let actions: FilesActions

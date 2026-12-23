@@ -160,7 +160,7 @@ struct SegmentTrackTests {
     }
 
     @Test(
-        "A segment not chosen lights one step over its track, a disabled one stays as it is",
+        "A segment not chosen lights one step over its track",
         arguments: [
             SegmentedControl.Size.large, SegmentedControl.Size.medium, SegmentedControl.Size.small,
             SegmentedControl.Size.row,
@@ -168,14 +168,12 @@ struct SegmentTrackTests {
     )
     func quietHover(size: SegmentedControl.Size) throws {
         let control = Self.laidOut(
-            SegmentedControl([Segment("copy"), Segment("sync"), Segment("link")], selectedIndex: 0, size: size)
+            SegmentedControl([Segment("copy"), Segment("sync")], selectedIndex: 0, size: size)
         )
-        control.setDisabledReason("Not here", at: 2)
         let cells = Self.cells(in: control)
         for cell in cells { cell.mouseEntered(with: try Self.pointer(.mouseEntered)) }
-        #expect(cells.map(\.background) == [Theme.Color.surfacePressed, Theme.Color.surfaceChrome, nil])
+        #expect(cells.map(\.background) == [Theme.Color.surfacePressed, Theme.Color.surfaceChrome])
         #expect(Self.textColors(in: cells[1]) == [Theme.Color.textPrimary])
-        #expect(Self.textColors(in: cells[2]) == [Theme.Color.textDisabled])
         cells[1].mouseExited(with: try Self.pointer(.mouseExited))
         #expect(cells[1].background == nil)
         #expect(Self.textColors(in: cells[1]) == [size.unchosenText])

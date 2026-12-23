@@ -21,12 +21,7 @@ extension ProjectTabs {
     /// Opens a shell or agent tab in the main checkout, as ``newTab(_:in:)`` places it.
     @discardableResult
     package func newTab(_ kind: AgentKind) -> TabModel {
-        insertTab(
-            in: model.main.path,
-            kind: kind,
-            start: kind.isAgent ? .new(sessionID: UUID()) : nil,
-            at: indexOfNewTab(in: model.main.path)
-        )
+        insertNewTab(kind, in: model.main.path)
     }
 
     /// Opens a shell or agent tab in the folder of `copy`: right after the tab in front when that one is a terminal
@@ -36,12 +31,12 @@ extension ProjectTabs {
     @discardableResult
     package func newTab(_ kind: AgentKind, in copy: WorkspaceModel) -> TabModel? {
         guard delegate?.workspace(at: copy.path) === copy else { return nil }
-        return insertTab(
-            in: copy.path,
-            kind: kind,
-            start: kind.isAgent ? .new(sessionID: UUID()) : nil,
-            at: indexOfNewTab(in: copy.path)
-        )
+        return insertNewTab(kind, in: copy.path)
+    }
+
+    private func insertNewTab(_ kind: AgentKind, in path: URL) -> TabModel {
+        let start: AgentStart? = kind.isAgent ? .new(sessionID: UUID()) : nil
+        return insertTab(in: path, kind: kind, start: start, at: indexOfNewTab(in: path))
     }
 
     private func indexOfNewTab(in path: URL) -> Int {

@@ -244,14 +244,15 @@ private final class CommitDiffHeader: Surface {
         var x = DesignTokens.Space.s16
         place(icon, x: x, height: height, width: FileIcon.slot)
         x += FileIcon.slot + DesignTokens.Space.s8
-        typealias Part = ReviewHeaderFit.Part
+        typealias Part = CommitDiffHeaderFit.Part
+        let pathMinimum = CommitDiffHeaderFit.textMinimum
         let parts: [(NSView, Part)] = [
-            (path, Part(width: path.fittingWidth, gap: 0, gives: .shortens(to: ReviewHeaderFit.textMinimum), rank: 3)),
+            (path, Part(width: path.fittingWidth, gap: 0, gives: .shortens(to: pathMinimum), rank: 3)),
             (chip, Part(width: chip.fittingWidth, gap: gap, gives: .goes, rank: 2)),
             (stats, Part(width: stats.isHidden ? 0 : stats.fittingWidth, gap: gap, gives: .goes, rank: 1)),
             (review, Part(width: review.fittingSize.width, gap: gap, gives: .goes, rank: 0)),
         ]
-        let widths = ReviewHeaderFit.plan(budget: modesX - gap - x, parts: parts.map(\.1))
+        let widths = CommitDiffHeaderFit.plan(budget: modesX - gap - x, parts: parts.map(\.1))
         for ((view, part), width) in zip(parts, widths) {
             view.isHidden = width == nil || (view === stats && stats.attributedStringValue.length == 0)
             guard let width, !view.isHidden else { continue }
