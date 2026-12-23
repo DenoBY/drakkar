@@ -238,7 +238,6 @@ final class ReviewView: FlippedView {
         showOffline(actions.machines()?.offline(place: project.project.root.path))
         header.show(store: store, project: project, target: target, offline: offline)
         find.bar.keymap = keymap
-        diffView.askKeys = Keymap.keys(ofCommand: "ask", in: keymap)
         header.modes.selectedIndex = Self.modes.firstIndex(of: diffView.mode) ?? 1
         header.modes.isHidden = selection == nil
         // First, as a draft opened again or moved by a write changes the drafts read below in this pass.

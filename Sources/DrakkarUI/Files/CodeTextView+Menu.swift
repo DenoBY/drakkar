@@ -27,7 +27,7 @@ extension CodeTextView {
         ]
         if let context {
             entries += [
-                menuItem(AskPanelText.askAbout(context.askLines), key: context.askKeys) {
+                menuItem(AskPanelText.askAbout(context.askLines)) {
                     $0.fileCommands?.codeViewAsk()
                 },
                 .divider,

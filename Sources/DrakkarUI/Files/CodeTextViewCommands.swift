@@ -61,8 +61,6 @@ struct CodeMenuContext {
     var replaceKeys: String?
     /// The lines Ask about lines names, `nil` for Ask about file.
     var askLines: ClosedRange<Int>?
-    /// The shortcut Settings › Keymap gives Ask.
-    var askKeys: String?
 }
 
 /// The editor's menu commands, for the app menu's Save and Find items.

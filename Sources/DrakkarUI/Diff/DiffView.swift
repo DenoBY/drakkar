@@ -231,8 +231,6 @@ package final class DiffView: NSView {
     var picks = DiffLinePicks()
     /// ``selectedCode`` as the delegate was last told it.
     var toldCode: AskCode?
-    /// The shortcut Settings › Keymap gives Ask, shown by Ask about lines.
-    package var askKeys: String?
     /// The user's keymap, for Copy reference and its menu rows.
     package var keymap: () -> [String: String] = { [:] }
     var drag: DiffDrag?

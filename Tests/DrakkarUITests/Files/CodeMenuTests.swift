@@ -81,8 +81,7 @@ struct CodeMenuTests {
             hasDefinition: true,
             review: .unchanged,
             path: "/repo/a.py",
-            askLines: 45...47,
-            askKeys: "⇧⌘A"
+            askLines: 45...47
         )
         view.setSelectedRange(NSRange(location: 4, length: 6))
         let entries = view.contextMenuEntries()
@@ -98,7 +97,7 @@ struct CodeMenuTests {
             guard case .item(let item) = entry, item.title.hasPrefix("Ask") else { return nil }
             return item
         }.first
-        #expect(ask?.key == "⇧⌘A")
+        #expect(ask != nil && ask?.key == nil)
         ask?.action?()
         #expect(commands.asked == 1)
         #expect(full.first { $0.title == "Copy" }?.isEnabled == true)
