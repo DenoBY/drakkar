@@ -219,9 +219,12 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
     ) -> WorkspaceRowContent {
         let mainStatus = project.mainStatus
         let mainTabs = project.mainTabs
-        // Lit like a workspace row while its tab is the active one; with several tabs their rows are.
-        let isMainCurrent = mainTabs.count == 1 && activeTab === mainTabs.first
         let main = project.main
+        // Lit like a workspace row while its tab is the active one; with several tabs their rows are. A diff has no
+        // row of its own.
+        let isMainCurrent =
+            mainTabs.count == 1 && activeTab === mainTabs.first
+            || activeTab?.isDiff == true && activeTab?.workspacePath == main.path
         var content = WorkspaceRowContent(
             name: project.mainName,
             note: project.mainNote,
@@ -471,7 +474,9 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         activeTab: TabModel?
     ) -> WorkspaceRowContent {
         let tab = project.tabState.tab(for: workspace)
-        let isCurrent = tab != nil && activeTab === tab && !project.listsTabRows(at: workspace.path)
+        let isCurrent =
+            tab != nil && activeTab === tab && !project.listsTabRows(at: workspace.path)
+            || activeTab?.isDiff == true && activeTab?.workspacePath == workspace.path
         var content = WorkspaceRowContent(
             name: workspace.name,
             note: project.rowNote(for: workspace),

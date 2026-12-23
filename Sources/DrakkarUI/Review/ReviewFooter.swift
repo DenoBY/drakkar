@@ -3,70 +3,53 @@ import DrakkarCore
 import DrakkarModel
 import DrakkarState
 
-/// The actions under the diff: notes, and the ways a workspace ends; your branch has only the notes.
+/// The last line of the Changes panel, one row high: what waits on the left, one button with its menu on the right.
 ///
-/// An agent's copy and an external worktree end only with Delete: Merge and Push are for workspaces.
+/// ``ReviewFinishLine`` says which; an action whose words do not fit is in the menu.
 final class ReviewFooter: Surface {
-    let send = SendNotesButton()
-    let copy = ChromeButton("Copy as markdown", style: .secondary)
-    let clear = ChromeButton("Clear notes", style: .plain)
-    let delete = ChromeButton("Delete workspace…", style: .plain)
-    let openTerminal = ChromeButton("Open terminal here", style: .secondary)
-    let split = FooterSplitButton("Merge into main…", onMain: {}, onMore: { _ in })
-    let copyMain = ChromeButton("Copy notes as markdown", style: .secondary)
-    let deleteMerged = ChromeButton("Delete workspace…", style: .secondary)
-    /// Resolve myself and Ask the agent to resolve, after the merge of a workspace of several repositories
-    /// stopped on a conflict in one of its projects.
-    let resolveMine = ChromeButton("Resolve myself", style: .secondary)
-    let askAgent = ChromeButton(
-        "Ask \(AgentKind.defaultAgent.mark) \(AgentKind.defaultAgent.name) to resolve",
-        style: .primary
-    )
-    /// Copy and Clear when the footer is too narrow for them.
-    let more = ChromeButton(icon: .more, style: .secondary)
-    private let notesLabel = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textBody)
-    private let mergedDot = StatusDotView(.done, diameter: Metrics.dotMedium)
-    private let mergedLabel = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textBody)
-    /// Beside a grey Merge while a merge or rebase stopped in the workspace: `Finish or abort the merge of main
-    /// first`.
-    private let stoppedLabel = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
-    /// Before the line of a merge of a workspace of several repositories that stopped on a conflict.
-    private let stoppedDot = StatusDotView(.error, diameter: Metrics.dotMedium)
-    private enum Kind { case workspace, merged, main, copy, conflict }
-    private var kind = Kind.workspace
-    /// Send's whole title: `Send to ✻ claude`, `Send to ✻ claude · tests` among several; a narrow footer shows `Send`.
-    private var sendTitle = ""
-    private static let shortSend = "Send"
-    /// Measures Send's titles without touching the shown button.
-    private let sendMeasure = ChromeButton("", style: .primary)
-    /// What `show` asks for; `layout` hides what does not fit.
-    private var showsNotesLabel = false
-    private var hasNotes = false
-    /// How long a copy button says Copied.
+    /// The main action was pressed.
+    var onPress: ((ReviewFinishLine.Action) -> Void)?
+    /// The main action was pressed while it is off: `Can't merge: dev-1 is offline`.
+    var onPressWhileOff: (() -> Void)?
+    /// The entries of the menu for the groups given.
+    var menuEntries: (([[ReviewFinishLine.Action]]) -> [MenuEntry])?
+    /// The one action, its menu's `⌄` joined to it while it has one.
+    let button = FooterSplitButton()
+    /// Delete of an agent's copy, beside the main action.
+    let beside = ChromeButton("", style: .plain)
+    private let dot = StatusDotView(diameter: Metrics.dotMedium)
+    private let notesDot = TextLabel("●", style: DesignTokens.Text.small, color: Theme.Color.accent)
+    private let label = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textBody)
+    private(set) var line: ReviewFinishLine?
+    /// How long the button says Copied.
     private static let copiedFor: Duration = .milliseconds(1500)
-    /// The title a button returns to, its width held while it says Copied, and the timer.
-    private var flashes: [ObjectIdentifier: Flash] = [:]
-    private struct Flash {
-        let title: String
-        let width: CGFloat
-        let task: Task<Void, Never>
+    private var copied: Task<Void, Never>?
+
+    /// How the main action looks: its words, why it is off, and its tooltip.
+    struct Look {
+        var title: String
+        var isPrimary = false
+        var isEnabled = true
+        var toolTip: String?
     }
 
     init() {
         super.init(background: Theme.Color.surfaceChrome)
         dividers = [.top]
-        clear.textColor = Theme.Color.textMuted
-        delete.textColor = Theme.Color.textMuted
-        for button in [copy, copyMain, deleteMerged, openTerminal, more, resolveMine] {
-            button.textColor = Theme.Color.textPrimary
+        beside.textColor = Theme.Color.textMuted
+        beside.onPress = { [weak self] in
+            guard let action = self?.line?.beside else { return }
+            self?.onPress?(action)
         }
-        more.setAccessibilityLabel("More note actions")
-        split.more.toolTip = "Merge or push"
-        [
-            notesLabel, send, copy, clear, delete, openTerminal, split, copyMain, more, mergedDot, mergedLabel,
-            deleteMerged, stoppedLabel, stoppedDot, resolveMine, askAgent,
-        ]
-        .forEach(addSubview)
+        button.main.onPress = { [weak self] in
+            guard let action = self?.line?.main else { return }
+            self?.onPress?(action)
+        }
+        button.main.onPressWhileOff = { [weak self] in self?.onPressWhileOff?() }
+        button.more.onPress = { [weak self] in self?.showMenu() }
+        button.more.toolTip = "More actions"
+        button.more.setAccessibilityLabel("More actions")
+        [dot, notesDot, label, beside, button].forEach(addSubview)
     }
 
     @available(*, unavailable)
@@ -74,231 +57,168 @@ final class ReviewFooter: Surface {
         fatalError("init(coder:) is not supported")
     }
 
-    /// Shows the footer of `target`; `offline` names the place's server while it does not answer and the notes Send
-    /// gives wait for it.
-    func show(store: ReviewStore, target: WorkspaceModel, notes: [LineNote], drafts: Int, offline: String?) {
-        kind = Self.kind(of: target, store: store)
-        delete.isHidden = kind != .workspace && kind != .copy
-        split.isHidden = kind != .workspace
-        resolveMine.isHidden = kind != .conflict
-        askAgent.isHidden = kind != .conflict
-        stoppedDot.isHidden = kind != .conflict
-        stoppedLabel.color = kind == .conflict ? Theme.Color.textBody : Theme.Color.textMuted
-        resolveMine.isEnabled = !store.isRunning
-        askAgent.isEnabled = !store.isRunning
-        openTerminal.isHidden = kind != .copy
-        let mergedViews: [NSView] = [mergedDot, mergedLabel, deleteMerged]
-        mergedViews.forEach { $0.isHidden = kind != .merged }
-        switch target.kind {
-        case .agent:
-            delete.title = "Delete agent worktree…"
-        case .external:
-            delete.title = "Delete…"
-        case .main, .workspace, .inRepositoryWorkspace:
-            delete.title = "Delete workspace…"
-        }
-        // Note actions show only with notes; Send only when a running agent can take them.
-        // Your branch has a footer only with notes, so its label never says "No notes yet".
-        hasNotes = !notes.isEmpty
-        showsNotesLabel = kind != .merged && (kind != .main || hasNotes)
-        let chosen = store.targetAgent
-        send.isHidden = kind == .merged || !hasNotes || chosen == nil
-        notesLabel.attributedStringValue = ReviewNotesLabel.text(notes: notes, drafts: drafts)
-        if let chosen {
-            showSend(agents: store.sendAgents, chosen: chosen, place: store.name(of: target), offline: offline)
-        }
-        more.toolTip = "\(noteCopy.title), \(clear.title)"
-        send.isEnabled = !store.isRunning
-        let into = store.mergeTarget(of: target).name
-        split.main.title = "Merge into \(into)…"
-        let isGroup = store.isGroup(target)
-        let block = isGroup ? store.groupMergeBlock(of: target) : target.mergeBlock
-        let refusal = isGroup ? nil : store.targetMergeRefusal
-        split.main.toolTip = block?.reason ?? refusal?.reason
-        // Nothing of a server that does not answer runs, and nothing waits for it: Merge, Push and Delete are off.
-        let answers = offline == nil
-        split.main.isEnabled = !store.isRunning && block == nil && refusal == nil && answers
-        delete.isEnabled = answers
-        deleteMerged.isEnabled = answers
-        switch block {
-        case .stopped?, .stoppedIn?:
-            stoppedLabel.stringValue = block?.reason ?? ""
-            stoppedLabel.isHidden = kind != .workspace
-        default:
-            stoppedLabel.isHidden = true
-        }
-        split.more.isEnabled = !store.isRunning && answers
-        mergedLabel.stringValue = "merged into \(into) · nothing left to merge"
-        if isGroup { showGroup(store: store, target: target) }
+    /// Shows `line`, its button as `look` says; `besideLook` is the look of ``ReviewFinishLine/beside``.
+    func show(_ line: ReviewFinishLine, look: Look, besideLook: Look?) {
+        self.line = line
+        dot.style =
+            switch line.mark {
+            case .conflict: .error
+            case .stopped: .waiting
+            case .merged, .notes: .done
+            }
+        button.isPrimary = look.isPrimary
+        if copied == nil { button.main.title = look.title }
+        button.main.isEnabled = look.isEnabled
+        button.main.toolTip = look.toolTip
+        beside.title = besideLook?.title ?? ""
+        beside.isEnabled = besideLook?.isEnabled ?? false
+        label.toolTip = line.hint
+        dot.toolTip = line.hint
+        setAccessibilityLabel(line.hint ?? line.text)
         needsLayout = true
     }
 
-    /// `Merge 2 projects…`, a single project's `Merge into main…`, the conflict that stopped the last merge
-    /// naming its project, and what the last merge put in.
-    private func showGroup(store: ReviewStore, target: WorkspaceModel) {
-        let slices = store.projectsWithCommits
-        if store.targetProjects.count == 1 {
-            split.main.title = "Merge into \(store.projects.first?.mergeBranch ?? store.mainBranch)…"
-        } else {
-            split.main.title = GroupFinishTitle.merge(store.groupFinishCount)
-            split.main.toolTip =
-                split.main.toolTip
-                ?? slices.map { "Merge \($0.facts.branch ?? "") into \($0.mergeBranch) in \($0.project.name)" }
-                .joined(separator: "; ")
+    /// Opens the menu of the button above it.
+    func showMenu() {
+        guard let window, let entries = menuEntries?(menuGroups), !entries.isEmpty else { return }
+        let items = entries.compactMap { entry in
+            if case .item(let item) = entry { item } else { nil }
         }
-        if let summary = store.groupMergedSummary(of: target) {
-            mergedLabel.stringValue = "merged · \(summary)"
-        }
-        guard kind == .conflict, let conflict = store.shownGroupConflict(of: target) else { return }
-        stoppedLabel.stringValue = conflict.stoppedNote
-        stoppedLabel.isHidden = false
+        let width = PopupMenu.width(
+            fitting: items,
+            in: ReviewMetrics.finishMenuWidth...ReviewMetrics.finishMenuMaxWidth
+        )
+        button.more.isOn = true
+        let anchor = button.convert(button.bounds, to: nil)
+        PopupMenu(entries, width: width)
+            .show(in: window, anchor: anchor, placement: .aboveTrailing) { [weak self] in
+                self?.button.more.isOn = false
+            }
     }
 
-    /// Send's title and tooltip: the chosen agent by its title, and the place; with several agents, its `⌄`.
-    private func showSend(agents: [SendAgent], chosen: PaneModel, place: String, offline: String?) {
-        let kind = chosen.kind
-        let named = agents.first { $0.pane === chosen }
-        send.isSplit = agents.count > 1
-        sendTitle = "Send to \(kind.mark) " + (named?.shortLabel ?? kind.name)
-        let waits = offline.map { " · \($0) doesn't answer: they wait in its pane" } ?? ""
-        send.main.toolTip = "Send the notes to \(kind.mark) \(named?.label ?? kind.name) in \(place)" + waits
-    }
-
-    /// The copy button of the notes: Copy as markdown, or Copy notes as markdown on your branch.
-    var noteCopy: ChromeButton { kind == .main ? copyMain : copy }
-
-    private static func kind(of target: WorkspaceModel, store: ReviewStore) -> Kind {
-        // A commit shown has only its notes, as your branch does: nothing of it merges or goes.
-        if target.isMain || store.shownCommit != nil { return .main }
-        if !store.canMerge(target) { return .copy }
-        guard store.isGroup(target) else { return store.isTargetMerged ? .merged : .workspace }
-        if store.groupMergedSummary(of: target) != nil { return .merged }
-        if store.shownGroupConflict(of: target) != nil { return .conflict }
-        return .workspace
+    /// The groups of the menu: ``ReviewFinishLine/beside`` too while there is no room for it.
+    private var menuGroups: [[ReviewFinishLine.Action]] {
+        guard let line else { return [] }
+        return line.menu + (line.beside.map { beside.isHidden ? [[$0]] : [] } ?? [])
     }
 
     override func layout() {
         super.layout()
-        let height = ReviewMetrics.footerButtonHeight
-        let gap = ReviewMetrics.footerGap
+        guard let line else { return }
+        typealias Dims = ReviewMetrics
+        let height = Dims.footerButtonHeight
         let top = (bounds.height - height) / 2
-        var x = DesignTokens.Space.s16
-        var right = bounds.width - DesignTokens.Space.s16
-        func left(_ view: NSView, width: CGFloat? = nil) {
-            guard !view.isHidden else { return }
-            let width = width ?? self.width(of: view)
-            if view is TextLabel || view is StatusDotView {
-                place(view, x: x, height: bounds.height, width: width)
-            } else {
-                view.frame = NSRect(x: x, y: top, width: width, height: height)
-            }
-            x += width + gap
-        }
-        func trailing(_ view: NSView) {
-            let width = self.width(of: view)
-            right -= width
-            view.frame = NSRect(x: right, y: top, width: width, height: height)
+        let gap = Dims.footerGap
+        let left = DesignTokens.Space.s12
+        let room = bounds.width - left * 2
+        let besideWidth = line.beside == nil ? 0 : beside.intrinsicContentSize.width
+        beside.isHidden = line.beside == nil || button.width(hasMenu: false) + gap + besideWidth > room
+        button.hasMenu = !menuGroups.isEmpty
+        var right = bounds.width - left
+        if !beside.isHidden {
+            right -= besideWidth
+            beside.frame = NSRect(x: right, y: top, width: besideWidth, height: height)
             right -= gap
         }
-        // The notes and their actions take what the right side leaves, giving up room step by step.
-        func layoutNotes() {
-            let budget = right - x
-            sendMeasure.title = sendTitle
-            let full = send.width(main: sendMeasure.intrinsicContentSize.width)
-            sendMeasure.title = Self.shortSend
-            let short = send.width(main: sendMeasure.intrinsicContentSize.width)
-            let widths = ReviewFooterFit.Widths(
-                label: showsNotesLabel ? notesLabel.fittingWidth : 0,
-                send: send.isHidden ? nil : full,
-                shortSend: short,
-                copy: width(of: noteCopy),
-                clear: width(of: clear),
-                more: ReviewMetrics.footerButtonHeight
-            )
-            let fit = ReviewFooterFit.plan(budget: budget, widths: widths, hasNotes: hasNotes, gap: gap)
-            notesLabel.isHidden = !showsNotesLabel || fit.label == nil
-            notesLabel.toolTip = (fit.label ?? 0) < widths.label ? notesLabel.stringValue : nil
-            left(notesLabel, width: fit.label ?? 0)
-            let title = fit.shortSend ? Self.shortSend : sendTitle
-            if send.main.title != title { send.main.title = title }
-            left(send, width: fit.shortSend ? short : full)
-            let other = noteCopy === copy ? copyMain : copy
-            other.isHidden = true
-            noteCopy.isHidden = !hasNotes || fit.folds
-            clear.isHidden = !hasNotes || fit.folds
-            more.isHidden = !hasNotes || !fit.folds
-            left(noteCopy)
-            left(clear)
-            left(more, width: ReviewMetrics.footerButtonHeight)
+        let markWidth = Dims.footerMark
+        let width = min(button.width(hasMenu: button.hasMenu), right - left)
+        button.frame = NSRect(x: right - width, y: top, width: width, height: height)
+        let textX = left + markWidth
+        let textRoom = button.frame.minX - gap - textX
+        placeText(line, x: textX, room: textRoom)
+        for mark in [dot, notesDot] {
+            let side = mark === dot ? Metrics.dotMedium : notesDot.fittingWidth
+            place(mark, x: left, height: bounds.height, width: side)
         }
-        more.isHidden = true
-        switch kind {
-        case .conflict:
-            trailing(askAgent)
-            trailing(resolveMine)
-            let full = width(of: stoppedLabel)
-            let dotWidth = Metrics.dotMedium + DesignTokens.Space.s6
-            let shown = min(full, max(0, right - x - dotWidth))
-            right -= shown
-            place(stoppedLabel, x: right, height: bounds.height, width: shown)
-            stoppedLabel.toolTip = shown < full ? stoppedLabel.stringValue : nil
-            right -= dotWidth
-            place(stoppedDot, x: right, height: bounds.height, width: Metrics.dotMedium)
-            right -= gap
-            layoutNotes()
-        case .workspace, .copy:
-            if kind == .workspace { trailing(split) }
-            if !stoppedLabel.isHidden {
-                // The reason gives way to the notes' label before Delete does.
-                let full = width(of: stoppedLabel)
-                let shown = min(full, max(0, right - x - width(of: delete) - gap))
-                right -= shown
-                place(stoppedLabel, x: right, height: bounds.height, width: shown)
-                stoppedLabel.toolTip = shown < full ? stoppedLabel.stringValue : nil
-                right -= gap
-            }
-            trailing(delete)
-            if kind == .copy { trailing(openTerminal) }
-            layoutNotes()
-        case .main:
-            layoutNotes()
-        case .merged:
-            [notesLabel, send, copy, copyMain, clear].forEach { $0.isHidden = true }
-            left(mergedDot, width: Metrics.dotMedium)
-            x -= gap - DesignTokens.Space.s6
-            trailing(deleteMerged)
-            left(mergedLabel, width: max(0, min(width(of: mergedLabel), right - x)))
-        }
+        dot.isHidden = label.isHidden || line.mark == .notes
+        notesDot.isHidden = label.isHidden || line.mark != .notes
     }
 
-    /// Shows the check and "Copied" on a copy button for a moment at its usual width; a second
-    /// call restarts the timer.
-    func flashCopied(_ button: ChromeButton) {
-        let key = ObjectIdentifier(button)
-        let held = flashes[key]
-        held?.task.cancel()
-        let title = held?.title ?? button.title
-        let width = held?.width ?? button.intrinsicContentSize.width
-        button.title = "Copied"
-        button.icon = .check
-        button.textColor = Theme.Color.statusDone
-        let task = Task { [weak self, weak button] in
+    /// The words left of the button: the count of notes goes first, then a text that only says there is nothing yet;
+    /// any other shortens.
+    private func placeText(_ line: ReviewFinishLine, x: CGFloat, room: CGFloat) {
+        label.stringValue = line.text + (line.notes > 0 ? " · " + plural(line.notes, "note") : "")
+        if label.fittingWidth > room { label.stringValue = line.text }
+        label.isHidden = room <= 0 || line.goesWhenTight && label.fittingWidth > room
+        place(label, x: x, height: bounds.height, width: max(0, min(label.fittingWidth, room)))
+    }
+
+    /// Says Copied on the button for a moment when it is the one that copied, at its usual width.
+    func flashCopied() {
+        guard line?.main == .copyNotes else { return }
+        copied?.cancel()
+        let title = button.main.title
+        button.main.title = "Copied"
+        copied = Task { [weak self] in
             try? await Task.sleep(for: Self.copiedFor)
-            guard !Task.isCancelled, let self, let button else { return }
-            button.title = title
-            button.icon = nil
-            button.textColor = Theme.Color.textPrimary
-            self.flashes[key] = nil
-            self.needsLayout = true
+            guard !Task.isCancelled, let self else { return }
+            copied = nil
+            button.main.title = title
+            needsLayout = true
         }
-        flashes[key] = Flash(title: title, width: width, task: task)
+    }
+}
+
+/// `Merge into develop… | ⌄`: one control, the main action on the left, its menu on the right; the `⌄` stays lit while
+/// the menu is open, so the menu shows where it came from.
+package final class FooterSplitButton: Surface {
+    package let main = ChromeButton("", style: .plain)
+    package let more = ChromeButton(icon: .chevronDown, style: .toolbar)
+    private let divider = Surface(background: Theme.Color.borderControl)
+
+    /// Filled with the accent: the action the line waits for.
+    package var isPrimary = false {
+        didSet { if isPrimary != oldValue { restyle() } }
+    }
+    /// Shows the `⌄`.
+    package var hasMenu = true {
+        didSet { if hasMenu != oldValue { restyle() } }
+    }
+
+    init() {
+        super.init(cornerRadius: DesignTokens.Radius.sm)
+        more.iconSize = ReviewMetrics.splitChevronIcon
+        more.joinedSide = .leading
+        restyle()
+        [main, more, divider].forEach(addSubview)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    private func restyle() {
+        border = isPrimary ? nil : Theme.Color.borderControl
+        main.style = isPrimary ? .primary : .plain
+        main.textColor = isPrimary ? nil : Theme.Color.textPrimary
+        main.joinedSide = hasMenu ? .trailing : nil
+        more.style = isPrimary ? .primary : .toolbar
+        more.isHidden = !hasMenu
+        divider.isHidden = isPrimary || !hasMenu
         needsLayout = true
     }
 
-    private func width(of view: NSView) -> CGFloat {
-        if let held = flashes[ObjectIdentifier(view)] { return held.width }
-        if let label = view as? TextLabel { return label.fittingWidth }
-        if let button = view as? ChromeButton { return button.intrinsicContentSize.width }
-        return view.fittingSize.width
+    /// Its width with the main action whole.
+    func width(hasMenu: Bool) -> CGFloat {
+        main.intrinsicContentSize.width + (hasMenu ? ReviewMetrics.splitChevronWidth + seam : 0)
+    }
+
+    /// Two filled halves stand a point apart; two outlined ones have a line between them.
+    private var seam: CGFloat { isPrimary ? ReviewMetrics.primarySplitGap : 0 }
+
+    override package func layout() {
+        super.layout()
+        let chevron = hasMenu ? ReviewMetrics.splitChevronWidth : 0
+        main.frame = NSRect(
+            x: 0,
+            y: 0,
+            width: bounds.width - chevron - (hasMenu ? seam : 0),
+            height: bounds.height
+        )
+        divider.frame = NSRect(x: bounds.width - chevron, y: 0, width: Metrics.borderWidth, height: bounds.height)
+        let part = NSRect(x: bounds.width - chevron, y: 0, width: chevron, height: bounds.height)
+        // Inside the border, so the lit fill keeps the control's outline.
+        more.frame = isPrimary ? part : part.insetBy(dx: Metrics.borderWidth, dy: Metrics.borderWidth)
     }
 }

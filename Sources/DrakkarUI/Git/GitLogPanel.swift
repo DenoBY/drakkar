@@ -309,21 +309,23 @@ final class GitLogPanel: FlippedView {
 
     // MARK: - Files of the commit
 
-    /// The files of the selected commit: a click or Return opens the file's diff in a tab of its own (in Review, Review
-    /// moves to the commit at that file), the arrows only move, as in the Files tree.
+    /// The files of the selected commit: a click or Return opens the file's diff in the preview tab, a double click
+    /// keeps the tab, the arrows only move, as in the Files tree.
     private func setUpFiles() {
-        setUp(details.tree) { [weak self] path in self?.openFile(path) }
+        setUp(details.tree) { [weak self] path, keeps in self?.openFile(path, keeps: keeps) }
         details.onGroupTree = { [weak self] tree, index in
-            self?.setUp(tree) { [weak self] path in
-                self?.openFile(path, against: self?.state.parentToCompare(group: index))
+            self?.setUp(tree) { [weak self] path, keeps in
+                self?.openFile(path, against: self?.state.parentToCompare(group: index), keeps: keeps)
             }
         }
     }
 
-    /// Sets up a tree of the commit's files: `open` opens a file on a click or Return.
-    private func setUp(_ files: ChangedFilesTree, open: @escaping (String) -> Void) {
+    /// Sets up a tree of the commit's files: `open` opens a file on a click or Return, and keeps its tab on a double
+    /// click.
+    private func setUp(_ files: ChangedFilesTree, open: @escaping (_ path: String, _ keeps: Bool) -> Void) {
         files.selectsOnMove = false
-        files.onSelect = open
+        files.onSelect = { open($0, false) }
+        files.onKeep = { open($0, true) }
         files.keymap = { [weak self] in self?.store.project?.windowApp?.settings.keymap ?? [:] }
         files.menuEntries = { [weak self] scope in
             guard let self else { return [] }
@@ -338,9 +340,10 @@ final class GitLogPanel: FlippedView {
     // MARK: - Actions
 
     /// Opens the file at `path` of the selected commit; of a merge commit against `parent`, its first when `nil`.
-    private func openFile(_ path: String, against parent: String? = nil) {
+    private func openFile(_ path: String, against parent: String? = nil, keeps: Bool) {
         guard let commit = store.selected, let project = windowProject else { return }
-        feature?.openFile(project, commit: commit, path: store.repositoryPath(of: path, in: commit), parent: parent)
+        let path = store.repositoryPath(of: path, in: commit)
+        feature?.openFile(project, commit: commit, path: path, parent: parent, keeps: keeps)
     }
 
     /// Open in Review of a commit row: its double-click, ↵ and menu.

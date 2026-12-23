@@ -51,13 +51,8 @@ extension WorkspacesSidebar {
         menu.show(in: window, anchor: anchor, placement: .belowLeading) { [weak button] in button?.isOn = false }
     }
 
-    /// Review of the main checkout; a folder of several repositories that is no repository itself has no
-    /// checkout of its own, so the Review mode shows its projects.
+    /// The changes of the main checkout, of every project in a folder of several repositories.
     func reviewMain(of project: ProjectStore) {
-        guard project.repository.isGit else {
-            project.viewState.show(.review)
-            return
-        }
         hooks.perform(.reviewChanges(project, project.main))
     }
 

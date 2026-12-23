@@ -228,7 +228,6 @@ package final class FilesWorkAreaProvider: FilesPerformer, FilesActions {
 
     func review(_ project: ProjectStore, _ copy: URL, file: String?) {
         guard let workspace = project.workspace(at: copy) else { return }
-        project.viewState.show(.workspaces)
         if let file {
             hooks?.perform(.reviewFile(project, workspace, path: file))
         } else {

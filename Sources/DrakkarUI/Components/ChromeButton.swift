@@ -139,7 +139,9 @@ package class ChromeButton: NSControl {
         case leading, trailing
     }
 
-    package let style: Style
+    package var style: Style {
+        didSet { if style != oldValue { contentChanged() } }
+    }
     private var hovering = false
     private var pressing = false
     /// Watches the app's releases while a press that began on this button lasts.

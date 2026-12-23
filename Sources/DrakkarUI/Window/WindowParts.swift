@@ -16,8 +16,6 @@ package struct WindowParts {
     /// The Files panel (⇧⌘E) and the file tabs of the Workspaces mode: the tree, the editor and its status bar; it
     /// performs the ``FilesAction``s.
     package var files: (any FilesPerformer)?
-    /// The Review mode (View › Review).
-    package var reviewMode: (any WorkAreaProvider)?
     /// The Backlog mode (⌘3).
     package var backlog: (any WorkAreaProvider)?
     /// Views of custom tabs by ``CustomTabContent/kind``, for a part of the app that draws a tab of its own.
@@ -43,7 +41,6 @@ package struct WindowParts {
         git: (any GitPerformer)?,
         sessions: (any WorkAreaProvider)?,
         files: (any FilesPerformer)?,
-        reviewMode: (any WorkAreaProvider)?,
         backlog: (any WorkAreaProvider)?,
         tabContent: [String: (ProjectStore, TabModel) -> NSView],
         windows: (any WindowPerformer)?,
@@ -57,7 +54,6 @@ package struct WindowParts {
         self.git = git
         self.sessions = sessions
         self.files = files
-        self.reviewMode = reviewMode
         self.backlog = backlog
         self.tabContent = tabContent
         self.windows = windows
@@ -75,7 +71,6 @@ package struct WindowParts {
             git: nil,
             sessions: nil,
             files: nil,
-            reviewMode: nil,
             backlog: nil,
             tabContent: [:],
             windows: nil,

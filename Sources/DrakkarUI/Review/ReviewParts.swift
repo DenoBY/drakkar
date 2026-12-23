@@ -45,8 +45,8 @@ struct RichText {
     }
 }
 
-/// `[ Uncommitted | feature/payments vs main ▾ ]` in the review header: what the changes are compared with; while
-/// Review shows a commit, its chip `◦ a41c9e2 ×` in the same track instead.
+/// `[ Uncommitted | feature/payments vs main ▾ ]` in the Changes panel, as wide as it: what the changes are compared
+/// with; while the panel shows a commit, its chip `◦ a41c9e2 ×` in the same track instead.
 package final class ReviewCompareSwitch: SegmentTrack {
     /// Uncommitted was pressed.
     var onUncommitted: (() -> Void)?
@@ -120,27 +120,12 @@ package final class ReviewCompareSwitch: SegmentTrack {
         needsLayout = true
     }
 
-    override package var fittingSize: NSSize {
-        let sides = uncommitted.fittingWidth + size.gap + base.fittingWidth
-        let width = (showsCommit ? commit.fittingWidth : sides) + size.edge * 2
-        return NSSize(width: width, height: size.height)
+    /// The width of the track around the chip of a commit, which does not stretch.
+    var commitWidth: CGFloat? {
+        showsCommit ? commit.fittingWidth + size.edge * 2 : nil
     }
 
-    /// The width of the switch with the branch of the "vs" side down to a few characters at each end and the
-    /// rest whole: how far it shortens before the header's links go.
-    package var branchShortenedWidth: CGFloat {
-        showsCommit ? fittingSize.width : fittingSize.width - base.branchSlack
-    }
-
-    /// The narrowest the switch gets in a narrow header: both sides stay, their words down to `…` but the
-    /// branch, which keeps a few characters at each end; the commit chip stays whole.
-    package var minimumWidth: CGFloat {
-        let inset = size.edge
-        guard !showsCommit else { return commit.fittingWidth + inset * 2 }
-        return uncommitted.minimumWidth + size.gap + base.minimumWidth + inset * 2
-    }
-
-    /// Narrower than it wants to be, the "vs" side gives up room first, then Uncommitted.
+    /// The "vs" side takes what Uncommitted leaves.
     override package func layout() {
         super.layout()
         let inset = size.edge
@@ -148,12 +133,9 @@ package final class ReviewCompareSwitch: SegmentTrack {
             commit.frame = segmentFrame(x: inset, width: max(0, bounds.width - inset * 2))
             return
         }
-        let room = bounds.width - inset * 2 - size.gap
-        let excess = max(0, uncommitted.fittingWidth + base.fittingWidth - room)
-        let baseWidth = max(base.minimumWidth, base.fittingWidth - excess)
-        let uncommittedWidth = max(uncommitted.minimumWidth, min(uncommitted.fittingWidth, room - baseWidth))
-        uncommitted.frame = segmentFrame(x: inset, width: uncommittedWidth)
-        base.frame = segmentFrame(x: uncommitted.frame.maxX + size.gap, width: baseWidth)
+        uncommitted.frame = segmentFrame(x: inset, width: uncommitted.fittingWidth)
+        let x = uncommitted.frame.maxX + size.gap
+        base.frame = segmentFrame(x: x, width: max(0, bounds.width - inset - x))
     }
 
     /// A side of the switch: its words; for "vs" the branch and the base in mono around them, and a chevron when it
@@ -219,19 +201,7 @@ package final class ReviewCompareSwitch: SegmentTrack {
             return chrome + branch.fittingWidth + base.fittingWidth + noteWidth
         }
 
-        /// What the branch gives up down to its least.
-        var branchSlack: CGFloat {
-            branch.map { max(0, $0.fittingWidth - Self.leastWidth(of: $0)) } ?? 0
-        }
-
-        /// Uncommitted down to `…`; the "vs" side keeps `vs` and the chevron, the branch its least and the base
-        /// down to `…`.
-        var minimumWidth: CGFloat {
-            guard let branch, let base else { return chrome + Self.ellipsisWidth(of: title) }
-            return chrome + Self.leastWidth(of: branch) + Self.ellipsisWidth(of: base)
-        }
-
-        /// Characters the branch keeps at each end however narrow the header: `feat…ents`; a name of up to
+        /// Characters the branch keeps at each end however narrow the panel: `feat…ents`; a name of up to
         /// twice as many stays whole.
         private static let branchKept = 4
 
@@ -253,7 +223,8 @@ package final class ReviewCompareSwitch: SegmentTrack {
             return ceil(NSAttributedString(string: "…", attributes: attributes).size().width) + DesignTokens.Space.s4
         }
 
-        /// Narrower than it wants to be, the note goes, the branch shortens in the middle, then the base at its end.
+        /// The words and the chevron stand in the middle; narrower than it wants to be, the note goes, the branch
+        /// shortens in the middle, then the base at its end.
         override func layout() {
             super.layout()
             let room = max(0, bounds.width - chrome)
@@ -267,6 +238,8 @@ package final class ReviewCompareSwitch: SegmentTrack {
             let branchLeast = Self.leastWidth(of: branch)
             let baseWidth = min(base.fittingWidth, max(Self.ellipsisWidth(of: base), words - branchLeast))
             let branchWidth = min(branch.fittingWidth, max(branchLeast, words - baseWidth))
+            let spare = max(0, room - branchWidth - baseWidth - (showsNote ? noteWidth : 0))
+            x += spare / 2
             place(branch, x: x, height: bounds.height, width: branchWidth)
             x += branchWidth
             place(title, x: x, height: bounds.height, width: title.fittingWidth)
@@ -278,66 +251,14 @@ package final class ReviewCompareSwitch: SegmentTrack {
             } else {
                 note.frame = .zero
             }
-            let chevronX = bounds.width - ReviewMetrics.compareBaseRight - ReviewMetrics.compareChevron
+            let chevronX =
+                bounds.width - ReviewMetrics.compareBaseRight - ReviewMetrics.compareChevron - spare / 2
             place(chevron, x: chevronX, height: bounds.height)
         }
     }
 }
 
-/// `Merge into main… | ▾`: one bordered control, the main action on the left, a menu on the right; the `▾` stays lit
-/// while its menu is open, so the menu shows where it came from.
-package final class FooterSplitButton: Surface {
-    /// The main action: Merge into main….
-    package let main: ChromeButton
-    /// The `▾` that opens the other choices.
-    package let more: ChromeButton
-    private let divider = Surface(background: Theme.Color.borderControl)
-
-    init(_ title: String, onMain: @escaping () -> Void, onMore: @escaping (ChromeButton) -> Void) {
-        main = ChromeButton(title, style: .plain, onPress: onMain)
-        main.textColor = Theme.Color.textPrimary
-        more = ChromeButton(icon: .chevronDown, style: .toolbar)
-        more.iconSize = ReviewMetrics.splitChevronIcon
-        more.joinedSide = .leading
-        super.init(border: Theme.Color.borderControl, cornerRadius: DesignTokens.Radius.sm)
-        more.onPress = { [weak more] in
-            guard let more else { return }
-            onMore(more)
-        }
-        addSubview(main)
-        addSubview(more)
-        addSubview(divider)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) is not supported")
-    }
-
-    override package var fittingSize: NSSize {
-        NSSize(
-            width: main.intrinsicContentSize.width + ReviewMetrics.splitChevronWidth,
-            height: ReviewMetrics.footerButtonHeight
-        )
-    }
-
-    override package func layout() {
-        super.layout()
-        let chevron = ReviewMetrics.splitChevronWidth
-        main.frame = NSRect(x: 0, y: 0, width: bounds.width - chevron, height: bounds.height)
-        divider.frame = NSRect(x: bounds.width - chevron, y: 0, width: 1, height: bounds.height)
-        // Inside the border, so the lit fill keeps the control's outline.
-        let border: CGFloat = 1
-        more.frame = NSRect(
-            x: bounds.width - chevron + border,
-            y: border,
-            width: chevron - border * 2,
-            height: bounds.height - border * 2
-        )
-    }
-}
-
-/// A text link with a dotted underline: the agent status in the review header.
+/// A text link with a dotted underline: Open commit in Review over the diff of a commit's file.
 final class DottedLink: NSView {
     var onPress: (() -> Void)?
     let label: TextLabel

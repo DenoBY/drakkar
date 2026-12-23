@@ -19,35 +19,49 @@ package enum PanelLimits {
         return max(range.lowerBound, min(width, widest))
     }
 
-    /// The width to lay the Ask panel out at.
+    /// The width to lay the right column out at while it holds the Ask panel.
     ///
     /// - Parameters:
     ///   - wanted: Width the user dragged to, `nil` for the default.
-    ///   - totalWidth: Width of the panel and the work area left of it together.
-    ///   - workArea: Width the work area needs.
-    /// - Returns: The width within `Metrics.askPanelWidthRange`, leaving the work area at least `workArea` unless
-    ///   that would take the panel under its narrowest.
-    package static func askPanelWidth(
-        _ wanted: Double?,
-        totalWidth: CGFloat,
-        workArea: CGFloat = Metrics.workAreaMinWidth
-    ) -> CGFloat {
-        let range = Metrics.askPanelWidthRange
-        let widest = min(range.upperBound, totalWidth - workArea)
-        let width = wanted.map { CGFloat($0) } ?? Metrics.askPanelWidth
-        return max(range.lowerBound, min(width, widest))
+    ///   - totalWidth: Width of the column and the work area left of it together.
+    /// - Returns: The width within `Metrics.askPanelWidthRange`, leaving the work area at least
+    ///   `Metrics.workAreaMinWidth` unless that would take the column under its narrowest.
+    package static func askPanelWidth(_ wanted: Double?, totalWidth: CGFloat) -> CGFloat {
+        columnWidth(wanted ?? Metrics.askPanelWidth, in: Metrics.askPanelWidthRange, totalWidth: totalWidth)
     }
 
-    /// Whether the sidebar goes as the Ask panel comes: the panel at its narrowest and the work area do not fit
-    /// beside it.
+    /// The width to lay the right column out at while it holds the Changes panel alone, as
+    /// ``askPanelWidth(_:totalWidth:)`` keeps it in `Metrics.changesPanelWidthRange`.
+    package static func changesPanelWidth(_ wanted: Double?, totalWidth: CGFloat) -> CGFloat {
+        columnWidth(wanted ?? Metrics.changesPanelWidth, in: Metrics.changesPanelWidthRange, totalWidth: totalWidth)
+    }
+
+    private static func columnWidth(_ wanted: CGFloat, in range: ClosedRange<CGFloat>, totalWidth: CGFloat) -> CGFloat {
+        max(range.lowerBound, min(wanted, range.upperBound, totalWidth - Metrics.workAreaMinWidth))
+    }
+
+    /// The height of the Changes panel over Ask in the right column.
+    ///
+    /// - Parameters:
+    ///   - share: Share of the column the user dragged Changes to, `nil` for the default 45%.
+    ///   - columnHeight: Height of the column.
+    /// - Returns: The height, leaving each panel its least; `nil` in a column too low for both.
+    package static func changesHeight(_ share: Double?, columnHeight: CGFloat) -> CGFloat? {
+        let tallest = columnHeight - Metrics.askPanelMinHeight - Metrics.borderWidth
+        guard tallest >= Metrics.changesPanelMinHeight else { return nil }
+        return min(max((columnHeight * (share ?? 0.45)).rounded(), Metrics.changesPanelMinHeight), tallest)
+    }
+
+    /// Whether the sidebar goes as a panel comes in the right column: the column at its narrowest and the work area do
+    /// not fit beside it.
     ///
     /// - Parameters:
     ///   - panelsWidth: Width between the rails.
     ///   - sidebarWidth: Width the sidebar is laid out at.
-    ///   - workArea: Width the work area needs.
+    ///   - narrowest: The narrowest the column gets.
     /// - Returns: True when the sidebar must go.
-    package static func askHidesSidebar(panelsWidth: CGFloat, sidebarWidth: CGFloat, workArea: CGFloat) -> Bool {
-        panelsWidth - sidebarWidth - Metrics.askPanelWidthRange.lowerBound < workArea
+    package static func columnHidesSidebar(panelsWidth: CGFloat, sidebarWidth: CGFloat, narrowest: CGFloat) -> Bool {
+        panelsWidth - sidebarWidth - narrowest < Metrics.workAreaMinWidth
     }
 
     /// The width to lay the Session screen's PROMPTS column out at.

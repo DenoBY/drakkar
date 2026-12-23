@@ -450,7 +450,7 @@ package class SegmentedControl: SegmentTrack {
     package enum Size: Sendable {
         /// 34 points tall, for forms: `border-control`, radius 8.
         case large
-        /// 30 points tall with a 2-point inset, for Review's header and Add to Backlog
+        /// 30 points tall with a 2-point inset, for the diffs in tabs, the Changes panel and Add to Backlog
         /// (`Whole file w | Changes c | Final f`): `border-divider`, radius 8.
         case medium
         /// 26 points tall with a 1-point inset, for panels and Settings (`All | Changes`): `border-divider`, radius 6.

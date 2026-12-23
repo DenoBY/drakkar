@@ -11,15 +11,19 @@ package enum Metrics {
     package static let sidebarWidth: CGFloat = 280
     /// Widths the sidebar can be dragged between.
     package static let sidebarWidthRange: ClosedRange<CGFloat> = 200...480
-    /// Default width of the Ask panel, in the slot of the Files panel.
+    /// Default width of the right column while it holds the Ask panel.
     package static let askPanelWidth: CGFloat = 380
     /// Widths the Ask panel can be dragged between.
     package static let askPanelWidthRange: ClosedRange<CGFloat> = 300...560
+    /// Default width of the right column while it holds the Changes panel alone.
+    package static let changesPanelWidth: CGFloat = 320
+    /// Widths it can be dragged between.
+    package static let changesPanelWidthRange: ClosedRange<CGFloat> = 280...560
+    /// The least height of the Changes panel and of Ask, one over the other.
+    package static let changesPanelMinHeight = Scale.length(220)
+    package static let askPanelMinHeight = Scale.length(230)
     /// Width a dragged sidebar always leaves the work area.
     package static let workAreaMinWidth: CGFloat = 400
-    /// Width the Ask panel leaves Review's work area: its narrowest header, the compare switch at its least before
-    /// Whole file / Changes / Final.
-    package static let reviewWorkAreaMinWidth = Scale.length(490)
     /// Thickness of the invisible strip that drags a panel's edge; the visible line stays 1 pt.
     package static let resizeHandleThickness: CGFloat = 5
     /// Padding inside the sidebar.

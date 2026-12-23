@@ -16,8 +16,7 @@ private enum RailMetrics {
 /// The rail of mode buttons at the window's left edge: Workspaces, Sessions and Backlog at the top, the Scratch, Inbox
 /// and Git log buttons at the bottom.
 ///
-/// It stays on screen in every mode, also while the side panel is hidden. Review is a mode without a button here: the
-/// right rail (``PanelRail``) has it. The Scratch, Inbox and Git log buttons are no modes: the first shows and hides
+/// It stays on screen in every mode, also while the side panel is hidden. The Scratch, Inbox and Git log buttons are no modes: the first shows and hides
 /// the Scratch window, the others open and close the Inbox and the log over the current mode. A folder without
 /// repositories has no Git log, but keeps Scratch and the Inbox.
 package final class ModeRail: Surface {
@@ -165,14 +164,14 @@ package final class ModeRail: Surface {
     }
 }
 
-/// The rail at the window's right edge, a mirror of the mode rail: Files and Ask, which show and hide their panels in
-/// one slot.
+/// The rail at the window's right edge, a mirror of the mode rail: Files, Changes and Ask, which show and hide their
+/// panels in one column: Files alone, Changes and Ask each by itself.
 ///
-/// It is on screen in the Workspaces and Review modes; the Files panel is the Workspaces mode's only, so Files from
-/// Review goes to Workspaces with the panel shown. Ask has its panel in both.
+/// It is on screen in the Workspaces mode. A folder without repositories has no Changes.
 package final class PanelRail: Surface {
     private weak var project: ProjectStore?
     private let files = RailButton(nil, name: "Files", icon: .folder, command: "files")
+    private let changes = RailButton(nil, name: "Changes", icon: .review, command: "reviewMode")
     private let ask = RailButton(nil, name: "Ask", icon: .ask, command: "ask")
     private var loop: ObservationLoop?
 
@@ -182,8 +181,10 @@ package final class PanelRail: Surface {
         super.init(background: Theme.Color.surfaceSidebar)
         dividers = [.left]
         files.onPick = { [weak project] in project?.viewState.toggleFilesPanel() }
+        changes.onPick = { [weak project] in project?.viewState.toggleChangesPanel() }
         ask.onPick = { [weak project] in project?.viewState.toggleAskPanel() }
         addSubview(files)
+        addSubview(changes)
         addSubview(ask)
         loop = ObservationLoop { [weak self] in self?.render() }
     }
@@ -200,6 +201,10 @@ package final class PanelRail: Surface {
         files.selection =
             project.viewState.mode == .workspaces && project.viewState.isFilesPanelShown && !isCovered ? .on : .off
         files.toolTip = Keymap.tip(files.name, command: files.command, in: keymap)
+        let showsChanges = project.viewState.isChangesPanelShown && !isCovered
+        changes.selection = !showsChanges ? .off : project.viewState.isChangesPanelCovered ? .panelHidden : .on
+        changes.toolTip = Keymap.tip(changes.name, command: changes.command, in: keymap)
+        changes.isHidden = !project.repository.hasRepositories
         renderAsk(of: project, keymap: keymap, isCovered: isCovered)
         needsLayout = true
     }
@@ -217,9 +222,11 @@ package final class PanelRail: Surface {
         let side = DesignTokens.Size.railButton
         // The mirror of the mode rail: as far from the divider, now on the left, as there from its right one.
         let x = bounds.width - side - RailButton.leadingInset(railWidth: bounds.width)
-        let y = Metrics.tabStripLineTop(height: side)
-        files.frame = NSRect(x: x, y: y, width: side, height: side)
-        ask.frame = NSRect(x: x, y: y + side + DesignTokens.Space.s4, width: side, height: side)
+        var y = Metrics.tabStripLineTop(height: side)
+        for button in [files, changes, ask] where !button.isHidden {
+            button.frame = NSRect(x: x, y: y, width: side, height: side)
+            y += side + DesignTokens.Space.s4
+        }
     }
 }
 
@@ -231,7 +238,8 @@ private final class RailButton: Surface {
         /// The current mode, its panel on screen or a mode without one; Scratch, the Inbox or the Git log while on
         /// screen.
         case on
-        /// The current mode with its panel hidden: a quieter square.
+        /// The current mode with its panel hidden, or Changes while Ask has its column in a low window: a quieter
+        /// square.
         case panelHidden
     }
 

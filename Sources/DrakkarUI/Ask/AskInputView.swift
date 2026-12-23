@@ -40,10 +40,8 @@ package final class AskInputView: Surface {
     /// Shows the live chip of `code`, none for `nil`, and the placeholder for a follow-up or a first question.
     func show(liveCode code: AskCode?, hasConversation: Bool) {
         if let code { chip.show(code) }
-        if chip.isHidden != (code == nil) {
-            chip.isHidden = code == nil
-            needsLayout = true
-        }
+        chip.isHidden = code == nil
+        needsLayout = true
         field.placeholder = AskPanelText.placeholder(hasConversation: hasConversation, liveCode: code)
     }
 

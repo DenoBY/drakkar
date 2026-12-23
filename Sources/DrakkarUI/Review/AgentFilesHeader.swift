@@ -2,7 +2,7 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// The row of SYNCED FILES in Review's sidebar: `SYNCED FILES 5`, a red dot with the number of files not
+/// The row of SYNCED FILES in the Changes panel: `SYNCED FILES 5`, a red dot with the number of files not
 /// carried or not read while the section is closed, then Carry synced files, `Carry` when the row is narrow,
 /// and the chevron at the right, as UNVERSIONED has it.
 ///

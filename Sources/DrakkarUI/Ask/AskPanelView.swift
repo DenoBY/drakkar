@@ -17,7 +17,7 @@ package final class AskPanelView: Surface {
     package var onEscape: (() -> Void)?
 
     private let project: ProjectStore
-    /// The row on top, as tall as the tab strip and Review's header: its bottom divider runs on with theirs.
+    /// The row on top, as tall as the tab strip: its bottom divider runs on with the strip's.
     let header = Surface(background: Theme.Color.surfaceSidebar)
     private let title = AskTitleButton()
     private let newButton = ChromeButton(icon: .plus, style: .statusIcon)

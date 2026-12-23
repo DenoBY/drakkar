@@ -5,7 +5,7 @@ import DrakkarCore
 enum FilesMetrics {
     // MARK: - Tree (Files panel)
 
-    /// The header row, `Project | Changes` and the tree buttons, is `size-panel-header` high; the tree starts 4 under
+    /// The header row, `FILES` and the tree buttons, is `size-panel-header` high; the tree starts 4 under
     /// it or under the copy's row.
     static let treeHeaderGap: CGFloat = DesignTokens.Space.s4
     /// The row of the copy the tree shows, under the header, only with workspaces: 28 high, 2 under the header.

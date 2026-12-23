@@ -106,6 +106,7 @@ package final class TabStripView: Surface {
                 isSelected: isOwn && project.activeTabID == tab.id,
                 renameDraft: renamed?.tab === tab ? renamed?.draft : nil
             )
+            button.onKeep = { [weak store = entry.store] in store?.tabState.keep(tab) }
             if isOwn {
                 button.onSelect = { [weak project] in project?.tabState.activate(tab) }
                 // A file's tab has no menu: × closes it, and it neither splits nor takes a pane.
@@ -641,7 +642,7 @@ package final class TabStripView: Surface {
                 entries.append(.item(item))
                 continue
             }
-            if let file = tab.commitFile {
+            if let file = DiffTabLook(tab) {
                 item.makeLeading = {
                     FileIconView(
                         FileIconContent(fileName: file.name),
@@ -649,7 +650,7 @@ package final class TabStripView: Surface {
                         outlineColor: Theme.Color.textBody
                     )
                 }
-                item.detail = file.shortHash
+                item.detail = file.mark
                 item.monoDetail = true
                 entries.append(.item(item))
                 continue
@@ -812,6 +813,28 @@ package final class TabStripView: Surface {
     }
 }
 
+/// How the tab of a diff names itself: its file, `diff` or the short hash of its commit, and the path in the tooltip.
+private struct DiffTabLook {
+    let name: String
+    let mark: String
+    let toolTip: String
+
+    /// `nil` for a tab of anything else.
+    init?(_ tab: TabModel) {
+        if let commit = tab.commitFile {
+            name = commit.name
+            mark = commit.shortHash
+            toolTip = commit.toolTip
+        } else if let diff = tab.reviewDiff {
+            name = diff.name
+            mark = diff.commit.map { GitText.short($0.hash) } ?? "diff"
+            toolTip = diff.path
+        } else {
+            return nil
+        }
+    }
+}
+
 /// The text and selection of a rename field, for the field that takes its place.
 struct RenameDraft: Equatable {
     let text: String
@@ -842,6 +865,8 @@ extension RenameDraft {
 /// mouse (an unsaved file's dot in its place until the pointer is on it); an inline field while renamed.
 private final class TabButton: Surface {
     var onSelect: (() -> Void)?
+    /// A double click, after ``onSelect``: keeps the diff of the preview tab open.
+    var onKeep: (() -> Void)?
     var onMenu: ((NSPoint) -> Void)?
     /// The × or a middle click: closes the tab as its menu's Close tab does.
     var onClose: (() -> Void)?
@@ -851,7 +876,8 @@ private final class TabButton: Surface {
     private weak var project: ProjectStore?
     private let icon: NSView
     private let name: TextLabel
-    /// `· dev-1` after the name of a tab open on a server, as the branch button writes it; empty on this Mac.
+    /// `· dev-1` after the name of a tab open on a server, as the branch button writes it, empty on this Mac; `diff` or
+    /// the commit's hash after a diff's.
     private let machine = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private let dot = StatusDotView(diameter: Metrics.dotMedium)
     private let count: TextLabel
@@ -889,11 +915,11 @@ private final class TabButton: Surface {
             isSelected
             ? Theme.Color.textPrimary : (tab.primaryKind.isAgent ? Theme.Color.textBody : Theme.Color.textMuted)
         let document = tab.isFile ? project.files?.document(id: tab.id) : nil
-        let commitFile = tab.commitFile
+        let diff = DiffTabLook(tab)
         switch tab.content {
-        case .custom where document != nil || commitFile != nil:
+        case .custom where document != nil || diff != nil:
             icon = FileIconView(
-                FileIconContent(fileName: document?.name ?? commitFile?.name ?? ""),
+                FileIconContent(fileName: document?.name ?? diff?.name ?? ""),
                 outlineSize: FilesMetrics.tabIcon,
                 outlineColor: nameColor
             )
@@ -904,7 +930,13 @@ private final class TabButton: Surface {
         case .panes:
             icon = IconView(.terminal, size: StripMetrics.icon, color: Theme.Color.textMuted)
         }
-        name = TextLabel(project.tabState.title(of: tab), font: DesignTokens.Text.body.nsFont, color: nameColor)
+        // The next file takes the place of the one in italics.
+        let nameFont = DesignTokens.Text.body.nsFont
+        name = TextLabel(
+            project.tabState.title(of: tab),
+            font: tab.isPreview ? NSFontManager.shared.convert(nameFont, toHaveTrait: .italicFontMask) : nameFont,
+            color: nameColor
+        )
         let panes = tab.orderedPanes.count
         count = TextLabel(
             panes > 1 ? "\(panes) panes" : "",
@@ -929,10 +961,10 @@ private final class TabButton: Surface {
         if let document, let files = project.files {
             machine.stringValue = FileTabLook.copyName(of: document, in: files)
             toolTip = FileTabLook.toolTip(of: document, in: files)
-        } else if let commitFile {
-            // The short hash marks a commit's diff, where a file's tab names its copy.
-            machine.stringValue = commitFile.shortHash
-            toolTip = commitFile.toolTip
+        } else if let diff {
+            // Where a file's tab names its copy.
+            machine.stringValue = diff.mark
+            toolTip = diff.toolTip
         } else {
             showMachine(of: project, marks: hooks.machines)
             toolTip =
@@ -1111,6 +1143,7 @@ private final class TabButton: Surface {
     override func mouseDown(with event: NSEvent) {
         guard renameField == nil else { return }
         onSelect?()
+        if event.clickCount == 2 { onKeep?() }
         onPress?(event)
     }
 

@@ -5,11 +5,11 @@ import DrakkarState
 /// Answers the ⌘-hover link and Go to definition of a ``DiffView``, over the lines of the new file.
 package protocol DiffDefinitionProvider: AnyObject {
     /// Whether a language server can be asked now; while it cannot, ⌘ makes no link and a ⌘-click stays a click
-    /// unless ``diffViewDefinitionsWait(_:)`` tells why.
+    /// unless ``diffViewDefinitionRefusal(_:)`` tells why.
     func diffViewCanAskDefinitions(_ diffView: DiffView) -> Bool
-    /// Why a language server cannot be asked yet, such as `intelephense is still indexing`, which ⌘ over a name
-    /// tells; `nil` when there is nothing to wait for.
-    func diffViewDefinitionsWait(_ diffView: DiffView) -> String?
+    /// Why a language server cannot be asked now, which a ⌘-click on a name tells, such as `intelephense is still
+    /// indexing`; `nil` when there is nothing to say.
+    func diffViewDefinitionRefusal(_ diffView: DiffView) -> DefinitionRefusal?
     /// Whether the language server knows a definition of the symbol at a position of the new file.
     ///
     /// - Parameters:
@@ -52,6 +52,12 @@ struct DiffDefinitionWord {
     }
 }
 
+extension DefinitionRefusal {
+    fileprivate var tone: NoticeMessage.Tone {
+        if case .stopped = self { .error } else { .waiting }
+    }
+}
+
 // MARK: - ⌘-hover link and Go to definition
 
 extension DiffView {
@@ -85,7 +91,8 @@ extension DiffView {
         let isCommandDown = flags.contains(.command)
         let word = linksDefinitions && (canAsk || isCommandDown) ? point.flatMap(definitionWord(at:)) : nil
         perform(definitionHover.link.hover(canAsk ? word?.offsets : nil, isCommandDown: isCommandDown))
-        let wait = !canAsk && isCommandDown && word != nil ? definitions?.diffViewDefinitionsWait(self) : nil
+        let refusal = !canAsk && isCommandDown && word != nil ? definitions?.diffViewDefinitionRefusal(self) : nil
+        let wait = refusal.flatMap { $0.passes ? $0.title : nil }
         if content.toolTip != wait { content.toolTip = wait }
     }
 
@@ -96,10 +103,10 @@ extension DiffView {
     func clickDefinition(at point: NSPoint) -> Bool {
         guard linksDefinitions, let definitions, let word = definitionWord(at: point) else { return false }
         guard definitions.diffViewCanAskDefinitions(self) else {
-            guard let wait = definitions.diffViewDefinitionsWait(self) else { return false }
+            guard let refusal = definitions.diffViewDefinitionRefusal(self) else { return false }
             content.toolTip = nil
             NoticeStack.of(window)?.post(
-                .message(NoticeMessage(.waiting, title: wait, detail: "Go to definition works once it is ready")),
+                .message(NoticeMessage(refusal.tone, title: refusal.title, detail: refusal.detail)),
                 category: nil,
                 lifetime: .reply
             )
