@@ -9,24 +9,33 @@ import Foundation
 /// Go to definition in Review's diff, as in Files.
 ///
 /// A workspace changed two Python files. Review of it asks over the diff whether the project's language servers
-/// may start, and again when Review comes back on the same file; Start runs the server. While it indexes, the corner of
-/// the status bar shows it with its share, ⌘ over a name says so in the tooltip and ⌘-click in a notice; the corner
+/// may start, in each tab of a diff and again when a tab comes back in front; Start runs the
+/// server. While it indexes, the corner of the status bar shows it with its share, ⌘ over a name says so in the tooltip and ⌘-click in a notice; the corner
 /// empties once it is done. ⌘ over a name of an added line underlines it, the server knowing its
 /// definition; over the same name on a removed line it does not, that line is not in the file. ⌘-click on a name
-/// defined in the other changed file shows that file in Review, the cursor on the definition's line; on a name
-/// defined in a file the workspace did not change, Files opens that file on the definition's line.
+/// defined in the other changed file shows its diff in the same tab, the cursor on the definition's line; on a name
+/// defined in a file the workspace did not change, that file opens in a tab beside it on the definition's line. The
+/// Changes panel stays open all the while.
+///
+/// A ⌘-click that cannot go says why in a notice: no server for the language installed (a Ruby file), the server
+/// stopped after its crashes, which Go to definition of the menu starts again, and edits not saved in the file's
+/// editor. A plain click and a ⌘-click on a word without a definition say nothing.
 ///
 /// The server is a stand-in named `pyright-langserver` (``LanguageServerScenario/installServer(root:servers:script:)``),
 /// which answers a definition with the `def` or `class` of the name under the position in the files it was told
-/// of or the `.py` files beside the asked one. It indexes at 42% until `pyright-langserver.indexed` lies beside it.
+/// of or the `.py` files beside the asked one. It indexes at 42% until `pyright-langserver.indexed` lies beside it and
+/// exits while `pyright-langserver.crash` does. The Ruby server `lsp.json` names is not there.
 enum ReviewDefinitionScenario {
     static let app = "app.py"
     static let models = "models.py"
     static let util = "util.py"
+    static let ruby = "rakefile.rb"
+    static let rubyLine = "puts greeting"
     static let committed = [
         app: "from models import make_shop\nfrom util import helper\n\nhelper()\n",
         models: "class Shop:\n    pass\n",
         util: "import os\n\n\ndef helper():\n    return os.sep\n",
+        ruby: "puts 1\n",
     ]
     static let shopLine = "shop = make_shop()"
     static let helperLine = "print(helper())"
@@ -34,7 +43,12 @@ enum ReviewDefinitionScenario {
     static let changed = [
         app: "from models import make_shop\nfrom util import helper\n\n\(shopLine)\n\(helperLine)\n",
         models: "class Shop:\n    pass\n\n\ndef make_shop():\n    return Shop()\n",
+        ruby: "\(rubyLine)\n",
     ]
+    /// `greeting` on the one line of the Ruby file.
+    static let greeting = DiffTextMatch(line: .new(1), range: 5..<13)
+    /// `print` on the fifth line of `app.py`: no file defines it.
+    static let printWord = DiffTextMatch(line: .new(5), range: 0..<5)
     /// `make_shop` on the line Review shows it in `app.py`: the fourth line of the new file.
     static let makeShop = DiffTextMatch(line: .new(4), range: 7..<16)
     /// `helper` on the removed line, the fourth of the old file.
@@ -52,8 +66,8 @@ enum ReviewDefinitionScenario {
             "Sources/DrakkarUI/Diff/DiffView+Definition.swift",
             "Sources/DrakkarUI/Diff/DiffContentView.swift",
             "Sources/DrakkarUI/Diff/DiffView+Lines.swift",
-            "Sources/DrakkarUI/Review/ReviewView.swift",
-            "Sources/DrakkarUI/Review/ReviewView+Definitions.swift",
+            "Sources/DrakkarUI/Review/ReviewDiffTabView.swift",
+            "Sources/DrakkarUI/Review/ReviewDiffTabView+Definitions.swift",
             "Sources/DrakkarUI/Review/ReviewCoordinator.swift",
             "Sources/DrakkarUI/Files/FilesWorkAreaProvider.swift",
             "Sources/DrakkarUI/Files/FilesBars.swift",
@@ -66,15 +80,18 @@ enum ReviewDefinitionScenario {
             "Sources/DrakkarState/Project/ProjectStore+LanguageServers.swift",
         ),
         summary:
-            "Review asks Start / Not now; indexing shows in the corner and at ⌘; ⌘ underlines a defined name, ⌘-click shows its changed file or opens it in Files"
+            "Review asks Start / Not now; indexing shows in the corner and at ⌘; ⌘ underlines a defined name, ⌘-click shows "
+            + "its changed file's diff or opens the file beside it, Changes staying; without a server, after its crashes "
+            + "and over unsaved edits a ⌘-click says why, a word without a definition says nothing"
     ) { s in
         let indexed = s.root.url.appending(path: "bin/pyright-langserver.indexed")
         let repo = try await s.prepare(
-            "Make shop with three Python files and a stand-in pyright in the scenario's lsp.json"
+            "Make shop with three Python files, a Ruby one and a stand-in pyright in the scenario's lsp.json"
         ) {
             try LanguageServerScenario.installServer(
                 root: s.root.url,
                 servers: ["python": "pyright-langserver"],
+                missing: ["ruby": "ruby-lsp"],
                 script: script
             )
             let repo = try await s.disk.makeGitRepository("shop")
@@ -109,13 +126,16 @@ enum ReviewDefinitionScenario {
             _ = try s.ui.serverQuestion(in: window)
         }
         await s.shot("asks", of: window)
+        try await asksInEachTab(window: window, s: s)
 
-        try await s.step("Press ⌘1 (Workspaces)") {
-            try s.user.choose("View", "Workspaces", in: window)
+        let claude = try s.found(project.openTabs.first { $0.content == .panes }, "claude's tab")
+        try await s.step("Click claude's tab") {
+            try s.user.press(try s.ui.tab(project.tabState.title(of: claude), in: window))
         } expect: {
-            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .workspaces, "the mode")
-            // Review hidden, not only the mode switched: it lets go of its file then.
-            try s.check((try? s.ui.diffView(in: window)) == nil, "Review's diff hidden", got: "on screen")
+            try s.check(project.activeTab === claude, "claude's tab in front", got: "another tab")
+            // The diff hidden, not only its tab left: it lets go of its file then.
+            try s.check((try? s.ui.diffView(in: window)) == nil, "the diff hidden", got: "on screen")
+            _ = try s.ui.changedFileRow(app, in: window)
             try ScenarioCheckFailure.requireEqual(
                 files.languages.reviewServerStatus,
                 LanguageStatus.none,
@@ -123,9 +143,9 @@ enum ReviewDefinitionScenario {
             )
         }
 
-        // Review comes back on the file it showed: the question with it, though nothing is picked again.
-        try await s.step("Press ⌘4 (Review), \(app) still picked") {
-            try s.user.choose("View", "Review", in: window)
+        // The diff comes back: the question with it, though nothing is picked again.
+        try await s.step("Click \(app)'s tab") {
+            try s.user.press(try s.ui.tab(app, in: window))
         } expect: {
             try requireShown(app, in: window, s: s)
             try ScenarioCheckFailure.requireEqual(
@@ -217,7 +237,7 @@ enum ReviewDefinitionScenario {
             let picked = diff.pick?.rows.map(\.newNumber)
             try ScenarioCheckFailure.requireEqual(picked, [makeShopDefinition], "the line of the cursor")
             try s.check(diff.hasKeyboard, "the diff with the keyboard", got: "\(s.ui.focus(in: window)) focused")
-            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .review, "the mode")
+            try s.check(project.viewState.isChangesPanelShown, "the Changes panel", got: "hidden")
         }
         await s.shot("changed-file", of: window)
 
@@ -236,7 +256,9 @@ enum ReviewDefinitionScenario {
         try await s.step("⌘-click helper in “\(helperLine)”") {
             try s.user.click(at: try middle(of: helper, in: window, s: s), modifiers: .command, in: window)
         } expect: {
-            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .workspaces, "the mode")
+            try s.check(project.viewState.isChangesPanelShown, "the Changes panel", got: "hidden")
+            _ = try s.ui.changedFileRow(app, in: window)
+            _ = try s.ui.tab(app, in: window)
             let active = try s.found(files.active, "a file open")
             try ScenarioCheckFailure.requireEqual(active.path, util, "the open file")
             try ScenarioCheckFailure.requireEqual(
@@ -247,6 +269,184 @@ enum ReviewDefinitionScenario {
             try ScenarioCheckFailure.requireEqual(active.caret, helperDefinition, "the caret")
         }
         await s.shot("unchanged-file", of: window)
+
+        try await noServer(window: window, s: s)
+        try await quietClicks(window: window, project: project, s: s)
+        try await crashedServer(files: files, window: window, s: s)
+        try await unsavedEdits(workspace: workspace, project: project, window: window, s: s)
+    }
+
+    /// The question is over the diff of each tab, a new one opened while another asked too.
+    private static func asksInEachTab(window: NSWindow, s: ScenarioContext) async throws {
+        try await s.step("Double-click \(app): its tab stays") {
+            let row = try s.ui.changedFileRow(app, in: window)
+            try s.user.doubleClick(at: try UIProbe.spot(of: row), in: window)
+        } expect: {
+            try requireShown(app, in: window, s: s)
+            try s.check(!s.ui.isPreview(try s.ui.tab(app, in: window)), "\(app) kept", got: "a preview")
+        }
+        for file in [models, app] {
+            try await s.step("Click \(file) in CHANGED FILES") {
+                try s.user.press(try s.ui.changedFileRow(file, in: window))
+            } expect: {
+                try requireShown(file, in: window, s: s)
+                _ = try s.ui.serverQuestion(in: window)
+            }
+        }
+    }
+
+    // MARK: - Why a ⌘-click cannot go
+
+    /// `lsp.json` names a Ruby server that is not on the disk.
+    private static func noServer(window: NSWindow, s: ScenarioContext) async throws {
+        try await s.step("Click \(ruby) in CHANGED FILES") {
+            try s.user.press(try s.ui.changedFileRow(ruby, in: window))
+        } expect: {
+            try requireShown(ruby, in: window, s: s)
+            _ = try middle(of: greeting, in: window, s: s)
+        }
+        try await s.step("⌘-click greeting in “\(rubyLine)”") {
+            try s.user.click(at: try middle(of: greeting, in: window, s: s), modifiers: .command, in: window)
+        } expect: {
+            try requireNotice("No language server for Ruby", "Install ruby-lsp: Settings › Languages", in: window, s: s)
+            try requireShown(ruby, in: window, s: s)
+        }
+        await s.shot("refused-no-server", of: window)
+    }
+
+    /// A plain click on a name and a ⌘-click on a word no file defines: no notice, the same file shown.
+    private static func quietClicks(window: NSWindow, project: ProjectStore, s: ScenarioContext) async throws {
+        try await s.step("Click \(app) in CHANGED FILES") {
+            try s.user.press(try s.ui.changedFileRow(app, in: window))
+        } expect: {
+            try requireShown(app, in: window, s: s)
+            _ = try middle(of: printWord, in: window, s: s)
+            let left = s.ui.views(in: window).contains { $0 is NoticeView }
+            try s.check(!left, "the notices before gone", got: "still shown")
+        }
+        for (name, word, modifiers) in [
+            ("Click make_shop", makeShop, NSEvent.ModifierFlags()), ("⌘-click print", printWord, .command),
+        ] {
+            let before = s.app.store.noticeCenter.history.count
+            var clicked = ContinuousClock.now
+            try await s.step(name) {
+                clicked = .now
+                try s.user.click(at: try middle(of: word, in: window, s: s), modifiers: modifiers, in: window)
+            } expect: {
+                // The server's answer would come within a second: nothing told by then is nothing.
+                let waited = ContinuousClock.now - clicked
+                try s.check(waited > .seconds(1), "a second since the click", got: "\(waited)")
+                let told = s.ui.views(in: window).contains { $0 is NoticeView }
+                try s.check(!told, "no notice", got: s.ui.summary(of: window))
+                try ScenarioCheckFailure.requireEqual(s.app.store.noticeCenter.history.count, before, "the notices")
+                try requireShown(app, in: window, s: s)
+            }
+        }
+    }
+
+    /// The server crashes at each start: past its restarts a ⌘-click says it stopped, and Go to definition of the
+    /// line's menu starts it again.
+    private static func crashedServer(files: FilesStore, window: NSWindow, s: ScenarioContext) async throws {
+        let crash = s.root.url.appending(path: "bin/pyright-langserver.crash")
+        try await s.prepare("The server crashes, and again at every start") {
+            try Data().write(to: crash)
+        }
+        try await s.step("Wait for Drakkar to give up starting it", within: .seconds(90)) {
+        } expect: {
+            let status = files.languages.reviewServerStatus
+            // The crash it ran into, or the start that failed after it: only the user starts it again.
+            switch status {
+            case .crashedRepeatedly, .failed: break
+            default: throw ScenarioCheckFailure(expected: "the server given up", actual: "\(status)")
+            }
+        }
+        try await s.step("⌘-click make_shop with the server stopped") {
+            try s.user.click(at: try middle(of: makeShop, in: window, s: s), modifiers: .command, in: window)
+        } expect: {
+            let detail = "Go to definition in the line menu starts it again"
+            try requireNotice("pyright stopped", detail, in: window, s: s)
+            try requireShown(app, in: window, s: s)
+        }
+        await s.shot("refused-server-stopped", of: window)
+
+        try await s.prepare("The server works again") {
+            try FileManager.default.removeItem(at: crash)
+        }
+        try await s.step("Right-click make_shop") {
+            try s.user.rightClick(at: try middle(of: makeShop, in: window, s: s), in: window)
+        } expect: {
+            _ = try s.ui.menuItem("Go to definition", in: window)
+        }
+        try await s.step("Click Go to definition", within: .seconds(30)) {
+            try s.user.press(try s.ui.menuItem("Go to definition", in: window))
+        } expect: {
+            try requireShown(models, in: window, s: s)
+            let picked = try s.ui.diffView(in: window).pick?.rows.map(\.newNumber)
+            try ScenarioCheckFailure.requireEqual(picked, [makeShopDefinition], "the line of the cursor")
+        }
+    }
+
+    /// The file open in an editor with edits not saved: the server has those, not the lines of the diff.
+    private static func unsavedEdits(
+        workspace: WorkspaceModel,
+        project: ProjectStore,
+        window: NSWindow,
+        s: ScenarioContext
+    ) async throws {
+        try await s.prepare("Autosave is off") {
+            var settings = s.app.store.settings
+            settings.autosave = false
+            await s.app.store.appSettings.save(settings)
+        }
+        try await s.step("Click \(app) in CHANGED FILES") {
+            try s.user.press(try s.ui.changedFileRow(app, in: window))
+        } expect: {
+            try requireShown(app, in: window, s: s)
+        }
+        try await s.step("Press Return, then i (Open in editor)") {
+            s.user.type("\ni", in: window)
+        } expect: {
+            let active = try s.found(try s.ui.files(of: project).active, "a file open")
+            try ScenarioCheckFailure.requireEqual(active.path, app, "the open file")
+            let editor = try s.ui.editorText(in: window)
+            try s.check(window.firstResponder === editor, "the editor focused", got: s.ui.focus(in: window))
+        }
+        try await s.step("Type “#” in it") {
+            s.user.type("#", in: window)
+        } expect: {
+            let active = try s.found(try s.ui.files(of: project).active, "the open file")
+            try s.check(active.isDirty, "edits not saved", got: "\(active.saveState)")
+        }
+        let diff = try s.found(project.openTabs.first { $0.isDiff }, "the diff's tab")
+        try await s.step("Click \(app) in CHANGED FILES: its diff back in front of the editor") {
+            try s.user.press(try s.ui.changedFileRow(app, in: window))
+        } expect: {
+            try s.check(project.activeTab === diff, "the diff in front", got: "another tab")
+            try requireShown(app, in: window, s: s)
+        }
+        try await s.step("⌘-click make_shop with the edits not saved") {
+            try s.user.click(at: try middle(of: makeShop, in: window, s: s), modifiers: .command, in: window)
+        } expect: {
+            try requireNotice("Save \(app) first", "It has edits not saved yet", in: window, s: s)
+            try requireShown(app, in: window, s: s)
+        }
+        await s.shot("refused-unsaved", of: window)
+    }
+
+    /// Fails unless a notice on screen is titled `title` and says `detail` under it.
+    private static func requireNotice(
+        _ title: String,
+        _ detail: String,
+        in window: NSWindow,
+        s: ScenarioContext
+    ) throws {
+        let notice = try s.notice(title, in: window)
+        let texts = UIProbe.subtree(notice).compactMap { ($0 as? NSTextField)?.stringValue }
+        try s.check(
+            texts.contains { $0 == detail || $0.hasSuffix(" · " + detail) },
+            "“\(detail)” under it",
+            got: texts.joined(separator: " | ")
+        )
     }
 
     /// Requires `path` shown in Review's diff.
@@ -310,6 +510,15 @@ enum ReviewDefinitionScenario {
                 time.sleep(0.1)
             progress['value'] = {'kind': 'end'}
             send({'method': '$/progress', 'params': progress})
+
+
+        def crash():
+            while not os.path.exists(sys.argv[0] + '.crash'):
+                time.sleep(0.1)
+            os._exit(1)
+
+
+        threading.Thread(target=crash, daemon=True).start()
 
 
         def path_of(uri):

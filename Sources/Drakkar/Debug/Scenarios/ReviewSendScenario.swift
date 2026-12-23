@@ -9,9 +9,10 @@ import Foundation
 /// Review's Send with two claude tabs on your branch.
 ///
 /// A note on the branch's uncommitted change: Send is a split button that names the agent it goes to by its tab's
-/// title, `Send to ✻ New session 2`, and its ⌄ lists both agents under Send to, ✓ at that one. Picking the other sends the note to it at
-/// once: the window goes to its tab, its prompt gets the notes and Review's are gone. The next note's Send names that
-/// agent, and goes to it.
+/// title, `Send to ✻ New session 2`, and its ⌄ lists both agents under Send to, ✓ at that one, then Copy as markdown and
+/// Clear notes. Picking the other sends the note to it at once: the window goes to its tab, its prompt gets the notes and
+/// Review's are gone, the last line of the panel with them, the panel staying. The next note's Send names that agent,
+/// and goes to it.
 enum ReviewSendScenario {
     static let file = "app.py"
     static let committed = "alpha\nbeta\ngamma\n"
@@ -25,8 +26,7 @@ enum ReviewSendScenario {
     static let scenario = Scenario(
         block: .review,
         covers: ScenarioPaths(
-            "Sources/DrakkarUI/Review/SendNotesButton.swift",
-            "Sources/DrakkarUI/Review/ReviewFooterFit.swift",
+            "Sources/DrakkarUI/Review/ReviewFooter.swift",
             "Sources/DrakkarState/Review/SendAgent.swift",
             "Sources/DrakkarState/Review/ReviewStore.swift",
         ),
@@ -70,8 +70,8 @@ enum ReviewSendScenario {
         var named: PaneModel?
         try await s.step("Look at Send") {
         } expect: {
-            let send = try sendButton(in: window, s: s)
-            try s.check(send.isSplit, "Send with its ⌄", got: "a plain button")
+            let send = try s.ui.finishButton(in: window)
+            try s.check(send.hasMenu, "Send with its ⌄", got: "a plain button")
             let chosen = try s.found(review.targetAgent, "the agent Send names")
             let name = titles[try s.found(agents.firstIndex { $0 === chosen }, "one of the two claudes")]
             try ScenarioCheckFailure.requireEqual(send.main.title, title(name), "Send's title")
@@ -86,14 +86,14 @@ enum ReviewSendScenario {
         let other = try s.found(agents.first { $0 !== chosen }, "the other claude")
         let otherName = titles[try s.found(agents.firstIndex { $0 === other }, "its place")]
         try await s.step("Click Send's ⌄") {
-            try s.user.press(try sendButton(in: window, s: s).more)
+            try s.user.press(try s.ui.finishButton(in: window).more)
         } expect: {
             _ = try s.ui.label("SEND TO", in: window)
             let rows = menuRows(in: window, s: s)
             try ScenarioCheckFailure.requireEqual(
                 rows.map { $0.accessibilityLabel() ?? "" },
-                titles,
-                "the menu's agents"
+                titles + ["Copy as markdown", "Clear notes"],
+                "the menu's agents and the other actions"
             )
             let ticked = rows.filter { $0.isAccessibilitySelected() }.compactMap { $0.accessibilityLabel() }
             try s.check(!ticked.contains(otherName) && ticked.count == 1, "✓ at the agent Send names", got: "\(ticked)")
@@ -104,11 +104,14 @@ enum ReviewSendScenario {
         } expect: {
             try requireSent(to: other, not: chosen, times: 1, in: project, s: s)
             try s.check(review.notebook.notes.isEmpty, "Review's notes gone", got: "\(review.notebook.notes.count)")
+            _ = try s.ui.changedFileRow(file, in: window)
+            let line = try? s.ui.finishButton(in: window)
+            try s.check(line == nil, "no last line for your branch without notes", got: line?.main.title ?? "")
         }
         await s.shot("sent", of: window)
 
-        try await s.step("Press ⌘4 (Review)") {
-            try s.user.choose("View", "Review", in: window)
+        try await s.step("Click \(file) in CHANGED FILES") {
+            try s.user.press(try s.ui.changedFileRow(file, in: window))
         } expect: {
             let diff = try s.ui.diffView(in: window)
             try s.check(diff.rows.contains { $0.line?.text == noted }, "\(noted) in the diff", got: "not yet")
@@ -117,7 +120,7 @@ enum ReviewSendScenario {
         }
         try await writeNote(second, in: window, s: s)
         try await s.step("Click Send") {
-            let send = try sendButton(in: window, s: s)
+            let send = try s.ui.finishButton(in: window)
             try ScenarioCheckFailure.requireEqual(send.main.title, title(otherName), "Send's title")
             try s.user.press(send.main)
         } expect: {
@@ -155,7 +158,7 @@ enum ReviewSendScenario {
         try await s.step("Press Save") {
             try s.user.press(try s.ui.button("Save", in: window, inside: try editor(in: window, s: s)))
         } expect: {
-            _ = try sendButton(in: window, s: s)
+            _ = try s.ui.finishButton(in: window)
         }
     }
 
@@ -176,12 +179,6 @@ enum ReviewSendScenario {
         try s.check(sent == times, "the notes in its prompt \(times) times", got: "\(sent): \(s.tail(screen))")
         let untouched = try s.ui.screen(of: other)
         try s.check(!untouched.contains("# Review comments"), "nothing at the other claude", got: s.tail(untouched))
-    }
-
-    private static func sendButton(in window: NSWindow, s: ScenarioContext) throws -> SendNotesButton {
-        let send = s.ui.views(in: window).compactMap { $0 as? SendNotesButton }
-            .first { !$0.isHiddenOrHasHiddenAncestor }
-        return try s.found(send, "Send in Review's footer")
     }
 
     private static func menuRows(in window: NSWindow, s: ScenarioContext) -> [NSView] {

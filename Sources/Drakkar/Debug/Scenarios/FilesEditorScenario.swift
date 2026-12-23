@@ -389,7 +389,7 @@ enum FilesEditorScenario {
         try await s.step("Click Open in Review") {
             try s.user.press(try s.ui.menuItem("Open in Review", in: window))
         } expect: {
-            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .review, "the mode")
+            try s.check(project.viewState.isChangesPanelShown, "the Changes panel", got: "hidden")
             let diff = try s.ui.diffView(in: window)
             let shown = try s.found(diff.document, "a file in the diff")
             try ScenarioCheckFailure.requireEqual(shown.diff.change.path, dotenv, "the file in the diff")
@@ -411,6 +411,14 @@ enum FilesEditorScenario {
                 got: "\(project.viewState.mode)"
             )
             _ = try s.ui.treeRow(row, in: window)
+        }
+
+        try await s.step("Click \(dotenv) in the tree: its editor in front of the diff") {
+            try s.user.press(try s.ui.treeRow(row, in: window))
+        } expect: {
+            let active = try s.found(mode.active, "a file open")
+            try s.check(active.path.hasSuffix(dotenv), "\(dotenv) in front", got: active.path)
+            _ = try s.ui.editorText(in: window)
         }
 
         try await s.step("Right-click \(dotenv) in the tree") {

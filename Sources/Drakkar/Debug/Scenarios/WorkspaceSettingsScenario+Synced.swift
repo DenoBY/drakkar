@@ -258,13 +258,6 @@ extension WorkspaceSettingsScenario {
             )
         }
 
-        // Merge left Review in front; New workspace and its ▾ are in Workspaces.
-        try await s.step("Press ⌘1 (Workspaces)") {
-            try s.user.press("1", .command, in: window)
-        } expect: {
-            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .workspaces, "the mode")
-            _ = try moreButton(in: window, s: s)
-        }
         try await openSheet(window: window, s: s) {
             for path in [ownFile, agentFile] { try requireMode(.sync, of: try copyRow(path, in: window, s: s), path) }
             try ScenarioCheckFailure.requireEqual(try warning(under: ownFile, in: window, s: s), ownWarning, ownFile)

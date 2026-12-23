@@ -676,27 +676,26 @@ extension SiteShotsScenario {
 
     // MARK: - Merge
 
-    /// Review of health-endpoint, and Merge into main… with Squash and Delete workspace ticked.
+    /// The Changes panel of health-endpoint, and its Merge into main… with Squash and Delete workspace ticked.
     static func openMerge(_ site: Site, s: ScenarioContext) async throws {
         let window = site.window
         try await s.step("Choose View › Review", within: .seconds(30)) {
             try s.user.choose("View", "Review", in: window)
         } expect: {
             try s.check(
-                site.project.viewState.mode == .review,
-                "the Review mode",
-                got: "\(site.project.viewState.mode)"
+                site.project.viewState.isChangesPanelShown,
+                "the Changes panel shown",
+                got: "hidden"
             )
         }
-        try await closeCommit(site, s: s)
         try await s.step("Look at Merge into main…", within: .seconds(30)) {
         } expect: {
-            let merge = try s.ui.button("Merge into main…", in: window)
+            let merge = try s.ui.finishButton(in: window).main
+            try ScenarioCheckFailure.requireEqual(merge.title, "Merge into main…", "the panel's button")
             try s.check(merge.isEnabled, "Merge into main… enabled", got: "disabled")
         }
-        try await dismissLanguageServers(in: window, s: s)
         try await s.step("Click Merge into main…") {
-            try s.user.press(try s.ui.button("Merge into main…", in: window))
+            try s.user.press(try s.ui.finishButton(in: window).main)
         } expect: {
             let dialog = try s.ui.requireDialog("Merge into", in: window)
             _ = try s.ui.button("Squash", in: window, inside: dialog)
@@ -718,30 +717,8 @@ extension SiteShotsScenario {
         }
     }
 
-    /// Closes the commit the Git log's film opened in Review with the × of its chip: Review shows the copy's changes.
-    private static func closeCommit(_ site: Site, s: ScenarioContext) async throws {
-        let review = try s.found(s.app.store.reviews?.store(for: site.project), "the review")
-        guard review.shownCommit != nil else { return }
-        let close = {
-            try s.found(
-                s.ui.views(in: site.window).first {
-                    $0.accessibilityLabel() == "Close commit" && UIProbe.isOnScreen($0)
-                },
-                "the × of the commit chip"
-            )
-        }
-        try await s.step("Look at the commit chip") {
-        } expect: {
-            _ = try close()
-        }
-        try await s.step("Press × on the commit chip") {
-            try s.user.press(try close())
-        } expect: {
-            try s.check(review.shownCommit == nil, "Review on the copy's changes", got: "a commit")
-        }
-    }
-
-    /// Cancel in the Merge dialog.
+    /// Cancel in the Merge dialog, and Files in place of the Changes panel, as the pictures of the window after it have
+    /// it.
     static func cancelMerge(_ site: Site, s: ScenarioContext) async throws {
         guard let dialog = s.ui.dialog("Merge into", in: site.window) else { return }
         try await s.step("Click Cancel") {
@@ -749,6 +726,7 @@ extension SiteShotsScenario {
         } expect: {
             try s.check(s.ui.dialog("Merge into", in: site.window) == nil, "Merge closed", got: "open")
         }
+        try await setFilesPanel(shown: true, site, s: s)
     }
 
     // MARK: - The Inbox

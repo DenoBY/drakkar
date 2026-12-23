@@ -31,9 +31,8 @@ enum ReviewNotesKeptScenario {
             "Sources/DrakkarHost/Storage/",
             "Sources/DrakkarState/Review/Notes/ReviewNotebook+Kept.swift",
             "Sources/DrakkarState/Review/Notes/ReviewNotebook+Drafts.swift",
-            "Sources/DrakkarUI/Review/ReviewView.swift",
-            "Sources/DrakkarUI/Review/ReviewView+Notes.swift",
-            "Sources/DrakkarUI/Review/ReviewNotesLabel.swift",
+            "Sources/DrakkarUI/Review/ReviewDiffTabView.swift",
+            "Sources/DrakkarUI/Review/ReviewDiffTabView+Notes.swift",
             "Sources/DrakkarUI/Review/ReviewFooter.swift",
             "Sources/DrakkarState/Review/Notes/NoteDraftPlacement.swift",
             "Sources/DrakkarUI/Review/ReviewNoteViews.swift",
@@ -111,13 +110,12 @@ enum ReviewNotesKeptScenario {
         try await s.step("Wait for Review to read the rewrite") {
         } expect: {
             try requireOutdatedNote(under: 5, in: window, repo: repo, s: s)
-            let footer = s.ui.views(in: window).compactMap { $0 as? TextLabel }
-                .first { $0.stringValue.hasPrefix("● 1 note in 1 file") && !$0.isHiddenOrHasHiddenAncestor }
-            try ScenarioCheckFailure.requireEqual(
-                footer?.stringValue,
-                "● 1 note in 1 file · 1 on changed line",
-                "the notes' label in the footer"
-            )
+            let line = try s.ui.finishLine(in: window)
+            try ScenarioCheckFailure.requireEqual(line.text, "1 note", "the words of the panel's last line")
+            try ScenarioCheckFailure.requireEqual(line.hint, "1 note in 1 file · 1 on changed line", "its tooltip")
+            // No agent runs on the branch: the notes are only copied.
+            let copy = try s.ui.finishButton(in: window).main
+            try ScenarioCheckFailure.requireEqual(copy.title, "Copy as markdown", "its button")
         }
         await s.shot("outdated-note", of: window)
 

@@ -56,9 +56,8 @@ enum MultiRepoScenario {
             "Sources/DrakkarState/Review/ReviewTypes.swift",
             "Sources/DrakkarUI/Review/ChangedFilesTree.swift",
             "Sources/DrakkarUI/Review/ChangedFilesTreeRows.swift",
-            "Sources/DrakkarUI/Review/ReviewView.swift",
-            "Sources/DrakkarUI/Review/ReviewHeader.swift",
-            "Sources/DrakkarUI/Review/ReviewProjectPicker.swift",
+            "Sources/DrakkarUI/Review/ReviewDiffTabView.swift",
+            "Sources/DrakkarUI/Review/ReviewPanelView.swift",
             "Sources/DrakkarUI/Review/ReviewParts.swift",
             "Sources/DrakkarState/Review/ReviewStore+Compare.swift",
             "Sources/DrakkarUI/Review/ConflictDialog.swift",
@@ -429,7 +428,7 @@ enum MultiRepoScenario {
         try await unversioned(project: project, workspace: workspace, window: window, s: s)
     }
 
-    /// The header's `All projects ▾` lists the workspace's projects; web picked, CHANGED FILES holds its files
+    /// `All projects ▾` in the row of CHANGED FILES lists the workspace's projects; web picked, CHANGED FILES holds its files
     /// alone, without its row, while Merge stays the workspace's; All projects brings both rows back.
     private static func pickProject(
         project: ProjectStore,
@@ -440,7 +439,7 @@ enum MultiRepoScenario {
         let group = try s.found(project.groups.workspaceGroup(of: workspace), "the record of \(workspace.name)")
         let web = try s.found(group.members.first { $0.project.lastPathComponent == "web" }, "web")
         let branch = try await s.disk.currentBranch(of: web.worktree)
-        try await s.step("Click All projects ▾ in Review's header") {
+        try await s.step("Click All projects ▾ by CHANGED FILES") {
             try s.user.press(try s.ui.projectPicker(in: window))
         } expect: {
             for title in ["All projects", "api", "web", "infra"] { _ = try s.ui.menuItem(title, in: window) }
@@ -451,7 +450,7 @@ enum MultiRepoScenario {
         try await s.step("Click web") {
             try s.user.press(try s.ui.menuItem("web", in: window))
         } expect: {
-            try ScenarioCheckFailure.requireEqual(try s.ui.projectPicker(in: window).name, "web", "the picker")
+            try ScenarioCheckFailure.requireEqual(try s.ui.projectPicker(in: window).title, "web", "the picker")
             try ScenarioCheckFailure.requireEqual(projectRows(in: window, s: s), [], "the project rows")
             let rows = s.ui.changedFileRows(in: window).map(\.name)
             try s.check(
@@ -463,7 +462,7 @@ enum MultiRepoScenario {
             _ = try s.ui.button("Merge 2 projects…", in: window)
         }
         await s.shot("review-web", of: window)
-        try await s.step("Click web ▾ in Review's header") {
+        try await s.step("Click web ▾ by CHANGED FILES") {
             try s.user.press(try s.ui.projectPicker(in: window))
         } expect: {
             _ = try s.ui.menuItem("All projects", in: window)
@@ -534,6 +533,7 @@ enum MultiRepoScenario {
         } expect: {
             let review = try s.found(s.app.store.reviews?.store(for: project), "the folder's review")
             try ScenarioCheckFailure.requireEqual(review.selection?.file.path, "infra/notes.md", "the file shown")
+            try ScenarioCheckFailure.requireEqual(try s.ui.diffHeader(in: window).name, "notes.md", "the name over it")
         }
         try await s.step("Click the chevron of web in UNVERSIONED") {
             let row = try s.found(
@@ -614,7 +614,8 @@ enum MultiRepoScenario {
     }
 
     /// web's main changed README.md too: Merge 2 projects… stops on the conflict in web before touching any
-    /// project, the dialog and the footer name web, the header reads merge stopped.
+    /// project, the dialog names web, and the last line of the panel says Conflict, the
+    /// whole of it in the tooltip, with Ask claude to resolve and Resolve myself; the target's dot says merge stopped.
     private static func mergeConflict(
         root: URL,
         workspace: WorkspaceModel,
@@ -668,16 +669,31 @@ enum MultiRepoScenario {
             try s.user.press(try s.ui.button("Cancel", in: window, inside: dialog))
         } expect: {
             try s.check(s.ui.dialog("Can’t merge cleanly", in: window) == nil, "the dialog closed", got: "open")
-            _ = try s.ui.label("Merge stopped: conflict in web/README.md · api not merged", in: window)
-            _ = try s.ui.label("merge stopped", in: window)
-            _ = try s.ui.button("Resolve myself", in: window)
-            _ = try s.ui.button("Ask ✻ claude to resolve", in: window)
+            let line = try s.ui.finishLine(in: window)
+            try ScenarioCheckFailure.requireEqual(line.text, "Conflict", "the words of the panel's last line")
+            let sentence = "Merge stopped: conflict in web/README.md · api not merged"
+            try ScenarioCheckFailure.requireEqual(line.hint, sentence, "its tooltip")
+            try s.ui.statusDot("merge stopped", in: window, inside: try s.ui.reviewTargetChip(in: window))
+            let ask = try s.ui.finishButton(in: window).main
+            try ScenarioCheckFailure.requireEqual(ask.title, "Ask ✻ claude to resolve", "the button of the line")
         }
         await s.shot("merge-stopped", of: window)
+
+        try await s.step("Click ⌄ beside Ask ✻ claude to resolve") {
+            try s.user.press(try s.ui.finishButton(in: window).more)
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(s.ui.menuTitles(in: window), ["Resolve myself"], "its menu")
+        }
+        await s.shot("merge-stopped-menu", of: window)
+        try await s.step("Press Esc") {
+            s.user.pressInFocus("\u{1b}", [], in: window)
+        } expect: {
+            try s.check(s.ui.menuTitles(in: window).isEmpty, "the menu closed", got: "still open")
+        }
     }
 
     /// web's main drops its change: Merge 2 projects… from the row's menu merges api and web, each into its
-    /// own main; infra, without commits, stays out; Review's footer then says where each went.
+    /// own main; infra, without commits, stays out; the panel's last line then says where each went.
     private static func merge(
         root: URL,
         project: ProjectStore,
@@ -690,11 +706,6 @@ enum MultiRepoScenario {
         let infraHead = try await s.prepare("web's main drops its README.md change") {
             try await s.disk.git(["reset", "-q", "--hard", "HEAD~1"], in: web)
             return try await s.disk.hash(in: infra)
-        }
-        try await s.step("Press ⌘1 (Workspaces)") {
-            try s.user.press("1", .command, in: window)
-        } expect: {
-            _ = try s.ui.workspaceRow(workspace.name, in: window)
         }
         try await s.step("Right-click the \(workspace.name) row") {
             try s.user.rightClick(try s.ui.workspaceRow(workspace.name, in: window))
@@ -744,10 +755,14 @@ enum MultiRepoScenario {
         }
         await s.shot("merged", of: window)
 
-        try await s.step("Press ⌘4 (Review)") {
-            try s.user.choose("View", "Review", in: window)
+        try await s.step("Look at the Changes panel") {
         } expect: {
-            _ = try s.ui.label("merged · api → main, web → main", in: window)
+            let line = try s.ui.finishLine(in: window)
+            try s.check(
+                line.text != nil && line.hint == "merged · api → main, web → main",
+                "“merged · api → main, web → main” under the files",
+                got: "\(line)"
+            )
             _ = try s.ui.label("Everything in \(workspace.name) is in main now.", in: window)
             _ = try s.ui.button("Delete workspace…", in: window)
         }

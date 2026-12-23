@@ -47,8 +47,8 @@ enum ReviewGroupDefinitionScenario {
             "Sources/DrakkarState/Files/FileLanguageServers.swift",
             "Sources/DrakkarState/Files/FileLanguageServers+Features.swift",
             "Sources/DrakkarState/Review/ReviewStore+Projects.swift",
-            "Sources/DrakkarUI/Review/ReviewView.swift",
-            "Sources/DrakkarUI/Review/ReviewView+Definitions.swift",
+            "Sources/DrakkarUI/Review/ReviewDiffTabView.swift",
+            "Sources/DrakkarUI/Review/ReviewDiffTabView+Definitions.swift",
             "Sources/Drakkar/Debug/Scenarios/ReviewDefinitionScenario.swift",
         ),
         summary:
@@ -139,7 +139,7 @@ enum ReviewGroupDefinitionScenario {
                 in: window
             )
         } expect: {
-            try ScenarioCheckFailure.requireEqual(project.viewState.mode, .review, "the mode")
+            try s.check(project.viewState.isChangesPanelShown, "the Changes panel", got: "hidden")
             try ReviewDefinitionScenario.requireShown(models, in: window, s: s)
             let diff = try s.ui.diffView(in: window)
             let picked = diff.pick?.rows.map(\.newNumber)

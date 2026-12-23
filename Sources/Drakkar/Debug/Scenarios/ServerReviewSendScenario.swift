@@ -118,7 +118,7 @@ enum ServerReviewSendScenario {
         } expect: {
             try s.check(store.machines.reached[server.name] == nil, "\(server.name) not answering", got: "answering")
             // Review learns it later, from the server's health: until then its note and Send do not wait.
-            let strip = try s.found(ServerOfflineScenario.strip(in: window), "the offline strip over the diff")
+            let strip = try s.found(ServerOfflineScenario.strip(in: window), "the offline strip in the Changes panel")
             try s.check(
                 strip.sentence.hasPrefix("No connection to \(server.name) since"),
                 "the strip naming \(server.name)",
@@ -145,7 +145,7 @@ enum ServerReviewSendScenario {
         try await s.step("Press ⌘4 (Review)") {
             try s.user.choose("View", "Review", in: window)
         } expect: {
-            _ = try sendButton(in: window, s: s)
+            _ = try s.ui.finishButton(in: window)
         }
         try await send(sent, server: server.name, in: window, s: s)
 
@@ -185,7 +185,7 @@ enum ServerReviewSendScenario {
         try await s.step("Press Save") {
             try s.user.press(try s.ui.button("Save", in: window, inside: try editor(in: window, s: s)))
         } expect: {
-            _ = try sendButton(in: window, s: s)
+            _ = try s.ui.finishButton(in: window)
         }
     }
 
@@ -198,10 +198,17 @@ enum ServerReviewSendScenario {
     /// Clicks Send, whose tooltip says the note waits, and checks the note waits in the agent's pane.
     private static func send(_ sent: SentNote, server: String, in window: NSWindow, s: ScenarioContext) async throws {
         let (review, place, pane) = (sent.review, sent.place, sent.pane)
-        let title = ProjectTabs.shortened(place.tabState.title(of: pane))
-        try await s.step("Click Send to \(AgentKind.claude.mark) \(title)") {
-            let send = try sendButton(in: window, s: s)
-            try ScenarioCheckFailure.requireEqual(send.main.title, "Send to \(AgentKind.claude.mark) \(title)", "Send")
+        // The only agent there goes by its kind; the tooltip names its session.
+        let title = "Send to \(AgentKind.claude.mark) \(AgentKind.claude.name)"
+        let session = "Send the notes to \(AgentKind.claude.mark) \(place.tabState.title(of: pane)) in "
+        try await s.step("Click \(title)") {
+            let send = try s.ui.finishButton(in: window)
+            try ScenarioCheckFailure.requireEqual(send.main.title, title, "Send")
+            try s.check(
+                send.main.toolTip?.hasPrefix(session) == true,
+                "the tooltip naming the session",
+                got: send.main.toolTip ?? "none"
+            )
             try s.check(
                 send.main.toolTip?.hasSuffix(" · \(server) doesn't answer: they wait in its pane") == true,
                 "the tooltip saying the notes wait",
@@ -222,12 +229,6 @@ enum ServerReviewSendScenario {
         let link = UIProbe.subtree(pane).compactMap { $0 as? ChromeButton }
             .first { $0.title == "Cancel" && !$0.isHiddenOrHasHiddenAncestor }
         return try s.found(link, "Cancel in the pane's strip")
-    }
-
-    private static func sendButton(in window: NSWindow, s: ScenarioContext) throws -> SendNotesButton {
-        let send = s.ui.views(in: window).compactMap { $0 as? SendNotesButton }
-            .first { !$0.isHiddenOrHasHiddenAncestor }
-        return try s.found(send, "Send in Review's footer")
     }
 
     private static func editor(in window: NSWindow, s: ScenarioContext) throws -> NoteEditorView {

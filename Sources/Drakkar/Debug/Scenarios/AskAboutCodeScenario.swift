@@ -7,16 +7,16 @@ import DrakkarState
 import DrakkarUI
 import Foundation
 
-/// Ask about code in Review and in Workspaces, answered by the fake agent.
+/// Ask about code in a diff of Review and with a terminal in front, answered by the fake agent.
 ///
-/// In Review, lines dragged over in the diff are the Ask panel's live chip once ⇧⌘A opens it; ↵ sends the question
+/// Lines dragged over in the diff are the Ask panel's live chip once ⇧⌘A opens it; ↵ sends the question
 /// with them to a new session that only reads: the read-only tools, the git commands it may run, the sandbox in its
 /// settings and the instructions, as no session ran in the copy yet; the chip goes. The answer streams into
 /// the panel and its place in code goes to that line of the diff. A follow-up about lines of that other file resumes
 /// the session, now with the copy's folder of session transcripts beside it, read-only, and the line about them; Finish
-/// conversation leaves it to Sessions, marked `ask` with its files. In Workspaces, with a terminal in front, a
+/// conversation leaves it to Sessions, marked `ask` with its files. With a terminal in front, a
 /// question about the project starts a new session, and commands that would write into the copy or its transcripts
-/// are refused by the sandbox. On a narrow window Ask hides the side panel it does not fit beside, and closing it shows
+/// are refused by the sandbox. Changes stays open over Ask all the while, and closes by itself. On a narrow window Ask hides the side panel it does not fit beside, and closing it shows
 /// the panel again, unless ⌘B showed or hid the panel meanwhile.
 enum AskAboutCodeScenario {
     static let file = "app.py"
@@ -340,7 +340,7 @@ enum AskAboutCodeScenario {
         await s.shot("sessions", of: window)
     }
 
-    /// In Workspaces with a terminal in front: a question about the project starts a new session; the commands that
+    /// With a terminal in front: a question about the project starts a new session; the commands that
     /// write into the copy and into the folder of its session transcripts are refused.
     private static func askAboutProject(
         in window: NSWindow,
@@ -356,7 +356,16 @@ enum AskAboutCodeScenario {
         } expect: {
             try ScenarioCheckFailure.requireEqual(project.viewState.mode, .workspaces, "the mode")
             let tab = try s.found(project.activeTab, "the tab in front")
-            try s.check(!tab.isFile, "the terminal tab in front", got: "a file")
+            try s.check(tab.isDiff, "the diff still in front", got: project.tabState.title(of: tab))
+            _ = try s.ui.reviewTargetChip(in: window)
+            _ = try askPanel(in: window, s: s)
+        }
+        let shell = try s.found(project.openTabs.first { $0.content == .panes }, "the terminal tab")
+        try await s.step("Click the terminal's tab") {
+            try s.user.press(try s.ui.tab(project.tabState.title(of: shell), in: window))
+        } expect: {
+            try s.check(project.activeTab === shell, "the terminal tab in front", got: "another tab")
+            try s.requireTyping(into: try s.found(shell.orderedPanes.first, "its pane"), in: window)
             _ = try askPanel(in: window, s: s)
             _ = try s.ui.label(emptyTitle, in: window)
         }
@@ -426,6 +435,13 @@ enum AskAboutCodeScenario {
             try s.user.press(try s.ui.railButton("Ask", in: window))
         } expect: {
             try s.check(!project.viewState.isAskPanelShown, "Ask closed", got: "open")
+            _ = try s.ui.reviewTargetChip(in: window)
+            try requireSidebar(shown: true, in: window, project: project, s: s)
+        }
+        try await s.step("Click Changes in the right rail") {
+            try s.user.press(try s.ui.railButton("Changes", in: window))
+        } expect: {
+            try s.check((try? s.ui.reviewTargetChip(in: window)) == nil, "Changes closed", got: "open")
             try requireSidebar(shown: true, in: window, project: project, s: s)
         }
         try await s.step("Narrow the window to its narrowest") {

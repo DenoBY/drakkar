@@ -27,6 +27,8 @@ enum Scenarios {
         ("git-log-branch-rename", GitLogBranchRenameScenario.scenario),
         ("interface-scale", InterfaceScaleScenario.scenario),
         ("rebase-in-progress", RebaseInProgressScenario.scenario),
+        ("review-in-window", ReviewInWindowScenario.scenario),
+        ("changes-and-ask", ChangesAndAskScenario.scenario),
         ("review-rollback", ReviewRollbackScenario.scenario),
         ("review-wide-line", ReviewWideLineScenario.scenario),
         ("review-image", ReviewImageScenario.scenario),

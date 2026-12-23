@@ -5,9 +5,9 @@ import DrakkarState
 import DrakkarUI
 import Foundation
 
-/// Ask about code beside Review's diff of the health agent's app.py: the tour's film of a question about two of its
-/// lines, answered and followed to store.py by a link, and the docs' picture of the answer with two other lines
-/// selected for a follow-up typed in the field.
+/// Ask about code under Changes, beside the diff of the health agent's app.py: the tour's film of a question about
+/// two of its lines, answered and followed to store.py by a link, and the docs' picture of the answer with two other
+/// lines selected for a follow-up typed in the field.
 extension SiteShotsScenario {
     /// The question about the health agent's lines; its answer is `HEADLESS` of `Scripts/replay/site.py`.
     static let askQuestion = "Why count() and not len(store.all())?"
@@ -16,8 +16,11 @@ extension SiteShotsScenario {
     /// The place in code of the answer its link goes to.
     static let askLink = (path: "bookmarks/store.py", line: 38)
 
-    /// The tour's film: lines 19–20 of app.py selected, ⇧⌘A, the question typed and sent with ↵, the answer streamed,
-    /// and its first link followed to that line of store.py's diff; the picture is where it leads.
+    /// The tour's film: a question about selected lines, its answer and the place in code its link leads to.
+    ///
+    /// Lines 19–20 of app.py are selected, ⇧⌘A, the question typed and sent with ↵, the answer streamed, and its
+    /// first link followed to that line of store.py's diff in the same preview tab; the picture is where it leads.
+    /// Ask comes under the Changes panel, which stays open.
     static let askShot = Shot(id: "ask", seconds: 12) { site, s in
         try await closeSettings(s: s)
         try await showReview(site, s: s)
@@ -38,7 +41,8 @@ extension SiteShotsScenario {
     .pictureAfterFilm { _, _ in }
     .uncoveredForPicture()
 
-    /// The docs' picture: the answer beside app.py's diff, lines 8–9 selected and a follow-up typed about them.
+    /// The docs' picture: the answer under Changes, beside app.py's diff, lines 8–9 selected and a follow-up typed
+    /// about them.
     ///
     /// Without the film in the run, the question is asked first, as the film asks it.
     static let askStill = Shot.still("ask-review") { site, s in
@@ -53,6 +57,7 @@ extension SiteShotsScenario {
         try await showChangedFile("bookmarks/app.py", site, s: s)
         try await s.step("Wait for the diff of bookmarks/app.py") {
         } expect: {
+            try s.check(!site.project.viewState.isChangesPanelCovered, "Changes above Ask", got: "Ask alone")
             let diff = try s.ui.diffView(in: site.window)
             try s.check(
                 diff.rows.contains { $0.line?.text == "started = time.monotonic()" },
@@ -135,7 +140,7 @@ extension SiteShotsScenario {
         }
     }
 
-    /// Clicks the answer's first link: Review shows store.py's diff, the cursor on its line.
+    /// Clicks the answer's first link: the preview tab shows store.py's diff, the cursor on its line.
     private static func followAskLink(_ site: Site, s: ScenarioContext) async throws {
         let window = site.window
         try await s.step("Click \(askLink.path):\(askLink.line) in the answer") {
@@ -147,7 +152,7 @@ extension SiteShotsScenario {
             try s.check(clicked as? Bool == true, "a link in the answer", got: "none")
         } expect: {
             let review = try s.found(s.app.store.reviews?.store(for: site.project), "the review")
-            try ScenarioCheckFailure.requireEqual(review.selection?.file.path, askLink.path, "the file Review shows")
+            try ScenarioCheckFailure.requireEqual(review.selection?.file.path, askLink.path, "the file shown")
             let diff = try s.ui.diffView(in: window)
             try ScenarioCheckFailure.requireEqual(
                 diff.pick?.rows.map(\.newNumber),
