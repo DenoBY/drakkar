@@ -31,6 +31,7 @@ protocol ReviewStoreProject: ReviewedProject, ReviewedRepository {
     var services: StoreServices { get }
     var mainTabs: [TabModel] { get }
     var mainName: String { get }
+    var workspaceLayout: WorktreeLayout? { get }
     var review: ReviewStore? { get set }
     /// The copy of the tab in front, whose row the sidebar selects.
     var shownCopy: WorkspaceModel { get }

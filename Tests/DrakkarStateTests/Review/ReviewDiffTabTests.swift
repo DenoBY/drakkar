@@ -52,6 +52,23 @@ struct ReviewDiffTabTests {
         await eventually { review.selection?.file.path == path }
     }
 
+    @Test("A diff opened from your branch's row names the folder of its copy once that went outside Drakkar")
+    func copyGone() async throws {
+        let harness = ReviewHarness(Self.repository)
+        let (project, review) = await harness.open()
+        review.pick(try #require(project.workspaces.first))
+        #expect(await eventually { !review.isLoading && review.files.count == 3 })
+        review.select("a.py")
+        let diff = try #require(project.activeTab?.reviewDiff)
+        #expect(review.goneCopy(of: diff) == nil)
+
+        harness.git.state.withLock { $0.workspaces = [] }
+        await project.refreshGit()
+        #expect(project.activeTab?.reviewDiff == diff)
+        #expect(review.changes(showing: diff) == nil)
+        #expect(review.goneCopy(of: diff) == "fix")
+    }
+
     // MARK: - The preview tab
 
     @Test("A click shows the file in the one preview tab; the next click puts another file in it")

@@ -105,6 +105,28 @@ struct FilesStoreReviewTests {
         #expect(session.texts.withLock { $0[path(project, "a.py")] } == edited)
     }
 
+    @Test("A definition that comes once Review shows another file goes nowhere, also through a tab of the file")
+    func lateAnswer() async throws {
+        let (store, project) = await makeStore()
+        let document = store.open("a.py", in: project.main.path)
+        #expect(await eventually { document.languageServer.status == .ready("pyright") })
+        let file = reviewed(project)
+        await store.languages.holdInReview(file)
+        answerRun(project)
+        let session = try #require(servers.current)
+        let pauses = HeldPauses()
+        session.definitionPause.withLock { $0 = pauses }
+
+        let answer = Task { await store.languages.definition(in: file, at: position, quietly: false) }
+        #expect(await eventually { pauses.isWaiting })
+        await store.languages.holdInReview(
+            ReviewedFile(copy: project.main.path, path: "b.py", text: "def run():\n    pass\n")
+        )
+        session.definitionPause.withLock { $0 = nil }
+        pauses.release()
+        #expect(await answer.value == nil)
+    }
+
     @Test("Leaving Review's file closes it on the server unless a tab has it open")
     func releaseCloses() async throws {
         let (store, project) = await makeStore()

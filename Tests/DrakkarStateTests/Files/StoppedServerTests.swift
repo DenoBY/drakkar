@@ -62,6 +62,7 @@ final class FakeSession: LanguageServerSession, Sendable {
     let definitionAnswer = Mutex<[LSPLocation]>([])
     /// The paths definitions were asked in, in order.
     let definitionRequests = Mutex<[String]>([])
+    let definitionPause = Mutex<HeldPauses?>(nil)
 
     /// Whether its machine said the project has what the server needs to find references.
     let findsReferences: Bool
@@ -115,6 +116,7 @@ final class FakeSession: LanguageServerSession, Sendable {
     func definition(path: String, at position: BufferPosition) async throws -> [LSPLocation] {
         guard alive.withLock({ $0 }) else { throw LSPError.notRunning }
         definitionRequests.withLock { $0.append(path) }
+        await definitionPause.withLock { $0 }?.wait(.zero)
         return definitionAnswer.withLock { $0 }
     }
     func signatureHelp(

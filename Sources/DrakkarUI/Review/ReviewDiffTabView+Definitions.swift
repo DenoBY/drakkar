@@ -21,12 +21,11 @@ extension ReviewDiffTabView: DiffDefinitionProvider {
 
     func diffView(_ diffView: DiffView, goToDefinitionAt position: BufferPosition, quietly: Bool) {
         guard let heldFile, let files else { return }
+        let asked = heldFile
         Task { [weak self] in
-            guard let target = await files.languages.definition(in: heldFile, at: position, quietly: quietly) else {
-                return
-            }
-            // Re-check after await: the tab may be gone, or show another file.
-            guard let self else { return files.languages.openDefinition(target) }
+            let target = await files.languages.definition(in: asked, at: position, quietly: quietly)
+            // Re-check after await: the tab may be gone, behind another one, or show another file.
+            guard let target, let self, self.heldFile?.isSameFile(as: asked) == true else { return }
             self.goToDefinition(target, files: files)
         }
     }

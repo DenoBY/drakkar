@@ -15,7 +15,6 @@ final class ReviewDiffTabView: FlippedView, CustomTabView {
     )
     /// Over the diff while it shows a changed image or PDF: its versions as pictures.
     private let pictures = ReviewPictureCompare()
-    /// ⌘F: the find bar over the diff.
     private lazy var find = ReviewFind(diff: diffView)
     /// Over the diff of an agent file that was not carried.
     private let agentConflictBar = AgentFileConflictBar()
@@ -197,7 +196,7 @@ final class ReviewDiffTabView: FlippedView, CustomTabView {
         Task { [store = screen.store] in await store.bringBase(into: conflict, of: changes) }
     }
 
-    /// A failed read explains itself; a file that is not changed any more says against what.
+    /// A failed read explains itself, a copy that went says so, and a file not changed any more says against what.
     private func showEmpty(_ diff: ReviewDiffTab, in changes: ReviewChanges?) {
         let reason = shownSelection == nil ? changes?.loadError : nil
         if reason != failureReason {
@@ -205,6 +204,11 @@ final class ReviewDiffTabView: FlippedView, CustomTabView {
             failure?.removeFromSuperview()
             failure = reason.map { EmptyStateView(title: "Changes not read", message: $0) }
             failure.map(addSubview)
+        }
+        if let folder = screen.store.goneCopy(of: diff) {
+            emptyLine.stringValue = "\(folder) is gone. Its folder is no longer there."
+            emptyLine.isHidden = shownSelection != nil
+            return
         }
         guard let changes, shownSelection == nil, reason == nil, !changes.isReading(diff.path) else {
             emptyLine.isHidden = true

@@ -18,6 +18,10 @@ package struct ReviewedFile: Sendable, Hashable {
         self.text = text
     }
 
+    package func isSameFile(as other: ReviewedFile) -> Bool {
+        url == other.url
+    }
+
     /// The file on disk.
     var url: URL {
         copy.appending(path: path, directoryHint: .notDirectory)
@@ -204,7 +208,11 @@ extension FileLanguageServers {
     package func definition(in file: ReviewedFile, at position: BufferPosition, quietly: Bool) async
         -> DefinitionTarget?
     {
-        if let shown = tabs(showing: file) { return await definition(in: shown, at: position, quietly: quietly) }
+        if let shown = tabs(showing: file) {
+            let target = await definition(in: shown, at: position, quietly: quietly)
+            // Re-check after await: Review may have left the file.
+            return reviewHold?.file.isSameFile(as: file) == true ? target : nil
+        }
         if !quietly { await forgetReviewedCrashes() }
         guard reviewHold?.file.url == file.url, let server = await liveReviewedServer(restartingFailed: !quietly),
             server.capabilities.hasDefinition

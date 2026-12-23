@@ -134,8 +134,8 @@ package final class ReviewStore {
         ReviewFileGroups(files)
     }
 
-    /// Every changed file of the target split as ``groups`` splits the shown ones: the target chip counts the
-    /// whole copy whatever project the panel picked.
+    /// Every changed file of the target split as ``groups`` splits the shown ones: the panel's header counts
+    /// the whole copy whatever project the panel picked.
     package var targetGroups: ReviewFileGroups {
         ReviewFileGroups(changes?.allFiles ?? [])
     }
@@ -307,7 +307,13 @@ package final class ReviewStore {
         return made
     }
 
-    /// The name of the copy whose file the diff in `tab` shows, when it is not the one the sidebar selects with the tab.
+    /// The folder of the copy the tab `diff` shows a file of, once git lists the copy no more: it went outside Drakkar.
+    package func goneCopy(of diff: ReviewDiffTab) -> String? {
+        guard let project, project.workspaceLayout != nil, project.workspace(at: diff.copy) == nil else { return nil }
+        return diff.copy.lastPathComponent
+    }
+
+    /// The name of the copy whose file the diff in `tab` shows; `nil` for the one the sidebar selects with the tab.
     package func otherWorkspaceName(in tab: TabModel) -> String? {
         guard let diff = tab.reviewDiff, let copy = project?.workspace(at: diff.copy),
             copy !== project?.workspace(at: tab.workspacePath)

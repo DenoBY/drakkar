@@ -46,7 +46,6 @@ package struct ReviewDiffTab: Sendable, Hashable {
         path = String(parts[3])
     }
 
-    /// The file's name without its folder.
     package var name: String {
         path.split(separator: "/").last.map(String.init) ?? path
     }

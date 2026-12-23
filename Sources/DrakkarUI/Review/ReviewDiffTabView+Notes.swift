@@ -227,7 +227,7 @@ extension ReviewDiffTabView {
     }
 
     /// Keeps the note being written on its code after the file was read again
-    /// (``ReviewNotebook/settle(_:inFile:in:)``).
+    /// (``ReviewNotebook/settle(_:inFile:in:at:)``).
     func followEditedLine() {
         guard let editing, let document = diffView.document, let place = changes?.notesPlace else { return }
         let settled = Editing(
