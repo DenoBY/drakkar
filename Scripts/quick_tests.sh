@@ -3,8 +3,8 @@
 # integration tests (those that start git, a shell or a host) the change since base does not touch.
 #
 # An integration test stays in when its file is in the changed code's area (Tests/<module>Tests/<area> for
-# Sources/<module>/<area>), shares a topic with a changed file, or changed itself. A change to what they all stand on
-# (their support, the process runner, Package.swift) keeps every one.
+# Sources/<module>/<area>), shares a topic with a changed file, names a type of a changed test helper, or changed
+# itself. A change to what they all stand on (the process runner, Package.swift) keeps every one.
 #
 # Usage: Scripts/quick_tests.sh [--list] [base]      base is develop by default; --list prints the tests kept instead
 set -u
@@ -22,14 +22,25 @@ changed=$({
 } | sort -u) || exit 2
 integration=$(grep -rlE "$starts_programs" Tests --include='*Tests.swift' | sort)
 
-printf '%s\n' "$changed" "--" "$integration" | awk -v list="$list" '
+helper_types=$(printf '%s\n' "$changed" | grep -E '^Tests/(DrakkarTestSupport/|[^/]+/(.*/)?Support/).*\.swift$' |
+    while IFS= read -r helper; do
+        git show "$base:$helper" 2>/dev/null
+        cat "$helper" 2>/dev/null
+    done | sed -nE 's/^((package|public|private|fileprivate|final|static|@[A-Za-z]+) )*(class|struct|enum|actor|protocol|func) ([A-Za-z_][A-Za-z0-9_]*).*/\4/p' |
+    sort -u | paste -sd'|' -)
+helped=
+if [ -n "$helper_types" ]; then
+    # shellcheck disable=SC2086 # one path per word, none with spaces
+    helped=$(grep -lwE "$helper_types" $integration)
+fi
+
+printf '%s\n' "$changed" $helped "--" "$integration" | awk -v list="$list" '
     BEGIN {
         topics = split("Delet|Remov|Trash Merg|Conflict|Rebase|Squash Setup|Teardown AgentFile|Synced|CopyList " \
             "Subagent|AgentCop|LeftBehind Branch|Checkout|Upstream Push|Pull|Fetch|UpdateProject " \
             "Commit|Stash|Rollback Backlog Inbox|Automation Connection|OAuth|SignIn Flow Ask Session|Transcript " \
             "LanguageServer|LSP Port", topic, " ")
-        everything = "^(Package\\.swift|Package\\.resolved|Scripts/pins\\.env|Tests/DrakkarTestSupport/" \
-            "|Tests/[^/]*/Support/|Sources/[^/]*/Process/|Sources/DrakkarModel/Process/)"
+        everything = "^(Package\\.swift|Package\\.resolved|Scripts/pins\\.env|Sources/[^/]*/Process/)"
     }
     $0 == "--" { tests = 1; next }
     $0 == "" { next }
