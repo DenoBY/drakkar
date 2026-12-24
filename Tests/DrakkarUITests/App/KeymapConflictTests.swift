@@ -25,8 +25,8 @@ struct KeymapConflictTests {
     @Test("The default shortcuts do not clash within a scope")
     func defaultsDoNotClash() {
         let shortcuts = Keymap.shortcuts(in: [:], fixed: [])
-        // Open folder, the project list, Notifications and Review have no default shortcut.
-        #expect(shortcuts.count == Keymap.commands.count - 4)
+        // Open folder, the project list and Notifications have no default shortcut.
+        #expect(shortcuts.count == Keymap.commands.count - 3)
         for command in Keymap.commands {
             let clashing = Keymap.commands.filter { other in
                 other.id != command.id && other.scope == command.scope
@@ -36,11 +36,11 @@ struct KeymapConflictTests {
         }
     }
 
-    @Test("The modes take ⌘1 to ⌘3 in the rail's order; Review has no key, the Files panel ⇧⌘E, Ask ⇧⌘A")
+    @Test("The modes take ⌘1 to ⌘3 in the rail's order; Review ⇧⌘R, the Files panel ⇧⌘E, Ask ⇧⌘A")
     func modesInRailOrder() {
         let modes = ["workspaces", "sessions", "backlog", "reviewMode", "files", "ask"]
         let keys = modes.map { Keymap.keys(ofCommand: $0, in: [:], fixed: []) }
-        #expect(keys == ["⌘1", "⌘2", "⌘3", nil, "⇧⌘E", "⇧⌘A"])
+        #expect(keys == ["⌘1", "⌘2", "⌘3", "⇧⌘R", "⇧⌘E", "⇧⌘A"])
     }
 
     @Test("A shortcut another command of the window menu uses names that command")
@@ -181,12 +181,12 @@ struct KeymapConflictTests {
     @Test("The default keymap gives a command item Keymap's key, whatever key the item was made with")
     func applyDefaults() {
         let menu = NSMenu()
-        let review = item("Review", "showReview:", "4")
+        let notifications = item("Notifications", "showNotifications:", "4")
         let files = item("Files", "showFiles:", "5")
-        [review, files].forEach(menu.addItem)
+        [notifications, files].forEach(menu.addItem)
 
         Keymap.apply([:], to: menu)
-        #expect(review.keyEquivalent.isEmpty)
+        #expect(notifications.keyEquivalent.isEmpty)
         #expect(Shortcut(menuItem: files) == Shortcut("⇧⌘E"))
     }
 

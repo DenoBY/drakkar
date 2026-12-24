@@ -16,8 +16,8 @@ import Foundation
 /// (YOUR BRANCH), Changes (the target) and Files (FILES and the tree buttons) sits on the inner tab strip's line in
 /// each, level with the rail icons and the strip's split buttons, and with a workspace the copy of the tab in front, a
 /// plain label, takes its own row under the Files header. View › Review opens the Changes panel on the right in place
-/// of Files, the mode, the list of workspaces and the tabs staying, and once open leaves it open; Changes on the right
-/// rail hides and shows it, and Files there takes the column back; no mode of the left rail is Review. View › Hide
+/// of Files, the mode, the list of workspaces and the tabs staying; ⇧⌘R and Changes on the right
+/// rail hide and show it, and Files there takes the column back; no mode of the left rail is Review. View › Hide
 /// Sidebar is off in Sessions. ⌘3 shows the Backlog,
 /// the third icon. The Git log icon at the left rail's bottom, under Scratch and the Inbox, opens and closes the log
 /// without changing the mode and is lit while the log is open; the title bar has no Git log button. The Scratch icon,
@@ -48,7 +48,7 @@ enum ModeRailScenario {
             + "panel's divider, ⌘W closes it, ⇧⌘E hides the panel; the panel names no mode and its first row is level in Workspaces, Changes and Files, "
             + "on the tab strip's line with the rail icons and the split buttons, the "
             + "copy of the tab in front on its own row under it; View › Review opens Changes on the right, list and tabs "
-            + "staying, its rail icon hides and shows it, Files takes its place; View › Hide Sidebar is off in "
+            + "staying, ⇧⌘R and its rail icon hide and show it, Files takes its place; View › Hide Sidebar is off in "
             + "Sessions; ⌘3 shows the Backlog; the Git log icon at the foot opens and closes the log in place, lit "
             + "while it is open; the Scratch icon shows and hides the Scratch window in place, lit while it is shown"
     ) { s in
@@ -140,7 +140,7 @@ enum ModeRailScenario {
             )
             try requireFirstRow(try s.ui.reviewTargetChip(in: window), in: window, s: s)
             let button = try s.ui.railButton("Changes", in: window)
-            try ScenarioCheckFailure.requireEqual(button.toolTip, "Changes", "the Changes icon's tooltip")
+            try ScenarioCheckFailure.requireEqual(button.toolTip, "Changes (⇧⌘R)", "the Changes icon's tooltip")
             let files = try s.ui.railButton("Files", in: window)
             let ask = try s.ui.railButton("Ask", in: window)
             let tops = [files, button, ask].map { $0.convert($0.bounds, to: nil).maxY }
@@ -148,8 +148,14 @@ enum ModeRailScenario {
         }
         await s.shot("review", of: window)
 
-        try await s.step("Choose View › Review again: the panel stays") {
-            try s.user.choose("View", "Review", in: window)
+        try await s.step("Press ⇧⌘R: the panel hides") {
+            try s.user.press("r", [.command, .shift], in: window)
+        } expect: {
+            try s.check(!project.viewState.isChangesPanelShown, "the Changes panel hidden", got: "shown")
+        }
+
+        try await s.step("Press ⇧⌘R again: the panel is back") {
+            try s.user.press("r", [.command, .shift], in: window)
         } expect: {
             try requireChanges(project: project, in: window, s: s)
         }
