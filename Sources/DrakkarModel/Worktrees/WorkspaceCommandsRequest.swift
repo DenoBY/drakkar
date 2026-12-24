@@ -217,7 +217,7 @@ extension ProjectPreferences {
             let text = WorkspaceConfig.normalizedCommand(pending.command(command, else: nil))
             edits[command] = text.map { .set($0) } ?? .clear
         }
-        guard let change = WorkspaceCommandsChange(edits) else { return }
+        guard let change = WorkspaceCommandsChange(edits), change != commandsRequest?.change else { return }
         let author = commandsRequest?.author ?? AgentChangeAuthor(agent: agent, place: "", savedAt: .distantPast)
         commandsRequest = WorkspaceCommandsRequest(by: author, change)
     }

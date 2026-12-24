@@ -79,7 +79,9 @@ struct AutomationsPageTests {
                     .init(item: .init(kind: .tool, value: "chat.send"), isNew: true),
                 ]
             ),
-            texts: [AutomationTextChange(path: "PROMPT.md", from: "Read.\nBe short.", to: "Read.\nBe brief.\nStop.")]
+            texts: [
+                AutomationTextChange(path: "PROMPT.md", from: "Read.\nBe short.", to: "Read.\nBe brief.\nStop.")
+            ].compactMap(\.self)
         )
         let entry = AutomationEntry(
             slug: "morning-logs",

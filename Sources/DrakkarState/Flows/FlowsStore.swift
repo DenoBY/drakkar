@@ -353,12 +353,11 @@ package final class FlowsStore {
         await reload()
     }
 
-    /// Forgets the request `shown`, if it still waits: the line stays as it is, one the agent added goes.
+    /// Forgets the request `shown`: the line stays as it is, one the agent added goes.
     ///
-    /// - Throws: `FlowStoreError`.
+    /// - Throws: `FlowStoreError`; `changedSince` when another request took its place after it was shown.
     package func decline(_ shown: FlowRequest) async throws(FlowStoreError) {
-        guard requests[shown.change.subject]?.id == shown.id else { return }
-        try await files(shown.change.flow).dropRequest(shown.change.line, in: shown.change.flow)
+        try await files(shown.change.flow).declineRequest(shown)
         await reload()
     }
 

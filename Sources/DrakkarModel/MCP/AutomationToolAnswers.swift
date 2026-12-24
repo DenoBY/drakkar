@@ -423,9 +423,7 @@ package enum AutomationToolAnswers {
         switch entry.status {
         case _ where isAsked:
             let problem = entry.asked?.problem.map { " Once allowed it can't run: \($0)" } ?? ""
-            note =
-                "Not changed yet: the change waits for the user's Allow, and the automation works as it was until then. "
-                + "Tell the user to click Allow in Settings › Automations.\(problem)"
+            note = AgentRequestText.notYet(of: "the automation", in: "Settings › Automations") + problem
         case .waitsForAllow:
             note =
                 "\(where_) It waits for the user's Allow and does not run until then: tell the user to click Allow in "

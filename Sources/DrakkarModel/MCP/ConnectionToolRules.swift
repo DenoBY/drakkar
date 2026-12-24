@@ -148,8 +148,7 @@ package struct ConnectionToolRules: Sendable {
     }
 
     private static func notYet(_ change: String) -> String {
-        "Not changed yet: \(change) waits for the user's Allow, and the connection works as it was until then. Tell the "
-            + "user to click Allow in Settings › Connections."
+        AgentRequestText.notYet(change, of: "the connection", in: "Settings › Connections")
     }
 
     // MARK: - connection_save

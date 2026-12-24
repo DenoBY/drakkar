@@ -28,9 +28,7 @@ extension FlowToolAnswers {
     }
 
     package static func lineAsked(flow: String, line: String) -> JSONValue {
-        let note =
-            "Not changed yet: the change waits for the user's Allow, and the line works as it was until then. "
-            + "Tell the user to click Allow in Settings › Flows."
+        let note = AgentRequestText.notYet(of: "the line", in: "Settings › Flows")
         return [
             "flow": .string(flow), "line": .string(line), "waiting_for_allow": true, "note": .string(note),
         ]

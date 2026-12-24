@@ -240,10 +240,13 @@ final class FakeFlowStore: FlowStore, Sendable {
         }
     }
 
-    func dropRequest(_ id: String, in flow: String) async throws(FlowStoreError) {
-        let ref = FlowLineRef(flow: flow, line: id)
-        if state.withLock({ $0.requests[ref]?.change.isAddition }) == true {
-            try await deleteLine(id, in: flow)
+    func declineRequest(_ shown: FlowRequest) async throws(FlowStoreError) {
+        let ref = shown.change.subject
+        guard state.withLock({ $0.requests[ref] }) == shown else {
+            throw .changedSince(flow: ref.flow, line: ref.line)
+        }
+        if shown.change.isAddition {
+            try await deleteLine(ref.line, in: ref.flow)
         } else {
             state.withLock { $0.requests[ref] = nil }
             replace(state.withLock { $0.flows })

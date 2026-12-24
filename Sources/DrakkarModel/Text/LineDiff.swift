@@ -22,6 +22,18 @@ package enum LineDiff {
         return search.stopped ? [] : search.pairs
     }
 
+    package static func changes<Element: Hashable>(from old: [Element], to new: [Element])
+        -> (added: [Element], removed: [Element])
+    {
+        let kept = matches(old, new)
+        let keptOld = Set(kept.map(\.a))
+        let keptNew = Set(kept.map(\.b))
+        return (
+            added: new.indices.filter { !keptNew.contains($0) }.map { new[$0] },
+            removed: old.indices.filter { !keptOld.contains($0) }.map { old[$0] }
+        )
+    }
+
     private struct Search<Element: Hashable> {
         let a: [Element]
         let b: [Element]

@@ -7,8 +7,6 @@ import DrakkarModel
     import Foundation
 #endif
 
-// What agents ask for with Drakkar's tools. A change of an automation the user allowed once is kept apart from its
-// folder, which goes on as it is; one that never ran is written in its folder, where it waits.
 extension FileAutomationStore {
     struct Asker: Sendable {
         var author: AgentChangeAuthor
@@ -37,10 +35,10 @@ extension FileAutomationStore {
         guard let current = row.entry.automation, let contents = row.contents else {
             throw .refused(reason: row.entry.brokenReason ?? "\(slug) can't be read.")
         }
-        guard places.approvals.read()[current.id] != nil else {
+        let waiting = requests.read()[current.id]
+        if waiting?.change.isAddition == true {
             return try write(settings, files, in: row, contents, by: asker)
         }
-        let waiting = requests.read()[current.id]
         var edit = AutomationEdit()
         if case .save(let before)? = waiting?.change.kind { edit = before }
         for case .delete(let path) in files where !contents.laying(edit).holdsAnything(at: path) {
@@ -119,12 +117,8 @@ extension FileAutomationStore {
     }
 
     func change(_ change: (inout AgentRequests<AutomationChange>) -> Void) throws(AutomationStoreError) {
-        let was = requests.read()
-        var changed = was
-        change(&changed)
-        guard changed != was else { return }
         do throws(VersionedFileError) {
-            try requests.write(changed)
+            try requests.change(change)
         } catch {
             throw .writeFailed(path: requests.url.path(percentEncoded: false), reason: ErrorText.of(error))
         }

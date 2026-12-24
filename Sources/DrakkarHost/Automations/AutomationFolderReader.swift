@@ -262,7 +262,7 @@ struct AutomationFolderReader: Sendable {
                 guard let text = read.flatMap({ String(bytes: $0, encoding: .utf8) }) else { return nil }
                 old = text
             }
-            let change = AutomationTextChange(path: path, from: old, to: new)
+            guard let change = AutomationTextChange(path: path, from: old, to: new) else { return nil }
             return change.added.isEmpty && change.removed.isEmpty ? nil : change
         }
     }

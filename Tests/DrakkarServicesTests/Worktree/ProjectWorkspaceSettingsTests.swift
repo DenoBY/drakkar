@@ -301,6 +301,27 @@ struct ProjectWorkspaceSettingsTests {
         #expect(after.setup == "make up" && after.start(.setup)?.approvalNeeded(by: taken) == nil)
     }
 
+    @Test("An old agent's text in workspace.json leaves a later request as it is at every read")
+    func oldAgentTextBesideRequest() throws {
+        let folder = try TempFolder()
+        let file = folder.url.appending(path: WorkspaceConfig.relativePath)
+        try FileManager.default.createDirectory(
+            at: file.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        try Data(#"{"setup": "make new"}"#.utf8).write(to: file)
+        var entry = ProjectPreferences(root: folder.url)
+        entry.pendingCommands = PendingWorkspaceCommands(
+            by: .agent(.claude),
+            setup: "make new",
+            teardown: nil,
+            waiting: [.setup]
+        )
+        entry.ask([.teardown: "make down"])
+        let taken = taking(entry, in: folder)
+        #expect(taken.commandsRequest == entry.commandsRequest)
+    }
+
     @Test("An old agent's commands Run allowed as they are become the project's; a moved one stays as it waits")
     func oldAgentCommandsAllowed() throws {
         let folder = try TempFolder()

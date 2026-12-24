@@ -1256,7 +1256,12 @@ extension ConnectionsConfig {
         try changeRequests { $0.put(request) }
         if case .add(let connection) = change.kind {
             live.put(connection)
-            try write(live, to: liveFile)
+            do {
+                try write(live, to: liveFile)
+            } catch {
+                try? changeRequests { $0.drop { $0 == request } }
+                throw error
+            }
         }
         if let replaced { await eraseValues(only: replaced) }
         return request
@@ -1332,12 +1337,8 @@ extension ConnectionsConfig {
     private func changeRequests(_ change: (inout AgentRequests<ConnectionChange>) -> Void)
         throws(ConnectionsConfigError)
     {
-        let was = requestsFile.read()
-        var requests = was
-        change(&requests)
-        guard requests != was else { return }
         do throws(VersionedFileError) {
-            try requestsFile.write(requests)
+            try requestsFile.change(change)
         } catch {
             throw .notSaved(PersistenceError(writing: requestsFile.url, error))
         }

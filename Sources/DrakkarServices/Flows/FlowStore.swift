@@ -179,10 +179,10 @@ package protocol FlowStore: Sendable {
     /// - Throws: `FlowStoreError.changedSince` when the request or the line changed after it was shown.
     func allowRequest(_ shown: FlowRequest, over line: FlowLine) async throws(FlowStoreError)
 
-    /// Forgets the request about line `id` of `flow`: the line stays as it is, one the agent added goes.
+    /// Forgets the request `shown`: the line stays as it is, one the agent added goes.
     ///
-    /// - Throws: `FlowStoreError`.
-    func dropRequest(_ id: String, in flow: String) async throws(FlowStoreError)
+    /// - Throws: `FlowStoreError.changedSince` when another request took its place after it was shown.
+    func declineRequest(_ shown: FlowRequest) async throws(FlowStoreError)
 
     /// Removes the line `id` from `flow`; its last text goes to the history. A skill folder is
     /// moved whole into the history, its `SKILL.md` also kept there as a version; the versions of

@@ -41,9 +41,7 @@ extension FlowsPage {
         if request.change.isAddition { return allowRows(of: line, loading: loading) }
         guard let proposed = request.change.proposed(over: line) else { return [] }
         let lines = { (line: FlowLine) in FlowFile.serialize(line).components(separatedBy: "\n") }
-        let difference = lines(proposed).difference(from: lines(line))
-        let added = difference.insertions.map(\.text)
-        let removed = difference.removals.map(\.text)
+        let (added, removed) = LineDiff.changes(from: lines(line), to: lines(proposed))
         return [(added, AllowRow.Group.added), (removed, .removed)].compactMap { texts, group in
             texts.isEmpty ? nil : AllowRow(texts.joined(separator: "\n"), in: group)
         }
@@ -138,13 +136,5 @@ extension FlowsPage {
     nonisolated package static func unreadable(_ data: Data) -> UnreadableText? {
         if data.contains(0) { return .binary }
         return String(data: data, encoding: .utf8) == nil ? .notUTF8 : nil
-    }
-}
-
-extension CollectionDifference<String>.Change {
-    fileprivate var text: String {
-        switch self {
-        case .insert(_, let text, _), .remove(_, let text, _): text
-        }
     }
 }

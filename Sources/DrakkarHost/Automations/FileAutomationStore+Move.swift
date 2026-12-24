@@ -479,9 +479,7 @@ enum AutomationPackageCheck {
         } catch {
             throw invalid(ErrorText.of(error))
         }
-        if let request = package.request, request.change.automation != automation.id {
-            throw invalid("The change an agent asks for isn't this automation's.")
-        }
+        if let request = package.request { try check(request, of: automation) }
         for run in package.runs {
             for file in run.files where !FileAutomationStore.runFileNames.contains(file.path) {
                 throw invalid("\(file.path) isn't a file of a run's record.")
@@ -493,6 +491,19 @@ enum AutomationPackageCheck {
             else { throw invalid("The record of run \(run.id.uuidString.lowercased()) isn't this automation's.") }
         }
         return automation
+    }
+
+    private static func check(_ request: AutomationChangeRequest, of automation: Automation) throws(HostError) {
+        guard request.change.automation == automation.id else {
+            throw invalid("The change an agent asks for isn't this automation's.")
+        }
+        guard case .save(let edit) = request.change.kind else { return }
+        for path in edit.files.map(\.path) {
+            guard let path, !Automation.isSettingsFile(path) else {
+                throw invalid("The change an agent asks for writes \(Automation.fileName) itself.")
+            }
+            try checkPaths([path])
+        }
     }
 
     /// Lets through only paths inside the folder: no `.` or `..`, no empty part, none twice, and no file where

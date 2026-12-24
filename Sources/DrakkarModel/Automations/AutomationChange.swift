@@ -133,20 +133,17 @@ package struct AutomationTextChange: Sendable, Hashable, Codable {
     package var added: [String]
     package var removed: [String]
 
-    package init(path: String, from old: String, to new: String) {
+    /// The texts are compared again before each step of a run.
+    private static let lineLimit = 2000
+
+    package init?(path: String, from old: String, to new: String) {
         self.path = path
         let lines = { (text: String) in
-            text.isEmpty ? [] : text.split(separator: "\n", omittingEmptySubsequences: false)
+            text.isEmpty ? [] : text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
         }
-        let difference = lines(new).difference(from: lines(old))
-        added = difference.insertions.map(Self.text)
-        removed = difference.removals.map(Self.text)
-    }
-
-    private static func text(of change: CollectionDifference<Substring>.Change) -> String {
-        switch change {
-        case .insert(_, let line, _), .remove(_, let line, _): String(line)
-        }
+        let (was, now) = (lines(old), lines(new))
+        guard max(was.count, now.count) <= Self.lineLimit else { return nil }
+        (added, removed) = LineDiff.changes(from: was, to: now)
     }
 }
 

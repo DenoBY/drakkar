@@ -168,6 +168,33 @@ struct AutomationRequestsTests {
         #expect(asked?.problem == "Run first: missing.sh is missing.")
     }
 
+    @Test("Decline of a change of an automation made by hand and never allowed leaves it as the user made it")
+    func declineOverHandMade() async throws {
+        let automation = Automation(id: UUID(), name: "Mine")
+        let folder = machineParts.places.automation("mine")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try automation.encoded().write(to: folder.appending(path: Automation.fileName))
+        try Data("My prompt.".utf8).write(to: folder.appending(path: Automation.promptFileName))
+        let was = try #require(await store.list().first)
+        #expect(was.allowRequest != nil)
+
+        let change = [write("Another.", to: "PROMPT.md")]
+        let shown = try await store.ask("mine", settings: automation, files: change, by: Self.asker)
+        let asked = try #require(shown.asked)
+        #expect(!asked.isNew && shown.hash == was.hash)
+        #expect(try prompt(of: "mine") == "My prompt.")
+        #expect(try await store.declineRequest(asked.id, in: "mine") == nil)
+        #expect(await store.list() == [was])
+        #expect(try prompt(of: "mine") == "My prompt.")
+
+        let again = try #require(
+            try await store.ask("mine", settings: automation, files: change, by: Self.asker).asked
+        )
+        let after = try await store.allowRequest(again.id, in: "mine", shown: try #require(was.hash))
+        #expect(try prompt(of: "mine") == "Another.")
+        #expect(after.allowRequest != nil && after.asked == nil)
+    }
+
     @Test("A new automation waits in its folder, whole; a second save goes on with it; Decline trashes it, with Undo")
     func newAutomation() async throws {
         let automation = Automation(id: UUID(), name: "Nightly")

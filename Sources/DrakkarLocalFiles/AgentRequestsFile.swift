@@ -37,6 +37,17 @@ package struct AgentRequestsFile<Change: AgentRequestChange>: Sendable {
         try file.replace(with: Stored(requests: sorted))
     }
 
+    @discardableResult
+    package func change(_ change: (inout AgentRequests<Change>) -> Void) throws(VersionedFileError)
+        -> AgentRequests<Change>
+    {
+        let was = read()
+        var changed = was
+        change(&changed)
+        if changed != was { try write(changed) }
+        return changed
+    }
+
     package var file: VersionedFile<Stored> {
         VersionedFile(url: url, versions: AgentRequestsVersions.self, mode: isPrivate ? 0o600 : nil)
     }

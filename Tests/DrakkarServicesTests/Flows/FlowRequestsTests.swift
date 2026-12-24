@@ -49,9 +49,15 @@ struct FlowRequestsTests {
         let snapshot = await again.load()
         #expect(snapshot.flow(Self.flow)?.line("tabs") == Self.rule && snapshot.awaitingApproval.isEmpty)
         #expect(snapshot.requests == [request.change.subject: request])
-        try await again.dropRequest("tabs", in: Self.flow)
+        try await again.declineRequest(request)
         #expect(await store(in: temp).load().requests.isEmpty)
 
+        let later = Self.request(.delete)
+        try await again.ask(later)
+        await #expect(throws: FlowStoreError.changedSince(flow: Self.flow, line: "tabs")) {
+            try await again.declineRequest(request)
+        }
+        #expect(await again.load().requests == [later.change.subject: later])
         try await again.ask(request)
         try await again.allowRequest(request, over: Self.rule)
         let allowed = await store(in: temp).load()

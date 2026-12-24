@@ -19,6 +19,11 @@ package struct AgentRequestText: Sendable, Hashable {
         return "\(agent.name) wants to \(verb.rawValue) \(what) · \(name)"
     }
 
+    package static func notYet(_ change: String = "the change", of subject: String, in place: String) -> String {
+        "Not changed yet: \(change) waits for the user's Allow, and \(subject) works as it was until then. Tell the "
+            + "user to click Allow in \(place)."
+    }
+
     /// `The agent wants to change this rule. It works as it is until you allow it:`, before `hasRows` rows.
     package func head(hasRows: Bool) -> String {
         let (these, they, them) =

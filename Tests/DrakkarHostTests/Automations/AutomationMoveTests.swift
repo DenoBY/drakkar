@@ -343,7 +343,16 @@ struct AutomationMoveTests {
         noSettings.files.removeAll { $0.path == "automation.json" }
         var fileAndFolder = package
         fileAndFolder.files.append(.init(path: "skills", data: Data()))
-        for bad in [escaping, foreignRun, strayFile, newer, noSettings, fileAndFolder] {
+        let asked = ["../../evil.sh", Automation.fileName].map { path in
+            var asking = package
+            let edit = AutomationEdit(files: [.write(path: path, data: Data("x".utf8))])
+            asking.request = AutomationChangeRequest(
+                by: AgentChangeAuthor(agent: .claude, place: "shop", savedAt: Date()),
+                AutomationChange(automation: entry.automation?.id ?? UUID(), kind: .save(edit))
+            )
+            return asking
+        }
+        for bad in [escaping, foreignRun, strayFile, newer, noSettings, fileAndFolder] + asked {
             let refusal = await Self.refusal { _ = try await target.automations.import(bad) }
             guard case .automationMove(.invalidPackage)? = refusal else {
                 Issue.record("\(String(describing: refusal))")

@@ -21,7 +21,12 @@ extension FileFlowStore {
         if case .add(let line) = change.kind {
             // Before the line is there, so it never works meanwhile.
             try changeRequests { $0.put(request) }
-            try saveLine(line, in: change.flow, approvedByUser: false, changedBy: .agent(request.author.agent))
+            do {
+                try saveLine(line, in: change.flow, approvedByUser: false, changedBy: .agent(request.author.agent))
+            } catch {
+                try? changeRequests { $0.drop { $0 == request } }
+                throw error
+            }
             return
         }
         guard try existingFlow(change.flow).line(change.line) != nil else {
@@ -55,26 +60,23 @@ extension FileFlowStore {
         }
     }
 
-    package func dropRequest(_ id: String, in flow: String) throws(FlowStoreError) {
-        let subject = FlowLineRef(flow: flow, line: id)
-        if loadedRequests()[subject]?.change.isAddition == true, try existingFlow(flow).line(id) != nil {
-            try deleteLine(id, in: flow)
+    package func declineRequest(_ shown: FlowRequest) throws(FlowStoreError) {
+        let change = shown.change
+        guard loadedRequests().holds(shown) else { throw .changedSince(flow: change.flow, line: change.line) }
+        if change.isAddition, try existingFlow(change.flow).line(change.line) != nil {
+            try deleteLine(change.line, in: change.flow)
         } else {
-            try changeRequests { $0.drop { $0.change.subject == subject } }
+            try changeRequests { $0.drop { $0 == shown } }
             refresh()
         }
     }
 
     func changeRequests(_ change: (inout AgentRequests<FlowLineChange>) -> Void) throws(FlowStoreError) {
-        var updated = loadedRequests()
-        change(&updated)
-        guard updated != loadedRequests() else { return }
-        do {
-            try requestsFile.write(updated)
+        do throws(VersionedFileError) {
+            requests = try requestsFile.change(change)
         } catch {
             throw .writeFailed(path: requestsFile.url.path(percentEncoded: false), reason: ErrorText.of(error))
         }
-        requests = updated
     }
 
     func isAddition(_ id: String, in flow: String) -> Bool {
