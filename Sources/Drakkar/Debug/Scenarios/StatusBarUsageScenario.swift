@@ -89,6 +89,7 @@ enum StatusBarUsageScenario {
             try requireLimits(["5h": "12% · 3h", "week": "29% · 3d"], in: window, s: s)
         }
         await s.shot("agent-in-focus", of: window)
+        try await requireDividerOnlyOverCutList(in: window, s: s)
 
         try await s.step("Click the cup at the right of the status bar") {
             try s.user.press(try cup(in: window, s: s))
@@ -273,6 +274,27 @@ enum StatusBarUsageScenario {
             try s.user.press(try s.ui.accessibleSwitch("5h / week limits", in: settings))
         } expect: {
             try requireLimits([:], in: window, s: s)
+        }
+    }
+
+    private static func requireDividerOnlyOverCutList(in window: NSWindow, s: ScenarioContext) async throws {
+        func hasDivider() throws -> Bool {
+            let limits = s.ui.views(in: window).compactMap { $0 as? SidebarLimitsView }.first
+            return try s.found(limits, "the limits in the sidebar").isListCutAbove
+        }
+        try s.check(!(try hasDivider()), "no divider over the limits while the list fits", got: "a divider")
+        let whole = window.frame
+        let low = NSRect(x: whole.minX, y: whole.minY, width: whole.width, height: 300)
+        try await s.step("Make the window too low for the list of workspaces") {
+            window.setFrame(low, display: true)
+        } expect: {
+            try s.check(try hasDivider(), "a divider where the list is cut", got: "none")
+        }
+        await s.shot("list-cut", of: window)
+        try await s.step("Make the window tall again") {
+            window.setFrame(whole, display: true)
+        } expect: {
+            try s.check(!(try hasDivider()), "the divider gone", got: "still there")
         }
     }
 

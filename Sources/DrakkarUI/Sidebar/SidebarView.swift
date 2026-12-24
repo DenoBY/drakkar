@@ -75,6 +75,7 @@ package final class SidebarView: Surface {
             origin: .zero,
             size: NSSize(width: width, height: max(workspaces.contentHeight, scroll.frame.height))
         )
+        limits.isListCutAbove = workspaces.contentHeight > scroll.frame.height
     }
 }
 

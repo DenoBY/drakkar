@@ -42,7 +42,6 @@ package final class SidebarLimitsView: Surface {
     init(app: (any ProjectWindowApp)?) {
         self.app = app
         super.init()
-        dividers = [.top]
         isHidden = true
         ([mark, name] + rows).forEach(addSubview)
         loop = ObservationLoop { [weak self] in self?.render() }
@@ -51,6 +50,10 @@ package final class SidebarLimitsView: Surface {
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) is not supported")
+    }
+
+    package internal(set) var isListCutAbove = false {
+        didSet { if isListCutAbove != oldValue { dividers = isListCutAbove ? [.top] : [] } }
     }
 
     var contentHeight: CGFloat {
