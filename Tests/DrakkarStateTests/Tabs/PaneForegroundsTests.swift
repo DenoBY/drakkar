@@ -50,6 +50,32 @@ struct PaneForegroundsTests {
         #expect(foregrounds.known(in: [tab]) == [pane.id: .prompt])
     }
 
+    @Test("Panes of no project tell their programs: this Mac's at once, a server's once its host answered")
+    func panesWithoutProject() async throws {
+        let local = LocalTerminals()
+        let foregrounds = PaneForegrounds(local: local)
+        let server = try await ProgramServer()
+        let shell = PaneModel(kind: .shell, directory: URL(filePath: "/tmp"))
+        let remote = PaneModel(kind: .shell, directory: URL(filePath: "/tmp"))
+        remote.serverSession = ServerSession(id: ProgramTerminals.session, client: server.client)
+        local.running[shell.id] = .program(pid: nil)
+        var told: [(foregrounds: [UUID: PaneForeground], hasWaited: Bool)] = []
+        foregrounds.ask(about: [shell]) { told.append(($0, $1)) }
+        #expect(told.map(\.hasWaited) == [false])
+        foregrounds.ask(about: [shell, remote]) { told.append(($0, $1)) }
+        #expect(told.count == 1)
+        #expect(await eventually { told.count == 2 })
+        #expect(told.last?.hasWaited == true)
+        let tab = UUID()
+        let programs = TabPrograms(
+            tabID: tab,
+            panes: [shell, remote],
+            foregrounds: told.last?.foregrounds ?? [:],
+            commandLines: NoCommandLines()
+        )
+        #expect(programs == TabPrograms(tabID: tab, names: ["htop"], unnamed: 1))
+    }
+
     @Test("⌘W does nothing when the focus moved while the server's host answered")
     func focusMoved() async throws {
         let harness = Harness()

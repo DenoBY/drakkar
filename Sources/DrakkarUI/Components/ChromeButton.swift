@@ -82,6 +82,8 @@ package class ChromeButton: NSControl {
     /// Takes no press from the second click of a double-click: for a button that appears where the
     /// first click just opened something, such as the empty state of a project opened from a list.
     package var ignoresRepeatClicks = false
+    /// A click acts while another window has the keyboard, not only makes this one key.
+    package var takesFirstClick = false
     /// Overrides the font of the style.
     package var textFont: NSFont? {
         didSet { contentChanged() }
@@ -492,6 +494,8 @@ package class ChromeButton: NSControl {
         hovering = false
         needsDisplay = true
     }
+
+    override package func acceptsFirstMouse(for event: NSEvent?) -> Bool { takesFirstClick }
 
     override package func mouseDown(with event: NSEvent) {
         guard isEnabled else {
