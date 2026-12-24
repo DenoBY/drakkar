@@ -27,4 +27,14 @@ package struct TabCloseRequest: Sendable, Hashable {
     package var origin: Origin
     /// The busy tabs Close other tabs also closes: the close dialog asks about them after this answer.
     package var then: CloseRequest?
+
+    func names(_ tabID: UUID) -> Bool {
+        tabs.contains { $0.tabID == tabID } || then?.tabIDs.contains(tabID) == true
+    }
+
+    mutating func leaveOut(_ tabID: UUID) {
+        tabs.removeAll { $0.tabID == tabID }
+        then?.tabIDs.removeAll { $0 == tabID }
+        if then?.tabIDs.isEmpty == true { then = nil }
+    }
 }

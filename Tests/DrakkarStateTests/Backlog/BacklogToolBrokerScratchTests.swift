@@ -26,8 +26,8 @@ struct BacklogToolBrokerScratchTests {
         await disk.app.start(launchDirectory: nil)
         let project = await disk.open(disk.repo())
         disk.app.scratch.show()
-        _ = await eventually { disk.app.scratch.pane != nil }
-        let pane = try #require(disk.app.scratch.pane)
+        _ = await eventually { disk.app.scratch.activeTab?.pane != nil }
+        let pane = try #require(disk.app.scratch.activeTab?.pane)
         return Fixture(disk: disk, project: project, tools: DrakkarTools(app: disk.app), agent: pane.agentID)
     }
 

@@ -32,9 +32,7 @@ import Foundation
 /// - remote-bell (the history with the machines' problems and what happened without this Mac);
 /// - remote-notice-<moved, restarted, signin> (a machine's news in the stack);
 /// - remote-sessions, -sessions-filter, -sessions-loading, -sessions-loading-all (Sessions of all machines);
-/// - remote-scratch, -scratch-menu, -scratch-ask, -scratch-nosign (the Scratch window's machine),
-///   -scratch-reconnecting, -scratch-lost (its agent on dev-1 while the link reconnects, after its session ended
-///   there);
+/// - remote-scratch, -scratch-menu, -scratch-nosign, -scratch-reconnecting, -scratch-lost: a Scratch tab on dev-1;
 /// - remote-wssettings, -wssettings-menu, -wssettings-dev: Workspace settings with the Machine select on This Mac,
 ///   with its list open, on dev-1.
 ///
@@ -529,39 +527,34 @@ final class RemoteScreensHarness {
     }
 
     private func showScratch(_ scratch: ScratchWindowController?, store: AppStore) {
-        let isTalking: () -> Bool =
-            switch state {
-            case "remote-scratch-ask": { true }
-            case "remote-scratch-nosign": { false }
-            default: { [weak store] in store?.scratch.isBusy ?? false }
-            }
-        let model = ScratchMachineModel(machines: marks.machines, isTalking: isTalking)
-        model.sessions = ["remote-sample": "dev-1"]
+        let model = ScratchMachineModel(machines: marks.machines)
         scratch?.machine = model
         held.append(model)
         store.scratch.show()
+        guard let tab = store.scratch.activeTab else { return }
         switch state {
         case "remote-scratch-nosign":
-            model.pick("dev-1")
-            model.failedToStart("Claude sign-in expired on dev-1.")
-        case "remote-scratch-ask":
-            model.pick("dev-1")
+            let expired = ExpiredSignIns()
+            held.append(expired)
+            store.scratch.signIns = expired
+            let waiting = store.scratch.newTab(.agent, on: HostID(rawValue: "dev-1"))
+            model.tabs[waiting.id] = ScratchTabServer(name: "dev-1")
         case "remote-scratch-reconnecting":
-            model.follow("dev-1")
-            model.link = .reconnecting
+            store.scratch.newTab(.shell, on: nil)
+            store.scratch.activate(tab)
+            model.tabs[tab.id] = ScratchTabServer(name: "dev-1", link: .reconnecting)
         case "remote-scratch-lost":
-            model.follow("dev-1")
-            model.link = .lost(at: "03:12")
-            endScratchAgent(store)
-        default: break
+            model.tabs[tab.id] = ScratchTabServer(name: "dev-1", link: .lost(at: "03:12"))
+            endAgent(of: tab, in: store)
+        default:
+            model.tabs[tab.id] = ScratchTabServer(name: "dev-1")
         }
     }
 
-    /// Ends the Scratch agent once it runs, as its session ending with its server does.
-    private func endScratchAgent(_ store: AppStore) {
+    private func endAgent(of tab: ScratchTab, in store: AppStore) {
         Task {
             for _ in 0..<50 {
-                if let pane = store.scratch.pane, pane.command != nil {
+                if let pane = tab.pane, pane.command != nil {
                     store.scratch.paneExited(pane, code: 0)
                     return
                 }
@@ -578,6 +571,11 @@ final class RemoteScreensHarness {
             }
         }
     }
+}
+
+@MainActor
+private final class ExpiredSignIns: ScratchSignIns {
+    func isSignInExpired(on host: HostID) -> Bool { true }
 }
 
 /// Machines that answer nothing: the harness sets every stage itself.

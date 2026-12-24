@@ -362,6 +362,29 @@ struct MachineMappingTests {
         #expect(link(.starting, nil, .connecting) == nil)
     }
 
+    @Test func aLostConnectionShowsOnlyInTheScratchTabsOfItsServer() {
+        let (dev, home) = (HostID(rawValue: "h-dev"), HostID(rawValue: "h-home"))
+        let (onDev, onHome, here, onGone) = (UUID(), UUID(), UUID(), UUID())
+        let servers = ScratchMachines.servers(
+            of: [
+                ScratchTabRun(tab: onDev, machine: dev, screen: .running),
+                ScratchTabRun(tab: onHome, machine: home, screen: .running),
+                ScratchTabRun(tab: here, machine: nil, screen: .running),
+                ScratchTabRun(tab: onGone, machine: HostID(rawValue: "h-gone"), screen: .running),
+            ],
+            names: [dev: "dev-1", home: "home"],
+            summaries: [
+                MachineSummary(name: "dev-1", address: "me@dev-1", health: .connecting),
+                MachineSummary(name: "home", address: "me@home", health: .online),
+            ]
+        )
+        #expect(
+            servers == [
+                onDev: ScratchTabServer(name: "dev-1", link: .reconnecting), onHome: ScratchTabServer(name: "home"),
+            ]
+        )
+    }
+
     @Test func aFailedAttemptReadsInPlainWordsWithTheServersAddress() {
         let address = "root@203.0.113.148"
         func reason(_ failure: SSHFailure) -> String { MachineState.reason(of: failure, address: address) }

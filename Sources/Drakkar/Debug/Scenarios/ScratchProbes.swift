@@ -24,7 +24,8 @@ struct ScratchRun {
     /// Opens the project with a claude tab, Drakkar in front and that claude at rest.
     static func start(_ s: ScenarioContext) async throws -> ScratchRun {
         let repo = try await s.prepare("Make the repository shop on main, with a session in Sessions") {
-            let repo = try await s.disk.makeRepository("shop")
+            // One of its own each launch: the root keeps the one before.
+            let repo = try await s.disk.makeRepository(s.launch == 1 ? "shop" : "shop-\(s.launch)")
             try ScratchScenario.writeTranscript(session: UUID().uuidString.lowercased(), in: repo, s: s)
             return repo
         }
@@ -126,11 +127,11 @@ struct ScratchRun {
         try s.check(!icon.isAccessibilitySelected(), "the Scratch icon not lit", got: "lit")
     }
 
-    /// The window's agent once the stand-in printed its banner in its terminal.
     func agent() throws -> PaneModel {
-        let pane = try s.found(scratch.pane, "the Scratch agent")
+        let pane = try s.found(scratch.activeTab?.pane, "the Scratch agent")
         let screen = try s.ui.screen(of: pane)
-        try s.check(screen.contains(FakeClaude.banner), "“\(FakeClaude.banner)” in its terminal", got: s.tail(screen))
+        let isUp = screen.contains(FakeClaude.banner) || screen.contains(FakeClaude.reply)
+        try s.check(isUp, "“\(FakeClaude.banner)” in its terminal", got: s.tail(screen))
         return pane
     }
 
@@ -144,21 +145,47 @@ struct ScratchRun {
         try closeButton().performClick(nil)
     }
 
-    /// The header's New button.
-    func newButton() throws -> ChromeButton {
-        try s.ui.button("New", in: scratchWindow, inside: try content())
+    func newTabButton() throws -> ChromeButton {
+        let inside = UIProbe.subtree(try content()).compactMap { $0 as? ChromeButton }
+        return try s.found(inside.first { $0.toolTip?.hasPrefix("New tab") == true }, "+ in the header")
     }
 
-    /// The header's list of sessions.
+    /// The tabs in the header, left to right.
+    func tabButtons() throws -> [NSView] {
+        // A tab is a private view of the row.
+        UIProbe.subtree(try content()).filter { String(describing: type(of: $0)) == "TabButton" }
+            .sorted { $0.frame.minX < $1.frame.minX }
+    }
+
+    func tabNames() throws -> [String] {
+        try tabButtons().map { tab in
+            let texts = UIProbe.subtree(tab).compactMap { ($0 as? NSTextField)?.stringValue }
+            return try s.found(texts.first { $0.count > 1 }, "a name on the tab", got: "\(texts)")
+        }
+    }
+
+    func activeTabButton() throws -> NSView {
+        let index = try s.found(scratch.tabs.firstIndex { $0 === scratch.activeTab }, "a tab in front")
+        let buttons = try tabButtons()
+        try ScenarioCheckFailure.requireEqual(buttons.count, scratch.tabs.count, "the tabs in the header")
+        return buttons[index]
+    }
+
+    /// Opens "+" with ⌘T and picks the row with the digit `key`: 1 is claude and 2 a shell on this Mac.
+    func pickNewTab(_ key: String) throws {
+        try s.user.press("t", .command, in: scratchWindow)
+        s.user.pressInFocus(key, [], in: scratchWindow)
+    }
+
     func historyButton() throws -> ScratchHistoryButton {
         let inside = UIProbe.subtree(try content()).compactMap { $0 as? ScratchHistoryButton }
-        return try s.found(inside.first, "the list of sessions in the header")
+        return try s.found(inside.first, "the earlier sessions in the header")
     }
 
     /// Fails unless a click in the middle of each header control and of the terminal lands in that view.
     func requireClicksReachControls() throws {
         let terminal = try s.ui.terminal(of: try agent())
-        let targets: [NSView] = [try newButton(), try historyButton(), terminal]
+        let targets: [NSView] = [try newTabButton(), try historyButton(), terminal]
         for target in targets {
             let found = try s.user.viewAt(target.convert(target.bounds, to: nil).center, in: scratchWindow)
             let name = UIProbe.name(of: target)
@@ -166,20 +193,19 @@ struct ScratchRun {
         }
     }
 
-    /// Fails unless the header's controls show whole and the list of sessions stays clear of New.
     func requireHeaderFits() throws {
-        let controls: [NSView] = [try newButton(), try historyButton()]
-        for control in controls { try UIProbe.requireWhole(control, UIProbe.name(of: control)) }
-        let history = try historyButton().frame
-        try s.check(history.maxX <= (try newButton().frame.minX), "the list clear of New", got: "over it")
+        let (plus, history) = (try newTabButton(), try historyButton())
+        for control in [plus, history] { try UIProbe.requireWhole(control, UIProbe.name(of: control)) }
+        try UIProbe.requireWhole(try activeTabButton(), "the tab in front")
+        let free = history.convert(history.bounds, to: nil).minX - plus.convert(plus.bounds, to: nil).maxX
+        try s.check(free >= 28, "28 points free to drag the window by", got: "\(free)")
     }
 
-    /// Fails unless the header tells `word` next to a dot of `dot`.
     func requireStatus(_ word: String, _ dot: DotStyle) throws {
-        let content = try content()
-        try s.ui.statusDot(word, in: scratchWindow, inside: content)
-        let dots = UIProbe.subtree(content).compactMap { $0 as? StatusDotView }
-        try ScenarioCheckFailure.requireEqual(dots.first?.style, dot, "the dot next to “\(word)”")
+        let tab = try activeTabButton()
+        try s.ui.statusDot(word, in: scratchWindow, inside: tab)
+        let dots = UIProbe.subtree(tab).compactMap { $0 as? StatusDotView }
+        try ScenarioCheckFailure.requireEqual(dots.first?.style, dot, "the dot of the tab in front, “\(word)”")
     }
 
     /// Fails unless the window's content itself has the keyboard, as it does while it shows no terminal to type in.

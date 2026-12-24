@@ -75,7 +75,7 @@ extension AppStore {
 
 /// Where an agent asked from, for its request's notice and box.
 struct AgentRequestOrigin {
-    /// `drakkar · main`, or Scratch.
+    /// `drakkar · main`, or `Scratch · Regex for dates`.
     var place: String
     var window: NoticeWindow?
     var source: NoticeSource
@@ -90,6 +90,7 @@ struct AgentRequestOrigin {
 
 @MainActor
 protocol AgentRequestOriginApp: NoticePostingApp, ToolCallersApp {
+    var scratch: ScratchStore { get }
     func noticeWindow(for project: ProjectStore) -> NoticeWindow?
 }
 
@@ -97,7 +98,7 @@ extension AppStore: AgentRequestOriginApp {}
 
 extension AgentRequestOriginApp {
     /// Where the agent `agent` of the pane `agentID` asks from: the window of its tab for one of a project of this Mac,
-    /// the front window for the agent of Scratch and for one of the server `machine`.
+    /// the front window for an agent of Scratch and for one of the server `machine`.
     func requestOrigin(of agent: AgentKind, agentID: String?, machine: String?) -> AgentRequestOrigin {
         if let machine {
             return AgentRequestOrigin(place: machine, window: appNoticeWindow, source: .app, machine: machine)
@@ -111,16 +112,19 @@ extension AgentRequestOriginApp {
                 window: noticeWindow(for: pane.project),
                 source: pane.project.noticeSource(of: pane.tab, agent: agent)
             )
-        case .scratch?:
-            return AgentRequestOrigin(place: place, window: appNoticeWindow, source: .scratch(agent: agent))
+        case .scratch(let pane)?:
+            return AgentRequestOrigin(place: place, window: appNoticeWindow, source: scratch.noticeSource(of: pane))
         case nil:
             return AgentRequestOrigin(place: place, window: appNoticeWindow, source: .app)
         }
     }
 
-    /// `drakkar · main`, or Scratch.
     func requestPlace(of caller: AgentToolCaller) -> String {
-        guard case .project(let pane) = caller else { return ScratchStore.name }
+        let pane: AppStore.AgentPlace
+        switch caller {
+        case .project(let place): pane = place
+        case .scratch(let pane): return scratch.tab(of: pane).map(scratch.noticeTitle(of:)) ?? ScratchStore.name
+        }
         // The workspace (its branch's name), not the tab: a tab may be titled "flow: Mine".
         let workspace = pane.project.workspace(of: pane.tab)
         return "\(pane.project.project.name) · \(workspace.isMain ? pane.project.mainName : workspace.name)"

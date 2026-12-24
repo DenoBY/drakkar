@@ -72,7 +72,7 @@ extension AppStore {
 extension AppStore {
     /// Places with agents that work or wait for an answer, project by project, for the quit confirmation.
     package var busyPlaces: [BusyPlace] {
-        appWindows.projects.flatMap(busyPlaces(in:)) + (scratch.busyPlace.map { [$0] } ?? []) + inboxPanes.busyPlaces
+        appWindows.projects.flatMap(busyPlaces(in:)) + scratch.busyPlaces + inboxPanes.busyPlaces
     }
 
     /// Places of one project with agents that work or wait for an answer, in the order of their first tab:

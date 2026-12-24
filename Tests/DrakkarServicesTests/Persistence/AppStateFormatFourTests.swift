@@ -11,6 +11,9 @@ struct AppStateFormatFourTests {
     static let root = URL(filePath: "/Users/dev/Projects/sundial/", directoryHint: .isDirectory)
     static let worktree = root.appending(path: ".worktrees/ws-1/", directoryHint: .isDirectory)
 
+    /// The id the banners of the window without tabs named, which its one session's tab takes.
+    static let formerScratchWindow = UUID(uuidString: "5C7A1E90-3BD4-4F62-9A11-C82E704DB635") ?? UUID()
+
     static let windowState = AppState(
         projects: [Project(root: root, group: "Work", lastOpened: Date(timeIntervalSince1970: 1_000))],
         groups: [ProjectGroup(name: "Work"), ProjectGroup(name: "Empty", isCollapsed: true)],
@@ -47,7 +50,15 @@ struct AppStateFormatFourTests {
             dialogs: ["commit": DialogSize(width: 700, height: 500)]
         ),
         scratch: ScratchState(
-            currentSession: "s-9",
+            tabs: [
+                ScratchTabRecord(
+                    id: formerScratchWindow,
+                    kind: .agent,
+                    session: "s-9",
+                    folder: URL(filePath: "/Users/dev/scratch/", directoryHint: .isDirectory)
+                )
+            ],
+            activeTab: formerScratchWindow,
             sessions: [
                 ScratchSessionRecord(
                     id: "s-9",
@@ -254,7 +265,19 @@ struct AppStateFormatFourTests {
         }
         expected["projectPreferences"] = nil
         expected["workspaceGroups"] = nil
-        expected["version"] = .number(6)
+        expected["version"] = .number(7)
+        if case .object(var scratch)? = expected["scratch"], let session = scratch.removeValue(forKey: "currentSession")
+        {
+            let tab = JSONValue.string(Self.formerScratchWindow.uuidString)
+            scratch["activeTab"] = tab
+            scratch["tabs"] = .array([
+                .object([
+                    "id": tab, "kind": .string("agent"), "session": session,
+                    "folder": .string("file:///Users/dev/scratch/"),
+                ])
+            ])
+            expected["scratch"] = .object(scratch)
+        }
         #expect(try Self.json(Self.stateText(in: folder)) == .object(expected))
         let copy = folder.url.appending(path: "state.v4.json")
         #expect(try String(contentsOf: copy, encoding: .utf8) == Self.formatFour)
@@ -278,11 +301,11 @@ struct AppStateFormatFourTests {
         let folder = try TempFolder()
         let store = FileAppStateStore(folder: AppSupportFolder(url: folder.url))
         try await store.save(Self.windowState)
-        let newer = #"{"version": 7, "projects": [], "groups": [], "windows": []}"#
+        let newer = #"{"version": 8, "projects": [], "groups": [], "windows": []}"#
         let file = try folder.write(newer, to: "state.json")
         let path = file.path(percentEncoded: false)
 
-        await #expect(throws: PersistenceError.unsupportedVersion(path: path, version: 7)) {
+        await #expect(throws: PersistenceError.unsupportedVersion(path: path, version: 8)) {
             try await store.save(Self.windowState)
         }
         try await store.save(Self.windowState)

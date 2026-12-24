@@ -31,10 +31,16 @@ struct ShellAgentEnvironmentTests {
             project.tabState.addTab(in: workspace.path, kind: .shell, start: nil).orderedPanes.first
         )
         let scratch = try #require(await fixture.harness.scratchAgent())
+        let scratchShell = fixture.app.scratch.newTab(.shell, on: nil)
+        #expect(await eventually { scratchShell.pane?.command != nil })
+        let shell = try #require(scratchShell.pane)
 
         #expect(await fixture.app.agentRuns.shellAgentEnvironment(ofPane: main.agentID) == ["MINE": "MINE-value"])
         #expect(await fixture.app.agentRuns.shellAgentEnvironment(ofPane: child.agentID) == ["MINE": "MINE-value"])
         #expect(await fixture.app.agentRuns.shellAgentEnvironment(ofPane: scratch).isEmpty)
+        #expect(await fixture.app.agentRuns.shellAgentEnvironment(ofPane: shell.agentID).isEmpty)
+        let environment = try #require(shell.command).environment
+        #expect(environment["MINE"] == nil && environment["THEIRS"] == nil)
         #expect(await fixture.app.agentRuns.shellAgentEnvironment(ofPane: UUID().uuidString.lowercased()).isEmpty)
         #expect(await fixture.app.agentRuns.shellAgentEnvironment(ofPane: "").isEmpty)
         store.stop()

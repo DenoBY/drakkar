@@ -30,27 +30,13 @@ extension ProjectTabs {
             return
         }
         let isShell = pane.kind == .shell || pane.isInShell
-        if isShell, askBeforeClosingRunningPane, let program = runningProgram(foreground) {
+        if isShell, askBeforeClosingRunningPane,
+            let program = ShellProgram(foreground, commandLines: model.services.commandLines)
+        {
             delegate?.dialog = .closePane(PaneCloseRequest(tabID: tab.id, paneID: pane.id, program: program.name))
             return
         }
         if isAlone { requestClose(tab) } else { removePane(pane, from: tab) }
-    }
-
-    /// The command line "Close the pane?" names; `nil` for the generic sentence: the pid is
-    /// unknown, unreadable, or the shell itself runs a builtin, a loop or a function.
-    private func programName(_ pid: Int32?) -> String? {
-        guard let pid, !model.services.commandLines.isSessionShell(pid) else { return nil }
-        return model.services.commandLines.arguments(of: pid).flatMap { ProcessArguments.commandLine($0) }
-    }
-
-    /// The program in front of a shell; `nil` while the shell waits at its prompt.
-    private func runningProgram(_ foreground: PaneForeground?) -> ShellProgram? {
-        switch foreground {
-        case .program(let pid): ShellProgram(name: programName(pid))
-        case .serverProgram(let line): ShellProgram(name: line)
-        case .prompt, nil: nil
-        }
     }
 
     /// Applies the answer of "Close the pane?": closes the pane and stops its program, or keeps it.
@@ -103,12 +89,12 @@ extension ProjectTabs {
     ///   - foregrounds: What runs in the terminals of its panes, by pane id.
     /// - Returns: The programs, or `nil` when none runs.
     package func runningPrograms(in tab: TabModel, foregrounds: [UUID: PaneForeground]) -> TabPrograms? {
-        var programs = TabPrograms(tabID: tab.id, names: [], unnamed: 0)
-        for pane in tab.orderedPanes where pane.kind == .shell || pane.isInShell {
-            guard let program = runningProgram(foregrounds[pane.id]) else { continue }
-            if let name = program.name { programs.names.append(name) } else { programs.unnamed += 1 }
-        }
-        return programs.names.isEmpty && programs.unnamed == 0 ? nil : programs
+        TabPrograms(
+            tabID: tab.id,
+            panes: tab.orderedPanes,
+            foregrounds: foregrounds,
+            commandLines: model.services.commandLines
+        )
     }
 
     /// Whether closing a tab with a working agent asks first (Settings › General › Close tab).
@@ -282,11 +268,8 @@ extension ProjectTabs {
             let left: ProjectDialog? = request.paneID == nil && !request.tabIDs.isEmpty ? .close(request) : nil
             delegate?.dialog = left
             if left == nil { return request.forgetting }
-        case .closeTabs(var request)
-        where request.tabs.contains { $0.tabID == tab.id } || request.then?.tabIDs.contains(tab.id) == true:
-            request.tabs.removeAll { $0.tabID == tab.id }
-            request.then?.tabIDs.removeAll { $0 == tab.id }
-            if request.then?.tabIDs.isEmpty == true { request.then = nil }
+        case .closeTabs(var request) where request.names(tab.id):
+            request.leaveOut(tab.id)
             delegate?.dialog = request.tabs.isEmpty ? request.then.map { .close($0) } : .closeTabs(request)
         default:
             break
@@ -358,10 +341,4 @@ extension ProjectTabs {
         }
         activate(tab)
     }
-}
-
-/// A program in front of a shell, as a close dialog names it.
-private struct ShellProgram {
-    /// Its command line; `nil` when it can't be read, or the shell itself runs a builtin, a loop or a function.
-    var name: String?
 }

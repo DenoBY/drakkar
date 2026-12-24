@@ -288,7 +288,9 @@ struct AppStateFormatTests {
         #expect(try #require(try await FileAppStateStore(folder: support.folder).load()).projects == state.projects)
     }
 
-    @Test("Scratch of a file written before the machine was picked reads and writes back as it was")
+    @Test(
+        "Scratch of a file written before the machine was picked reads, its session in a tab, and writes back the same"
+    )
     func scratchBeforeItsMachineRoundTrips() async throws {
         let sample = #"""
             {"version": 4, "groups": [], "windows": [], "projects": [],
@@ -300,7 +302,8 @@ struct AppStateFormatTests {
         let store = FileAppStateStore(folder: support.folder)
         let state = try #require(try await store.load())
         let scratch = try #require(state.scratch)
-        #expect(scratch.currentSession == "s-2")
+        #expect(scratch.tabs.map(\.session) == ["s-2"])
+        #expect(scratch.activeTab == scratch.tabs.first?.id)
         #expect(scratch.sessions.map(\.id) == ["s-2", "s-1"])
         #expect(scratch.sessions.map(\.machine) == [HostID(rawValue: "dev-1-host"), nil])
         #expect(scratch.sessions.allSatisfy { $0.known == nil })
@@ -321,7 +324,6 @@ struct AppStateFormatTests {
         let known = ScratchSessionTitle(title: "Why is apt locked", date: Date(timeIntervalSince1970: 1_800_000_000))
         let state = AppState(
             scratch: ScratchState(
-                currentSession: "s-1",
                 sessions: [
                     ScratchSessionRecord(
                         id: "s-1",
@@ -336,7 +338,7 @@ struct AppStateFormatTests {
         try await FileAppStateStore(folder: support.folder).save(state)
         let loaded = try #require(try await FileAppStateStore(folder: support.folder).load())
         #expect(loaded.scratch == state.scratch)
-        #expect(try support.stateText.contains(#""version" : 6"#))
+        #expect(try support.stateText.contains(#""version" : 7"#))
     }
 
     @Test("A place that does not read loses only itself; a second place on one machine is dropped")

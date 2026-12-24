@@ -600,7 +600,7 @@ extension PromoScenario {
             ScratchOnDesktop.standIn(for: scratch)
         }
         try await pause(0.5)
-        let pane = try s.found(scratch.pane, "the Scratch agent")
+        let pane = try s.found(scratch.activeTab?.pane, "the Scratch agent")
         let terminal = try s.ui.terminal(of: pane)
         try await s.step("Scratch's claude has the keyboard on its own") {
         } expect: {

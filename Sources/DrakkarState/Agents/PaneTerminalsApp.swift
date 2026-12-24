@@ -18,10 +18,10 @@ extension AppStore: PaneTerminalsApp {
 
 extension PaneTerminalsApp {
     /// The panes whose terminals go on: those of the open projects, the tabs of their places on servers too, the
-    /// current one of the Scratch agent, the Inbox's sessions and the hosts' logs and shells.
+    /// current ones of the Scratch tabs, the Inbox's sessions and the hosts' logs and shells.
     package var livePaneIDs: Set<UUID> {
         var alive = Set(windowsApp.projects.flatMap(\.placeGroup).flatMap(\.tabs).flatMap(\.orderedPanes).map(\.id))
-        if let scratch = scratchTerminal.pane { alive.insert(scratch.id) }
+        alive.formUnion(scratchTerminal.panes.map(\.id))
         alive.formUnion(inboxTerminals.allPanes.map(\.id))
         alive.formUnion(hostTerminals.hostLogs.allPanes.map(\.id))
         alive.formUnion(hostTerminals.hostShells.allPanes.map(\.id))
@@ -42,10 +42,12 @@ extension AppStore: TerminalPastesApp {}
 
 @MainActor
 package protocol ScratchTerminal: AnyObject {
-    var pane: PaneModel? { get }
+    var panes: [PaneModel] { get }
     func paneStarted(_ pane: PaneModel)
     func paneDidNotStart(_ pane: PaneModel, at date: Date)
     func paneExited(_ pane: PaneModel, code: Int32)
+    func commandFinished(in pane: PaneModel)
+    func paneRequestedClose(_ pane: PaneModel)
 }
 
 extension ScratchStore: ScratchTerminal {}

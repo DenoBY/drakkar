@@ -15,6 +15,7 @@ struct ScratchStoreTests {
     private static let support = URL(filePath: "/support/", directoryHint: .isDirectory)
     private static let defaultFolder = support.appending(path: "scratch", directoryHint: .isDirectory)
     private static let notes = URL(filePath: "/notes/", directoryHint: .isDirectory)
+    private static let savedTab = UUID()
 
     private struct Fixture {
         let harness: Harness
@@ -25,8 +26,10 @@ struct ScratchStoreTests {
         var scratch: ScratchStore { harness.store.scratch }
 
         /// Sends a hook input as Claude Code writes it, as the hook server read it at `date` when given.
-        func post(_ json: String, at date: Date? = nil) throws {
-            let pane = try #require(scratch.pane)
+        ///
+        /// It comes from `pane`, the tab's in front by default.
+        func post(_ json: String, from pane: PaneModel? = nil, at date: Date? = nil) throws {
+            let pane = try #require(pane ?? scratch.activeTab?.pane)
             var event = try ClaudeHookEvent(json: Data(json.utf8), agentID: pane.agentID)
             event.receivedAt = date
             app.handle(event)
@@ -41,13 +44,19 @@ struct ScratchStoreTests {
 
         /// The pane once it has a command to run.
         func started() async throws -> PaneModel {
-            #expect(await eventually { scratch.pane?.command != nil })
-            return try #require(scratch.pane)
+            #expect(await eventually { scratch.activeTab?.pane?.command != nil })
+            return try #require(scratch.activeTab?.pane)
+        }
+
+        /// Opens another tab and waits for its command.
+        func openTab(_ kind: ScratchTabKind) async throws -> PaneModel {
+            scratch.newTab(kind, on: nil)
+            return try await started()
         }
 
         /// The session of the pane, after the agent reported its start.
         func sessionStarted() throws {
-            let pane = try #require(scratch.pane)
+            let pane = try #require(scratch.activeTab?.pane)
             app.handle(ClaudeHookEvent(name: .sessionStart, sessionID: pane.sessionID ?? "", agentID: pane.agentID))
         }
     }
@@ -92,6 +101,12 @@ struct ScratchStoreTests {
         ScratchSessionRecord(id: id, folder: folder)
     }
 
+    /// A saved window with one tab, on `session`.
+    private func state(on session: String, sessions: [ScratchSessionRecord]) -> ScratchState {
+        let tab = ScratchTabRecord(id: Self.savedTab, kind: .agent, session: session)
+        return ScratchState(tabs: [tab], activeTab: tab.id, sessions: sessions)
+    }
+
     private func summary(_ id: String, title: String, updated: TimeInterval) -> SessionSummary {
         SessionSummary(
             id: id,
@@ -113,7 +128,7 @@ struct ScratchStoreTests {
     @Test("The first open starts a clean agent in the default folder, made if needed, with nothing in the project")
     func firstOpen() async throws {
         let fixture = try await fixture()
-        #expect(fixture.scratch.pane == nil)
+        #expect(fixture.scratch.activeTab?.pane == nil)
         #expect(await fixture.harness.files.kind(of: Self.defaultFolder) == nil)
 
         let pane = try await fixture.openWindow()
@@ -127,9 +142,8 @@ struct ScratchStoreTests {
         #expect(!command.contains("--mcp-config"))
         #expect(fixture.project.tabs.isEmpty)
         #expect(fixture.app.place(ofAgent: pane.agentID) == nil)
-        #expect(fixture.scratch.currentSession == pane.sessionID)
-        #expect(fixture.scratch.screen == .running)
-        #expect(!fixture.scratch.canStartNew)
+        #expect(fixture.scratch.activeTab?.session == pane.sessionID)
+        #expect(fixture.scratch.activeTab?.screen == .running)
     }
 
     @Test("Its session start gets no context, and no project hears of its status")
@@ -151,7 +165,7 @@ struct ScratchStoreTests {
 
     @Test("A relaunch resumes the saved session in its old folder, with the mode the settings name now")
     func relaunchResumes() async throws {
-        let saved = ScratchState(currentSession: "s1", sessions: [record("s1")])
+        let saved = state(on: "s1", sessions: [record("s1")])
         let fixture = try await fixture(
             settings: ScratchSettings(folder: "/elsewhere", permissionMode: .acceptEdits),
             saved: saved
@@ -163,29 +177,29 @@ struct ScratchStoreTests {
         #expect(command.contains("--resume s1"))
         #expect(command.contains("--permission-mode acceptEdits"))
         #expect(pane.sessionID == "s1")
-        #expect(fixture.scratch.currentSession == "s1")
+        #expect(fixture.scratch.activeTab?.session == "s1")
     }
 
     @Test("A show before the state is read takes effect right after it, on the saved session")
     func showBeforeRestore() async throws {
-        let saved = ScratchState(currentSession: "s1", sessions: [record("s1"), record("s2")])
+        let saved = state(on: "s1", sessions: [record("s1"), record("s2")])
         let harness = unstarted(saved: saved)
         let scratch = harness.store.scratch
 
         scratch.show()
         await letTasksRun()
-        #expect(scratch.pane == nil)
+        #expect(scratch.activeTab?.pane == nil)
         #expect(!scratch.isShown)
 
         await harness.store.start(launchDirectory: nil)
 
         #expect(scratch.isShown)
         #expect(scratch.wantsKeyboard)
-        #expect(await eventually { scratch.pane?.command != nil })
-        let pane = try #require(scratch.pane)
+        #expect(await eventually { scratch.activeTab?.pane?.command != nil })
+        let pane = try #require(scratch.activeTab?.pane)
         #expect(pane.sessionID == "s1")
         #expect(try #require(pane.command?.command).contains("--resume s1"))
-        #expect(scratch.currentSession == "s1")
+        #expect(scratch.activeTab?.session == "s1")
         let state = try #require(harness.store.stateKeeper.snapshot().scratch)
         #expect(state.sessions.map(\.id) == ["s1", "s2"])
     }
@@ -197,20 +211,20 @@ struct ScratchStoreTests {
 
         harness.store.showTab(id: NoticeSource.scratchTab.uuidString)
         await letTasksRun()
-        #expect(scratch.pane == nil)
+        #expect(scratch.activeTab?.pane == nil)
 
         await harness.store.start(launchDirectory: nil)
 
         #expect(scratch.isShown)
-        #expect(await eventually { scratch.pane?.command != nil })
-        let pane = try #require(scratch.pane)
-        #expect(scratch.currentSession == pane.sessionID)
+        #expect(await eventually { scratch.activeTab?.pane?.command != nil })
+        let pane = try #require(scratch.activeTab?.pane)
+        #expect(scratch.activeTab?.session == pane.sessionID)
         #expect(try #require(harness.store.stateKeeper.snapshot().scratch).sessions.map(\.id) == [pane.sessionID])
     }
 
     @Test("A window hidden again before the state is read stays hidden, and nothing starts")
     func hideBeforeRestore() async throws {
-        let saved = ScratchState(currentSession: "s1", sessions: [record("s1")])
+        let saved = state(on: "s1", sessions: [record("s1")])
         let harness = unstarted(saved: saved)
         let scratch = harness.store.scratch
 
@@ -220,13 +234,13 @@ struct ScratchStoreTests {
         await letTasksRun()
 
         #expect(!scratch.isShown)
-        #expect(scratch.pane == nil)
-        #expect(scratch.currentSession == "s1")
+        #expect(scratch.activeTab?.pane == nil)
+        #expect(scratch.activeTab?.session == "s1")
     }
 
     @Test("A relaunch without a transcript starts a new session in the folder the settings name")
     func relaunchWithoutTranscript() async throws {
-        let saved = ScratchState(currentSession: "s1", sessions: [record("s1", in: Self.defaultFolder)])
+        let saved = state(on: "s1", sessions: [record("s1", in: Self.defaultFolder)])
         let fixture = try await fixture(settings: ScratchSettings(folder: "/notes"), saved: saved)
         fixture.harness.sessions.lostTranscripts.withLock { $0 = ["s1"] }
         let pane = try await fixture.openWindow()
@@ -234,35 +248,37 @@ struct ScratchStoreTests {
         let command = try #require(pane.command?.command)
         #expect(command.contains("--session-id"))
         #expect(!command.contains("--resume"))
-        #expect(fixture.scratch.currentSession == pane.sessionID)
+        #expect(fixture.scratch.activeTab?.session == pane.sessionID)
     }
 
     @Test("A relaunch drops the saved session that has no transcript and keeps the others")
     func relaunchDropsEmptySession() async throws {
-        let saved = ScratchState(currentSession: "s1", sessions: [record("s1"), record("s2")])
+        let saved = state(on: "s1", sessions: [record("s1"), record("s2")])
         let fixture = try await fixture(saved: saved)
         fixture.harness.sessions.lostTranscripts.withLock { $0 = ["s1"] }
         let pane = try await fixture.openWindow()
         let session = try #require(pane.sessionID)
         #expect(session != "s1")
         let state = try #require(fixture.app.stateKeeper.snapshot().scratch)
-        #expect(state.currentSession == session)
+        #expect(state.tabs.map(\.session) == [session])
         #expect(state.sessions.map(\.id) == [session, "s2"])
     }
 
     @Test("A relaunch whose new session finds no folder still drops the session without a transcript")
     func relaunchDropsEmptySessionWithoutFolder() async throws {
         let gone = URL(filePath: "/gone/", directoryHint: .isDirectory)
-        let saved = ScratchState(currentSession: "s1", sessions: [record("s1")])
+        let saved = state(on: "s1", sessions: [record("s1")])
         let fixture = try await fixture(settings: ScratchSettings(folder: "/gone"), saved: saved)
         fixture.harness.sessions.lostTranscripts.withLock { $0 = ["s1"] }
         fixture.app.appWindows.keyWindowID = fixture.window.id
         fixture.scratch.show()
         #expect(
-            await eventually { fixture.scratch.screen == .didNotStart(.folderNotFound(gone, home: .homeDirectory)) }
+            await eventually {
+                fixture.scratch.activeTab?.screen == .didNotStart(.folderNotFound(gone, home: .homeDirectory))
+            }
         )
-        #expect(fixture.scratch.currentSession == nil)
-        #expect(fixture.app.stateKeeper.snapshot().scratch == nil)
+        #expect(fixture.scratch.activeTab?.session == nil)
+        #expect(fixture.app.stateKeeper.snapshot().scratch?.sessions.isEmpty == true)
     }
 
     @Test("The sessions go into the saved state, and an older file loads without them")
@@ -271,8 +287,9 @@ struct ScratchStoreTests {
         #expect(fixture.app.stateKeeper.snapshot().scratch == nil)
         let pane = try await fixture.openWindow()
         let saved = try #require(fixture.app.stateKeeper.snapshot().scratch)
-        #expect(saved.currentSession == pane.sessionID)
+        #expect(saved.tabs.map(\.session) == [pane.sessionID])
         #expect(saved.sessions == [record(try #require(pane.sessionID), in: Self.defaultFolder)])
+        #expect(saved.activeTab == fixture.scratch.activeTab?.id)
 
         let data = try JSONEncoder().encode(fixture.app.stateKeeper.snapshot())
         #expect(try JSONDecoder().decode(AppState.self, from: data).scratch == saved)
@@ -282,7 +299,7 @@ struct ScratchStoreTests {
 
     // MARK: - Sessions
 
-    @Test("A folder changed in the settings leaves the current session alone; New takes it")
+    @Test("A folder changed in the settings leaves the open tab alone; a new one takes it")
     func folderChange() async throws {
         let fixture = try await fixture()
         let first = try await fixture.openWindow()
@@ -293,16 +310,14 @@ struct ScratchStoreTests {
         settings.scratch.folder = Self.notes.path(percentEncoded: false)
         settings.scratch.permissionMode = .plan
         await fixture.app.appSettings.save(settings)
-        #expect(fixture.scratch.pane === first)
-        #expect(fixture.scratch.currentSession == session)
+        #expect(fixture.scratch.activeTab?.pane === first)
+        #expect(fixture.scratch.activeTab?.session == session)
         #expect(fixture.app.stateKeeper.snapshot().scratch?.sessions.first == record(session, in: Self.defaultFolder))
 
-        fixture.scratch.new()
-        #expect(await eventually { fixture.scratch.pane?.command != nil && fixture.scratch.pane !== first })
-        let second = try #require(fixture.scratch.pane)
+        let second = try await fixture.openTab(.agent)
         #expect(second.directory == Self.notes)
         #expect(try #require(second.command?.command).contains("--permission-mode plan"))
-        #expect(fixture.scratch.currentSession == second.sessionID)
+        #expect(fixture.scratch.activeTab?.session == second.sessionID)
         // The old one keeps its folder, for a resume.
         let sessions = try #require(fixture.app.stateKeeper.snapshot().scratch?.sessions)
         #expect(sessions.contains(record(session, in: Self.defaultFolder)))
@@ -325,29 +340,37 @@ struct ScratchStoreTests {
                     var settings = app.settings
                     settings.scratch.folder = nil
                     await app.appSettings.save(settings)
-                    app.scratch.new()
+                    app.scratch.activeTab?.startNewSession()
                 }.value
             }
         }
 
-        fixture.scratch.new()
-        #expect(await eventually { fixture.scratch.pane?.command != nil && fixture.scratch.pane !== first })
-        let started = try #require(fixture.scratch.pane)
+        fixture.scratch.activeTab?.startNewSession()
+        #expect(
+            await eventually {
+                fixture.scratch.activeTab?.pane?.command != nil && fixture.scratch.activeTab?.pane !== first
+            }
+        )
+        let started = try #require(fixture.scratch.activeTab?.pane)
         #expect(started.directory == Self.defaultFolder)
         #expect(fixture.app.stateKeeper.snapshot().scratch?.sessions.contains { $0.folder == Self.notes } != true)
     }
 
-    @Test("New drops a session that never got a prompt: nothing can resume it")
+    @Test("New session under an agent that ended drops a session that never got a prompt: nothing can resume it")
     func newDropsEmptySession() async throws {
         let fixture = try await fixture()
         let first = try await fixture.openWindow()
         let session = try #require(first.sessionID)
-        fixture.scratch.new()
-        #expect(await eventually { fixture.scratch.pane?.command != nil && fixture.scratch.pane !== first })
+        fixture.scratch.activeTab?.startNewSession()
+        #expect(
+            await eventually {
+                fixture.scratch.activeTab?.pane?.command != nil && fixture.scratch.activeTab?.pane !== first
+            }
+        )
         #expect(fixture.app.stateKeeper.snapshot().scratch?.sessions.contains { $0.id == session } == false)
     }
 
-    @Test("/clear moves the window to the new session and keeps the old one in the history")
+    @Test("/clear moves the tab to the new session and keeps the old one in the history")
     func clearFollows() async throws {
         let fixture = try await fixture()
         let pane = try await fixture.openWindow()
@@ -358,34 +381,38 @@ struct ScratchStoreTests {
             ClaudeHookEvent(name: .sessionStart, sessionID: cleared, agentID: pane.agentID, source: "clear")
         )
         #expect(pane.sessionID == cleared)
-        #expect(fixture.scratch.currentSession == cleared)
+        #expect(fixture.scratch.activeTab?.session == cleared)
         let sessions = try #require(fixture.app.stateKeeper.snapshot().scratch?.sessions)
         #expect(sessions.map(\.id) == [cleared, old])
         #expect(sessions.allSatisfy { $0.folder == Self.defaultFolder })
     }
 
-    @Test("Resuming a session that runs in another process forks it, and the window goes on with the fork")
+    @Test("Resuming a session that runs in another process forks it, and the new tab goes on with the fork")
     func resumeForksRunningElsewhere() async throws {
-        let saved = ScratchState(currentSession: "s1", sessions: [record("s1"), record("s2")])
+        let saved = state(on: "s1", sessions: [record("s1"), record("s2")])
         let fixture = try await fixture(saved: saved)
         let first = try await fixture.openWindow()
         fixture.harness.sessions.live.withLock {
             $0 = [AgentPresence(pid: 4321, sessionID: "s2", status: .idle, statusUpdatedAt: nil)]
         }
-        fixture.scratch.resume("s2")
-        #expect(await eventually { fixture.scratch.pane?.command != nil && fixture.scratch.pane !== first })
-        let pane = try #require(fixture.scratch.pane)
+        fixture.scratch.open(session: "s2")
+        #expect(
+            await eventually {
+                fixture.scratch.activeTab?.pane?.command != nil && fixture.scratch.activeTab?.pane !== first
+            }
+        )
+        let pane = try #require(fixture.scratch.activeTab?.pane)
         let command = try #require(pane.command?.command)
         #expect(command.contains("--resume s2"))
         #expect(command.contains("--fork-session"))
         #expect(pane.directory == Self.notes)
-        #expect(fixture.scratch.currentSession == pane.sessionID)
+        #expect(fixture.scratch.activeTab?.session == pane.sessionID)
         #expect(pane.sessionID != "s2")
     }
 
     @Test("A project's resume of the session Scratch runs forks it; Scratch's stopped agent no longer counts")
     func projectSeesScratchSession() async throws {
-        let saved = ScratchState(currentSession: "s1", sessions: [record("s1"), record("s2")])
+        let saved = state(on: "s1", sessions: [record("s1"), record("s2")])
         let fixture = try await fixture(saved: saved)
         let first = try await fixture.openWindow()
         #expect(first.sessionID == "s1")
@@ -399,9 +426,8 @@ struct ScratchStoreTests {
         #expect(await eventually { projectPane.command != nil })
         #expect(try #require(projectPane.command?.command).contains("--fork-session"))
 
-        // The session is free again once Scratch moved on, and resuming it where it is is no fork.
-        fixture.scratch.resume("s2")
-        #expect(await eventually { fixture.scratch.pane?.command != nil && fixture.scratch.pane !== first })
+        // The session is free again once its Scratch tab closed, and resuming it where it is is no fork.
+        fixture.scratch.close(try #require(fixture.scratch.tab(of: first)))
         let main = fixture.project.main.path
         let other = fixture.project.tabState.addTab(in: main, kind: .claude, start: .resume(sessionID: "s1"))
         let otherPane = try #require(other.agentPane)
@@ -409,12 +435,9 @@ struct ScratchStoreTests {
         #expect(!(try #require(otherPane.command?.command).contains("--fork-session")))
     }
 
-    @Test("The history lists its own sessions with their titles, the current one first, the others newest first")
+    @Test("The history lists the sessions no tab has open, with their titles, newest first")
     func history() async throws {
-        let saved = ScratchState(
-            currentSession: "s1",
-            sessions: [record("s1"), record("s2"), record("s3"), record("gone")]
-        )
+        let saved = state(on: "s1", sessions: [record("s1"), record("s2"), record("s3"), record("gone")])
         let fixture = try await fixture(saved: saved)
         fixture.harness.sessions.summaries.withLock {
             $0 = [
@@ -425,18 +448,25 @@ struct ScratchStoreTests {
             ]
         }
         let rows = await fixture.scratch.history()
-        #expect(rows.map(\.id) == ["s1", "s3", "s2"])
-        #expect(rows.map(\.title) == ["Current", "Newer", "Older"])
-        #expect(rows.map(\.isCurrent) == [true, false, false])
+        #expect(rows.map(\.id) == ["s3", "s2"])
+        #expect(rows.map(\.title) == ["Newer", "Older"])
+        #expect(rows.map(\.machine) == [nil, nil])
+
+        fixture.scratch.open(session: "s3")
+        #expect(await fixture.scratch.history().map(\.id) == ["s2"])
+        fixture.scratch.tabs.forEach(fixture.scratch.close)
+        #expect(await fixture.scratch.history().map(\.id) == ["s3", "s2", "s1"])
     }
 
-    @Test("A new session is in the history first, as New session, until the agent writes a transcript")
+    @Test("A new session is New session in its tab, and in no history, until the agent writes a transcript")
     func historyOfNewSession() async throws {
         let fixture = try await fixture()
-        let pane = try await fixture.openWindow()
-        let rows = await fixture.scratch.history()
-        #expect(rows.map(\.id) == [try #require(pane.sessionID)])
-        #expect(rows.first?.title == ScratchStore.newSessionTitle)
+        _ = try await fixture.openWindow()
+        let tab = try #require(fixture.scratch.activeTab)
+        #expect(fixture.scratch.title(of: tab) == ScratchStore.newSessionTitle)
+        fixture.scratch.close(tab)
+        #expect(await fixture.scratch.history().isEmpty)
+        #expect(fixture.app.stateKeeper.snapshot().scratch?.sessions.isEmpty != false)
     }
 
     @Test("Hiding leaves the agent running; closing every project window leaves the window as it is")
@@ -445,13 +475,13 @@ struct ScratchStoreTests {
         let pane = try await fixture.openWindow()
         fixture.scratch.hide()
         #expect(!fixture.scratch.isShown)
-        #expect(fixture.scratch.pane === pane)
+        #expect(fixture.scratch.activeTab?.pane === pane)
 
         fixture.scratch.show()
         fixture.app.appWindows.closeWindow(fixture.window)
         #expect(fixture.app.appWindows.windows.isEmpty)
         #expect(fixture.scratch.isShown)
-        #expect(fixture.scratch.pane === pane)
+        #expect(fixture.scratch.activeTab?.pane === pane)
     }
 
     // MARK: - The window
@@ -483,11 +513,11 @@ struct ScratchStoreTests {
         #expect(!scratch.isShown)
         #expect(!scratch.isKey)
         #expect(!scratch.wantsKeyboard)
-        #expect(scratch.pane === pane)
+        #expect(scratch.activeTab?.pane === pane)
 
         scratch.toggle()
         #expect(scratch.isShown)
-        #expect(scratch.pane === pane)
+        #expect(scratch.activeTab?.pane === pane)
     }
 
     @Test("The rail's icon hides the window in front, wherever the keyboard is, and brings forward one behind")
@@ -507,7 +537,7 @@ struct ScratchStoreTests {
         scratch.switchShown(isInFront: true)
         #expect(!scratch.isShown)
         #expect(!scratch.wantsKeyboard)
-        #expect(scratch.pane === pane)
+        #expect(scratch.activeTab?.pane === pane)
     }
 
     @Test("Nothing hides the window while something over it holds it; the command still gives it the keyboard")
@@ -660,25 +690,26 @@ struct ScratchStoreTests {
     @Test("A folder that is gone tells its path; Try again starts once it is back")
     func folderNotFound() async throws {
         let gone = URL(filePath: "/gone/", directoryHint: .isDirectory)
-        let saved = ScratchState(currentSession: "s1", sessions: [record("s1", in: gone)])
+        let saved = state(on: "s1", sessions: [record("s1", in: gone)])
         let fixture = try await fixture(saved: saved)
         fixture.app.appWindows.keyWindowID = fixture.window.id
         fixture.scratch.show()
         #expect(
-            await eventually { fixture.scratch.screen == .didNotStart(.folderNotFound(gone, home: .homeDirectory)) }
+            await eventually {
+                fixture.scratch.activeTab?.screen == .didNotStart(.folderNotFound(gone, home: .homeDirectory))
+            }
         )
-        #expect(fixture.scratch.pane == nil)
+        #expect(fixture.scratch.activeTab?.pane == nil)
         #expect(fixture.scratch.status == .error)
-        #expect(fixture.scratch.statusWord == "error")
-        #expect(fixture.scratch.didNotStartTitle == "claude didn't start")
+        #expect(fixture.scratch.activeTab?.statusWord == "error")
+        #expect(fixture.scratch.activeTab?.didNotStartTitle == "claude didn't start")
         #expect(ScratchStartFailure.folderNotFound(gone, home: .homeDirectory).reason == "folder not found: /gone")
-        #expect(fixture.scratch.canStartNew)
 
         fixture.harness.files.add(gone, .folder)
-        fixture.scratch.retry()
+        fixture.scratch.activeTab?.retry()
         let pane = try await fixture.started()
         #expect(pane.directory == gone)
-        #expect(fixture.scratch.screen == .running)
+        #expect(fixture.scratch.activeTab?.screen == .running)
     }
 
     @Test("A folder in the settings that is gone is not made; the default one is")
@@ -688,7 +719,9 @@ struct ScratchStoreTests {
         fixture.scratch.show()
         let folder = URL(filePath: missing, directoryHint: .isDirectory)
         #expect(
-            await eventually { fixture.scratch.screen == .didNotStart(.folderNotFound(folder, home: .homeDirectory)) }
+            await eventually {
+                fixture.scratch.activeTab?.screen == .didNotStart(.folderNotFound(folder, home: .homeDirectory))
+            }
         )
         #expect(await fixture.harness.files.kind(of: folder) == nil)
     }
@@ -697,8 +730,8 @@ struct ScratchStoreTests {
     func cleanSettingsNotWritten() async throws {
         let fixture = try await fixture(cleanSettings: nil)
         fixture.scratch.show()
-        #expect(await eventually { fixture.scratch.screen == .didNotStart(.hooksUnavailable) })
-        #expect(fixture.scratch.pane?.command == nil)
+        #expect(await eventually { fixture.scratch.activeTab?.screen == .didNotStart(.hooksUnavailable) })
+        #expect(fixture.scratch.activeTab?.pane?.command == nil)
 
         let tab = fixture.project.tabState.newTab(.claude)
         let pane = try #require(tab.agentPane)
@@ -718,20 +751,23 @@ struct ScratchStoreTests {
         let early = try await fixture.openWindow()
         #expect(early.isStarting)
         fixture.scratch.paneExited(early, code: 1)
-        #expect(fixture.scratch.screen == .didNotStart(.exited(code: 1)))
-        #expect(fixture.scratch.screen != .ended)
+        #expect(fixture.scratch.activeTab?.screen == .didNotStart(.exited(code: 1)))
+        #expect(fixture.scratch.activeTab?.screen != .ended)
         // Its last screen stays with the pane.
-        #expect(fixture.scratch.pane === early)
+        #expect(fixture.scratch.activeTab?.pane === early)
 
-        fixture.scratch.retry()
-        #expect(await eventually { fixture.scratch.pane?.command != nil && fixture.scratch.pane !== early })
-        let pane = try #require(fixture.scratch.pane)
-        #expect(fixture.scratch.screen == .running)
+        fixture.scratch.activeTab?.retry()
+        #expect(
+            await eventually {
+                fixture.scratch.activeTab?.pane?.command != nil && fixture.scratch.activeTab?.pane !== early
+            }
+        )
+        let pane = try #require(fixture.scratch.activeTab?.pane)
+        #expect(fixture.scratch.activeTab?.screen == .running)
         try fixture.sessionStarted()
         #expect(!pane.isStarting)
         fixture.scratch.paneExited(pane, code: 0)
-        #expect(fixture.scratch.screen == .ended)
-        #expect(fixture.scratch.canStartNew)
+        #expect(fixture.scratch.activeTab?.screen == .ended)
     }
 
     @Test("A code of 0 after the start is a quiet exit: the idle dot, the word, no notice, no dot on the rail")
@@ -744,9 +780,9 @@ struct ScratchStoreTests {
         fixture.app.appWindows.isActive = false
 
         fixture.scratch.paneExited(pane, code: 0)
-        #expect(fixture.scratch.screen == .ended)
+        #expect(fixture.scratch.activeTab?.screen == .ended)
         #expect(fixture.scratch.status == .idle)
-        #expect(fixture.scratch.statusWord == "exited")
+        #expect(fixture.scratch.activeTab?.statusWord == "exited")
         #expect(fixture.scratch.unseenEvent == nil)
         #expect(!stackHolds(fixture))
     }
@@ -760,10 +796,10 @@ struct ScratchStoreTests {
         fixture.scratch.hide()
 
         fixture.scratch.paneExited(pane, code: 1)
-        #expect(fixture.scratch.screen == .ended)
+        #expect(fixture.scratch.activeTab?.screen == .ended)
         #expect(fixture.scratch.status == .exited(code: 1))
         #expect(fixture.scratch.status.isFailure)
-        #expect(fixture.scratch.statusWord == "exited")
+        #expect(fixture.scratch.activeTab?.statusWord == "exited")
         #expect(fixture.scratch.unseenEvent == .error)
     }
 
@@ -772,11 +808,11 @@ struct ScratchStoreTests {
         let fixture = try await fixture()
         let pane = try await fixture.openWindow()
         fixture.scratch.paneExited(pane, code: 0)
-        #expect(fixture.scratch.screen == .didNotStart(.exited(code: 0)))
+        #expect(fixture.scratch.activeTab?.screen == .didNotStart(.exited(code: 0)))
         #expect(fixture.scratch.status == .error)
     }
 
-    @Test("After an exit Resume goes back to the conversation, and New starts another")
+    @Test("After an exit Resume goes back to the conversation, and New session starts another, both in the same tab")
     func afterExit() async throws {
         let fixture = try await fixture()
         let pane = try await fixture.openWindow()
@@ -786,19 +822,25 @@ struct ScratchStoreTests {
         try fixture.post(Hook.stop(session, tasks: "[]"))
         fixture.scratch.paneExited(pane, code: 0)
 
-        fixture.scratch.resumeEnded()
-        #expect(await eventually { fixture.scratch.pane !== pane && fixture.scratch.pane?.command != nil })
-        let resumed = try #require(fixture.scratch.pane)
+        fixture.scratch.activeTab?.resumeEnded()
+        #expect(
+            await eventually {
+                fixture.scratch.activeTab?.pane !== pane && fixture.scratch.activeTab?.pane?.command != nil
+            }
+        )
+        let resumed = try #require(fixture.scratch.activeTab?.pane)
         #expect(resumed.sessionID == session)
-        #expect(fixture.scratch.screen == .running)
-        #expect(fixture.scratch.canStartNew)
+        #expect(fixture.scratch.activeTab?.screen == .running)
 
         try fixture.sessionStarted()
         fixture.scratch.paneExited(resumed, code: 0)
-        fixture.scratch.new()
-        #expect(await eventually { fixture.scratch.pane !== resumed && fixture.scratch.pane?.command != nil })
-        #expect(fixture.scratch.pane?.sessionID != session)
-        #expect(fixture.scratch.canStartNew == false)
+        fixture.scratch.activeTab?.startNewSession()
+        #expect(
+            await eventually {
+                fixture.scratch.activeTab?.pane !== resumed && fixture.scratch.activeTab?.pane?.command != nil
+            }
+        )
+        #expect(fixture.scratch.activeTab?.pane?.sessionID != session)
         #expect(fixture.app.stateKeeper.snapshot().scratch?.sessions.map(\.id).contains(session) == true)
     }
 
@@ -815,16 +857,16 @@ struct ScratchStoreTests {
         fixture.scratch.paneExited(pane, code: 0)
         fixture.harness.sessions.transcriptsUnknown.withLock { $0 = true }
 
-        fixture.scratch.resumeEnded()
-        #expect(await eventually { fixture.scratch.screen == .didNotStart(.notConnected) })
+        fixture.scratch.activeTab?.resumeEnded()
+        #expect(await eventually { fixture.scratch.activeTab?.screen == .didNotStart(.notConnected) })
         #expect(ScratchStartFailure.notConnected.reason == "Not connected — couldn't check this conversation.")
-        #expect(fixture.scratch.pane == nil)
+        #expect(fixture.scratch.activeTab?.pane == nil)
         #expect(fixture.app.stateKeeper.snapshot().scratch?.sessions.map(\.id).contains(session) == true)
 
         fixture.harness.sessions.transcriptsUnknown.withLock { $0 = false }
-        fixture.scratch.retry()
-        #expect(await eventually { fixture.scratch.pane?.command != nil })
-        #expect(fixture.scratch.pane?.sessionID == session)
+        fixture.scratch.activeTab?.retry()
+        #expect(await eventually { fixture.scratch.activeTab?.pane?.command != nil })
+        #expect(fixture.scratch.activeTab?.pane?.sessionID == session)
     }
 
     @Test("Resume after the exit of a session that never got a prompt starts a new one")
@@ -835,9 +877,13 @@ struct ScratchStoreTests {
         try fixture.sessionStarted()
         fixture.scratch.paneExited(pane, code: 0)
 
-        fixture.scratch.resumeEnded()
-        #expect(await eventually { fixture.scratch.pane !== pane && fixture.scratch.pane?.command != nil })
-        #expect(fixture.scratch.pane?.sessionID != session)
+        fixture.scratch.activeTab?.resumeEnded()
+        #expect(
+            await eventually {
+                fixture.scratch.activeTab?.pane !== pane && fixture.scratch.activeTab?.pane?.command != nil
+            }
+        )
+        #expect(fixture.scratch.activeTab?.pane?.sessionID != session)
     }
 
     @Test("Only what the settings can be behind sends the user to them")
@@ -853,9 +899,9 @@ struct ScratchStoreTests {
         let fixture = try await fixture()
         let pane = try await fixture.openWindow()
         fixture.scratch.paneDidNotStart(pane)
-        #expect(fixture.scratch.screen == .didNotStart(.terminalRefused))
+        #expect(fixture.scratch.activeTab?.screen == .didNotStart(.terminalRefused))
         fixture.scratch.paneStarted(pane)
-        #expect(fixture.scratch.screen == .running)
+        #expect(fixture.scratch.activeTab?.screen == .running)
     }
 
     @Test("Shown again, the window looks again for a program that was not found")
@@ -863,13 +909,17 @@ struct ScratchStoreTests {
         let fixture = try await fixture()
         fixture.harness.locator.missing.withLock { $0 = true }
         fixture.scratch.show()
-        #expect(await eventually { fixture.scratch.pane?.launch.agentMissing != nil })
-        let first = fixture.scratch.pane
+        #expect(await eventually { fixture.scratch.activeTab?.pane?.launch.agentMissing != nil })
+        let first = fixture.scratch.activeTab?.pane
         fixture.scratch.hide()
 
         fixture.harness.locator.missing.withLock { $0 = false }
         fixture.scratch.show()
-        #expect(await eventually { fixture.scratch.pane !== first && fixture.scratch.pane?.launch.agentMissing == nil })
+        #expect(
+            await eventually {
+                fixture.scratch.activeTab?.pane !== first && fixture.scratch.activeTab?.pane?.launch.agentMissing == nil
+            }
+        )
     }
 
     @Test("A program not found shows its own state, and choosing it starts the agent")
@@ -879,15 +929,15 @@ struct ScratchStoreTests {
         fixture.scratch.show()
         #expect(
             await eventually {
-                if case .agentMissing = fixture.scratch.screen { true } else { false }
+                if case .agentMissing = fixture.scratch.activeTab?.screen { true } else { false }
             }
         )
         #expect(fixture.scratch.status == .error)
-        #expect(fixture.scratch.statusWord == "not found")
+        #expect(fixture.scratch.activeTab?.statusWord == "not found")
         fixture.harness.locator.missing.withLock { $0 = false }
         await fixture.app.useAgent(.claude, at: "/bin/claude")
         _ = try await fixture.started()
-        #expect(fixture.scratch.screen == .running)
+        #expect(fixture.scratch.activeTab?.screen == .running)
     }
 
     // MARK: - Status
@@ -963,13 +1013,13 @@ struct ScratchStoreTests {
         try fixture.sessionStarted()
         try fixture.post(Hook.stop(session, tasks: "[]"))
         #expect(fixture.app.busyPlaces.isEmpty)
-        #expect(!fixture.scratch.isBusy)
+        #expect(fixture.scratch.activeTab?.isBusy == false)
         try fixture.post(Hook.prompt(session))
         let place = try #require(fixture.app.busyPlaces.first)
         #expect(place.kind == .scratch)
         #expect(place.agents == 1)
         #expect(place.status == .working)
-        #expect(fixture.scratch.isBusy)
+        #expect(fixture.scratch.activeTab?.isBusy == true)
         #expect(fixture.app.shouldConfirmQuit)
         // The Scratch agent works on this Mac: it keeps the Mac awake as any other there.
         #expect(await eventually { await fixture.harness.hostAwake()?.agents == 1 })
@@ -1001,14 +1051,15 @@ struct ScratchStoreTests {
         let notice = try #require(
             fixture.app.noticeCenter.stack(in: .project(fixture.window.id)).first { $0.source.isScratch }
         )
-        #expect(notice.source.tab == NoticeSource.scratchTab)
+        let tab = try #require(fixture.scratch.activeTab)
+        #expect(notice.source.tab == tab.id)
         #expect(notice.source.projectName == "Scratch")
+        #expect(notice.source.tabTitle == fixture.scratch.title(of: tab))
 
         fixture.scratch.show()
         #expect(!stackHolds(fixture))
         #expect(fixture.scratch.unseenEvent == nil)
-        let scratchTab = NoticeSource.scratchTab.uuidString
-        #expect(await eventually { fixture.harness.notifier.cleared.withLock { $0.contains(scratchTab) } })
+        #expect(await eventually { fixture.harness.notifier.cleared.withLock { $0.contains(tab.id.uuidString) } })
     }
 
     @Test("In the background the agent posts a banner, whose click brings the window forward")
@@ -1022,8 +1073,8 @@ struct ScratchStoreTests {
         try fixture.post(Hook.stop(session, tasks: "[]"))
         #expect(await eventually { fixture.harness.notifier.posted.withLock { !$0.isEmpty } })
         let banner = try #require(fixture.harness.notifier.posted.withLock { $0.first })
-        #expect(banner.tabID == NoticeSource.scratchTab.uuidString)
-        #expect(banner.title == "Scratch")
+        #expect(banner.tabID == fixture.scratch.activeTab?.id.uuidString)
+        #expect(banner.title == "Scratch · How do I flush the DNS cache?")
 
         fixture.app.appWindows.isActive = true
         fixture.app.open(BannerNotification.Activation(tabID: banner.tabID, notice: banner.notice))
@@ -1031,7 +1082,7 @@ struct ScratchStoreTests {
         #expect(fixture.scratch.wantsKeyboard)
     }
 
-    @Test("A banner of an earlier run, which brings only its tab, shows the window too")
+    @Test("A banner of a Drakkar whose window had no tabs shows the window too")
     func bannerOfEarlierRun() async throws {
         let fixture = try await fixture()
         fixture.app.open(BannerNotification.Activation(tabID: NoticeSource.scratchTab.uuidString, notice: UUID()))
@@ -1063,7 +1114,7 @@ struct ScratchStoreTests {
     @Test("A resumed session's old news makes no notice until it works")
     func quietAfterResume() async throws {
         let resumed = "0e4a1c8f-9bcd-4ad1-8cf5-7d8e9fa0b1c2"
-        let saved = ScratchState(currentSession: resumed, sessions: [record(resumed)])
+        let saved = state(on: resumed, sessions: [record(resumed)])
         let fixture = try await fixture(saved: saved)
         let pane = try await fixture.openWindow()
         fixture.scratch.hide()

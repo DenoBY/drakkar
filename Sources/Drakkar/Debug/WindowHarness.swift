@@ -1312,12 +1312,12 @@ final class WindowHarness {
         // Its tab came forward meanwhile: the Backlog again.
         if remote.state == "remote-backlog" { drakkar.viewState.show(.backlog) }
         if remote.state == "remote-picker" { controller.openProjectPicker(nil) }
-        if remote.state.hasPrefix("remote-scratch"), let scratch = coordinator.scratch?.window {
+        if remote.state.hasPrefix("remote-scratch"), let scratch = coordinator.scratch {
             // The snapshot draws the largest window on screen: the Scratch window alone.
             window.orderOut(nil)
             await settle()
             if remote.state == "remote-scratch-menu" {
-                views(of: ScratchMachineButton.self, in: scratch.contentView).first?.onPress?()
+                scratch.newTab(nil)
             }
         }
         showRemoteOverlay(remote.state, drakkar, in: controller)

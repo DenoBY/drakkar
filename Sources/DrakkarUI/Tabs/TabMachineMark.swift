@@ -16,6 +16,10 @@ struct TabMachineMark {
         guard project.isServerPlace, let summary = marks?.machine(of: .branch(project.project.root.path)) else {
             return nil
         }
+        self.init(summary)
+    }
+
+    init(_ summary: MachineSummary) {
         text = "· \(summary.name)"
         color =
             switch summary.health.tone {
@@ -25,5 +29,11 @@ struct TabMachineMark {
             case .normal: Theme.Color.textMuted
             }
         tip = "\(summary.name) · \(summary.health.word)"
+    }
+}
+
+extension TabFace.Note {
+    init(_ machine: TabMachineMark) {
+        self.init(text: machine.text, color: machine.color, tip: machine.tip)
     }
 }

@@ -287,7 +287,12 @@ extension HostEngine {
                 places: serving.projectPlaces
             ),
             SearchService(files: files, places: serving.projectPlaces),
-            TerminalService(terminals: platform.terminals, attachments: Attachments(), places: folders.places),
+            TerminalService(
+                terminals: platform.terminals,
+                attachments: Attachments(),
+                places: folders.places,
+                scratch: given.adapters.scratch.map(ScratchFolder.init(url:))
+            ),
             AgentService(
                 terminals: platform.terminals,
                 places: folders.places,

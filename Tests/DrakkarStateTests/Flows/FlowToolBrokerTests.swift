@@ -105,7 +105,7 @@ struct FlowToolBrokerTests {
         #expect(!saved.isError, "\(saved.text)")
         #expect(try json(saved)["waiting_for_allow"]?.boolValue == true)
         #expect(fixture.flows.isAwaitingApproval("say-hi", in: "default"))
-        #expect(fixture.flows.requestNotices.last?.place == "claude in Scratch")
+        #expect(fixture.flows.requestNotices.last?.place == "claude in Scratch · New session")
     }
 
     @Test("An unknown pane, bad arguments and a missing flow give error results; nothing changes")

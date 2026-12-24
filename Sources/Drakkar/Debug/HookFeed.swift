@@ -73,7 +73,7 @@ extension AppStore {
 
     /// The pane of the agent `agentID`, in a tab, Scratch or the Inbox.
     private func agentPane(_ agentID: String) -> PaneModel? {
-        let panes = appWindows.projects.flatMap(\.tabs).flatMap(\.orderedPanes) + [scratch.pane].compactMap(\.self)
+        let panes = appWindows.projects.flatMap(\.tabs).flatMap(\.orderedPanes) + scratch.panes
         return (panes + inboxPanes.allPanes).first { $0.agentID == agentID }
     }
 

@@ -185,11 +185,11 @@ enum ConnectionCallScenario {
             try s.user.press("j", .command, in: window)
         } expect: {
             try s.check(scratch.isShown, "the Scratch window on screen", got: "hidden")
-            let agent = try s.found(scratch.pane, "the Scratch agent")
+            let agent = try s.found(scratch.activeTab?.pane, "the Scratch agent")
             let environment = try s.found(agent.command?.environment, "the Scratch agent's environment")
             try ScenarioCheckFailure.requireEqual(environment["ZABBIX_TOKEN"], "zbx-7", "ZABBIX_TOKEN of Scratch")
         }
-        let agent = try s.found(scratch.pane, "the Scratch agent")
+        let agent = try s.found(scratch.activeTab?.pane, "the Scratch agent")
         var listed = ""
         try await s.prepare("Scratch's agent lists its connections") {
             listed = try await call(AutomationMCPTools.connectionList, [:], as: agent, s: s).text

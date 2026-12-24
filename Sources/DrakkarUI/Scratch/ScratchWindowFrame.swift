@@ -5,19 +5,17 @@ import DrakkarCore
 package enum ScratchWindowMetrics {
     /// The first of the window's buttons, from the window's edge.
     package static let lightsInset: CGFloat = 8
-    /// The agent's mark, from the window's edge: past the three buttons and the gap after them.
+    /// The first tab, from the window's edge: past the three buttons and the gap after them.
     static let headerLeft = lightsInset + AppChromeMetrics.trafficLight + Metrics.trafficLightSpacing * 2 + 14
-    package static let headerHeight: CGFloat = DesignTokens.Size.s28
+    package static let headerHeight: CGFloat = Metrics.tabStripHeight
     static let headerRight: CGFloat = DesignTokens.Space.s6
-    /// More room before the status than the header's usual gap.
-    static let statusExtraGap: CGFloat = DesignTokens.Space.s4
+    /// The least free space between the tabs and the history, to drag the window by.
+    static let freeWidth: CGFloat = 28
     static let headerButtonHeight: CGFloat = DesignTokens.Size.s24
-    static let headerButtonPadding: CGFloat = DesignTokens.Space.s8
-    static let headerButtonGap: CGFloat = DesignTokens.Space.s4
-    static let historyTitleWidth = Scale.length(200)
-    static let historyMinWidth = Scale.length(60)
+    static let historyPadding: CGFloat = DesignTokens.Space.s6
+    static let historyGap: CGFloat = DesignTokens.Space.s4
+    static let historyIcon: CGFloat = 14
     static let historyChevron: CGFloat = 10
-    static let newIcon: CGFloat = 12
     static let menuWidth = Scale.length(340)
     /// The caret of the empty terminal before the program starts.
     static let caretX: CGFloat = 18

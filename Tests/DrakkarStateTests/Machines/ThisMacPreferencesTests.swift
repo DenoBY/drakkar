@@ -78,7 +78,7 @@ struct ThisMacPreferencesTests {
         state.groups = [ProjectGroup(name: "Home")]
         try await mac.appState.save(state)
         let saved = try #require(mac.text(of: "state.json"))
-        #expect(!saved.contains("projectPreferences") && saved.contains(#""version" : 6"#))
+        #expect(!saved.contains("projectPreferences") && saved.contains(#""version" : 7"#))
         #expect(mac.text(of: "state.v4.json") == StateSamples.withPreferences)
         let kept = await PreferencesFile(folder: mac.folder, log: .silent).loadPreferences()
         #expect(kept.first { $0.root == Self.sundial }?.lastBranchType == "fix")

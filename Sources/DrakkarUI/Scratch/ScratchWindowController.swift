@@ -1,19 +1,23 @@
 import AppKit
+import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
-/// The window of the Scratch agent, one for the whole app.
+/// The Scratch window, one for the whole app.
 ///
-/// An ordinary window: a project window clicked comes in front of it, ⌘J brings it back. Red and ⌘W only hide it:
-/// the agent goes on, and it comes back where the user left it. It is in the responder chain of its own window, and
-/// it can be main, so the commands of a project do not reach a project behind it.
-package final class ScratchWindowController: NSWindowController, NSWindowDelegate, ScratchWindowDelegate {
+/// An ordinary window: a project window clicked comes in front of it, ⌘J brings it back. Red and ⌘J only hide it: its
+/// tabs go on, and it comes back where the user left it. It is in the responder chain of its own window, and it can be
+/// main, so the commands of a project do not reach a project behind it.
+package final class ScratchWindowController: NSWindowController, NSWindowDelegate, ScratchWindowDelegate,
+    NSMenuItemValidation
+{
     private let store: AppStore
     private let pool: TerminalPool
     private let hooks: WindowHooks
     private let content = ScratchWindowContent()
     private var loop: ObservationLoop?
-    /// The title the agent's history gives the current session, and which session that is.
-    private var historyTitle: (session: String, title: String)?
+    private let strip: ScratchTabStrip
+    private var presentedDialog: (asked: ScratchDialog, view: DialogView)?
     /// True while the window moves to where it opens: that is not where the user left it.
     private var isPlacing = false
 
@@ -22,6 +26,7 @@ package final class ScratchWindowController: NSWindowController, NSWindowDelegat
         self.store = store
         self.pool = pool
         self.hooks = hooks
+        strip = ScratchTabStrip(row: content.header.tabs, scratch: store.scratch, foregrounds: pool.foregrounds)
         let window = ScratchWindow(
             contentRect: NSRect(origin: .zero, size: ScratchWindowFrame.defaultSize),
             styleMask: [.titled, .closable, .resizable, .fullSizeContentView],
@@ -42,12 +47,10 @@ package final class ScratchWindowController: NSWindowController, NSWindowDelegat
         window.delegate = self
         window.contentView = content
         OverlayHost.of(window)?.dialogSizes = store.panels
-        content.header.onNew = { [weak self] in self?.askForNew() }
-        content.header.onHistory = { [weak self] in self?.showHistory() }
-        content.header.onMachine = { [weak self] in self?.showMachines() }
-        content.body.exitStrip.onPrimary = { [weak store] in store?.scratch.new() }
-        content.body.exitStrip.onSecondary = { [weak self] in self?.resumeEnded() }
-        content.body.lostStrip.onPrimary = { [weak self] in self?.resumeEnded() }
+        content.header.history.onPress = { [weak self] in self?.showHistory() }
+        content.body.exitStrip.onPrimary = { [weak store] in store?.scratch.activeTab?.startNewSession() }
+        content.body.exitStrip.onSecondary = { [weak store] in store?.scratch.activeTab?.resumeEnded() }
+        content.body.lostStrip.onPrimary = { [weak store] in store?.scratch.activeTab?.resumeEnded() }
         window.takesKey = { [weak self] event in self?.takeKeyAfterExit(event) ?? false }
         store.scratch.windowDelegate = self
         NSWorkspace.shared.notificationCenter.addObserver(
@@ -77,90 +80,21 @@ package final class ScratchWindowController: NSWindowController, NSWindowDelegat
 
     // MARK: - Render
 
-    /// The machine of the session: the header's button, the confirmation, a start that failed there; `nil`
-    /// keeps Scratch on this Mac without a button.
+    /// The machines of the tabs, of "+" and of the history; `nil` keeps Scratch on this Mac.
     package var machine: ScratchMachineModel? {
         didSet {
+            strip.machine = machine
             loop = ObservationLoop { [weak self] in self?.render() }
         }
     }
 
-    /// The machine whose confirmation is up.
-    private var askedMachine: String?
-
     private func render() {
-        showHeader()
-        showMachine()
+        strip.render()
         updateBody()
+        updateStatusBar()
+        updateDialog()
         settleFocus()
         updateShown()
-    }
-
-    /// The machine's button, and the confirmation while another machine waits for it.
-    private func showMachine() {
-        let header = content.header
-        guard let machine, machine.showsButton else {
-            header.machine.isHidden = true
-            return
-        }
-        header.machine.isHidden = false
-        header.machine.show(machine.shown)
-        header.needsLayout = true
-        // Each machine asked about shows once; one asked again after its confirmation went shows anew.
-        if let asked = machine.asking, asked != askedMachine {
-            askedMachine = asked
-            confirm(
-                title: "Start a new session on \(asked)?",
-                consequence: "This agent stops. Its session stays in the history, and you can resume it on "
-                    + "\(machine.current).",
-                action: "Start on \(asked)",
-                cancel: { [weak self] in
-                    self?.askedMachine = nil
-                    machine.cancelAsk()
-                },
-                run: { [weak self] in
-                    self?.askedMachine = nil
-                    machine.confirm()
-                }
-            )
-        }
-    }
-
-    /// The machine menu: this Mac, then the servers; one that does not answer greyed with since when.
-    private func showMachines() {
-        guard let machine, let window else { return }
-        let button = content.header.machine
-        let entries: [MenuEntry] = machine.machines.all.map { summary in
-            var item = MenuItem(summary.name, icon: summary.icon) { machine.pick(summary.name) }
-            item.iconColor = Theme.Color.textMuted
-            item.tick = summary.name == machine.current
-            item.note = ScratchMachineModel.note(of: summary)
-            if case .failed = summary.health { item.noteColor = Theme.Color.statusError }
-            item.isEnabled = summary.health.isReachable
-            item.disabledColor = Theme.Color.textMuted
-            return .item(item)
-        }
-        button.isOn = true
-        PopupMenu(entries, width: MachineMetrics.filterMenuWidth).show(
-            in: window,
-            anchor: button.convert(button.bounds, to: nil),
-            placement: .belowLeading
-        ) { [weak button] in button?.isOn = false }
-    }
-
-    /// Why claude did not start on a server, with Sign in again… and Use This Mac.
-    private func machineProblem(_ reason: String, machine: ScratchMachineModel) -> EmptyStateView {
-        let kind = store.scratch.agent
-        return EmptyStateView(
-            glyph: (kind.mark, kind.markColor),
-            dot: .error,
-            title: "\(kind.name) can't start on \(machine.current)",
-            detail: reason,
-            actions: [
-                ChromeButton("Sign in again…", style: .primary) { machine.signIn() },
-                ChromeButton("Use This Mac", style: .secondary) { machine.useThisMac() },
-            ]
-        )
     }
 
     private func updateShown() {
@@ -194,95 +128,100 @@ package final class ScratchWindowController: NSWindowController, NSWindowDelegat
         window.setFrame(frame, display: false)
     }
 
-    private func showHeader() {
-        let scratch = store.scratch
-        content.header.show(
-            ScratchWindowHeader.Content(
-                kind: scratch.agent,
-                status: scratch.status,
-                word: scratch.statusWord,
-                isStarting: isStarting,
-                link: machine?.link,
-                machine: machine?.current,
-                machines: machine?.machines,
-                title: currentTitle,
-                canStartNew: scratch.canStartNew
-            )
-        )
-        loadHistoryTitle()
-    }
-
-    /// True until the agent reports in, unless the start already failed: a pane that found no program stays marked
-    /// as starting.
-    private var isStarting: Bool {
-        switch store.scratch.screen {
-        case .starting: true
-        case .running: store.scratch.pane?.isStarting == true
-        case .agentMissing, .didNotStart, .ended: false
-        }
-    }
-
-    /// The name of the current session: as the agent calls it now, else as its history does.
-    private var currentTitle: String {
-        let scratch = store.scratch
-        if let title = scratch.pane?.names.title { return title }
-        if let historyTitle, historyTitle.session == scratch.currentSession { return historyTitle.title }
-        return ScratchStore.newSessionTitle
-    }
-
-    /// Reads the title of a session the agent has not named again yet, such as one just resumed.
-    private func loadHistoryTitle() {
-        let scratch = store.scratch
-        guard let session = scratch.currentSession, historyTitle?.session != session, scratch.isShown else { return }
-        historyTitle = (session, ScratchStore.newSessionTitle)
-        Task { [weak self] in
-            guard let self else { return }
-            let rows = await scratch.history()
-            // Re-check after await: another session may be the current one by now.
-            guard let row = rows.first(where: \.isCurrent), row.id == session, scratch.currentSession == session
-            else { return }
-            historyTitle = (session, row.title)
-            showHeader()
-        }
-    }
-
     private func updateBody() {
-        let scratch = store.scratch
-        if let machine, let reason = machine.startProblem {
-            content.body.show(
-                .message(id: "machine \(machine.current) \(reason)") {
-                    self.machineProblem(reason, machine: machine)
-                }
-            )
+        guard let tab = store.scratch.activeTab else {
+            content.show(empty: noTabMessage())
             return
         }
-        switch scratch.screen {
+        content.show(empty: nil)
+        let server = machine?.tabs[tab.id]
+        switch tab.screen {
         case .starting:
             content.body.show(.caret)
         case .running:
-            guard let pane = scratch.pane, let terminal = pool.scratchTerminal(for: pane) else { return }
-            let link = machine.flatMap { machine in
-                machine.link.map { ExitStrip.Shown.scratchLink($0, on: machine.current, agent: pane.kind) }
+            guard let pane = tab.pane, let terminal = pool.scratchTerminal(for: pane) else { return }
+            let link = server.flatMap { server in
+                server.link.map { ExitStrip.Shown.scratchLink($0, on: server.name, agent: pane.kind) }
             }
             content.body.show(.terminal(terminal, link: link))
         case .agentMissing(let missing):
-            content.body.show(.message(id: scratch.screen) { self.notFoundMessage(missing) })
+            content.body.show(.message(id: MessageID(tab: tab)) { self.notFoundMessage(missing, of: tab) })
         case .didNotStart(let failure):
-            content.body.show(.message(id: scratch.screen) { self.didNotStartMessage(failure) })
+            content.body.show(
+                .message(id: MessageID(tab: tab, server: server?.name)) {
+                    self.didNotStartMessage(failure, of: tab, on: server?.name)
+                }
+            )
         case .ended:
-            guard let pane = scratch.pane, let exit = pane.exit, let terminal = pool.scratchTerminal(for: pane) else {
+            guard let pane = tab.pane, let exit = pane.exit, let terminal = pool.scratchTerminal(for: pane) else {
                 return
             }
-            if let machine, let link = machine.link, case .lost = link {
-                content.body.show(.lost(terminal, .link(link, on: machine.current)))
+            if let server, let link = server.link, case .lost = link {
+                content.body.show(.lost(terminal, .link(link, on: server.name)))
             } else {
                 content.body.show(.ended(terminal, kind: pane.kind, exit: exit))
             }
         }
     }
 
-    private func notFoundMessage(_ missing: AgentMissing) -> EmptyStateView {
-        let kind = store.scratch.agent
+    private struct MessageID: Hashable {
+        var tab: UUID
+        var screen: ScratchScreen
+        var server: String?
+
+        init(tab: ScratchTab, server: String? = nil) {
+            self.tab = tab.id
+            screen = tab.screen
+            self.server = server
+        }
+    }
+
+    private func noTabMessage() -> NoTabMessage {
+        let newTab = Keymap.keys(ofCommand: "newTab", in: store.settings.keymap).map { " or \($0)" } ?? ""
+        return NoTabMessage(
+            text: "Open a tab with +\(newTab), or resume an earlier session.",
+            open: { [weak strip] kind in strip?.openTab(kind) }
+        )
+    }
+
+    private func updateStatusBar() {
+        guard let tab = store.scratch.activeTab else {
+            content.show(status: nil)
+            return
+        }
+        let settings = store.settings
+        let isAgent = tab.agent.isAgent
+        content.show(
+            status: ScratchStatusBar.Content(
+                folder: store.scratch.shownFolder(of: tab),
+                server: machine?.tabs[tab.id],
+                machines: machine?.machines,
+                usage: isAgent ? tab.pane?.usage.map { ($0, settings.statusBarParts) } : nil,
+                shell: isAgent ? nil : shellName(of: tab)
+            )
+        )
+    }
+
+    /// `zsh`; `shell` while the server of `tab` does not tell its own.
+    private func shellName(of tab: ScratchTab) -> String {
+        let shell = store.scratch.shell(of: tab)
+        return shell == nil && tab.machine != nil ? AgentKind.shell.name : PaneView.shellName(shell)
+    }
+
+    private func updateDialog() {
+        let asked = store.scratch.dialog
+        if presentedDialog?.asked == asked { return }
+        presentedDialog?.view.close()
+        presentedDialog = nil
+        guard let asked, let window,
+            let dialog = ScratchDialogs.make(asked, scratch: store.scratch, hooks: hooks)
+        else { return }
+        dialog.show(in: window)
+        presentedDialog = (asked, dialog)
+    }
+
+    private func notFoundMessage(_ missing: AgentMissing, of tab: ScratchTab) -> EmptyStateView {
+        let kind = tab.agent
         return EmptyStateView.agentNotFound(
             kind,
             missing: missing,
@@ -294,20 +233,38 @@ package final class ScratchWindowController: NSWindowController, NSWindowDelegat
         )
     }
 
-    private func didNotStartMessage(_ failure: ScratchStartFailure) -> EmptyStateView {
-        let scratch = store.scratch
-        var actions = [ChromeButton("Try again", style: .primary) { [weak scratch] in scratch?.retry() }]
+    private func didNotStartMessage(_ failure: ScratchStartFailure, of tab: ScratchTab, on server: String?)
+        -> EmptyStateView
+    {
+        let kind = tab.agent
+        if let server, kind.isAgent, failure.isServersRefusal {
+            let reason =
+                failure == .signInExpired
+                ? "\(MachineFailure.signInExpiredTitle(on: server))." : failure.reason
+            return EmptyStateView(
+                glyph: (kind.mark, kind.markColor),
+                dot: .error,
+                title: "\(kind.name) can't start on \(server)",
+                detail: reason,
+                actions: [
+                    ChromeButton("Sign in again…", style: .primary) { [weak machine, weak tab] in
+                        if let tab { machine?.signIn(for: tab) }
+                    },
+                    ChromeButton("Use This Mac", style: .secondary) { [weak tab] in tab?.startOnThisMac() },
+                ]
+            )
+        }
+        var actions = [ChromeButton("Try again", style: .primary) { [weak tab] in tab?.retry() }]
         if failure.isAboutSettings {
             let settings = ChromeButton("Open Settings › Scratch", style: .link) { [weak hooks] in
                 hooks?.perform(.openSettings(page: "scratch"))
             }
             actions.append(settings)
         }
-        let kind = scratch.agent
         return EmptyStateView(
             glyph: (kind.mark, kind.markColor),
             dot: .error,
-            title: scratch.didNotStartTitle,
+            title: tab.didNotStartTitle,
             detail: failure.reason,
             actions: actions
         )
@@ -316,16 +273,53 @@ package final class ScratchWindowController: NSWindowController, NSWindowDelegat
     // MARK: - Keyboard
 
     /// Puts the keyboard in the terminal, or in the window's content while there is none, unless something is over
-    /// them.
+    /// them or the user names a tab.
     private func settleFocus() {
-        guard let window, window.isVisible, OverlayHost.of(window)?.isPresenting != true else { return }
+        guard let window, window.isVisible, OverlayHost.of(window)?.isPresenting != true,
+            !content.header.tabs.isRenaming
+        else { return }
         let target: NSView = content.body.shownTerminal ?? content
         if window.firstResponder !== target { window.makeFirstResponder(target) }
     }
 
-    /// Hides the window (⌘W): the command that closes a pane elsewhere.
+    // MARK: - Commands from the app menu
+
+    @objc package func newTab(_ sender: Any?) {
+        strip.showNewTabMenu()
+    }
+
+    @objc package func newShellTab(_ sender: Any?) {
+        strip.openTab(.shell)
+    }
+
+    @objc package func newAgentTab(_ sender: Any?) {
+        strip.openTab(.agent)
+    }
+
+    /// Closes the tab in front (⌘W); without tabs, hides the window.
     @objc package func closePane(_ sender: Any?) {
-        store.scratch.hide()
+        if let tab = store.scratch.activeTab { strip.close([tab], origin: .tab) } else { store.scratch.hide() }
+    }
+
+    /// Opens the last closed tab again (⇧⌘T).
+    @objc package func reopenClosedTab(_ sender: Any?) {
+        store.scratch.reopenClosedTab()
+    }
+
+    @objc package func nextTab(_ sender: Any?) {
+        store.scratch.selectTab(by: 1)
+    }
+
+    @objc package func previousTab(_ sender: Any?) {
+        store.scratch.selectTab(by: -1)
+    }
+
+    package func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        switch menuItem.action {
+        case #selector(nextTab(_:)), #selector(previousTab(_:)): store.scratch.tabs.count > 1
+        case #selector(reopenClosedTab(_:)): store.scratch.canReopenClosedTab
+        default: true
+        }
     }
 
     /// Answers a key under the strip of the agent that exited: ↵ starts a new session, or resumes one that ended with
@@ -334,13 +328,13 @@ package final class ScratchWindowController: NSWindowController, NSWindowDelegat
     ///
     /// - Returns: True when the key is dealt with here.
     private func takeKeyAfterExit(_ event: NSEvent) -> Bool {
-        guard case .ended = store.scratch.screen, let window, OverlayHost.of(window)?.isPresenting != true else {
-            return false
-        }
+        guard let tab = store.scratch.activeTab, case .ended = tab.screen, let window,
+            OverlayHost.of(window)?.isPresenting != true, !content.header.tabs.isRenaming
+        else { return false }
         let isReturn = [ScratchWindowKeys.returnKey, ScratchWindowKeys.keypadEnter].contains(event.keyCode)
         let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
         guard isReturn, modifiers.isEmpty, !event.isARepeat else { return true }
-        if case .lost? = machine?.link { resumeEnded() } else { store.scratch.new() }
+        if case .lost? = machine?.tabs[tab.id]?.link { tab.resumeEnded() } else { tab.startNewSession() }
         return true
     }
 
@@ -382,85 +376,22 @@ package final class ScratchWindowController: NSWindowController, NSWindowDelegat
         store.panels.moveScratchWindow(to: window.frame.savedFrame)
     }
 
-    // MARK: - Sessions
+    // MARK: - Previewed drags
 
-    private func askForNew() {
-        guard store.scratch.isBusy else {
-            store.scratch.new()
-            return
-        }
-        confirm(
-            title: "Start a new session?",
-            consequence: "This agent stops. Its session stays in the history, and you can resume it.",
-            action: "Start new"
-        ) { [weak self] in self?.store.scratch.new() }
+    /// Previews a drag of `tab` moved `offset` points along the title bar, for scenarios.
+    package func previewTabDrag(of tab: ScratchTab, by offset: CGFloat) {
+        store.scratch.activate(tab)
+        loop?.renderNow()
+        window?.contentView?.layoutSubtreeIfNeeded()
+        content.header.tabs.previewDrag(of: tab.id, by: offset)
     }
 
-    private func ask(toResume row: ScratchHistoryRow) {
-        guard !row.isCurrent else { return }
-        guard store.scratch.isBusy else {
-            resume(row)
-            return
-        }
-        confirm(
-            title: "Resume another session?",
-            consequence: "This agent stops. Its session stays in the history, and you can resume it.",
-            action: "Resume"
-        ) { [weak self] in self?.resume(row) }
+    /// Lets go of a previewed drag: the tab drops where it is, or slides back to its place as on Esc.
+    package func endTabDrag(dropping: Bool) {
+        content.header.tabs.endPreviewedDrag(dropping: dropping)
     }
 
-    private func resume(_ row: ScratchHistoryRow) {
-        // Its agent has told no title yet: the header names the conversation from the start.
-        historyTitle = (row.id, row.title)
-        store.scratch.resume(row.id)
-    }
-
-    private func resumeEnded() {
-        // The next agent has told no title yet: the header keeps the one of this conversation.
-        if let session = store.scratch.currentSession { historyTitle = (session, currentTitle) }
-        store.scratch.resumeEnded()
-    }
-
-    /// Asks before `run` stops the agent, which has work going.
-    private func confirm(
-        title: String,
-        consequence: String,
-        action: String,
-        cancel cancelled: @escaping () -> Void = {},
-        run: @escaping () -> Void
-    ) {
-        guard let window else { return }
-        let scratch = store.scratch
-        let confirmation = BusyAgentsDialog(
-            title: title,
-            consequence: consequence,
-            places: [],
-            action: action,
-            extra: [
-                PlaceLine(
-                    agent: scratch.agent,
-                    name: currentTitle,
-                    kind: .scratch,
-                    status: scratch.status,
-                    word: scratch.statusWord
-                )
-            ]
-        )
-        let dialog = confirmation.dialog
-        let cancel: () -> Void = { [weak dialog] in
-            dialog?.close()
-            cancelled()
-        }
-        let accept: () -> Void = { [weak dialog] in
-            dialog?.close()
-            run()
-        }
-        confirmation.cancel.onPress = cancel
-        dialog.onCancel = cancel
-        confirmation.confirm.onPress = accept
-        dialog.onDefault = accept
-        dialog.show(in: window)
-    }
+    // MARK: - History
 
     private func showHistory() {
         Task { [weak self] in
@@ -469,16 +400,15 @@ package final class ScratchWindowController: NSWindowController, NSWindowDelegat
             // Re-check after await: the window may have hidden meanwhile.
             guard store.scratch.isShown, let window else { return }
             let button = content.header.history
-            let menu = ScratchHistoryMenu.make(
+            let entries = ScratchHistoryMenu.entries(
                 rows: rows,
-                currentTitle: currentTitle,
                 now: Date(),
                 calendar: .current,
-                machine: { [weak self] row in self?.machine?.machine(ofSession: row.id) },
-                pick: { [weak self] row in self?.ask(toResume: row) }
+                server: { [weak self] row in self?.machine?.server(of: row) },
+                pick: { [weak self] row in self?.store.scratch.open(session: row.id, title: row.title) }
             )
             button.isOn = true
-            menu.show(
+            PopupMenu(entries, width: ScratchWindowMetrics.menuWidth).show(
                 in: window,
                 anchor: button.convert(button.bounds, to: nil),
                 placement: .belowTrailing
@@ -513,23 +443,53 @@ private enum ScratchWindowKeys {
     static let keypadEnter: UInt16 = 0x4C
 }
 
-/// The content of the Scratch window: the header over the body.
+struct NoTabMessage {
+    var text: String
+    var open: (ScratchTabKind) -> Void
+
+    fileprivate func makeView() -> EmptyStateView {
+        let shell = ChromeButton("New shell tab", style: .secondary) { open(.shell) }
+        let agent = ChromeButton("New \(AgentKind.defaultAgent.name) tab", style: .primary) { open(.agent) }
+        return EmptyStateView(icon: .terminal, title: "No tab open", message: text, actions: [shell, agent])
+    }
+}
+
 final class ScratchWindowContent: FlippedView {
     let header = ScratchWindowHeader()
     let body = ScratchWindowBody()
+    let statusBar = ScratchStatusBar()
+    private var empty: (text: String, view: EmptyStateView)?
 
     override init(frame: NSRect) {
         super.init(frame: frame)
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
         setAccessibilityLabel(ScratchStore.name)
-        addSubview(header)
-        addSubview(body)
+        [header, body, statusBar].forEach(addSubview)
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) is not supported")
+    }
+
+    func show(empty message: NoTabMessage?) {
+        body.isHidden = message != nil
+        guard empty?.text != message?.text else { return }
+        empty?.view.removeFromSuperview()
+        empty = message.map { ($0.text, $0.makeView()) }
+        if let view = empty?.view { addSubview(view) }
+        // The terminal of the last tab closed is let go.
+        if message != nil { body.show(.caret) }
+        needsLayout = true
+    }
+
+    func show(status: ScratchStatusBar.Content?) {
+        if statusBar.isHidden != (status == nil) {
+            statusBar.isHidden = status == nil
+            needsLayout = true
+        }
+        if let status { statusBar.show(status) }
     }
 
     override var acceptsFirstResponder: Bool { true }
@@ -540,8 +500,11 @@ final class ScratchWindowContent: FlippedView {
     override func layout() {
         super.layout()
         let top = ScratchWindowMetrics.headerHeight
+        let bottom = statusBar.isHidden ? 0 : Metrics.statusBarHeight
         header.frame = NSRect(x: 0, y: 0, width: bounds.width, height: top)
-        body.frame = NSRect(x: 0, y: top, width: bounds.width, height: max(0, bounds.height - top))
+        body.frame = NSRect(x: 0, y: top, width: bounds.width, height: max(0, bounds.height - top - bottom))
+        empty?.view.frame = body.frame
+        statusBar.frame = NSRect(x: 0, y: bounds.height - bottom, width: bounds.width, height: bottom)
         positionTrafficLights()
     }
 

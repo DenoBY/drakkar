@@ -34,7 +34,7 @@ extension AgentRuns {
             let limits = (lastLimits ?? AgentUsage()).limits(updatedBy: status, now: now())
             if limits != lastLimits { lastLimits = limits }
         }
-        if let agentID, let pane = delegate?.place(ofAgent: agentID)?.pane, pane.kind.isAgent, pane.usage != status {
+        if let agentID, let pane = runningAgent(agentID)?.pane, pane.kind.isAgent, pane.usage != status {
             pane.usage = status
         }
     }

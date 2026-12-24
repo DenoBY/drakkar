@@ -24,8 +24,8 @@ extension ScratchScenario {
         try await s.step("Type without Return: the keys go nowhere, the screen stays") {
             s.user.type("lost-keys", in: window)
         } expect: {
-            try ScenarioCheckFailure.requireEqual(run.scratch.screen, .ended, "what the window shows")
-            try s.check(run.scratch.pane === agent, "the same agent", got: "another")
+            try ScenarioCheckFailure.requireEqual(run.scratch.activeTab?.screen, .ended, "what the window shows")
+            try s.check(run.scratch.activeTab?.pane === agent, "the same agent", got: "another")
             _ = try s.ui.label(exitedTitle, in: window, inside: try run.content())
             let own = try s.ui.screen(of: agent)
             try s.check(!own.contains("lost-keys"), "nothing of it in its terminal", got: s.tail(own))
@@ -33,8 +33,8 @@ extension ScratchScenario {
             try s.check(!project.contains("lost-keys"), "nothing at the project's agent", got: s.tail(project))
         }
 
-        try await s.step("Press ⌘W: hidden, no dot on the rail") {
-            try s.user.press("w", .command, in: window)
+        try await s.step("Click red: hidden, no dot on the rail") {
+            try run.clickRed()
         } expect: {
             try run.requireHidden()
             let dot = try s.ui.railDot(of: ScratchStore.name, in: run.window)
@@ -46,7 +46,7 @@ extension ScratchScenario {
         } expect: {
             try run.requireOpen()
             _ = try s.ui.label(exitedTitle, in: window, inside: try run.content())
-            try s.check(run.scratch.pane === agent, "the same agent", got: "another")
+            try s.check(run.scratch.activeTab?.pane === agent, "the same agent", got: "another")
         }
 
         try await s.step("Press Return under the strip: a new session") {
@@ -117,8 +117,8 @@ extension ScratchScenario {
         await s.shot("exited-with-error", of: window)
         try await run.requireWholeAtSmallest([ScratchStore.newSessionTitle, "Resume"], shot: "exited-at-smallest")
 
-        try await s.step("Press ⌘W: hidden, a red dot on the rail") {
-            try s.user.press("w", .command, in: window)
+        try await s.step("Click red: hidden, a red dot on the rail") {
+            try run.clickRed()
         } expect: {
             try run.requireHidden()
             let dot = try s.ui.railDot(of: ScratchStore.name, in: run.window)
@@ -149,8 +149,9 @@ extension ScratchScenario {
         } expect: {
             let content = try run.content()
             _ = try s.ui.label(didNotStart, in: window, inside: content)
-            guard case .didNotStart(let failure) = run.scratch.screen, case .exited = failure else {
-                throw ScenarioCheckFailure(expected: "the exit in the window", actual: "\(run.scratch.screen)")
+            guard case .didNotStart(let failure) = run.scratch.activeTab?.screen, case .exited = failure else {
+                let shown = String(describing: run.scratch.activeTab?.screen)
+                throw ScenarioCheckFailure(expected: "the exit in the window", actual: shown)
             }
             // The terminal may hear the code of the `login` wrapper, 0, instead of the program's.
             let reasons = ["exited", "exited with code 3"]
@@ -179,9 +180,8 @@ extension ScratchScenario {
             settings.agentPaths[.claude] = s.root.url.appending(path: "no-such-claude").path(percentEncoded: false)
             await s.app.store.appSettings.save(settings)
         }
-        try await run.finishTurn()
-        try await s.step("Click New") {
-            try s.user.press(try run.newButton())
+        try await s.step("Press ⌘T and 1: a new tab") {
+            try run.pickNewTab("1")
         } expect: {
             let content = try run.content()
             _ = try s.ui.label("claude not found", in: window, inside: content)
@@ -222,8 +222,8 @@ extension ScratchScenario {
             settings.agentPaths[.claude] = nil
             await s.app.store.appSettings.save(settings)
         }
-        try await s.step("Press ⌘W") {
-            try s.user.press("w", .command, in: window)
+        try await s.step("Click red") {
+            try run.clickRed()
         } expect: {
             try run.requireHidden()
         }
@@ -246,9 +246,8 @@ extension ScratchScenario {
             settings.scratch.folder = folder.path(percentEncoded: false)
             await s.app.store.appSettings.save(settings)
         }
-        try await run.finishTurn()
-        try await s.step("Click New") {
-            try s.user.press(try run.newButton())
+        try await s.step("Press ⌘T and 1: a new tab") {
+            try run.pickNewTab("1")
         } expect: {
             let content = try run.content()
             _ = try s.ui.label(didNotStart, in: window, inside: content)
@@ -292,20 +291,6 @@ extension ScratchScenario {
 }
 
 extension ScratchRun {
-    /// Takes the agent through a whole turn, so New has a session to leave behind, and waits for New to be on.
-    func finishTurn() async throws {
-        let agent = try agent()
-        try await s.prepare("The agent answers a question") {
-            send(.sessionStart, from: agent)
-            send(.userPromptSubmit, from: agent)
-            send(.stop, from: agent)
-        }
-        try await s.step("Look at the header: New on") {
-        } expect: {
-            try s.check(try newButton().isEnabled, "New on", got: "off")
-        }
-    }
-
     /// Ends `agent` as its `/exit` does, after it reported in: quiet, its last screen over the strip.
     func exit(_ agent: PaneModel) async throws {
         try await s.prepare("The agent has started") {
@@ -318,9 +303,8 @@ extension ScratchRun {
             _ = try s.ui.label("claude exited", in: scratchWindow, inside: content)
             _ = try s.ui.button(ScratchStore.newSessionTitle, in: scratchWindow, inside: content)
             _ = try s.ui.button("Resume", in: scratchWindow, inside: content)
-            try ScenarioCheckFailure.requireEqual(scratch.screen, .ended, "what the window shows")
+            try ScenarioCheckFailure.requireEqual(scratch.activeTab?.screen, .ended, "what the window shows")
             try s.check(try s.ui.terminal(of: agent).isDescendant(of: content), "its last screen shown", got: "gone")
-            try s.check(try newButton().isEnabled, "New on", got: "off")
             try requireStatus("exited", .idle)
             try requireOpen()
         }

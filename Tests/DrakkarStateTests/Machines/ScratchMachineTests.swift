@@ -8,8 +8,8 @@ import Testing
 
 @testable import DrakkarState
 
-/// The machine of the Scratch window: a new session on the server picked, through its host with the clean profile in
-/// its Scratch folder; the history of every machine with each session's machine; a server that does not answer.
+/// The tabs of the Scratch window on servers: an agent through its host with the clean profile in its Scratch folder, a
+/// shell in a session there; the history of every machine; a server that does not answer.
 @MainActor
 @Suite(.hangGuard)
 struct ScratchMachineTests {
@@ -57,14 +57,14 @@ struct ScratchMachineTests {
     }
 
     @Test(
-        "A server picked starts a new session there: its host runs the clean agent in its Scratch folder, in no workspace"
+        "A tab on a server starts a new session there: its host runs the clean agent in its Scratch folder, in no workspace"
     )
     func startsOnTheServerPicked() async throws {
         let log = HostCallLog()
         let fixture = try await fixture(log: log)
         let scratch = fixture.scratch
 
-        scratch.start(on: fixture.host)
+        let tab = scratch.newTab(.agent, on: fixture.host)
 
         #expect(await eventually { log.sent.contains { $0.method == RPCMethod.agentRun.name } })
         let call = try #require(log.sent.first { $0.method == RPCMethod.agentRun.name })
@@ -73,33 +73,136 @@ struct ScratchMachineTests {
         #expect(params.placement.workspace == nil)
         let home = try #require(fixture.harness.store.machines.reached[fixture.server.name]?.home)
         #expect(params.cwd == home.appending(path: ".drakkar-host/scratch/").path(percentEncoded: false))
-        let pane = try #require(scratch.pane)
+        let pane = try #require(tab.pane)
         #expect(params.placement.agentID == pane.agentID)
-        #expect(scratch.machine == fixture.host)
-        #expect(scratch.server?.host == fixture.host)
+        #expect(tab.machine == fixture.host)
+        #expect(tab.server?.host == fixture.host)
         // The in-process host launches no agents of its own: the window says why, in its words.
-        #expect(await eventually { if case .didNotStart(.refused) = scratch.screen { true } else { false } })
+        #expect(await eventually { if case .didNotStart(.refused) = tab.screen { true } else { false } })
         let saved = try #require(scratch.saved)
         #expect(saved.lastMachine == fixture.host)
         #expect(saved.sessions.first?.machine == fixture.host)
         #expect(saved.sessions.first?.id == pane.sessionID)
-        #expect(scratch.sessionMachines[try #require(pane.sessionID)] == fixture.host)
+        #expect(saved.tabs.map(\.machine) == [fixture.host])
     }
 
-    @Test("This Mac picked again starts the next session on this Mac in its own folder")
+    @Test(
+        "Use This Mac starts the tab's next session on this Mac in its own folder, where the next window's agent starts too"
+    )
     func backToThisMac() async throws {
         let fixture = try await fixture()
-        let scratch = fixture.scratch
-        scratch.start(on: fixture.host)
-        #expect(await eventually { scratch.server != nil })
+        let tab = fixture.scratch.newTab(.agent, on: fixture.host)
+        #expect(await eventually { tab.server != nil })
 
-        scratch.start(on: nil)
+        tab.startOnThisMac()
 
-        #expect(await eventually { scratch.pane?.command != nil })
-        #expect(scratch.server == nil)
-        #expect(scratch.machine == nil)
-        #expect(scratch.pane?.directory == Self.support.appending(path: "scratch", directoryHint: .isDirectory))
-        #expect(scratch.saved?.lastMachine == nil)
+        #expect(await eventually { tab.pane?.command != nil })
+        #expect(tab.server == nil)
+        #expect(tab.machine == nil)
+        #expect(tab.pane?.directory == Self.support.appending(path: "scratch", directoryHint: .isDirectory))
+        #expect(fixture.scratch.saved?.lastMachine == nil)
+        #expect(fixture.scratch.tabs.count == 1)
+    }
+
+    @Test("A shell on a server runs in a session of its host in the Scratch folder there, and the quit ends it")
+    func shellOnServer() async throws {
+        let fixture = try await fixture()
+        let terminals = fixture.server.terminals
+        let tab = fixture.scratch.newTab(.shell, on: fixture.host)
+
+        #expect(await eventually { tab.screen == .running })
+        let home = try #require(fixture.harness.store.machines.reached[fixture.server.name]?.home)
+        let folder = home.appending(path: ".drakkar-host/scratch/").path(percentEncoded: false)
+        #expect(terminals.opened.withLock { $0 } == [folder])
+        #expect(terminals.programs.withLock { $0 } == [nil])
+        #expect(tab.pane?.serverSession?.id == TerminalSessionID(rawValue: "s-1"))
+        #expect(fixture.scratch.lastMachine == nil)
+
+        await fixture.harness.store.serverAgents.endServerShells()
+        #expect(terminals.closed.withLock { $0 } == [TerminalSessionID(rawValue: "s-1")])
+    }
+
+    @Test("A shell that ends on its server closes its tab; one that ended with the server stays with its last screen")
+    func shellEnds() async throws {
+        let fixture = try await fixture()
+        let lost = fixture.scratch.newTab(.shell, on: fixture.host)
+        let left = fixture.scratch.newTab(.shell, on: fixture.host)
+        #expect(await eventually { lost.screen == .running && left.screen == .running })
+        let lostPane = try #require(lost.pane)
+        await fixture.server.attached.endWithMachine(lostPane.id, at: Date())
+        fixture.scratch.paneExited(lostPane, code: 1)
+        fixture.scratch.paneExited(try #require(left.pane), code: 1)
+        #expect(await eventually { fixture.scratch.tabs.count == 1 })
+        #expect(fixture.scratch.tabs.first === lost)
+    }
+
+    @Test("A shell its server refuses says why, and Try again opens it; closed while it opens, its session ends")
+    func shellRefused() async throws {
+        let fixture = try await fixture()
+        let terminals = fixture.server.terminals
+        terminals.refusal.withLock { $0 = .internal }
+        let tab = fixture.scratch.newTab(.shell, on: fixture.host)
+        #expect(await eventually { tab.screen == .didNotStart(.refused(ErrorText.of(HostError.internal))) })
+
+        terminals.refusal.withLock { $0 = nil }
+        tab.retry()
+        #expect(await eventually { tab.screen == .running })
+        fixture.scratch.close(tab)
+        #expect(await eventually { terminals.closed.withLock { $0 } == [TerminalSessionID(rawValue: "s-1")] })
+    }
+
+    @Test(
+        "An agent of a server whose sign-in expired starts once that is fine, however its tab opened; a shell at once"
+    )
+    func waitsForSignIn() async throws {
+        let log = HostCallLog()
+        let fixture = try await fixture(log: log)
+        let signIns = PlayedSignIns()
+        fixture.scratch.signIns = signIns
+        let runs = { log.sent.count { $0.method == RPCMethod.agentRun.name } }
+        fixture.scratch.agentTabOpened(on: fixture.host)
+        fixture.scratch.show()
+        let tab = try #require(fixture.scratch.activeTab)
+        #expect(tab.waitsForSignIn)
+        #expect(tab.status == .error)
+        #expect(tab.pane == nil)
+        let shell = fixture.scratch.newTab(.shell, on: fixture.host)
+        #expect(await eventually { shell.screen == .running })
+        #expect(runs() == 0)
+
+        signIns.isExpired = false
+        tab.retry()
+        #expect(!tab.waitsForSignIn)
+        #expect(await eventually { runs() == 1 })
+    }
+
+    @Test("A shell on a silent server says it is not connected; Try again waits for the server once more")
+    func shellOnSilentServer() async throws {
+        let fixture = try await fixture()
+        fixture.harness.store.machines.noteUnreached(fixture.server.name)
+        fixture.scratch.servers.wait = .milliseconds(50)
+        let tab = fixture.scratch.newTab(.shell, on: fixture.host)
+        #expect(await eventually { tab.screen == .didNotStart(.shellNotConnected) })
+        #expect(tab.pane == nil)
+        tab.retry()
+        #expect(tab.screen == .starting)
+        #expect(await eventually { tab.screen == .didNotStart(.shellNotConnected) })
+    }
+
+    @Test("What is told of a tab's agent goes to the host of its own machine")
+    func factsGoToItsMachine() async throws {
+        let log = HostCallLog()
+        let fixture = try await fixture(log: log)
+        let tab = fixture.scratch.newTab(.agent, on: fixture.host)
+        #expect(await eventually { if case .didNotStart(.refused) = tab.screen { true } else { false } })
+        let pane = try #require(tab.pane)
+        let agents = fixture.harness.store.serverAgents
+        #expect(
+            agents.placements(of: pane) === agents.serverPlacements(of: fixture.host, client: fixture.server.client)
+        )
+        let here = fixture.scratch.newTab(.agent, on: nil)
+        #expect(await eventually { here.pane?.command != nil })
+        #expect(agents.placements(of: try #require(here.pane)) === agents.agentPlacements)
     }
 
     @Test("The history lists every machine's sessions with their machine, a silent server's as it last told them")
@@ -115,7 +218,6 @@ struct ScratchMachineTests {
         }
         scratch.restore(
             ScratchState(
-                currentSession: "s-mac",
                 sessions: [
                     ScratchSessionRecord(id: "s-mac", folder: Self.notes),
                     ScratchSessionRecord(id: "s-dev", folder: serverFolder, machine: fixture.host),
@@ -128,7 +230,6 @@ struct ScratchMachineTests {
         #expect(rows.map(\.id) == ["s-mac", "s-dev"])
         #expect(rows.map(\.machine) == [nil, fixture.host])
         #expect(rows.map(\.title) == ["Flush DNS cache on macOS", "Why is apt locked"])
-        #expect(scratch.sessionMachines == ["s-dev": fixture.host, "s-gone": fixture.host])
 
         // The server stops answering: its session shows as it last told it.
         fixture.harness.store.machines.noteUnreached(fixture.server.name)
@@ -139,10 +240,13 @@ struct ScratchMachineTests {
         #expect(scratch.saved?.sessions.first { $0.id == "s-dev" }?.known?.title == "Why is apt locked")
 
         // A resume there waits for it a while, then says it is not connected.
-        scratch.serverWait = .milliseconds(50)
-        scratch.resume("s-dev")
-        #expect(await eventually { scratch.screen == .didNotStart(.notConnected) })
-        #expect(scratch.pane == nil)
+        scratch.servers.wait = .milliseconds(50)
+        scratch.open(session: "s-dev")
+        let tab = try #require(scratch.activeTab)
+        #expect(await eventually { tab.screen == .didNotStart(.notConnected) })
+        #expect(tab.pane == nil)
+        #expect(scratch.title(of: tab) == "Why is apt locked")
+        #expect(scratch.lastMachine == fixture.host)
     }
 
     @Test("A saved machine gone from the list starts the window on this Mac")
@@ -153,8 +257,50 @@ struct ScratchMachineTests {
 
         scratch.show()
 
-        #expect(await eventually { scratch.pane?.command != nil })
-        #expect(scratch.server == nil)
-        #expect(scratch.pane?.directory == Self.support.appending(path: "scratch", directoryHint: .isDirectory))
+        #expect(await eventually { scratch.activeTab?.pane?.command != nil })
+        #expect(scratch.activeTab?.server == nil)
+        #expect(
+            scratch.activeTab?.pane?.directory == Self.support.appending(path: "scratch", directoryHint: .isDirectory)
+        )
     }
+
+    @Test func scratchOpensTabsOnTheMachinePickedAndNamesTheServersOfItsHistory() {
+        let thisMac = MachineSummary(name: "This Mac", address: "MacBook", kind: .thisMac)
+        let dev1 = MachineSummary(name: "dev-1", address: "deploy@dev-1")
+        let requests = ScratchRequests()
+        let model = ScratchMachineModel(machines: MachinesModel(thisMac: thisMac, servers: [dev1]))
+        model.delegate = requests
+        model.openTab(.shell, on: "dev-1")
+        model.openTab(.agent, on: "This Mac")
+        #expect(requests.asked == [.newTab(.shell, on: "dev-1"), .newTab(.agent, on: "This Mac")])
+
+        let host = HostID(rawValue: "host-1")
+        model.names = [host: "dev-1"]
+        func row(on machine: HostID?) -> ScratchHistoryRow {
+            ScratchHistoryRow(id: "s-1", title: "Cron syntax", date: .distantPast, machine: machine)
+        }
+        #expect(model.server(of: row(on: host)) == dev1)
+        #expect(model.server(of: row(on: nil)) == nil)
+        #expect(model.server(of: row(on: HostID(rawValue: "gone"))) == nil)
+        // A program there while the server reconnects, is offline or updates; none while it answers.
+        #expect(ScratchMachineModel.link(whileRunningOn: .connecting) == .reconnecting)
+        #expect(ScratchMachineModel.link(whileRunningOn: .offline(since: "14:02")) == .detached(since: "14:02"))
+        #expect(ScratchMachineModel.link(whileRunningOn: .updating) == .updating)
+        #expect(ScratchMachineModel.link(whileRunningOn: .online) == nil)
+        #expect(ScratchMachineModel.link(whileRunningOn: .failed(.signInExpired)) == nil)
+    }
+}
+
+@MainActor
+private final class ScratchRequests: ScratchMachineDelegate {
+    var asked: [ScratchMachineRequest] = []
+
+    func perform(_ request: ScratchMachineRequest) { asked.append(request) }
+}
+
+@MainActor
+private final class PlayedSignIns: ScratchSignIns {
+    var isExpired = true
+
+    func isSignInExpired(on host: HostID) -> Bool { isExpired }
 }

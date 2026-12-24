@@ -375,6 +375,32 @@ struct AgentRunTests {
         await client.disconnect()
     }
 
+    @Test("A terminal opened in the Scratch folder makes it for its owner alone; one elsewhere makes no folder")
+    func terminalMakesScratchFolder() async throws {
+        let server = try Server()
+        defer { try? FileManager.default.removeItem(at: server.root) }
+        let (client, handshake) = try await server.connected()
+        let scratch = try #require(handshake.scratch)
+        let elsewhere = server.root.appending(path: "elsewhere").path(percentEncoded: false)
+        let size = TerminalSize(cols: 100, rows: 30)
+
+        _ = try await client.call(
+            .terminalOpen,
+            TerminalOpenParams(cwd: elsewhere, command: nil, environment: [:], size: size)
+        )
+        #expect(!FileManager.default.fileExists(atPath: elsewhere))
+        #expect(!FileManager.default.fileExists(atPath: scratch))
+
+        _ = try await client.call(
+            .terminalOpen,
+            TerminalOpenParams(cwd: scratch, command: nil, environment: [:], size: size)
+        )
+        let attributes = try FileManager.default.attributesOfItem(atPath: scratch)
+        #expect(attributes[.type] as? FileAttributeType == .typeDirectory)
+        #expect(attributes[.posixPermissions] as? Int == 0o700)
+        await client.disconnect()
+    }
+
     @Test("Scratch's tools go to a pane whose agent's terminal was made, until the pane is gone")
     func scratchToolsFollowThePane() async throws {
         let server = try Server()

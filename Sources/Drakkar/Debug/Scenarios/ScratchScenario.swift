@@ -7,16 +7,17 @@ import DrakkarState
 import DrakkarUI
 import Foundation
 
-/// The Scratch window beside a project window, with the stand-in claude in it.
+/// The Scratch window beside a project window, with one tab of the stand-in claude in it.
 ///
-/// ⌘J opens it beside a project that does not change, the keyboard in its terminal, with Drakkar's server but no flows or copies.
-/// Hidden at once, it leaves the agent starting behind it. Esc goes to the agent and the window stays. ⌘W, red and the
-/// rail's icon hide it and the agent goes on; hidden, its status is on the rail and its notice opens it. ⌘J in the
-/// window with the keyboard hides it, elsewhere it only asks for the keyboard. A project goes on beside it, and the
-/// project's commands do not reach it from Scratch. Under a
-/// dialog of its own nothing hides it. New and the history ask only while the agent is busy. Its frame outlives
-/// hiding. `/exit`, an exit with an error, an exit while starting, no program and no folder each show what can be
-/// done about it. With no project window left, and with no other window at all, it stays and ⌘J works.
+/// Its tabs are of ``ScratchTabsScenario``.
+///
+/// ⌘J opens it beside a project that does not change, the keyboard in its terminal, with Drakkar's server but no flows
+/// or copies. Hidden at once, it leaves the agent starting behind it. Esc goes to the agent and the window stays. Red
+/// and the rail's icon hide it and the agent goes on; hidden, its status is on the rail and its notice opens it. ⌘J in
+/// the window with the keyboard hides it, elsewhere it only asks for the keyboard. A project goes on beside it, and the
+/// project's commands do not reach it from Scratch. Its frame outlives hiding. `/exit`, an exit with an error, an exit
+/// while starting, no program and no folder each show what can be done about it. With no project window left, and with
+/// no other window at all, it stays and ⌘J works.
 ///
 /// A scenario's app is never active, so its windows never become key or main and a press goes straight to the window
 /// it names. This scenario therefore does not prove the key state, the main window, the window's level or first
@@ -41,7 +42,7 @@ enum ScratchScenario {
             "Sources/DrakkarState/Agents/AgentRuns+Start.swift",
             "Sources/DrakkarServices/Claude/ClaudeLauncher.swift",
             "Sources/DrakkarHost/Claude/AgentFiles/HookSettings.swift",
-            "Sources/Drakkar/Debug/Scenarios/ScratchScenario+Sessions.swift",
+            "Sources/Drakkar/Debug/Scenarios/ScratchScenario+Place.swift",
             "Sources/Drakkar/Debug/Scenarios/ScratchScenario+Windows.swift",
             "Sources/Drakkar/Debug/Scenarios/ScratchScenario+Failures.swift",
             "Sources/Drakkar/Debug/Scenarios/ScratchProbes.swift",
@@ -50,10 +51,10 @@ enum ScratchScenario {
         summary:
             "⌘J opens the Scratch window beside an unchanged project, the keyboard in its terminal, no tools of "
             + "Drakkar in its start; hidden at once, the agent still starts behind it; Esc reaches the agent and "
-            + "keeps the window; ⌘W, red and the rail's icon hide it, "
+            + "keeps the window; red and the rail's icon hide it, "
             + "the agent goes on with a dot on the rail, its notice opens it; ⌘J hides only the window with the "
-            + "keyboard; the project goes on beside it and its commands stay out of Scratch; under a dialog nothing "
-            + "hides it; New and the history ask only when busy; its frame outlives hiding; /exit and an exit with an "
+            + "keyboard; the project goes on beside it and its commands stay out of Scratch; its frame outlives "
+            + "hiding; /exit and an exit with an "
             + "error leave a strip with New session and Resume; an exit while starting, no program and no folder each "
             + "say so and offer the way out; it stays with Welcome and with no other window, and ⌘J works there"
     ) { s in
@@ -65,8 +66,6 @@ enum ScratchScenario {
         try await hiding(run)
         try await workingOutOfSight(run)
         try await besideTheProject(run)
-        let earlier = try await newSession(run)
-        try await history(run, earlier: earlier)
         try await placeAndSize(run)
         try await exitAfterStart(run)
         try await exitWithError(run)
@@ -85,13 +84,13 @@ enum ScratchScenario {
     /// Hidden as soon as it opens, the window leaves the agent on its way up: it starts behind the hidden window, or
     /// it would stay "starting", keeping the Mac awake and Quit asking, until the next show.
     private static func startingWhileHidden(_ run: ScratchRun) async throws {
-        let (s, window, scratchWindow) = (run.s, run.window, run.scratchWindow)
-        try await s.step("Press ⌘J and at once ⌘W: the window hides, the agent starts behind it") {
+        let (s, window) = (run.s, run.window)
+        try await s.step("Press ⌘J and at once red: the window hides, the agent starts behind it") {
             try s.user.press("j", .command, in: window)
             try await run.waitForWindow(onScreen: true)
-            try s.user.press("w", .command, in: scratchWindow)
+            try run.clickRed()
             try await run.waitForWindow(onScreen: false)
-            if run.scratch.pane?.command != nil {
+            if run.scratch.activeTab?.pane?.command != nil {
                 s.note("The agent had its command before the window hid: this run saw no start behind it.")
             }
         } expect: {
@@ -163,12 +162,10 @@ enum ScratchScenario {
         }
         await s.shot("idle", of: scratchWindow)
 
-        try await s.step("Click the list of sessions: this one, nothing earlier; New is off") {
+        try await s.step("Click the earlier sessions: none") {
             try s.user.press(try run.historyButton())
         } expect: {
-            _ = try s.ui.menuItem(ScratchStore.newSessionTitle, in: scratchWindow)
             _ = try s.ui.menuItem("No earlier sessions", in: scratchWindow)
-            try s.check(!(try run.newButton().isEnabled), "New off", got: "on")
         }
         await s.shot("history-empty", of: scratchWindow)
 
@@ -230,7 +227,7 @@ enum ScratchScenario {
 
     // MARK: - Hiding
 
-    /// ⌘W, red and the rail's icon hide the window whoever has the keyboard, ⌘J only when the window has it; the
+    /// Red and the rail's icon hide the window whoever has the keyboard, ⌘J only when the window has it; the
     /// agent goes on through all of them.
     private static func hiding(_ run: ScratchRun) async throws {
         let (s, window, scratchWindow, project) = (run.s, run.window, run.scratchWindow, run.project)
@@ -238,14 +235,14 @@ enum ScratchScenario {
         let terminal = try s.ui.terminal(of: agent)
         let process = try s.found(terminal.foregroundProcessID, "the agent's process")
         let requireAgentAlive = {
-            try s.check(run.scratch.pane === agent, "the same agent", got: "another")
+            try s.check(run.scratch.activeTab?.pane === agent, "the same agent", got: "another")
             try s.check(agent.exit == nil, "the agent running", got: "ended")
             try s.check(s.disk.isRunning(process), "its process alive", got: "gone")
             try ScenarioCheckFailure.requireEqual(terminal.foregroundProcessID, process, "its process")
         }
 
-        try await s.step("Press ⌘W in the window: it hides, the agent goes on, the project keeps its tab") {
-            try s.user.press("w", .command, in: scratchWindow)
+        try await s.step("Click the red button: it hides, the agent goes on, the project keeps its tab") {
+            try run.clickRed()
         } expect: {
             try run.requireHidden()
             try requireAgentAlive()
@@ -280,8 +277,8 @@ enum ScratchScenario {
             try s.check(!other.contains(scratchKeys), "nothing of it at the project's agent", got: s.tail(other))
         }
 
-        try await s.step("Click the red button: it hides, the agent goes on") {
-            try run.clickRed()
+        try await s.step("Click the Scratch icon on the rail: the window in front hides") {
+            try s.user.press(try s.ui.railButton(ScratchStore.name, in: window))
         } expect: {
             try run.requireHidden()
             try requireAgentAlive()
@@ -353,7 +350,8 @@ enum ScratchScenario {
 
         try await QuitBusyScenario.pressQuit("Press ⌘Q: Quit Drakkar? counts the hidden agent", in: window, s: s) {
             let dialog = try s.ui.requireDialog(QuitBusyScenario.question, in: window)
-            _ = try s.ui.label(ScratchStore.name, in: window, inside: dialog)
+            let name = run.scratch.title(of: try s.found(run.scratch.activeTab, "the tab"))
+            _ = try s.ui.label(name, in: window, inside: dialog)
             _ = try s.ui.label("scratch", in: window, inside: dialog)
             try s.ui.statusDot("working", in: window, inside: dialog)
         }
@@ -372,7 +370,7 @@ enum ScratchScenario {
             try s.user.press("j", .command, in: window)
         } expect: {
             try run.requireOpen()
-            try s.check(run.scratch.pane === agent, "the same agent", got: "another")
+            try s.check(run.scratch.activeTab?.pane === agent, "the same agent", got: "another")
             let now = try s.ui.terminal(of: agent).foregroundProcessID
             try ScenarioCheckFailure.requireEqual(now, process, "its process")
             let screen = try s.ui.screen(of: agent)
@@ -384,15 +382,15 @@ enum ScratchScenario {
         try await s.prepare("The agent asks to run Bash, in sight") {
             run.send(.permissionRequest, from: agent, tool: "Bash")
         }
-        try await s.step("Look at the header: needs you, no notice") {
+        try await s.step("Look at the tab: needs you, no notice") {
         } expect: {
             try run.requireStatus("needs you", AgentStatus.needsYou.dotStyle)
             try s.check(s.app.store.notices.isEmpty, "no notice while the window is in sight", got: "a notice")
         }
         await s.shot("needs-you", of: scratchWindow)
 
-        try await s.step("Press ⌘W in the window: it hides") {
-            try s.user.press("w", .command, in: scratchWindow)
+        try await s.step("Click the red button: it hides") {
+            try run.clickRed()
         } expect: {
             try run.requireHidden()
         }

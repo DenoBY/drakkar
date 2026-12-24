@@ -230,7 +230,11 @@ extension AgentRuns {
         if event.subagentID == nil { followTurn(event, of: pane) }
         if before.isBusy { endTurn(of: pane) }
         if let sessionBefore, pane.sessionID != sessionBefore { followSession(of: pane, from: sessionBefore) }
-        if let place = agent.place { followInProject(event, of: place) }
+        if let place = agent.place {
+            followInProject(event, of: place)
+        } else if let tab = scratch.tab(of: pane) {
+            pane.readSessionTitle(after: event) { scratch.servers.sessions(of: tab.machine) }
+        }
         followSubagentCopies(event)
         followShell(of: pane, wasInShell: wasInShell)
         statusChanged(of: agent, from: before)
@@ -313,10 +317,9 @@ extension AgentRuns {
         project.noteUnseen(after, of: tab, from: pane)
     }
 
-    /// Rings the rail's dot of the Scratch agent, as for an agent of a tab.
     func scratchStatusChanged(of pane: PaneModel, from before: AgentStatus) {
         reportStatus(of: pane, from: before) {
-            if !takesEarlierNotice { scratch.noteUnseen(of: pane, from: before) }
+            if !takesEarlierNotice { scratch.tab(of: pane)?.noteUnseen(from: before) }
         }
     }
 
@@ -362,6 +365,15 @@ extension AgentRuns {
     /// tab closed with its folder; the pane's own turn has it already, or needs it no more.
     func tellTurn(_ fact: AgentTurnFact, of pane: PaneModel) {
         serverAgents.placements(of: pane).tell(fact, of: pane.agentID)
+    }
+
+    /// The agent the user typed in the shell of `pane` is gone, even if it never said goodbye: the pane is a plain shell
+    /// again.
+    func agentLeftShell(of pane: PaneModel) {
+        endSubagentSessions(of: [pane])
+        pane.leaveShell()
+        tellTurn(.shellLeft, of: pane)
+        scheduleSave()
     }
 
     /// The process of the agent in `pane` ended with `code`: its turn takes the exit, and the host is told.

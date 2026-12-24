@@ -35,6 +35,11 @@ enum RunningPrograms {
         return parts
     }
 
+    static func askingHint(isAgentBusy: Bool, programs: TabPrograms?) -> String? {
+        if isAgentBusy { return "Asks first: its agent is busy" }
+        return programs.map { "Asks first: \(phrase($0)) \($0.count == 1 ? "is" : "are") running" }
+    }
+
     /// The phrase as plain text, for a tooltip.
     static func phrase(_ programs: TabPrograms) -> String {
         parts(programs).map(\.text).joined()

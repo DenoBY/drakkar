@@ -459,6 +459,7 @@ enum SiteShotsScenario {
         },
         Shot(id: "scratch", seconds: 14, in: \.scratch) { site, s in
             try await openScratch(site, s: s)
+            try await openShellBesideScratchAgent(site, s: s)
             try await askInScratch(scratchHistory, site, s: s)
         } play: { site, s in
             try await pause(1)
@@ -1501,13 +1502,13 @@ enum SiteShotsScenario {
             try s.user.press("j", .command, in: site.window)
         } expect: {
             try s.check(scratch.isShown && site.scratch.isVisible, "the Scratch window on screen", got: "hidden")
-            _ = try s.found(scratch.pane, "the Scratch agent")
+            _ = try s.found(scratch.activeTab?.pane, "the Scratch agent")
         }
         try await s.prepare("The user makes Scratch \(Int(size.width))×\(Int(size.height))") {
             site.scratch.setFrame(NSRect(origin: site.scratch.frame.origin, size: size), display: true)
             site.scratch.contentView?.layoutSubtreeIfNeeded()
         }
-        let pane = try s.found(scratch.pane, "the Scratch agent")
+        let pane = try s.found(scratch.activeTab?.pane, "the Scratch agent")
         try await trustFolder(of: pane, named: "Scratch", in: site.scratch, s: s)
         try await s.step("Wait for claude's prompt in Scratch", within: .seconds(60)) {
         } expect: {
@@ -1518,10 +1519,26 @@ enum SiteShotsScenario {
         }
     }
 
+    private static func openShellBesideScratchAgent(_ site: Site, s: ScenarioContext) async throws {
+        let scratch = s.app.store.scratch
+        try await s.step("Press ⌘T in Scratch and pick Shell", within: .seconds(30)) {
+            try s.user.press("t", .command, in: site.scratch)
+            s.user.pressInFocus("2", [], in: site.scratch)
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(scratch.tabs.map(\.kind), [.agent, .shell], "the tabs of Scratch")
+            try s.check(scratch.activeTab?.pane?.command != nil, "the shell running", got: "nothing")
+        }
+        try await s.step("Press ⇧⌘[: back on claude") {
+            try s.user.press("{", .command, in: site.scratch)
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(scratch.activeTab?.kind, .agent, "the tab in front")
+        }
+    }
+
     /// Types `question` to the claude in Scratch, as the user does, and waits for its answer.
     private static func askInScratch(_ question: String, _ site: Site, s: ScenarioContext) async throws {
         let scratch = s.app.store.scratch
-        let pane = try s.found(scratch.pane, "the Scratch agent")
+        let pane = try s.found(scratch.activeTab?.pane, "the Scratch agent")
         try await s.step("Type “\(question)” in Scratch and press Return", within: .seconds(30)) {
             let terminal = try s.ui.terminal(of: pane)
             for character in question {

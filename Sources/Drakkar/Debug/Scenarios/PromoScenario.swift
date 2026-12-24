@@ -418,7 +418,7 @@ enum PromoScenario {
             try s.user.press("j", .command, in: window)
         } expect: {
             try s.check(scratch.isShown && panel.isVisible, "the Scratch window on screen", got: "hidden")
-            _ = try s.found(scratch.pane, "the Scratch agent")
+            _ = try s.found(scratch.activeTab?.pane, "the Scratch agent")
         }
         try await s.prepare("The user makes Scratch smaller, over the middle of the window") {
             let main = window.frame
@@ -429,7 +429,7 @@ enum PromoScenario {
             let kept = ScratchWindowSavedFrame(x: origin.x, y: origin.y, width: frame.width, height: frame.height)
             s.app.store.panels.moveScratchWindow(to: kept)
         }
-        let pane = try s.found(scratch.pane, "the Scratch agent")
+        let pane = try s.found(scratch.activeTab?.pane, "the Scratch agent")
         try await s.step("Wait for claude's prompt in Scratch", within: .seconds(30)) {
         } expect: {
             let screen = try s.ui.screen(of: pane)

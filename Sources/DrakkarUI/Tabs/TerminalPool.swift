@@ -8,8 +8,8 @@ import DrakkarTerminal
 ///
 /// A pane's terminal survives tab switches, "Keep running in the background" and moving its
 /// project to another window. It is released when its pane leaves the store, which stops the
-/// process, or replaced when the pane starts a new process (Restart, Open shell here). The Scratch
-/// agent's pane is in no project: it counts for as long as it is that agent's current one, an Inbox session's and a
+/// process, or replaced when the pane starts a new process (Restart, Open shell here). A Scratch
+/// tab's pane is in no project: it counts for as long as it is that tab's current one, an Inbox session's and a
 /// host's log's for as long as they live.
 @MainActor
 package final class TerminalPool: PaneTerminals, LocalForegrounds {
@@ -60,7 +60,7 @@ package final class TerminalPool: PaneTerminals, LocalForegrounds {
         }
     }
 
-    /// The terminal of the Scratch agent's `pane`, created for its process; `nil` until there is something to run.
+    /// The terminal of a Scratch tab's `pane`, created for its process; `nil` until there is something to run.
     package func scratchTerminal(for pane: PaneModel) -> TerminalView? {
         makeTerminal(for: pane) { [weak self, weak pane] event in
             guard let self, let pane else { return }
@@ -178,6 +178,10 @@ package final class TerminalPool: PaneTerminals, LocalForegrounds {
             store.scratchTerminal.paneDidNotStart(pane, at: Date())
         case .childExited(let code, _):
             store.scratchTerminal.paneExited(pane, code: Int32(truncatingIfNeeded: code))
+        case .commandFinished:
+            store.scratchTerminal.commandFinished(in: pane)
+        case .closeRequested:
+            store.scratchTerminal.paneRequestedClose(pane)
         default:
             handleScreenEvent(event, pane: pane)
         }

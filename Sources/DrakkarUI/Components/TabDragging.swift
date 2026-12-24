@@ -1,7 +1,7 @@
 import AppKit
 
 /// A tab being dragged along a row of tabs to a new place: a project's tab strip, the title bar's project tabs.
-struct TabDrag<Tab: AnyObject> {
+struct TabDrag<Tab> {
     let tab: Tab
     /// Where along the tab the mouse holds it.
     let grip: CGFloat
@@ -57,14 +57,24 @@ struct TabDrag<Tab: AnyObject> {
 }
 
 /// A tab just dropped and where every tab was seen as it was let go, for the slide into their places.
-struct TabLanding<Tab: AnyObject> {
+struct TabLanding<Tab> {
     let tab: Tab
-    private let shown: [ObjectIdentifier: CGFloat]
+    private let shown: [AnyHashable: CGFloat]
+    private let key: (Tab) -> AnyHashable
 
     /// Notes `tab` dropped, the left edge of every tab as seen in `shown`.
-    init(tab: Tab, shown: [(tab: Tab, x: CGFloat)]) {
+    init(tab: Tab, shown: [(tab: Tab, x: CGFloat)]) where Tab: AnyObject {
+        self.init(tab: tab, shown: shown) { ObjectIdentifier($0) }
+    }
+
+    init(tab: Tab, shown: [(tab: Tab, x: CGFloat)]) where Tab: Hashable {
+        self.init(tab: tab, shown: shown) { $0 }
+    }
+
+    private init(tab: Tab, shown: [(tab: Tab, x: CGFloat)], key: @escaping (Tab) -> AnyHashable) {
         self.tab = tab
-        self.shown = Dictionary(shown.map { (ObjectIdentifier($0.tab), $0.x) }) { first, _ in first }
+        self.key = key
+        self.shown = Dictionary(shown.map { (key($0.tab), $0.x) }) { first, _ in first }
     }
 
     /// Slides each of `views`, the button of `tab(view)`, from where it was seen into its frame, where it already is.
@@ -72,7 +82,7 @@ struct TabLanding<Tab: AnyObject> {
     /// Nothing waits for the slide: in a window off the current Space or on a sleeping display it never runs.
     func slide<View: NSView>(_ views: [View], tab: (View) -> Tab?) {
         for view in views {
-            guard let shownTab = tab(view), let x = shown[ObjectIdentifier(shownTab)], x != view.frame.minX
+            guard let shownTab = tab(view), let x = shown[key(shownTab)], x != view.frame.minX
             else { continue }
             let slide = CABasicAnimation(keyPath: "position.x")
             slide.isAdditive = true
