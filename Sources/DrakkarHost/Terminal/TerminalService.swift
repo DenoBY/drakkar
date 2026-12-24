@@ -9,6 +9,7 @@ struct TerminalService: CallService {
     let attachments: Attachments
     /// Where the agents of the panes whose terminals it opens work.
     let places: AgentPlaces
+    let scratch: ScratchFolder?
 
     var group: String { "terminal" }
 
@@ -66,6 +67,7 @@ struct TerminalService: CallService {
     /// Opens a terminal, its pane placed first: the agent its shell runs may send a hook before the answer goes.
     private func open(_ params: TerminalOpenParams) async throws -> TerminalLaunch {
         if let placement = params.placement { places.place(placement) }
+        if let folder = params.cwd { try scratch?.make(for: folder) }
         return try await terminals.open(params)
     }
 

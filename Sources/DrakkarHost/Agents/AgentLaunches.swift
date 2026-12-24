@@ -50,19 +50,10 @@ struct AgentLaunches: Sendable {
         var scratchFolder: String?
         if case .clean = params.profile {
             guard written.cleanSettings != nil else { throw .internal }
-            let scratch = setup.scratch
-            if params.placement.workspace == nil, Self.samePath(params.cwd, scratch.path(percentEncoded: false)) {
+            let scratch = ScratchFolder(url: setup.scratch)
+            if params.placement.workspace == nil, try scratch.make(for: params.cwd) {
                 bound = .scratch
-                scratchFolder = scratch.path(percentEncoded: false)
-                do {
-                    try FileManager.default.createDirectory(
-                        at: scratch,
-                        withIntermediateDirectories: true,
-                        attributes: [.posixPermissions: 0o700]
-                    )
-                } catch {
-                    throw .internal
-                }
+                scratchFolder = scratch.path
             }
         } else if let project = params.placement.workspace?.project {
             pluginFolder = await engine.flowPluginFolder(ofProject: project)
@@ -101,11 +92,6 @@ struct AgentLaunches: Sendable {
             agentID: params.placement.agentID
         )
         return try HostAgentLaunch.terminal(for: params, parts: parts)
-    }
-
-    /// True when `path` and `other` name the same folder, whatever slash ends them.
-    private static func samePath(_ path: String, _ other: String) -> Bool {
-        PathKey.plain(path) == PathKey.plain(other)
     }
 
     /// True when the session `params` resumes or forks is only in the folder named after its workspace's id.
