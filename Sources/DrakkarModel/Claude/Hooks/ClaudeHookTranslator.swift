@@ -94,8 +94,19 @@ package struct ClaudeHookTranslator: Sendable {
                 subagentID: event.subagentID,
                 receivedAt: event.receivedAt,
                 cwd: event.cwd,
+                worktreeAdd: Self.worktreeAdd(of: event),
                 kind: $0
             )
+        }
+    }
+
+    private static func worktreeAdd(of event: ClaudeHookEvent) -> WorktreeAddCommand? {
+        guard event.toolName == "Bash", let command = event.toolInput?.command, WorktreeAddCommand.matches(command)
+        else { return nil }
+        switch event.name {
+        case .preToolUse: return .started
+        case .postToolUse, .postToolUseFailure: return .ended
+        default: return nil
         }
     }
 

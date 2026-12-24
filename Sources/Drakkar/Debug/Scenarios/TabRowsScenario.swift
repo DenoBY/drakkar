@@ -40,6 +40,8 @@ enum TabRowsScenario {
             "Sources/DrakkarUI/Workspaces/WorkspacesSidebar+Worktrees.swift",
             "Sources/DrakkarState/Agents/AgentRuns+StatusLine.swift",
             "Sources/DrakkarState/Project/AgentCopies/AgentCopies+Owners.swift",
+            "Sources/DrakkarState/Project/AgentCopies/WorktreeAdds.swift",
+            "Sources/DrakkarModel/Worktrees/WorktreeAddCommand.swift",
             "Sources/DrakkarState/Project/AgentCopies/AgentCopies+Subagents.swift",
             "Sources/DrakkarState/Agents/AgentRuns+Subagents.swift",
             "Sources/DrakkarState/Project/AgentCopies/AgentCopies+Clean.swift",
@@ -54,7 +56,7 @@ enum TabRowsScenario {
         summary:
             "The context meter and an agent's copies stand under the tab they belong to once there are two tabs; "
             + "a copy worktree-create makes stands under its tab from its first appearance, never under YOUR BRANCH "
-            + "before its marker; with one tab, under YOUR BRANCH; a row's right click opens its tab's menu, whose "
+            + "before its marker, and so does one its claude adds with git worktree add; with one tab, under YOUR BRANCH; a row's right click opens its tab's menu, whose "
             + "Rename tab… renames it in the row"
     ) { s in
         let repo = try await s.prepare("Make shop") {
@@ -233,6 +235,7 @@ enum TabRowsScenario {
         await s.shot("sidebar-grid", of: window)
 
         try await hookCopyUnderItsTab(repo: repo, window: window, project: project, second: second, s: s)
+        try await commandCopyUnderItsTab(repo: repo, window: window, second: second, s: s)
 
         try await s.step("Right-click the second tab") {
             try s.user.rightClick(try s.ui.tabStrip(in: window).tabs[1])
@@ -251,8 +254,8 @@ enum TabRowsScenario {
             let rows = tabRows(in: window, s: s)
             try s.check(rows.isEmpty, "no tab rows with one tab", got: "\(rows.count)")
             let group = try s.found(
-                groupRows("3 agent worktrees", in: window, s: s).first,
-                "the ⑂ 3 agent worktrees row"
+                groupRows("4 agent worktrees", in: window, s: s).first,
+                "the ⑂ 4 agent worktrees row"
             )
             let main = frame(of: try mainRow(in: window, s: s))
             try s.check(
@@ -504,6 +507,46 @@ enum TabRowsScenario {
     private static func icons(in row: NSView) -> [NSView] {
         UIProbe.subtree(row).filter { $0 is IconView && !$0.isHidden }
             .sorted { frame(of: $0).minX < frame(of: $1).minX }
+    }
+
+    private static func commandCopyUnderItsTab(
+        repo: URL,
+        window: NSWindow,
+        second: PaneModel,
+        s: ScenarioContext
+    ) async throws {
+        let session = try s.found(second.sessionID, "the second claude's session")
+        func tell(_ name: ClaudeHookEvent.Name) {
+            s.app.store.handle(
+                ClaudeHookEvent(
+                    name: name,
+                    sessionID: session,
+                    agentID: second.agentID,
+                    toolName: "Bash",
+                    toolInput: .init(command: "git worktree add -b by-hand .claude/worktrees/by-hand")
+                )
+            )
+        }
+        try await s.prepare("The second claude runs git worktree add, which Drakkar's hook does not see") {
+            tell(.preToolUse)
+            let copy = repo.appending(path: ".claude/worktrees/by-hand", directoryHint: .isDirectory)
+            _ = try await s.disk.git(
+                ["worktree", "add", "-q", "-b", "by-hand", copy.path(percentEncoded: false), "HEAD"],
+                in: repo
+            )
+            tell(.postToolUse)
+            s.app.store.handle(ClaudeHookEvent(name: .stop, sessionID: session, agentID: second.agentID))
+        }
+        try await s.step("Look at the second tab") {
+        } expect: {
+            let row = frame(of: try s.found(tabRows(in: window, s: s).dropFirst().first, "the second tab's row"))
+            let isUnderIt = groupRows("3 agent worktrees", in: window, s: s).contains {
+                abs(frame(of: $0).maxY - row.minY) < 1
+            }
+            try s.check(isUnderIt, "the ⑂ 3 agent worktrees row right under the second tab", got: "not there")
+            _ = try s.ui.sidebarButton("by-hand", in: window)
+        }
+        await s.shot("command-copy-under-tab", of: window)
     }
 
     /// Makes a copy as the `worktree-create` hook does, then commits a file in it so nothing removes it.

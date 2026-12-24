@@ -186,6 +186,7 @@ extension ProjectWorktrees {
             let parent = displayParent(of: entry, in: inventory, workspaces: lists.workspaces)
             let shownParent: URL? = if case .agent = entry.kind { parent } else { nil }
             if let model = listedModel(for: entry, parent: shownParent, known: known, savedNames: savedNames) {
+                if entry.marker == nil { agentCopies.nameMaker(ofUnmarked: model) }
                 lists.add(model, parent: parent)
             }
         }
@@ -200,6 +201,7 @@ extension ProjectWorktrees {
         lists.workspaces = keepingOrder(lists.workspaces)
         publish(lists)
         agentCopies.recheckCopiesHolding(goneFrom: before, listed: listed)
+        agentCopies.forgetMakers(ofCopiesNotIn: listed)
         tabState.placeUnplacedLayouts(listed: listed)
         forgetGoneNames(savedNames, keeping: Set(model.workspaces.map { PathKey.normalized($0.path) }))
     }

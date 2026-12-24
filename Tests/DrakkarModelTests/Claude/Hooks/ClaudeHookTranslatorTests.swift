@@ -487,4 +487,20 @@ struct SessionCronTranslatorTests {
         #expect(try line("@README.md [Image #1]") == nil)
         #expect(try line(String(repeating: "word ", count: 100))?.count == 200)
     }
+
+    @Test("A Bash call that adds a worktree is told as it starts and ends, no other call or tool is")
+    func worktreeAdds() throws {
+        let translator = Translator()
+        func told(_ name: String, _ tool: String, _ command: String) throws -> WorktreeAddCommand? {
+            let fields = #""tool_name":"\#(tool)","tool_input":{"command":"\#(command)"}"#
+            return try translator.translate(Self.hook(name, fields))?.worktreeAdd
+        }
+        let add = "cd web && git -C .. worktree   add -b fix ../fix main"
+        #expect(try told("PreToolUse", "Bash", add) == .started)
+        #expect(try told("PostToolUse", "Bash", add) == .ended)
+        #expect(try told("PostToolUseFailure", "Bash", add) == .ended)
+        #expect(try told("PermissionRequest", "Bash", add) == nil)
+        #expect(try told("PreToolUse", "Bash", "git worktree list && git add .") == nil)
+        #expect(try told("PreToolUse", "Monitor", add) == nil)
+    }
 }
