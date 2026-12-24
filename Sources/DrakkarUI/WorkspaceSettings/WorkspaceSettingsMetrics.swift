@@ -3,13 +3,11 @@ import SwiftUI
 
 /// Sizes of Workspace settings: a 470-wide card, title row 44 tall, fields of a part 14 apart, Committed select
 /// 120×26, fields `padding: 7px 10px` with 19-point lines, copy rows 28 tall.
-///
-/// The card is 880 wide in two columns, FILES and COMMANDS 340 wide, while the window holds it.
 package enum WorkspaceSettingsMetrics {
     static let width = Scale.length(470)
     /// The wide card: the copy list at the left, a divider, the column of the machine's settings at the right.
     static let wideWidth = Scale.length(880)
-    static let machineColumnWidth = Scale.length(340)
+    static let machineColumnWidth = Scale.length(370)
     static let titleHeight: CGFloat = DesignTokens.Size.s44
     /// Between the fields of a part.
     static let fieldGap: CGFloat = DesignTokens.Space.s14
