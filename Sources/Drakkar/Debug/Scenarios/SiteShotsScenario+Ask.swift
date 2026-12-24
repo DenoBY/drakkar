@@ -20,10 +20,11 @@ extension SiteShotsScenario {
     ///
     /// Lines 19–20 of app.py are selected, ⇧⌘A, the question typed and sent with ↵, the answer streamed, and its
     /// first link followed to that line of store.py's diff in the same preview tab; the picture is where it leads.
-    /// Ask comes under the Changes panel, which stays open.
+    /// Ask has the right column to itself, the Changes panel closed.
     static let askShot = Shot(id: "ask", seconds: 12) { site, s in
         try await closeSettings(s: s)
         try await showReview(site, s: s)
+        try await setChangesPanel(shown: false, site, s: s)
         try await setAskPanel(shown: false, site, s: s)
     } play: { site, s in
         try await selectCountLines(site, s: s)
@@ -54,6 +55,7 @@ extension SiteShotsScenario {
             try await typeInAsk(askQuestion, in: site.window, s: s)
             try await sendAskQuestion(site, s: s)
         }
+        try await setChangesPanel(shown: true, site, s: s)
         try await showChangedFile("bookmarks/app.py", site, s: s)
         try await s.step("Wait for the diff of bookmarks/app.py") {
         } expect: {
@@ -76,6 +78,20 @@ extension SiteShotsScenario {
         try await typeInAsk(askFollowUp, in: site.window, s: s)
     }
     .uncoveredForPicture()
+
+    private static func setChangesPanel(shown: Bool, _ site: Site, s: ScenarioContext) async throws {
+        guard site.project.viewState.isChangesPanelShown != shown else { return }
+        try await s.step("Click Changes on the right rail") {
+            try s.user.press(try s.ui.railButton("Changes", in: site.window))
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(
+                site.project.viewState.isChangesPanelShown,
+                shown,
+                "the Changes panel shown"
+            )
+            if shown { _ = try s.ui.changedFileRow("bookmarks/app.py", in: site.window) }
+        }
+    }
 
     /// Shows or hides the Ask panel, as its button on the right rail does.
     private static func setAskPanel(shown: Bool, _ site: Site, s: ScenarioContext) async throws {
