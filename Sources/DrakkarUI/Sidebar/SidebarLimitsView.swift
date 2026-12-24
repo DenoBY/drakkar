@@ -7,7 +7,7 @@ private enum SidebarLimitsMetrics {
     static let paddingY: CGFloat = DesignTokens.Space.s8
     static let paddingX: CGFloat = Metrics.sidebarPadding + DesignTokens.Space.s10
     static let rowHeight: CGFloat = DesignTokens.Size.s20
-    static let captionWidth: CGFloat = DesignTokens.Size.s40
+    static let windowIcon: CGFloat = DesignTokens.Size.s12
     static let summaryWidth = Scale.length(66)
     static let markGap: CGFloat = DesignTokens.Space.s6
     /// `NSTextField` keeps 2 points on each side of its text.
@@ -20,6 +20,15 @@ private enum SidebarLimitsMetrics {
 extension ContextLevel {
     fileprivate var limitFill: RGBA {
         self == .normal ? Theme.Color.statusWorking : barColor
+    }
+}
+
+extension LimitPace.Window {
+    fileprivate var icon: Icon {
+        switch self {
+        case .fiveHour: .clock
+        case .week: .calendar
+        }
     }
 }
 
@@ -90,21 +99,25 @@ package final class SidebarLimitsView: Surface {
         super.layout()
         typealias Dims = SidebarLimitsMetrics
         let width = bounds.width - Dims.paddingX * 2
-        let markX = Dims.paddingX - Dims.labelInset
         let markWidth = mark.fittingWidth
-        place(mark, x: markX, top: Dims.paddingY, height: Dims.rowHeight, width: markWidth)
-        let nameX = markX + markWidth + Dims.markGap - Dims.labelInset * 2
+        place(mark, x: Dims.paddingX, top: Dims.paddingY, height: Dims.rowHeight, width: markWidth)
+        let nameX = Dims.paddingX + markWidth + Dims.markGap - Dims.labelInset * 3
         let nameWidth = min(name.fittingWidth, max(0, bounds.width - Dims.paddingX - nameX))
         place(name, x: nameX, top: Dims.paddingY, height: Dims.rowHeight, width: nameWidth)
         for (index, row) in rows.enumerated() {
             let y = Dims.paddingY + Dims.rowHeight * CGFloat(index + 1)
+            row.agentMarkWidth = markWidth - Dims.labelInset * 2
             row.frame = NSRect(x: Dims.paddingX, y: y, width: width, height: Dims.rowHeight)
         }
     }
 }
 
 package final class LimitRowView: Surface {
-    private let caption = TextLabel("", style: DesignTokens.Text.caption, color: Theme.Color.textMuted)
+    var agentMarkWidth: CGFloat = 0 {
+        didSet { if agentMarkWidth != oldValue { needsLayout = true } }
+    }
+    private let icon = IconView(.clock, size: SidebarLimitsMetrics.windowIcon, color: Theme.Color.textMuted)
+    package let iconColumn = FlippedView()
     private let summary = TextLabel("", style: DesignTokens.Text.caption, color: Theme.Color.textMuted)
     private let bar = ActivityBar()
     private let tickRing = Surface(background: Theme.Color.surfaceSidebar)
@@ -115,7 +128,8 @@ package final class LimitRowView: Surface {
         super.init()
         bar.fraction = 0
         summary.alignment = .right
-        [caption, bar, tickRing, tick, summary].forEach(addSubview)
+        iconColumn.addSubview(icon)
+        [iconColumn, bar, tickRing, tick, summary].forEach(addSubview)
     }
 
     @available(*, unavailable)
@@ -125,7 +139,8 @@ package final class LimitRowView: Surface {
 
     func show(_ pace: LimitPace) {
         self.pace = pace
-        caption.stringValue = pace.window.label
+        icon.icon = pace.window.icon
+        iconColumn.toolTip = pace.window.name
         summary.stringValue = pace.summary
         summary.color = pace.level.barColor
         bar.fillColor = pace.level.limitFill
@@ -146,7 +161,14 @@ package final class LimitRowView: Surface {
         super.layout()
         typealias Dims = SidebarLimitsMetrics
         let height = bounds.height
-        place(caption, x: -Dims.labelInset, height: height, width: Dims.captionWidth + Dims.labelInset)
+        let barX = agentMarkWidth + Dims.markGap
+        iconColumn.frame = NSRect(x: 0, y: 0, width: barX, height: height)
+        icon.frame = NSRect(
+            x: (agentMarkWidth - Dims.windowIcon) / 2,
+            y: (height - Dims.windowIcon) / 2,
+            width: Dims.windowIcon,
+            height: Dims.windowIcon
+        )
         place(
             summary,
             x: bounds.width - Dims.summaryWidth,
@@ -155,9 +177,9 @@ package final class LimitRowView: Surface {
         )
         let barHeight = Metrics.activityBarHeight
         bar.frame = NSRect(
-            x: Dims.captionWidth,
+            x: barX,
             y: (height - barHeight) / 2,
-            width: max(0, bounds.width - Dims.captionWidth - Dims.summaryWidth),
+            width: max(0, bounds.width - barX - Dims.summaryWidth),
             height: barHeight
         )
         guard let elapsed = pace?.elapsed else { return }

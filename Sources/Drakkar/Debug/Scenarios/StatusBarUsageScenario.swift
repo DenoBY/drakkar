@@ -86,7 +86,7 @@ enum StatusBarUsageScenario {
             )
             try requireLast(try cup(in: window, s: s), in: try bar(in: window, s: s), s: s)
             try s.check(s.ui.labels("1 pane", in: window).isEmpty, "no count of panes", got: "1 pane")
-            try requireLimits(["5h": "12% · 3h", "week": "29% · 3d"], in: window, s: s)
+            try requireLimits(["5-hour limit": "12% · 3h", "Weekly limit": "29% · 3d"], in: window, s: s)
         }
         await s.shot("agent-in-focus", of: window)
         try await requireDividerOnlyOverCutList(in: window, s: s)
@@ -180,7 +180,7 @@ enum StatusBarUsageScenario {
         } expect: {
             try s.check(project.activeTab?.primaryKind == .shell, "a shell tab in front", got: "another tab")
             try s.check((try? usageLabel(in: window, s: s)) == nil, "no usage for a shell", got: "the usage")
-            try requireLimits(["5h": "12% · 3h", "week": "29% · 3d"], in: window, s: s)
+            try requireLimits(["5-hour limit": "12% · 3h", "Weekly limit": "29% · 3d"], in: window, s: s)
             let texts = UIProbe.subtree(try bar(in: window, s: s)).compactMap { ($0 as? NSTextField)?.stringValue }
             let shell = PaneView.shellName(s.app.store.settings.shell)
             try s.check(!texts.contains(shell), "no name of the shell", got: shell)
@@ -299,13 +299,17 @@ enum StatusBarUsageScenario {
     }
 
     private static func requireLimits(
-        _ expectedByLabel: [String: String],
+        _ expectedByCaption: [String: String],
         in window: NSWindow,
         s: ScenarioContext
     ) throws {
         let rows = s.ui.views(in: window).compactMap { $0 as? LimitRowView }
-        let shown = Dictionary(uniqueKeysWithValues: rows.compactMap(\.pace).map { ($0.window.label, $0.summary) })
-        try ScenarioCheckFailure.requireEqual(shown, expectedByLabel, "the limits in the sidebar")
+        let shown = Dictionary(
+            uniqueKeysWithValues: rows.compactMap { row in
+                row.pace.map { (row.iconColumn.toolTip ?? "", $0.summary) }
+            }
+        )
+        try ScenarioCheckFailure.requireEqual(shown, expectedByCaption, "the limits in the sidebar")
         try s.check(
             rows.allSatisfy { row in row.superview.map { $0.bounds.contains(row.frame) } ?? false },
             "every limit whole in the block",
