@@ -7,10 +7,9 @@ import Foundation
 /// The caller is only the pane named by `X-Drakkar-Agent` (`AppStore.place(ofAgent:)`); an unknown
 /// pane gets an error result. The settings are those of that pane's project, or in a folder of several
 /// repositories those of the project `project` names (a hidden member store), saved where that project
-/// keeps them. An agent's setup, full setup and teardown never become the user's own commands: on this Mac
-/// they go to ``ProjectPreferences/pendingCommands``, each on its own, while one the agent left out or sent as
-/// the user's text stays the user's; in `.drakkar/workspace/workspace.json` they run only once approved,
-/// as the file's always do; either way they wait for Allow in Workspace settings. The copy list applies
+/// keeps them. An agent's setup, full setup and teardown never become the user's own commands: a change of them is a
+/// request (``ProjectPreferences/commandsRequest``), and what works goes on working, in Drakkar and in
+/// `.drakkar/workspace/workspace.json` alike, until the user's Allow in Workspace settings. The copy list applies
 /// at once, its copied and synced lines alike; a preset the agent does not name keeps its mode. A synced
 /// line git sees but does not track is saved and waits for Allow too, which keeps it out of git on this
 /// Mac (``ProjectPreferences/pendingLines``), and so does a copied line that brings files git sees: until
@@ -52,13 +51,14 @@ final class WorkspaceSettingsToolBroker {
         // swiftlint:disable:previous whole_store_carried - carries the project of the caller's pane
         let tab: TabModel
         let agent: AgentKind
+        let agentID: String
         var root: URL { project.project.root }
     }
 
     /// What a save changed: the Undo, `nil` when nothing changed, and the answer for the agent.
     struct Saved {
         let undo: WorkspaceSettingsUndo?
-        let note: String
+        var note: String
         /// The agent's lines that wait for the user's Allow after the save: not a line that was the user's own
         /// in that mode before it, which the save keeps unmarked unless git now sees more files of it.
         let waiting: [CopyRow]
@@ -87,7 +87,13 @@ final class WorkspaceSettingsToolBroker {
         guard let place = app.place(ofAgent: agentID) else {
             return AgentWorkspaceBroker.noPane(agentID)
         }
-        let caller = Caller(project: place.project, place: place.project, tab: place.tab, agent: place.pane.kind)
+        let caller = Caller(
+            project: place.project,
+            place: place.project,
+            tab: place.tab,
+            agent: place.pane.kind,
+            agentID: agentID
+        )
         switch tool {
         case WorkspaceSettingsMCPTools.saveWorkspaceSettings:
             return await saveTool(arguments, app: app, for: caller)
@@ -122,7 +128,15 @@ final class WorkspaceSettingsToolBroker {
     static func settingsCaller(_ caller: Caller, project name: String?) -> Result<Caller, Refusal> {
         switch projectStore(named: name, in: caller.place) {
         case .success(let store):
-            return .success(Caller(project: store, place: caller.place, tab: caller.tab, agent: caller.agent))
+            return .success(
+                Caller(
+                    project: store,
+                    place: caller.place,
+                    tab: caller.tab,
+                    agent: caller.agent,
+                    agentID: caller.agentID
+                )
+            )
         case .failure(let refusal):
             return .failure(refusal)
         }
@@ -188,7 +202,7 @@ final class WorkspaceSettingsToolBroker {
                 synced.waiting.map { CopyRow(path: WorkspaceCopyList.normalizedPath($0), mode: .sync) }
                 + copied.filter { waiting.files[$0] != nil }.map { CopyRow(path: $0, mode: .copy) }
         }
-        let saved: Saved
+        var saved: Saved
         let folderNote: String?
         do {
             // As `ProjectWorkspaceSettings.read`: a file that is a JSON object holds the settings.
@@ -216,14 +230,54 @@ final class WorkspaceSettingsToolBroker {
             let change = app.settingsToolNotices.rememberWorkspaceSettings(undo, in: caller.root)
             notify(change, app: app, for: caller)
         }
+        let asksNew = ask(arguments, app: app, for: caller)
+        if !asksNew, saved.undo == nil { saved.note = Self.unchanged }
+        let sent = [arguments.setup, arguments.fullSetup, arguments.teardown].contains { $0 != .unchanged }
+        // Read after the save: what waits also tells an agent that sent it again.
+        let asked = sent ? caller.project.settings.snapshot().asked : nil
+        saved.note = [saved.note, asked.map(WorkspaceSettingsWords.askedNote)].compactMap(\.self)
+            .filter { !$0.isEmpty }.joined(separator: " ")
         let answer = Self.answer(saved, waiting: waiting, dropped: dropped, synced: synced, folderNote: folderNote)
         return MCPToolResult(text: AgentWorkspaceBroker.text(of: answer))
     }
 
-    /// Saves the agent's settings in the preferences.
+    /// Asks the user for the agent's change of the commands and shows it, unless the open Workspace settings do; a
+    /// second change builds on the one that waits.
     ///
-    /// Each command the agent changed waits in ``ProjectPreferences/pendingCommands``, beside the user's
-    /// own, which stay as they are; the copy list replaces the user's, presets it does not name aside, and
+    /// - Returns: False when it asks for nothing new.
+    private func ask(
+        _ arguments: WorkspaceSettingsArguments,
+        app: any WorkspaceSettingsToolApp,
+        for caller: Caller
+    ) -> Bool {
+        let settings = caller.project.settings
+        let waiting = settings.preferences.commandsRequest
+        let current = settings.snapshot()
+        let change = WorkspaceCommandsChange.asking(
+            [.setup: arguments.setup, .fullSetup: arguments.fullSetup, .teardown: arguments.teardown],
+            over: WorkspaceCommands(setup: current.setup, teardown: current.teardown, fullSetup: current.fullSetup),
+            besides: waiting?.change
+        )
+        guard change != waiting?.change else { return false }
+        let origin = app.requestOrigin(of: caller.agent, agentID: caller.agentID, machine: nil)
+        settings.ask(change, by: AgentChangeAuthor(agent: caller.agent, place: origin.place, savedAt: .now))
+        guard let asked = settings.snapshot().asked, settings.openCount == 0 else { return true }
+        // The place of the notice is the pane's, the folder for a project of several repositories.
+        let project = caller.project === caller.place ? "" : " of \(caller.project.project.name)"
+        let notice = AgentRequestNotice(
+            id: asked.request.id,
+            subject: .workspaceCommands(project: caller.root),
+            agent: caller.agent,
+            title: asked.text.title(by: caller.agent, of: asked.names + project),
+            place: origin.words(of: caller.agent)
+        )
+        app.settingsToolNotices.show(notice, from: origin.source, in: origin.window)
+        return true
+    }
+
+    /// Saves the agent's copy list and the lines it asks every machine to share in the preferences.
+    ///
+    /// The copy list replaces the user's, presets it does not name aside, and
     /// the lines of `waiting`, but those already the user's own and not widened, wait in
     /// ``ProjectPreferences/pendingLines``.
     /// Beside an agent's copy-list file, which
@@ -243,33 +297,6 @@ final class WorkspaceSettingsToolBroker {
             besides: before.pendingSharedList,
             shared: before.sharedCopyList
         )
-        for command in PendingWorkspaceCommands.Command.allCases {
-            let own = WorkspaceConfig.normalizedCommand(
-                command.pick(
-                    setup: before.setupCommand,
-                    teardown: before.teardownCommand,
-                    fullSetup: before.fullSetupCommand
-                )
-            )
-            // The command as the box shows it, `nil` for one waiting to go: one left out keeps waiting or
-            // stays the user's.
-            var current = own
-            if let pending = before.pendingCommands {
-                current = WorkspaceConfig.normalizedCommand(pending.command(command, else: own))
-            }
-            let change = command.pick(
-                setup: arguments.setup,
-                teardown: arguments.teardown,
-                fullSetup: arguments.fullSetup
-            )
-            let text = Self.applied(change, to: current)
-            guard text != current else { continue }
-            // Back to the user's own text the command no longer waits; any other text is the agent's.
-            after.pendingCommands =
-                text == own
-                ? after.pendingCommands?.without([command])
-                : .waiting(command, as: text, removing: own, by: .agent(caller.agent), besides: after.pendingCommands)
-        }
         // Without the project file a repository's copy list is an agent's copy-list file's: `copyPaths` waits
         // behind it.
         let listFile = caller.project.settings.snapshot().copyListFile
@@ -296,14 +323,10 @@ final class WorkspaceSettingsToolBroker {
         let written = WorkspaceSettingsFields(after)
         let marked = waiting.filter { after.pendingLines.contains($0.path) }
         guard previous != written else { return Saved(undo: nil, note: Self.unchanged, waiting: marked) }
-        let removes =
-            after.pendingCommands.map { pending in
-                PendingWorkspaceCommands.Command.allCases.contains(where: pending.removes)
-            } == true
-        let newText = after.pendingCommands?.hasNewText == true
+        let isListed = arguments.copy != .unchanged
         let note =
-            listFile.map { Self.savedBeside(copyListFile: $0, removes: removes, newText: newText) }
-            ?? Self.savedOnThisMac(waits: !marked.isEmpty, removes: removes, newText: newText)
+            isListed
+            ? listFile.map(Self.savedBeside(copyListFile:)) ?? Self.savedOnThisMac(waits: !marked.isEmpty) : ""
         return Saved(undo: .preferences(previous: previous, written: written), note: note, waiting: marked)
     }
 
@@ -361,14 +384,5 @@ final class WorkspaceSettingsToolBroker {
             ),
             from: caller.place.noticeSource(of: caller.tab, agent: caller.agent)
         )
-    }
-
-    /// The command `change` leaves of `current`, both normalized.
-    static func applied(_ change: WorkspaceConfigChange<String>, to current: String?) -> String? {
-        switch change {
-        case .unchanged: current
-        case .set(let command): command
-        case .clear: nil
-        }
     }
 }

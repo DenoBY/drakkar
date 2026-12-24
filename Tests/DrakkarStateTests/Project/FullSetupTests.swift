@@ -276,13 +276,7 @@ struct FullSetupTests {
     private func askFirst(_ project: ProjectStore) {
         project.updatePreferences { entry in
             entry.fullSetupCommand = nil
-            entry.pendingCommands = PendingWorkspaceCommands(
-                by: .agent(.claude),
-                setup: nil,
-                teardown: nil,
-                fullSetup: "make full",
-                waiting: [.fullSetup]
-            )
+            entry.ask([.fullSetup: "make full"])
         }
     }
 

@@ -61,7 +61,6 @@ extension SettingsTools {
             }
             let target = SettingsProject(root: root.path, name: root.name, preferences: held, isPlain: false)
             let settings = await engine.maker.settings(of: root.path, preferences: held)
-            let inFile = if case .repository = settings.commandSource { true } else { false }
             let marked = settings.copyList.rows(marked: held.pendingLines)
             let pendingCopy = marked.filter { $0.mode == .copy }.map(\.path)
             let lines = await copyListFacts(
@@ -72,13 +71,13 @@ extension SettingsTools {
                 on: engine
             )
             object["setup"] = settings.setup.map(JSONValue.string) ?? .null
-            object["commands"] = .string(WorkspaceSettingsWords.Commands(settings: settings, preferences: held).text)
+            object["commands"] = .string(WorkspaceSettingsWords.commands(of: settings, preferences: held))
             let waiting = WorkspaceSettingsWords.waitingForAllow(
                 sync: settings.sync.filter { lines.awaitsAllow($0) },
                 copy: settings.copy.filter { lines.awaitsAllow(copyLine: $0) },
                 shared: settings.pendingShared,
                 commands: settings.awaiting,
-                inFile: inFile
+                asked: settings.asked
             )
             if let waiting { object["waiting_for_allow"] = .object(waiting) }
             if isRoot { object["note"] = .string(WorkspaceSettingsWords.folderItselfNote) }
@@ -265,7 +264,7 @@ extension SettingsTools {
             }
             let settings = await engine.maker.settings(of: root.path, preferences: preferences)
             // Without a name, a project with nothing to run is left out; named, its refusal says so.
-            if name == nil, (full ? settings.fullSetup : settings.setup) == nil { continue }
+            if name == nil, settings.start(full ? .fullSetup : .setup) == nil { continue }
             targets.append(
                 GroupRunTarget(
                     name: root.name,
@@ -469,7 +468,7 @@ extension SettingsTools {
             }
             let settings = await engine.maker.settings(of: root.path, preferences: preferences)
             // Without a name a project with no setup stays out; named, its refusal says so.
-            if name == nil, settings.setup == nil { continue }
+            if name == nil, settings.start(.setup) == nil { continue }
             chosen.append(
                 GroupRunTarget(
                     name: root.name,
@@ -496,9 +495,8 @@ extension SettingsTools {
             return .failure(WorkspaceToolRefusal(message: WorkspaceSettingsWords.nothingToTryInFolder(project.name)))
         }
         let refusals = chosen.compactMap { target -> String? in
-            guard target.settings.setup != nil else { return WorkspaceSettingsWords.nothingToTry(target.name) }
-            let commands = WorkspaceSettingsWords.Commands(settings: target.settings, preferences: target.preferences)
-            return commands.runsWithoutAsking ? nil : WorkspaceSettingsWords.notTried(target.name, commands)
+            guard target.settings.start(.setup) != nil else { return WorkspaceSettingsWords.nothingToTry(target.name) }
+            return WorkspaceSettingsWords.notTried(target.name, target.settings, preferences: target.preferences)
         }
         guard refusals.isEmpty else { return .failure(WorkspaceToolRefusal(message: refusals.joined(separator: " "))) }
         return .success(chosen)

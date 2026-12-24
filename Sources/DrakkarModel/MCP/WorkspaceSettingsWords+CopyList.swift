@@ -76,13 +76,14 @@ extension WorkspaceSettingsWords {
     }
 
     /// The synced lines `sync` and copied lines `copy` that wait for the user's Allow, the lines `shared` an agent
-    /// asked every machine to keep the same, and the commands that wait with who saved them, `nil` when nothing waits.
+    /// asked every machine to keep the same, the commands `pending` the user did not type, and an agent's request about
+    /// the commands, `asked`; `nil` when nothing waits.
     package static func waitingForAllow(
         sync: [String],
         copy: [String],
         shared: SharedCopyList = SharedCopyList(),
         commands pending: WorkspaceCommandsAwaitingAllow?,
-        inFile: Bool
+        asked: AskedWorkspaceCommands?
     ) -> [String: JSONValue]? {
         var object: [String: JSONValue] = [:]
         if !sync.isEmpty { object["sync"] = .array(sync.map(JSONValue.string)) }
@@ -92,7 +93,8 @@ extension WorkspaceSettingsWords {
                 shared.rows.map { .object(["path": .string($0.path), "mode": .string($0.mode.rawValue)]) }
             )
         }
-        guard let pending else { return object.isEmpty ? nil : object }
-        return object.merging(waiting(pending, inFile: inFile)) { $1 }
+        if let pending { object.merge(waiting(pending)) { $1 } }
+        if let asked { object["request"] = request(asked) }
+        return object.isEmpty ? nil : object
     }
 }

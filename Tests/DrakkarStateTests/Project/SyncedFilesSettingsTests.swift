@@ -179,7 +179,7 @@ struct SyncedFilesSettingsTests {
             entry.syncPaths = [".env"]
             entry.pendingLines = [".env"]
             entry.pendingCommands = PendingWorkspaceCommands(
-                by: .agent(.claude),
+                by: .projectFile,
                 setup: "npm ci",
                 teardown: nil,
                 waiting: [.setup]

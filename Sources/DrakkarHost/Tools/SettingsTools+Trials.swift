@@ -149,9 +149,8 @@ extension SettingsTools {
         on engine: isolated some SettingsToolsEngine
     ) async -> String? {
         let settings = await engine.maker.settings(of: project.root, preferences: preferences)
-        guard settings.setup != nil else { return WorkspaceSettingsWords.nothingToTry(project.name) }
-        let commands = WorkspaceSettingsWords.Commands(settings: settings, preferences: preferences)
-        return commands.runsWithoutAsking ? nil : WorkspaceSettingsWords.notTried(project.name, commands)
+        guard settings.start(.setup) != nil else { return WorkspaceSettingsWords.nothingToTry(project.name) }
+        return WorkspaceSettingsWords.notTried(project.name, settings, preferences: preferences)
     }
 
     /// Waits for `trial` at most ``EngineSettingsRuns/answerLimit``; the outcome, once told, is forgotten.

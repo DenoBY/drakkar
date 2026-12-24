@@ -484,18 +484,18 @@ final class WorkspaceCreations {
         -> Bool
     {
         let settings = await engine.maker.settings(of: project, preferences: preferences)
-        guard settings.setup != nil else { return false }
-        return setupGate(of: settings.commandSource.approvable, for: project, preferences: preferences) == .waits
+        guard let setup = settings.start(.setup) else { return false }
+        return setupGate(of: setup, for: project, preferences: preferences) == .waits
     }
 
-    /// What a new workspace's setup with `commands` in `project` does: the open questions are the children of the
+    /// What the setup `setup` of a new workspace of `project` does: the open questions are the children of the
     /// project that wait for an answer about them.
-    func setupGate(of commands: WorkspaceCommands?, for project: URL, preferences: ProjectPreferences) -> SetupGate {
+    func setupGate(of setup: WorkspaceCommandStart, for project: URL, preferences: ProjectPreferences) -> SetupGate {
         let key = PathKey.normalized(project)
         let asked = starts.waiting.values.filter {
             PathKey.normalized($0.wait.project) == key
         }
-        return preferences.setupGate(for: commands, asked: asked.map(\.wait.commands))
+        return preferences.setupGate(for: setup, asked: asked.map(\.wait.commands))
     }
 
     // MARK: - Making a child
@@ -672,16 +672,17 @@ final class WorkspaceCreations {
         let settings = await engine.maker.settings(of: start.project, preferences: preferences)
         // Re-check after await: Mac settings told meanwhile may answer the question; a wait would miss them.
         guard engine.macSettings == told else { return await setUp(start, on: engine) }
-        if let commands = settings.commandSource.approvable, let setup = settings.setup,
-            case let gate = setupGate(of: commands, for: start.project, preferences: preferences), gate != .runs
+        let setup = settings.start(.setup)
+        if let setup, let commands = setup.approvable,
+            case let gate = setupGate(of: setup, for: start.project, preferences: preferences), gate != .runs
         {
             guard gate == .skips else {
-                wait(start, commands: commands, origin: settings.commandSource.origin, on: engine)
+                wait(start, commands: commands, origin: setup.origin, preferences, on: engine)
                 return
             }
             let skipped = WorkspaceCommandRun(
-                .needsApproval(command: setup, commands: commands, origin: settings.commandSource.origin),
-                command: setup,
+                .needsApproval(command: setup.text, commands: commands, origin: setup.origin),
+                command: setup.text,
                 started: Date(),
                 duration: .zero
             )
@@ -697,7 +698,7 @@ final class WorkspaceCreations {
             variables: .marker(projects: nil)
         )
         // Running from now on for the settings tools: no second setup starts there meanwhile.
-        engine.markRunning(key, RunningSetup(isFull: false, command: settings.setup ?? ""))
+        engine.markRunning(key, RunningSetup(isFull: false, command: setup?.text ?? ""))
         let ran = await engine.runStoppable(as: [key]) { [maker = engine.maker] in
             await maker.run(request, started: { _ in })
         }
@@ -713,7 +714,7 @@ final class WorkspaceCreations {
         case .needsApproval(_, let commands, let origin):
             // The commands or their approval changed since they were read.
             guard engine.macSettings == told else { return await setUp(start, on: engine) }
-            wait(start, commands: commands, origin: origin, on: engine)
+            wait(start, commands: commands, origin: origin, preferences, on: engine)
         case let outcome where outcome.succeeded:
             await startAgent(start, on: engine)
         default:
@@ -732,6 +733,7 @@ final class WorkspaceCreations {
         _ start: ChildStart,
         commands: WorkspaceCommands,
         origin: SetupOrigin,
+        _ preferences: ProjectPreferences,
         on engine: isolated some CreationsEngine
     ) {
         let key = PathKey.normalized(start.workspace.path)
@@ -739,10 +741,22 @@ final class WorkspaceCreations {
             workspace: start.workspace.path.path(percentEncoded: false),
             project: start.project.path(percentEncoded: false),
             commands: commands,
-            origin: origin
+            origin: origin,
+            request: Self.request(adding: commands, origin, preferences)
         )
         starts.waiting[key] = WaitingChild(wait: wait, start: start)
         engine.publish(.setupWaiting(wait), key: wait.workspace)
+    }
+
+    /// The agent's request whose Allow the commands of a waiting setup need; `nil` for commands that need only their
+    /// approval.
+    static func request(adding commands: WorkspaceCommands, _ origin: SetupOrigin, _ preferences: ProjectPreferences)
+        -> UUID?
+    {
+        guard case .agent = origin, let request = preferences.commandsRequest,
+            request.change.edits.contains(where: { $0.value.applied(to: nil) == commands.text(of: $0.key) })
+        else { return nil }
+        return request.id
     }
 
     /// Keeps the Mac's settings a client told in place of the last ones (`agent.settings`), and goes on with the
@@ -753,7 +767,8 @@ final class WorkspaceCreations {
     }
 
     /// Goes on with the children whose setup waits, after the Mac told its settings again: each whose commands the
-    /// user approved or skipped since runs its setup or goes without, and its agent starts.
+    /// user approved or skipped since, or whose agent's request was answered or replaced, runs its setup or goes
+    /// without, and its agent starts.
     private func settleWaitingSetups(on engine: isolated some CreationsEngine) {
         guard let settings = engine.macSettings else { return }
         for (key, child) in starts.waiting {
@@ -761,8 +776,11 @@ final class WorkspaceCreations {
             let project = URL(filePath: child.wait.project, directoryHint: .isDirectory)
             let preferences = settings.preferences(of: project) ?? ProjectPreferences(root: project)
             let commands = child.wait.commands
-            guard preferences.approvedCommands.contains(commands) || preferences.skippedCommands.contains(commands)
-            else { continue }
+            // A setup the user typed meanwhile is the project's: the one an agent asked to add no longer holds.
+            let isAnswered =
+                child.wait.request.map { $0 != preferences.commandsRequest?.id || preferences.setupCommand != nil }
+                ?? preferences.approvedCommands.contains(commands)
+            guard isAnswered || preferences.skippedCommands.contains(commands) else { continue }
             // Out of the wait at once: settings told again while its setup runs start nothing more.
             starts.waiting[key] = nil
             engine.publish(.setupSettled, key: child.wait.workspace)

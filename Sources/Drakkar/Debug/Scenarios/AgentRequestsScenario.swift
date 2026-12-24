@@ -18,11 +18,18 @@ enum AgentRequestsScenario {
             "Sources/DrakkarServices/Flows/FileFlowStore+Requests.swift",
             "Sources/DrakkarState/Flows/FlowsStore+Proposals.swift",
             "Sources/DrakkarState/Flows/FlowToolBroker.swift",
+            "Sources/DrakkarModel/Worktrees/WorkspaceCommandsRequest.swift",
+            "Sources/DrakkarModel/MCP/WorkspaceSettingsWords+Requests.swift",
+            "Sources/DrakkarState/Project/WorkspaceSettings/WorkspaceSettingsState+Requests.swift",
+            "Sources/DrakkarState/Project/WorkspaceSettings/AskedWorkspaceCommands+Words.swift",
+            "Sources/DrakkarState/Notices/AppNotices+WorkspaceRequests.swift",
             "Sources/DrakkarHost/Tools/FlowTools.swift",
         ).adding(Scenarios.notices),
         summary: "A project's claude changes a rule of its flow with Drakkar's tools: the rule stays as it is, the "
             + "notice says what claude wants, Show opens the box, Allow writes the change; its deletion of the rule is declined "
-            + "on the notice; a check it adds is allowed on the notice"
+            + "on the notice; a check it adds is allowed on the notice; its change of the project's setup waits the "
+            + "same "
+            + "way in Workspace settings, the old setup working, and its next one is declined on the notice"
     ) { s in
         let repo = try await s.prepare("Make the repository backend on main") {
             try await s.disk.makeGitRepository("backend")
@@ -44,6 +51,7 @@ enum AgentRequestsScenario {
         // Settings is SwiftUI: its buttons are pressed through the accessibility tree, as VoiceOver does.
         s.ui.exposeSwiftUIAccessibility()
         try await flowLine(as: pane, window: window, s: s)
+        try await workspaceCommands(as: pane, project: project, window: window, s: s)
     }
 
     private static let rule = FlowLine(id: "use-tabs", title: "Use tabs", kind: .rule(text: "Indent with tabs."))
@@ -125,6 +133,76 @@ enum AgentRequestsScenario {
             try s.user.press(try s.ui.button("Allow", in: window, inside: notice))
         } expect: {
             try s.check(!flows.isAwaitingApproval("status", in: slug), "the check allowed", got: "still waiting")
+        }
+    }
+
+    private static func workspaceCommands(
+        as pane: PaneModel,
+        project: ProjectStore,
+        window: NSWindow,
+        s: ScenarioContext
+    ) async throws {
+        let tool = WorkspaceSettingsMCPTools.saveWorkspaceSettings
+        let setup = { project.settings.snapshot().setup }
+        try await s.prepare("The user's own setup make up, which the agent changes") {
+            let shown = project.settings.snapshot()
+            project.settings.saveWorkspaceSettings(setup: "make up", teardown: nil, copy: shown.copy, shown: shown)
+            let answer = try await ask(tool, ["setup": "npm ci"], as: pane, s: s)
+            try s.check(answer.text.contains("not changed yet"), "an answer that it waits", got: answer.text)
+        }
+        let wantsChange = "claude wants to change a command · Setup"
+        try await s.step("Look at the notice and at the setup") {
+        } expect: {
+            let notice = try s.notice(wantsChange, saying: "backend · main · waits for Allow", in: window)
+            _ = try s.ui.button("Decline", in: window, inside: notice)
+            try ScenarioCheckFailure.requireEqual(setup(), "make up", "the setup, as it was")
+            try s.check(project.settings.snapshot().runsWithoutAsking, "the setup allowed to run", got: "held back")
+        }
+        await s.shot("workspace-notice", of: window)
+
+        let head = "The agent wants to change this command. It works as it is until you allow it:"
+        try await s.step("Click Show") {
+            let notice = try s.notice(wantsChange, in: window)
+            try s.user.press(try s.ui.button("Show", in: window, inside: notice))
+        } expect: {
+            try WorkspaceSettingsScenario.requireSheet(head, in: window, s: s)
+            try ScenarioCheckFailure.requireEqual(
+                s.ui.texts(after: "Added", count: 1, in: window),
+                ["npm ci"],
+                "what comes"
+            )
+            try ScenarioCheckFailure.requireEqual(
+                s.ui.texts(after: "Removed", count: 1, in: window),
+                ["make up"],
+                "what goes"
+            )
+            _ = try s.ui.accessibleButton("Decline", in: window)
+        }
+        await s.shot("workspace-box", of: window)
+
+        try await s.step("Click Allow") {
+            try s.user.press(try s.ui.accessibleButton("Allow", in: window))
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(setup(), "npm ci", "the setup")
+            try s.check(s.ui.accessibleButtons("Allow", in: window).isEmpty, "no Allow left", got: "an Allow")
+        }
+        try await s.step("Click Done") {
+            try s.user.press(try s.ui.accessibleButton("Done", in: window))
+        } expect: {
+            try s.check(s.ui.accessibleButtons("Done", in: window).isEmpty, "the sheet closed", got: "open")
+        }
+
+        try await s.prepare("The agent removes the setup and adds a teardown") {
+            _ = try await ask(tool, ["setup": "", "teardown": "make down"], as: pane, s: s)
+        }
+        try await s.step("Click Decline on the notice") {
+            let notice = try s.notice("claude wants to change commands · Setup and teardown", in: window)
+            try s.user.press(try s.ui.button("Decline", in: window, inside: notice))
+        } expect: {
+            let settings = project.settings.snapshot()
+            try s.check(settings.asked == nil, "nothing waits", got: "a request")
+            try ScenarioCheckFailure.requireEqual(settings.setup, "npm ci", "the setup")
+            try s.check(settings.teardown == nil, "no teardown", got: settings.teardown ?? "")
         }
     }
 

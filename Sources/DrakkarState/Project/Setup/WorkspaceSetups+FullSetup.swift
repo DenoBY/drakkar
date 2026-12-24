@@ -37,14 +37,14 @@ package enum FullSetupBlock: Sendable, Hashable {
 extension WorkspaceSettingsSnapshot {
     /// True when the commands may run without asking.
     ///
-    /// They are the user's own, or allowed exactly as they are now, with no new text waiting for Allow and
-    /// not skipped. A command waiting to go still runs.
+    /// They are the user's own, or allowed exactly as they are now, with none waiting for Allow in the place of the
+    /// user's and not skipped. An agent's request (``asked``) holds none of them back.
     package var runsWithoutAsking: Bool {
         !waitsForNewText && !isSkipped && (approvable == nil || isApproved)
     }
 
-    /// True when a new text waits for Allow, which holds the commands back; what waits to go does not.
-    package var waitsForNewText: Bool { pending?.hasNewText == true }
+    /// True when a text the user did not type waits for Allow in the place of theirs, which holds the commands back.
+    package var waitsForNewText: Bool { pending != nil }
 }
 
 extension WorkspaceSetups {
@@ -59,13 +59,13 @@ extension WorkspaceSetups {
         guard model.workspaces.contains(where: { PathKey.normalized($0.path) == key }), fullSetupBlock(at: path) == nil
         else { return }
         let settings = settings.snapshot()
-        guard let command = settings.fullSetup else { return }
-        if let commands = settings.approvable, !settings.runsWithoutAsking {
+        guard let command = settings.start(.fullSetup) else { return }
+        if let commands = command.approvable, command.request != nil || !settings.runsWithoutAsking {
             let agent = Self.nextAgent(of: delegate?.workspace(at: path))
             askApproval(
-                command,
+                command.text,
                 commands: commands,
-                origin: settings.origin,
+                origin: command.origin,
                 for: SetupWaiter(workspace: path, agent: agent, startsAgent: false, runs: .fullSetup)
             )
             return

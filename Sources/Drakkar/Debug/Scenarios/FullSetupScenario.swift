@@ -97,15 +97,15 @@ enum FullSetupScenario {
         try await s.step("claude saves the full setup with save_workspace_settings", within: .seconds(30)) {
             s.user.type("mcp \(tool) {\"full_setup\":\"\(fullSetup)\"}\n", in: window)
         } expect: {
-            let pending = try s.found(project.settings.snapshot().pending, "commands waiting for Allow")
-            try ScenarioCheckFailure.requireEqual(pending.commands.fullSetup, fullSetup, "the waiting full setup")
+            let asked = try s.found(project.settings.snapshot().asked, "a request waiting for Allow")
+            try ScenarioCheckFailure.requireEqual(asked.commands.fullSetup, fullSetup, "the full setup asked for")
         }
         try await s.step("claude runs it with run_workspace_setup full: true before Allow", within: .seconds(30)) {
             s.user.type("mcp \(WorkspaceSettingsMCPTools.runWorkspaceSetup) {\"full\":true}\n", in: window)
         } expect: {
             let screen = try s.ui.screen(of: pane).replacingOccurrences(of: "\n", with: "")
             try s.check(
-                screen.contains("Not run: the commands are waiting for the user's Allow"),
+                screen.contains("Not run: the full setup you, the agent, saved waits for the user's Allow"),
                 "the refusal in the pane",
                 got: s.tail(screen)
             )
@@ -119,7 +119,7 @@ enum FullSetupScenario {
             try s.user.press(try s.ui.menuItem("Workspace settings…", in: window))
         } expect: {
             try WorkspaceSettingsScenario.requireSheet(
-                "The agent changed the full setup. It runs only after you allow it:",
+                "The agent wants to add this command. It works only after you allow it:",
                 in: window,
                 s: s
             )
@@ -129,7 +129,7 @@ enum FullSetupScenario {
             try s.user.press(try s.ui.accessibleButton("Allow", in: window))
         } expect: {
             let settings = project.settings.snapshot()
-            try s.check(settings.pending == nil, "nothing waiting", got: "still waiting")
+            try s.check(settings.asked == nil, "nothing waiting", got: "still waiting")
             try ScenarioCheckFailure.requireEqual(settings.fullSetup, fullSetup, "the full setup")
         }
         try await s.step("Click Done") {

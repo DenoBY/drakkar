@@ -134,7 +134,11 @@ extension WorkspaceSetups {
     ) {
         let path = waiter.workspace
         let agentRuns = !waiter.startsAgent
-        switch setupGate(for: commands) {
+        let setup = settings.snapshot().start(.setup)
+        // A set approved before is still not allowed while the agent's request that brings it back waits.
+        let request = setup?.approvable == commands ? setup?.request : nil
+        let start = WorkspaceCommandStart(text: command, approvable: commands, origin: origin, request: request)
+        switch setupGate(for: start) {
         // The setup began with the preferences of its start: the user approved these commands since.
         case .runs:
             guard markRunning(at: path) else { return }
@@ -149,16 +153,15 @@ extension WorkspaceSetups {
         }
     }
 
-    /// What a new workspace's setup with `commands` does under the user's answers, with the questions open here.
-    func setupGate(for commands: WorkspaceCommands?) -> SetupGate {
-        preferences.setupGate(for: commands, asked: approvals.map(\.commands))
+    /// What a new workspace's setup does under the user's answers, with the questions open here.
+    func setupGate(for setup: WorkspaceCommandStart) -> SetupGate {
+        preferences.setupGate(for: setup, asked: approvals.map(\.commands))
     }
 
     /// True when a new workspace's setup is one the user did not type and neither approved as it is now
     /// nor skipped without a question about it open, so it waits for "Run this setup?".
     func setupNeedsApproval() -> Bool {
-        let settings = settings.snapshot()
-        return settings.setup != nil && setupGate(for: settings.approvable) == .waits
+        settings.snapshot().start(.setup).map { setupGate(for: $0) == .waits } ?? false
     }
 
     /// Shows the Setup failed strip, or Setup stopped with `stopped`, at `path`: under the running agent with
@@ -273,12 +276,13 @@ extension WorkspaceSetups {
         // A skip happens only when the agent starts, and it starts only the default agent.
         let agent = AgentKind.defaultAgent
         let settings = settings.snapshot()
+        let setup = settings.start(.setup)
         // Run setup now is not "Run this setup?": commands the user did not type are asked about again.
-        if let commands = settings.approvable, !settings.isApproved {
+        if let setup, let commands = setup.approvable, setup.request != nil || !settings.isApproved {
             askApproval(
-                settings.setup ?? skipped.command,
+                setup.text,
                 commands: commands,
-                origin: settings.origin,
+                origin: setup.origin,
                 for: SetupWaiter(workspace: path, agent: agent, startsAgent: false)
             )
             return

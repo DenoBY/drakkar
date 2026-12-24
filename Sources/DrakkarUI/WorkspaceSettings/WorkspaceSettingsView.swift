@@ -279,7 +279,7 @@ struct WorkspaceSettingsView: View {
     private var projectFields: some View {
         storedIn.zIndex(1)
         changedScriptsBox
-        allowBox(over: .setup)
+        allowBoxes(over: .setup)
         // The ports and the variables wait behind ⓘ.
         field(
             "Setup",
@@ -288,14 +288,14 @@ struct WorkspaceSettingsView: View {
             waits: waits(.setup),
             help: .commands
         )
-        allowBox(over: .fullSetup)
+        allowBoxes(over: .fullSetup)
         field(
             "Full setup",
             note: "runs only when you or the agent ask: real data, full stack",
             text: $form.fullSetup,
             waits: waits(.fullSetup)
         )
-        allowBox(over: .teardown)
+        allowBoxes(over: .teardown)
         field(
             "Teardown",
             note: "runs when a deleted workspace is erased",
@@ -336,6 +336,20 @@ struct WorkspaceSettingsView: View {
         pending?.waiting.contains(command) == true
     }
 
+    @ViewBuilder
+    private func allowBoxes(over command: PendingWorkspaceCommands.Command) -> some View {
+        allowBox(over: command)
+        if !form.isOverridden, let asked = form.snapshot.asked, asked.field == command {
+            AgentRequestBox(
+                text: asked.text,
+                author: asked.request.author,
+                rows: asked.rows(overField: true),
+                decline: { form.decline(asked) },
+                allow: { form.allow(asked) }
+            )
+        }
+    }
+
     /// The box with all the commands that wait for Allow, over the first field it is about.
     ///
     /// One Allow for all of them, as "Run this setup?" asks about all. A command the user edited shows
@@ -349,7 +363,7 @@ struct WorkspaceSettingsView: View {
                 allow: form.allowCommands
             ) {
                 ForEach(
-                    WorkspaceSettingsForm.allowBoxCommands(pending, edited: edited),
+                    WorkspaceSettingsForm.allowCommands(pending, edited: edited),
                     id: \.command,
                     content: allowRow
                 )

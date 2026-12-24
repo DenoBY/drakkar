@@ -140,7 +140,18 @@ package final class WorkspaceSettingsState {
             self.files = files
             revision += 1
         }
+        takeOldAgentCommands()
         return files
+    }
+
+    private func takeOldAgentCommands() {
+        guard preferences.pendingCommands != nil else { return }
+        let kept = preferences
+        var entry = kept
+        entry.takeOldAgentCommands(files: files, settings: read(preferences: kept))
+        guard entry != kept else { return }
+        app?.preferencesApp.remember(entry)
+        revision += 1
     }
 
     /// Writes the project's `.drakkar/workspace/workspace.json` on its machine, then reads its settings files again.
@@ -190,6 +201,7 @@ package final class WorkspaceSettingsState {
         snapshot.pendingSync = marked.filter { $0.mode == .sync }.map(\.path)
         snapshot.pendingCopy = marked.filter { $0.mode == .copy }.map(\.path)
         snapshot.pending = settings.awaiting
+        snapshot.asked = settings.asked
         if case .repository(let commands) = settings.commandSource {
             snapshot.source = .repoFile
             snapshot.repositoryCommands = commands
@@ -205,16 +217,6 @@ package final class WorkspaceSettingsState {
         commands.changedFiles(since: preferences.approvedCommands)
     }
 
-    /// True when `commands`, as a question showed them, are the texts that need approval now, whatever the scripts.
-    ///
-    /// Run on a replaced text must not approve it: an agent saving that text again would then pass without Allow.
-    /// One about scripts that changed since does approve what it showed: the next question names what changed.
-    func holdsTexts(of commands: WorkspaceCommands) -> Bool {
-        guard let current = snapshot().approvable else { return false }
-        return current.setup == commands.setup && current.teardown == commands.teardown
-            && current.fullSetup == commands.fullSetup
-    }
-
     /// True when the project's workspaces are set up, so New workspace makes one without asking first.
     package var isSetUp: Bool {
         ProjectWorkspaceSettings.isSetUp(files, preferences: preferences)
@@ -227,7 +229,7 @@ package final class WorkspaceSettingsState {
         let settings = snapshot()
         // The machine reads the root's `.env` files with the workspace settings, again when one of them changes.
         return SharedDatabaseWarning.applies(
-            hasSetup: settings.setup != nil,
+            hasSetup: settings.start(.setup) != nil,
             copy: settings.copy,
             databaseEnvFiles: files.databaseEnvFiles,
             dismissed: preferences.hideSharedDatabaseWarning

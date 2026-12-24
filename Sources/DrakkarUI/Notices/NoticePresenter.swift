@@ -462,6 +462,8 @@ package final class NoticePresenter {
     private func show(_ subject: AgentRequestNotice.Subject) {
         switch subject {
         case .flowLine(let line): hooks?.perform(.showFlow(line.flow, line: line.line))
+        case .workspaceCommands(let root):
+            store.appWindows.projectOrMember(at: root).map { openWorkspaceSettings?($0) }
         }
     }
 
@@ -499,7 +501,6 @@ package final class NoticePresenter {
         switch shown.kind {
         case .agentSaved:
             face = NoticeFace(mark: agentMark, notice.words)
-            face.toolTip = "Setup and teardown wait for Allow in Workspace settings"
             if let settings { actions.append(settings) }
             actions.append(
                 action("Undo", .undo, of: notice, undone: true) { [store] in

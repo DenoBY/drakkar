@@ -209,7 +209,7 @@ package final class NewWorkspaceForm {
         guard let settings = project?.settingsOfForm.snapshot() else { return "" }
         return switch settings.source {
         case .repoFile: "Project"
-        case .drakkar: settings.setup == nil && settings.teardown == nil ? "no setup yet" : "This Mac"
+        case .drakkar: settings.start(.setup) == nil && settings.teardown == nil ? "no setup yet" : "This Mac"
         }
     }
 

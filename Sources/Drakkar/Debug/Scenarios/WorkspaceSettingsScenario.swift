@@ -20,8 +20,8 @@ import Foundation
 /// `docs/` switched to synced is kept, a removed preset comes back from SUGGESTED, and a workspace's edit in `docs/` is
 /// carried into main on Merge; Ignore on this Mac under a line of the user's that git sees keeps it out of git, while
 /// the line claude saved still waits for you; under a copied line and a copied `.env*` it hides only the files git
-/// sees, not the tracked `.env.example`. Last, Allow over a setup claude saved that the user edited without Done saves
-/// the user's text.
+/// sees, not the tracked `.env.example`. Last, the user edits the setup that works while claude's change of it waits,
+/// and Allow then puts claude's in its place.
 ///
 /// The agent's save goes as claude sends it: `tools/call` of `save_workspace_settings` to the app's MCP
 /// server, with the token and pane id of the workspace's claude pane.
@@ -102,9 +102,9 @@ enum WorkspaceSettingsScenario {
             + "Waits for you: git sees it, the link Ignore on this Mac under todo.txt puts it in .git/info/exclude "
             + "and its warning goes; seed.sql copied says Visible to git: workspaces show it as uncommitted, .env* "
             + "with .env.example tracked says 1 file visible to git, Ignore on this Mac puts /seed.sql and only "
-            + "/.env.testing in .git/info/exclude; claude's next setup edited in Setup without Done shows the edit "
-            + "with Your edit: "
-            + "Allow saves it in the box, and Allow saves the edit; workspace.json pulled in while Setup has an edit "
+            + "/.env.testing in .git/info/exclude; claude's change of the setup waits in the box over the working "
+            + "one, which the user edits and saves with Done, and Allow then puts claude's in its place; "
+            + "workspace.json pulled in while Setup has an edit "
             + "shows the yellow warning with Reload, Done off and no Ask, Reload shows the file with Close; in a project of its own a teardown claude removed "
             + "stays in its field and runs when the trash is emptied, and after Allow does not; claude changing the "
             + "setup and removing the teardown in the committed file shows in git status with the teardown still "
@@ -216,7 +216,7 @@ enum WorkspaceSettingsScenario {
         try await visibleToGitRows(project: project, repo: repo, workspace: workspace, window: window, s: s)
         try await visibleToGitCopyRows(project: project, repo: repo, window: window, s: s)
         try await allowChangedScripts(project: project, repo: repo, window: window, s: s)
-        try await allowEditedSetup(project: project, workspace: workspace, window: window, s: s)
+        try await editBesideRequest(project: project, workspace: workspace, window: window, s: s)
         try await fileTakesOver(project: project, repo: repo, window: window, s: s)
         try await removedCommands(s: s)
         try await questionFollowsAllow(s: s)
@@ -447,11 +447,12 @@ enum WorkspaceSettingsScenario {
         }
     }
 
-    /// The head of the box over a setup the agent saved.
-    private static let agentChangedSetup = "The agent changed the setup. It runs only after you allow it:"
+    private static let agentAddsSetup = "The agent wants to add this command. It works only after you allow it:"
+    private static let agentChangesSetup =
+        "The agent wants to change this command. It works as it is until you allow it:"
 
     /// claude saves a setup with `save_workspace_settings` while the sheet is closed: a notice with Show
-    /// and Undo; Show opens the sheet with the box with Allow over Setup; Allow makes it the setup.
+    /// and Decline; Show opens the sheet with the box with Allow over Setup; Allow makes it the setup.
     private static func allowAgentSetup(
         project: ProjectStore,
         workspace: WorkspaceModel,
@@ -466,23 +467,23 @@ enum WorkspaceSettingsScenario {
                 as: pane,
                 s: s
             )
-            try s.check(reply.contains("Saved on this Mac."), "“Saved on this Mac.” in the reply", got: reply)
+            try s.check(reply.contains("not changed yet"), "that nothing changed yet in the reply", got: reply)
         }
 
         try await s.step("Look at the window") {
         } expect: {
-            _ = try s.ui.label("Workspaces set up · shop", in: window)
-            _ = try s.ui.button("Show", in: window)
-            _ = try s.ui.button("Undo", in: window)
-            let pending = try s.found(project.settings.snapshot().pending, "commands waiting for Allow")
-            try ScenarioCheckFailure.requireEqual(pending.commands.setup, agentSetup, "the waiting setup")
+            let notice = try s.notice("claude wants to add a command · Setup", in: window)
+            _ = try s.ui.button("Show", in: window, inside: notice)
+            _ = try s.ui.button("Decline", in: window, inside: notice)
+            let asked = try s.found(project.settings.snapshot().asked, "a request waiting for Allow")
+            try ScenarioCheckFailure.requireEqual(asked.commands.setup, agentSetup, "the setup asked for")
         }
         await s.shot("notice", of: window)
 
         try await s.step("Click Show") {
             try s.user.press(try s.ui.button("Show", in: window))
         } expect: {
-            try requireSheet(agentChangedSetup, in: window, s: s)
+            try requireSheet(agentAddsSetup, in: window, s: s)
             let allow = try s.ui.accessibleButton("Allow", in: window)
             try s.check(allow.isEnabled, "Allow enabled", got: "disabled")
         }
@@ -491,9 +492,9 @@ enum WorkspaceSettingsScenario {
         try await s.step("Click Allow") {
             try s.user.press(try s.ui.accessibleButton("Allow", in: window))
         } expect: {
-            try s.check(!s.ui.showsText(agentChangedSetup, in: window), "the yellow box gone", got: "still there")
+            try s.check(!s.ui.showsText(agentAddsSetup, in: window), "the yellow box gone", got: "still there")
             let settings = project.settings.snapshot()
-            try s.check(settings.pending == nil, "nothing waiting", got: "still waiting")
+            try s.check(settings.asked == nil, "nothing waiting", got: "still waiting")
             try ScenarioCheckFailure.requireEqual(settings.setup, agentSetup, "the setup")
         }
 
@@ -505,15 +506,9 @@ enum WorkspaceSettingsScenario {
         try await checkAndRunSetup(pane: pane, workspace: workspace, window: window, s: s)
     }
 
-    /// The setup the workspace's claude saves after the user allowed its first one.
     private static let nextAgentSetup = "touch .agent-setup"
-    /// Under a command of the box the user edited.
-    private static let yourEdit = "Your edit: Allow saves it"
 
-    /// That claude saves another setup with `mcp save_workspace_settings`; the user edits it in Setup without
-    /// Done, and the box over it shows their text with `Your edit: Allow saves it`; Allow saves their text as
-    /// the setup, nothing waits any more, and the box goes.
-    private static func allowEditedSetup(
+    private static func editBesideRequest(
         project: ProjectStore,
         workspace: WorkspaceModel,
         window: NSWindow,
@@ -534,16 +529,12 @@ enum WorkspaceSettingsScenario {
             s.user.type("mcp \(WorkspaceSettingsMCPTools.saveWorkspaceSettings) \(json)\n", in: window)
         } expect: {
             let screen = try s.ui.screen(of: pane).replacingOccurrences(of: "\n", with: "")
-            try s.check(
-                screen.contains("Saved on this Mac."),
-                "“Saved on this Mac.” in the pane",
-                got: s.tail(screen)
-            )
-            let pending = try s.found(project.settings.snapshot().pending, "commands waiting for Allow")
-            try ScenarioCheckFailure.requireEqual(pending.commands.setup, nextAgentSetup, "the waiting setup")
+            try s.check(screen.contains("not changed yet"), "that nothing changed yet", got: s.tail(screen))
+            let settings = project.settings.snapshot()
+            try ScenarioCheckFailure.requireEqual(settings.asked?.commands.setup, nextAgentSetup, "the setup asked for")
+            try ScenarioCheckFailure.requireEqual(settings.setup, agentSetup, "the setup that works")
         }
         try await openSheet(in: window, s: s)
-        // The Setup field shows the agent's waiting setup; the box over it shows the same text, not editable.
         func setupField() throws -> NSTextView {
             let editors = s.ui.accessibleElements(in: window).compactMap { $0.object as? NSTextView }
             return try s.found(
@@ -554,9 +545,9 @@ enum WorkspaceSettingsScenario {
         }
         try await s.step("Look at the Setup field") {
         } expect: {
-            try requireSheet(agentChangedSetup, in: window, s: s)
+            try requireSheet(agentChangesSetup, in: window, s: s)
             let editor = try setupField()
-            try ScenarioCheckFailure.requireEqual(editor.string, nextAgentSetup, "the Setup field")
+            try ScenarioCheckFailure.requireEqual(editor.string, agentSetup, "the Setup field")
             try UIProbe.requireWhole(editor, "the Setup field")
         }
         try await s.step("Click the Setup field") {
@@ -569,36 +560,34 @@ enum WorkspaceSettingsScenario {
         try await s.step("Type && echo mine") {
             s.user.type(" && echo mine", in: window)
         } expect: {
-            let editor = try setupField()
-            edited = editor.string
+            edited = try setupField().string
             try s.check(edited.contains("echo mine"), "the edit in the Setup field", got: edited)
-            let shown = s.ui.accessibleElements(in: window).filter { $0.object !== editor }.map(\.name)
-            try s.check(shown.contains(edited), "the edit in the box", got: shown.suffix(40).joined(separator: " | "))
-            try s.check(!shown.contains(nextAgentSetup), "the agent's setup no longer in the box", got: nextAgentSetup)
-            try requireSheet(agentChangedSetup, in: window, s: s)
-            try requireSheet(yourEdit, in: window, s: s)
-            try s.check(try s.ui.accessibleButton("Allow", in: window).isEnabled, "Allow enabled", got: "disabled")
+            try requireSheet(nextAgentSetup, in: window, s: s)
         }
-        await s.shot("allow-edited", of: window)
-
-        try await s.step("Click Allow") {
-            try s.user.press(try s.ui.accessibleButton("Allow", in: window))
-        } expect: {
-            try s.check(!s.ui.showsText(agentChangedSetup, in: window), "the yellow box gone", got: "still there")
-            try s.check(!s.ui.showsText(yourEdit, in: window), "no “\(yourEdit)”", got: "still there")
-            let settings = project.settings.snapshot()
-            try s.check(settings.pending == nil, "nothing waiting", got: "still waiting")
-            let stored = try await storedPreferences(s)
-            try s.check(stored.pendingCommands == nil, "no pendingCommands in project-preferences.json", got: "some")
-            try ScenarioCheckFailure.requireEqual(stored.setupCommand, edited, "the setup in project-preferences.json")
-            try ScenarioCheckFailure.requireEqual(settings.setup, edited, "the setup, the user's edit")
-        }
-
+        await s.shot("edit-beside-request", of: window)
         try await s.step("Click Done") {
             try s.user.press(try s.ui.accessibleButton("Done", in: window))
         } expect: {
             try s.check(!s.ui.showsText("Only you see these settings.", in: window), "the sheet closed", got: "open")
-            try ScenarioCheckFailure.requireEqual(project.settings.snapshot().setup, edited, "the setup after Done")
+            let settings = project.settings.snapshot()
+            try ScenarioCheckFailure.requireEqual(settings.setup, edited, "the setup, the user's edit")
+            try s.check(settings.asked != nil, "claude's setup still waiting", got: "nothing waiting")
+        }
+
+        try await openSheet(in: window, s: s)
+        try await s.step("Click Allow") {
+            try s.user.press(try s.ui.accessibleButton("Allow", in: window))
+        } expect: {
+            try s.check(!s.ui.showsText(agentChangesSetup, in: window), "the yellow box gone", got: "still there")
+            let stored = try await storedPreferences(s)
+            try s.check(stored.commandsRequest == nil, "no request in project-preferences.json", got: "one")
+            try ScenarioCheckFailure.requireEqual(stored.setupCommand, nextAgentSetup, "the setup kept")
+        }
+        try await s.step("Click Done") {
+            try s.user.press(try s.ui.accessibleButton("Done", in: window))
+        } expect: {
+            try s.check(!s.ui.showsText("Only you see these settings.", in: window), "the sheet closed", got: "open")
+            try ScenarioCheckFailure.requireEqual(project.settings.snapshot().setup, nextAgentSetup, "the setup")
         }
     }
 

@@ -196,7 +196,7 @@ package struct WorkspaceCommands: Sendable, Hashable, Codable {
     }
 }
 
-/// A setup, teardown or full setup saved in Drakkar that the user did not type, waiting for the user's Allow.
+/// A setup, teardown or full setup kept in Drakkar that the user did not type, waiting for the user's Allow.
 ///
 /// Kept apart from the user's own commands, never in their place with a mark of the author: an entry
 /// that fails to read is then simply gone, and the user's commands run as before, while a lost mark
@@ -205,7 +205,8 @@ package struct WorkspaceCommands: Sendable, Hashable, Codable {
 package struct PendingWorkspaceCommands: Sendable, Hashable, Codable {
     /// Who wrote a command.
     package enum Author: Sendable, Hashable, Codable {
-        /// An agent saved it with Drakkar's tool.
+        /// An agent saved it with the tool of Drakkar 0.8.0 or before; now an agent's change is a
+        /// ``WorkspaceCommandsRequest``.
         case agent(AgentKind)
         /// It came from `.drakkar/workspace/workspace.json` when the settings moved to this Mac, not approved.
         case projectFile
@@ -347,58 +348,11 @@ package struct PendingWorkspaceCommands: Sendable, Hashable, Codable {
         waits(command) && WorkspaceConfig.normalizedCommand(self.command(command, else: nil)) == nil
     }
 
-    /// What runs for `command` now: the text it waits with, else `own`, which also keeps running while
-    /// the command waits to go.
-    package func running(_ command: Command, else own: String?) -> String? {
-        removes(command) ? own : self.command(command, else: own)
-    }
-
-    /// True when any command waits for a new text, which runs only once allowed; those that wait to go
-    /// keep what already runs.
-    package var hasNewText: Bool { waiting.contains { !removes($0) } }
-
     /// The author of `command` while it waits.
     package func author(of command: Command) -> Author? { authors[command] }
 
     /// The text the removal of `command` was saved over, `nil` for a record kept before removals held it.
     package func removedText(of command: Command) -> String? { removedTexts[command] }
-
-    /// These commands, each waiting to go named with the text it goes over in `texts`, unless it holds one.
-    package func holdingRemovedTexts(_ texts: [Command: String]) -> PendingWorkspaceCommands {
-        var pending = self
-        pending.removedTexts = texts.filter { removes($0.key) }.merging(removedTexts) { _, held in held }
-        return pending
-    }
-
-    /// `pending` with `command` waiting as `text`, now by `author`; the other commands wait as they did,
-    /// by the authors they had.
-    ///
-    /// - Parameters:
-    ///   - command: The command that waits.
-    ///   - text: Its new text, `nil` when it waits to go.
-    ///   - removed: With no `text`, what the command goes over (``removedText(of:)``).
-    ///   - author: Who saved it.
-    ///   - pending: What waits already.
-    /// - Returns: All of it, this command included.
-    package static func waiting(
-        _ command: Command,
-        as text: String?,
-        removing removed: String? = nil,
-        by author: Author,
-        besides pending: PendingWorkspaceCommands?
-    ) -> PendingWorkspaceCommands {
-        var authors = pending?.authors ?? [:]
-        authors[command] = author
-        var removedTexts = pending?.removedTexts ?? [:]
-        removedTexts[command] = removed.flatMap(WorkspaceConfig.normalizedCommand)
-        return PendingWorkspaceCommands(
-            nonEmpty: authors,
-            setup: command == .setup ? text : pending?.setup,
-            teardown: command == .teardown ? text : pending?.teardown,
-            fullSetup: command == .fullSetup ? text : pending?.fullSetup,
-            removedTexts: removedTexts
-        )
-    }
 
     /// These commands without `commands`, which no longer wait.
     ///
@@ -414,15 +368,14 @@ package struct PendingWorkspaceCommands: Sendable, Hashable, Codable {
     }
 }
 
-/// Setup, full setup or teardown saved by someone other than the user, waiting for the user's Allow.
+/// Setup, full setup or teardown the user did not type, waiting for the user's Allow in the place of the user's own.
 package struct WorkspaceCommandsAwaitingAllow: Sendable, Hashable {
     /// The author of the pair as one (``PendingWorkspaceCommands/by``): the project file only when
     /// every command that waits moved from it.
     package var by: PendingWorkspaceCommands.Author
     /// The commands as the box shows them, with the fingerprints of `.drakkar/workspace/`.
     ///
-    /// The user's own stand beside those that wait, none for one that waits to go. Allow applies them only
-    /// while they are still exactly these.
+    /// The user's own stand beside those that wait. Allow applies them only while they are still exactly these.
     package var commands: WorkspaceCommands
     /// The commands that wait; the others in ``commands`` are the user's own.
     package var waiting: Set<PendingWorkspaceCommands.Command> = [.setup, .teardown]
@@ -436,14 +389,4 @@ package struct WorkspaceCommandsAwaitingAllow: Sendable, Hashable {
         self.commands = commands
         self.waiting = waiting
     }
-
-    /// The commands that wait to go; what they would remove keeps running until Allow.
-    package var removals: Set<PendingWorkspaceCommands.Command> {
-        waiting.filter { command in
-            command.pick(setup: commands.setup, teardown: commands.teardown, fullSetup: commands.fullSetup) == nil
-        }
-    }
-
-    /// True when any command waits for a new text, which runs only once allowed.
-    package var hasNewText: Bool { waiting != removals }
 }
