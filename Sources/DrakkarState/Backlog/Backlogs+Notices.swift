@@ -49,33 +49,35 @@ extension Backlogs {
         )
     }
 
-    /// Tells the user that the agent of Scratch changed the backlog of the project at `root`, open or not.
+    /// Tells the user that an agent of Scratch changed the backlog of the project at `root`, open or not.
     ///
     /// - Parameters:
     ///   - change: What the agent did.
     ///   - items: The tasks it did it to.
-    ///   - agent: The agent.
+    ///   - source: The agent's tab.
+    ///   - place: The tab as the notice names it.
     ///   - root: The project's root.
     func noteBacklogFromScratch(
         _ change: BacklogNotice.Change,
         of items: [BacklogNotice.Item],
-        agent: AgentKind,
+        from source: NoticeSource,
+        place: String,
         root: URL
     ) {
-        guard !items.isEmpty else { return }
+        guard !items.isEmpty, let tab = source.tab else { return }
         let now = noticeCenter.now
         let notice = BacklogNotice(
             change: change,
-            tabID: NoticeSource.scratchTab,
+            tabID: tab,
             projectRoot: root,
-            place: ScratchStore.name,
+            place: place,
             items: items,
             changedAt: now
         )
         noticeCenter.post(
             .backlog(notice),
             category: .projectChanged,
-            from: .scratch(agent: agent),
+            from: source,
             in: delegate?.appNoticeWindow,
             actionsLastUntil: change == .deleted ? now + BacklogNotice.undoWindow : nil
         )

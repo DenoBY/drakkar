@@ -59,14 +59,6 @@ private final class AutomationMoves: AutomationMachinesDelegate {
     }
 }
 
-/// Records what the Scratch window's button asks.
-@MainActor
-private final class ScratchRequests: ScratchMachineDelegate {
-    var asked: [ScratchMachineRequest] = []
-
-    func perform(_ request: ScratchMachineRequest) { asked.append(request) }
-}
-
 @MainActor
 struct MachineSheetsTests {
     private func facts(_ change: (inout MoveFacts) -> Void = { _ in }) -> MoveFacts {
@@ -772,38 +764,6 @@ struct MachineSheetsTests {
         model.pick(RemoteFolder("prod_ed25519", isFile: true))
         #expect(chosen == ["~/.ssh/old/prod_ed25519"])
         #expect(recorder.asked == ["list ~/.ssh/ on dev-1", "list ~/.ssh/old/ on dev-1"])
-    }
-
-    @Test func scratchAsksBeforeAnotherMachineWhileItTalks() {
-        let thisMac = MachineSummary(name: "This Mac", address: "MacBook", kind: .thisMac)
-        let dev1 = MachineSummary(name: "dev-1", address: "deploy@dev-1")
-        let home = MachineSummary(name: "home", address: "me@home", health: .offline(since: "14:02"))
-        let requests = ScratchRequests()
-        var talks = false
-        let model = ScratchMachineModel(machines: MachinesModel(thisMac: thisMac, servers: [dev1, home])) { talks }
-        model.delegate = requests
-        #expect(model.showsButton)
-        model.pick("home")
-        #expect(model.current == "This Mac")
-        talks = true
-        model.pick("dev-1")
-        #expect(model.asking == "dev-1")
-        #expect(requests.asked.isEmpty)
-        model.confirm()
-        #expect(model.current == "dev-1")
-        model.failedToStart("Claude sign-in expired on dev-1.")
-        model.signIn()
-        model.useThisMac()
-        #expect(model.startProblem == nil)
-        #expect(requests.asked == [.start(on: "dev-1"), .signIn("dev-1"), .start(on: "This Mac")])
-        #expect(ScratchMachineModel.note(of: home) == "offline since 14:02")
-        #expect(ScratchMachineModel.note(of: dev1) == nil)
-        // The agent there while the server reconnects, is offline or updates; none while it answers.
-        #expect(ScratchMachineModel.link(whileRunningOn: .connecting) == .reconnecting)
-        #expect(ScratchMachineModel.link(whileRunningOn: .offline(since: "14:02")) == .detached(since: "14:02"))
-        #expect(ScratchMachineModel.link(whileRunningOn: .updating) == .updating)
-        #expect(ScratchMachineModel.link(whileRunningOn: .online) == nil)
-        #expect(ScratchMachineModel.link(whileRunningOn: .failed(.signInExpired)) == nil)
     }
 
     @Test func whereToRunMovesAnAutomationThroughItsSheet() {

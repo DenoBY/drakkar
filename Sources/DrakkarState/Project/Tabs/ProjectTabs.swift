@@ -187,18 +187,8 @@ package final class ProjectTabs {
     // MARK: - Closed tabs
 
     func noteClosed(_ tab: TabModel, of copy: WorkspaceModel, layout: TabLayout) {
-        let own = model.tabs(for: copy)
-        let index = own.firstIndex { $0 === tab } ?? own.count
-        closedTabs.append(
-            ClosedTab(
-                id: tab.id,
-                copy: copy,
-                layout: layout,
-                left: index > 0 ? own[index - 1].id : nil,
-                right: index + 1 < own.count ? own[index + 1].id : nil,
-                index: index
-            )
-        )
+        let place = ClosedTabPlace(of: tab.id, among: model.tabs(for: copy).map(\.id))
+        closedTabs.append(ClosedTab(id: tab.id, copy: copy, layout: layout, place: place))
     }
 
     /// Takes the most recently closed tab whose copy is still there, with the copy, for ⇧⌘T to open again.
@@ -219,31 +209,14 @@ package final class ProjectTabs {
     ///
     /// The tabs closed after it find it as their neighbour by the new one: a notice of the closed one cannot open it.
     func noteReopened(_ closed: ClosedTab, as id: UUID) {
-        for index in closedTabs.indices {
-            if closedTabs[index].left == closed.id { closedTabs[index].left = id }
-            if closedTabs[index].right == closed.id { closedTabs[index].right = id }
-        }
+        for index in closedTabs.indices { closedTabs[index].place.follow(closed.id, reopenedAs: id) }
     }
 
-    /// Where in `tabs` a closed tab goes back.
-    ///
-    /// After the tab that was on its left; that one gone, before the one that was on its right; both gone, at its old
-    /// index among its copy's tabs, clamped to how many there are now. The neighbours come first: tabs opened, closed
-    /// or moved elsewhere since shift an index, not the tab next to it.
-    ///
-    /// - Parameters:
-    ///   - closed: The tab to open again.
-    ///   - tabs: Every tab of the project.
-    ///   - own: The tabs of its copy now.
-    /// - Returns: The index in `tabs` to insert the tab at.
+    /// Where in `tabs`, every tab of the project, a closed tab goes back: its place (``ClosedTabPlace/index(in:)``)
+    /// among `own`, the tabs of its copy now.
     static func reopenIndex(of closed: ClosedTab, in tabs: [TabModel], among own: [TabModel]) -> Int {
-        func position(of id: UUID?) -> Int? {
-            guard let id, let tab = own.first(where: { $0.id == id }) else { return nil }
-            return tabs.firstIndex { $0 === tab }
-        }
-        if let left = position(of: closed.left) { return left + 1 }
-        if let right = position(of: closed.right) { return right }
-        if closed.index < own.count, let at = tabs.firstIndex(where: { $0 === own[closed.index] }) { return at }
+        let index = closed.place.index(in: own.map(\.id))
+        if index < own.count, let at = tabs.firstIndex(where: { $0 === own[index] }) { return at }
         if let last = own.last, let at = tabs.firstIndex(where: { $0 === last }) { return at + 1 }
         return tabs.endIndex
     }
@@ -302,9 +275,6 @@ struct ClosedTab {
     var id: UUID
     weak var copy: WorkspaceModel?
     var layout: TabLayout
-    /// The ids of the tabs on either side of it when it closed.
-    var left: UUID?
-    var right: UUID?
-    /// Its index among the copy's tabs (``ProjectModel/tabs(for:)``) when it closed.
-    var index: Int
+    /// Where it stood among the copy's tabs (``ProjectModel/tabs(for:)``).
+    var place: ClosedTabPlace
 }

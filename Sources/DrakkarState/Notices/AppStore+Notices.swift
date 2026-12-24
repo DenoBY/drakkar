@@ -226,6 +226,11 @@ extension AppStore {
     /// Go to tab on a notice of an agent's tab: opens the tab and takes the notice off the stack.
     package func goToTab(of notice: Notice) {
         noticeCenter.acted(on: notice.id)
+        if notice.source.isScratch {
+            // A tab closed since opens only the window.
+            scratch.show(notice.source.tab.flatMap(scratch.tab(id:)))
+            return
+        }
         guard let tab = notice.source.tab else { return }
         goToTab(tab)
     }

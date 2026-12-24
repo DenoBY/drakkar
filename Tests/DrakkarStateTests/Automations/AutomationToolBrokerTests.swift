@@ -1049,18 +1049,18 @@ struct AutomationToolBrokerTests {
         )
         #expect(try json(renamed)["waits_for_allow"]?.boolValue == true, "\(renamed.text)")
         let byTool = try #require(await eventuallyRead { store.entry(named: "issues") })
-        #expect(store.snapshot.shownRequest(about: byTool.name)?.request.author.place == ScratchStore.name)
+        #expect(store.snapshot.shownRequest(about: byTool.name)?.request.author.place == "Scratch · New session")
 
         try await store.rename("issues", to: "logs")
         let byPage = try #require(store.entry(named: "logs"))
         #expect(byPage.change == .added)
-        #expect(store.snapshot.shownRequest(about: byPage.name)?.request.author.place == ScratchStore.name)
+        #expect(store.snapshot.shownRequest(about: byPage.name)?.request.author.place == "Scratch · New session")
 
         try await store.addFolder("prod", moving: "logs")
         try await store.renameFolder("prod", to: "stage")
         let moved = try #require(store.entry(named: "stage.logs"))
         #expect(moved.change == .added)
-        #expect(store.snapshot.shownRequest(about: moved.name)?.request.author.place == ScratchStore.name)
+        #expect(store.snapshot.shownRequest(about: moved.name)?.request.author.place == "Scratch · New session")
     }
 }
 

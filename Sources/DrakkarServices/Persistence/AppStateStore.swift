@@ -58,11 +58,12 @@ package actor FileAppStateStore: AppStateStore {
 
     /// 4 gave each project its `id` and its `places` on servers, and a Scratch session its `machine`; 5 left the
     /// projects' preferences and the workspaces of several repositories to files of this Mac's host; 6 made Review a
-    /// panel of Workspaces and its file a tab, beside the tabs of commits' files.
+    /// panel of Workspaces and its file a tab, beside the tabs of commits' files; 7 gave the Scratch window tabs.
     private enum Versions: Int, DataFileVersions {
         case v4 = 4
         case v5 = 5
         case v6 = 6
+        case v7 = 7
 
         static let kind = DataFileKind.userData
 
@@ -76,6 +77,8 @@ package actor FileAppStateStore: AppStateStore {
             case .v5:
                 return ReviewModeStep.upgraded(file)
             case .v6:
+                return ScratchTabsStep.upgraded(file)
+            case .v7:
                 return nil
             }
         }

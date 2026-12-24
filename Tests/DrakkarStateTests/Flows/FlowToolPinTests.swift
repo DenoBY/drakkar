@@ -418,7 +418,7 @@ struct FlowToolPinTests {
                 + #"to click Allow on the notice or in Settings › Flows.","waiting_for_allow":true}"#
         )
         let notice = try #require(fixture.flows.requestNotices.last)
-        #expect(notice.place == "claude in Scratch" && notice.isWhole)
+        #expect(notice.place == "claude in Scratch · New session" && notice.isWhole)
         pin(
             await fixture.call(
                 FlowMCPTools.flowLineSave,

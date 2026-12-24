@@ -1383,8 +1383,8 @@ struct Harness {
     /// Shows Scratch and returns its pane's id, which its agent calls Drakkar's tools with.
     func scratchAgent() async -> String? {
         store.scratch.show()
-        _ = await eventually { store.scratch.pane != nil }
-        return store.scratch.pane?.agentID
+        _ = await eventually { store.scratch.activeTab?.pane != nil }
+        return store.scratch.activeTab?.pane?.agentID
     }
 
     /// Lists `live` in the agents' session registry and waits until this Mac's host read it.

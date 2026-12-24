@@ -35,8 +35,8 @@ struct BacklogScratchPinTests {
         let closed = Project(root: URL(filePath: "/projects/closed", directoryHint: .isDirectory), name: "closed")
         disk.app.knownProjects.all.append(closed)
         disk.app.scratch.show()
-        _ = await eventually { disk.app.scratch.pane != nil }
-        let pane = try #require(disk.app.scratch.pane)
+        _ = await eventually { disk.app.scratch.activeTab?.pane != nil }
+        let pane = try #require(disk.app.scratch.activeTab?.pane)
         return Fixture(
             disk: disk,
             project: project,

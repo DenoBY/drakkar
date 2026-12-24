@@ -154,8 +154,6 @@ package final class ServerMachines {
     var signingIn: [String: ServerReconnector] = [:]
     /// The sheets of the places on servers: Add <project> to <server>, Remove, Logs, and what a setup put there.
     weak var places: PlaceSheets?
-    /// The machine of the Scratch window, which follows a server's rename.
-    weak var scratch: ScratchMachines?
     /// What the windows show for the machine screens: a tab, Welcome, Settings › Machines.
     package weak var windows: (any MachineWindows)?
     /// The agents' proxy, which a setup offers to choose for the server.
@@ -540,7 +538,6 @@ package final class ServerMachines {
         model.renamed(name, to: new)
         marks.renamed(name, to: new)
         bell.renamed(name, to: new)
-        scratch?.renamed(name, to: new)
         refresh()
         return nil
     }

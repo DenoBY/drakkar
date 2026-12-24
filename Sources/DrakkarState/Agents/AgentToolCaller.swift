@@ -1,7 +1,7 @@
 import DrakkarModel
 import Foundation
 
-/// Who calls Drakkar's tools: the agent of a project's pane, or the agent of Scratch, which is in no project.
+/// Who calls Drakkar's tools: the agent of a project's pane, or an agent of a Scratch tab, which is in no project.
 ///
 /// It comes only from the pane `X-Drakkar-Agent` names (SEC-5); Inbox sessions, whose panes are in no project either,
 /// have no Drakkar server to call and count as unknown.
@@ -25,7 +25,7 @@ extension AppStore {
     /// - Returns: The caller, `nil` for a pane Drakkar does not know: it gets an error.
     func toolCaller(ofAgent agentID: String) -> AgentToolCaller? {
         if let place = place(ofAgent: agentID) { return .project(place) }
-        if let pane = scratch.pane, pane.agentID == agentID { return .scratch(pane) }
+        if let pane = scratch.panes.first(where: { $0.agentID == agentID }) { return .scratch(pane) }
         return nil
     }
 

@@ -641,8 +641,11 @@ final class SessionTerminals: HostTerminals, Sendable {
     /// The programs the opens asked for, `nil` for the login shell.
     let programs = Mutex<[[String]?]>([])
     let closed = Mutex<[TerminalSessionID]>([])
+    /// Why the next opens fail.
+    let refusal = Mutex<HostError?>(nil)
 
     func open(_ params: TerminalOpenParams) async throws(HostError) -> TerminalLaunch {
+        if let refusal = refusal.withLock({ $0 }) { throw refusal }
         programs.withLock { $0.append(params.command) }
         let count = opened.withLock { opened in
             opened.append(params.cwd ?? "")

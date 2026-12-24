@@ -74,7 +74,7 @@ struct AgentPlacementsTests {
         _ = await harness.open()
         let engine = try #require(harness.hooks.engine.withLock { $0 })
         let agentID = try #require(await harness.scratchAgent())
-        let pane = try #require(harness.store.scratch.pane)
+        let pane = try #require(harness.store.scratch.activeTab?.pane)
         #expect(harness.store.agentRuns.agentPlacement(of: pane) == AgentPlacement(agentID: agentID, workspace: nil))
         #expect(engine.workspace(ofAgent: agentID) == nil)
     }

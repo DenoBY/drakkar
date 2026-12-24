@@ -7,9 +7,6 @@ import Foundation
 /// runs: an agent's session (its rename, the title the agent gave it, its first prompt, else `New session`), a shell's
 /// command while one runs, else `shell`. Two automatic titles of one copy that would read the same are numbered.
 extension ProjectTabs {
-    /// The title of an agent's session that has nothing to call it by yet.
-    package static let newSessionTitle = "New session"
-
     /// The title of a tab.
     package func title(of tab: TabModel) -> String {
         tab.customTitle ?? automaticTitle(of: tab)
@@ -42,14 +39,12 @@ extension ProjectTabs {
     /// session's.
     package func title(of pane: PaneModel) -> String {
         if let tab = model.tab(of: pane), tab.titlePane === pane { return title(of: tab) }
-        return pane.names.shown ?? Self.newSessionTitle
+        return pane.names.shown ?? PaneModel.newSessionTitle
     }
 
     /// The title a tab's pane gives it before a number tells two apart: the agent's session, the shell's command.
     private func paneTitle(of tab: TabModel) -> String {
-        guard let pane = tab.titlePane else { return AgentKind.shell.name }
-        guard pane.kind.isAgent else { return pane.shell.runningCommand ?? AgentKind.shell.name }
-        return pane.names.shown ?? Self.newSessionTitle
+        tab.titlePane?.title ?? AgentKind.shell.name
     }
 
     /// The tab of a workspace named after it: its first one with an agent, the one its task runs in.
@@ -70,22 +65,35 @@ extension PanePrograms {
     /// Reads the title of the session of `pane` from its transcript after `event`, while the session has none: once its
     /// turn ends, Claude Code titles it; a resumed one has its title there already.
     func readSessionTitle(of pane: PaneModel, after event: AgentEvent) {
-        guard event.subagentID == nil, event.endsTurn || event.resumesSession else { return }
-        // A title the agent writes after the turn's end is read at the next one.
-        guard pane.kind.isAgent, pane.names.title == nil, pane.names.transcriptTitle == nil, pane.hasTranscript,
-            let session = pane.sessionID
-        else { return }
-        let directory = pane.directory
-        Task { [weak self, weak pane] in
-            let title = await self?.services.sessions.title(ofSession: session, in: directory)
-            // Re-check after await: the pane may have closed or gone on in another session.
-            guard let pane, pane.sessionID == session else { return }
-            pane.noteTitle(title)
-        }
+        pane.readSessionTitle(after: event) { [weak self] in self?.services.sessions }
     }
 }
 
 extension PaneModel {
+    static let newSessionTitle = "New session"
+
+    var title: String {
+        guard kind.isAgent else { return shell.runningCommand ?? AgentKind.shell.name }
+        return names.shown ?? Self.newSessionTitle
+    }
+
+    /// Reads the title of the pane's session after `event` from `sessions`, those of the pane's machine, while the
+    /// session has none; `nil` when they cannot be read now.
+    func readSessionTitle(after event: AgentEvent, from sessions: () -> (any SessionStore)?) {
+        guard event.subagentID == nil, event.endsTurn || event.resumesSession else { return }
+        // A title the agent writes after the turn's end is read at the next one.
+        guard kind.isAgent, names.title == nil, names.transcriptTitle == nil, hasTranscript,
+            let session = sessionID, let sessions = sessions()
+        else { return }
+        let directory = directory
+        Task { [weak self] in
+            let title = await sessions.title(ofSession: session, in: directory)
+            // Re-check after await: the pane may have closed or gone on in another session.
+            guard let self, sessionID == session else { return }
+            noteTitle(title)
+        }
+    }
+
     /// Takes what the session's transcript calls it: a title, or the first prompt the pane did not see.
     func noteTitle(_ title: SessionTitle?) {
         guard let title, !title.text.isEmpty else { return }

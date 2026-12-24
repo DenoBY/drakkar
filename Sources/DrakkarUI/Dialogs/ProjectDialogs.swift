@@ -159,21 +159,55 @@ enum ProjectDialogs {
     /// - Returns: The dialog, or `nil` when none of its tabs is open any more.
     static func closeTabs(_ request: TabCloseRequest, project: ProjectStore, hooks: WindowHooks) -> DialogView? {
         // Close other tabs asks about the tabs of every place of the strip.
-        let listed = request.tabs.compactMap { programs in
-            project.stripTab(id: programs.tabID).map { ($0, programs) }
+        let closing = request.tabs.compactMap { programs in
+            project.stripTab(id: programs.tabID).map { entry in
+                ClosingTab(
+                    glyph: entry.tab.primaryKind,
+                    name: entry.store.tabState.title(of: entry.tab),
+                    programs: programs
+                )
+            }
         }
-        guard let first = listed.first else { return nil }
-        let count = request.tabs.map(\.count).reduce(0, +)
+        return closeTabs(closing, origin: request.origin, hooks: hooks) { [weak project] closes, dontAskAgain in
+            project?.tabState.answerCloseTabs(close: closes, dontAskAgain: dontAskAgain)
+        }
+    }
+
+    struct ClosingTab {
+        var glyph: AgentKind
+        var name: String
+        var programs: TabPrograms
+    }
+
+    /// The question about the programs that run in the shells of `closing`, of a project's window or of Scratch's.
+    ///
+    /// - Parameters:
+    ///   - closing: The tabs.
+    ///   - origin: What the user pressed.
+    ///   - hooks: Opens the settings the note names.
+    ///   - answer: Takes the answer: whether the tabs close, and whether such tabs close without asking from now on.
+    /// - Returns: The dialog, or `nil` without tabs.
+    static func closeTabs(
+        _ closing: [ClosingTab],
+        origin: TabCloseRequest.Origin,
+        hooks: WindowHooks,
+        answer: @escaping (_ closes: Bool, _ dontAskAgain: Bool) -> Void
+    ) -> DialogView? {
+        guard let first = closing.first else { return nil }
+        let count = closing.map(\.programs.count).reduce(0, +)
         let title: String
         var parts: [NSView]
-        switch request.origin {
+        switch origin {
         case .tab:
             title = "Close the tab?"
             let running = TextLabel().wraps()
-            running.attributedStringValue = runningText(RunningPrograms.parts(first.1), count: first.1.count)
+            running.attributedStringValue = runningText(
+                RunningPrograms.parts(first.programs),
+                count: first.programs.count
+            )
             parts = [running]
         case .otherTabs:
-            let tabs = listed.count
+            let tabs = closing.count
             title =
                 tabs == 1 && count == 1
                 ? "Close 1 tab with a running program?"
@@ -183,16 +217,12 @@ enum ProjectDialogs {
                 style: DesignTokens.Text.body,
                 color: Theme.Color.textBody
             )
-            let shown = listed.prefix(ProjectDialogMetrics.listedTabs).map { entry, programs in
-                TabProgramsLine(
-                    glyph: entry.tab.primaryKind,
-                    name: entry.store.tabState.title(of: entry.tab),
-                    programs: programs
-                )
+            let shown = closing.prefix(ProjectDialogMetrics.listedTabs).map { tab in
+                TabProgramsLine(glyph: tab.glyph, name: tab.name, programs: tab.programs)
             }
             parts = [lead, TabProgramsList(shown)]
-            if listed.count > ProjectDialogMetrics.listedTabs {
-                let more = listed.count - ProjectDialogMetrics.listedTabs
+            if closing.count > ProjectDialogMetrics.listedTabs {
+                let more = closing.count - ProjectDialogMetrics.listedTabs
                 parts.append(
                     TextLabel("and \(more) more", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
                 )
@@ -216,12 +246,10 @@ enum ProjectDialogs {
             hint: [.confirm("close"), .cancel],
             buttons: [cancel, close]
         )
-        let confirm: () -> Void = { [weak project, weak dontAsk] in
-            project?.tabState.answerCloseTabs(close: true, dontAskAgain: dontAsk?.isOn ?? false)
-        }
-        cancel.onPress = { [weak project] in project?.tabState.answerCloseTabs(close: false) }
+        let confirm: () -> Void = { [weak dontAsk] in answer(true, dontAsk?.isOn ?? false) }
+        cancel.onPress = { answer(false, false) }
         close.onPress = confirm
-        dialog.onCancel = { [weak project] in project?.tabState.answerCloseTabs(close: false) }
+        dialog.onCancel = { answer(false, false) }
         dialog.onDefault = confirm
         return dialog
     }

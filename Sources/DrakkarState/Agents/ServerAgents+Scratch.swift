@@ -57,7 +57,7 @@ extension ServerAgents {
             scratchServerLog.error("The server did not start the Scratch agent", error: error)
             if runs?.runningAgent(pane.agentID) != nil, pane.launch.attempt == attempt {
                 runs?.cannotLaunchAgent(in: pane, start: start)
-                scratch.serverRefused(pane, ErrorText.of(error))
+                scratch.tab(of: pane)?.serverRefused(pane, ErrorText.of(error))
             }
             return
         }

@@ -14,7 +14,7 @@ package struct AppState: Sendable, Hashable, Codable {
     package var closedProjects: [ProjectLayout]
     /// Sizes the user dragged the sidebar, the Git log and the resizable dialogs to, shared by every window.
     package var panels: PanelSizes
-    /// The sessions of the Scratch agent; `nil` before its first.
+    /// The tabs and sessions of Scratch; `nil` before its first.
     package var scratch: ScratchState?
     /// Projects moved to the Trash whose purge has not run yet: it runs at their time, on a later launch if need be.
     ///
@@ -70,21 +70,69 @@ package struct AppState: Sendable, Hashable, Codable {
     }
 }
 
-/// The sessions of the Scratch agent, which outlive the window and Drakkar.
 package struct ScratchState: Sendable, Hashable, Codable {
-    /// The session the window continues on its next open; `nil` before the first.
-    package var currentSession: String?
-    /// Every session the agent ran, newest first; a resumed session must start in its folder.
+    package var tabs: [ScratchTabRecord]
+    package var activeTab: UUID?
+    /// Every session the agents ran, newest first; a resumed session must start in its folder.
     package var sessions: [ScratchSessionRecord]
-    /// The machine picked last in the window's header, where new sessions start; `nil` for this Mac.
-    ///
-    /// Added without a new version: an older Drakkar drops it and starts new sessions on this Mac.
+    /// The machine of the agent tab opened last, where a window without tabs starts its next one; `nil` for this Mac.
     package var lastMachine: HostID?
 
-    package init(currentSession: String? = nil, sessions: [ScratchSessionRecord] = [], lastMachine: HostID? = nil) {
-        self.currentSession = currentSession
+    private enum CodingKeys: String, CodingKey {
+        case tabs, activeTab, sessions, lastMachine
+    }
+
+    package init(
+        tabs: [ScratchTabRecord] = [],
+        activeTab: UUID? = nil,
+        sessions: [ScratchSessionRecord] = [],
+        lastMachine: HostID? = nil
+    ) {
+        self.tabs = tabs
+        self.activeTab = activeTab
         self.sessions = sessions
         self.lastMachine = lastMachine
+    }
+
+    package init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        tabs = try container.decodeEach(ScratchTabRecord.self, forKey: .tabs)
+        activeTab = try? container.decodeIfPresent(UUID.self, forKey: .activeTab)
+        sessions = try container.decodeEach(ScratchSessionRecord.self, forKey: .sessions)
+        lastMachine = try? container.decodeIfPresent(HostID.self, forKey: .lastMachine)
+    }
+}
+
+package struct ScratchTabRecord: Sendable, Hashable, Codable, Identifiable {
+    /// The tab's own id, which a macOS banner of an earlier run names.
+    package var id: UUID
+    package var kind: ScratchTabKind
+    /// The session of an agent's tab; `nil` before its first and for a shell.
+    package var session: String?
+    /// The folder its program started in; `nil` before it did.
+    package var folder: URL?
+    /// The machine it runs on; `nil` for this Mac.
+    package var machine: HostID?
+    package var name: String?
+    /// What its session was called when Drakkar last quit.
+    package var sessionTitle: String?
+
+    package init(
+        id: UUID,
+        kind: ScratchTabKind,
+        session: String? = nil,
+        folder: URL? = nil,
+        machine: HostID? = nil,
+        name: String? = nil,
+        sessionTitle: String? = nil
+    ) {
+        self.id = id
+        self.kind = kind
+        self.session = session
+        self.folder = folder
+        self.machine = machine
+        self.name = name
+        self.sessionTitle = sessionTitle
     }
 }
 

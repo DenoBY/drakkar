@@ -417,13 +417,13 @@ package final class AppStore {
                 project.panePrograms.restart(pane)
             }
         }
-        if let pane = scratch.pane, pane.kind == kind, pane.launch.agentMissing != nil { scratch.retry() }
+        for tab in scratch.tabs where tab.pane?.kind == kind && tab.pane?.launch.agentMissing != nil { tab.retry() }
         inboxPanes.retryMissing(kind)
     }
 
     /// The panes of agents in no tab and no project: Scratch's and the Inbox's.
     var panesOutsideTabs: [PaneModel] {
-        (scratch.pane.map { [$0] } ?? []) + inboxPanes.allPanes
+        scratch.panes + inboxPanes.allPanes
     }
 
     func owner(of pane: PaneModel) -> (ProjectStore, TabModel)? {
@@ -470,9 +470,9 @@ package final class AppStore {
             let id = tab.id.uuidString
             Task { [services] in await services.notifier.clear(tabID: id) }
         }
-        if scratch.isVisible {
-            scratch.markSeen()
-            appNotices.forgetNotifications(ofTab: NoticeSource.scratchTab)
+        if let tab = scratch.activeTab, scratch.isVisible(tab) {
+            tab.markSeen()
+            appNotices.forgetNotifications(ofTab: tab.id)
         }
     }
 
@@ -480,10 +480,7 @@ package final class AppStore {
     ///
     /// A pane moved to another tab since it was notified is followed to the tab it is in now.
     package func showTab(id: String) {
-        if id == NoticeSource.scratchTab.uuidString {
-            scratch.show()
-            return
-        }
+        if scratch.showTab(id: id) { return }
         if let paneID = appNotices.notifiedPanes[id] {
             for project in appWindows.projects {
                 guard let tab = project.tabs.first(where: { $0.panes[paneID] != nil }) else { continue }

@@ -31,7 +31,7 @@ protocol ServerAgentRunsDelegate: AnyObject {
 
 extension AgentRuns: ServerAgentRunsDelegate {}
 
-/// The agents of servers' places, the Scratch agent and the Inbox's sessions on servers.
+/// The agents of servers' places, those of Scratch's tabs and the Inbox's sessions on servers.
 ///
 /// The server's host launches each with its own Claude Code and files (`agent.run`) in a session there, the pane's
 /// surface attaches to it, and the server's `agents` topic drives the pane's status. The window also tells the servers'
@@ -270,13 +270,13 @@ extension ServerAgents {
     /// again. Agents with a session go on, and the next launch shows them again. Waits at most ``shellEndLimit`` for
     /// the servers.
     func endServerShells() async {
-        // The Scratch agent of a server ends with the app, as this Mac's does: the next launch resumes its session.
-        let scratchSession = scratch.server != nil ? scratch.pane?.serverSession : nil
+        // What Scratch runs on servers ends with the app, as on this Mac: the next launch resumes the agents' sessions.
+        let scratchSessions = scratch.panes.compactMap(\.serverSession)
         let sessions =
             (placeStores.flatMap { $0.tabs.flatMap(\.orderedPanes) } + serverPlaces.hostLogs.allPanes
             + serverPlaces.hostShells.allPanes)
             .filter { !$0.kind.isAgent || $0.persistedState.serverSession == nil }
-            .compactMap(\.serverSession) + (scratchSession.map { [$0] } ?? [])
+            .compactMap(\.serverSession) + scratchSessions
         guard !sessions.isEmpty else { return }
         let ended = await TimeLimit.run(within: Self.shellEndLimit) { () async -> Bool in
             await withTaskGroup(of: Void.self) { group in
@@ -305,25 +305,26 @@ extension ServerAgents {
         return placements
     }
 
-    /// What tells the host of `pane` where its agent works: its server's for a pane of a server's place.
+    /// What tells the host of `pane` where its agent works: its server's for a pane of a server's place or a Scratch tab there.
     func placements(of pane: PaneModel) -> AgentPlacements {
-        guard let (store, _) = delegate?.owner(of: pane), let (host, client) = store.services.server else {
-            return agentPlacements
-        }
+        let server =
+            scratch.tab(of: pane)?.server ?? delegate?.owner(of: pane)?.0.services.server.map { ($0.id, $0.client) }
+        guard let (host, client) = server else { return agentPlacements }
         return serverPlacements(of: host, client: client)
     }
 
-    /// Moves the Scratch agent's and the Inbox's panes on servers onto the client the link of their server keeps now.
+    /// Moves the panes of Scratch's tabs and the Inbox's on servers onto the client the link of their server keeps now.
     ///
     /// The link was replaced, as after the server was removed and added again, and the old client never connects
     /// again. Their surfaces stay and attach through the new one; a place's panes move with its store
     /// (``ProjectStore/take(_:)``).
     func moveServerPanesToCurrentClients() {
         var moved = false
-        if let server = scratch.server, let pane = scratch.pane,
-            let client = machines.currentClient(of: server.host), client !== server.client
-        {
-            scratch.serverMoved(to: client)
+        for tab in scratch.tabs {
+            guard let server = tab.server, let pane = tab.pane,
+                let client = machines.currentClient(of: server.host), client !== server.client
+            else { continue }
+            tab.server?.client = client
             move(pane, from: server.client, to: client, of: server.host)
             moved = true
         }
@@ -354,12 +355,13 @@ extension ServerAgents {
             }
             byHost[host, default: (client, [])].placements += placements
         }
-        // The Inbox's sessions on servers belong to no project, and neither does the Scratch agent.
+        // The Inbox's sessions on servers belong to no project, and neither do the tabs of Scratch.
         for server in inboxPanes.serverPanes {
             let placement = AgentPlacement(agentID: server.pane.agentID, workspace: nil)
             byHost[server.host, default: (server.client, [])].placements.append(placement)
         }
-        if let server = scratch.server, let pane = scratch.pane {
+        for tab in scratch.tabs {
+            guard let server = tab.server, let pane = tab.pane else { continue }
             let placement = AgentPlacement(agentID: pane.agentID, workspace: nil)
             byHost[server.host, default: (server.client, [])].placements.append(placement)
         }

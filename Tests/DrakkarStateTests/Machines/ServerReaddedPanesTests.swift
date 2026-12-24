@@ -60,16 +60,18 @@ struct ServerReaddedPanesTests {
     @Test func theScratchAgentOfAServerRemovedAndAddedAgainGoesOnThroughItsNewClient() async throws {
         let fixture = try await fixture()
         let scratch = fixture.harness.store.scratch
-        scratch.start(on: fixture.host)
+        let tab = scratch.newTab(.agent, on: fixture.host)
+        let here = scratch.newTab(.shell, on: nil)
+        #expect(await eventually { here.pane?.command != nil })
         // The in-process host launches no agent: once it refused, the pane shows a session there, as a start leaves it.
-        #expect(await eventually { if case .didNotStart(.refused) = scratch.screen { true } else { false } })
-        let pane = try #require(scratch.pane)
+        #expect(await eventually { if case .didNotStart(.refused) = tab.screen { true } else { false } })
+        let pane = try #require(tab.pane)
         pane.serverSession = ServerSession(id: TerminalSessionID(rawValue: "s-9"), client: fixture.server.client)
 
         let client = try await readd(fixture)
 
-        #expect(scratch.pane === pane)
-        #expect(scratch.server?.client === client)
+        #expect(tab.pane === pane)
+        #expect(tab.server?.client === client)
         #expect(pane.serverSession?.client === client)
         #expect(
             await eventually {

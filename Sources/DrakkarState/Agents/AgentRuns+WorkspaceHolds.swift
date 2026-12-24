@@ -44,7 +44,7 @@ extension AgentRuns {
     func followSession(of pane: PaneModel, from old: String) {
         guard let session = pane.sessionID, session != old else { return }
         // It creates no workspaces and has no backlog: only its history follows.
-        if pane === scratch.pane {
+        if scratch.tab(of: pane) != nil {
             scratch.followSession(of: pane)
             return
         }

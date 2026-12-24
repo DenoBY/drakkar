@@ -1,0 +1,54 @@
+{
+  "closedProjects" : [
+
+  ],
+  "groups" : [
+
+  ],
+  "panels" : {
+    "dialogs" : {
+
+    },
+    "scratchWindow" : {
+      "height" : 520,
+      "width" : 760,
+      "x" : 100,
+      "y" : 200
+    },
+    "sidebarWidth" : 240
+  },
+  "projects" : [
+    {
+      "id" : "456D9F26-A34D-88AA-A59F-F61CD22DDFD7",
+      "name" : "shop",
+      "root" : "file:///Users/me/code/shop/"
+    }
+  ],
+  "scratch" : {
+    "currentSession" : "3f8a2c1d-6b4e-4d7a-9c05-1e2f3a4b5c6d",
+    "lastMachine" : "host-1",
+    "sessions" : [
+      {
+        "folder" : "file:///home/me/.drakkar-host/scratch/",
+        "id" : "3f8a2c1d-6b4e-4d7a-9c05-1e2f3a4b5c6d",
+        "known" : {
+          "date" : 818692800,
+          "title" : "Why is apt locked"
+        },
+        "machine" : "host-1"
+      },
+      {
+        "folder" : "file:///Users/me/Library/Application%20Support/Drakkar/scratch/",
+        "id" : "7c1e9b52-0d3f-4a68-8b27-5f6e7d8c9b0a"
+      },
+      {
+        "folder" : "file:///Users/me/Library/Application%20Support/Drakkar/scratch/",
+        "id" : "a90d4e17-2c5b-4f83-b6d1-8e7f6a5b4c3d"
+      }
+    ]
+  },
+  "version" : 6,
+  "windows" : [
+
+  ]
+}

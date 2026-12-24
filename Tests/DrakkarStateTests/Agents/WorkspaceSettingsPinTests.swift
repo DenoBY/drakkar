@@ -418,8 +418,8 @@ struct WorkspaceSettingsPinTests {
     func scratch() async throws {
         let fixture = try await fixture()
         fixture.disk.app.scratch.show()
-        #expect(await eventually { fixture.disk.app.scratch.pane != nil })
-        let agent = try #require(fixture.disk.app.scratch.pane?.agentID)
+        #expect(await eventually { fixture.disk.app.scratch.activeTab?.pane != nil })
+        let agent = try #require(fixture.disk.app.scratch.activeTab?.pane?.agentID)
         for tool in WorkspaceSettingsMCPTools.names.sorted() {
             pin(
                 await fixture.call(tool, agent: agent),

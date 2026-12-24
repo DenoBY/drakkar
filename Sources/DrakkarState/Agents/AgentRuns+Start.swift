@@ -49,7 +49,7 @@ extension AgentRuns {
     /// The home folder of the machine the agent runs on; `nil` when not known.
     func home(of agent: RunningAgent) -> URL? {
         if let project = agent.place?.project { return project.machineHome }
-        if agent.pane === scratch.pane { return machines.home(of: scratch.machine) }
+        if let tab = scratch.tab(of: agent.pane) { return machines.home(of: tab.machine) }
         return inboxPanes.machineHome(of: agent.pane)
     }
 
@@ -114,13 +114,13 @@ extension AgentRuns {
 
     /// Starts the pane's agent, or marks the pane when the agent's program cannot be found.
     func startAgent(in pane: PaneModel, start: AgentStart) async {
-        if pane === scratch.pane {
+        if scratch.tab(of: pane) != nil {
             var secrets: [String: String] = [:]
             await startAgent(in: pane, start: start) {
                 secrets = await self.connections.agentEnvironment(for: .scratch)
                 return true
             } place: {
-                guard pane === self.scratch.pane else { return nil }
+                guard self.scratch.tab(of: pane) != nil else { return nil }
                 return AgentStartPlace(
                     place: AgentLaunchPlace(
                         directory: pane.directory,

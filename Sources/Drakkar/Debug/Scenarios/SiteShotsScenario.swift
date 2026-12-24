@@ -1501,13 +1501,13 @@ enum SiteShotsScenario {
             try s.user.press("j", .command, in: site.window)
         } expect: {
             try s.check(scratch.isShown && site.scratch.isVisible, "the Scratch window on screen", got: "hidden")
-            _ = try s.found(scratch.pane, "the Scratch agent")
+            _ = try s.found(scratch.activeTab?.pane, "the Scratch agent")
         }
         try await s.prepare("The user makes Scratch \(Int(size.width))×\(Int(size.height))") {
             site.scratch.setFrame(NSRect(origin: site.scratch.frame.origin, size: size), display: true)
             site.scratch.contentView?.layoutSubtreeIfNeeded()
         }
-        let pane = try s.found(scratch.pane, "the Scratch agent")
+        let pane = try s.found(scratch.activeTab?.pane, "the Scratch agent")
         try await trustFolder(of: pane, named: "Scratch", in: site.scratch, s: s)
         try await s.step("Wait for claude's prompt in Scratch", within: .seconds(60)) {
         } expect: {
@@ -1521,7 +1521,7 @@ enum SiteShotsScenario {
     /// Types `question` to the claude in Scratch, as the user does, and waits for its answer.
     private static func askInScratch(_ question: String, _ site: Site, s: ScenarioContext) async throws {
         let scratch = s.app.store.scratch
-        let pane = try s.found(scratch.pane, "the Scratch agent")
+        let pane = try s.found(scratch.activeTab?.pane, "the Scratch agent")
         try await s.step("Type “\(question)” in Scratch and press Return", within: .seconds(30)) {
             let terminal = try s.ui.terminal(of: pane)
             for character in question {

@@ -18,39 +18,20 @@ extension PanePrograms {
         pane.command = nil
         guard let (_, client) = services.server, let terminals = services.serverTerminals else { return }
         let generation = pane.generation
-        let size = TerminalSize(grid: pane.terminalGrid)
-        let params = TerminalOpenParams(
-            cwd: pane.directory.path(percentEncoded: false),
-            command: program,
-            environment: environment,
-            size: size
-        )
-        Task { [weak self, weak pane] in
-            let session: TerminalSessionID
+        Task { [weak self] in
             do {
-                guard case .session(let opened) = try await client.call(.terminalOpen, params) else { return }
-                session = opened
+                try await pane.openServerSession(
+                    running: program,
+                    environment: environment,
+                    on: client,
+                    through: terminals
+                ) {
+                    guard let self else { return false }
+                    return pane.generation == generation && self.model.tab(of: pane) != nil
+                }
             } catch {
                 serverTerminalLog.error("The server did not open a shell", error: error)
-                return
             }
-            // Re-check after await: the pane may have closed, or started another process, meanwhile.
-            guard let self, let pane, pane.generation == generation, self.model.tab(of: pane) != nil else {
-                Self.close(session, on: client)
-                return
-            }
-            guard let command = await terminals.attach(pane: pane.id, to: session, on: client, size: size) else {
-                Self.close(session, on: client)
-                return
-            }
-            guard pane.generation == generation, self.model.tab(of: pane) != nil else {
-                await terminals.release(pane: pane.id)
-                Self.close(session, on: client)
-                return
-            }
-            pane.serverSession = ServerSession(id: session, client: client)
-            pane.command = command
-            pane.generation += 1
         }
     }
 
@@ -117,7 +98,58 @@ package nonisolated struct ServerSession: Sendable {
     }
 }
 
+struct ServerSessionNotShown: Error, UserFacingError {
+    let sentence = "This Mac could not show the server's terminal."
+}
+
 extension PaneModel {
+    /// Opens a session in the pane's folder on the server `client` reaches and gives the pane the command that shows
+    /// it.
+    ///
+    /// - Parameters:
+    ///   - program: What the session runs in place of the login shell, `nil` for the shell.
+    ///   - environment: What the shell's variables get besides the server's own.
+    ///   - client: The client of the server's host.
+    ///   - terminals: Shows the server's sessions on this Mac.
+    ///   - isWanted: Whether the pane still waits for the session: one that closed or runs something else meanwhile
+    ///     does not, and the session ends again.
+    /// - Throws: The server's refusal, or ``ServerSessionNotShown``.
+    func openServerSession(
+        running program: [String]? = nil,
+        environment: [String: String] = [:],
+        on client: HostClient,
+        through terminals: any ServerTerminals,
+        isWanted: () -> Bool
+    ) async throws {
+        let size = TerminalSize(grid: terminalGrid)
+        let params = TerminalOpenParams(
+            cwd: directory.path(percentEncoded: false),
+            command: program,
+            environment: environment,
+            size: size
+        )
+        guard case .session(let session) = try await client.call(.terminalOpen, params) else {
+            throw ServerSessionNotShown()
+        }
+        guard isWanted() else {
+            PanePrograms.close(session, on: client)
+            return
+        }
+        let attached = await terminals.attach(pane: id, to: session, on: client, size: size)
+        guard isWanted() else {
+            if attached != nil { await terminals.release(pane: id) }
+            PanePrograms.close(session, on: client)
+            return
+        }
+        guard let attached else {
+            PanePrograms.close(session, on: client)
+            throw ServerSessionNotShown()
+        }
+        serverSession = ServerSession(id: session, client: client)
+        command = attached
+        generation += 1
+    }
+
     /// Shows the pane's session on a server through `client` in place of `old`, the server's client before it.
     ///
     /// The surface stays and attaches through the new client. A pane whose session is not through `old` stays as it is.

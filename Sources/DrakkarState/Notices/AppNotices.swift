@@ -147,10 +147,15 @@ extension AppNotices {
         )
     }
 
-    /// Tells the user that the Scratch agent needs them, finished or failed, unless they can see the window.
     private func notifyScratch(_ kind: AgentStateNotice.Kind, pane: PaneModel) -> UUID? {
-        guard !pane.isQuietAfterRestore, !scratch.isVisible else { return nil }
-        return post(kind, of: pane, place: ScratchStore.name, from: .scratch(agent: pane.kind), in: appNoticeWindow)
+        guard !pane.isQuietAfterRestore, let tab = scratch.tab(of: pane), !scratch.isVisible(tab) else { return nil }
+        return post(
+            kind,
+            of: pane,
+            place: scratch.noticeTitle(of: tab),
+            from: scratch.noticeSource(of: pane),
+            in: appNoticeWindow
+        )
     }
 
     private func post(

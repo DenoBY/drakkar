@@ -4,41 +4,23 @@ import DrakkarState
 import Foundation
 import Observation
 
-/// The machine of the Scratch window as its header shows it: the button follows the machine the Scratch agent runs
-/// on, a pick starts a new session on the machine picked, the history labels each server's session, and a start a
-/// server refused, or one on a server whose Claude sign-in expired, says why with Sign in again….
+/// Keeps the machines of the Scratch window as the app's machines tell them: the server of each tab and how it is
+/// reached, and the servers' names; opens the tabs the window asks for on them.
 ///
-/// A start that waits for a sign-in goes ahead once that server's sign-in is fine again.
+/// An agent's tab on a server whose Claude sign-in expired opens without starting, and starts once that server is
+/// signed in again.
 @MainActor
 package final class ScratchMachines: ScratchMachineDelegate {
     package let model: ScratchMachineModel
     private weak var app: AppStore?
     private weak var machines: ServerMachines?
-    /// The store's machine the button last followed; `.none` before the first look.
-    private var followed: HostID??
-    /// The words of the refusal the window shows, so the same one does not show twice.
-    private var shownRefusal: String?
-    /// The server whose start waits for its Claude sign-in, by name.
-    private var waitsForSignIn: String?
 
     package init(app: AppStore, machines: ServerMachines) {
         self.app = app
         self.machines = machines
-        model = ScratchMachineModel(machines: machines.model) { [weak app] in app?.scratch.isBusy ?? false }
+        model = ScratchMachineModel(machines: machines.model)
         model.delegate = self
-        machines.scratch = self
         follow()
-    }
-
-    /// The server named `old` is named `new` now.
-    func renamed(_ old: String, to new: String) {
-        model.renamed(old, to: new)
-        if waitsForSignIn == old { waitsForSignIn = new }
-    }
-
-    /// The words of a start on `server` whose agent's sign-in expired.
-    static func signInExpired(on server: String) -> String {
-        "\(MachineFailure.signInExpiredTitle(on: server))."
     }
 
     // MARK: - From the window
@@ -46,28 +28,14 @@ package final class ScratchMachines: ScratchMachineDelegate {
     package func perform(_ request: ScratchMachineRequest) {
         guard let app, let machines else { return }
         switch request {
-        case .start(let name):
-            let host =
-                name == machines.model.thisMac.name
-                ? nil : app.machines.server(named: name)?.hostId.map(HostID.init(rawValue:))
-            guard name == machines.model.thisMac.name || host != nil else { return }
-            // Back from a start that waited for a sign-in: the agent of the window's machine still runs.
-            if waitsForSignIn != nil, host == app.scratch.machine, app.scratch.pane != nil {
-                waitsForSignIn = nil
-                model.follow(name)
+        case .newTab(let kind, let name):
+            if name == machines.model.thisMac.name {
+                app.scratch.newTab(kind, on: nil)
                 return
             }
-            waitsForSignIn = nil
-            guard let host else {
-                app.scratch.start(on: nil)
-                return
-            }
-            if case .failed(.signInExpired) = machines.model.machine(named: name)?.health {
-                waitsForSignIn = name
-                model.failedToStart(Self.signInExpired(on: name))
-                return
-            }
-            app.scratch.start(on: host)
+            guard let host = app.machines.server(named: name)?.hostId else { return }
+            let expired = Self.isSignInExpired(machines.model.machine(named: name)?.health)
+            app.scratch.newTab(kind, on: HostID(rawValue: host), waitsForSignIn: expired && kind == .agent)
         case .signIn(let name):
             machines.model.perform(.signIn(name))
         }
@@ -78,66 +46,63 @@ package final class ScratchMachines: ScratchMachineDelegate {
     /// Shows what the store and the machines tell now, and again whenever that changes.
     private func follow() {
         guard let app, let machines else { return }
-        let (machine, hosts, screen, servers, ended) = withObservationTracking {
-            (
-                app.scratch.machine, app.scratch.sessionMachines, app.scratch.screen, machines.model.servers,
-                app.scratch.endedWithMachine
+        withObservationTracking {
+            let summaries = machines.model.servers
+            let names = Dictionary(
+                app.machines.servers.compactMap { server in
+                    server.hostId.map { (HostID(rawValue: $0), server.name) }
+                }
+            ) { first, _ in first }
+            let tabs = Self.servers(
+                of: app.scratch.tabs.map { tab in
+                    ScratchTabRun(
+                        tab: tab.id,
+                        machine: tab.machine,
+                        screen: tab.screen,
+                        endedWithMachine: tab.endedWithMachine
+                    )
+                },
+                names: names,
+                summaries: summaries
             )
+            for tab in app.scratch.tabs where tab.waitsForSignIn {
+                let health = tabs[tab.id].flatMap { server in summaries.first { $0.name == server.name } }?.health
+                // A server gone from the list signs in no more: the tab starts on this Mac.
+                let isGone = tab.machine.map { names[$0] == nil } ?? true
+                if isGone || (health?.isReachable == true && !Self.isSignInExpired(health)) { startOnceFollowed(tab) }
+            }
+            if model.names != names { model.names = names }
+            if model.tabs != tabs { model.tabs = tabs }
         } onChange: { [weak self] in
             Task { @MainActor in self?.follow() }
         }
-        model.sessions = hosts.compactMapValues { app.machines.serverName(of: $0) }
-        let link = Self.link(
-            screen: screen,
-            endedWithMachine: ended,
-            health: machine.flatMap { host in servers.first { $0.name == name(of: host) }?.health }
-        )
-        if model.link != link { model.link = link }
-        if followed != .some(machine) {
-            followed = .some(machine)
-            waitsForSignIn = nil
-            shownRefusal = nil
-            model.follow(name(of: machine))
-        }
-        if let waiting = waitsForSignIn {
-            startOnceSignedIn(waiting, servers: servers)
-        } else {
-            showRefusal(of: screen, on: machine)
-        }
     }
 
-    /// Starts the session that waits for the sign-in of `server` once that is fine, the button still on it.
-    private func startOnceSignedIn(_ server: String, servers: [MachineSummary]) {
-        guard model.current == server, let summary = servers.first(where: { $0.name == server }) else {
-            waitsForSignIn = nil
-            return
+    package static func servers(
+        of runs: [ScratchTabRun],
+        names: [HostID: String],
+        summaries: [MachineSummary]
+    ) -> [UUID: ScratchTabServer] {
+        var servers: [UUID: ScratchTabServer] = [:]
+        for run in runs {
+            guard let name = run.machine.flatMap({ names[$0] }) else { continue }
+            let health = summaries.first { $0.name == name }?.health
+            let link = link(screen: run.screen, endedWithMachine: run.endedWithMachine, health: health)
+            servers[run.tab] = ScratchTabServer(name: name, link: link)
         }
-        switch summary.health {
-        case .failed(.signInExpired): return
-        default: break
-        }
-        guard summary.health.isReachable, let host = app?.machines.server(named: server)?.hostId else { return }
-        waitsForSignIn = nil
-        model.follow(server)
-        app?.scratch.start(on: HostID(rawValue: host))
+        return servers
     }
 
-    /// Shows why a server refused to start the agent, once; a start since takes it off.
-    private func showRefusal(of screen: ScratchScreen, on machine: HostID?) {
-        guard machine != nil, case .didNotStart(.refused(let words)) = screen else {
-            if shownRefusal != nil {
-                shownRefusal = nil
-                model.follow(model.current)
-            }
-            return
-        }
-        guard shownRefusal != words else { return }
-        shownRefusal = words
-        model.failedToStart(words)
+    private func startOnceFollowed(_ tab: ScratchTab) {
+        Task { if tab.waitsForSignIn { tab.retry() } }
     }
 
-    /// How the window reaches its agent on a server of `health`, `nil` for this Mac: while it runs, as the server
-    /// answers; once it ended, Lost when its session ended with the server.
+    private static func isSignInExpired(_ health: MachineHealth?) -> Bool {
+        if case .failed(.signInExpired)? = health { true } else { false }
+    }
+
+    /// How the window reaches the program of a tab on a server of `health`, `nil` for this Mac: while it runs, as the
+    /// server answers; once an agent ended, Lost when its session ended with the server.
     package static func link(
         screen: ScratchScreen,
         endedWithMachine: Date?,
@@ -151,10 +116,5 @@ package final class ScratchMachines: ScratchMachineDelegate {
         case .ended: return endedWithMachine.map { .lost(at: MachineTime.words($0, now: now, calendar: calendar)) }
         case .starting, .agentMissing, .didNotStart: return nil
         }
-    }
-
-    /// The name of `machine` as the button shows it: this Mac's for `nil` and for a server gone from the list.
-    private func name(of machine: HostID?) -> String {
-        machine.flatMap { app?.machines.serverName(of: $0) } ?? model.machines.thisMac.name
     }
 }

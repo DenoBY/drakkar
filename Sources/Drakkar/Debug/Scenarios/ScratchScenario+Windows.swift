@@ -15,7 +15,7 @@ extension ScratchScenario {
         let root = run.project.project.root
         let process = try s.found(try s.ui.terminal(of: agent).foregroundProcessID, "the agent's process")
         let requireSameAgent = {
-            try s.check(run.scratch.pane === agent, "the same agent", got: "another")
+            try s.check(run.scratch.activeTab?.pane === agent, "the same agent", got: "another")
             try s.check(s.disk.isRunning(process), "its process alive", got: "gone")
         }
 
@@ -50,8 +50,8 @@ extension ScratchScenario {
             try requireAnswer(after: "after-last-project", in: agent, s: s)
         }
 
-        try await s.step("Press ⌘W in the window: it hides, Welcome stays") {
-            try s.user.press("w", .command, in: scratchWindow)
+        try await s.step("Click the red button: it hides, Welcome stays") {
+            try run.clickRed()
         } expect: {
             try run.requireGone()
             try s.check(welcome.isVisible, "Welcome on screen", got: "closed")
@@ -154,7 +154,7 @@ extension ScratchScenario {
         }
         try await s.step("Scroll the body of the question with the wheel: “Don't ask again” whole") {
             let body = try s.found(try dontAsk().enclosingScrollView, "the question's body")
-            try s.user.scrollWheel(over: body, lines: -10)
+            try s.user.scrollWheel(over: body, lines: -30)
         } expect: {
             try UIProbe.requireWhole(try dontAsk(), "“Don't ask again”")
         }

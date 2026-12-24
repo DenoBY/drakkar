@@ -63,8 +63,10 @@ final class BacklogToolBroker {
         let root = named.flatMap { try? app.listedProject($0).get().root }
         let backlog = root.map(app.backlogs.backlog(atRoot:))
         await backlog?.load()
-        // Re-check after await: a new session may have replaced the pane meanwhile.
-        guard app.scratchPane === pane else { return Self.unknown(pane.agentID) }
+        // Re-check after await: the tab may have closed, or taken another pane, meanwhile.
+        guard let tab = app.scratch.tab(of: pane) else { return Self.unknown(pane.agentID) }
+        // Read before the change: the tab may close while it is made.
+        let (source, place) = (app.scratch.noticeSource(of: pane), app.scratch.noticeTitle(of: tab))
         let facts = BacklogToolFacts(projects: app.toolProjects, open: root.flatMap(app.backlogs.backlogToolFacts(at:)))
         let answer = await app.runBacklogTool(
             tool,
@@ -75,7 +77,13 @@ final class BacklogToolBroker {
         )
         if let change = answer.backlog, let root {
             let kind = BacklogNotice.Change(change.kind)
-            app.backlogs.noteBacklogFromScratch(kind, of: Self.items(of: change), agent: pane.kind, root: root)
+            app.backlogs.noteBacklogFromScratch(
+                kind,
+                of: Self.items(of: change),
+                from: source,
+                place: place,
+                root: root
+            )
         }
         return answer.result
     }
@@ -91,12 +99,10 @@ protocol BacklogToolApp: ToolCallersApp, HostToolsApp {
     func listedProject(_ reference: String) -> Result<Project, ToolProjectRefusal>
     var toolProjects: [ListedProject] { get }
     var backlogs: Backlogs { get }
-    var scratchPane: PaneModel? { get }
+    var scratch: ScratchStore { get }
 }
 
-extension AppStore: BacklogToolApp {
-    var scratchPane: PaneModel? { scratch.pane }
-}
+extension AppStore: BacklogToolApp {}
 
 extension BacklogToolApp {
     /// Has this Mac's host run the tool, then reads `backlog` again after a change.

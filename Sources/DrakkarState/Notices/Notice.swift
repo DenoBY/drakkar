@@ -15,6 +15,9 @@ package struct NoticeSource: Sendable, Hashable {
     package var tabTitle: String?
     /// The agent of the tab, whose name a burst of its changes takes.
     package var agent: AgentKind?
+    /// True for a notice of a Scratch tab, which is of no project: its link opens the window, on the tab while there
+    /// is one.
+    package private(set) var isScratch = false
 
     package init(
         project: URL? = nil,
@@ -33,26 +36,24 @@ package struct NoticeSource: Sendable, Hashable {
     /// Drakkar itself: the hook server, updates, Settings.
     package static let app = NoticeSource()
 
-    /// What stands for a tab in the notices of the Scratch agent, which has none: a macOS banner of an earlier
-    /// run brings back only this, and taking the notices of a tab back works by it.
+    /// What stood for the Scratch window before it had tabs: a macOS banner of a Drakkar of then brings back only this.
     package static let scratchTab = UUID(
         uuid: (0x5C, 0x7A, 0x1E, 0x90, 0x3B, 0xD4, 0x4F, 0x62, 0x9A, 0x11, 0xC8, 0x2E, 0x70, 0x4D, 0xB6, 0x35)
     )
 
-    /// The source of a notice of the Scratch agent `agent`.
-    package static func scratch(agent: AgentKind) -> NoticeSource {
-        NoticeSource(projectName: ScratchStore.name, tab: scratchTab, agent: agent)
-    }
-
-    /// True for a notice of the Scratch agent: its link opens the window, not a tab.
-    package var isScratch: Bool {
-        tab == Self.scratchTab
+    /// The source of a notice of the Scratch tab `tab`, called `title`, whose agent is `agent`; without them, of a tab
+    /// that closed meanwhile.
+    package static func scratch(agent: AgentKind, tab: UUID?, title: String?) -> NoticeSource {
+        var source = NoticeSource(projectName: ScratchStore.name, tab: tab, tabTitle: title, agent: agent)
+        source.isScratch = true
+        return source
     }
 
     /// What tells sources apart when notices join: the tab, else the project, else Drakkar.
     var key: String {
         if let tab { return "tab:\(tab.uuidString)" }
         if let project { return "project:\(PathKey.normalized(project))" }
+        if isScratch { return "scratch" }
         return "app"
     }
 }

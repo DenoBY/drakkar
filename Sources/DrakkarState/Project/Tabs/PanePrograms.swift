@@ -77,6 +77,38 @@ extension ProjectStore: PaneProgramsDelegate {
     }
 }
 
+extension PaneModel {
+    /// Forgets the last process of the pane as a shell starts in it, which has no status of its own.
+    func prepareForShell() {
+        prepareForStart()
+        isStarting = false
+        status = .idle
+    }
+
+    func runShell(_ shell: String?, environment: [String: String]) {
+        command = PaneCommand(command: shell, directory: directory, environment: environment)
+        generation += 1
+    }
+}
+
+extension StoreServices {
+    /// What the shell of `pane` gets so an agent typed in it reports to the pane; nothing without the integration.
+    func shellEnvironment(
+        of pane: PaneModel,
+        shell: String?,
+        additionalDirectories: [URL] = [],
+        flowPlugins: URL? = nil
+    ) -> [String: String] {
+        shellIntegration?.environment(
+            paneID: pane.agentID,
+            shell: shell,
+            inherited: environment,
+            additionalDirectories: additionalDirectories,
+            flowPlugins: flowPlugins
+        ) ?? [:]
+    }
+}
+
 /// The programs of a project's panes: a shell starts at once, an agent through the app's launchers, on this Mac or on
 /// the place's server; what they tell when they end, and their starts again.
 @MainActor
@@ -100,32 +132,29 @@ package final class PanePrograms {
 
     /// Starts the program of a pane: a shell at once, an agent through the app's launchers.
     func launch(_ pane: PaneModel, start: AgentStart?) {
-        pane.prepareForStart()
         if !pane.kind.isAgent {
-            pane.isStarting = false
-            pane.status = .idle
+            pane.prepareForShell()
             let shell = app?.settings.shell
             let tab = model.tab(of: pane)
-            let integration =
-                services.shellIntegration?.environment(
-                    paneID: pane.agentID,
-                    shell: shell,
-                    inherited: services.environment,
-                    additionalDirectories: tab.flatMap { delegate?.additionalDirectories(of: $0) } ?? [],
-                    flowPlugins: app?.flowPluginFolder(forProject: model.project.root)
-                ) ?? [:]
+            let integration = services.shellEnvironment(
+                of: pane,
+                shell: shell,
+                additionalDirectories: tab.flatMap { delegate?.additionalDirectories(of: $0) } ?? [],
+                flowPlugins: app?.flowPluginFolder(forProject: model.project.root)
+            )
             let workspace = tab.flatMap { delegate?.workspaceEnvironment(of: $0) } ?? [:]
             let environment = integration.merging(workspace) { _, own in own }
             if model.isServerPlace {
                 openServerShell(in: pane, environment: environment)
             } else {
-                pane.command = PaneCommand(command: shell, directory: pane.directory, environment: environment)
-                pane.generation += 1
+                pane.runShell(shell, environment: environment)
             }
         } else if model.isServerPlace {
+            pane.prepareForStart()
             // The server's host launches it with its own program and files.
             delegate?.launchServerAgent(in: pane, start: start)
         } else {
+            pane.prepareForStart()
             app?.agentRunsApp.launchAgent(in: pane, start: start)
         }
         app?.inbox.noteAgentStatusChanged()
@@ -228,10 +257,7 @@ package final class PanePrograms {
             if let duration { delegate?.tellCommandFinished(in: pane, exitCode: exitCode, duration: duration) }
             return
         }
-        app?.agentRunsApp.endSubagentSessions(of: [pane])
-        pane.leaveShell()
-        app?.agentRunsApp.tellTurn(.shellLeft, of: pane)
-        app?.scheduleSave()
+        app?.agentRunsApp.agentLeftShell(of: pane)
     }
 
     /// Starts the agent again in the pane, the default one in a shell: the start that could not run, the same session when it has

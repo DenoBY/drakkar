@@ -4,8 +4,8 @@ import DrakkarState
 /// A part of the "+" menu: a place's name over Claude and Shell, which open a tab there.
 struct NewTabSection {
     /// `IN WORKSPACE`, `IN YOUR BRANCH`, `IN THIS FOLDER` outside git, or for a project on a server the machine's name
-    /// as Settings › Machines shows it: `This Mac`, `HardBox`.
-    var title: String
+    /// as Settings › Machines shows it: `This Mac`, `HardBox`; `nil` for the one place of a menu, which needs no name.
+    var title: String?
     /// The workspace's name, or the branch of the main checkout, the last known one while its machine does not answer;
     /// the folder's name outside git.
     var place: String
@@ -35,7 +35,7 @@ enum NewTabMenu {
         order: [String],
         workspace: NewTabSection? = nil
     ) -> [MenuEntry] {
-        let rank = { (section: NewTabSection) in order.firstIndex(of: section.title) ?? order.count }
+        let rank = { (section: NewTabSection) in section.title.flatMap(order.firstIndex) ?? order.count }
         let places = sections.enumerated()
             .sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }
             .map(\.element)
@@ -46,7 +46,9 @@ enum NewTabMenu {
         var number = 0
         for (index, section) in shown.enumerated() {
             if !entries.isEmpty { entries.append(.divider) }
-            entries.append(.header(section.title.uppercased(), trailingIcon: section.icon, trailing: section.place))
+            if let title = section.title {
+                entries.append(.header(title.uppercased(), trailingIcon: section.icon, trailing: section.place))
+            }
             for kind in AgentKind.agents + [.shell] {
                 number += 1
                 let key = String(number)
