@@ -194,15 +194,22 @@ package enum ConnectionSaveResult: String, Sendable, Hashable, Codable {
 package struct ConnectionSecretSet: Sendable, Hashable {
     /// The values by secret name.
     package let values: [String: String]
+    private var alsoHidden: [String] = []
 
     package init(values: [String: String]) {
         self.values = values
     }
 
+    package func hiding(also others: [String]) -> ConnectionSecretSet {
+        var set = self
+        set.alsoHidden += others
+        return set
+    }
+
     /// Returns `text` with each value hidden, for text that comes from outside, such as a server's stderr.
     package func hiding(in text: String) -> String {
         // Longest first: a value inside another must not leave the rest of the longer one readable.
-        values.values
+        (values.values + alsoHidden)
             .filter { !$0.isEmpty }
             .sorted { $0.count > $1.count }
             .reduce(text) { $0.replacing($1, with: "••••") }

@@ -19,6 +19,8 @@ package protocol HostAgentSetup: Sendable {
     /// The proxy Drakkar's own programs reach the network by: the one the client gave, else the host's own.
     func proxy() -> [String: String]
 
+    func givenProxy() -> AgentProxy?
+
     /// The environment of an agent the host starts, built from nothing: its config folder and sign-in among it.
     func agentEnvironment() -> [String: String]
 

@@ -92,6 +92,7 @@ package actor ConnectionsConfig {
     package nonisolated let secrets: ConnectionSecrets
     /// This Mac's sign-ins to MCP servers, kept with the values.
     package nonisolated let signIns: ConnectionSignIns
+    nonisolated let proxy: ConnectionProxySource
 
     let liveFile: URL
     let allowedFile: URL
@@ -117,7 +118,12 @@ package actor ConnectionsConfig {
     /// - Parameters:
     ///   - folder: Drakkar's Application Support folder.
     ///   - keychain: Where values are, refusing dialogs in anything that can run in the background.
-    package init(folder: AppSupportFolder, keychain: any KeychainStore) {
+    ///   - proxy: The proxy of This Mac's agents.
+    package init(
+        folder: AppSupportFolder,
+        keychain: any KeychainStore,
+        proxy: @escaping ConnectionProxySource = { nil }
+    ) {
         supportFolder = folder
         liveFile = folder.file(Self.fileName)
         allowedFile = folder.file(Self.allowedFileName)
@@ -125,7 +131,8 @@ package actor ConnectionsConfig {
         requestsFile = AgentRequestsFile(url: folder.file(Self.requestsFileName), log: Self.log, isPrivate: true)
         movingURL = folder.file("connections-moving.json")
         secrets = ConnectionSecrets(keychain: keychain)
-        signIns = ConnectionSignIns(secrets: secrets, folder: folder)
+        self.proxy = proxy
+        signIns = ConnectionSignIns(secrets: secrets, folder: folder, proxy: proxy)
     }
 
     // MARK: - Reading

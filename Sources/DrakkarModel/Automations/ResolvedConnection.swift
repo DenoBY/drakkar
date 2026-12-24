@@ -14,6 +14,15 @@ package struct ResolvedConnection: Sendable, Hashable {
         self.sendsKey = sendsKey
     }
 
+    package func reached(through proxy: AgentProxy?) -> ResolvedConnection {
+        guard let proxy else { return self }
+        return ResolvedConnection(
+            connection: connection,
+            secrets: secrets.hiding(also: proxy.passwordSpellings),
+            sendsKey: sendsKey
+        )
+    }
+
     /// The private key a pasted SSH key resolves to, `nil` for a key in a file or another kind.
     package var sshPrivateKey: String? {
         secrets.values[SSHServer.keySecretName]

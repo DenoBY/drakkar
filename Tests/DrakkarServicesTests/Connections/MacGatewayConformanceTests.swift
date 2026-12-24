@@ -8,7 +8,7 @@ import Testing
 
 @Suite("The gateway of connections every machine has, on this Mac", .hangGuard)
 struct MacGatewayConformanceTests {
-    @Test(arguments: GatewayCheck.all)
+    @Test(arguments: GatewayCheck.all + GatewayCheck.proxied)
     func theGatewayDoesAsOnEveryMachine(_ check: GatewayCheck) async throws {
         try await check.run(on: MacGatewayMachine())
     }
@@ -18,11 +18,16 @@ private struct MacGatewayMachine: GatewayMachine {
     func stand(_ setup: GatewaySetup) async throws -> GatewayStand {
         let support = AppSupportFolder(url: setup.folder)
         let keychain = FakeKeychain()
-        let config = ConnectionsConfig(folder: support, keychain: keychain)
+        let config = ConnectionsConfig(folder: support, keychain: keychain, proxy: setup.proxy)
         let journal = ConnectionServices.callJournal(of: support)
         let http = try await FakeHTTPServer { request in
             let reply = setup.http(
-                GatewaySetup.HTTPAsk(authorization: request.headers["authorization"], message: request.json)
+                GatewaySetup.HTTPAsk(
+                    target: request.path,
+                    authorization: request.headers["authorization"],
+                    proxyAuthorization: request.headers["proxy-authorization"],
+                    message: request.json
+                )
             )
             return FakeHTTPServer.Response(status: reply.status, headers: reply.headers, body: reply.body)
         }

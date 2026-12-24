@@ -17,8 +17,10 @@ struct MCPOAuthHTTP: Sendable {
     }
 
     private let timeout: Duration
+    private let proxy: ConnectionProxySource
 
-    init(timeout: Duration = .seconds(30)) {
+    init(timeout: Duration = .seconds(30), proxy: @escaping ConnectionProxySource = { nil }) {
+        self.proxy = proxy
         self.timeout = timeout
     }
 
@@ -77,13 +79,25 @@ struct MCPOAuthHTTP: Sendable {
         configuration.urlCredentialStorage = nil
         configuration.httpCookieStorage = nil
         configuration.urlCache = nil
-        let session = URLSession(configuration: configuration, delegate: RedirectRefusal(), delegateQueue: nil)
+        let address = request.url?.absoluteString ?? ""
+        let given = await proxy()
+        configuration.reach(address, through: given)
+        let proxy = given?.taking(address)
+        let guarding = ConnectionSessionGuard()
+        let session = URLSession(configuration: configuration, delegate: guarding, delegateQueue: nil)
         defer { session.invalidateAndCancel() }
         let host = request.url?.host ?? ""
         do {
             let (bytes, response) = try await session.bytes(for: request)
             guard let response = response as? HTTPURLResponse else {
                 throw MCPSignInError.unreachable(host: host, reason: "it did not answer as an HTTP server.")
+            }
+            if let proxy, response.statusCode == 407 {
+                throw MCPSignInError.notReachedThroughProxy(
+                    host: host,
+                    endpoint: proxy.endpoint,
+                    reason: ConnectionFailure.proxyRefusedSignIn
+                )
             }
             var body = Data()
             if limit > 0 {
@@ -102,6 +116,13 @@ struct MCPOAuthHTTP: Sendable {
         } catch let error as MCPSignInError {
             throw error
         } catch {
+            if let proxy, !Task.isCancelled, let reason = guarding.reason(of: error) {
+                throw .notReachedThroughProxy(
+                    host: host,
+                    endpoint: proxy.endpoint,
+                    reason: reason
+                )
+            }
             if Task.isCancelled || (error as? URLError)?.code == .cancelled { throw .cancelled }
             throw .unreachable(host: host, reason: ErrorText.of(error))
         }

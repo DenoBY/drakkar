@@ -36,7 +36,10 @@ enum StoreAssembly {
             folder: folder,
             keychain: environment.connectionsKeychain,
             client: MCPClient(clientVersion: AppBuild.version),
-            processes: SystemProcessRunner()
+            processes: SystemProcessRunner(),
+            proxy: { [settingsStore, proxyKeychain = environment.proxyKeychain.refusingDialogs()] in
+                await MacAgentProxy.proxy(settings: settingsStore.load(), keychain: proxyKeychain)
+            }
         )
         let (host, hooks) = ThisMacEngine.launch(
             environment: environment,

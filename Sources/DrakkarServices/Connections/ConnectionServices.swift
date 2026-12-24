@@ -26,14 +26,16 @@ package struct ConnectionServices: Sendable {
     ///   - keychain: Where the connections' secrets are.
     ///   - client: Talks to the servers.
     ///   - processes: Runs `ssh`.
+    ///   - proxy: The proxy of This Mac's agents.
     package init(
         folder: AppSupportFolder,
         keychain: any KeychainStore,
         client: MCPClient,
-        processes: any ProcessRunner
+        processes: any ProcessRunner,
+        proxy: @escaping ConnectionProxySource = { nil }
     ) {
-        config = ConnectionsConfig(folder: folder, keychain: keychain)
-        self.client = client.signingIn(with: config.signIns)
+        config = ConnectionsConfig(folder: folder, keychain: keychain, proxy: proxy)
+        self.client = client.serving(config)
         callJournal = Self.callJournal(of: folder)
         knownHosts = SSHKnownHosts(folder: folder, processes: processes)
         sshRunner = SSHConnectionRunner(folder: folder, connections: config, processes: processes)

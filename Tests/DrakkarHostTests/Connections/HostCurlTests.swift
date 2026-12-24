@@ -44,6 +44,29 @@ struct HostCurlTests {
         #expect(try FileManager.default.contentsOfDirectory(atPath: temp.url.path(percentEncoded: false)).isEmpty)
     }
 
+    private final class RequestKeeper: ProcessRunner {
+        let kept = Mutex<ProcessRequest?>(nil)
+
+        func stream(_ request: ProcessRequest) -> AsyncThrowingStream<ProcessEvent, any Error> {
+            kept.withLock { $0 = request }
+            return AsyncThrowingStream { $0.finish() }
+        }
+    }
+
+    @Test("The proxy's password goes in curl's environment, not on the command line every user of the machine sees")
+    func proxyPassword() async throws {
+        let temp = try TempFolder()
+        let processes = RequestKeeper()
+        let poster = CurlSignInPoster(processes: processes, folder: temp.url) {
+            AgentProxy(address: "http://p.example:1", user: "me", password: "s3cret")
+        }
+        let url = try #require(URL(string: "https://auth.example.test/token"))
+        _ = await poster.post(MCPOAuthRequest(url: url, headers: [:], body: Data()))
+        let request = try #require(processes.kept.withLock { $0 })
+        #expect(request.environment["https_proxy"] == "http://me:s3cret@p.example:1")
+        #expect(!request.arguments.contains { $0.contains("s3cret") })
+    }
+
     private struct OpenStream: ProcessRunner {
         let piece: String
 
@@ -70,7 +93,7 @@ struct HostCurlTests {
             server: MCPHTTPServer(url: "https://mcp.example.test/mcp"),
             sendsKey: false,
             signIn: nil,
-            transport: MCPCurlTransport(processes: processes, folder: temp.url),
+            transport: MCPCurlTransport(processes: processes, folder: temp.url, proxy: nil),
             timeout: .seconds(600)
         )
         #expect(try await channel.request(id: 7, method: "tools/call", params: nil) == ["ok": true])

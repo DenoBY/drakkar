@@ -4,6 +4,8 @@ package enum MCPClientError: Error, Sendable, Hashable {
     /// A 401 the sign-in, if any, did not get past, with the challenge it came with.
     case needsSignIn(MCPOAuthChallenge?)
     case failed(String)
+    case forbidden
+    case notReachedThroughProxy(endpoint: String, reason: String)
     /// The server answered a request with an error of its own: the conversation goes on. `isWrongCall` when it did not
     /// take what the agent asked of a tool, such as a missing argument: the server works.
     case refused(String, isWrongCall: Bool)
@@ -37,7 +39,6 @@ package enum MCPClientError: Error, Sendable, Hashable {
     }
 
     package func hiding(_ values: [String]) -> MCPClientError {
-        guard !values.isEmpty else { return self }
         let hidden = AutomationScriptSecrets(hidden: values)
         switch self {
         case .failed(let words): return .failed(hidden.hiding(in: words))
@@ -50,7 +51,9 @@ package enum MCPClientError: Error, Sendable, Hashable {
         case .couldNotRun(let program, let reason):
             return .couldNotRun(program: program, reason: hidden.hiding(in: reason))
         case .notTried(let words): return .notTried(hidden.hiding(in: words))
-        case .needsSignIn, .timedOut: return self
+        case .notReachedThroughProxy(let endpoint, let reason):
+            return .notReachedThroughProxy(endpoint: endpoint, reason: hidden.hiding(in: reason))
+        case .needsSignIn, .timedOut, .forbidden: return self
         }
     }
 
@@ -58,6 +61,9 @@ package enum MCPClientError: Error, Sendable, Hashable {
     package var text: String {
         switch self {
         case .needsSignIn: ConnectionFailure.needsSignIn.detail
+        case .forbidden: ConnectionFailure.forbidden.detail
+        case .notReachedThroughProxy(let endpoint, let reason):
+            ConnectionFailure.notReached(through: endpoint, reason: reason).detail
         case .failed(let reason), .refused(let reason, _), .notMCP(let reason), .notTried(let reason): reason
         case .notFound(let program): ConnectionFailure.programNotFound(program).detail
         case .couldNotStart(let program): ConnectionFailure.programDidNotStart(program).detail
@@ -73,6 +79,10 @@ package enum MCPClientError: Error, Sendable, Hashable {
         switch self {
         case .needsSignIn:
             return .needsSignIn
+        case .forbidden:
+            return .forbidden
+        case .notReachedThroughProxy(let endpoint, let reason):
+            return .notReached(through: endpoint, reason: secrets.hiding(in: reason))
         case .notFound(let program):
             return .programNotFound(secrets.hiding(in: program))
         case .couldNotStart(let program):

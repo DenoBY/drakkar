@@ -17,7 +17,7 @@ extension MachineConnectionGateway {
         MachineConnectionGateway(
             program: "Drakkar",
             connections: MacGatewayConnections(config: config),
-            servers: client.signingIn(with: config.signIns),
+            servers: client.serving(config),
             ssh: MacGatewaySSH(config: config, runner: ssh),
             journal: journal,
             log: DrakkarLog(.automations),

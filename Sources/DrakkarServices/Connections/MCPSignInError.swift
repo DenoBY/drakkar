@@ -21,6 +21,7 @@ package enum MCPSignInError: Error, Sendable, Hashable {
     case unusable(host: String, MCPOAuthError)
     /// A server did not answer.
     case unreachable(host: String, reason: String)
+    case notReachedThroughProxy(host: String, endpoint: String, reason: String)
     /// The listener the browser comes back to did not start.
     case noListener(reason: String)
     case keychain(KeychainError)
@@ -39,6 +40,8 @@ package enum MCPSignInError: Error, Sendable, Hashable {
         case .unusable(_, .otherResource(let resource)): "The server's sign-in is for another address, \(resource)."
         case .unusable(let host, _): "\(host) doesn't offer a sign-in Drakkar can use."
         case .unreachable(let host, let reason): "Couldn't reach \(host): \(reason)"
+        case .notReachedThroughProxy(let host, let endpoint, let reason):
+            "Couldn't reach \(host) through the proxy \(endpoint): \(reason)"
         case .noListener(let reason): "Drakkar couldn't wait for the browser: \(reason)"
         case .keychain: "Keychain didn't keep the sign-in."
         }
@@ -54,6 +57,7 @@ package enum MCPSignInError: Error, Sendable, Hashable {
         case .unusable(_, .otherResource): return "Check \"url\" in the config: it must be the server's own address."
         case .noSignIn, .unusable: return "Use a key: \(key)"
         case .unreachable: return "Check the network, then sign in again."
+        case .notReachedThroughProxy: return ConnectionFailure.proxyFix
         case .keychain(let error): return ErrorText.of(error)
         }
     }

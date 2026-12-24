@@ -13,7 +13,10 @@ struct ServerGatewayConformanceTests {
         try await check.run(on: ServerGatewayMachine())
     }
 
-    @Test(.enabled(if: LoopbackHTTPServer.curlAvailable, "curl is not installed"), arguments: GatewayCheck.http)
+    @Test(
+        .enabled(if: LoopbackHTTPServer.curlAvailable, "curl is not installed"),
+        arguments: GatewayCheck.http + GatewayCheck.proxied
+    )
     func theGatewayDoesSoOverRealHTTP(_ check: GatewayCheck) async throws {
         try await check.run(on: ServerGatewayMachine(realHTTP: true))
     }
@@ -32,7 +35,7 @@ private struct ServerGatewayMachine: GatewayMachine {
     var realHTTP = false
 
     func stand(_ setup: GatewaySetup) async throws -> GatewayStand {
-        let store = ConnectionStore(folder: nil, log: .silent)
+        let store = ConnectionStore(folder: nil, log: .silent, proxy: setup.proxy)
         let journal = ConnectionCallJournal(inMachineFolder: setup.folder, log: .silent)
         let server = try realHTTP ? LoopbackHTTPServer { Self.reply(to: $0, by: setup) } : nil
         let curl: any ProcessRunner = server == nil ? Self.fakeCurl(setup) : TestProcesses()
@@ -71,7 +74,12 @@ private struct ServerGatewayMachine: GatewayMachine {
 
     private static func fakeCurl(_ setup: GatewaySetup) -> FakeCurl {
         FakeCurl { request in
-            let reply = setup.http(ask(authorization: request.headers["Authorization"], body: Data(request.body.utf8)))
+            let ask = GatewaySetup.HTTPAsk(
+                target: "/mcp",
+                authorization: request.headers["Authorization"],
+                message: message(in: Data(request.body.utf8))
+            )
+            let reply = setup.http(ask)
             return FakeCurl.Answer(status: reply.status, headers: reply.headers, body: reply.body)
         }
     }
@@ -79,14 +87,17 @@ private struct ServerGatewayMachine: GatewayMachine {
     private static func reply(to request: LoopbackHTTPServer.Request, by setup: GatewaySetup)
         -> LoopbackHTTPServer.Reply
     {
-        let reply = setup.http(ask(authorization: request.headersByLowercaseName["authorization"], body: request.body))
+        let ask = GatewaySetup.HTTPAsk(
+            target: request.target,
+            authorization: request.headersByLowercaseName["authorization"],
+            proxyAuthorization: request.headersByLowercaseName["proxy-authorization"],
+            message: message(in: request.body)
+        )
+        let reply = setup.http(ask)
         return LoopbackHTTPServer.Reply(status: reply.status, headers: reply.headers, body: reply.body)
     }
 
-    private static func ask(authorization: String?, body: Data) -> GatewaySetup.HTTPAsk {
-        GatewaySetup.HTTPAsk(
-            authorization: authorization,
-            message: try? JSONDecoder().decode(JSONValue.self, from: body)
-        )
+    private static func message(in body: Data) -> JSONValue? {
+        try? JSONDecoder().decode(JSONValue.self, from: body)
     }
 }

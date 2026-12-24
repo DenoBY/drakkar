@@ -77,17 +77,19 @@ package struct ConnectionSignIns: Sendable {
     /// - Parameters:
     ///   - secrets: The values in Keychain.
     ///   - folder: Drakkar's Application Support folder, where the locks are.
+    ///   - proxy: The proxy of This Mac's agents.
     ///   - browserLimit: How long the browser has to come back.
     ///   - lockWaitLimit: How long a record's lock is waited for.
     ///   - now: The time.
     package init(
         secrets: ConnectionSecrets,
         folder: AppSupportFolder,
+        proxy: @escaping ConnectionProxySource = { nil },
         browserLimit: Duration = Self.browserLimit,
         lockWaitLimit: Duration = SignInLocks.waitLimit,
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
-        let http = MCPOAuthHTTP()
+        let http = MCPOAuthHTTP(proxy: proxy)
         records = MachineSignIns(
             store: secrets,
             locks: SignInLocks(

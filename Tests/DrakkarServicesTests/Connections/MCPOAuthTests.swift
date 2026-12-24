@@ -282,7 +282,7 @@ private struct SignInFixture {
 
     func test() async throws -> Result<[MCPTool], ConnectionFailure> {
         let resolved = try await config.resolved(named: "srv")
-        return await MCPClient(timeout: .seconds(600)).signingIn(with: config.signIns).test(resolved)
+        return await MCPClient(timeout: .seconds(600)).serving(config).test(resolved)
     }
 
     func refreshRequests() -> Int { oauth.now.refreshes }
@@ -745,7 +745,7 @@ struct MCPOAuthTests {
         fixture.oauth.change { $0.accessTokens.insert("access-2") }
 
         let resolved = try await fixture.config.resolved(named: "keyed")
-        let tools = try await MCPClient(timeout: .seconds(600)).signingIn(with: fixture.config.signIns).test(resolved)
+        let tools = try await MCPClient(timeout: .seconds(600)).serving(fixture.config).test(resolved)
             .get()
 
         #expect(tools.map(\.name) == ["search"])
@@ -755,7 +755,7 @@ struct MCPOAuthTests {
 
         fixture.oauth.change { $0.accessTokens = [] }
         guard
-            case .failure(let failure) = await MCPClient(timeout: .seconds(600)).signingIn(with: fixture.config.signIns)
+            case .failure(let failure) = await MCPClient(timeout: .seconds(600)).serving(fixture.config)
                 .test(resolved)
         else { Issue.record("connected"); return }
         #expect(failure.cause == .keyNotAccepted)

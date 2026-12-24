@@ -65,7 +65,11 @@ package struct ConnectionLaunchCommand: Sendable {
             throw .refused(error)
         }
         guard case .mcpStdio(let server) = resolved.connection.kind else { throw .notAStdioServer(name) }
-        let variables = server.environment(over: environment, sessions: AgentDefinitions.known.sessionVariables)
+        let variables = server.environment(
+            over: environment,
+            sessions: AgentDefinitions.known.sessionVariables,
+            proxy: await connections.proxy()
+        )
         guard let program = ProgramSearch.find(server.command, searchPath: variables["PATH"]) else {
             throw .programNotFound(connection: name)
         }

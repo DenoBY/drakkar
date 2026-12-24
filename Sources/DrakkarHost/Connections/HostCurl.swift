@@ -57,6 +57,7 @@ enum HostCurl {
         /// The most bytes the answer may bring.
         var answerLimit: Int
         var timeout: Duration
+        var proxy: AgentProxy?
     }
 
     /// Posts `post`.
@@ -100,6 +101,8 @@ enum HostCurl {
             throw .notWritten
         }
         defer { try? FileManager.default.removeItem(at: call) }
+        // The proxy goes in the environment: its password may not be on the command line.
+        let proxied = post.proxy?.variables ?? [:]
         var request = ProcessRequest(
             executable: "/usr/bin/env",
             arguments: [
@@ -107,8 +110,9 @@ enum HostCurl {
                 "--max-time", "\(timeout.components.seconds)", "--max-filesize", "\(post.answerLimit)",
                 "--config", config.path(percentEncoded: false), "--dump-header", head.path(percentEncoded: false),
                 "--request", "POST", "--data-binary", "@-",
-            ],
-            environment: ["PATH": "/usr/local/bin:/usr/bin:/bin"],
+                // The head of the proxy's own answer would read as the server's.
+            ] + (proxied.isEmpty ? [] : ["--suppress-connect-headers"]),
+            environment: proxied.merging(["PATH": "/usr/local/bin:/usr/bin:/bin"]) { _, own in own },
             timeout: timeout + .seconds(5)
         )
         request.inheritsEnvironment = false
