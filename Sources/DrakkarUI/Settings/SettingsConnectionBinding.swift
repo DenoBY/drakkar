@@ -10,6 +10,10 @@ package enum ConnectionBindingWords {
         "Agents of \(ConnectionsStore.sentence(names))"
     }
 
+    private static func laterProjects(_ names: [String]) -> String {
+        names == [ConnectionsStore.everyProject] ? " Projects added later get it too." : ""
+    }
+
     /// What a plain secret's agents and automations get: the line in `text-body` and its quieter end.
     ///
     /// Scratch's agents get every secret but one in a variable their program keeps for itself
@@ -40,7 +44,7 @@ package enum ConnectionBindingWords {
             }
             return (
                 "\(agents(names)) start with \(variable) in their environment and can read it; agents already running "
-                    + "get it after a restart.",
+                    + "get it after a restart.\(laterProjects(names))",
                 "\(automation) \(notScratch)"
             )
         }
@@ -54,7 +58,7 @@ package enum ConnectionBindingWords {
         }
         return (
             "\(agents(names + [scratch])) start with \(variable) in their environment and can read it; agents already "
-                + "running get it after a restart.",
+                + "running get it after a restart.\(laterProjects(names))",
             automation
         )
     }
@@ -92,7 +96,7 @@ package enum ConnectionBindingWords {
             return "Not bound: only \(scratch)'s agents and automations of no project that turn it on call it, through "
                 + "Drakkar with \(tool)\(end)"
         }
-        return "\(agents(names + [scratch])) call it through Drakkar with \(tool)\(end)"
+        return "\(agents(names + [scratch])) call it through Drakkar with \(tool)\(end)\(laterProjects(names))"
     }
 
     /// The programs that keep `variables` for themselves, such as `Claude Code`.
@@ -128,7 +132,9 @@ package enum ConnectionBindingWords {
         }
         let them = ConnectionsStore.sentence(names)
         let keep =
-            "A connection in it can add projects of its own; to keep one from \(them), move it out of the folder."
+            names == [ConnectionsStore.everyProject]
+            ? "Projects added later get it too; to keep a connection from some, move it out of the folder."
+            : "A connection in it can add projects of its own; to keep one from \(them), move it out of the folder."
         return (
             "Everything in it, including connections added later, goes to agents of "
                 + "\(ConnectionsStore.sentence(names + [scratch])): they get its secrets in their environment and can "
@@ -162,14 +168,17 @@ struct ConnectionBoundRow: View {
 
     private var store: ConnectionsStore { model.app.connections }
 
-    /// The names of the projects its folder binds it to, empty for a folder's own row and outside folders.
-    private var fromFolder: [String] {
-        guard case .connection(let name) = target, let folder = ConnectionName.folder(of: name) else { return [] }
-        return store.bindingNames(of: store.snapshot.bindings.folder(folder))
+    private var folderBinding: ConnectionBinding {
+        guard case .connection(let name) = target, let folder = ConnectionName.folder(of: name) else { return .none }
+        return store.snapshot.bindings.folder(folder)
     }
 
-    /// The names of its own projects beyond its folder's.
+    /// The names of the projects its folder binds it to, empty for a folder's own row and outside folders.
+    private var fromFolder: [String] { store.bindingNames(of: folderBinding) }
+
+    /// The names of its own projects beyond its folder's, none beyond a folder's all projects.
     private var own: [String] {
+        guard !folderBinding.allProjects else { return [] }
         let folder = Set(fromFolder)
         return store.bindingNames(of: store.binding(of: target)).filter { !folder.contains($0) }
     }
@@ -229,8 +238,8 @@ struct ConnectionBoundRow: View {
         Self.open(target, model: model, under: view.convert(view.bounds, to: nil), in: window)
     }
 
-    /// Opens BOUND TO of `target` under `anchor`, in window coordinates: every project, the filter on top; a click
-    /// ticks or unticks one and it stays.
+    /// Opens BOUND TO of `target` under `anchor`, in window coordinates: All projects, then every project, the
+    /// filter on top; a click ticks or unticks one and it stays.
     static func open(
         _ target: ConnectionBindingChange.Target,
         model: SettingsModel,
@@ -242,8 +251,14 @@ struct ConnectionBoundRow: View {
         let menu = ProjectChoiceMenu(
             mode: .multiple(header: "BOUND TO"),
             width: ConnectionsMetrics.boundMenuWidth,
-            choices: { (SettingsConnectionsPage.boundChoices(of: target, model: model), nil) },
-            onPick: { choice in model.toggleBinding(project: choice.id, of: target) }
+            choices: { SettingsConnectionsPage.boundChoices(of: target, model: model) },
+            onPick: { choice in
+                if choice.id == SettingsConnectionsPage.allProjectsID {
+                    model.toggleAllProjects(of: target)
+                } else {
+                    model.toggleBinding(project: choice.id, of: target)
+                }
+            }
         )
         let placement: ProjectChoiceMenu.Placement
         if case .folder = target { placement = .belowLeading } else { placement = .belowTrailing }
@@ -257,12 +272,15 @@ extension ConnectionsMetrics {
 }
 
 extension SettingsConnectionsPage {
+    /// Not a path, so no project's.
+    static let allProjectsID = "*"
+
     /// The rows of BOUND TO under `Change` of `target`: the projects it is bound to ticked, those its folder gives
     /// ticked, grey and `from folder`.
     static func boundChoices(
         of target: ConnectionBindingChange.Target,
         model: SettingsModel
-    ) -> [ProjectChoice] {
+    ) -> (projects: [ProjectChoice], pinned: ProjectChoice?) {
         let store = model.app.connections
         let binding = store.binding(of: target)
         var folder: ConnectionBinding?
@@ -277,19 +295,31 @@ extension SettingsConnectionsPage {
     }
 
     /// The rows of BOUND TO, each by the project's root: those its folder gives ticked, grey and `from folder`, with
-    /// the hint how to drop them.
+    /// the hint how to drop them; under All projects ticked and grey.
     ///
     /// - Parameters:
     ///   - projects: The projects, in the menu's order.
     ///   - binding: The binding the menu changes.
     ///   - folder: Its folder's binding, `nil` for a folder's own menu and outside folders.
-    /// - Returns: The rows.
+    /// - Returns: The rows and All projects.
     static func boundChoices(
         projects: [ConnectionFolderProject],
         binding: ConnectionBinding,
         folder: ConnectionBinding?
-    ) -> [ProjectChoice] {
-        projects.map { project in
+    ) -> (projects: [ProjectChoice], pinned: ProjectChoice?) {
+        let allFromFolder = folder?.allProjects == true
+        let all = ProjectChoice(
+            id: allProjectsID,
+            name: ConnectionsStore.allProjectsName,
+            isTicked: allFromFolder || binding.allProjects,
+            isEnabled: !allFromFolder,
+            note: allFromFolder ? "from folder" : nil,
+            hint: allFromFolder ? "From folder: move it out to choose projects" : nil
+        )
+        let rows = projects.map { project in
+            guard !all.isTicked else {
+                return ProjectChoice(id: project.path, name: project.name, isTicked: true, isEnabled: false)
+            }
             let target = ConnectionTarget.project(project.path)
             let given = folder?.includes(target, by: ConnectionReach.key) == true
             return ProjectChoice(
@@ -301,6 +331,7 @@ extension SettingsConnectionsPage {
                 hint: given ? "From folder: move it out to drop \(project.name)" : nil
             )
         }
+        return (rows, all)
     }
 }
 
@@ -339,7 +370,7 @@ struct ConnectionFolderPane: View {
                             .lineLimit(3)
                     }
                     let words = ConnectionBindingWords.folder(
-                        names: store.bindingNames(of: store.snapshot.bindings.folder(folder)),
+                        names: store.sentenceNames(of: store.snapshot.bindings.folder(folder)),
                         keptFromScratch: keptFromScratch
                     )
                     ConnectionHonestLine(line: words.line, quiet: words.quiet)

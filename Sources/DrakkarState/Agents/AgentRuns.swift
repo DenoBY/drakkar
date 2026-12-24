@@ -38,9 +38,9 @@ package final class AgentRuns {
     /// How often the processes that keep agents' copies and external worktrees busy are checked for
     /// having exited (``ProjectStore/refreshBusy(workRead:)``).
     @ObservationIgnored var busyProcessCheckInterval = Duration.seconds(5)
-    /// The last status-line update of any agent that told of subscription limits: the limits are the account's,
-    /// and an agent without updates of its own, such as the Scratch one, goes by it.
-    @ObservationIgnored var lastLimits: AgentUsage?
+    /// The subscription limits as the agents last told them: they are the account's, and an agent without updates of
+    /// its own, such as the Scratch one, goes by them.
+    var lastLimits: AgentUsage?
     /// The terminals of this Mac's panes, which tell who may have a pane's secrets.
     @ObservationIgnored package weak var paneTerminals: (any PaneTerminals)?
     /// Tells this Mac's host where the agent of each pane works.

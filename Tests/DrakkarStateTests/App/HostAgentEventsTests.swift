@@ -56,12 +56,12 @@ struct HostAgentEventsTests {
         let pane = try #require(project.tabState.newTab(.claude).agentPane)
         #expect(await eventually { pane.command != nil })
         let line = Data(
-            #"{"model":{"display_name":"Opus"},"rate_limits":{"five_hour":{"used_percentage":40,"resets_at":1792504800}}}"#
+            #"{"model":{"display_name":"Opus"},"rate_limits":{"five_hour":{"used_percentage":40,"resets_at":4102444800}}}"#
                 .utf8
         )
         await harness.hooks.receiveStatusLine(line, of: .claude, agentID: pane.agentID)
         #expect(await eventually { pane.usage?.model == "Opus" })
-        #expect(harness.store.agentRuns.lastLimits?.hasLimits == true)
+        #expect(harness.store.accountLimits?.fiveHour?.percent == 40)
     }
 
     @Test("The last the host knew of an agent, after its journal lost the notices, sets the pane's status and usage")

@@ -10,27 +10,39 @@ package enum ConnectionTarget: Sendable, Hashable {
     case scratch
 }
 
-/// Whose agents get a connection: those of some projects, each by its root.
+/// Whose agents get a connection: those of some projects, each by its root, or of all of them.
 ///
 /// The agent of Scratch gets every one. Nothing is bound by default: a connection bound to no project goes to no
 /// project's agent, only to Scratch and to the automations that turn it on in their tools. Only the user binds, in
 /// Settings.
 package struct ConnectionBinding: Sendable, Hashable {
-    /// The roots of the projects, as the binding was written.
+    /// The roots of the projects, as the binding was written; kept while ``allProjects`` is on, to come back to.
     package var projects: Set<String>
+    /// Projects added later too.
+    package var allProjects: Bool
 
-    package init(projects: some Sequence<String> = [String]()) {
+    package init(projects: some Sequence<String> = [String](), allProjects: Bool = false) {
         self.projects = Set(projects)
+        self.allProjects = allProjects
     }
 
     /// Bound to nobody.
     package static let none = ConnectionBinding()
 
-    package var isEmpty: Bool { projects.isEmpty }
+    package var isEmpty: Bool { !allProjects && projects.isEmpty }
 
     /// The agents of both.
     package func union(_ other: ConnectionBinding) -> ConnectionBinding {
-        ConnectionBinding(projects: projects.union(other.projects))
+        ConnectionBinding(projects: projects.union(other.projects), allProjects: allProjects || other.allProjects)
+    }
+
+    package func intersection(_ other: ConnectionBinding) -> ConnectionBinding {
+        switch (allProjects, other.allProjects) {
+        case (true, true): ConnectionBinding(allProjects: true)
+        case (true, false): other
+        case (false, true): self
+        case (false, false): ConnectionBinding(projects: projects.intersection(other.projects))
+        }
     }
 
     /// Whether the agents of `target` get it, roots compared as `key` writes them; Scratch's always do.
@@ -45,7 +57,7 @@ package struct ConnectionBinding: Sendable, Hashable {
             return true
         case .project(let root):
             guard let own = key(root) else { return false }
-            return projects.contains { key($0) == own }
+            return allProjects || projects.contains { key($0) == own }
         }
     }
 
@@ -56,14 +68,24 @@ package struct ConnectionBinding: Sendable, Hashable {
         return binding
     }
 
-    /// The roots, as files keep them.
-    package var words: [String] {
-        projects.sorted()
+    package func setting(allProjects: Bool) -> ConnectionBinding {
+        ConnectionBinding(projects: projects, allProjects: allProjects)
     }
 
-    /// Reads the binding from its words; a word that is not a whole path is left out.
+    // A Drakkar or a host from before it leaves the word out and gives the connection to the listed projects alone.
+    private static let allProjectsWord = "*"
+
+    /// The roots, as files keep them, `*` first for all projects.
+    package var words: [String] {
+        (allProjects ? [Self.allProjectsWord] : []) + projects.sorted()
+    }
+
+    /// Reads the binding from its words; a word that is neither `*` nor a whole path is left out.
     package init(words: [String]) {
-        self.init(projects: words.filter { $0.hasPrefix("/") })
+        self.init(
+            projects: words.filter { $0.hasPrefix("/") },
+            allProjects: words.contains(Self.allProjectsWord)
+        )
     }
 }
 

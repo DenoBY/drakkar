@@ -46,9 +46,9 @@ struct AppScreensTests {
         #expect(Shortcut("⌘") == nil)
     }
 
-    @Test("Every keymap command but Open folder, the project list, Notifications and Review has a default that parses")
+    @Test("Every keymap command but Open folder, the project list and Notifications has a default that parses")
     func keymapDefaults() {
-        let unbound: Set = ["open", "openProject", "showNotifications", "reviewMode"]
+        let unbound: Set = ["open", "openProject", "showNotifications"]
         for command in Keymap.commands where !unbound.contains(command.id) {
             #expect(Shortcut(command.defaultKeys) != nil, "\(command.id)")
         }

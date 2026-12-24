@@ -179,6 +179,19 @@ struct ConnectionsSyncRunnerTests {
         #expect(source.reads == [false])
     }
 
+    @Test func aConnectionOfAllProjectsGoesToAServerWithoutAPlaceOfAnyForEveryProjectThere() async throws {
+        var landing = Self.landing
+        landing.binding.allProjects = true
+        source.allowed = AllowedConnections(connections: [landing], secrets: [Self.stripe: "sk_live_1"])
+        let server = try await SyncServer(adding: machines)
+        let runner = runner()
+        runner.start()
+        server.answer(machines)
+        #expect(await eventually { runner.outcomes[server.name] == .synced(1) })
+        landing.binding = ConnectionBinding(allProjects: true)
+        #expect(try await server.kept() == [landing])
+    }
+
     @Test func anSSHConnectionGoesWithThisServersKeyPathAloneAndNothingOfTheMacsKey() async throws {
         let server = try await SyncServer(adding: machines)
         let other = "6f1c0b7e-another-server"

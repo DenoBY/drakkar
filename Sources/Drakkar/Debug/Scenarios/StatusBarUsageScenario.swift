@@ -7,14 +7,16 @@ import DrakkarUI
 import Foundation
 import IOKit.pwr_mgt
 
-/// The focused claude's usage in the window's status bar, none for a shell; STATUS BAR in Settings.
+/// The focused claude's usage in the window's status bar, none for a shell; the limits at the sidebar's bottom; STATUS
+/// BAR and SIDEBAR in Settings.
 ///
-/// The model, effort, context and limits of the claude of a workspace stand in the bar, the tokens in the tooltip; a
+/// The model, effort and context of the claude of a workspace stand in the bar, the tokens in the tooltip; a
 /// shell in focus has no usage, no name of the shell and no count of panes. In the smallest window the copy's path is
-/// cut first, the usage's shares whole. The cup last in the right corner keeps the Mac's screen on until it is pressed
+/// cut first, the context's share whole. The 5-hour and weekly limits stay at the bottom of the
+/// sidebar, for a shell in focus too; one the agents no longer tell and the untick in Settings take their rows. The cup last in the right corner keeps the Mac's screen on until it is pressed
 /// again, in the other modes too. Background tasks stand left of it: one is a bar alone, three a bar and `3 tasks`, the
 /// user's Add to named first in the tooltip; the corner never gives way, in the smallest window too. Settings › Agents has no choice of the line under the prompt,
-/// only STATUS BAR with the parts, Cost not ticked.
+/// only STATUS BAR with the parts, Cost not ticked, and SIDEBAR with the limits.
 enum StatusBarUsageScenario {
     static let scenario = Scenario(
         block: .workspaces,
@@ -22,6 +24,8 @@ enum StatusBarUsageScenario {
             "Sources/DrakkarUI/Sidebar/StatusBarUsage.swift",
             "Sources/DrakkarModel/Agents/UsageText.swift",
             "Sources/DrakkarModel/Agents/AgentUsage.swift",
+            "Sources/DrakkarModel/Agents/LimitPace.swift",
+            "Sources/DrakkarUI/Sidebar/SidebarLimitsView.swift",
             "Sources/DrakkarUI/Settings/SettingsStatusBar.swift",
             "Sources/DrakkarModel/Settings/StatusBarSettings.swift",
             "Sources/DrakkarUI/Sidebar/SidebarView.swift",
@@ -32,8 +36,8 @@ enum StatusBarUsageScenario {
             "Sources/DrakkarHostDarwin/PowerAssertionHold.swift",
             "Sources/DrakkarUI/Components/ActivityBar.swift",
         ),
-        summary: "The focused claude's model and limits in the status bar, none for a shell; folded in a narrow "
-            + "window with the shares whole; Settings › Agents: STATUS BAR parts, no STATUS LINE"
+        summary: "The focused claude's model and context in the status bar, none for a shell; folded in a narrow "
+            + "window; the limits at the sidebar's bottom for any pane; Settings › Agents: STATUS BAR and SIDEBAR"
     ) { s in
         let repo = try await s.prepare("Make shop") {
             try await s.disk.makeGitRepository("shop")
@@ -68,12 +72,11 @@ enum StatusBarUsageScenario {
             s.app.store.playUsage(usage, ofAgent: pane.agentID)
         }
         func whole() -> String {
-            UsageText.pieces(usage, parts: StatusBarParts(), now: Date()).map(\.text).joined()
+            UsageText.pieces(usage, parts: StatusBarParts()).map(\.text).joined()
         }
         try await s.step("Look at the status bar") {
         } expect: {
-            let start = "Opus 5.5 (Concise) · high · 51% of 1M · 5h 12% → "
-            try s.check(whole().hasPrefix(start), "the usage", got: whole())
+            try ScenarioCheckFailure.requireEqual(whole(), "Opus 5.5 (Concise) · high · 51% of 1M", "the usage")
             let label = try usageLabel(in: window, s: s)
             try ScenarioCheckFailure.requireEqual(label.stringValue, whole(), "the usage in the status bar")
             try ScenarioCheckFailure.requireEqual(
@@ -83,8 +86,10 @@ enum StatusBarUsageScenario {
             )
             try requireLast(try cup(in: window, s: s), in: try bar(in: window, s: s), s: s)
             try s.check(s.ui.labels("1 pane", in: window).isEmpty, "no count of panes", got: "1 pane")
+            try requireLimits(["5h": "12% · 3h", "week": "29% · 3d"], in: window, s: s)
         }
         await s.shot("agent-in-focus", of: window)
+        try await requireDividerOnlyOverCutList(in: window, s: s)
 
         try await s.step("Click the cup at the right of the status bar") {
             try s.user.press(try cup(in: window, s: s))
@@ -175,6 +180,7 @@ enum StatusBarUsageScenario {
         } expect: {
             try s.check(project.activeTab?.primaryKind == .shell, "a shell tab in front", got: "another tab")
             try s.check((try? usageLabel(in: window, s: s)) == nil, "no usage for a shell", got: "the usage")
+            try requireLimits(["5h": "12% · 3h", "week": "29% · 3d"], in: window, s: s)
             let texts = UIProbe.subtree(try bar(in: window, s: s)).compactMap { ($0 as? NSTextField)?.stringValue }
             let shell = PaneView.shellName(s.app.store.settings.shell)
             try s.check(!texts.contains(shell), "no name of the shell", got: shell)
@@ -192,9 +198,7 @@ enum StatusBarUsageScenario {
             let bar = try bar(in: window, s: s)
             let label = try usageLabel(in: window, s: s)
             let shown = label.stringValue
-            for share in ["51%", "5h 12%", "week 29%"] {
-                try s.check(shown.contains(share), "\(share) in the usage", got: shown)
-            }
+            try s.check(shown.contains("51%"), "51% in the usage", got: shown)
             // The copy's path is cut first; only then does the usage give way.
             let path = try s.found(
                 UIProbe.subtree(bar).compactMap { $0 as? NSTextField }.first {
@@ -257,14 +261,56 @@ enum StatusBarUsageScenario {
             let elements = s.ui.accessibleElements(in: settings)
             try s.check(elements.contains { $0.name == "STATUS BAR" }, "the group STATUS BAR", got: "none")
             try s.check(!elements.contains { $0.name == "STATUS LINE" }, "no group STATUS LINE", got: "one")
+            try s.check(elements.contains { $0.name == "SIDEBAR" }, "the group SIDEBAR", got: "none")
             for mode in ["Mine", "Off", "Drakkar"] {
                 try s.check(s.ui.accessibleButtons(mode, in: settings).isEmpty, "no \(mode) mode", got: "one")
             }
-            for (part, on) in [("Model", true), ("Context", true), ("Cost", false)] {
+            for (part, on) in [("Model", true), ("Context", true), ("Cost", false), ("5h / week limits", true)] {
                 try ScenarioCheckFailure.requireEqual(try s.ui.accessibleSwitch(part, in: settings).isOn, on, part)
             }
         }
         await s.shot("settings-agents", of: settings)
+        try await s.step("Untick 5h / week limits") {
+            try s.user.press(try s.ui.accessibleSwitch("5h / week limits", in: settings))
+        } expect: {
+            try requireLimits([:], in: window, s: s)
+        }
+    }
+
+    private static func requireDividerOnlyOverCutList(in window: NSWindow, s: ScenarioContext) async throws {
+        func hasDivider() throws -> Bool {
+            let limits = s.ui.views(in: window).compactMap { $0 as? SidebarLimitsView }.first
+            return try s.found(limits, "the limits in the sidebar").isListCutAbove
+        }
+        try s.check(!(try hasDivider()), "no divider over the limits while the list fits", got: "a divider")
+        let whole = window.frame
+        let low = NSRect(x: whole.minX, y: whole.minY, width: whole.width, height: 300)
+        try await s.step("Make the window too low for the list of workspaces") {
+            window.setFrame(low, display: true)
+        } expect: {
+            try s.check(try hasDivider(), "a divider where the list is cut", got: "none")
+        }
+        await s.shot("list-cut", of: window)
+        try await s.step("Make the window tall again") {
+            window.setFrame(whole, display: true)
+        } expect: {
+            try s.check(!(try hasDivider()), "the divider gone", got: "still there")
+        }
+    }
+
+    private static func requireLimits(
+        _ expectedByLabel: [String: String],
+        in window: NSWindow,
+        s: ScenarioContext
+    ) throws {
+        let rows = s.ui.views(in: window).compactMap { $0 as? LimitRowView }
+        let shown = Dictionary(uniqueKeysWithValues: rows.compactMap(\.pace).map { ($0.window.label, $0.summary) })
+        try ScenarioCheckFailure.requireEqual(shown, expectedByLabel, "the limits in the sidebar")
+        try s.check(
+            rows.allSatisfy { row in row.superview.map { $0.bounds.contains(row.frame) } ?? false },
+            "every limit whole in the block",
+            got: rows.map { "\($0.frame)" }.joined(separator: ", ")
+        )
     }
 
     /// The status bar of the project window.

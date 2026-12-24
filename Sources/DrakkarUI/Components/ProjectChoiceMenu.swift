@@ -11,7 +11,7 @@ private enum ProjectChoiceMetrics {
     static let anchorGap = DesignTokens.Space.s4
 }
 
-/// A project in a ``ProjectChoiceMenu``, or its pinned row: No project.
+/// A project in a ``ProjectChoiceMenu``, or its pinned row: No project, All projects.
 package struct ProjectChoice: Equatable, Identifiable {
     /// The project's folder as the caller keeps it, or the pinned row's word.
     package var id: String
@@ -44,8 +44,8 @@ package struct ProjectChoice: Equatable, Identifiable {
 
 /// How a ``ProjectChoiceMenu`` chooses.
 package enum ProjectChoiceMode: Equatable {
-    /// Several: a caps `header` over the projects, a pinned row, if any, under a divider at the bottom. A click or ↵
-    /// ticks or unticks a row and the menu stays open; it opens with nothing lit.
+    /// Several: a caps `header`, a pinned row, if any, over a divider, then the projects. A click or ↵ ticks or unticks
+    /// a row and the menu stays open; it opens with nothing lit.
     case multiple(header: String)
     /// One: the pinned row at the top under a divider. A click or ↵ picks a row and closes the menu; it opens with the
     /// chosen one lit.
@@ -56,7 +56,7 @@ package enum ProjectChoiceMode: Equatable {
 package struct ProjectChoiceList: Equatable {
     package let mode: ProjectChoiceMode
     package private(set) var projects: [ProjectChoice]
-    /// No project, or `nil` for no such row: the filter leaves it, and it does not scroll.
+    /// No project or All projects, `nil` for no such row: the filter leaves it, and it does not scroll.
     package private(set) var pinned: ProjectChoice?
     package private(set) var query = ""
     /// The id of the lit row, `nil` for none.
@@ -75,13 +75,9 @@ package struct ProjectChoiceList: Equatable {
         return projects.filter { Self.match(of: needle, in: $0.name) != nil }
     }
 
-    /// Every row in order on screen, the pinned one first or last.
+    /// Every row in order on screen, the pinned one first.
     package var rows: [ProjectChoice] {
-        let pinned = pinned.map { [$0] } ?? []
-        return switch mode {
-        case .multiple: shown + pinned
-        case .single: pinned + shown
-        }
+        (pinned.map { [$0] } ?? []) + shown
     }
 
     /// The row ↵ takes: the lit one, unless it is grey.
@@ -377,32 +373,17 @@ package final class ProjectChoiceMenu: Surface, OverlayMenu {
         )
         y += MenuSearchRow.height
         let listHeight = max(0, bounds.height - padding * 2 - fixedHeight)
-        func placeList() {
-            scrollView.frame = NSRect(x: borderWidth, y: y, width: bounds.width - borderWidth * 2, height: listHeight)
-            y += listHeight
+        if let header {
+            header.frame = NSRect(x: padding, y: y, width: inner, height: Metrics.menuHeaderHeight)
+            y += Metrics.menuHeaderHeight
         }
-        func placePinned() {
-            guard let pinnedRow else { return }
+        if let pinnedRow {
             pinnedRow.frame = NSRect(x: padding, y: y, width: inner, height: Metrics.menuRowHeight)
             y += Metrics.menuRowHeight
-        }
-        func placeDivider() {
-            guard pinnedRow != nil else { return }
             divider.frame = MenuDivider.frame(top: y, width: inner).offsetBy(dx: padding, dy: 0)
             y += MenuDivider.height
         }
-        switch list.mode {
-        case .multiple:
-            header?.frame = NSRect(x: padding, y: y, width: inner, height: Metrics.menuHeaderHeight)
-            y += Metrics.menuHeaderHeight
-            placeList()
-            placeDivider()
-            placePinned()
-        case .single:
-            placePinned()
-            placeDivider()
-            placeList()
-        }
+        scrollView.frame = NSRect(x: borderWidth, y: y, width: bounds.width - borderWidth * 2, height: listHeight)
     }
 
     // MARK: - Choosing

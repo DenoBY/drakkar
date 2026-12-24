@@ -8,7 +8,7 @@ extension Connection {
     /// The connection as a machine that syncs connections keeps it: its definition as this Mac's file of allowed
     /// connections writes it, `${NAME}` for each secret.
     ///
-    /// - Parameter binding: Who it goes to on that machine: the roots there of its projects.
+    /// - Parameter binding: Who it goes to on that machine: the roots there of its projects, or every project there.
     /// - Returns: The connection as the machine keeps it.
     /// - Throws: When the connection does not encode.
     package func synced(binding: ConnectionBinding) throws -> SyncedConnection {

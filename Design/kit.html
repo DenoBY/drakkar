@@ -85,6 +85,19 @@
   .sb-head .caps { font: 600 var(--text-caption-size)/16px var(--font-sans); letter-spacing: .1em; }
   .sb-head .n { margin-left: auto; font: 400 var(--text-caption-size)/16px var(--font-sans); }
   .sb-gap { height: 12px; flex: none; }
+  .limits { flex: none; margin: auto -11px 0 -12px; padding: 8px 21px 8px 22px; border-top: 1px solid transparent; font: 400 var(--text-caption-size)/16px var(--font-sans); color: var(--text-muted); white-space: nowrap; }
+  .limits.cut { border-top-color: var(--border-divider); }
+  .limits > div { display: flex; align-items: center; height: 20px; }
+  .limits .who { gap: 6px; color: var(--text-body); }
+  .limits .who svg { width: 11px; height: 11px; }
+  .limits .l { flex: none; width: 40px; }
+  .limits .v { flex: none; width: 66px; text-align: right; }
+  .limits i { position: relative; flex: 1 1 auto; height: 4px; border-radius: calc(4px / 2); background: linear-gradient(to right, var(--fill, var(--status-working)) var(--share), var(--border-control) var(--share)); }
+  .limits i::after { content: ""; position: absolute; top: -3px; left: calc(var(--gone) - 1px); width: 2px; height: 10px; background: var(--text-body); box-shadow: 0 0 0 1px var(--surface-sidebar); }
+  .limits .warning { --fill: var(--status-waiting); }
+  .limits .critical { --fill: var(--status-error); }
+  .limits .warning .v { color: var(--status-waiting); }
+  .limits .critical .v { color: var(--status-error); }
   /* Workspace row 44: dot column 10 at x14, text at x30, chip or status 10 from the right */
   .wsrow { display: flex; align-items: center; height: 44px; padding: 0 10px 0 14px; border-radius: var(--radius-sm); }
   .wsrow.sel, .wsrow.sel-inactive, .tabrow.sel { background-clip: content-box; border-top: 1px solid transparent; border-bottom: 1px solid transparent; }
@@ -630,7 +643,7 @@
   <!-- ═══════════════════════════════════════════════════════════════ -->
   <section class="kb" id="window">
     <div class="kb-label"><h2>Window</h2><span class="id">KIT: window</span></div>
-    <ul class="kb-note"><li>Title bar 40: traffic lights, project tabs (the active one on <code>surface-chrome</code>), «+»; on the right only the branch and the bell.</li><li>Left rail 40: Workspaces, Sessions, Backlog at the top; Scratch, Inbox, Git log at the bottom, 4 apart.</li><li>Sidebar 280 — only in Workspaces.</li><li>Tab strip 36; the active tab is <code>surface-terminal</code> with a 2 px <code>accent</code> line on top.</li><li>Pane header 26.</li><li>Right rail — only in Workspaces: Files ⇧⌘E, Changes (the review icon, no key of its own; none in a folder without git), Ask ⇧⌘A, 4 apart. Changes and Ask open and close each by itself, both <code>surface-selected</code> while shown, and are kept for the next launch; Files takes the column alone and is hidden at launch. An answer that came while Ask is hidden — a <code>done</code> dot on its button.</li><li>Right column (window-ask): either panel alone takes its height; both share it, Changes on top, 45% by default, a <code>border-control</code> line between them to drag. At least 220 and 230: in a window too low for both Ask takes the whole column and the Changes button turns to <code>surface-selected-inactive</code> (class <code>on-hidden</code>) until Ask closes. Width 320 with Changes alone (280–560), 380 with Ask (300–560), 280 with Files.</li><li>Status bar 26, mono-small: location, <code>⎇ branch → target</code>; on the right the model and usage, the pane grid (only while resizing), then the cup, 10 after the text and in every mode: keeps the Mac's screen on, <code>accent-text</code> while it does, only the colour changes.</li><li>The first row of the rails, the sidebar and area headers sits on the tab strip's line (<code>padding-top: 3.5px</code>).</li><li>With no room for the sidebar beside the column, the sidebar goes until Changes and Ask close.</li><li>Ask panel on <code>surface-sidebar</code>: header 36: the title — the first question, 13 medium, cut — with <code>⌄</code> opens the conversations menu (block menu); <code>+</code> New conversation; no ×. Messages 14 apart, the last at the bottom: a question — <code>surface-chrome</code> box, radius 8, its sent chips on top; an answer — markdown 13/20, <code>path:line</code> links <code>code-link</code>. At the bottom: the live chip, the field 64 (<code>accent</code> with the keyboard), <code>↵ ask · ⇧↵ new line · Esc to code</code>; no buttons. While the answer is under way, a line under the messages: spinner 12, 8, <code>Thinking…</code> or <code>Reading files…</code> (no file names), <code>Stop</code> at the right.</li><li>Code chip 22, radius 4, mono-small, a file icon 13: sent — solid <code>border-control</code>; live (the selection now, goes with the next question) — dashed, <code>Selection ·</code> caption, × 16 at its end; nothing selected — the open file, without the caption; no open file, or × pressed — no chip.</li></ul>
+    <ul class="kb-note"><li>Title bar 40: traffic lights, project tabs (the active one on <code>surface-chrome</code>), «+»; on the right only the branch and the bell.</li><li>Left rail 40: Workspaces, Sessions, Backlog at the top; Scratch, Inbox, Git log at the bottom, 4 apart.</li><li>Sidebar 280 — only in Workspaces. At its bottom the subscription limits (<code>.limits</code>), with a divider over them (<code>.cut</code>) only while the list is longer than its room and scrolls above: the agent's mark and name, then a row 20 for <code>5h</code> and <code>week</code> — caption 40, the activity bar (4, <code>border-control</code> track) to a column 66 with <code>12% · 3h</code> right-aligned. Fill and text by the share: <code>status-working</code> and <code>text-muted</code>, <code>status-waiting</code> from 50%, <code>status-error</code> from 75%. The tick 2×10 <code>text-body</code>, ringed 1 by the sidebar's colour — the share of the window gone by: fill short of it lasts until the reset; the tooltip says how much a day is left or when it runs out. A limit not told has no row, none — no block.</li><li>Tab strip 36; the active tab is <code>surface-terminal</code> with a 2 px <code>accent</code> line on top.</li><li>Pane header 26.</li><li>Right rail — only in Workspaces: Files ⇧⌘E, Changes ⇧⌘R (the review icon; none in a folder without git), Ask ⇧⌘A, 4 apart. Changes and Ask open and close each by itself, both <code>surface-selected</code> while shown, and are kept for the next launch; Files takes the column alone and is hidden at launch. An answer that came while Ask is hidden — a <code>done</code> dot on its button.</li><li>Right column (window-ask): either panel alone takes its height; both share it, Changes on top, 45% by default, a <code>border-control</code> line between them to drag. At least 220 and 230: in a window too low for both Ask takes the whole column and the Changes button turns to <code>surface-selected-inactive</code> (class <code>on-hidden</code>) until Ask closes. Width 320 with Changes alone (280–560), 380 with Ask (300–560), 280 with Files.</li><li>Status bar 26, mono-small: location, <code>⎇ branch → target</code>; on the right the model, effort and context, the pane grid (only while resizing), then the cup, 10 after the text and in every mode: keeps the Mac's screen on, <code>accent-text</code> while it does, only the colour changes.</li><li>The first row of the rails, the sidebar and area headers sits on the tab strip's line (<code>padding-top: 3.5px</code>).</li><li>With no room for the sidebar beside the column, the sidebar goes until Changes and Ask close.</li><li>Ask panel on <code>surface-sidebar</code>: header 36: the title — the first question, 13 medium, cut — with <code>⌄</code> opens the conversations menu (block menu); <code>+</code> New conversation; no ×. Messages 14 apart, the last at the bottom: a question — <code>surface-chrome</code> box, radius 8, its sent chips on top; an answer — markdown 13/20, <code>path:line</code> links <code>code-link</code>. At the bottom: the live chip, the field 64 (<code>accent</code> with the keyboard), <code>↵ ask · ⇧↵ new line · Esc to code</code>; no buttons. While the answer is under way, a line under the messages: spinner 12, 8, <code>Thinking…</code> or <code>Reading files…</code> (no file names), <code>Stop</code> at the right.</li><li>Code chip 22, radius 4, mono-small, a file icon 13: sent — solid <code>border-control</code>; live (the selection now, goes with the next question) — dashed, <code>Selection ·</code> caption, × 16 at its end; nothing selected — the open file, without the caption; no open file, or × pressed — no chip.</li></ul>
     <div class="spec">
 <!-- KIT: window -->
 <div class="k win" style="width: 900px; height: 520px">
@@ -668,6 +681,11 @@
       <div class="wsrow"><span class="col"><span class="dot working"></span></span><span class="grow"><div class="name">ring-buffer</div><div class="note">working</div></span><span class="chip"><span class="add">+62</span></span></div>
       <div class="wsrow"><span class="col"><span class="dot idle"></span></span><span class="grow"><div class="name">docs-update</div><div class="note">idle</div></span><span class="chip"><span class="add">±0</span></span></div>
       <div class="newws"><svg class="ic ic-14"><use href="#i-plus"/></svg>New workspace<span class="more" title="New workspace from…"><svg class="ic" style="width: 11px; height: 11px"><use href="#i-chevron-down"/></svg></span></div>
+      <div class="limits">
+        <div class="who"><svg class="claude"><use href="#i-claude"/></svg>Claude</div>
+        <div class="warning" title="5-hour limit: 62% used, 40% of the time gone. At this pace it runs out at 16:13, resets at 18:00"><span class="l">5h</span><i style="--share: 62%; --gone: 40%"></i><span class="v">62% · 3h</span></div>
+        <div title="Weekly limit: 29% used, 57% of the time gone. About 23% a day lasts until it resets Sat 04:00"><span class="l">week</span><i style="--share: 29%; --gone: 57%"></i><span class="v">29% · 3d</span></div>
+      </div>
     </aside>
     <main class="work">
       <div class="tabstrip" role="tablist">
@@ -689,7 +707,7 @@
     </main>
     <nav class="rail right" aria-label="Panels">
       <button class="rail-btn" title="Files (⇧⌘E)"><svg class="ic"><use href="#i-folder"/></svg></button>
-      <button class="rail-btn" title="Changes"><svg class="ic"><use href="#i-review"/></svg></button>
+      <button class="rail-btn" title="Changes (⇧⌘R)"><svg class="ic"><use href="#i-review"/></svg></button>
       <button class="rail-btn" title="Ask (⇧⌘A)"><svg class="ic"><use href="#i-ask"/></svg></button>
     </nav>
   </div>
@@ -790,7 +808,7 @@
     </div>
     <nav class="rail right" aria-label="Panels">
       <button class="rail-btn" title="Files (⇧⌘E)"><svg class="ic"><use href="#i-folder"/></svg></button>
-      <button class="rail-btn on" title="Changes"><svg class="ic"><use href="#i-review"/></svg></button>
+      <button class="rail-btn on" title="Changes (⇧⌘R)"><svg class="ic"><use href="#i-review"/></svg></button>
       <button class="rail-btn on" title="Ask (⇧⌘A)"><svg class="ic"><use href="#i-ask"/></svg></button>
     </nav>
   </div>
@@ -900,9 +918,9 @@
   <figcaption>merged</figcaption></figure>
 </div>
 <div style="display: flex; gap: 24px">
-  <figure class="v"><nav class="rail right" style="height: 112px"><button class="rail-btn" title="Files (⇧⌘E)"><svg class="ic"><use href="#i-folder"/></svg></button><button class="rail-btn on" title="Changes"><svg class="ic"><use href="#i-review"/></svg></button><button class="rail-btn" title="Ask (⇧⌘A)"><svg class="ic"><use href="#i-ask"/></svg></button></nav><figcaption>Changes</figcaption></figure>
-  <figure class="v"><nav class="rail right" style="height: 112px"><button class="rail-btn" title="Files (⇧⌘E)"><svg class="ic"><use href="#i-folder"/></svg></button><button class="rail-btn on" title="Changes"><svg class="ic"><use href="#i-review"/></svg></button><button class="rail-btn on" title="Ask (⇧⌘A)"><svg class="ic"><use href="#i-ask"/></svg></button></nav><figcaption>both</figcaption></figure>
-  <figure class="v"><nav class="rail right" style="height: 112px"><button class="rail-btn" title="Files (⇧⌘E)"><svg class="ic"><use href="#i-folder"/></svg></button><button class="rail-btn on-hidden" title="Changes"><svg class="ic"><use href="#i-review"/></svg></button><button class="rail-btn on" title="Ask (⇧⌘A)"><svg class="ic"><use href="#i-ask"/></svg></button></nav><figcaption>low window: Ask over Changes</figcaption></figure>
+  <figure class="v"><nav class="rail right" style="height: 112px"><button class="rail-btn" title="Files (⇧⌘E)"><svg class="ic"><use href="#i-folder"/></svg></button><button class="rail-btn on" title="Changes (⇧⌘R)"><svg class="ic"><use href="#i-review"/></svg></button><button class="rail-btn" title="Ask (⇧⌘A)"><svg class="ic"><use href="#i-ask"/></svg></button></nav><figcaption>Changes</figcaption></figure>
+  <figure class="v"><nav class="rail right" style="height: 112px"><button class="rail-btn" title="Files (⇧⌘E)"><svg class="ic"><use href="#i-folder"/></svg></button><button class="rail-btn on" title="Changes (⇧⌘R)"><svg class="ic"><use href="#i-review"/></svg></button><button class="rail-btn on" title="Ask (⇧⌘A)"><svg class="ic"><use href="#i-ask"/></svg></button></nav><figcaption>both</figcaption></figure>
+  <figure class="v"><nav class="rail right" style="height: 112px"><button class="rail-btn" title="Files (⇧⌘E)"><svg class="ic"><use href="#i-folder"/></svg></button><button class="rail-btn on-hidden" title="Changes (⇧⌘R)"><svg class="ic"><use href="#i-review"/></svg></button><button class="rail-btn on" title="Ask (⇧⌘A)"><svg class="ic"><use href="#i-ask"/></svg></button></nav><figcaption>low window: Ask over Changes</figcaption></figure>
 </div>
 </div>
 <!-- /KIT: changes -->
@@ -1168,6 +1186,15 @@
     <div class="mhint hint">↵ send · ⇧↵ send and switch</div>
   </div>
   <figcaption>choice: ✓ and a hint line</figcaption></figure>
+  <figure class="v">
+  <div class="menu" role="menu" aria-label="Bound to" style="width: 260px">
+    <div class="menu-head">BOUND TO</div>
+    <button class="mi" role="menuitemcheckbox" aria-checked="true"><span class="tick">✓</span>All projects</button>
+    <div class="msep"></div>
+    <button class="mi off" role="menuitemcheckbox" aria-checked="true"><span class="tick">✓</span>drakkar</button>
+    <button class="mi off" role="menuitemcheckbox" aria-checked="true"><span class="tick">✓</span>backend</button>
+  </div>
+  <figcaption>several projects (<code>ProjectChoiceMenu</code>, its filter above): the row for all over a divider; ticked, the rest are ticked and grey</figcaption></figure>
   <figure class="v">
   <div class="menu" role="menu" aria-label="New tab" style="width: 260px">
     <div class="menu-head">IN WORKSPACE<span class="place"><svg class="ic"><use href="#i-branch"/></svg><span class="ell">parallel-names</span></span></div>

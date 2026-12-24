@@ -17,7 +17,8 @@ package enum ConnectionReach: Sendable, Hashable {
     case project(String?)
     /// An agent at work: of a project, only what is bound to it; of Scratch, every connection.
     case agent(ConnectionTarget)
-    /// An agent of the project at this folder as it files a connection: folders bound to no one or to that project.
+    /// An agent of the project at this folder as it files a connection: folders bound to no one or to that project,
+    /// not to all projects, as what it files would go to every agent.
     case filing(String)
 
     /// Returns where an agent of the project at `root` files a connection.
@@ -42,7 +43,7 @@ package enum ConnectionReach: Sendable, Hashable {
         case .agent(let target):
             return binding.includes(target, by: Self.key)
         case .filing(let own):
-            return binding.isEmpty || binding.includes(.project(own), by: Self.key)
+            return binding.isEmpty || !binding.allProjects && binding.includes(.project(own), by: Self.key)
         }
     }
 }
@@ -51,8 +52,8 @@ package enum ConnectionReach: Sendable, Hashable {
 package struct ConnectionEnvClash: Sendable, Hashable {
     /// The other secret's full name.
     package var other: String
-    /// The roots of the projects both are bound to, as ``ConnectionReach/key(_:)`` writes them.
-    package var projects: Set<String>
+    /// The projects both are bound to, their roots as ``ConnectionReach/key(_:)`` writes them.
+    package var binding: ConnectionBinding
     /// Whether Scratch, which gets every secret its variable lets in, gets neither.
     package var scratch: Bool
 }
@@ -107,9 +108,11 @@ package struct ConnectionBindings: Sendable, Hashable {
         var connections = self.connections
         let moved = renames.compactMap { rename in connections.removeValue(forKey: rename.from).map { (rename.to, $0) }
         }
+        // A binding left under a name taken anew was of another connection.
+        for rename in renames { connections[rename.to] = nil }
         for (name, binding) in moved { connections[name] = binding }
         var folders = self.folders
-        if let folder, let binding = folders.removeValue(forKey: folder.from) { folders[folder.to] = binding }
+        if let folder { folders[folder.to] = folders.removeValue(forKey: folder.from) }
         return ConnectionBindings(folders: folders, connections: connections)
     }
 
@@ -144,7 +147,7 @@ extension ConnectionBinding {
 
     /// The binding with each root written by `key`; one it writes as `nil` goes.
     package func keyed(by key: (String) -> String?) -> ConnectionBinding {
-        ConnectionBinding(projects: projects.compactMap(key))
+        ConnectionBinding(projects: projects.compactMap(key), allProjects: allProjects)
     }
 }
 
@@ -224,9 +227,9 @@ extension ConnectionsSnapshot {
             guard other.kind == .secret, other.name != name, ConnectionEnv.variable(of: other.name) == variable else {
                 return nil
             }
-            let projects = own.projects.intersection(binding(of: other.name).keyed.projects)
-            return projects.isEmpty && !scratch
-                ? nil : ConnectionEnvClash(other: other.name, projects: projects, scratch: scratch)
+            let shared = own.intersection(binding(of: other.name).keyed)
+            return shared.isEmpty && !scratch
+                ? nil : ConnectionEnvClash(other: other.name, binding: shared, scratch: scratch)
         }
     }
 

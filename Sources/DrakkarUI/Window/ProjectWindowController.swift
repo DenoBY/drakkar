@@ -582,9 +582,14 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         BacklogAddDialog.show(for: project, in: window, screen: screen)
     }
 
-    /// Opens the Changes panel (View › Review) on the current copy: the active tab's in Workspaces, a file tab's too.
+    /// Shows the Changes panel (View › Review, ⇧⌘R) on the current copy: the active tab's in Workspaces, a file tab's
+    /// too; on screen already, hides it.
     @objc package func showReview(_ sender: Any?) {
         guard let project, project.repository.hasRepositories else { return }
+        guard !project.viewState.isChangesPanelOnScreen else {
+            project.viewState.isChangesPanelShown = false
+            return
+        }
         hooks.perform(.review(project, hooks.currentCopy(of: project)))
     }
 

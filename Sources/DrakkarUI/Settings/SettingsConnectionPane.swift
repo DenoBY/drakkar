@@ -78,7 +78,10 @@ struct ConnectionPane: View {
             if connection?.kind != .secret || isWaiting { statusLine }
             if let connection, connection.kind != .secret {
                 Text(
-                    ConnectionBindingWords.call(key: ConnectionBindingWords.key(of: connection), names: boundNames)
+                    ConnectionBindingWords.call(
+                        key: ConnectionBindingWords.key(of: connection),
+                        names: store.sentenceNames(of: store.snapshot.binding(of: entry.name))
+                    )
                 )
                 .font(fonts.small)
                 .foregroundStyle(Theme.Color.textMuted.color)
@@ -551,7 +554,7 @@ private struct ConnectionSecretBody: View {
             ConnectionBindingWords.clash(
                 with: ConnectionName.shown(clash.other),
                 env: env,
-                names: store.bindingNames(of: ConnectionBinding(projects: clash.projects)),
+                names: store.sentenceNames(of: clash.binding),
                 scratch: clash.scratch
             )
         }
@@ -599,7 +602,7 @@ private struct ConnectionSecretBody: View {
         }
         let words = ConnectionBindingWords.secret(
             env: env,
-            names: store.bindingNames(of: store.snapshot.binding(of: entry.name))
+            names: store.sentenceNames(of: store.snapshot.binding(of: entry.name))
         )
         ConnectionHonestLine(line: words.line, quiet: words.quiet)
     }

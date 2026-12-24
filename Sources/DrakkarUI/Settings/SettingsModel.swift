@@ -232,7 +232,7 @@ package final class SettingsModel {
         }
     }
 
-    /// Shows or hides a part of the focused agent's usage in the window's status bar.
+    /// Shows or hides a part of the agents' usage in the window.
     func toggle(_ part: StatusBarPart) {
         update { $0.statusBarParts[part].toggle() }
     }

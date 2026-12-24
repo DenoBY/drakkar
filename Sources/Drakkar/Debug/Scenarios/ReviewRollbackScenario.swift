@@ -52,7 +52,7 @@ enum ReviewRollbackScenario {
         let project = try s.ui.project(at: repo)
 
         try await s.step("Press ⌘4 (Review)") {
-            try s.user.choose("View", "Review", in: window)
+            try s.user.openReview(in: window)
         } expect: {
             try s.check(project.viewState.isChangesPanelShown, "the Changes panel", got: "hidden")
             _ = try s.ui.changedFileRow(notes, in: window)

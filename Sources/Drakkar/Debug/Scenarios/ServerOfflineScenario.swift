@@ -236,7 +236,7 @@ enum ServerOfflineScenario {
             )
         }
         try await s.step("Press ⌘4 (Review)", within: .seconds(30)) {
-            try s.user.choose("View", "Review", in: window)
+            try s.user.openReview(in: window)
         } expect: {
             _ = try s.ui.changedFileRow(file, in: window)
         }

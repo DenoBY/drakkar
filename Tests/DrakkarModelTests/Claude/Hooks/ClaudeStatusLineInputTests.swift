@@ -17,11 +17,6 @@ private let fullInput = #"""
        "seven_day":{"used_percentage":12,"resets_at":"2026-10-19T00:00:00.000Z"}}}
     """#
 
-private let utc = TimeZone(identifier: "UTC") ?? .gmt
-
-/// 1792504800 in UTC, 4 days after the test's now: past a day, within a week.
-private let fiveHourReset = "Tue 14:00"
-
 private func parse(_ json: String) throws -> AgentUsage {
     try ClaudeStatusLineInput.usage(json: Data(json.utf8))
 }
@@ -49,15 +44,13 @@ struct ClaudeStatusLineInputTests {
     @Test("Reads as the status bar words it: order, separators, formats; cost only when ticked")
     func wordsTheBar() throws {
         let status = try parse(fullInput)
-        // 2026-10-16 10:00 UTC, a Friday: the 5-hour reset is today, the week's on Sunday night.
-        let now = Date(timeIntervalSince1970: 1_792_144_800)
         var parts = StatusBarParts()
-        let line = plain(UsageText.pieces(status, parts: parts, now: now, timeZone: utc))
-        #expect(line == "Opus 5.5 (Concise) · high · 7% of 1M · 5h 3% → \(fiveHourReset) · week 12% → Mon 00:00")
+        let line = plain(UsageText.pieces(status, parts: parts))
+        #expect(line == "Opus 5.5 (Concise) · high · 7% of 1M")
         parts.cost = true
         parts.effort = false
-        let withCost = plain(UsageText.pieces(status, parts: parts, now: now, timeZone: utc))
-        #expect(withCost == "Opus 5.5 (Concise) · 7% of 1M · 5h 3% → \(fiveHourReset) · week 12% → Mon 00:00 · $1.84")
+        let withCost = plain(UsageText.pieces(status, parts: parts))
+        #expect(withCost == "Opus 5.5 (Concise) · 7% of 1M · $1.84")
     }
 
     @Test("Missing fields leave their parts out; a default style is not shown")
@@ -68,8 +61,8 @@ struct ClaudeStatusLineInputTests {
         )
         #expect(start.context == nil)
         #expect(start.fiveHour == nil)
-        #expect(plain(UsageText.pieces(start, parts: StatusBarParts(), now: Date())) == "Sonnet 5")
-        #expect(UsageText.pieces(try parse("{}"), parts: StatusBarParts(), now: Date()).isEmpty)
+        #expect(plain(UsageText.pieces(start, parts: StatusBarParts())) == "Sonnet 5")
+        #expect(UsageText.pieces(try parse("{}"), parts: StatusBarParts()).isEmpty)
     }
 
     @Test("Wrong types are dropped, numbers in strings are read, a percentage alone gives the tokens")

@@ -225,7 +225,7 @@ enum GitLogDetailsScenario {
             try s.disk.write(readme.text, to: readme.path, in: project.main.path)
         }
         try await s.step("Choose View › Review") {
-            try s.user.choose("View", "Review", in: window)
+            try s.user.openReview(in: window)
         } expect: {
             try requireMainChanges(review, project: project, in: window, s: s)
             try s.check(project.activeTab === tab, "the commit's file still in front", got: "another tab")

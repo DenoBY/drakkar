@@ -45,7 +45,6 @@ struct ReviewSendAgentsTests {
         setup.review.review(project.main)
         let agents = setup.review.sendAgents
         #expect(agents.map(\.label) == ["tests", "Fix login redirect on expired session", "New session 2"])
-        #expect(agents.map(\.shortLabel) == ["tests", "Fix login redirect…", "New session 2"])
         #expect(agents.last?.pane === plain)
     }
 

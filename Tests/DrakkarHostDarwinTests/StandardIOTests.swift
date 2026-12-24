@@ -93,11 +93,14 @@ struct StandardIOTests {
     }
 
     @Test("A write to a stdout nobody reads any more fails instead of ending the process")
-    func closedReader() throws {
+    func closedReader() async throws {
         let stdout = Self.pipe()
         #expect(DarwinStandardIO.write(Array("one\n".utf8), to: stdout.fileHandleForWriting.fileDescriptor))
         #expect(try stdout.fileHandleForReading.read(upToCount: 4) == Data("one\n".utf8))
         try stdout.fileHandleForReading.close()
-        #expect(!DarwinStandardIO.write(Array("two\n".utf8), to: stdout.fileHandleForWriting.fileDescriptor))
+        let output = stdout.fileHandleForWriting.fileDescriptor
+        // A program another test starts holds a copy of the reader until its exec, close-on-exec or not.
+        #expect(await eventually { !DarwinStandardIO.write(Array("two\n".utf8), to: output) })
+        withExtendedLifetime(stdout) {}
     }
 }

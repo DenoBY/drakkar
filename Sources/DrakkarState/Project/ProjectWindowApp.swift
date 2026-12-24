@@ -12,12 +12,14 @@ package protocol ProjectWindowApp: ProjectScreensApp {
     /// The deleted workspaces whose teardown failed.
     var teardownsApp: any ProjectTeardownsApp { get }
     var screenAwake: ScreenAwake { get }
+    var accountLimits: AgentUsage? { get }
 }
 
 extension AppStore: ProjectWindowApp {
     package var activitiesApp: any ProjectActivitiesApp { setupActivities }
     package var panelsApp: any ProjectPanelsApp { panels }
     package var teardownsApp: any ProjectTeardownsApp { workspaceTrash }
+    package var accountLimits: AgentUsage? { agentRuns.lastLimits }
 }
 
 /// The settings the project's window follows, the app's screens it opens and the shared lines it shows.

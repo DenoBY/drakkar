@@ -25,6 +25,7 @@ extension ConnectionsConfig {
         if case .add(let connection) = change.kind {
             live.put(connection)
             do {
+                if shown.entry(named: name) == nil { try forgetLeftBindings(of: name) }
                 try write(live, to: liveFile)
             } catch {
                 try? changeRequests { requests in

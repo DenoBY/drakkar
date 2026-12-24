@@ -243,11 +243,11 @@ package final class ProjectViewState {
     ///
     /// From another mode, goes to Workspaces with it shown.
     package func toggleChangesPanel() {
-        if mode != .workspaces || isInboxOpen || isChangesPanelCovered || !isChangesPanelShown {
-            showChangesPanel()
-        } else {
-            isChangesPanelShown = false
-        }
+        if isChangesPanelOnScreen { isChangesPanelShown = false } else { showChangesPanel() }
+    }
+
+    package var isChangesPanelOnScreen: Bool {
+        mode == .workspaces && !isInboxOpen && isChangesPanelShown && !isChangesPanelCovered
     }
 
     /// Shows the Changes panel on screen: from another mode in Workspaces, in a low window in place of Ask.

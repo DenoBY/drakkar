@@ -453,7 +453,7 @@ enum PromoScenario {
             site.project.tabState.activate(tab)
         }
         try await s.step("Choose View › Review", within: .seconds(30)) {
-            try s.user.choose("View", "Review", in: site.window)
+            try s.user.openReview(in: site.window)
         } expect: {
             try s.check(
                 site.project.viewState.isChangesPanelShown,

@@ -4,9 +4,12 @@
     import Foundation
 #endif
 
-/// A part of the agent's usage in the window's status bar, in the order the bar shows them.
+/// A part of the agents' usage the window shows: of the focused agent in the status bar, the account's limits at the
+/// bottom of the sidebar.
 package enum StatusBarPart: String, Sendable, Hashable, CaseIterable {
     case model, effort, context, limits, cost
+
+    package static let inStatusBar: [StatusBarPart] = [.model, .effort, .context, .cost]
 
     /// The checkbox label in Settings.
     package var label: String {
@@ -20,7 +23,7 @@ package enum StatusBarPart: String, Sendable, Hashable, CaseIterable {
     }
 }
 
-/// The parts of the agent's usage the status bar shows; all but the cost by default.
+/// The parts of the agents' usage the window shows; all but the cost by default.
 package struct StatusBarParts: Sendable, Hashable, Codable {
     package var model = true
     package var effort = true
@@ -30,7 +33,6 @@ package struct StatusBarParts: Sendable, Hashable, Codable {
 
     package init() {}
 
-    /// True when the bar shows `part`.
     package func contains(_ part: StatusBarPart) -> Bool {
         self[part]
     }
