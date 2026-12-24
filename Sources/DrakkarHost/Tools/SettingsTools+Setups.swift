@@ -112,15 +112,10 @@ extension SettingsTools {
         runs.endedByClients[request.id] = nil
         clientScriptCame(request)
         let settings = await engine.maker.settings(of: request.project, preferences: request.preferences)
-        let command =
-            switch request.script {
-            case .setup: settings.setup
-            case .fullSetup: settings.fullSetup
-            case .teardown: settings.teardown
-            }
+        let command = settings.start(request.script.command)
         // Re-check after await: the run may have ended meanwhile, and another taken the workspace.
         guard runs.byClients[key]?.id == request.id else { return }
-        runs.byClients[key]?.command = RunningSetup.firstLine(of: command ?? "")
+        runs.byClients[key]?.command = RunningSetup.firstLine(of: command?.text ?? "")
     }
 
     /// `run_workspace_setup`: the setup, or the full setup with `full: true`, of a workspace.
@@ -224,7 +219,8 @@ extension SettingsTools {
             }
             let now = await engine.maker.settings(of: words.project, preferences: kept)
             let commands = WorkspaceSettingsWords.Commands(settings: now, preferences: kept)
-            return AgentToolAnswer(text: WorkspaceSettingsWords.notRun(commands), isError: true)
+            let refusal = WorkspaceSettingsWords.notRun(now, preferences: kept)
+            return AgentToolAnswer(text: refusal ?? WorkspaceSettingsWords.notRun(commands), isError: true)
         case .setupRan(let run?):
             object = WorkspaceSettingsWords.setupRun(run)
             object["workspace"] = .string(words.name)
@@ -389,16 +385,15 @@ extension SettingsTools {
         if row?.setup == .waitingForApproval || engine.waitingStarts[key] != nil {
             return WorkspaceSettingsWords.waitsForAnswer(id)
         }
-        guard (full ? facts.settings.fullSetup : facts.settings.setup) != nil else {
+        guard facts.settings.start(full ? .fullSetup : .setup) != nil else {
             return WorkspaceSettingsWords.nothingToRun(project, full: full)
         }
         let block =
             WorkspaceSettingsWords.FullSetupBlock(shown: row?.setup)
             ?? WorkspaceSettingsWords.FullSetupBlock(logged: facts.lastSetup?.result)
         if full, let block { return WorkspaceSettingsWords.fullSetupRefusal(id, block) }
-        let commands = WorkspaceSettingsWords.Commands(settings: facts.settings, preferences: facts.preferences)
         // Only commands the user allowed run; asking is the user's to do, on the Mac.
-        return commands.runsWithoutAsking ? nil : WorkspaceSettingsWords.notRun(commands)
+        return WorkspaceSettingsWords.notRun(facts.settings, preferences: facts.preferences)
     }
 
     /// Starts `script` in `workspace`, counted as running from now until it ends, and records its run.

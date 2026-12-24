@@ -234,10 +234,10 @@ struct ServerStartsTests {
             from: host
         )
         #expect(
-            await eventually { harness.store.preferences.preferences(for: place.project.root).pendingCommands != nil },
+            await eventually { harness.store.preferences.preferences(for: place.project.root).commandsRequest != nil },
             "\(harness.store.preferences.preferences(for: place.project.root))"
         )
-        #expect(harness.store.preferences.preferences(for: project.project.root).pendingCommands == nil)
+        #expect(harness.store.preferences.preferences(for: project.project.root).commandsRequest == nil)
         // The same save told again, as after a reconnect, is taken once.
         harness.store.serverAgents.takeStarts(
             try Self.event(.settingsSave(save), key: pane.agentID, on: host),

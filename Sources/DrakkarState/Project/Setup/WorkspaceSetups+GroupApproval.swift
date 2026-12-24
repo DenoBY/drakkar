@@ -77,7 +77,7 @@ extension WorkspaceSetups {
             )
             groups[PathKey.normalized(model.path)] = GroupSetupState(
                 phase: .waitingForApproval,
-                projects: projects.filter { $0.setups.settings.snapshot().setup != nil }.map(\.project.name),
+                projects: projects.filter { $0.setups.settings.snapshot().start(.setup) != nil }.map(\.project.name),
                 failures: []
             )
             return
@@ -132,14 +132,7 @@ extension WorkspaceSetups {
             let question = takeGroupQuestion(at: shown.workspace)
         else { return }
         for project in question.projects {
-            let commands = project.commands
-            guard let setups = delegate?.setups(at: project.root), setups.settings.holdsTexts(of: commands) else {
-                continue
-            }
-            setups.updatePreferences { entry in
-                entry.skippedCommands.removeAll { $0 == commands }
-                if !entry.approvedCommands.contains(commands) { entry.approvedCommands.append(commands) }
-            }
+            await delegate?.setups(at: project.root)?.settings.approve(project.commands)
         }
         await settleAnswered(question)
     }
@@ -246,13 +239,12 @@ extension WorkspaceSetups {
     /// the user skipped its commands.
     private func question(for project: RootProject, of setups: WorkspaceSetups) -> GroupSetupQuestionProject? {
         guard setups.setupNeedsApproval() else { return nil }
-        let settings = setups.settings.snapshot()
-        guard let commands = settings.approvable else { return nil }
+        guard let setup = setups.settings.snapshot().start(.setup), let commands = setup.approvable else { return nil }
         return GroupSetupQuestionProject(
             name: project.name,
             root: project.path,
             commands: commands,
-            origin: settings.origin,
+            origin: setup.origin,
             changedFiles: setups.settings.changedFiles(of: commands)
         )
     }

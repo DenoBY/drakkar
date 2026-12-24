@@ -88,19 +88,11 @@ struct AgentWorkspaceBrokerTests {
             + "full stand — run it with run_workspace_setup full: true only when the user asks."
         #expect(await setup.instructions(agent)?.contains("set up light") == false)
 
-        project.updatePreferences { entry in
-            entry.pendingCommands = PendingWorkspaceCommands(
-                by: .agent(.claude),
-                setup: nil,
-                teardown: nil,
-                fullSetup: "make db\nmake seed",
-                waiting: [.fullSetup]
-            )
-        }
+        project.updatePreferences { $0.ask([.fullSetup: "make db\nmake seed"]) }
         #expect(await setup.instructions(agent)?.contains("set up light") == false)
 
         project.updatePreferences { entry in
-            entry.pendingCommands = nil
+            entry.commandsRequest = nil
             entry.fullSetupCommand = "make db\nmake seed"
         }
         var instructions = try #require(await setup.instructions(agent))

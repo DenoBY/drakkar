@@ -92,8 +92,8 @@ struct AllowBoxRows: View {
     var body: some View {
         let ordered = AllowRow.ordered(rows)
         ForEach(Array(ordered.enumerated()), id: \.offset) { index, row in
-            if let group = row.group, index == 0 || ordered[index - 1].group != group {
-                AllowBoxCaption(text: group.rawValue)
+            if let caption = row.caption, index == 0 || ordered[index - 1].caption != caption {
+                AllowBoxCaption(text: caption)
                     .padding(.top, index == 0 ? 0 : AllowBoxMetrics.groupTop)
             }
             Text(row.text)
@@ -130,20 +130,47 @@ struct AllowBoxScrollingRows: View {
     }
 }
 
-struct AgentRequestBox: View {
+/// The yellow box of an agent's request, the same everywhere: what the agent wants, what comes and goes, who asks, and
+/// Decline beside Allow.
+struct AgentRequestBox<Lead: View>: View {
     var text: AgentRequestText
     var author: AgentChangeAuthor
     var rows: [AllowRow]
     /// A muted line under the rows, such as when a new command runs.
     var note: String?
+    var isPrimary = true
     var decline: () -> Void
     var allow: () -> Void
+    /// What the request is about, over its head, where the page around the box does not say it.
+    @ViewBuilder var lead: Lead
 
     var body: some View {
-        SettingsAllowBox(head: text.head(hasRows: !rows.isEmpty), decline: decline, allow: allow) {
-            if !rows.isEmpty { AllowBoxScrollingRows(rows: rows) }
-            if let note { AllowBoxCaption(text: note) }
-            AllowBoxCaption(text: AgentRequestText.author(author, now: .now))
-        }
+        SettingsAllowBox(
+            isPrimary: isPrimary,
+            decline: decline,
+            allow: allow,
+            head: {
+                lead
+                AllowBoxHead(text: text.head(hasRows: !rows.isEmpty))
+            },
+            content: {
+                if !rows.isEmpty { AllowBoxScrollingRows(rows: rows) }
+                if let note { AllowBoxCaption(text: note) }
+                AllowBoxCaption(text: AgentRequestText.author(author, now: .now))
+            }
+        )
+    }
+}
+
+extension AgentRequestBox where Lead == EmptyView {
+    init(
+        text: AgentRequestText,
+        author: AgentChangeAuthor,
+        rows: [AllowRow],
+        note: String? = nil,
+        decline: @escaping () -> Void,
+        allow: @escaping () -> Void
+    ) {
+        self.init(text: text, author: author, rows: rows, note: note, decline: decline, allow: allow) { EmptyView() }
     }
 }

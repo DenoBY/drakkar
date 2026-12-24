@@ -9,9 +9,8 @@ import Foundation
 /// follow-up saying an Undo could not be done.
 package struct WorkspaceNotice: Identifiable, Sendable, Hashable {
     package enum Kind: Sendable, Hashable {
-        /// An agent saved the settings with `save_workspace_settings`: Show opens Workspace settings,
-        /// where its setup and teardown wait for Allow; Undo reverts the change, an
-        /// ``AgentWorkspaceSettingsChange`` id.
+        /// An agent saved the copy list with `save_workspace_settings`: Show opens Workspace settings; Undo reverts the
+        /// change, an ``AgentWorkspaceSettingsChange`` id. Its change of the commands is an ``AgentRequestNotice``.
         case agentSaved(change: UUID)
         /// Workspaces were made in a project never set up: the usual heavy untracked folders and files
         /// they did not get.
@@ -52,45 +51,29 @@ package struct WorkspaceNotice: Identifiable, Sendable, Hashable {
     }
 }
 
-/// The workspace settings kept on this Mac that an agent's save may change, as one value to compare
-/// and put back.
+/// The workspace settings kept on this Mac that an agent's save changes at once, as one value to compare and put back.
 struct WorkspaceSettingsFields: Sendable, Hashable {
-    var setupCommand: String?
-    var teardownCommand: String?
-    var fullSetupCommand: String?
-    var pendingCommands: PendingWorkspaceCommands?
     var copyPaths: [String]?
     var syncPaths: [String]?
     var removedPresets: [String]
     var pendingLines: [String]
     var pendingSharedList: SharedCopyList?
-    var commandsCheckScripts: Bool
 
     init(_ preferences: ProjectPreferences) {
-        setupCommand = preferences.setupCommand
-        teardownCommand = preferences.teardownCommand
-        fullSetupCommand = preferences.fullSetupCommand
-        pendingCommands = preferences.pendingCommands
         copyPaths = preferences.copyPaths
         syncPaths = preferences.syncPaths
         removedPresets = preferences.removedPresets
         pendingLines = preferences.pendingLines
         pendingSharedList = preferences.pendingSharedList
-        commandsCheckScripts = preferences.commandsCheckScripts
     }
 
     /// Writes these fields into `preferences`, leaving the rest as it is.
     func apply(to preferences: inout ProjectPreferences) {
-        preferences.setupCommand = setupCommand
-        preferences.teardownCommand = teardownCommand
-        preferences.fullSetupCommand = fullSetupCommand
-        preferences.pendingCommands = pendingCommands
         preferences.copyPaths = copyPaths
         preferences.syncPaths = syncPaths
         preferences.removedPresets = removedPresets
         preferences.pendingLines = pendingLines
         preferences.pendingSharedList = pendingSharedList
-        preferences.commandsCheckScripts = commandsCheckScripts
     }
 }
 
@@ -99,14 +82,12 @@ struct WorkspaceSettingsFields: Sendable, Hashable {
 enum WorkspaceSettingsUndo: Sendable, Hashable {
     /// Settings kept on this Mac, before and after the save.
     case preferences(previous: WorkspaceSettingsFields, written: WorkspaceSettingsFields)
-    /// `.drakkar/workspace/workspace.json` before the save (`nil` when there was none) and after it, the
-    /// commands waiting in the preferences that name their author, the lines of the copy list marked as
-    /// waiting for Allow there, and the lines the agent asked every machine to keep the same.
+    /// `.drakkar/workspace/workspace.json` before the save (`nil` when there was none) and after it, the lines of the
+    /// copy list marked as waiting for Allow in the preferences, and the lines the agent asked every machine to keep
+    /// the same.
     case file(
         previous: Data?,
         written: Data,
-        pendingBefore: PendingWorkspaceCommands?,
-        pendingWritten: PendingWorkspaceCommands?,
         pendingLinesBefore: [String],
         pendingLinesWritten: [String],
         sharedBefore: SharedCopyList?,
@@ -270,21 +251,18 @@ extension AppNotices {
         case .file(
             let previous,
             let written,
-            let pendingBefore,
-            let pendingWritten,
             let marksBefore,
             let marksWritten,
             let sharedBefore,
             let sharedWritten
         ):
-            // A save that only removed left the file alone: an edit of it since is no reason to refuse.
+            // A save that only asked to share lines left the file alone: an edit of it since is no reason to refuse.
             if previous != written {
                 try await services.workspaceSettings.write(.restore(previous, expecting: written), in: root)
             }
-            // Read after the await: the user may have allowed the commands or the paths meanwhile, which stays.
+            // Read after the await: the user may have allowed the paths meanwhile, which stays.
             let kept = preferences.preferences(for: root)
             var entry = kept
-            if entry.pendingCommands == pendingWritten { entry.pendingCommands = pendingBefore }
             entry.pendingSharedList = Self.asksUndone(
                 entry.pendingSharedList,
                 before: sharedBefore,

@@ -11,10 +11,19 @@ package struct AllowRow: Sendable, Hashable {
     package var text: String
     /// `nil` when no difference can be named and the box lists all that runs.
     package var group: Group?
+    /// What of several things the row is about, beside the group's name: `Added · Setup`.
+    package var label: String?
 
-    package init(_ text: String, in group: Group? = nil) {
+    package init(_ text: String, in group: Group? = nil, of label: String? = nil) {
         self.text = text
         self.group = group
+        self.label = label
+    }
+
+    /// Over the row, once for the rows in a row that share it; `nil` for a plain one.
+    package var caption: String? {
+        let words = [group?.rawValue, label].compactMap(\.self)
+        return words.isEmpty ? nil : words.joined(separator: " · ")
     }
 
     /// `rows` in the order the box shows them: Added, Removed, Changed, each keeping its own order; the rows of no

@@ -244,7 +244,14 @@ package final class WorkspaceSettingsSelection {
         guard waitReads[index] == read else { return }
         let settings = store.settings.snapshot()
         let changed = settings.pending == nil ? ChangedScripts(settings) : nil
-        show(ProjectWaits(commands: settings.pending, changedScripts: changed, sync: sync, copy: copy), of: index)
+        let waits = ProjectWaits(
+            commands: settings.pending,
+            changedScripts: changed,
+            asked: settings.asked,
+            sync: sync,
+            copy: copy
+        )
+        show(waits, of: index)
     }
 
     /// Shows `waits` as what the project at `index` waits for; the folder itself waits for nothing.
@@ -255,7 +262,23 @@ package final class WorkspaceSettingsSelection {
 
     /// Allow of a project's box: its commands and lines, exactly as the box shows them.
     package func allow(_ project: WaitingProject) {
+        var project = project
+        project.waits.asked = nil
         Task { await allowNow([project]) }
+    }
+
+    package func decline(_ asked: AskedWorkspaceCommands, of project: WaitingProject) {
+        guard choices.indices.contains(project.index) else { return }
+        choices[project.index].store.settings.answerDecline(asked)
+        Task { await readWaits(of: project.index) }
+    }
+
+    package func allow(_ asked: AskedWorkspaceCommands, of project: WaitingProject) {
+        guard choices.indices.contains(project.index) else { return }
+        Task {
+            await choices[project.index].store.settings.answerAllow(asked)
+            await readWaits(of: project.index)
+        }
     }
 
     /// Allow all: each project in turn with what its box shows; one that fails keeps its box and its notice,
@@ -283,6 +306,7 @@ package final class WorkspaceSettingsSelection {
                     copy: waits.copy
                 )
             }
+            if let asked = waits.asked { await choices[project.index].store.settings.answerAllow(asked) }
             await readWaits(of: project.index)
         }
     }
@@ -302,13 +326,17 @@ package struct ProjectWaits: Hashable {
     /// The commands allowed before their scripts changed, which wait for Allow again; `nil` for none, and while
     /// ``commands`` wait: their Allow comes first.
     package var changedScripts: ChangedScripts?
+    /// An agent's request about the commands, in a box of its own; `nil` for none.
+    package var asked: AskedWorkspaceCommands?
     /// The synced lines an agent saved that git still sees (``WorkspaceSettingsState/syncAwaitingAllow()``).
     package var sync: [String] = []
     /// The copied lines an agent saved whose files git still sees, with those files
     /// (``WorkspaceSettingsState/copyAwaitingAllow()``).
     package var copy: [CopyLinePaths] = []
 
-    package var isEmpty: Bool { commands == nil && changedScripts == nil && sync.isEmpty && copy.isEmpty }
+    package var isEmpty: Bool { asked == nil && !hasOwnBox }
+
+    package var hasOwnBox: Bool { commands != nil || changedScripts != nil || !sync.isEmpty || !copy.isEmpty }
 
     /// The files of ``copy`` in its order, each once: two lines may find the same file.
     package var copiedPaths: [String] {

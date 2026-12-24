@@ -42,10 +42,11 @@ package struct WorkspaceSettingsSnapshot: Sendable, Hashable {
     package var isApproved: Bool
     /// True when the user answered "Run this setup?" with Skip: the commands are not run and not asked again.
     package var isSkipped: Bool
-    /// The commands as the box shows them while any, saved by someone other than the user, waits for Allow;
-    /// `setup`, `fullSetup` and `teardown` are what runs: a new text that waits, in place of the user's, and the
-    /// user's own while a removal waits.
+    /// The commands the user did not type while any waits for Allow: `setup`, `fullSetup` and `teardown` hold them.
     package var pending: WorkspaceCommandsAwaitingAllow?
+    /// An agent's request about the commands, as the box shows it; `setup`, `fullSetup` and `teardown` work until its
+    /// Allow.
+    package var asked: AskedWorkspaceCommands?
     /// The files of `.drakkar/workspace/` changed since the user allowed the commands, which then run only once allowed
     /// again; empty while a new text waits for Allow, the commands were skipped or may run.
     package var changedScripts: [String] = []
@@ -62,11 +63,22 @@ package struct WorkspaceSettingsSnapshot: Sendable, Hashable {
     package var copyListFiles: [String] = AgentDefinitions.known.registry.copyListFiles
     /// The commands with the fingerprints of `.drakkar/workspace/` that run only once approved.
     ///
-    /// They are the repository's, those with a new text waiting for Allow and those the user allowed; `nil`
-    /// for the user's own. A command waiting to go is among them: it still runs.
+    /// They are the repository's, those kept in Drakkar that wait for Allow and those the user allowed; `nil`
+    /// for the user's own.
     package var approvable: WorkspaceCommands?
     /// Who wrote ``approvable``, for "Run this setup?".
     package var origin: SetupOrigin = .repository
+
+    package func start(_ command: PendingWorkspaceCommands.Command) -> WorkspaceCommandStart? {
+        let text = command.pick(setup: setup, teardown: teardown, fullSetup: fullSetup)
+        guard let text else { return asked?.start(command) }
+        return WorkspaceCommandStart(text: text, approvable: approvable, origin: origin)
+    }
+
+    var askedInQuestions: [WorkspaceCommands] {
+        let added = [PendingWorkspaceCommands.Command.setup, .fullSetup].compactMap { asked?.start($0)?.approvable }
+        return (runsWithoutAsking ? [] : [approvable].compactMap(\.self)) + added
+    }
 
     /// An id of the repository's commands for display; `nil` for Drakkar's own.
     package var commandHash: String? { repositoryCommands?.hash }
@@ -89,8 +101,8 @@ extension WorkspaceSettingsState {
     /// Each command on its own: a setup, full setup or teardown that differs from what the card showed
     /// is the user's own text, no longer waits for Allow and runs without asking. One left as shown stays
     /// what it is now, so editing only the teardown leaves a setup waiting for Allow waiting, as does
-    /// a Done that only edits the copy list, a command an agent put in place of the shown one since
-    /// included. A command the user allowed and left as shown keeps being checked against the scripts
+    /// a Done that only edits the copy list. An agent's request keeps waiting, but for a command that now has the text
+    /// it asked for. A command the user allowed and left as shown keeps being checked against the scripts
     /// of `.drakkar/workspace/` (``ProjectPreferences/commandsCheckScripts``) beside the one typed. The new
     /// commands are approved when those shown are approved with the scripts as they are now; otherwise
     /// "Run this setup?" asks about them.
@@ -295,6 +307,8 @@ extension WorkspaceSettingsState {
                 }
                 entry.commandsCheckScripts = entry.commandsCheckScripts && allowedLeft
                 entry.pendingCommands = entry.pendingCommands?.without(typed)
+                let texts = WorkspaceCommands(setup: setup, teardown: teardown, fullSetup: fullSetup)
+                entry.dropRequested(typed, in: texts)
             }
             if entry.commandsCheckScripts, let editedCommands, !entry.approvedCommands.contains(editedCommands) {
                 entry.approvedCommands.append(editedCommands)
@@ -315,9 +329,8 @@ extension WorkspaceSettingsState {
 
     /// The commands the user allowed, when Done edits some of them and they may carry the approval over.
     ///
-    /// They are approved with the scripts of `.drakkar/workspace/` as they are now, shown as they are kept now, and no
-    /// new text waits for Allow, so those left are approved and the others are the user's text. One waiting
-    /// to go runs until then, approved with the others.
+    /// They are approved with the scripts of `.drakkar/workspace/` as they are now, shown as they are kept now, and
+    /// none waits for Allow, so those left are approved and the others are the user's text.
     private static func allowedCommands(
         _ current: WorkspaceSettingsSnapshot,
         shown: WorkspaceSettingsSnapshot,
@@ -337,22 +350,19 @@ extension WorkspaceSettingsState {
         updatePreferences { $0.workspaceSetupAnswered = true }
     }
 
-    /// Allow in Workspace settings: applies the commands waiting for it, exactly as the card showed them.
+    /// Allow in Workspace settings: applies the commands the user did not type that wait for it, exactly as the card
+    /// showed them.
     ///
-    /// With a new text among them the commands shown, those that waited and the user's own beside them
-    /// alike, are approved. With only removals nothing new is: what is left stays approved if what ran was,
-    /// so a changed script does not pass under a removal. Commands kept in Drakkar become the project's
-    /// setup, full setup and teardown; a new text is then checked against the scripts of `.drakkar/workspace/` it was
-    /// allowed with. In `.drakkar/workspace/workspace.json` a new text is already there, and a removal leaves the file
-    /// now (``allowRemovalsInFile(_:running:isApproved:approvesNewText:)``). A command of the file the box does
-    /// not show, neither approved before nor the user's own, is not approved by it, and neither is a set whose
-    /// scripts changed since the user last approved commands, as the box does not show that: the set then asks
-    /// "Run this setup?", which shows them all with the scripts changed. Open questions then follow what Allow
-    /// left (``WorkspaceSetups/settleSetupQuestions()``).
+    /// The commands shown, those that waited and the user's own beside them alike, are approved. Commands kept in
+    /// Drakkar become the project's setup, full setup and teardown, checked against the scripts of
+    /// `.drakkar/workspace/` they were allowed with; those of `.drakkar/workspace/workspace.json` are there already. A
+    /// command of the file the box does not show, neither approved before nor the user's own, is not approved by it,
+    /// and neither is a set whose scripts changed since the user last approved commands, as the box does not show that:
+    /// the set then asks "Run this setup?", which shows them all with the scripts changed. Open questions then follow
+    /// what Allow left (``WorkspaceSetups/settleSetupQuestions()``).
     ///
     /// - Parameter shown: ``WorkspaceSettingsSnapshot/pending`` as the card showed it.
-    /// - Returns: False, nothing allowed, when the commands or the scripts changed since they were shown,
-    ///   or, with a notice, when the file could not be written.
+    /// - Returns: False, nothing allowed, when the commands or the scripts changed since they were shown.
     @discardableResult
     package func allowWorkspaceCommands(shown: WorkspaceCommands) async -> Bool {
         // What is allowed is compared with the files as they are now, not as last read.
@@ -361,106 +371,20 @@ extension WorkspaceSettingsState {
         guard let pending = settings.pending, Self.normalized(pending.commands) == Self.normalized(shown) else {
             return false
         }
-        let running = settings.approvable
-        let keptInDrakkar = settings.source == .drakkar
-        let approvesNewText =
-            pending.hasNewText && (keptInDrakkar || !hasCommandUnseen(by: pending))
-            && changedFiles(of: pending.commands).isEmpty
-        if !keptInDrakkar, !pending.removals.isEmpty {
-            guard let running else { return false }
-            return await allowRemovalsInFile(
-                pending,
-                running: running,
-                isApproved: settings.isApproved,
-                approvesNewText: approvesNewText
-            )
-        }
         let commands = pending.commands
-        let approves = approvesNewText || (running != nil && settings.isApproved)
+        let keptInDrakkar = settings.source == .drakkar
+        let approves =
+            (keptInDrakkar || !hasCommandUnseen(in: commands, besides: pending.waiting))
+            && changedFiles(of: commands).isEmpty
         updatePreferences { entry in
             if keptInDrakkar {
                 entry.setupCommand = commands.setup
                 entry.teardownCommand = commands.teardown
                 entry.fullSetupCommand = commands.fullSetup
-                // With the last command gone nothing is left to check against the scripts.
-                let anyLeft = [commands.setup, commands.teardown, commands.fullSetup].contains { $0 != nil }
-                entry.commandsCheckScripts = pending.hasNewText || (entry.commandsCheckScripts && anyLeft)
+                entry.commandsCheckScripts = true
             }
             entry.pendingCommands = nil
-            guard approves else { return }
-            entry.skippedCommands.removeAll { $0 == commands }
-            if !entry.approvedCommands.contains(commands) { entry.approvedCommands.append(commands) }
-        }
-        revision += 1
-        await delegate?.settleSetupQuestions()
-        return true
-    }
-
-    /// True when `.drakkar/workspace/workspace.json` holds a command the box over `pending` does not show that the user
-    /// has not seen as such: not approved in any set and not their own text on this Mac.
-    private func hasCommandUnseen(by pending: WorkspaceCommandsAwaitingAllow) -> Bool {
-        let kept = preferences
-        return PendingWorkspaceCommands.Command.allCases.contains { command in
-            guard !pending.waiting.contains(command),
-                let text = WorkspaceConfig.normalizedCommand(Self.text(of: command, in: pending.commands))
-            else { return false }
-            let isOwn = WorkspaceConfig.normalizedCommand(kept[keyPath: Self.own(command)]) == text
-            let wasApproved = kept.approvedCommands.contains { approved in
-                WorkspaceConfig.normalizedCommand(Self.text(of: command, in: approved)) == text
-            }
-            return !isOwn && !wasApproved
-        }
-    }
-
-    /// Allow of what waits to go from `.drakkar/workspace/workspace.json`: takes it out of the file, while the file
-    /// holds what ran, and approves what is left when a new text was allowed or what ran was approved.
-    ///
-    /// Only the commands shown stop waiting: an agent may have saved another during the write.
-    private func allowRemovalsInFile(
-        _ pending: WorkspaceCommandsAwaitingAllow,
-        running: WorkspaceCommands,
-        isApproved: Bool,
-        approvesNewText: Bool
-    ) async -> Bool {
-        let change = { (command: PendingWorkspaceCommands.Command) -> WorkspaceConfigChange<String> in
-            pending.removals.contains(command) ? .clear : .unchanged
-        }
-        do {
-            guard let bytes = try await readFiles().configToChange() else {
-                revision += 1
-                return false
-            }
-            let config = try WorkspaceConfig.decode(bytes)
-            guard config.setup == running.setup, config.teardown == running.teardown,
-                config.fullSetup == running.fullSetup
-            else {
-                // The card shows what the refused Allow did not apply.
-                revision += 1
-                return false
-            }
-            try await writeConfig(
-                .replace(
-                    WorkspaceConfigEdit(
-                        setup: change(.setup),
-                        teardown: change(.teardown),
-                        fullSetup: change(.fullSetup)
-                    ),
-                    expecting: bytes
-                )
-            )
-        } catch {
-            delegate?.notice = .failure(title: "Not allowed", detail: Self.fileMessage(of: error))
-            revision += 1
-            return false
-        }
-        let approves = approvesNewText || isApproved
-        // The file's text as written, newline and all: what the next read compares exactly.
-        let commands = pending.commands
-        updatePreferences { entry in
-            entry.pendingCommands = entry.pendingCommands?.without(pending.waiting)
-            guard approves else { return }
-            entry.skippedCommands.removeAll { $0 == commands }
-            if !entry.approvedCommands.contains(commands) { entry.approvedCommands.append(commands) }
+            if approves { entry.approve(commands) }
         }
         revision += 1
         await delegate?.settleSetupQuestions()
@@ -495,9 +419,8 @@ extension WorkspaceSettingsState {
     /// An edited command becomes the user's own, as Done makes it, and no longer waits; the others that wait are
     /// approved as shown, together with the edited ones, as one set checked against the scripts of
     /// `.drakkar/workspace/` as they are now, unless those changed since the user last approved commands: the set then
-    /// asks "Run this setup?". With no new text left unedited nothing new is approved: Allow only saves them, and takes
-    /// away what waits to go; what is left stays approved if what ran was. An edit of a command that does not wait, or
-    /// one that matches the shown text, as a cleared field over a removal does, is not the box's and is left to Done.
+    /// asks "Run this setup?". With every one edited nothing new is approved: Allow only saves them. An edit of a
+    /// command that does not wait, or one that matches the shown text, is not the box's and is left to Done.
     /// Open questions then follow what Allow left (``WorkspaceSetups/settleSetupQuestions()``), which approves
     /// nothing: not the text the user replaced.
     ///
@@ -524,12 +447,12 @@ extension WorkspaceSettingsState {
             return false
         }
         let typed = edited.filter { command, text in
-            pending.waiting.contains(command) && !Self.sameText(text, Self.text(of: command, in: shown))
+            pending.waiting.contains(command) && !Self.sameText(text, shown.text(of: command))
         }
         guard !typed.isEmpty else { return await allowWorkspaceCommands(shown: shown) }
         guard settings.source == .drakkar else { return false }
         let text = { (command: PendingWorkspaceCommands.Command) -> String? in
-            guard let typedText = typed[command] else { return Self.text(of: command, in: pending.commands) }
+            guard let typedText = typed[command] else { return pending.commands.text(of: command) }
             return WorkspaceConfig.normalizedCommand(typedText)
         }
         let commands = WorkspaceCommands(
@@ -538,10 +461,8 @@ extension WorkspaceSettingsState {
             fullSetup: text(.fullSetup),
             files: pending.commands.files
         )
-        let keepsNewText = !pending.waiting.subtracting(typed.keys).subtracting(pending.removals).isEmpty
+        let keepsNewText = !pending.waiting.subtracting(typed.keys).isEmpty
         let approves = keepsNewText && changedFiles(of: commands).isEmpty
-        // As in Done: with no new text waiting, an approval carries over to the new set.
-        let carries = !pending.hasNewText && settings.approvable != nil && settings.isApproved
         updatePreferences { entry in
             for command in pending.waiting { entry[keyPath: Self.own(command)] = text(command) }
             guard keepsNewText else {
@@ -551,26 +472,16 @@ extension WorkspaceSettingsState {
                 }
                 entry.commandsCheckScripts = entry.commandsCheckScripts && allowedLeft
                 entry.pendingCommands = entry.pendingCommands?.without(pending.waiting)
-                if carries, entry.commandsCheckScripts, !entry.approvedCommands.contains(commands) {
-                    entry.approvedCommands.append(commands)
-                }
                 return
             }
             entry.commandsCheckScripts = true
             entry.pendingCommands = nil
-            guard approves else { return }
-            entry.skippedCommands.removeAll { $0 == commands }
-            if !entry.approvedCommands.contains(commands) { entry.approvedCommands.append(commands) }
+            if approves { entry.approve(commands) }
         }
         revision += 1
         if typed[.setup] != nil { delegate?.promoteSharedDatabaseStrips() }
         await delegate?.settleSetupQuestions()
         return true
-    }
-
-    /// The text of `command` among `commands`.
-    private static func text(of command: PendingWorkspaceCommands.Command, in commands: WorkspaceCommands) -> String? {
-        command.pick(setup: commands.setup, teardown: commands.teardown, fullSetup: commands.fullSetup)
     }
 
     /// Where the preferences keep the user's own `command`.

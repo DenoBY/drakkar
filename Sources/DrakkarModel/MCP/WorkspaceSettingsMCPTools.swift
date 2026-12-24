@@ -12,11 +12,11 @@
 /// pane's project, or in a folder of several repositories those of the project `project` names.
 /// `save_workspace_settings` saves where the project keeps them now, on this Mac or in
 /// `.drakkar/workspace/workspace.json`. The copy list applies at once, but for entries whose files git sees, which wait
-/// for the user's Allow; the commands are kept apart from the user's own commands and do not run until the
-/// user allows them in Drakkar. On a project on several machines the agent may ask for an entry every machine keeps
-/// the same, which waits for the user's Allow too; it never takes a shared entry back. `workspace_settings` and
-/// `workspace_setup_guide` change nothing; `run_workspace_setup` and `try_workspace_setup` run only a setup
-/// the user allowed.
+/// for the user's Allow; a change of the commands is a request (``WorkspaceCommandsRequest``): what works goes on
+/// working until the user allows it in Drakkar. On a project on several machines the agent may ask for an entry every
+/// machine keeps the same, which waits for the user's Allow too; it never takes a shared entry back.
+/// `workspace_settings` and `workspace_setup_guide` change nothing; `run_workspace_setup` and `try_workspace_setup` run
+/// only a setup the user allowed.
 package enum WorkspaceSettingsMCPTools {
     package static let saveWorkspaceSettings = "save_workspace_settings"
     package static let workspaceSettings = "workspace_settings"
@@ -65,8 +65,10 @@ package enum WorkspaceSettingsMCPTools {
                 + "the user asks you, the agent, to set up workspaces for this project, or Drakkar's workspace "
                 + "setup request does. Read workspace_setup_guide first. Saves where the project keeps its "
                 + "workspace settings: on this Mac or in .drakkar/workspace/workspace.json. The copy list applies at once, "
-                + "but for entries whose files git sees, which wait for the user's Allow; the commands wait for "
-                + "the user's Allow in Drakkar before they run. A field you leave out stays as it is. On a "
+                + "but for entries whose files git sees, which wait for the user's Allow; a change of the "
+                + "commands waits for the user's Allow in Drakkar, and until then the commands work as before "
+                + "(a new one does not run). A second change builds on the one that waits. A field you leave out stays "
+                + "as it is. On a "
                 + "project on several machines shared asks for entries kept the same on every machine, which "
                 + "wait for the user's Allow.",
             inputSchema: [
@@ -180,8 +182,9 @@ package enum WorkspaceSettingsMCPTools {
             name: workspaceSettings,
             description: "Read-only: this project's Drakkar workspace settings as Drakkar applies them (where "
                 + "they are stored, setup, full setup, teardown, the copy list with each entry's mode, \(presets) "
-                + "synced without an entry or removed, what Drakkar brings into workspaces itself, commands and "
-                + "copy entries waiting for the user's Allow, the entries asked to be kept the same on every machine "
+                + "synced without an entry or removed, what Drakkar brings into workspaces itself, a change of the "
+                + "commands and copy entries waiting for the user's Allow, the entries asked to be kept the same on "
+                + "every machine "
                 + "that wait, and on the user's Mac the machines of a project on several) and the last setup, full setup and teardown run of each "
                 + "workspace "
                 + "(outcome, duration, the end of the output). In a folder of several repositories without "
@@ -205,8 +208,9 @@ package enum WorkspaceSettingsMCPTools {
                 + "runs it: the workspace's environment ($DRAKKAR_WORKSPACE_KEY, $PORT, $DRAKKAR_PORT_BASE…), "
                 + "the main checkout's .drakkar/workspace/ scripts, the output kept for workspace_settings. Use when the "
                 + "user asks you, the agent, to fix or check the workspace setup. It runs only a setup the user "
-                + "allowed; one waiting for the user's Allow is refused. A removal alone refuses nothing: the "
-                + "command runs until the user's Allow. An agent in a workspace may run its "
+                + "allowed; while a command you saved waits for the user's Allow it is refused, as it would "
+                + "run the old one. A removal alone refuses nothing: the command runs until the user's Allow. An agent "
+                + "in a workspace may run its "
                 + "own workspace's setup; the agent in the main checkout, that of any workspace of the project. "
                 + "In a workspace of several repositories it runs the setup of each of its projects in the "
                 + "project's folder, in the folder's order, or only that of project. "
@@ -247,7 +251,7 @@ package enum WorkspaceSettingsMCPTools {
                 + "the trash with Undo; its teardown runs a couple of minutes later, and workspace_settings shows "
                 + "it as the last teardown of a deleted workspace). Use only when the user asks you to set up or "
                 + "fix workspaces, or Drakkar's setup request does, and once the user has allowed the commands "
-                + "you saved; commands waiting for the user's Allow are refused. A removal alone refuses "
+                + "you saved: until then it is refused, as it would try the old ones. A removal alone refuses "
                 + "nothing: the command runs until the user's Allow. In a folder of several "
                 + "repositories it tries every project with a setup together, or only project. Answers when "
                 + "the trial ends: each setup's outcome, exit status and the end of its output, and how the "

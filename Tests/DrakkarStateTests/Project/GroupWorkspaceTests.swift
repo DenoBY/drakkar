@@ -413,7 +413,7 @@ struct GroupWorkspaceTests {
         await root.creations.newWorkspace(asked)
         let model = try groupModel(in: root)
         api.updatePreferences { entry in
-            entry.pendingCommands = PendingWorkspaceCommands(by: .agent(.claude), setup: "true", teardown: nil)
+            entry.pendingCommands = PendingWorkspaceCommands(by: .projectFile, setup: "true", teardown: nil)
         }
         await root.setups.runFailedSetupAgain(in: model.path)
         let shown = try #require(root.setups.groupApproval?.projects.first).commands
@@ -494,10 +494,10 @@ struct GroupWorkspaceTests {
         await root.creations.newWorkspace(asked)
         let model = try groupModel(in: root)
         #expect(root.setups.group(at: model.path)?.failures.map(\.project) == ["api"])
-        // An agent saves a fix for api: it waits for the user's Allow.
+        // A fix came with api's file and moved to this Mac: it waits for the user's Allow.
         api.updatePreferences { entry in
             entry.pendingCommands = PendingWorkspaceCommands(
-                by: .agent(.claude),
+                by: .projectFile,
                 setup: "echo fixed > fixed.txt",
                 teardown: nil
             )
@@ -507,7 +507,7 @@ struct GroupWorkspaceTests {
         let question = try #require(root.setups.groupApproval)
         #expect(question.workspace == model.path)
         #expect(question.projects.map(\.name) == ["api"])
-        #expect(question.projects.first?.origin == .agent(.claude))
+        #expect(question.projects.first?.origin == .projectFile)
         #expect(question.runs == ["api"])
         #expect(api.setups.approvals.isEmpty)
         #expect(root.creations.agentStage(of: model) == .waitingForSetupApproval)
@@ -530,9 +530,7 @@ struct GroupWorkspaceTests {
     func unstartedSetupFails() async throws {
         let (disk, root) = try await plainRoot()
         let api = try #require(root.members.first { $0.project.name == "api" })
-        api.updatePreferences { entry in
-            entry.pendingCommands = PendingWorkspaceCommands(by: .agent(.claude), setup: "touch ran", teardown: nil)
-        }
+        api.updatePreferences { $0.ask([.setup: "touch ran"]) }
         var asked = request(disk, ["api", "web"], in: "ivroshe")
         asked.agent = .claude
         await root.creations.newWorkspace(asked)

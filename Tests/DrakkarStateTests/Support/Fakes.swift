@@ -467,7 +467,7 @@ final class FakeWorktrees: WorktreeManager, Sendable {
         preferences: ProjectPreferences,
         projects: [String]?
     ) async -> SetupOutcome? {
-        if let refusal = refusal(of: \.setup, in: project, preferences: preferences) { return refusal.outcome }
+        if let refusal = refusal(of: .setup, in: project, preferences: preferences) { return refusal.outcome }
         setupRuns.withLock { $0.append(workspace) }
         if let endless = setupRunsUntilStopped.withLock({ $0 }) { return await Self.runUntilStopped(endless.output) }
         return setupResult.withLock { $0 }
@@ -479,7 +479,7 @@ final class FakeWorktrees: WorktreeManager, Sendable {
         preferences: ProjectPreferences,
         projects: [String]?
     ) async -> SetupOutcome? {
-        if let refusal = refusal(of: \.fullSetup, in: project, preferences: preferences) { return refusal.outcome }
+        if let refusal = refusal(of: .fullSetup, in: project, preferences: preferences) { return refusal.outcome }
         fullSetupRuns.withLock { $0.append(workspace) }
         if let output = fullSetupRunsUntilStopped.withLock({ $0 }) { return await Self.runUntilStopped(output) }
         return fullSetupResult.withLock { $0 }
@@ -487,14 +487,14 @@ final class FakeWorktrees: WorktreeManager, Sendable {
 
     /// What ``checksApproval`` refuses `command` with; `nil` when it runs.
     private func refusal(
-        of command: KeyPath<ProjectWorkspaceSettings, String?>,
+        of command: PendingWorkspaceCommands.Command,
         in project: URL,
         preferences: ProjectPreferences
     ) -> (outcome: SetupOutcome?, Void)? {
         guard checksApproval.withLock({ $0 }) else { return nil }
         let settings = ProjectWorkspaceSettings.onDisk(project: project, preferences: preferences)
-        guard let text = settings[keyPath: command] else { return (nil, ()) }
-        return settings.approvalNeeded(for: text, preferences: preferences).map { ($0, ()) }
+        guard let start = settings.start(command) else { return (nil, ()) }
+        return start.approvalNeeded(by: preferences).map { ($0, ()) }
     }
 
     private static func runUntilStopped(_ output: String) async -> SetupOutcome {

@@ -548,10 +548,8 @@ struct WorkspaceSettingsTests {
     func approvedWhileRunning() async throws {
         let harness = Harness()
         let project = await harness.open()
-        project.updatePreferences { entry in
-            entry.pendingCommands = PendingWorkspaceCommands(by: .agent(.claude), setup: "make up", teardown: nil)
-        }
-        let commands = try #require(project.settings.snapshot().approvable)
+        project.updatePreferences { $0.ask([.setup: "make up"]) }
+        let commands = try #require(project.settings.snapshot().start(.setup)?.approvable)
         harness.worktrees.createSetup.withLock {
             $0 = .needsApproval(command: "make up", commands: commands, origin: .agent(.claude))
         }
@@ -563,7 +561,7 @@ struct WorkspaceSettingsTests {
 
         // Done makes the setup the user's own: Run setup now runs it at once while the question stays open.
         project.updatePreferences { entry in
-            entry.pendingCommands = nil
+            entry.commandsRequest = nil
             entry.setupCommand = "make mine"
         }
         harness.worktrees.setupRunsUntilStopped.withLock { $0 = ("make mine", "") }

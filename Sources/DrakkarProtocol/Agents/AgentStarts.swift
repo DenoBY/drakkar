@@ -84,6 +84,9 @@ package struct HostSetupWait: Codable, Hashable, Sendable, Identifiable {
     /// workspace of one: the window asks one "Run this setup?" for all of the folder's projects that wait, and the
     /// workspace's agent starts once none waits.
     package var group: String?
+    /// The agent's request (`ProjectPreferences.commandsRequest`) that adds them: the wait ends once it is gone,
+    /// allowed or declined; `nil` for commands that end it by their approval.
+    package var request: UUID?
 
     package var id: String { workspace }
 
@@ -92,13 +95,15 @@ package struct HostSetupWait: Codable, Hashable, Sendable, Identifiable {
         project: String,
         commands: WorkspaceCommands,
         origin: SetupOrigin,
-        group: String? = nil
+        group: String? = nil,
+        request: UUID? = nil
     ) {
         self.workspace = workspace
         self.project = project
         self.commands = commands
         self.origin = origin
         self.group = group
+        self.request = request
     }
 }
 

@@ -11,15 +11,14 @@ package enum SetupGate: Sendable, Hashable {
 }
 
 extension ProjectPreferences {
-    /// What a new workspace's setup with `commands` does.
+    /// What a new workspace's setup does.
     ///
     /// - Parameters:
-    ///   - commands: The commands that run only once approved, with the fingerprints of `.drakkar/workspace/`; `nil`
-    ///     for the user's own.
+    ///   - start: The setup, with what must be approved for it.
     ///   - asked: The commands of the project's open "Run this setup?" questions.
     /// - Returns: Whether the setup runs, waits for an answer or is skipped.
-    package func setupGate(for commands: WorkspaceCommands?, asked: [WorkspaceCommands]) -> SetupGate {
-        guard let commands, !approvedCommands.contains(commands) else { return .runs }
+    package func setupGate(for start: WorkspaceCommandStart, asked: [WorkspaceCommands]) -> SetupGate {
+        guard let commands = start.approvable, !start.isAllowed(by: self) else { return .runs }
         guard skippedCommands.contains(commands), !asked.contains(commands) else { return .waits }
         return .skips
     }

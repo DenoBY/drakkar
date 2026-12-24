@@ -23,6 +23,7 @@ extension AppStore {
     package func waits(_ notice: AgentRequestNotice) -> Bool {
         switch notice.subject {
         case .flowLine(let line): flows.waits(notice.id, about: line)
+        case .workspaceCommands(let project): appNotices.waits(notice.id, about: project)
         }
     }
 
@@ -31,6 +32,7 @@ extension AppStore {
         await answer(notice, "allow") {
             switch notice.subject {
             case .flowLine(let line): try await flows.allow(notice.id, about: line)
+            case .workspaceCommands(let project): try await appNotices.allow(notice.id, about: project)
             }
         }
     }
@@ -40,6 +42,7 @@ extension AppStore {
         await answer(notice, "decline") {
             switch notice.subject {
             case .flowLine(let line): try await flows.decline(notice.id, about: line)
+            case .workspaceCommands(let project): try await appNotices.decline(notice.id, about: project)
             }
         }
     }

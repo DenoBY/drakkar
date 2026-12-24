@@ -7,6 +7,7 @@ package struct AgentRequestNotice: Sendable, Hashable, Identifiable {
     /// What the request changes, by the part of Drakkar that keeps it.
     package enum Subject: Sendable, Hashable {
         case flowLine(FlowLineRef)
+        case workspaceCommands(project: URL)
     }
 
     /// The request's id: an answer on the notice counts only for it.

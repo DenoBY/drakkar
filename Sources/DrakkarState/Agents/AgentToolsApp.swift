@@ -90,6 +90,7 @@ protocol WorkspaceSettingsToolApp: AgentToolsApp {
     var sharedFilesOfTools: any WorkspaceSettingsToolSharedFiles { get }
     var settingsToolNotices: any WorkspaceSettingsToolNotices { get }
     func noticeWindow(for project: ProjectStore) -> NoticeWindow?
+    func requestOrigin(of agent: AgentKind, agentID: String?, machine: String?) -> AgentRequestOrigin
 }
 
 extension AppStore: WorkspaceSettingsToolApp {
@@ -108,6 +109,7 @@ extension SharedFilesRunner: WorkspaceSettingsToolSharedFiles {}
 protocol WorkspaceSettingsToolNotices: AnyObject {
     func rememberWorkspaceSettings(_ undo: WorkspaceSettingsUndo, in root: URL) -> UUID
     func showWorkspaceNotice(_ notice: WorkspaceNotice, from source: NoticeSource)
+    func show(_ notice: AgentRequestNotice, from source: NoticeSource, in window: NoticeWindow?)
 }
 
 extension AppNotices: WorkspaceSettingsToolNotices {}

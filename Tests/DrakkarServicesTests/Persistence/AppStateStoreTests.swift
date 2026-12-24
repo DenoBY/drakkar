@@ -282,7 +282,7 @@ struct AppStateStoreTests {
         let strict = try JSONDecoder().decode(ProjectPreferences.self, from: Data(checked.utf8))
         #expect(strict.commandsCheckScripts)
         let asked = ProjectWorkspaceSettings.onDisk(project: folder.url, preferences: strict)
-        #expect(asked.approvalNeeded(for: "uv sync", preferences: strict) != nil)
+        #expect(asked.start(.setup)?.approvalNeeded(by: strict) != nil)
     }
 
     @Test("Tabs of closed projects survive a save and load")

@@ -16,8 +16,7 @@ import Foundation
 extension MultiRepoMCPScenario {
     /// The note beside Allow all.
     private static let waitingNote = "Synced and copied files go to .git/info/exclude on this Mac."
-    /// The head of the box over a setup the agent saved.
-    private static let agentChangedSetup = "The agent changed the setup. It runs only after you allow it:"
+    private static let agentAddsSetup = "The agent wants to add this command. It works only after you allow it:"
     /// The notice create_workspaces left for api, never set up then.
     private static let apiNotSetUp = "Workspaces of api aren’t set up"
     /// The projects whose settings the folder's claude saves last, each with a synced line waiting.
@@ -50,11 +49,11 @@ extension MultiRepoMCPScenario {
             s.user.type("mcp \(WorkspaceSettingsMCPTools.saveWorkspaceSettings) \(json)\n", in: window)
         } expect: {
             let screen = try s.ui.screen(of: main).replacingOccurrences(of: "\n", with: "")
-            try s.check(screen.contains("Saved on this Mac."), "the answer", got: s.tail(screen))
+            try s.check(screen.contains("not changed yet"), "the answer", got: s.tail(screen))
             let api = try s.found(project.members.first { $0.project.name == "api" }, "api's store")
-            let pending = try s.found(api.settings.snapshot().pending, "api's commands waiting for Allow")
-            try ScenarioCheckFailure.requireEqual(pending.commands.setup, setup, "api's waiting setup")
-            _ = try showOfSavedNotice(in: window, s: s)
+            let asked = try s.found(api.settings.snapshot().asked, "a request about api waiting for Allow")
+            try ScenarioCheckFailure.requireEqual(asked.commands.setup, setup, "the setup asked for")
+            _ = try showOfRequestNotice(in: window, s: s)
             // The save set api up: its notice from create_workspaces goes, web's may stay.
             try s.check(
                 s.ui.labels(apiNotSetUp, in: window).isEmpty
@@ -74,10 +73,10 @@ extension MultiRepoMCPScenario {
         }
         await s.shot("saved-for-api", of: window)
 
-        try await s.step("Click Show on “Workspaces set up · api”") {
-            try s.user.press(try showOfSavedNotice(in: window, s: s))
+        try await s.step("Click Show on “claude wants to add a command · Setup of api”") {
+            try s.user.press(try showOfRequestNotice(in: window, s: s))
         } expect: {
-            try s.check(s.ui.showsText(agentChangedSetup, in: window), "the box with Allow", got: "none")
+            try s.check(s.ui.showsText(agentAddsSetup, in: window), "the box with Allow", got: "none")
             let ask = try WorkspaceSettingsScenario.askClaude(in: window, s: s)
             try s.check(ask.name.hasSuffix("claude to set up api"), "api's settings shown", got: ask.name)
         }
@@ -85,7 +84,7 @@ extension MultiRepoMCPScenario {
         try await s.step("Click Allow") {
             try s.user.press(try s.ui.accessibleButton("Allow", in: window))
         } expect: {
-            try s.check(!s.ui.showsText(agentChangedSetup, in: window), "the box gone", got: "still there")
+            try s.check(!s.ui.showsText(agentAddsSetup, in: window), "the box gone", got: "still there")
             let api = try s.found(project.members.first { $0.project.name == "api" }, "api's store")
             try ScenarioCheckFailure.requireEqual(api.settings.snapshot().setup, setup, "api's setup")
         }
@@ -177,9 +176,8 @@ extension MultiRepoMCPScenario {
     /// The folder's claude saves a setup and a synced `.env` git sees for api and for web, and a copied
     /// `.env.testing` git sees for api, each answered as waiting; a workspace of api made then has no
     /// `.env.testing`. The folder's item of Workspace settings shows a box for each, api's with `Copy` and
-    /// `.env.testing` under `Sync`, and marks both `waits` in the list. api's Setup edited in its item without
-    /// Done shows in its box as the user's edit, and Allow all saves it, allows web's setup and keeps both `.env`
-    /// and api's `.env.testing` out of git on this Mac; the next workspace of api gets `.env.testing`.
+    /// `.env.testing` under `Sync`, and marks both `waits` in the list. Allow all allows both setups and keeps both
+    /// `.env` and api's `.env.testing` out of git on this Mac; the next workspace of api gets `.env.testing`.
     static func allowAll(root: URL, project: ProjectStore, main: PaneModel, window: NSWindow, s: ScenarioContext)
         async throws
     {
@@ -247,8 +245,8 @@ extension MultiRepoMCPScenario {
                 )
                 let store = try member(name, of: project, s: s)
                 let settings = store.settings.snapshot()
-                let pending = try s.found(settings.pending, "\(name)'s commands waiting for Allow")
-                try ScenarioCheckFailure.requireEqual(pending.commands.setup, setup, "\(name)'s waiting setup")
+                let asked = try s.found(settings.asked, "a request about \(name) waiting for Allow")
+                try ScenarioCheckFailure.requireEqual(asked.commands.setup, setup, "the setup asked for \(name)")
                 try ScenarioCheckFailure.requireEqual(settings.sync, [".env"], "\(name)'s synced lines")
                 try ScenarioCheckFailure.requireEqual(settings.pendingSync, [".env"], "\(name)'s waiting lines")
                 // Sent again, api's line still waits.
@@ -269,7 +267,7 @@ extension MultiRepoMCPScenario {
             let boxes = try waitingBoxes(after: head, in: window, s: s)
             try ScenarioCheckFailure.requireEqual(boxes.map(\.project), waitingProjects, "the boxes")
             for box in boxes {
-                try ScenarioCheckFailure.requireEqual(box.allows, 1, "the Allow buttons in the box of \(box.project)")
+                try ScenarioCheckFailure.requireEqual(box.allows, 1, "the Allow buttons of \(box.project)")
                 let copiedTexts = box.project == "api" ? ["Copy", copied] : []
                 for text in [setups[box.project] ?? "", "Sync", ".env"] + copiedTexts {
                     try s.check(
@@ -309,16 +307,13 @@ extension MultiRepoMCPScenario {
             try WorkspaceSettingsScenario.requireSheet(head, in: window, s: s)
         }
 
-        let edited = try await editSetup(of: "api", agentSetup: setups["api"] ?? "", head: head, window: window, s: s)
-        let allowed = setups.merging(["api": edited]) { _, mine in mine }
-
         try await s.step("Click Allow all") {
             try s.user.press(try s.ui.accessibleButton("Allow all", in: window))
         } expect: {
             for name in waitingProjects {
                 let settings = try member(name, of: project, s: s).settings.snapshot()
-                try s.check(settings.pending == nil, "\(name)'s setup allowed", got: "still waiting")
-                try ScenarioCheckFailure.requireEqual(settings.setup, allowed[name], "\(name)'s setup")
+                try s.check(settings.asked == nil, "\(name)'s setup allowed", got: "still waiting")
+                try ScenarioCheckFailure.requireEqual(settings.setup, setups[name], "\(name)'s setup")
                 try ScenarioCheckFailure.requireEqual(settings.pendingSync, [], "\(name)'s waiting lines")
                 try ScenarioCheckFailure.requireEqual(settings.pendingCopy, [], "\(name)'s waiting copied lines")
                 let exclude = try s.disk.read(".git/info/exclude", in: root.appending(path: name))
@@ -353,7 +348,7 @@ extension MultiRepoMCPScenario {
         } expect: {
             try s.check(!s.ui.showsText("Workspace settings", in: window), "the sheet closed", got: "open")
             let settings = try member("api", of: project, s: s).settings.snapshot()
-            try ScenarioCheckFailure.requireEqual(settings.setup, edited, "api's setup Allow all saved")
+            try ScenarioCheckFailure.requireEqual(settings.setup, setups["api"], "api's setup Allow all made")
         }
 
         let after = try await apiWorkspace("env-after", main: main, project: project, window: window, s: s)
@@ -476,71 +471,6 @@ extension MultiRepoMCPScenario {
         return try s.found(made, "api's folder of \(name)")
     }
 
-    /// Opens the item of `name` from its box, types into its Setup without Done and goes back to the folder's
-    /// item, whose box shows the text typed with `Your edit: Allow saves it` in place of the agent's.
-    ///
-    /// - Returns: The Setup as typed.
-    private static func editSetup(
-        of name: String,
-        agentSetup: String,
-        head: String,
-        window: NSWindow,
-        s: ScenarioContext
-    ) async throws -> String {
-        // The setup field shows the agent's waiting setup; the box over it shows the same text, not editable.
-        func setupEditor() throws -> NSTextView {
-            let editors = s.ui.accessibleElements(in: window).compactMap { $0.object as? NSTextView }
-            return try s.found(
-                editors.first { $0.window === window && $0.isEditable },
-                "the Setup field of \(name)",
-                got: "\(editors.count) text views"
-            )
-        }
-        try await s.step("Click \(name) in its box") {
-            try s.user.press(try s.found(s.ui.accessibleButtons(name, in: window).last, "the link of \(name)"))
-        } expect: {
-            try s.check(!s.ui.showsText(head, in: window), "\(name)'s item", got: "the folder's")
-            let editor = try setupEditor()
-            try ScenarioCheckFailure.requireEqual(editor.string, agentSetup, "\(name)'s Setup field")
-            // The card lays the item out again a pass after it shows: the field is pressed once it is whole.
-            try UIProbe.requireWhole(editor, "the Setup field of \(name)")
-        }
-        try await s.step("Click the Setup field") {
-            try s.user.focus(try setupEditor())
-        } expect: {
-            let editor = try setupEditor()
-            try s.check(window.firstResponder === editor, "the Setup field focused", got: s.ui.focus(in: window))
-        }
-        var edited = ""
-        try await s.step("Type && echo edited") {
-            s.user.type(" && echo edited", in: window)
-        } expect: {
-            edited = try setupEditor().string
-            try s.check(edited.contains("echo edited"), "the edit in the Setup field", got: edited)
-        }
-        try await s.step("Click the project list in the title") {
-            try s.user.press(try s.ui.accessibleButton("Project", in: window))
-        } expect: {
-            _ = try folderEntry(in: window, s: s)
-        }
-        try await s.step("Click \(folderName)") {
-            try s.user.press(try folderEntry(in: window, s: s))
-        } expect: {
-            try WorkspaceSettingsScenario.requireSheet(head, in: window, s: s)
-            let box = try s.found(
-                try waitingBoxes(after: head, in: window, s: s).first { $0.project == name },
-                "the box of \(name)"
-            )
-            for text in [edited, "Your edit: Allow saves it"] {
-                try s.check(box.texts.contains(text), "“\(text)” in the box", got: box.texts.joined(separator: " | "))
-            }
-            try s.check(!box.texts.contains(agentSetup), "the agent's setup no longer shown", got: agentSetup)
-            try s.check(try s.ui.accessibleButton("Allow all", in: window).isEnabled, "Allow all on", got: "off")
-        }
-        await s.shot("folder-waits-edit", of: window)
-        return edited
-    }
-
     /// A box on the folder's item as the accessibility tree reads it: the project its link names, its texts
     /// and how many Allow buttons it has.
     private struct WaitingBox {
@@ -562,7 +492,7 @@ extension MultiRepoMCPScenario {
         var boxes: [WaitingBox] = []
         for element in elements[(start + 1)...] {
             if element.role == .button, waitingProjects.contains(element.name) {
-                boxes.append(WaitingBox(project: element.name))
+                if boxes.last?.project != element.name { boxes.append(WaitingBox(project: element.name)) }
             } else if element.role == .button, element.name == "Allow all" || element.name == "Done" {
                 break
             } else if element.role == .staticText, element.name == waitingNote {
@@ -601,9 +531,8 @@ extension MultiRepoMCPScenario {
         try s.found(project.members.first { $0.project.name == name }, "\(name)'s store")
     }
 
-    /// Show on the notice of api's saved settings, in the window of the folder.
-    private static func showOfSavedNotice(in window: NSWindow, s: ScenarioContext) throws -> ChromeButton {
-        let notice = try s.notice("Workspaces set up · api", in: window)
+    private static func showOfRequestNotice(in window: NSWindow, s: ScenarioContext) throws -> ChromeButton {
+        let notice = try s.notice("claude wants to add a command · Setup of api", in: window)
         return try s.ui.button("Show", in: window, inside: notice)
     }
 

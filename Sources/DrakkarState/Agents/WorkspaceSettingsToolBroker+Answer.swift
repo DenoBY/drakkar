@@ -67,36 +67,25 @@ extension WorkspaceSettingsToolBroker {
         WorkspaceSettingsWords.waitingReason(copyFiles: files, on: "this Mac")
     }
 
-    /// The answer of a save on this Mac; `waits` when entries of the copy list wait for the user's Allow.
-    static func savedOnThisMac(waits: Bool, removes: Bool, newText: Bool) -> String {
-        "Saved on this Mac. \(appliesNow(waits: waits))" + (removes ? " \(removedNote(newText: newText))" : "")
+    /// The answer of a save of the copy list on this Mac; `waits` when entries of it wait for the user's Allow.
+    static func savedOnThisMac(waits: Bool) -> String {
+        "Saved on this Mac. \(appliesNow(waits: waits))"
     }
 
-    static func savedBeside(copyListFile file: String, removes: Bool, newText: Bool) -> String {
-        "Saved on this Mac. The copy list is read from \(file); edit that file to change it. The commands wait for "
-            + "the user's Allow." + (removes ? " \(removedNote(newText: newText))" : "")
+    static func savedBeside(copyListFile file: String) -> String {
+        "Saved on this Mac. The copy list is read from \(file); edit that file to change it."
     }
 
-    /// The answer of a save to the project's file; `waits` when entries of the copy list wait for the user's
-    /// Allow, `removes` when a command the file holds waits to go.
-    static func savedToFile(waits: Bool, removes: Bool, newText: Bool) -> String {
+    /// The answer of a save of the copy list to the project's file; `waits` when entries of it wait for the user's
+    /// Allow.
+    static func savedToFile(waits: Bool) -> String {
         "Saved to \(WorkspaceConfig.relativePath). \(appliesNow(waits: waits))"
-            + (removes
-                ? " \(removedNote(newText: newText)) A removed command stays in the file until then, so there is nothing to "
-                    + "commit for it yet."
-                : "")
-    }
-
-    /// What a removal means until Allow: beside a new text nothing runs, as the commands are allowed as one set.
-    static func removedNote(newText: Bool) -> String {
-        WorkspaceSettingsWords.removedNote(newText: newText)
     }
 
     static func appliesNow(waits: Bool) -> String {
         waits
-            ? "The copy list applies now, but for its entries in waiting; those and the commands wait for the user's "
-                + "Allow."
-            : "The copy list applies now; the commands wait for the user's Allow."
+            ? "The copy list applies now, but for its entries in waiting, which wait for the user's Allow."
+            : "The copy list applies now."
     }
 
     static let unchanged = "Nothing changed."

@@ -672,19 +672,31 @@ struct WorktreeManagerTests {
         #expect(!project.repo.exists("mine.txt", in: second.workspace.path))
     }
 
-    @Test("A teardown waiting to go still runs at Delete; after Allow it is gone")
+    @Test("A setup an agent asks to change runs as it was; one it adds asks first, whatever was approved before")
+    func requestLeavesWorkingSetup() async throws {
+        var project = try await project()
+        project.preferences.setupCommand = "touch mine.txt"
+        project.preferences.ask([.setup: "touch agent.txt"])
+        let first = try await create(in: project)
+        #expect(first.setup?.succeeded == true)
+        #expect(project.repo.exists("mine.txt", in: first.workspace.path))
+        #expect(!project.repo.exists("agent.txt", in: first.workspace.path))
+
+        project.preferences.setupCommand = nil
+        let commands = WorkspaceCommands(setup: "touch agent.txt", teardown: nil)
+        project.preferences.approvedCommands = [commands]
+        let second = try await create(in: project)
+        #expect(second.setup == .needsApproval(command: "touch agent.txt", commands: commands, origin: .agent(.claude)))
+        #expect(!project.repo.exists("agent.txt", in: second.workspace.path))
+    }
+
+    @Test("A teardown an agent asks to remove still runs at Delete; after Allow it is gone")
     func teardownWaitingToGoRuns() async throws {
         var project = try await project()
         let mark = project.root.appending(path: "teardown.txt")
         let command = "touch '\(mark.path(percentEncoded: false))'"
         project.preferences.teardownCommand = command
-        project.preferences.pendingCommands = .waiting(
-            .teardown,
-            as: nil,
-            removing: command,
-            by: .agent(.claude),
-            besides: nil
-        )
+        project.preferences.ask([.teardown: nil])
         let first = try await create(in: project).workspace.path
         let ran = await manager.remove(
             plan: [.teardown(first), .remove(first, force: .none, confirmed: [])],
@@ -698,7 +710,7 @@ struct WorktreeManagerTests {
 
         try FileManager.default.removeItem(at: mark)
         project.preferences.teardownCommand = nil
-        project.preferences.pendingCommands = nil
+        project.preferences.commandsRequest = nil
         let second = try await create(in: project).workspace.path
         let gone = await manager.remove(
             plan: [.teardown(second), .remove(second, force: .none, confirmed: [])],

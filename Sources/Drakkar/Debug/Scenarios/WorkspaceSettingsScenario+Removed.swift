@@ -9,17 +9,18 @@ import Foundation
 /// A command claude removes: it stays in its field and keeps running until the user's Allow.
 extension WorkspaceSettingsScenario {
     /// The head of the box over a teardown claude removed on this Mac.
-    private static let removedTeardown = "The agent removed the teardown. This applies only after you allow it."
+    private static let removedTeardown =
+        "The agent wants to remove this command. It works as it is until you allow it."
     /// The head of the box over a setup claude changed and a teardown it removed.
     private static let changedAndRemoved =
-        "The agent changed the setup and removed the teardown. This applies only after you allow it:"
+        "The agent wants to change these commands. They work as they are until you allow them:"
 
     /// Runs the removals in a project of its own.
     ///
     /// claude removes the teardown with `save_workspace_settings`; its field still has it, a workspace deleted
     /// meanwhile runs it when the trash is emptied, and after Allow the next one does not. Then, in
-    /// `.drakkar/workspace/workspace.json`, claude changes the setup and removes the teardown: git sees the changed
-    /// setup, the teardown stays in the file, and Allow takes it out.
+    /// `.drakkar/workspace/workspace.json`, claude changes the setup and removes the teardown: the file stays as it was
+    /// until Allow writes both.
     static func removedCommands(s: ScenarioContext) async throws {
         let repo = try await s.prepare("Make halt, a repository of its own") {
             try await s.disk.makeGitRepository("halt")
@@ -53,13 +54,13 @@ extension WorkspaceSettingsScenario {
                 as: pane,
                 s: s
             )
-            try s.check(reply.contains("keeps running until the user's Allow"), "that it keeps running", got: reply)
+            try s.check(reply.contains("Until then teardown works as before."), "that it works as before", got: reply)
         }
         try await openSheet(in: window, s: s)
         try await s.step("Look at the box and the Teardown field") {
         } expect: {
             try requireSheet(removedTeardown, in: window, s: s)
-            try s.check(!s.ui.showsText("Teardown · removed", in: window), "no list in the box", got: "a line")
+            _ = try s.ui.accessibleButton("Decline", in: window)
             let editors = s.ui.accessibleElements(in: window).compactMap { $0.object as? NSTextView }
             try s.check(
                 editors.contains { $0.string == teardown },
@@ -93,7 +94,7 @@ extension WorkspaceSettingsScenario {
         } expect: {
             try s.check(!s.ui.showsText(removedTeardown, in: window), "the yellow box gone", got: "still there")
             let settings = project.settings.snapshot()
-            try s.check(settings.pending == nil, "nothing waiting", got: "still waiting")
+            try s.check(settings.asked == nil, "nothing waiting", got: "still waiting")
             try s.check(settings.teardown == nil, "no teardown", got: settings.teardown ?? "")
         }
         try await pressDone(in: window, s: s)
@@ -132,24 +133,22 @@ extension WorkspaceSettingsScenario {
                 as: pane,
                 s: s
             )
-            try s.check(
-                reply.contains("nothing to commit for it yet"),
-                "that the removal is not in the file",
-                got: reply
-            )
+            try s.check(reply.contains("not changed yet"), "that nothing changed yet", got: reply)
         }
         try await s.step("Look at the file and git status") {
         } expect: {
             let status = try await s.disk.porcelainStatus(of: repo)
-            try s.check(status.contains(file), "the file changed for git", got: status)
+            try s.check(!status.contains(file), "the file as it was for git", got: status)
             let read = try config()
-            try ScenarioCheckFailure.requireEqual(read.setup, "touch .new", "the setup in the file")
+            try ScenarioCheckFailure.requireEqual(read.setup, "touch .old", "the setup in the file")
             try ScenarioCheckFailure.requireEqual(read.teardown, "touch .bye", "the teardown in the file")
         }
         try await openSheet(in: window, showing: changedAndRemoved, s: s)
         try await s.step("Look at the box") {
         } expect: {
-            try requireSheet("Teardown · removed", in: window, s: s)
+            for caption in ["Added · Setup", "Removed · Setup", "Removed · Teardown"] {
+                try requireSheet(caption, in: window, s: s)
+            }
         }
         await s.shot("mix-in-file", of: window)
         try await s.step("Click Allow") {
@@ -160,7 +159,7 @@ extension WorkspaceSettingsScenario {
             try ScenarioCheckFailure.requireEqual(read.setup, "touch .new", "the setup in the file")
             try s.check(read.teardown == nil, "no teardown in the file", got: read.teardown ?? "")
             let settings = project.settings.snapshot()
-            try s.check(settings.pending == nil && settings.isApproved, "allowed", got: "still waiting")
+            try s.check(settings.asked == nil, "nothing waiting", got: "still waiting")
         }
         await s.shot("mix-allowed", of: window)
     }
@@ -193,9 +192,6 @@ extension WorkspaceSettingsScenario {
         return try s.found(made, "the new workspace")
     }
 
-    /// With the sheet open and the agent's setup edited, a new workspace asks "Run this setup?" about the
-    /// agent's text; Allow saves the user's edit, closes the question and that workspace runs the edit, the
-    /// replaced text never approved.
     static func questionFollowsAllow(s: ScenarioContext) async throws {
         let repo = try await s.prepare("Make quest, a repository of its own") {
             try await s.disk.makeGitRepository("quest")
@@ -220,28 +216,11 @@ extension WorkspaceSettingsScenario {
                 as: pane,
                 s: s
             )
-            try s.check(reply.contains("Saved on this Mac."), "that it saved", got: reply)
+            try s.check(reply.contains("does not run until then"), "that it does not run yet", got: reply)
         }
         try await openSheet(in: window, s: s)
-        // SwiftUI puts the editor's text view in the window a pass after the sheet shows.
-        try await s.step("Look at the Setup field") {
-        } expect: {
-            _ = try setupEditor(in: window, s: s)
-        }
-        try await s.step("Click the Setup field") {
-            try s.user.focus(try setupEditor(in: window, s: s))
-        } expect: {
-            let editor = try setupEditor(in: window, s: s)
-            try s.check(window.firstResponder === editor, "the Setup field focused", got: s.ui.focus(in: window))
-        }
-        try await s.step("Type its own second command") {
-            s.user.type(" ; touch mine-ran", in: window)
-        } expect: {
-            try requireSheet("Your edit: Allow saves it", in: window, s: s)
-        }
         let question = "Run this setup?"
         let known = Set(project.workspaces.map(\.path))
-        let asked = try s.found(project.settings.snapshot().approvable, "the commands asked about")
         try await s.prepare("Meanwhile an agent's request makes a workspace") {
             await project.creations.newWorkspace(agent: .claude)
         }
@@ -257,10 +236,8 @@ extension WorkspaceSettingsScenario {
         } expect: {
             try s.check(s.ui.dialog(question, in: window) == nil, "the question closed", got: "still open")
             try s.check(project.setups.approval == nil, "no question left", got: "one")
-            let ran = workspace.path.appending(path: "mine-ran")
-            try s.check(s.disk.exists(ran), "the user's edit ran", got: "not yet")
-            let stored = try await storedPreferences(s)
-            try s.check(!stored.approvedCommands.contains(asked), "the replaced text not approved", got: "approved")
+            try s.check(s.disk.exists(workspace.path.appending(path: "agent-ran")), "the setup ran", got: "not yet")
+            try ScenarioCheckFailure.requireEqual(project.settings.snapshot().setup, agentSetup, "the setup")
         }
     }
 

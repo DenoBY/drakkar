@@ -9,23 +9,18 @@ extension WorkspaceSetups {
     /// setup instead, unless one may not run there now (``WorkspaceSetups/fullSetupBlock(at:)``). A workspace whose
     /// removal began or whose setup started another way while the question waited runs nothing
     /// (``WorkspaceSetups/markRunning(at:)``). The teardown of the same file may run from now on. An answer to a
-    /// question no longer pending approves nothing, nor does one about a text replaced since it was asked
-    /// (``WorkspaceSettingsState/holdsTexts(of:)``).
+    /// question no longer pending approves nothing, nor does one about a text replaced since it was asked; one about
+    /// commands an agent asks to add is the Allow of its request (``WorkspaceSettingsState/approve(_:)``).
     ///
     /// - Parameter hash: ``SetupApproval/hash`` of the question answered.
     package func approveSetup(hash: String) async {
         // Whether the question still holds is told by the files as they are now.
         await settings.reload()
+        guard let shown = approvals.first(where: { $0.hash == hash }) else { return }
+        // The question stays while the project's file is written: its workspaces read as waiting until they run.
+        await settings.approve(shown.commands)
         guard let index = approvals.firstIndex(where: { $0.hash == hash }) else { return }
-        let pending = approvals.remove(at: index)
-        let commands = pending.commands
-        if settings.holdsTexts(of: commands) {
-            updatePreferences { entry in
-                entry.skippedCommands.removeAll { $0 == commands }
-                if !entry.approvedCommands.contains(commands) { entry.approvedCommands.append(commands) }
-            }
-        }
-        await startWaiters(pending.waiting)
+        await startWaiters(approvals.remove(at: index).waiting)
     }
 
     /// Answers the "Run this setup?" about exactly `commands`, if one asks, with Run (``approveSetup(hash:)``).
@@ -47,16 +42,15 @@ extension WorkspaceSetups {
         if !waiters.isEmpty { Task { await startWaiters(waiters) } }
     }
 
-    /// Takes out of line every "Run this setup?" when the commands now run without asking, else those about any
-    /// other set than the one that now needs approval: a question about that set stays.
+    /// Takes out of line every "Run this setup?" about any other set than those that need the user's answer now.
     ///
     /// Nothing is approved here. The workspaces returned go through the check every start goes through, so an
     /// unapproved set asks again about what would really run, and without a command they go on as without a setup.
     ///
     /// - Returns: The workspaces that waited on the questions taken.
     private func takeSettledSetupQuestions() -> [SetupWaiter] {
-        let settings = settings.snapshot()
-        let settled = approvals.filter { settings.runsWithoutAsking || $0.commands != settings.approvable }
+        let asked = settings.snapshot().askedInQuestions
+        let settled = approvals.filter { !asked.contains($0.commands) }
         approvals.removeAll(where: settled.contains)
         return settled.flatMap(\.waiting)
     }

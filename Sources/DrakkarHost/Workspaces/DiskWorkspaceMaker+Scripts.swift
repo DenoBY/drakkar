@@ -43,13 +43,7 @@ struct ReadyCommand {
 extension DiskWorkspaceMaker: WorkspaceScripts {
     package func run(_ request: ScriptRequest, started: @escaping @Sendable (String) -> Void) async -> RanScript? {
         let settings = await settings(of: request.project, preferences: request.preferences)
-        let command: String? =
-            switch request.script {
-            case .setup: settings.setup
-            case .fullSetup: settings.fullSetup
-            case .teardown: settings.teardown
-            }
-        guard let command else { return nil }
+        guard let command = settings.start(request.script.command) else { return nil }
         // A full setup takes `.setup` too: a changed `.drakkar/workspace/` of the workspace stays, and it does not run.
         let place = CommandPlace(
             workspace: request.workspace,
@@ -60,33 +54,33 @@ extension DiskWorkspaceMaker: WorkspaceScripts {
         let begin = Date()
         let clock = ContinuousClock()
         let start = clock.now
-        let ready = await ready(command, settings: settings, preferences: request.preferences, in: place)
+        let ready = await ready(command, preferences: request.preferences, in: place)
         let outcome: SetupOutcome
         if let refusal = ready.refusal {
             outcome = refusal
         } else {
-            started(command)
-            outcome = await launch(command, in: place.workspace, environment: environment)
+            started(command.text)
+            outcome = await launch(command.text, in: place.workspace, environment: environment)
         }
         return RanScript(
             outcome: outcome,
-            run: WorkspaceCommandRun(outcome, command: command, started: begin, duration: clock.now - start),
+            run: WorkspaceCommandRun(outcome, command: command.text, started: begin, duration: clock.now - start),
             setAside: ready.setAside
         )
     }
 
     package func readyTeardown(_ request: ScriptRequest, workspaceName: String) async -> ReadiedTeardown {
         let settings = await settings(of: request.project, preferences: request.preferences)
-        guard let command = settings.teardown else { return .none }
+        guard let command = settings.start(.teardown) else { return .none }
         let place = CommandPlace(workspace: request.workspace, project: request.project, use: .teardown)
         let environment = await variables(request.variables, of: request.workspace)
-        let ready = await ready(command, settings: settings, preferences: request.preferences, in: place)
+        let ready = await ready(command, preferences: request.preferences, in: place)
         if let refusal = ready.refusal {
-            let run = WorkspaceCommandRun(refusal, command: command, started: Date(), duration: .zero)
+            let run = WorkspaceCommandRun(refusal, command: command.text, started: Date(), duration: .zero)
             return .refused(RanScript(outcome: refusal, run: run, setAside: ready.setAside))
         }
         let teardown = TrashedWorktree.Teardown(
-            command: command,
+            command: command.text,
             environment: environment,
             approvedFiles: ready.approvedFiles,
             workspace: workspaceName
@@ -181,17 +175,16 @@ extension DiskWorkspaceMaker: WorkspaceScripts {
     /// Checks the command's approval and makes the workspace's `.drakkar/workspace/` the main checkout's, as a command
     /// needs before it starts.
     private func ready(
-        _ command: String,
-        settings: ProjectWorkspaceSettings,
+        _ command: WorkspaceCommandStart,
         preferences: ProjectPreferences,
         in place: CommandPlace
     ) async -> ReadyCommand {
         var approved: WorkspaceCommands?
-        if let commands = settings.commandSource.approvable {
+        if let commands = command.approvable {
             if let problem = DrakkarFolder.problem(in: commands.files) {
                 return ReadyCommand(refusal: .couldNotStart(reason: problem))
             }
-            if let approval = settings.approvalNeeded(for: command, preferences: preferences) {
+            if let approval = command.approvalNeeded(by: preferences) {
                 return ReadyCommand(refusal: approval)
             }
             approved = commands

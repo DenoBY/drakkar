@@ -77,16 +77,14 @@ extension SettingsTools {
             "brought_by_drakkar": .array(
                 WorkspaceSettingsWords.brought(folder: folder, inFile: inFile, sharing: sharing)
             ),
-            "commands": .string(
-                WorkspaceSettingsWords.Commands(settings: settings, preferences: project.preferences).text
-            ),
+            "commands": .string(WorkspaceSettingsWords.commands(of: settings, preferences: project.preferences)),
         ]
         let waiting = WorkspaceSettingsWords.waitingForAllow(
             sync: settings.sync.filter { lines.awaitsAllow($0) },
             copy: settings.copy.filter { lines.awaitsAllow(copyLine: $0) },
             shared: settings.pendingShared,
             commands: settings.awaiting,
-            inFile: inFile
+            asked: settings.asked
         )
         if let waiting { object["waiting_for_allow"] = .object(waiting) }
         return object
