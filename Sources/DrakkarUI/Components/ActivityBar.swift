@@ -14,6 +14,10 @@ package final class ActivityBar: Surface {
             needsLayout = true
         }
     }
+    package var fillColor: RGBA? {
+        get { fill.background }
+        set { if fill.background != newValue { fill.background = newValue } }
+    }
     private let fill: Surface
     /// The track's width the running segment last started across.
     private var runWidth: CGFloat?

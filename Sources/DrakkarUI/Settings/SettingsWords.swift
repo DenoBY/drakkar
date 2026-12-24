@@ -10,6 +10,7 @@ enum SettingsHeading: String, CaseIterable {
     case fonts = "FONTS"
     case programs = "PROGRAMS"
     case statusBar = "STATUS BAR"
+    case sidebar = "SIDEBAR"
     case workspaces = "WORKSPACES"
     case agentWorkspaces = "AGENT WORKSPACES"
     case git = "GIT"

@@ -14,11 +14,13 @@ private enum SidebarMetrics {
 
 /// The side panel right of the mode rail, with the mode's first row on the inner tab strip's line.
 ///
-/// Only Workspaces has a panel (`WorkMode.hasPanel`); the window hides it in the other modes. Files, Changes and Ask
+/// The subscription limits stay at its bottom, the list scrolls above them. Only Workspaces has a panel
+/// (`WorkMode.hasPanel`); the window hides it in the other modes. Files, Changes and Ask
 /// are others, on the right (``PanelRail``).
 package final class SidebarView: Surface {
     private let scroll = ChromeScrollView()
     private let workspaces: WorkspacesSidebar
+    private let limits: SidebarLimitsView
 
     /// Creates the panel of `project`; `copyGroups` is the window's, `onNewWorkspaceWithOptions` opens the New
     /// workspace form.
@@ -29,6 +31,7 @@ package final class SidebarView: Surface {
         onNewWorkspaceWithOptions: @escaping (NewWorkspaceRequest?) -> Void
     ) {
         workspaces = WorkspacesSidebar(project: project, hooks: hooks, copyGroups: copyGroups)
+        limits = SidebarLimitsView(app: project.windowApp)
         super.init(background: Theme.Color.surfaceSidebar)
         dividers = [.right]
         workspaces.onNewWorkspaceWithOptions = onNewWorkspaceWithOptions
@@ -43,6 +46,7 @@ package final class SidebarView: Surface {
         )
         scroll.documentView = workspaces
         addSubview(scroll)
+        addSubview(limits)
     }
 
     @available(*, unavailable)
@@ -54,7 +58,15 @@ package final class SidebarView: Surface {
         super.layout()
         // The first row on the tab strip's line. The scroller lies at the divider; only the content keeps the padding.
         let top = Metrics.panelContentTop
-        let height = max(0, bounds.height - top - Metrics.sidebarPadding)
+        let limitsHeight = limits.contentHeight
+        limits.frame = NSRect(
+            x: 0,
+            y: bounds.height - limitsHeight,
+            width: bounds.width - 1,
+            height: limitsHeight
+        )
+        let bottom = limitsHeight > 0 ? limitsHeight : Metrics.sidebarPadding
+        let height = max(0, bounds.height - top - bottom)
         scroll.frame = NSRect(x: 0, y: top, width: bounds.width - 1, height: height)
         let width = scroll.contentSize.width
         // The new width first: wrapping cards and links measure their height at it.
@@ -67,7 +79,7 @@ package final class SidebarView: Surface {
 }
 
 /// The status bar: where the active tab runs (not for this Mac's main checkout), its branch when it is not the title
-/// bar's, the focused agent's model and limits, the focused pane's grid while it resizes, a commit file's path and
+/// bar's, the focused agent's model and context, the focused pane's grid while it resizes, a commit file's path and
 /// hash, and the corner every bar of the window has (``StatusBarCorner``).
 ///
 /// In a narrow window the items give way in the order of ``UsageBarFit``; the corner never does.
@@ -85,7 +97,7 @@ package final class StatusBarView: Surface {
     /// The tab of a diff: its file, relative to the copy, after the branch as a file tab's bar has its path.
     private let fileLabel = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private var filePath = ""
-    /// The focused agent's usage, `Opus 5.5 (Concise) · high · 51% of 1M · week 29% → Sat 04:00`; layout folds it.
+    /// The focused agent's usage, `Opus 5.5 (Concise) · high · 51% of 1M`; layout folds it.
     private let usageLabel = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     /// What the focused agent reported and the parts the user ticked; `nil` for a shell or no agent.
     private var usage: (report: AgentUsage, parts: StatusBarParts)?
@@ -211,9 +223,8 @@ package final class StatusBarView: Surface {
         let afterWidth = after.reduce(0) { $0 + $1.fittingWidth + gap }
         let details = [commitLabel, commitFileLabel, gridLabel].filter { !$0.stringValue.isEmpty }
         // A usage with nothing ticked or reported takes no place; without one nothing gives way to it.
-        let now = Date()
         let usage = self.usage.flatMap { usage in
-            UsageText.pieces(usage.report, parts: usage.parts, now: now).isEmpty ? nil : usage
+            UsageText.pieces(usage.report, parts: usage.parts).isEmpty ? nil : usage
         }
         let fit =
             usage.map { usage in
@@ -224,7 +235,7 @@ package final class StatusBarView: Surface {
                         + afterWidth,
                     details: details.reduce(0) { $0 + $1.fittingWidth + gap }
                 ) { fold in
-                    let pieces = UsageText.pieces(usage.report, parts: usage.parts, fold: fold, now: now)
+                    let pieces = UsageText.pieces(usage.report, parts: usage.parts, fold: fold)
                     return measure(pieces.map(\.text).joined()) + gap
                 }
             } ?? UsageBarFit()
@@ -240,7 +251,7 @@ package final class StatusBarView: Surface {
         usageLabel.isHidden = usage == nil
         if let usage {
             let text = UsageText.attributed(
-                UsageText.pieces(usage.report, parts: usage.parts, fold: fit.fold, now: now),
+                UsageText.pieces(usage.report, parts: usage.parts, fold: fit.fold),
                 font: font
             )
             if usageLabel.attributedStringValue != text { usageLabel.attributedStringValue = text }

@@ -27,7 +27,7 @@ struct StatusBarShowControl: View {
     var body: some View {
         VStack(alignment: .leading, spacing: DesignTokens.Space.s6) {
             FlowLayout(columnGap: StatusBarMetrics.columnGap, rowGap: StatusBarMetrics.rowGap) {
-                ForEach(StatusBarPart.allCases, id: \.self) { part in
+                ForEach(StatusBarPart.inStatusBar, id: \.self) { part in
                     KitCheckbox(isOn: model.settings.statusBarParts.contains(part), title: part.label) {
                         model.toggle(part)
                     }
@@ -39,8 +39,7 @@ struct StatusBarShowControl: View {
     }
 
     private var sample: some View {
-        let now = Date()
-        let pieces = UsageText.pieces(.sample(now: now), parts: model.settings.statusBarParts, now: now)
+        let pieces = UsageText.pieces(.settingsSample, parts: model.settings.statusBarParts)
         let line = pieces.reduce(into: AttributedString()) { line, piece in
             var run = AttributedString(piece.text)
             run.foregroundColor = piece.level.barColor.color
@@ -57,6 +56,20 @@ struct StatusBarShowControl: View {
             .overlay(
                 RoundedRectangle(cornerRadius: DesignTokens.Radius.md).strokeBorder(Theme.Color.borderDivider.color)
             )
+    }
+}
+
+struct SidebarLimitsControl: View {
+    var model: SettingsModel
+
+    var body: some View {
+        KitCheckbox(
+            isOn: model.settings.statusBarParts.contains(.limits),
+            title: StatusBarPart.limits.label
+        ) {
+            model.toggle(.limits)
+        }
+        .frame(height: StatusBarMetrics.partHeight)
     }
 }
 

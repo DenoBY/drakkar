@@ -545,6 +545,15 @@ struct SettingsPageView: View {
                     StatusBarShowControl(model: model)
                 }
             }
+            SettingsGroup(heading: .sidebar) {
+                SettingsRow(
+                    .sidebarShow,
+                    hint: "For the whole account, at the bottom of the sidebar.",
+                    highlighted: lit(.sidebarShow)
+                ) {
+                    SidebarLimitsControl(model: model)
+                }
+            }
         }
     }
 

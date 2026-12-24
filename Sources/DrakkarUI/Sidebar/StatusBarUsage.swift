@@ -17,8 +17,7 @@ extension ContextLevel {
 /// What the window's status bar keeps of the focused agent's usage and its other items at its width.
 ///
 /// The copy's path is cut first, down to its folder (``StatusBarFit/shown(_:width:measure:)``); then the grid and a
-/// commit's file go; then the usage folds one step at a time (``UsageFold``). The shares of the context and the limits never
-/// go.
+/// commit's file go; then the usage folds one step at a time (``UsageFold``). The context's share never goes.
 struct UsageBarFit: Equatable {
     var showsDetails = true
     var fold = UsageFold.none

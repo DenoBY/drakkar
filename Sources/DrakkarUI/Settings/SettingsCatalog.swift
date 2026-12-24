@@ -39,7 +39,7 @@ enum SettingsKey: String, CaseIterable {
     case start, quit, pane, tab, sleep, updates
     case theme, uiSize, font, termSize, preview
     case shell, scrollback, cursor, option, copy
-    case agentPath, statusBarShow
+    case agentPath, statusBarShow, sidebarShow
     case scratchFolder, scratchMode
     case notifyNeedsYou, notifyFinished, notifyProject, notifyTerminal, notifyGit, notifyServer, notifyApp, dock
     case flowList, flowProjects, flowLines
@@ -175,8 +175,15 @@ enum SettingsKey: String, CaseIterable {
                 .agents,
                 .statusBar,
                 "Show",
-                words: StatusBarPart.allCases.map(\.label)
-                    + ["Status bar", "Status line", "statusLine", "usage", "tokens", "model", "limits"]
+                words: StatusBarPart.inStatusBar.map(\.label)
+                    + ["Status bar", "Status line", "statusLine", "usage", "tokens", "model"]
+            )
+        case .sidebarShow:
+            row(
+                .agents,
+                .sidebar,
+                "Show",
+                words: [StatusBarPart.limits.label, "Sidebar", "usage", "limits", "subscription", "reset", "pace"]
             )
         case .scratchFolder:
             row(

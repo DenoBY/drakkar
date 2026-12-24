@@ -15,17 +15,14 @@ private func date(_ iso: String) throws -> Date {
 
 @Suite("Usage in the status bar")
 struct UsageTextTests {
-    /// Wednesday 14:30 UTC: the 5-hour limit is back at 18:00 today, the week's on Saturday night.
-    private let now = Date(timeIntervalSince1970: 1_791_988_200)
-
-    private func usage(style: String? = "concise") throws -> AgentUsage {
+    private func usage(style: String? = "concise") -> AgentUsage {
         AgentUsage(
             model: "Opus 5.5",
             outputStyle: style,
             effort: "high",
             context: .init(usedTokens: 514_800, windowSize: 1_000_000, percent: 51),
-            fiveHour: .init(percent: 12, resetsAt: try date("2026-10-14T18:00:00Z")),
-            week: .init(percent: 29, resetsAt: try date("2026-10-17T04:00:00Z")),
+            fiveHour: .init(percent: 12),
+            week: .init(percent: 29),
             costUSD: 1.84
         )
     }
@@ -33,69 +30,54 @@ struct UsageTextTests {
     private func line(_ usage: AgentUsage, parts: StatusBarParts = StatusBarParts(), fold: UsageFold = .none)
         -> String
     {
-        plain(UsageText.pieces(usage, parts: parts, fold: fold, now: now, timeZone: utc))
+        plain(UsageText.pieces(usage, parts: parts, fold: fold))
     }
 
-    @Test("The parts in order through ` · `, the style in brackets after the model, the cost only when ticked")
-    func wholeLine() throws {
-        #expect(
-            line(try usage()) == "Opus 5.5 (Concise) · high · 51% of 1M · 5h 12% → 18:00 · week 29% → Sat 04:00"
-        )
+    @Test("The parts in order, the style in brackets after the model, the cost only when ticked, the limits never")
+    func wholeLine() {
+        #expect(line(usage()) == "Opus 5.5 (Concise) · high · 51% of 1M")
         var parts = StatusBarParts()
         parts.cost = true
         parts.effort = false
-        #expect(
-            line(try usage(), parts: parts)
-                == "Opus 5.5 (Concise) · 51% of 1M · 5h 12% → 18:00 · week 29% → Sat 04:00 · $1.84"
-        )
+        #expect(line(usage(), parts: parts) == "Opus 5.5 (Concise) · 51% of 1M · $1.84")
     }
 
     @Test("The default output style is not shown, nor one the agent does not report")
-    func defaultStyle() throws {
-        #expect(line(try usage(style: "default")).hasPrefix("Opus 5.5 · high · "))
-        #expect(line(try usage(style: nil)).hasPrefix("Opus 5.5 · high · "))
+    func defaultStyle() {
+        #expect(line(usage(style: "default")).hasPrefix("Opus 5.5 · high · "))
+        #expect(line(usage(style: nil)).hasPrefix("Opus 5.5 · high · "))
     }
 
     @Test("A field the agent does not report leaves its part and separator out; nothing reported, nothing shown")
-    func missingFields() throws {
+    func missingFields() {
         let bare = AgentUsage(model: "GPT-5.1")
         #expect(line(bare) == "GPT-5.1")
         let shares = AgentUsage(
             context: .init(usedTokens: 1200, windowSize: 200_000, percent: 1),
             week: .init(percent: 3)
         )
-        #expect(line(shares) == "1% of 200K · week 3%")
+        #expect(line(shares) == "1% of 200K")
         // Before the first request the window is empty: no share to show yet.
         let fresh = AgentUsage(model: "Opus 5.5", context: .init(usedTokens: 0, windowSize: 1_000_000, percent: 0))
         #expect(line(fresh) == "Opus 5.5")
-        #expect(UsageText.pieces(AgentUsage(), parts: StatusBarParts(), now: Date()).isEmpty)
+        #expect(UsageText.pieces(AgentUsage(), parts: StatusBarParts()).isEmpty)
         #expect(UsageText.toolTip(AgentUsage()) == nil)
     }
 
-    @Test("The context and the limits are yellow from 50% and red from 75%; the rest keeps the bar's colour")
-    func levels() throws {
-        var report = try usage()
+    @Test("The context is yellow from 50% and red from 75%; the rest keeps the bar's colour")
+    func levels() {
+        var report = usage()
         report.context?.percent = 49
-        report.fiveHour?.percent = 74
-        report.week?.percent = 75
-        let pieces = UsageText.pieces(report, parts: StatusBarParts(), now: now, timeZone: utc)
+        let pieces = UsageText.pieces(report, parts: StatusBarParts())
         let levels = Dictionary(pieces.map { ($0.text, $0.level) }, uniquingKeysWith: { first, _ in first })
         #expect(levels["Opus 5.5 (Concise)"] == .normal)
         #expect(levels["high"] == .normal)
         #expect(levels[" · "] == .normal)
         #expect(levels["49% of 1M"] == .normal)
-        #expect(levels["5h 74% → 18:00"] == .warning)
-        #expect(levels["week 75% → Sat 04:00"] == .critical)
         report.context?.percent = 50
-        #expect(UsageText.pieces(report, parts: StatusBarParts(), now: now).contains(UsagePiece("50% of 1M", .warning)))
-    }
-
-    @Test("A limit used up reads as its share and reset, red")
-    func usedUp() throws {
-        var report = try usage()
-        report.week?.percent = 100
-        let pieces = UsageText.pieces(report, parts: StatusBarParts(), now: now, timeZone: utc)
-        #expect(pieces.contains(UsagePiece("week 100% → Sat 04:00", .critical)))
+        #expect(UsageText.pieces(report, parts: StatusBarParts()).contains(UsagePiece("50% of 1M", .warning)))
+        report.context?.percent = 75
+        #expect(UsageText.pieces(report, parts: StatusBarParts()).contains(UsagePiece("75% of 1M", .critical)))
     }
 
     @Test("Reset times: the time within a day, seconds away too; day and time within a week; the date beyond")
@@ -113,26 +95,22 @@ struct UsageTextTests {
         #expect(reset(in: 8 * 24 * 3600) == "Oct 24")
     }
 
-    @Test("A narrow bar folds effort and cost, the reset times, the window size, the style, the model; shares stay")
-    func folds() throws {
+    @Test("A narrow bar folds effort and cost, the window size, the style, the model; the share stays")
+    func folds() {
         var parts = StatusBarParts()
         parts.cost = true
-        let report = try usage()
-        let all = "Opus 5.5 (Concise) · high · 51% of 1M · 5h 12% → 18:00 · week 29% → Sat 04:00 · $1.84"
+        let report = usage()
+        let all = "Opus 5.5 (Concise) · high · 51% of 1M · $1.84"
         #expect(line(report, parts: parts, fold: .none) == all)
-        #expect(
-            line(report, parts: parts, fold: .effort)
-                == "Opus 5.5 (Concise) · 51% of 1M · 5h 12% → 18:00 · week 29% → Sat 04:00"
-        )
-        #expect(line(report, parts: parts, fold: .reset) == "Opus 5.5 (Concise) · 51% of 1M · 5h 12% · week 29%")
-        #expect(line(report, parts: parts, fold: .window) == "Opus 5.5 (Concise) · 51% · 5h 12% · week 29%")
-        #expect(line(report, parts: parts, fold: .style) == "Opus 5.5 · 51% · 5h 12% · week 29%")
-        #expect(line(report, parts: parts, fold: .model) == "51% · 5h 12% · week 29%")
+        #expect(line(report, parts: parts, fold: .effort) == "Opus 5.5 (Concise) · 51% of 1M")
+        #expect(line(report, parts: parts, fold: .window) == "Opus 5.5 (Concise) · 51%")
+        #expect(line(report, parts: parts, fold: .style) == "Opus 5.5 · 51%")
+        #expect(line(report, parts: parts, fold: .model) == "51%")
     }
 
     @Test("The tooltip has it all: model with style, tokens of the window, effort")
-    func toolTip() throws {
-        #expect(UsageText.toolTip(try usage()) == "Opus 5.5 (Concise) · 514.8K of 1M tokens · effort high")
+    func toolTip() {
+        #expect(UsageText.toolTip(usage()) == "Opus 5.5 (Concise) · 514.8K of 1M tokens · effort high")
         #expect(UsageText.toolTip(AgentUsage(model: "GPT-5.1")) == "GPT-5.1")
     }
 
@@ -156,16 +134,10 @@ struct UsageTextTests {
     }
 
     @Test("The Settings sample is the bar's")
-    func sample() throws {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = utc
-        let now = try date("2026-10-16T09:30:00Z")
+    func sample() {
         var parts = StatusBarParts()
         parts.cost = true
-        let line = plain(
-            UsageText.pieces(.sample(calendar: calendar, now: now), parts: parts, now: now, timeZone: utc)
-        )
-        #expect(line == "Opus 5.5 (Concise) · high · 51% of 1M · 5h 12% → 18:00 · week 29% → Mon 04:00 · $1.84")
+        #expect(line(.settingsSample, parts: parts) == "Opus 5.5 (Concise) · high · 51% of 1M · $1.84")
     }
 }
 
