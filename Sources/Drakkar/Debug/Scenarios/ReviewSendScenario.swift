@@ -8,11 +8,11 @@ import Foundation
 
 /// Review's Send with two claude tabs on your branch.
 ///
-/// A note on the branch's uncommitted change: Send is a split button that names the agent it goes to by its tab's
-/// title, `Send to ✻ New session 2`, and its ⌄ lists both agents under Send to, ✓ at that one, then Copy as markdown
+/// A note on the branch's uncommitted change: Send is a split button, `Send to ✻ claude`, whose tooltip names the
+/// agent it goes to by its tab's title, and its ⌄ lists both agents under Send to, ✓ at that one, then Copy as markdown
 /// and Clear notes. Picking the other sends the note to it at once: the window goes to its tab, its prompt gets the
-/// notes and Review's are gone, the last line of the panel with them, the panel staying. The next note's Send names
-/// that agent, and goes to it.
+/// notes and Review's are gone, the last line of the panel with them, the panel staying. The next note's Send
+/// goes to that agent.
 enum ReviewSendScenario {
     static let file = "app.py"
     static let committed = "alpha\nbeta\ngamma\n"
@@ -31,9 +31,9 @@ enum ReviewSendScenario {
             "Sources/DrakkarState/Review/ReviewStore.swift",
         ),
         summary:
-            "Send with two claude tabs on your branch is a split button naming its agent by its tab's title; its ⌄ "
-            + "lists both, ✓ at that one, and a pick sends the note to the other at once, its tab shown; the next "
-            + "Send names it"
+            "Send with two claude tabs on your branch is a split button, its tooltip naming the agent by its tab's "
+            + "title; its ⌄ lists both, ✓ at that one, and a pick sends the note to the other at once, its tab shown; "
+            + "the next Send goes to it"
     ) { s in
         let repo = try await s.prepare("Make shop with \(file), then change its third line, uncommitted") {
             let repo = try await s.disk.makeGitRepository("shop")
@@ -74,7 +74,7 @@ enum ReviewSendScenario {
             try s.check(send.hasMenu, "Send with its ⌄", got: "a plain button")
             let chosen = try s.found(review.targetAgent, "the agent Send names")
             let name = titles[try s.found(agents.firstIndex { $0 === chosen }, "one of the two claudes")]
-            try ScenarioCheckFailure.requireEqual(send.main.title, title(name), "Send's title")
+            try ScenarioCheckFailure.requireEqual(send.main.title, sendTitle, "Send's title")
             try s.check(
                 send.main.toolTip?.hasPrefix("Send the notes to \(AgentKind.claude.mark) \(name) in ") == true,
                 "the tooltip naming \(name) and the place",
@@ -121,17 +121,14 @@ enum ReviewSendScenario {
         try await writeNote(second, in: window, s: s)
         try await s.step("Click Send") {
             let send = try s.ui.finishButton(in: window)
-            try ScenarioCheckFailure.requireEqual(send.main.title, title(otherName), "Send's title")
+            try ScenarioCheckFailure.requireEqual(send.main.title, sendTitle, "Send's title")
             try s.user.press(send.main)
         } expect: {
             try requireSent(to: other, not: chosen, times: 2, in: project, s: s)
         }
     }
 
-    /// `Send to ✻ New session 2`.
-    private static func title(_ label: String) -> String {
-        "Send to \(AgentKind.claude.mark) \(label)"
-    }
+    private static let sendTitle = "Send to \(AgentKind.claude.mark) \(AgentKind.claude.name)"
 
     /// Clicks the line number of the changed line, types `text` in the note's editor and saves it.
     private static func writeNote(_ text: String, in window: NSWindow, s: ScenarioContext) async throws {

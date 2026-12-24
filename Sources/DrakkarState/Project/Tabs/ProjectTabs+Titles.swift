@@ -29,14 +29,6 @@ extension ProjectTabs {
         return same == 0 ? title : "\(title) \(same + 1)"
     }
 
-    /// `Fix login redirect…` of `Fix login redirect on expired session`: a title cut to `length` characters.
-    package static func shortened(_ title: String, to length: Int = 20) -> String {
-        guard title.count > length else { return title }
-        var kept = String(title.prefix(length - 1))
-        while kept.last?.isWhitespace == true { kept.removeLast() }
-        return kept + "…"
-    }
-
     /// The tooltip of a tab named after its workspace: the workspace and the session of its agent,
     /// `health-endpoint · Add /health endpoint`; `nil` for any other tab and before the session has a name.
     package func titleTip(of tab: TabModel) -> String? {

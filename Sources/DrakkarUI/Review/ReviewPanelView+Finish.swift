@@ -68,11 +68,9 @@ extension ReviewPanelView: WindowAskFirstDelegate {
         }
     }
 
-    /// `Send to ✻ claude`, `Send to ✻ claude · tests` among several.
     private var sendTitle: String {
-        guard let chosen = store.targetAgent else { return "" }
-        let named = store.sendAgents.count > 1 ? store.sendAgents.first { $0.pane === chosen } : nil
-        return "Send to \(chosen.kind.mark) " + (named?.shortLabel ?? chosen.kind.name)
+        guard let kind = store.targetAgent?.kind else { return "" }
+        return "Send to \(kind.mark) \(kind.name)"
     }
 
     private func sendHint(place: String, waitsFor server: String?) -> String? {
@@ -85,7 +83,7 @@ extension ReviewPanelView: WindowAskFirstDelegate {
     private func menuEntries(_ groups: [[ReviewFinishLine.Action]]) -> [MenuEntry] {
         guard let target = store.target else { return [] }
         var entries: [MenuEntry] = []
-        // Several agents can take the notes: Send names the one of them that had focus last.
+        // Several agents can take the notes: they go to the one of them that had focus last.
         if store.sendAgents.count > 1, footer.line?.main == .sendNotes {
             entries += [.header("SEND TO")] + sendItems.map(MenuEntry.item) + [.divider]
         }
@@ -96,7 +94,7 @@ extension ReviewPanelView: WindowAskFirstDelegate {
         return entries
     }
 
-    /// The running agents of the target, ✓ at the one Send names: a pick sends the notes to it.
+    /// The running agents of the target, ✓ at the one Send goes to: a pick sends the notes to it.
     private var sendItems: [MenuItem] {
         let chosen = store.targetAgent
         // A server that does not answer tells no live status: every dot is grey.
