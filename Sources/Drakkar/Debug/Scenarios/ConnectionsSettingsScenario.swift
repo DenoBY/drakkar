@@ -1148,7 +1148,8 @@ enum ConnectionsSettingsScenario {
         } expect: {
             try s.check(s.ui.showsText("BOUND TO", in: settings), "the Bound to heading", got: "not shown")
             let titles = s.ui.projectChoiceTitles(in: settings)
-            try s.check(titles.first == name, "the open project \(name) first", got: "\(titles)")
+            let top = [ConnectionsStore.allProjectsName, name]
+            try s.check(Array(titles.prefix(2)) == top, "All projects, then the open \(name)", got: "\(titles)")
             let scratch = ConnectionsStore.scratchName
             try s.check(!titles.contains(scratch), "no \(scratch): it gets every connection", got: "\(titles)")
             let item = try s.ui.menuItem(name, in: settings)

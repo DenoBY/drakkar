@@ -157,6 +157,14 @@ struct ConnectionReachTests {
         #expect(bindings.folder("acme") == ConnectionBinding(projects: [Self.primrose]))
         #expect(bindings.binding(of: "acme.landing") == ConnectionBinding(projects: [Self.primrose, Self.shop]))
         #expect(bindings.folder("primrose").isEmpty)
+        let left = ConnectionBindings(
+            folders: ["ops": ConnectionBinding(allProjects: true)],
+            connections: ["edge": ConnectionBinding(allProjects: true)]
+        ).renamed(
+            connections: [ConnectionRename(from: "tracker", to: "edge")],
+            folder: ConnectionRename(from: "empty", to: "ops")
+        )
+        #expect(left.isEmpty)
     }
 
     /// The snapshot with primrose.ZABBIX_TOKEN and primrose.ANTHROPIC_API_KEY in the folder primrose, and

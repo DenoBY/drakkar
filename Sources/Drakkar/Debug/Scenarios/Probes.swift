@@ -272,7 +272,7 @@ struct UIProbe {
     }
 
     /// The rows of the open ``ProjectChoiceMenu`` in `window` top to bottom, by their titles: the projects the filter
-    /// leaves, or `No projects match`, and Scratch or No project.
+    /// leaves, or `No projects match`, and All projects or No project.
     func projectChoiceTitles(in window: NSWindow) -> [String] {
         views(in: window).compactMap { $0 as? ProjectChoiceMenu }.flatMap(Self.subtree)
             .filter { $0.accessibilityRole() == .menuItem && !$0.isHiddenOrHasHiddenAncestor && Self.isOnScreen($0) }

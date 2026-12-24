@@ -232,6 +232,7 @@ package actor ConnectionsConfig {
         var live = try liveReplacingBroken(with: allowed)
         if shown == nil { try checkNaming(of: connection, live: live, allowed: allowed) }
         let wasUntouched = live.named(connection.name) == shown && allowed.named(connection.name) == shown
+        if shown == nil { try forgetLeftBindings(of: connection.name) }
         live.put(connection)
         try write(live, to: liveFile)
         guard wasUntouched else { return .waitsForAllow }
@@ -252,7 +253,7 @@ package actor ConnectionsConfig {
         guard let shown else {
             guard allowed.named(name) != nil else { throw .noSuchConnection(name) }
             allowed.removeAll { $0.name == name }
-            try write(allowed, to: allowedFile)
+            try write(allowed, to: allowedFile, bindings: allowedBindings().removing(connection: name))
             try changeRequests { $0.drop { $0.change.connection == name } }
             return
         }
@@ -334,11 +335,16 @@ package actor ConnectionsConfig {
             throw .nameProblem(problem)
         }
         let folder = ConnectionName.folder(of: newName)
-        try await relocate([ConnectionRename(from: name, to: newName)]) { layout in
-            guard folder != ConnectionName.folder(of: name) else { return }
-            if let folder, !layout.folders.contains(where: { $0.name == folder }) { layout.addFolder(folder) }
-            layout.move(.connection(newName), to: ConnectionListPlace(folder: folder))
-        }
+        let newFolder = folder.flatMap { folders.contains($0) ? nil : $0 }
+        try await relocate(
+            [ConnectionRename(from: name, to: newName)],
+            layout: { layout in
+                guard folder != ConnectionName.folder(of: name) else { return }
+                if let newFolder { layout.addFolder(newFolder) }
+                layout.move(.connection(newName), to: ConnectionListPlace(folder: folder))
+            },
+            bindings: { $0 = $0.removing(folder: newFolder) }
+        )
     }
 
     /// Gives connections new names with their values, keeping whether each was allowed, and changes the list.
@@ -682,6 +688,7 @@ package actor ConnectionsConfig {
             throw .folderProblem(problem)
         }
         guard let connection else {
+            try changeAllowedBindings { $0 = $0.removing(folder: name) }
             layout.addFolder(name)
             try write(live, to: liveFile, layout: layout)
             return []
@@ -694,10 +701,15 @@ package actor ConnectionsConfig {
             from: connection,
             to: ConnectionName.full(ConnectionName.short(of: connection), in: name)
         )
-        try await relocate([rename], freeing: freeing) { layout in
-            layout.addFolder(name)
-            layout.move(.connection(rename.to), to: ConnectionListPlace(folder: name))
-        }
+        try await relocate(
+            [rename],
+            freeing: freeing,
+            layout: { layout in
+                layout.addFolder(name)
+                layout.move(.connection(rename.to), to: ConnectionListPlace(folder: name))
+            },
+            bindings: { $0 = $0.removing(folder: name) }
+        )
         return [rename]
     }
 
@@ -810,6 +822,14 @@ package actor ConnectionsConfig {
 
     private static func keyed(_ binding: ConnectionBinding) -> ConnectionBinding {
         binding.keyed
+    }
+
+    // An edit of `connections.json` outside Drakkar takes a connection or a folder out and leaves its binding: whoever
+    // takes the name next would get the access the user gave the old one.
+    func forgetLeftBindings(of newName: String) throws(ConnectionsConfigError) {
+        let folders = currentLayout().folders.map(\.name)
+        let newFolder = ConnectionName.folder(of: newName).flatMap { folders.contains($0) ? nil : $0 }
+        try changeAllowedBindings { $0 = $0.removing(folder: newFolder, connection: newName) }
     }
 
     /// Changes the bindings the copy keeps, keeping what it allows.

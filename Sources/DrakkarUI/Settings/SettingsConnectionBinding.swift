@@ -168,15 +168,17 @@ struct ConnectionBoundRow: View {
 
     private var store: ConnectionsStore { model.app.connections }
 
-    /// The names of the projects its folder binds it to, empty for a folder's own row and outside folders.
-    private var fromFolder: [String] {
-        guard case .connection(let name) = target, let folder = ConnectionName.folder(of: name) else { return [] }
-        return store.bindingNames(of: store.snapshot.bindings.folder(folder))
+    private var folderBinding: ConnectionBinding {
+        guard case .connection(let name) = target, let folder = ConnectionName.folder(of: name) else { return .none }
+        return store.snapshot.bindings.folder(folder)
     }
+
+    /// The names of the projects its folder binds it to, empty for a folder's own row and outside folders.
+    private var fromFolder: [String] { store.bindingNames(of: folderBinding) }
 
     /// The names of its own projects beyond its folder's, none beyond a folder's all projects.
     private var own: [String] {
-        guard fromFolder != [ConnectionsStore.allProjectsName] else { return [] }
+        guard !folderBinding.allProjects else { return [] }
         let folder = Set(fromFolder)
         return store.bindingNames(of: store.binding(of: target)).filter { !folder.contains($0) }
     }

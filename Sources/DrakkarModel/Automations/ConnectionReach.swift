@@ -108,9 +108,11 @@ package struct ConnectionBindings: Sendable, Hashable {
         var connections = self.connections
         let moved = renames.compactMap { rename in connections.removeValue(forKey: rename.from).map { (rename.to, $0) }
         }
+        // A binding left under a name taken anew was of another connection.
+        for rename in renames { connections[rename.to] = nil }
         for (name, binding) in moved { connections[name] = binding }
         var folders = self.folders
-        if let folder, let binding = folders.removeValue(forKey: folder.from) { folders[folder.to] = binding }
+        if let folder { folders[folder.to] = folders.removeValue(forKey: folder.from) }
         return ConnectionBindings(folders: folders, connections: connections)
     }
 

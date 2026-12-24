@@ -222,8 +222,10 @@ struct ConnectionsConfigTests {
         #expect(await fixture.config.snapshot().entry(named: "logs")?.change == .removed)
         #expect(try await fixture.config.allowedConnection(named: "logs") == allowed)
 
+        try await fixture.config.bind(connection: "logs", to: ConnectionBinding(allProjects: true))
         try await fixture.config.allow("logs", shown: nil)
         #expect(await fixture.config.snapshot().entry(named: "logs") == nil)
+        #expect(await fixture.config.snapshot().bindings.isEmpty)
         await #expect(throws: ConnectionRefusal.noSuchConnection("logs")) {
             _ = try await fixture.config.allowedConnection(named: "logs")
         }

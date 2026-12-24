@@ -26,6 +26,8 @@ struct ConnectionFolderProjectsTests {
     private var liveFile: URL { temp.url.appending(path: ConnectionsConfig.fileName) }
     private var allowedFile: URL { temp.url.appending(path: ConnectionsConfig.allowedFileName) }
 
+    private let agent = AgentChangeAuthor(agent: .claude, place: "shop", savedAt: Date(timeIntervalSince1970: 0))
+
     private func ssh(_ name: String) -> Connection {
         Connection(name: name, kind: .ssh(SSHServer(host: "h", user: "u", key: .stored)))
     }
@@ -41,6 +43,39 @@ struct ConnectionFolderProjectsTests {
 
     private func json(_ file: URL) throws -> JSONValue {
         try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: file))
+    }
+
+    /// `tracker` and the folder primrose bound to all projects, then gone from `connections.json` by an edit outside
+    /// Drakkar, with nothing allowed under their names.
+    private func leaveBindings() async throws {
+        let all = ConnectionBinding(allProjects: true)
+        _ = try await config.saveFromForm(ssh("edge"), replacing: nil)
+        let left = try json(liveFile)
+        try await config.addFolder("primrose")
+        try await config.bind(folder: "primrose", to: all)
+        _ = try await config.ask(ssh("tracker"), by: agent)
+        try await config.bind(connection: "tracker", to: all)
+        try JSONEncoder().encode(left).write(to: liveFile)
+        let bindings = await config.snapshot().bindings
+        try #require(bindings.own("tracker").allProjects && bindings.folder("primrose").allProjects)
+    }
+
+    @Test("A name taken again starts bound to no one: by the form, an agent, a rename, a folder")
+    func leftBindings() async throws {
+        try await leaveBindings()
+        _ = try await config.saveFromForm(ssh("tracker"), replacing: nil)
+        #expect(await config.snapshot().binding(of: "tracker").isEmpty)
+        try await config.addFolder("primrose")
+        #expect(await config.snapshot().bindings.folder("primrose").isEmpty)
+    }
+
+    @Test("An agent's new connection and a rename take no binding left under the name")
+    func leftBindingsOfAgents() async throws {
+        try await leaveBindings()
+        _ = try await config.ask(ssh("tracker"), by: agent)
+        #expect(await config.snapshot().binding(of: "tracker").isEmpty)
+        try await config.rename("edge", to: "primrose.edge")
+        #expect(await config.snapshot().binding(of: "primrose.edge").isEmpty)
     }
 
     @Test("Bindings live in the copy alone, read back afresh, follow renames and go with what they bind")
