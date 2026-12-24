@@ -129,6 +129,8 @@ package final class WorkspaceSettingsForm {
     @ObservationIgnored private let edits: CopyListEditClock
     /// The read the form starts with.
     @ObservationIgnored private var initialRead: Task<Void, Never>?
+    @ObservationIgnored package private(set) var hasRead = false
+    @ObservationIgnored private var actionOnceRead: (() -> Void)?
     /// What `.drakkar/workspace/` holds and whether git tracks it, as last read.
     package private(set) var drakkarFolder = DrakkarFolderFiles()
     package private(set) var sharing: WorkspaceFileSharing = .committed
@@ -174,6 +176,17 @@ package final class WorkspaceSettingsForm {
     /// Waits for the read the form starts with, so the card first shows the list whole.
     package func firstRead() async {
         await initialRead?.value
+    }
+
+    /// Runs `action` after the first read, which the card may show before; of several asked meanwhile, the last.
+    package func onceRead(_ action: @escaping () -> Void) {
+        if hasRead { action() } else { actionOnceRead = action }
+    }
+
+    private func firstReadEnded() {
+        hasRead = true
+        actionOnceRead?()
+        actionOnceRead = nil
     }
 
     /// The settings the card shows, as last read.
@@ -353,6 +366,7 @@ package final class WorkspaceSettingsForm {
     }
 
     private func load() async {
+        defer { firstReadEnded() }
         guard let project else { return }
         async let teardowns: Void = readFailedTeardowns()
         // On this Mac the folder is kept out of git before the card says so.
