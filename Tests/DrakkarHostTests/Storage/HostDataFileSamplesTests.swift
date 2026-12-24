@@ -46,6 +46,7 @@ struct HostDataFileSamplesTests {
         .of("automation-mode.json") { AutomationPlaces(folder: $0).mode.stored },
         .of("automation-change-notices.json") { AutomationPlaces(folder: $0).changeNotices.stored },
         .of("automation-app-change-notices.json") { AutomationPlaces(folder: $0).appChangeNotices.stored },
+        .of("automation-change-requests.json") { AutomationPlaces(folder: $0).changeRequests.file },
         .of("automation-trashed.json") { AutomationPlaces(folder: $0).trashed.stored },
     ]
 
