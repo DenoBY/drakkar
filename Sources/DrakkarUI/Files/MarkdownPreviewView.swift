@@ -253,6 +253,7 @@ package final class MarkdownPreviewView: FlippedView, EditorMenuCommands, NSMenu
     /// the page is as tall as its text and has nothing else to scroll.
     func passScrollUp() {
         webView.passesScrollUp = true
+        scroller.isHidden = true
     }
 
     /// The wheel over the scroller scrolls the page under it.
