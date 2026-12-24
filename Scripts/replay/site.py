@@ -4,7 +4,7 @@ The project is SiteSample's bookmarks: every edit here applies to its files as t
 """
 MODEL = "Opus 5.5"
 PLAN = "Claude Max"
-LIMITS = {"five_hour": (23, 2.4), "seven_day": (41, 70)}
+LIMITS = {"five_hour": (62, 3.4), "seven_day": (41, 70)}
 
 HEALTH_TEST = '''import json
 import threading

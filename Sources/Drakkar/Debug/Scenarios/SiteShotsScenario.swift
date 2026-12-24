@@ -612,13 +612,12 @@ enum SiteShotsScenario {
             )
         }
         try await s.prepare(
-            "Settings: workspaces in ~/Projects/.worktrees, Scratch in ~/Projects/scratch, no limits, no notices in the window"
+            "Settings: workspaces in ~/Projects/.worktrees, Scratch in ~/Projects/scratch, no notices in the window"
         ) {
             project.showPlace(project)
             var settings = s.app.store.settings
             settings.worktreesFolder = worktreesFolder.path(percentEncoded: false)
             settings.scratch.folder = scratchFolder.path(percentEncoded: false)
-            settings.statusBarParts.limits = false
             // Notices go to the history: a stack in the corner would cover the pictures.
             for category in NoticeCategory.allCases { settings.notifications[category].inWindow = false }
             await s.app.store.appSettings.save(settings)

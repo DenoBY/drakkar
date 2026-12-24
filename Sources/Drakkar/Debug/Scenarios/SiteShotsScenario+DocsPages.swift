@@ -318,18 +318,11 @@ extension SiteShotsScenario {
 
     // MARK: - The status bar
 
-    /// validate-urls' claude in focus with the limits back in the status bar, while two new workspaces run their
-    /// setup: the corner says `2 tasks`.
     static func showStatusBar(_ site: Site, s: ScenarioContext) async throws {
         let window = site.window
         // The card of workspace-settings stays open until agent-worktrees closes it: a run without that one closes it
         // here, or its shade darkens the bar.
         try await closeWorkspaceSettings(site, s: s)
-        try await s.prepare("Settings › Agents: the user ticks 5h / week limits again") {
-            var settings = s.app.store.settings
-            settings.statusBarParts.limits = true
-            await s.app.store.appSettings.save(settings)
-        }
         try await focusAgent(of: .validation, site, s: s)
         let before = Set(site.project.workspaces.map(\.path))
         try await s.step("Press ⌘N twice (claude in a new workspace)", within: .seconds(30)) {
