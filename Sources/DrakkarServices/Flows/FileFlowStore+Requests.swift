@@ -31,6 +31,7 @@ extension FileFlowStore {
                 } else if !mustStayOff {
                     try? changeRequests { $0.drop { $0 == request } }
                 }
+                refresh()
                 throw error
             }
             return
