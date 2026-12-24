@@ -107,6 +107,17 @@ enum ScratchTabsScenario {
             run.send(.sessionStart, from: second)
             run.send(.userPromptSubmit, from: second)
         }
+        try await s.prepare("Its status line reports the model and the context") {
+            var usage = AgentUsage()
+            usage.model = "Opus 5.6"
+            usage.effort = "high"
+            usage.context = AgentUsage.Context(usedTokens: 220_000, windowSize: 1_000_000, percent: 22)
+            s.app.store.agentRuns.noteUsage(usage, ofAgent: second.agentID)
+        }
+        try await s.step("Look at the bar under the terminal: the model and the context of the tab in front") {
+        } expect: {
+            _ = try s.ui.label("Opus 5.6 · high · 22% of 1M", in: window, inside: try run.content())
+        }
         await s.shot("three-tabs", of: window)
     }
 

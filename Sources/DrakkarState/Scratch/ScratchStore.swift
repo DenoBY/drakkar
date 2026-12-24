@@ -21,6 +21,11 @@ package struct ScratchHistoryRow: Identifiable, Sendable, Hashable {
     }
 }
 
+@MainActor
+package protocol ScratchSignIns: AnyObject {
+    func isSignInExpired(on host: HostID) -> Bool
+}
+
 /// What the Scratch window answers about itself: the UI's controller of it, or a scenario's stand-in.
 package protocol ScratchWindowDelegate: AnyObject {
     /// Whether something over the window must be dealt with before it hides.
@@ -59,6 +64,7 @@ package final class ScratchStore {
     @ObservationIgnored weak var app: (any ScratchApp)? {
         didSet { servers.app = app }
     }
+    @ObservationIgnored package weak var signIns: (any ScratchSignIns)?
     @ObservationIgnored let services: StoreServices
     @ObservationIgnored let servers: ScratchServers
     /// True once the saved tabs are read: they would replace one opened before that.
@@ -343,14 +349,13 @@ package final class ScratchStore {
     ///   - kind: What the tab runs.
     ///   - host: Its machine; a window without tabs starts its next agent on that of the last agent's tab, also after
     ///     a relaunch.
-    ///   - waitsForSignIn: True for an agent on a server whose sign-in expired: it starts once that is signed in again.
     /// - Returns: The tab.
     @discardableResult
-    package func newTab(_ kind: ScratchTabKind, on host: HostID?, waitsForSignIn: Bool = false) -> ScratchTab {
+    package func newTab(_ kind: ScratchTabKind, on host: HostID?) -> ScratchTab {
         if kind == .agent { agentTabOpened(on: host) }
         let tab = ScratchTab(kind: kind, machine: host, store: self)
         tabs.append(tab)
-        if waitsForSignIn { tab.waitForSignIn() } else { tab.begin(kind == .shell ? .shell : .newSession) }
+        tab.begin(kind == .shell ? .shell : .newSession)
         activate(tab)
         app?.scheduleSave()
         return tab

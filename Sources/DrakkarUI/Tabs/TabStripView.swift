@@ -557,16 +557,11 @@ package final class TabStripView: Surface {
         let programs =
             project.tabState.askBeforeClosingRunningPane
             ? project.tabState.runningPrograms(in: tab, foregrounds: pool.foregrounds.known(in: [tab])) : nil
-        let closeHint =
-            if tab.isBusy {
-                "Asks first: its agent is busy"
-            } else if let programs {
-                "Asks first: \(RunningPrograms.phrase(programs)) \(programs.count == 1 ? "is" : "are") running"
-            } else if isWorkspace {
-                "The workspace stays in the sidebar; click it to continue a session or open a new tab"
-            } else {
-                "Closes without asking"
-            }
+        let quietHint =
+            isWorkspace
+            ? "The workspace stays in the sidebar; click it to continue a session or open a new tab"
+            : "Closes without asking"
+        let closeHint = RunningPrograms.askingHint(isAgentBusy: tab.isBusy, programs: programs) ?? quietHint
         // Close pane's key closes the focused pane of the tab in front: this tab only when it is that tab
         // and has one pane.
         let keyClosesTab = project.activeTab === tab && tab.orderedPanes.count == 1

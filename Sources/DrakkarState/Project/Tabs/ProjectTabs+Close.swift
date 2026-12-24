@@ -268,11 +268,8 @@ extension ProjectTabs {
             let left: ProjectDialog? = request.paneID == nil && !request.tabIDs.isEmpty ? .close(request) : nil
             delegate?.dialog = left
             if left == nil { return request.forgetting }
-        case .closeTabs(var request)
-        where request.tabs.contains { $0.tabID == tab.id } || request.then?.tabIDs.contains(tab.id) == true:
-            request.tabs.removeAll { $0.tabID == tab.id }
-            request.then?.tabIDs.removeAll { $0 == tab.id }
-            if request.then?.tabIDs.isEmpty == true { request.then = nil }
+        case .closeTabs(var request) where request.names(tab.id):
+            request.leaveOut(tab.id)
             delegate?.dialog = request.tabs.isEmpty ? request.then.map { .close($0) } : .closeTabs(request)
         default:
             break

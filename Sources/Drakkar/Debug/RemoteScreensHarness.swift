@@ -534,7 +534,10 @@ final class RemoteScreensHarness {
         guard let tab = store.scratch.activeTab else { return }
         switch state {
         case "remote-scratch-nosign":
-            let waiting = store.scratch.newTab(.agent, on: HostID(rawValue: "dev-1"), waitsForSignIn: true)
+            let expired = ExpiredSignIns()
+            held.append(expired)
+            store.scratch.signIns = expired
+            let waiting = store.scratch.newTab(.agent, on: HostID(rawValue: "dev-1"))
             model.tabs[waiting.id] = ScratchTabServer(name: "dev-1")
         case "remote-scratch-reconnecting":
             store.scratch.newTab(.shell, on: nil)
@@ -568,6 +571,11 @@ final class RemoteScreensHarness {
             }
         }
     }
+}
+
+@MainActor
+private final class ExpiredSignIns: ScratchSignIns {
+    func isSignInExpired(on host: HostID) -> Bool { true }
 }
 
 /// Machines that answer nothing: the harness sets every stage itself.

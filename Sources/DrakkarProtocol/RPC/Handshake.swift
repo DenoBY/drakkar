@@ -120,8 +120,9 @@ package struct InitializeResult: Codable, Hashable, Sendable {
     /// The login shell of the host's user, which a terminal of no program runs there; `nil` from a host that does not
     /// tell.
     package var shell: String?
-    /// The folder a Scratch agent the host launches starts its new sessions in (`agent.run` makes it); `nil` from a
-    /// host that launches no agents of its own, such as this Mac's, whose window keeps its own.
+    /// The folder the agents and terminals of Scratch start in on the host, which makes it as the first of them does
+    /// (`agent.run`, `terminal.open`); `nil` from a host that launches no agents of its own, such as this Mac's, whose
+    /// window keeps its own.
     package var scratch: String?
 
     package init(

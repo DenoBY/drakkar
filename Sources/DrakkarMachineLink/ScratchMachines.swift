@@ -10,7 +10,7 @@ import Observation
 /// An agent's tab on a server whose Claude sign-in expired opens without starting, and starts once that server is
 /// signed in again.
 @MainActor
-package final class ScratchMachines: ScratchMachineDelegate {
+package final class ScratchMachines: ScratchMachineDelegate, ScratchSignIns {
     package let model: ScratchMachineModel
     private weak var app: AppStore?
     private weak var machines: ServerMachines?
@@ -20,6 +20,7 @@ package final class ScratchMachines: ScratchMachineDelegate {
         self.machines = machines
         model = ScratchMachineModel(machines: machines.model)
         model.delegate = self
+        app.scratch.signIns = self
         follow()
     }
 
@@ -34,14 +35,18 @@ package final class ScratchMachines: ScratchMachineDelegate {
                 return
             }
             guard let host = app.machines.server(named: name)?.hostId else { return }
-            let expired = Self.isSignInExpired(machines.model.machine(named: name)?.health)
-            app.scratch.newTab(kind, on: HostID(rawValue: host), waitsForSignIn: expired && kind == .agent)
+            app.scratch.newTab(kind, on: HostID(rawValue: host))
         case .signIn(let name):
             machines.model.perform(.signIn(name))
         }
     }
 
     // MARK: - From the store and the machines
+
+    package func isSignInExpired(on host: HostID) -> Bool {
+        let name = app?.machines.serverName(of: host)
+        return Self.isSignInExpired(name.flatMap { machines?.model.machine(named: $0) }?.health)
+    }
 
     /// Shows what the store and the machines tell now, and again whenever that changes.
     private func follow() {

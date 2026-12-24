@@ -75,11 +75,8 @@ extension ScratchStore {
 
     func dropFromDialog(_ id: UUID) {
         switch dialog {
-        case .closeTabs(var request)
-        where request.tabs.contains { $0.tabID == id } || request.then?.tabIDs.contains(id) == true:
-            request.tabs.removeAll { $0.tabID == id }
-            request.then?.tabIDs.removeAll { $0 == id }
-            if request.then?.tabIDs.isEmpty == true { request.then = nil }
+        case .closeTabs(var request) where request.names(id):
+            request.leaveOut(id)
             dialog = request.tabs.isEmpty ? request.then.map(ScratchDialog.close) : .closeTabs(request)
         case .close(var request) where request.tabIDs.contains(id):
             request.tabIDs.removeAll { $0 == id }

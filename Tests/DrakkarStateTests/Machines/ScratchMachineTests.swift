@@ -151,20 +151,29 @@ struct ScratchMachineTests {
         #expect(await eventually { terminals.closed.withLock { $0 } == [TerminalSessionID(rawValue: "s-1")] })
     }
 
-    @Test("An agent's tab that waits for a sign-in starts nothing until it is tried again")
+    @Test(
+        "An agent of a server whose sign-in expired starts once that is fine, however its tab opened; a shell at once"
+    )
     func waitsForSignIn() async throws {
         let log = HostCallLog()
         let fixture = try await fixture(log: log)
-        let tab = fixture.scratch.newTab(.agent, on: fixture.host, waitsForSignIn: true)
+        let signIns = PlayedSignIns()
+        fixture.scratch.signIns = signIns
+        let runs = { log.sent.count { $0.method == RPCMethod.agentRun.name } }
+        fixture.scratch.agentTabOpened(on: fixture.host)
+        fixture.scratch.show()
+        let tab = try #require(fixture.scratch.activeTab)
         #expect(tab.waitsForSignIn)
         #expect(tab.status == .error)
-        fixture.scratch.show()
         #expect(tab.pane == nil)
-        #expect(!log.sent.contains { $0.method == RPCMethod.agentRun.name })
+        let shell = fixture.scratch.newTab(.shell, on: fixture.host)
+        #expect(await eventually { shell.screen == .running })
+        #expect(runs() == 0)
 
+        signIns.isExpired = false
         tab.retry()
         #expect(!tab.waitsForSignIn)
-        #expect(await eventually { log.sent.contains { $0.method == RPCMethod.agentRun.name } })
+        #expect(await eventually { runs() == 1 })
     }
 
     @Test("A shell on a silent server says it is not connected; Try again waits for the server once more")
@@ -287,4 +296,11 @@ private final class ScratchRequests: ScratchMachineDelegate {
     var asked: [ScratchMachineRequest] = []
 
     func perform(_ request: ScratchMachineRequest) { asked.append(request) }
+}
+
+@MainActor
+private final class PlayedSignIns: ScratchSignIns {
+    var isExpired = true
+
+    func isSignInExpired(on host: HostID) -> Bool { isExpired }
 }

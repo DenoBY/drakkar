@@ -459,6 +459,7 @@ enum SiteShotsScenario {
         },
         Shot(id: "scratch", seconds: 14, in: \.scratch) { site, s in
             try await openScratch(site, s: s)
+            try await openShellBesideScratchAgent(site, s: s)
             try await askInScratch(scratchHistory, site, s: s)
         } play: { site, s in
             try await pause(1)
@@ -1515,6 +1516,22 @@ enum SiteShotsScenario {
             // Its bar says the mode the Scratch settings give, manual by default, in place of the shortcuts.
             let ready = screen.contains("? for shortcuts") || screen.contains("mode on")
             try s.check(ready, "claude at its prompt", got: s.tail(screen))
+        }
+    }
+
+    private static func openShellBesideScratchAgent(_ site: Site, s: ScenarioContext) async throws {
+        let scratch = s.app.store.scratch
+        try await s.step("Press ⌘T in Scratch and pick Shell", within: .seconds(30)) {
+            try s.user.press("t", .command, in: site.scratch)
+            s.user.pressInFocus("2", [], in: site.scratch)
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(scratch.tabs.map(\.kind), [.agent, .shell], "the tabs of Scratch")
+            try s.check(scratch.activeTab?.pane?.command != nil, "the shell running", got: "nothing")
+        }
+        try await s.step("Press ⇧⌘[: back on claude") {
+            try s.user.press("{", .command, in: site.scratch)
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(scratch.activeTab?.kind, .agent, "the tab in front")
         }
     }
 

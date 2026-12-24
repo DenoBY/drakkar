@@ -333,6 +333,19 @@ struct ScratchTabsTests {
         #expect(tab.didNotStartTitle == "shell didn't start")
     }
 
+    @Test("A shell whose folder went since opens in the folder of the settings")
+    func shellFolderGone() async throws {
+        let gone = URL(filePath: "/gone/", directoryHint: .isDirectory)
+        let tab = ScratchTabRecord(id: UUID(), kind: .shell, folder: gone)
+        let fixture = try await fixture(
+            settings: ScratchSettings(folder: "/notes"),
+            saved: ScratchState(tabs: [tab], activeTab: tab.id)
+        )
+        fixture.scratch.show()
+        let pane = try await fixture.started(fixture.scratch.activeTab)
+        #expect(pane.directory.path(percentEncoded: false).hasPrefix("/notes"))
+    }
+
     @Test("claude typed in a shell shows its status there, keeps out of the history and leaves a shell again")
     func typedAgent() async throws {
         let fixture = try await fixture()
@@ -367,6 +380,23 @@ struct ScratchTabsTests {
         let back = try await fixture.started(fixture.scratch.activeTab)
         #expect(back.kind == .shell)
         #expect(!back.isInShell)
+    }
+
+    @Test("What an agent reports of its model and context is its own tab's, and goes once it ends")
+    func usage() async throws {
+        let fixture = try await fixture()
+        let first = try await fixture.newTab(.agent)
+        let second = try await fixture.newTab(.agent)
+        var usage = AgentUsage()
+        usage.model = "Opus 5.6"
+        usage.context = AgentUsage.Context(usedTokens: 220_000, windowSize: 1_000_000, percent: 22)
+        fixture.app.agentRuns.noteUsage(usage, ofAgent: first.pane.agentID)
+        #expect(first.pane.usage == usage)
+        #expect(second.pane.usage == nil)
+
+        fixture.send(.sessionStart, from: first.pane)
+        fixture.scratch.paneExited(first.pane, code: 0)
+        #expect(first.pane.usage == nil)
     }
 
     // MARK: - What the user sees

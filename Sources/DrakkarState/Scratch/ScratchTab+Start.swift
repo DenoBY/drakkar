@@ -18,12 +18,6 @@ extension ScratchTab {
         begin(.newSession)
     }
 
-    /// Holds the tab's new session until its server is signed in again; ``retry()`` starts it.
-    func waitForSignIn() {
-        lastRequest = .newSession
-        startFailure = .signInExpired
-    }
-
     /// Asks for the start that did not work again.
     package func retry() {
         begin(lastRequest)
@@ -45,6 +39,11 @@ extension ScratchTab {
         stopProgram()
         lastRequest = request
         startFailure = nil
+        if kind == .agent, let machine, store?.signIns?.isSignInExpired(on: machine) == true {
+            preparingID = nil
+            startFailure = .signInExpired
+            return
+        }
         let id = UUID()
         preparingID = id
         Task { [weak self] in
@@ -172,7 +171,12 @@ extension ScratchTab {
         guard let store else { return nil }
         let program: Target.Program = kind == .shell ? .shell : .agent(.new(sessionID: UUID()))
         let ownFolder = kind == .shell ? folder : nil
-        guard let host else { return Target(program: program, folder: ownFolder ?? store.folderFromSettings) }
+        guard let host else {
+            if let ownFolder, await store.folderIsReady(ownFolder) != false {
+                return Target(program: program, folder: ownFolder)
+            }
+            return Target(program: program, folder: store.folderFromSettings)
+        }
         switch await store.servers.reach(host) {
         case .gone: return Target(program: program, folder: store.folderFromSettings)
         case .silent: return nil

@@ -149,11 +149,10 @@ final class ScratchTabStrip {
     }
 
     private func closeHint(of tab: ScratchTab) -> String {
-        if tab.isBusy { return "Asks first: its agent is busy" }
         let known = foregrounds.known(in: tab.pane.map { [$0] } ?? [])
-        guard scratch.askBeforeClosingRunningPane, let programs = scratch.runningPrograms(in: tab, foregrounds: known)
-        else { return "Closes without asking" }
-        return "Asks first: \(RunningPrograms.phrase(programs)) \(programs.count == 1 ? "is" : "are") running"
+        let programs =
+            scratch.askBeforeClosingRunningPane ? scratch.runningPrograms(in: tab, foregrounds: known) : nil
+        return RunningPrograms.askingHint(isAgentBusy: tab.isBusy, programs: programs) ?? "Closes without asking"
     }
 }
 

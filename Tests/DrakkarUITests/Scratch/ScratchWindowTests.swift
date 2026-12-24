@@ -1,4 +1,5 @@
 import AppKit
+import DrakkarCore
 import DrakkarModel
 import DrakkarState
 import Foundation
@@ -122,7 +123,19 @@ struct ScratchWindowTests {
         }
         #expect(shown() == [folder, "zsh"])
 
+        var usage = AgentUsage()
+        usage.model = "Opus 5.6"
+        usage.effort = "high"
+        usage.context = AgentUsage.Context(usedTokens: 220_000, windowSize: 1_000_000, percent: 22)
+        bar.show(ScratchStatusBar.Content(folder: folder, usage: (usage, StatusBarParts())))
+        bar.layoutSubtreeIfNeeded()
+        #expect(shown() == [folder, "Opus 5.6 · high · 22% of 1M"])
         bar.frame.size.width = 200
+        bar.needsLayout = true
+        bar.layoutSubtreeIfNeeded()
+        #expect(shown().last?.contains("22%") == true)
+
+        bar.show(ScratchStatusBar.Content(folder: folder, shell: "zsh"))
         bar.needsLayout = true
         bar.layoutSubtreeIfNeeded()
         #expect(shown().last == "zsh")
