@@ -27,7 +27,7 @@ find .build/logs -name 'swift-*.log' -mtime +2 -delete
 swift "$@" >"$log" 2>&1
 code=$?
 
-shown=$(grep -E '(^|: )(fatal )?(error|warning): |^✘|^↳' "$log" | grep -v '^✘ Test run with' | awk '!seen[$0]++')
+shown=$(grep -E '(^|: )(fatal )?(error|warning): |^✘|^↳' "$log" | grep -vE '^✘ Test run with|^↳ (Testing Library Version|Target Platform): ' | awk '!seen[$0]++')
 if [ -n "$shown" ]; then
     printf '%s\n' "$shown" | head -n "$most_lines" | cut -c "1-$most_columns"
     count=$(printf '%s\n' "$shown" | wc -l | tr -d ' ')
