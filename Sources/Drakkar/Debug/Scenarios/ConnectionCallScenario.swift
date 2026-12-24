@@ -170,7 +170,7 @@ enum ConnectionCallScenario {
             let saved = try s.found(entry, "Tracker check among the automations")
             try s.check(saved.allowRequest != nil, "the row waits for Allow", got: "allowed")
             try ScenarioCheckFailure.requireEqual(
-                s.app.store.automations.author(of: saved)?.agent,
+                saved.asked?.author.agent,
                 .claude,
                 "the agent the yellow block names"
             )

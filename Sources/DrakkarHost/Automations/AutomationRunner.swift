@@ -346,9 +346,7 @@ package actor AutomationRunner {
 
     private func consider(_ entry: AutomationEntry, clock: any FiringZone) async {
         guard let automation = entry.automation else { return }
-        if case .waitsForAllow(let request) = entry.status {
-            await tellOfChange(automation, hash: request.hash)
-        }
+        for waiting in entry.news { await tell(waiting, of: automation) }
         guard automation.schedule != .manual else { return }
         let now = parts.now()
         let firing: AutomationFiring
@@ -429,11 +427,18 @@ package actor AutomationRunner {
         return run
     }
 
-    /// Tells once of each changed version, unless a window is there to tell it.
-    private func tellOfChange(_ automation: Automation, hash: String) async {
-        guard places.changeNotices.read()[automation.id] != hash else { return }
+    /// Tells once of what waits for the user, unless a window is there to tell it.
+    private func tell(_ waiting: AutomationNews, of automation: Automation) async {
+        guard places.changeNotices.read()[waiting.id] != waiting.version else { return }
+        let title =
+            switch waiting {
+            case .changed: "\(automation.name) changed"
+            case .asked(let asked):
+                AgentRequestText(asked.isNew ? .add : .change, "automation")
+                    .title(by: asked.author.agent, of: automation.name)
+            }
         do throws(AutomationStoreError) {
-            try places.changeNotices.update { $0[automation.id] = hash }
+            try places.changeNotices.update { $0[waiting.id] = waiting.version }
         } catch {
             parts.log.error("The notices' file failed", error: error)
             return
@@ -443,7 +448,7 @@ package actor AutomationRunner {
                 at: Timestamp(parts.now()),
                 kind: .approval,
                 subject: HostNotice.subject(ofAutomation: automation.id),
-                title: "\(automation.name) changed",
+                title: title,
                 body: "It waits for Allow."
             )
         )
@@ -451,7 +456,7 @@ package actor AutomationRunner {
         await parts.banners(
             AutomationBanner(
                 category: .needsYou,
-                title: "\(automation.name) changed",
+                title: title,
                 body: "It waits for Allow.",
                 notice: automation.id
             )

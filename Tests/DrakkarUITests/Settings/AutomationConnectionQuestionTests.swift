@@ -78,7 +78,6 @@ private struct PageRig {
             launchAgent: agent,
             isFromApp: false,
             usesStandardFolder: false,
-            agentChanges: AgentChangeLog(folder: folder),
             toldChanges: folder.automationToldLog,
             sessionFolder: AutomationSessionFolder(folder: folder),
             home: bench.base

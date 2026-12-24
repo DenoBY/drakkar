@@ -50,6 +50,7 @@ struct AutomationFolderReader: Sendable {
         let approvals = places.approvals.read()
         let ticks = places.ticks.read()
         let times = places.schedule.read()
+        let requests = places.changeRequests.read()
         var scans = folderNames().map(scan)
         let duplicates = markDuplicates(&scans, approvals: approvals)
         return scans.map { scan in
@@ -65,7 +66,9 @@ struct AutomationFolderReader: Sendable {
                     hash: scan.hash,
                     isEnabled: id.map(ticks.contains) == true && !duplicates.contains(scan.slug),
                     lastRun: id.flatMap { times[$0].lastRun },
-                    enabledAt: id.flatMap(ticks.moment(of:))
+                    enabledAt: id.flatMap(ticks.moment(of:)),
+                    asked: duplicates.contains(scan.slug)
+                        ? nil : id.flatMap { requests[$0] }.flatMap { asked($0, of: scan) }
                 ),
                 contents: scan.contents,
                 holdsPermission: holdsPermission
@@ -179,6 +182,89 @@ struct AutomationFolderReader: Sendable {
             return .broken(reason: "Project not found: \(project)")
         }
         return .runnable
+    }
+
+    private static let shownTextLimit = 1 << 20
+
+    /// What `request` asks of the folder as it is now; `nil` when it changes nothing, and for a new automation whose
+    /// folder changed since the agent saved it, which is a change like any other.
+    private func asked(_ request: AutomationChangeRequest, of scan: Scan) -> AutomationAsked? {
+        guard let current = scan.automation, let contents = scan.contents, let parts = scan.parts, let hash = scan.hash
+        else { return nil }
+        let runs = runItems(of: current, parts: parts, contents: contents)
+        func asked(
+            _ automation: Automation,
+            _ allow: AutomationAllowRequest,
+            texts: [AutomationTextChange] = [],
+            problem: String?
+        ) -> AutomationAsked {
+            AutomationAsked(
+                id: request.id,
+                author: request.author,
+                agentID: request.change.agentID,
+                automation: automation,
+                request: allow,
+                texts: texts,
+                problem: problem
+            )
+        }
+        switch request.change.kind {
+        case .add(let added):
+            guard added == hash else { return nil }
+            let allow = self.request(hash: hash, parts: parts, runs: runs, allowed: nil)
+            return asked(current, allow, problem: scan.problem)
+        case .save(let edit):
+            let automation = edit.settings(over: current) ?? current
+            var then = contents.laying(edit)
+            if automation != current, let settings = try? automation.encoded() {
+                then.put(
+                    settings,
+                    path: Automation.fileName,
+                    executable: contents.isExecutable(Automation.fileName) ?? false
+                )
+            }
+            guard let laid = try? then.hashParts(), laid != parts else { return nil }
+            let works = AutomationApprovals.Allowed(
+                hash: hash,
+                slug: scan.slug,
+                files: parts.files.map { .init(path: $0.path, executable: $0.executable, digest: $0.digest) },
+                runs: runs
+            )
+            let allow = self.request(
+                hash: SHA256Digest.hex(of: Data(laid.approvalText.utf8)),
+                parts: laid,
+                runs: runItems(of: automation, parts: laid, contents: then),
+                allowed: works
+            )
+            return asked(
+                automation,
+                allow,
+                texts: texts(of: edit, in: scan.slug),
+                problem: contentProblem(then, automation: automation)
+            )
+        }
+    }
+
+    private func texts(of edit: AutomationEdit, in slug: String) -> [AutomationTextChange] {
+        edit.files.compactMap { file in
+            guard case .write(let path, let data, _) = file, data.count <= Self.shownTextLimit,
+                let new = String(bytes: data, encoding: .utf8)
+            else { return nil }
+            let url = places.automation(slug).appending(path: path, directoryHint: .notDirectory)
+            let old: String
+            if AutomationDisk.mode(of: url) == nil {
+                old = ""
+            } else {
+                let read = AutomationDisk.readRegularFile(
+                    atPath: url.path(percentEncoded: false),
+                    limit: Self.shownTextLimit
+                )
+                guard let text = read.flatMap({ String(bytes: $0, encoding: .utf8) }) else { return nil }
+                old = text
+            }
+            let change = AutomationTextChange(path: path, from: old, to: new)
+            return change.added.isEmpty && change.removed.isEmpty ? nil : change
+        }
     }
 
     private func request(

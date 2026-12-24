@@ -169,6 +169,10 @@ extension AutomationsPage {
                 runningSince: running.startedAt
             )
         }
+        if entry.asked != nil {
+            let words = "change waits for Allow"
+            return AutomationRowState(dot: .waiting, line: words, word: words, tone: .waiting)
+        }
         // Without the cause: the dot on Tools and the connection's group there name it.
         if !missingConnections.isEmpty {
             return AutomationRowState(dot: .error, line: "failed", word: "failed", tone: .error)
@@ -581,25 +585,40 @@ extension AutomationsPage {
         return String(value.dropFirst(2).dropLast())
     }
 
-    /// The first words of the yellow block.
-    ///
-    /// - Parameters:
-    ///   - request: What waits.
-    ///   - author: The agent that saved it through Drakkar's tools; `nil` when anything else changed it.
-    /// - Returns: The words.
-    static func allowHead(_ request: AutomationAllowRequest, author: AgentChangeAuthor? = nil) -> String {
+    static func allowHead(_ request: AutomationAllowRequest) -> String {
         let then = "It runs only after you allow it:"
-        if author != nil {
-            return "An agent \(request.isNewAutomation ? "created" : "changed") this automation. \(then)"
-        }
         return request.isNewAutomation
-            ? "This automation is new on this Mac. \(then)"
-            : "This automation changed. \(then)"
+            ? "This automation is new on this Mac. \(then)" : "This automation changed. \(then)"
     }
 
-    /// The muted line of a yellow block naming the agent that changed it: `Claude Code in billing · Today 11:02`.
-    static func authorLine(_ author: AgentChangeAuthor, now: Date, calendar: Calendar = .current) -> String {
-        "\(author.agent.productName) in \(author.place) · \(runDate(author.savedAt, now: now, calendar: calendar))"
+    static func requestRows(_ asked: AutomationAsked, over entry: AutomationEntry, home: URL?) -> [AllowRow] {
+        if asked.isNew { return allowRows(asked.request, home: home) }
+        let texts = Set(asked.texts.map(\.path))
+        var request = asked.request
+        request.changes.removeAll { Automation.isSettingsFile($0.path) || texts.contains($0.path) }
+        return differences(in: request, home: home)
+            + settingRows(from: entry.automation, to: asked.automation)
+            + asked.texts.flatMap { text in
+                [(text.added, AllowRow.Group.added), (text.removed, .removed)].compactMap { lines, group in
+                    lines.isEmpty ? nil : AllowRow("\(text.path)\n\(lines.joined(separator: "\n"))", in: group)
+                }
+            }
+    }
+
+    private static func settingRows(from old: Automation?, to new: Automation) -> [AllowRow] {
+        let shownByRuns: Set<String> = ["id", "tools", "project", "run_first", "run_after"]
+        let was = old?.fields ?? [:]
+        let now = new.fields
+        return Set(was.keys).union(now.keys).subtracting(shownByRuns).sorted().compactMap { key in
+            guard was[key] != now[key], let value = now[key] ?? was[key] else { return nil }
+            let label = key.replacing("_", with: " ")
+            let isAdded = now[key] != nil
+            let words =
+                if key == "when" { scheduleText(new.schedule) } else if let text = value.stringValue { text } else {
+                    value.intValue.map(String.init) ?? ""
+                }
+            return AllowRow("\(label) \(words)", in: isAdded ? .added : .removed)
+        }
     }
 
     /// The lines of the yellow block: what differs from the version last allowed, in its groups, as what was allowed
@@ -611,6 +630,12 @@ extension AutomationsPage {
     static func allowRows(_ request: AutomationAllowRequest, home: URL?) -> [AllowRow] {
         let items = request.runs.map(\.item)
         if request.isNewAutomation { return runRows(items, commands: commands(of: items), in: .added, home: home) }
+        let rows = differences(in: request, home: home)
+        return rows.isEmpty ? runRows(items, commands: commands(of: items), in: nil, home: home) : rows
+    }
+
+    private static func differences(in request: AutomationAllowRequest, home: URL?) -> [AllowRow] {
+        let items = request.runs.map(\.item)
         let changed = Set(request.changes.map(\.path))
         let kept = request.runs.filter { !$0.isNew && namesFile($0.item) && changed.contains($0.item.value) }
         let added = request.runs.filter(\.isNew).map(\.item)
@@ -619,8 +644,7 @@ extension AutomationsPage {
         let now = commands(of: items)
         let before = commands(of: items.filter { item in !added.contains(item) } + request.removedRuns)
         let commandsChanged = !same(now, before)
-        let rows =
-            runRows(added, commands: commandsChanged && now != .off ? now : nil, in: .added, home: home)
+        return runRows(added, commands: commandsChanged && now != .off ? now : nil, in: .added, home: home)
             + files.filter { $0.kind == .added }.map { AllowRow($0.path, in: .added) }
             + runRows(
                 request.removedRuns,
@@ -631,7 +655,6 @@ extension AutomationsPage {
             + files.filter { $0.kind == .removed }.map { AllowRow($0.path, in: .removed) }
             + runRows(kept.map(\.item), commands: nil, in: .changed, home: home)
             + files.filter { $0.kind == .changed }.map { AllowRow($0.path, in: .changed) }
-        return rows.isEmpty ? runRows(items, commands: now, in: nil, home: home) : rows
     }
 
     /// The rows of `items` in `group`, every command left out but for one row of `commands`, which goes where the

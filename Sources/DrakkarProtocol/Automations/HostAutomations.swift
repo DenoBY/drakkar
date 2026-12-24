@@ -47,12 +47,6 @@ package struct HostAutomations: AutomationStore {
         try await call(.create(automation: automation, prompt: prompt), as: AutomationEntry.self)
     }
 
-    package func propose(_ automation: Automation, prompt: String) async throws(AutomationStoreError)
-        -> AutomationEntry
-    {
-        try await call(.propose(automation: automation, prompt: prompt), as: AutomationEntry.self)
-    }
-
     package func edit(_ slug: String, shown: String?, edits: [AutomationFolderEdit]) async throws(AutomationStoreError)
         -> AutomationEntry
     {
@@ -61,6 +55,20 @@ package struct HostAutomations: AutomationStore {
 
     package func allow(_ slug: String, shown: String) async throws(AutomationStoreError) -> AutomationEntry {
         try await call(.allow(slug: slug, shown: shown), as: AutomationEntry.self)
+    }
+
+    package func allowRequest(_ id: UUID, in slug: String, shown: String) async throws(AutomationStoreError)
+        -> AutomationEntry
+    {
+        try await call(.allowRequest(slug: slug, request: id, shown: shown), as: AutomationEntry.self)
+    }
+
+    package func declineRequest(_ id: UUID, in slug: String) async throws(AutomationStoreError) -> AutomationDeletion? {
+        try await call(.declineRequest(slug: slug, request: id), as: AutomationDeletion?.self)
+    }
+
+    package func followRenames(_ renames: [ConnectionRename], in slug: String) async throws(AutomationStoreError) {
+        _ = try await call(.followRenames(slug: slug, renames: renames), as: Empty.self)
     }
 
     package func setEnabled(_ isEnabled: Bool, for id: UUID) async throws(AutomationStoreError) {
@@ -227,15 +235,7 @@ package struct HostAutomations: AutomationStore {
         try? await call(.sessionInUse(run: run, session: session), as: Bool.self)
     }
 
-    // MARK: - Authors and changes told
-
-    /// Who saved each of `versions` (the hash of each automation) through the tools of the host's agents, for those
-    /// an agent saved as they are; none when the host did not answer.
-    package func authors(of versions: [UUID: String]) async -> [UUID: AgentChangeAuthor] {
-        let asked = versions.map { AutomationVersion(id: $0.key, hash: $0.value) }
-        let notes = (try? await call(.authors(versions: asked), as: [AutomationAuthorNote].self)) ?? []
-        return Dictionary(notes.map { ($0.id, $0.author) }) { first, _ in first }
-    }
+    // MARK: - Changes told
 
     /// Which of `versions` (the hash of each automation) the user was told of already; `nil` when the host did not
     /// answer.

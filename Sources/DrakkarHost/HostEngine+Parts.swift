@@ -215,6 +215,7 @@ extension HostEngine {
                 ),
                 automations: AutomationTools(
                     automations: given.automations,
+                    store: given.automations.parts?.store(),
                     machine: given.role.machine,
                     engine: engineLink.narrowed { $0 }
                 )
@@ -349,10 +350,16 @@ extension HostEngine {
             processes: platform.processes,
             link: machine.engineLink
         )
-        if let automations = given.automations.parts {
+        if let automations = given.automations.parts, let store = serving.tools.automations.store {
             let trashed = TrashedFiles(places: automations.places, log: automations.log)
             services.append(
-                AutomationService(parts: automations, trashed: trashed, follower: platform.follower, watches: Watches())
+                AutomationService(
+                    parts: automations,
+                    store: store,
+                    trashed: trashed,
+                    follower: platform.follower,
+                    watches: Watches()
+                )
             )
             services.append(InboxService(parts: automations, trashed: trashed))
         }

@@ -9,6 +9,7 @@ package struct AgentRequestNotice: Sendable, Hashable, Identifiable {
         case flowLine(FlowLineRef)
         /// By the name it had as the agent asked.
         case connection(String)
+        case automation(UUID)
     }
 
     /// The request's id: an answer on the notice counts only for it.

@@ -50,8 +50,6 @@ struct AutomationPane: View {
 /// where long paths would wrap.
 struct AutomationAllowBox: View {
     var request: AutomationAllowRequest
-    /// The agent that saved what waits; `nil` when anything else changed it.
-    var author: AgentChangeAuthor?
     /// The home folder of the machine the automation runs on, which its project's folder is shown under.
     var home: URL?
     var allow: () -> Void
@@ -59,19 +57,41 @@ struct AutomationAllowBox: View {
     var body: some View {
         VStack(alignment: .leading, spacing: AllowBoxMetrics.gap) {
             HStack(alignment: .top, spacing: DesignTokens.Space.s12) {
-                AllowBoxHead(text: AutomationsPage.allowHead(request, author: author))
+                AllowBoxHead(text: AutomationsPage.allowHead(request))
                     .padding(.top, DesignTokens.Space.s4)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 KitButton(title: "Allow", style: .primary, action: allow)
             }
             AllowBoxRows(rows: AutomationsPage.allowRows(request, home: home))
-            if let author {
-                AllowBoxCaption(text: AutomationsPage.authorLine(author, now: .now))
-            }
         }
         .padding(AllowBoxMetrics.insets)
         .background(RoundedRectangle(cornerRadius: DesignTokens.Radius.md).fill(Theme.Color.promptFill.color))
         .overlay(RoundedRectangle(cornerRadius: DesignTokens.Radius.md).strokeBorder(Theme.Color.promptBorder.color))
+    }
+}
+
+struct AutomationAllowBoxes: View {
+    var model: SettingsModel
+    var ui: AutomationsPageUI
+    var entry: AutomationEntry
+
+    static func isShown(_ entry: AutomationEntry) -> Bool { entry.allowRequest != nil || entry.asked != nil }
+
+    var body: some View {
+        let home = model.app.home(ofAutomation: entry)
+        if let request = entry.allowRequest, entry.asked?.isNew != true {
+            AutomationAllowBox(request: request, home: home) { ui.actions.allow(entry, shown: request) }
+        }
+        if let asked = entry.asked {
+            AgentRequestBox(
+                text: AutomationsStore.requestText(asked),
+                author: asked.author,
+                rows: AutomationsPage.requestRows(asked, over: entry, home: home),
+                note: asked.problem.map { "It can’t run then: \($0)" },
+                decline: { ui.actions.decline(asked, of: entry) },
+                allow: { ui.actions.allow(asked, of: entry) }
+            )
+        }
     }
 }
 
@@ -185,21 +205,12 @@ private struct AutomationFilePane: View {
     var path: String
 
     private var state: AutomationsPageState { model.automationsPage }
-    private var automations: AutomationsStore { model.app.automations }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if entry.allowRequest != nil || state.problem != nil {
+            if AutomationAllowBoxes.isShown(entry) || state.problem != nil {
                 VStack(alignment: .leading, spacing: DesignTokens.Space.s8) {
-                    if let request = entry.allowRequest {
-                        AutomationAllowBox(
-                            request: request,
-                            author: automations.author(of: entry),
-                            home: model.app.home(ofAutomation: entry)
-                        ) {
-                            ui.actions.allow(entry, shown: request)
-                        }
-                    }
+                    AutomationAllowBoxes(model: model, ui: ui, entry: entry)
                     if let problem = state.problem { AutomationProblemLine(text: problem) }
                 }
                 .padding(FlowsSettingsMetrics.paneHeadInsets)
@@ -245,15 +256,7 @@ private struct AutomationEntryPane: View {
                 Spacer(minLength: 0)
                 if entry.automation != nil { sections }
             }
-            if let request = entry.allowRequest {
-                AutomationAllowBox(
-                    request: request,
-                    author: automations.author(of: entry),
-                    home: model.app.home(ofAutomation: entry)
-                ) {
-                    ui.actions.allow(entry, shown: request)
-                }
-            }
+            AutomationAllowBoxes(model: model, ui: ui, entry: entry)
             if let problem = state.problem { AutomationProblemLine(text: problem) }
         }
         .padding(FlowsSettingsMetrics.paneHeadInsets)
@@ -379,16 +382,8 @@ private struct AutomationSkillHead: View {
         )
         .onAppear(perform: takeFocusRequest)
         .onChange(of: state.focusesName) { _, _ in takeFocusRequest() }
-        if let request = entry.allowRequest {
-            AutomationAllowBox(
-                request: request,
-                author: model.app.automations.author(of: entry),
-                home: model.app.home(ofAutomation: entry)
-            ) {
-                ui.actions.allow(entry, shown: request)
-            }
+        AutomationAllowBoxes(model: model, ui: ui, entry: entry)
             .padding(FlowsSettingsMetrics.allowMargins)
-        }
         if let problem = state.problem {
             AutomationProblemLine(text: problem)
                 .padding(.horizontal, FlowsSettingsMetrics.propsInsets.leading)

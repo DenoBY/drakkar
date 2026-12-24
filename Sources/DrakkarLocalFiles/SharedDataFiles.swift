@@ -16,12 +16,6 @@ package struct SharedAutomationFiles: Sendable {
         self.folder = folder
     }
 
-    /// Which agent saved which version through Drakkar's tools; the app and this Mac's host both write it, each change
-    /// under its ``FileLock``.
-    package var agentChanges: AutomationStateFile<AgentChanges> {
-        AutomationStateFile(url: file("agent-changes.json"), versions: AgentChangesVersions.self, empty: AgentChanges())
-    }
-
     /// The versions the scheduler told of, while no window was there to tell them.
     package var changeNotices: AutomationStateFile<AutomationChangeNotices> {
         AutomationStateFile(
@@ -42,19 +36,6 @@ package struct SharedAutomationFiles: Sendable {
 
     private func file(_ name: String) -> URL {
         folder.appending(path: name, directoryHint: .notDirectory)
-    }
-}
-
-/// The versions of `agent-changes.json`, which the app and this Mac's host both write.
-package enum AgentChangesVersions: Int, DataFileVersions {
-    case v1 = 1
-
-    package static let kind = DataFileKind.userData
-
-    package func upgraded(_ file: JSONValue) -> JSONValue? {
-        switch self {
-        case .v1: nil
-        }
     }
 }
 

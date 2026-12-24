@@ -87,6 +87,7 @@ protocol BacklogToolsEngine: AreaEngine {
 extension HostEngine: BacklogToolsEngine {}
 
 protocol AutomationToolsEngine: AreaEngine {
+    func publish(_ body: HostEventBody, key: String)
     func toolPlace(of agentID: String) -> AgentWorkspace?
     func agentKind(ofPane agentID: String) -> AgentKind?
 }

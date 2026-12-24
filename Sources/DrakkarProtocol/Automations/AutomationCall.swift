@@ -18,12 +18,16 @@ package enum AutomationCall: Codable, Hashable, Sendable {
     case check(id: UUID, slug: String)
     /// Creates an allowed automation, as the user's form does: `AutomationEntry`.
     case create(automation: Automation, prompt: String)
-    /// Writes an automation that waits for Allow, as an agent's proposal does: `AutomationEntry`.
-    case propose(automation: Automation, prompt: String)
     /// Changes a folder; `shown` is the version the user saw, `nil` for one that waits for Allow: `AutomationEntry`.
     case edit(slug: String, shown: String?, edits: [AutomationFolderEdit])
     /// Allows the version the user was shown: `AutomationEntry`.
     case allow(slug: String, shown: String)
+    /// Makes the change an agent asks for over the version the user was shown: `AutomationEntry`.
+    case allowRequest(slug: String, request: UUID, shown: String)
+    /// Forgets what an agent asks for: `AutomationDeletion?`, the automation it added going to the trash.
+    case declineRequest(slug: String, request: UUID)
+    /// Gives what an agent asks to turn on the new names of the connections.
+    case followRenames(slug: String, renames: [ConnectionRename])
     /// The tick of an automation.
     case setEnabled(id: UUID, isEnabled: Bool)
     /// The files of a folder, on a stream: `[AutomationFileRow]`.
@@ -78,9 +82,6 @@ package enum AutomationCall: Codable, Hashable, Sendable {
     case take(request: UUID)
     /// Whether a run under way holds the session: `Bool`, false when the scheduler is not alive.
     case sessionInUse(run: UUID?, session: String?)
-    /// Who saved each of `versions` through the tools of the host's agents, for those an agent saved as they are:
-    /// `[AutomationAuthorNote]`.
-    case authors(versions: [AutomationVersion])
     /// Which of `versions` the window was told of already, and with `includingScheduler` those the scheduler took
     /// note of while no window was there: `[UUID]`, the automations.
     case told(versions: [AutomationVersion], includingScheduler: Bool)
@@ -93,9 +94,11 @@ package enum AutomationCall: Codable, Hashable, Sendable {
         case .list: "automation.list"
         case .check: "automation.check"
         case .create: "automation.create"
-        case .propose: "automation.propose"
         case .edit: "automation.edit"
         case .allow: "automation.allow"
+        case .allowRequest: "automation.request.allow"
+        case .declineRequest: "automation.request.decline"
+        case .followRenames: "automation.request.renames"
         case .setEnabled: "automation.setEnabled"
         case .files: "automation.files"
         case .read: "automation.read"
@@ -119,7 +122,6 @@ package enum AutomationCall: Codable, Hashable, Sendable {
         case .requests: "automation.requests"
         case .take: "automation.take"
         case .sessionInUse: "automation.sessionInUse"
-        case .authors: "automation.authors"
         case .told: "automation.told"
         case .noteTold: "automation.noteTold"
         }
@@ -129,9 +131,10 @@ package enum AutomationCall: Codable, Hashable, Sendable {
     package var changesState: Bool {
         switch self {
         case .list, .check, .files, .read, .runs, .running, .find, .output, .follow, .stopFollowing, .result, .mode,
-            .requests, .sessionInUse, .export, .exportSize, .authors, .told:
+            .requests, .sessionInUse, .export, .exportSize, .told:
             false
-        case .create, .propose, .edit, .allow, .setEnabled, .writeData, .delete, .restore, .setMode, .setTimeZone,
+        case .create, .edit, .allow, .allowRequest, .declineRequest, .followRenames, .setEnabled, .writeData, .delete,
+            .restore, .setMode, .setTimeZone,
             .request, .take, .import, .noteTold:
             true
         }
@@ -140,7 +143,8 @@ package enum AutomationCall: Codable, Hashable, Sendable {
     /// The folder the call names, `nil` for a call of none.
     package var slug: String? {
         switch self {
-        case .check(_, let slug), .edit(let slug, _, _), .allow(let slug, _), .files(let slug), .read(let slug, _),
+        case .check(_, let slug), .edit(let slug, _, _), .allow(let slug, _), .allowRequest(let slug, _, _),
+            .declineRequest(let slug, _), .followRenames(let slug, _), .files(let slug), .read(let slug, _),
             .writeData(let slug, _, _), .delete(let slug, _), .export(let slug), .exportSize(let slug):
             slug
         case .restore(let deletion): deletion.slug
@@ -160,7 +164,8 @@ package enum AutomationCall: Codable, Hashable, Sendable {
 
 extension AutomationCall: NamedCall {}
 
-/// A version of an automation: the hash of its folder.
+/// Something of an automation the user is told of once (``AutomationNews``): by its id, a version of the folder by its
+/// hash or an agent's request.
 package struct AutomationVersion: Codable, Hashable, Sendable {
     package var id: UUID
     package var hash: String
@@ -168,17 +173,6 @@ package struct AutomationVersion: Codable, Hashable, Sendable {
     package init(id: UUID, hash: String) {
         self.id = id
         self.hash = hash
-    }
-}
-
-/// The agent that saved the version of an automation that waits for Allow.
-package struct AutomationAuthorNote: Codable, Hashable, Sendable {
-    package var id: UUID
-    package var author: AgentChangeAuthor
-
-    package init(id: UUID, author: AgentChangeAuthor) {
-        self.id = id
-        self.author = author
     }
 }
 

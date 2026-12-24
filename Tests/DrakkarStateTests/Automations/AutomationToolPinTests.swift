@@ -197,9 +197,21 @@ struct AutomationToolPinTests {
         let mine = try await fixture.create("Mine", projectPath: setup.root)
         let id = try #require(mine.automation?.id)
         pin(
+            await setup.call(
+                AutomationMCPTools.automationSave,
+                ["automation": "Mine", "prompt": "Twice."],
+                agent: agent
+            ),
+            #"{"automation":"\#(mine.slug)","created":false,"name":"Mine","note":"Not changed yet: the change waits "#
+                + "for the user's Allow, and the automation works as it was until then. Tell the user to click Allow in "
+                + #"Settings › Automations.","waits_for_allow":true}"#,
+            error: false
+        )
+        pin(
             await setup.call(run, ["automation": "mine"], agent: agent),
             #"{"automation":"\#(mine.slug)","note":"Drakkar is starting it, which can take a moment; "#
-                + #"automation_result tells how it goes.","started":true}"#,
+                + #"automation_result tells how it goes. It runs as it was: your change still waits for the user's "#
+                + #"Allow in Settings › Automations.","started":true}"#,
             error: false
         )
         #expect(fixture.requests.pending().map(\.action) == [.runNow(automationID: id)])

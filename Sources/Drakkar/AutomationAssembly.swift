@@ -50,7 +50,6 @@ enum AutomationAssembly {
             launchAgent: job.agent,
             isFromApp: job.isFromApp,
             usesStandardFolder: job.usesStandardFolder,
-            agentChanges: AgentChangeLog(folder: folder),
             toldChanges: folder.automationToldLog,
             sessionFolder: AutomationSessionFolder(folder: folder),
             home: home,

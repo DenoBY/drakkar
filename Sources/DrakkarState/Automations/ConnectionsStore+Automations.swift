@@ -123,17 +123,10 @@ extension ConnectionsStore {
         for entry in automations.entries {
             guard var automation = entry.automation else { continue }
             let was = automation
-            automation.tools = automation.tools.map { tool in
-                if case .secret(let secret)? = AutomationToolName(tool),
-                    let rename = renames.first(where: { $0.from == secret })
-                {
-                    return AutomationToolName.secret(rename.to).name
-                }
-                guard let rename = renames.first(where: { tool.hasPrefix("\($0.from).") }) else { return tool }
-                return "\(rename.to)\(tool.dropFirst(rename.from.count))"
-            }
-            guard automation != was else { continue }
+            automation.tools = automation.tools.map { AutomationToolName.renamed($0, by: renames) }
             do throws(AutomationActionError) {
+                if entry.asked != nil { try await automations.followRenames(renames, inRequestOf: entry.slug) }
+                guard automation != was else { continue }
                 try await automations.edit(entry.slug, shown: entry.hash, edits: [.settings(automation)])
             } catch {
                 Self.log.error("An automation kept a renamed connection's old name", error: error)

@@ -24,6 +24,7 @@ extension AppStore {
         switch notice.subject {
         case .flowLine(let line): flows.waits(notice.id, about: line)
         case .connection(let name): connections.waits(notice.id, about: name)
+        case .automation(let id): automations.waits(notice.id, about: id)
         }
     }
 
@@ -33,6 +34,7 @@ extension AppStore {
             switch notice.subject {
             case .flowLine(let line): try await flows.allow(notice.id, about: line)
             case .connection(let name): try await connections.allow(notice.id, about: name)
+            case .automation(let id): try await automations.allow(notice.id, about: id)
             }
         }
     }
@@ -43,6 +45,7 @@ extension AppStore {
             switch notice.subject {
             case .flowLine(let line): try await flows.decline(notice.id, about: line)
             case .connection(let name): try await connections.decline(notice.id, about: name)
+            case .automation(let id): try await automations.decline(notice.id, about: id)
             }
         }
     }

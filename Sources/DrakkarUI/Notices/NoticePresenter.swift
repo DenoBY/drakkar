@@ -462,6 +462,7 @@ package final class NoticePresenter {
     private func show(_ subject: AgentRequestNotice.Subject, id: UUID) {
         switch subject {
         case .flowLine(let line): hooks?.perform(.showFlow(line.flow, line: line.line))
+        case .automation(let automation): store.automations.show(automation)
         case .connection(let name): store.connections.showPage(store.connections.connection(ofRequest: id) ?? name)
         }
     }

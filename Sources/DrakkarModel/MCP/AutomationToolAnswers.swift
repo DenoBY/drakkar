@@ -49,11 +49,25 @@ package enum AutomationToolAnswers {
             object["reason"] = .string(reason)
         }
         if let lastRun = entry.lastRun { object["last_run"] = .string(time(lastRun)) }
-        guard let automation = entry.automation,
-            let settings = try? JSONDecoder().decode(JSONValue.self, from: automation.encoded()).objectValue
-        else { return .object(object) }
-        for key in ["when", "run_first", "run_after", "show_in_inbox", "model", "tools"] {
-            if let value = settings[key] { object[key] = value }
+        guard let automation = entry.automation else { return .object(object) }
+        object.merge(settings(of: automation, projectName: projectName)) { _, setting in setting }
+        if let asked = entry.asked, !asked.isNew {
+            var change = settings(of: asked.automation, projectName: projectName)
+            change["name"] = .string(asked.automation.name)
+            change["files"] = .array(
+                asked.request.changes.filter { !Automation.isSettingsFile($0.path) }.map { file in
+                    ["path": .string(file.path), "change": .string(file.kind.word)]
+                }
+            )
+            object["change_waiting_for_allow"] = .object(change)
+        }
+        return .object(object)
+    }
+
+    private static func settings(of automation: Automation, projectName: (String) -> String) -> [String: JSONValue] {
+        let fields = automation.fields
+        var object = fields.filter { key, _ in
+            ["when", "run_first", "run_after", "show_in_inbox", "model", "tools"].contains(key)
         }
         // The file leaves out the default; the list names it.
         object["tasks_at_once"] = .number(Double(automation.tasksAtOnce))
@@ -61,7 +75,7 @@ package enum AutomationToolAnswers {
             object["project"] = .string(projectName(path))
             object["project_folder"] = .string(path)
         }
-        return .object(object)
+        return object
     }
 
     /// The key a window gives the row of the automation in folder `slug` on another machine than its own Mac.
@@ -231,10 +245,13 @@ package enum AutomationToolAnswers {
 
     /// The answer of `automation_run` once the run is asked for.
     package static func started(_ entry: AutomationEntry) -> JSONValue {
-        [
+        let starting = "Drakkar is starting it, which can take a moment; automation_result tells how it goes."
+        let waiting =
+            " It runs as it was: your change still waits for the user's Allow in Settings › Automations."
+        return [
             "automation": .string(entry.slug),
             "started": true,
-            "note": "Drakkar is starting it, which can take a moment; automation_result tells how it goes.",
+            "note": .string(entry.asked == nil ? starting : starting + waiting),
         ]
     }
 
@@ -314,10 +331,11 @@ package enum AutomationToolAnswers {
         projectPath: String?
     ) throws(AutomationToolRefusal) -> [String: JSONValue] {
         if let existing {
-            guard let data = try? existing.encoded(),
-                let read = try? JSONDecoder().decode(JSONValue.self, from: data).objectValue
-            else { throw AutomationToolRefusal("Drakkar could not read the automation's settings.") }
-            return read
+            let fields = existing.fields
+            guard !fields.isEmpty else {
+                throw AutomationToolRefusal("Drakkar could not read the automation's settings.")
+            }
+            return fields
         }
         guard arguments["name"]?.stringValue?.isEmpty == false else {
             throw AutomationToolRefusal("`name` is required for a new automation.")
@@ -399,9 +417,15 @@ package enum AutomationToolAnswers {
     ///   - machine: Where the folder is, as the agent is told: `this Mac`, `this server`.
     /// - Returns: The answer.
     package static func saved(_ entry: AutomationEntry, created: Bool, on machine: String) -> JSONValue {
+        let isAsked = entry.asked.map { !$0.isNew } ?? false
         let where_ = "It is saved in \(entry.folder.path(percentEncoded: false)) on \(machine), not in your branch."
         let note: String
         switch entry.status {
+        case _ where isAsked:
+            let problem = entry.asked?.problem.map { " Once allowed it can't run: \($0)" } ?? ""
+            note =
+                "Not changed yet: the change waits for the user's Allow, and the automation works as it was until then. "
+                + "Tell the user to click Allow in Settings › Automations.\(problem)"
         case .waitsForAllow:
             note =
                 "\(where_) It waits for the user's Allow and does not run until then: tell the user to click Allow in "
@@ -415,7 +439,7 @@ package enum AutomationToolAnswers {
             "automation": .string(entry.slug),
             "name": .string(entry.displayName),
             "created": .bool(created),
-            "waits_for_allow": .bool(entry.allowRequest != nil),
+            "waits_for_allow": .bool(entry.allowRequest != nil || isAsked),
             "note": .string(note),
         ]
     }

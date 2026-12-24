@@ -24,6 +24,7 @@ protocol ConnectionsAutomations: AnyObject {
         shown: String?,
         edits: [AutomationFolderEdit]
     ) async throws(AutomationActionError) -> AutomationEntry
+    func followRenames(_ renames: [ConnectionRename], inRequestOf slug: String) async throws(AutomationActionError)
 }
 
 extension AutomationsStore: ConnectionsAutomations {}
