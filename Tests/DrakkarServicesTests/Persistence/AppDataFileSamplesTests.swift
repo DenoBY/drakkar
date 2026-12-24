@@ -26,6 +26,9 @@ struct AppDataFileSamplesTests {
             return await config.storedFile(folder.appending(path: "connections-allowed.json"))
         },
         .of("connections-moving.json") { ConnectionsConfig.renamesFile($0.appending(path: "connections-moving.json")) },
+        .of("connection-requests.json") { folder in
+            await ConnectionsConfig(folder: AppSupportFolder(url: folder), keychain: FakeKeychain()).requestsFile.file
+        },
         .of("connections-sign-in-renames.json") { SignInRenameQueue(folder: AppSupportFolder(url: $0)).stored },
     ]
 
@@ -65,6 +68,9 @@ struct AppDataFileSamplesTests {
             FlowApprovals.file($0.appending(path: FlowPluginImporter.approvalsName))
         },
         .of("flow-history--authors.json") { FlowVersionAuthors.file(in: $0) },
+        .of("flow-requests.json") { folder in
+            await FileFlowStore(folder: AppSupportFolder(url: folder), watcher: FakeFileWatcher()).requestsFile.file
+        },
         .of("flow-activity.json") { FlowActivity.file(in: AppSupportFolder(url: $0)) },
         .of(
             "flows--flow.json",
@@ -84,7 +90,6 @@ struct AppDataFileSamplesTests {
     ]
 
     private static let automationSamples: [DataFileSamples] = [
-        .of("agent-changes.json") { SharedAutomationFiles(folder: $0).agentChanges.stored },
         .of("automation-change-notices.json") { SharedAutomationFiles(folder: $0).changeNotices.stored },
         .of("automation-app-change-notices.json") { SharedAutomationFiles(folder: $0).appChangeNotices.stored },
     ]

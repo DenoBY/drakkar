@@ -40,6 +40,7 @@ package final class ReviewTargetChip: Surface {
         /// `in fix-reattach`: the copy an agent's copy or a child workspace was made from.
         var madeFrom: String?
         var isAgentCopy = false
+        var fullName: String?
     }
 
     func show(_ look: Look, machine: MachineSummary? = nil) {
@@ -49,12 +50,15 @@ package final class ReviewTargetChip: Surface {
             machineLabel.tone = machine.health.tone
         }
         label.stringValue = look.name
+        let namesDifferAtTheEnd = look.isAgentCopy
+        label.lineBreakMode = namesDifferAtTheEnd ? .byTruncatingMiddle : .byTruncatingTail
         dot.style = look.dot
         dot.toolTip = look.word
         dot.isHidden = look.isAgentCopy
         fork.isHidden = !look.isAgentCopy
-        toolTip = [look.name, look.madeFrom].compactMap(\.self).joined(separator: " ")
-        setAccessibilityLabel("Review target: \(look.name), \(look.word)")
+        let fullName = look.fullName ?? look.name
+        toolTip = [fullName, look.madeFrom].compactMap(\.self).joined(separator: " ")
+        setAccessibilityLabel("Review target: \(fullName), \(look.word)")
         needsLayout = true
     }
 

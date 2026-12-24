@@ -10,8 +10,8 @@
 /// pane's project, which Drakkar adds to the default flow, the only one an agent of a project reaches
 /// (``FlowToolAnswers``). The wording names no agent, so every agent Drakkar runs can share the tools.
 /// Every changing tool says to use it only when the user asks, so an agent does not rewrite its own
-/// rules on a whim. Lines that run something wait for the user's Allow in Drakkar after any save
-/// made here; nothing here touches git or files outside the flows.
+/// rules on a whim, and every change of a line made here waits for the user's Allow in Drakkar; nothing here
+/// touches git or files outside the flows.
 package enum FlowMCPTools {
     package static let flowsList = "flows_list"
     package static let flowGet = "flow_get"
@@ -39,10 +39,8 @@ package enum FlowMCPTools {
         " Use only when the user explicitly asks to change how you, the agent, work in this project, or a "
         + "Drakkar flow."
     private static let allowNote =
-        " A line that runs a command or a hook (role-done, message-command, a tool-check or finish-check "
-        + "with action command, raw-hook, a skill whose text runs !`command`) is saved but waits for the "
-        + "user's Allow in Drakkar before it runs; so does such a line you make work again: turned on, or "
-        + "taken out of a set that is off."
+        " Every change waits for the user's Allow in Drakkar: a new line does not work until then, and a line "
+        + "you change works as it was."
     private static let setsNote =
         " A set groups lines that work together; a line in a set works only while the set is on."
 
@@ -115,7 +113,7 @@ package enum FlowMCPTools {
                 name: flowGet,
                 description: "Show a Drakkar flow with its sets and every line: kind, title, whether it is on "
                     + "(`enabled`, its own switch), its set, its fields and text, whether it waits for the user's "
-                    + "Allow, and `active`: whether it works now (on, its set on, its role on for role-done, not "
+                    + "Allow (`change_waiting_for_allow`: your change of a line that works), and `active`: whether it works now (on, its set on, its role on for role-done, not "
                     + "waiting for Allow). Without `flow`, this project's own flow; you, the agent, reach no other."
                     + setsNote,
                 inputSchema: [
@@ -143,7 +141,8 @@ package enum FlowMCPTools {
             ),
             MCPTool(
                 name: flowLineDelete,
-                description: "Delete one line of a Drakkar flow; the user can undo it." + onlyWhenAsked,
+                description: "Delete one line of a Drakkar flow once the user allows it; until then it works."
+                    + onlyWhenAsked,
                 inputSchema: [
                     "type": "object",
                     "properties": [
@@ -178,9 +177,8 @@ package enum FlowMCPTools {
                 name: flowSetSave,
                 description: "Create or change a set of a Drakkar flow: lines that work together and are turned on "
                     + "and off together, such as a skill with the checks it needs. A new set is on and empty; put "
-                    + "lines in it with flow_line_save `set`. You can rename a set, change its about, or turn it "
-                    + "off; only the user turns a set on, in Settings › Flows. A line that runs a command and "
-                    + "starts working by your change waits for the user's Allow." + onlyWhenAsked,
+                    + "lines in it with flow_line_save `set`. You can rename a set or change its about; "
+                    + "only the user turns a set on or off, in Settings › Flows." + onlyWhenAsked,
                 inputSchema: [
                     "type": "object",
                     "properties": [
@@ -195,7 +193,7 @@ package enum FlowMCPTools {
                         "about": ["type": "string", "description": "What the set is for, in a sentence or two."],
                         "enabled": [
                             "type": "boolean",
-                            "description": "false turns the set off; only the user turns it on.",
+                            "description": "Whether a new set is on; only the user turns a set on or off later.",
                         ],
                     ],
                     "additionalProperties": false,

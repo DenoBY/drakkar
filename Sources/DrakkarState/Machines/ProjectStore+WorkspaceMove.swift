@@ -217,9 +217,10 @@ extension ProjectStore {
     /// The setup this place runs in a workspace a move brings here, as the Move sheet shows it; `nil` for none, and
     /// for one the user chose to skip here.
     package var movedSetup: String? {
-        let settings = settings.snapshot()
-        guard !settings.isSkipped else { return nil }
-        return settings.setup.flatMap { $0.isEmpty ? nil : $0 }
+        guard let setup = settings.snapshot().start(.setup), !setup.isSkipped(by: settings.preferences) else {
+            return nil
+        }
+        return setup.text.isEmpty ? nil : setup.text
     }
 
     /// Runs the setup of this place in the workspace a move brought here, the agent already there.
@@ -232,8 +233,9 @@ extension ProjectStore {
     package func runMovedSetup(at path: URL, shown: String, agent: AgentKind) async -> MovedSetup {
         _ = await settings.reload()
         let settings = settings.snapshot()
-        guard settings.setup == shown, !settings.isSkipped else { return .notRun }
-        if let commands = settings.approvable, !settings.isApproved, Self.showsAll(settings) {
+        guard let setup = settings.start(.setup), setup.text == shown, !setup.isSkipped(by: self.settings.preferences)
+        else { return .notRun }
+        if let commands = setup.approvable, setup.request == nil, !settings.isApproved, Self.showsAll(settings) {
             updatePreferences { entry in
                 if !entry.approvedCommands.contains(commands) { entry.approvedCommands.append(commands) }
             }

@@ -32,6 +32,8 @@ package struct FlowToolAnswers: Sendable {
     package var chosenBy: [String: [String]]?
     /// The slugs of the flows more than one project has as its own: only the user changes those.
     package var shared: Set<String>
+    /// The agents' changes of lines that work, waiting for the user's Allow, by the line.
+    package var requests: [FlowLineRef: FlowRequest]
     /// A title lowercased and folded to Latin as far as the machine can, for the id of a new line or set
     /// (``FlowSlug/make(fromFolded:taken:fallback:reserved:)``).
     package var fold: @Sendable (String) -> String
@@ -45,6 +47,7 @@ package struct FlowToolAnswers: Sendable {
         reserved: [String],
         chosenBy: [String: [String]]?,
         shared: Set<String> = [],
+        requests: [FlowRequest] = [],
         fold: @escaping @Sendable (String) -> String
     ) {
         self.flows = flows
@@ -55,6 +58,7 @@ package struct FlowToolAnswers: Sendable {
         self.reserved = reserved
         self.chosenBy = chosenBy
         self.shared = shared
+        self.requests = AgentRequests(requests).bySubject
         self.fold = fold
     }
 
@@ -82,6 +86,9 @@ package struct FlowToolAnswers: Sendable {
     package static func sharedFlow(_ name: String) -> String {
         "\(name) is shared with other projects: only the user changes it, in Settings › Flows."
     }
+
+    package static let setSwitch =
+        "Only the user turns a set on or off, in Settings › Flows: ask the user to do it there."
 
     /// The answer about a flow the caller does not reach, naming nothing else.
     package static func noFlow(_ reference: String) -> String {
@@ -140,16 +147,12 @@ package struct FlowToolAnswers: Sendable {
     package func get(_ flow: Flow) -> JSONValue {
         let runnable = FlowsCopy.runnable(flow, awaiting: awaiting)
         let lines: [JSONValue] = flow.lines.map { line in
-            var object: [String: JSONValue] = ["id": .string(line.id)]
-            let (header, text) = FlowFile.fields(of: line)
-            for (key, value) in header {
-                switch key {
-                case "enabled": object[key] = .bool(line.enabled)
-                case "time-limit": object[key] = .number(Double(value) ?? 0)
-                default: object[key] = .string(value)
-                }
+            var object = Self.fields(of: line)
+            object["id"] = .string(line.id)
+            if let request = requests[FlowLineRef(flow: flow.slug, line: line.id)] {
+                object["change_waiting_for_allow"] =
+                    request.change.proposed(over: line).map { .object(Self.fields(of: $0)) } ?? "deletion"
             }
-            if !text.isEmpty { object["text"] = .string(text) }
             if awaiting.contains(FlowLineRef(flow: flow.slug, line: line.id)) { object["waiting_for_allow"] = true }
             object["active"] = .bool(runnable.line(line.id)?.enabled == true)
             return .object(object)
@@ -168,6 +171,20 @@ package struct FlowToolAnswers: Sendable {
             "lines": .array(lines),
         ]
         return withScope(answer, of: flow)
+    }
+
+    private static func fields(of line: FlowLine) -> [String: JSONValue] {
+        var object: [String: JSONValue] = [:]
+        let (header, text) = FlowFile.fields(of: line)
+        for (key, value) in header {
+            switch key {
+            case "enabled": object[key] = .bool(line.enabled)
+            case "time-limit": object[key] = .number(Double(value) ?? 0)
+            default: object[key] = .string(value)
+            }
+        }
+        if !text.isEmpty { object["text"] = .string(text) }
+        return object
     }
 
     /// `object` with what the caller may know of `flow` beside it: in Scratch whether it is the default and, where
@@ -223,11 +240,14 @@ package struct FlowToolAnswers: Sendable {
         if !inScratch, let own = projectFlow { throw FlowToolArgumentError(Self.hasOwnFlow(own.name)) }
     }
 
-    /// What `flow_line_save` asks to write: the line and the one it replaces, `nil` for a new line.
+    /// What `flow_line_save` asks to write: the line and the one it replaces, as a change waiting for Allow leaves it;
+    /// `nil` for a new line.
     package func line(_ parsed: FlowLineArguments, in flow: Flow) throws(FlowToolArgumentError)
         -> (line: FlowLine, existing: FlowLine?)
     {
-        let existing = parsed.id.flatMap(flow.line(_:))
+        let existing = parsed.id.flatMap(flow.line(_:)).map { line in
+            requests[FlowLineRef(flow: flow.slug, line: line.id)]?.change.proposed(over: line) ?? line
+        }
         if case .plugin = existing?.kind {
             // Turning a plugin line on links code into projects; that waits for the user's Allow.
             throw FlowToolArgumentError(
@@ -286,15 +306,10 @@ package struct FlowToolAnswers: Sendable {
                 parsed.set ?? FlowSlug.make(fromFolded: fold(name), taken: taken, fallback: "set", reserved: reserved)
             return FlowSet(id: id, name: name, about: parsed.about ?? "", enabled: parsed.enabled ?? true)
         }
-        // Turning a set on makes all its lines work at once; the user does that, seeing them.
-        if parsed.enabled == true, !set.enabled {
-            throw FlowToolArgumentError(
-                "Only the user turns a set on, in Settings › Flows: ask the user to do it there."
-            )
-        }
+        // It starts or stops all the set's lines at once; the user does that, seeing them.
+        if let enabled = parsed.enabled, enabled != set.enabled { throw FlowToolArgumentError(Self.setSwitch) }
         set.name = parsed.name ?? set.name
         set.about = parsed.about ?? set.about
-        set.enabled = parsed.enabled ?? set.enabled
         return set
     }
 

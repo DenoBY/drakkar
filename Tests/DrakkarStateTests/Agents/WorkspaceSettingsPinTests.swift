@@ -239,17 +239,18 @@ struct WorkspaceSettingsPinTests {
 
         pin(
             await fixture.read(),
-            #"{"settings":{"brought_by_drakkar":[],"commands":"waiting for the user's Allow in Workspace "#
-                + #"settings: they do not run until then","copy":[{"mode":"sync","note":"waits for the user's "#
+            #"{"settings":{"brought_by_drakkar":[],"commands":"the user's own: they run without asking. Not applied "#
+                + #"yet: a change of setup waits for the user's Allow in Workspace settings, see "#
+                + #"waiting_for_allow.request","copy":[{"mode":"sync","note":"waits for the user's "#
                 + #"Allow: git does not ignore it here, so new workspaces do not sync it yet","#
                 + #""path":".env"}],"copy_read_from":"this Mac","full_setup":null,"presets":[{"agent":"claude","#
                 + #""path":"CLAUDE.md","state":"synced without an entry, when the project has it and git ignores "#
                 + #"it"},{"agent":"claude","path":".claude","state":"synced without an entry,"#
                 + #" when the project has it and git ignores it"},{"agent":"claude","path":"CLAUDE.local.md","#
                 + #""state":"synced without an entry, when the project has it and git ignores it"}],"#
-                + #""setup":"npm ci","stored_in":"This Mac: in Drakkar's own settings, not in the repository","#
-                + #""teardown":null,"waiting_for_allow":{"by":"shell, with save_workspace_settings","#
-                + #""commands":["setup"],"sync":[".env"]}},"workspaces":[]}"#
+                + #""setup":"echo mine","stored_in":"This Mac: in Drakkar's own settings, not in the repository","#
+                + #""teardown":null,"waiting_for_allow":{"request":{"by":"shell in repo · main","#
+                + #""note":"Until then setup works as before.","setup":"npm ci"},"sync":[".env"]}},"workspaces":[]}"#
         )
     }
 
@@ -397,11 +398,14 @@ struct WorkspaceSettingsPinTests {
                 + #""teardown":null},"projects":[{"commands":"none: no setup, no full setup and no teardown","#
                 + #""place":0,"ports":"$DRAKKAR_GROUP_PORT_BASE + 0 to $DRAKKAR_GROUP_PORT_BASE + 9; its own "#
                 + #"setup gets them as $PORT and $DRAKKAR_PORT_BASE","project":"api","setup":null,"#
-                + #""workspaces":[]},{"commands":"waiting for the user's Allow in Workspace settings: they do "#
-                + #"not run until then","place":1,"ports":"$DRAKKAR_GROUP_PORT_BASE + 10 to $DRAKKAR_GROUP_PORT_BASE "#
+                + #""workspaces":[]},{"commands":"none: no setup, no full setup and no teardown. Not "#
+                + #"applied yet: a change of setup waits for the user's Allow in Workspace settings, see "#
+                + #"waiting_for_allow.request","place":1,"ports":"$DRAKKAR_GROUP_PORT_BASE + 10 to "#
+                + #"$DRAKKAR_GROUP_PORT_BASE "#
                 + #"+ 19; its own setup gets them as $PORT and $DRAKKAR_PORT_BASE","project":"docs","#
-                + #""setup":"npm ci","waiting_for_allow":{"by":"shell, with save_workspace_settings","#
-                + #""commands":["setup"]},"workspaces":[]},{"commands":"none: no setup, no full setup and no "#
+                + #""setup":null,"waiting_for_allow":{"request":{"by":"shell in ivroshe · ivroshe","#
+                + #""note":"The new setup does not run until then.","setup":"npm "#
+                + #"ci"}},"workspaces":[]},{"commands":"none: no setup, no full setup and no "#
                 + #"teardown","place":2,"ports":"$DRAKKAR_GROUP_PORT_BASE + 20 to $DRAKKAR_GROUP_PORT_BASE + "#
                 + #"29; its own setup gets them as $PORT and $DRAKKAR_PORT_BASE","project":"web","#
                 + #""setup":null,"workspaces":[]}]}"#

@@ -103,7 +103,9 @@ package enum NoticeContent: Sendable, Hashable {
     case agent(AgentStateNotice)
     /// An agent's changes of one kind to the backlog; joins add their tasks.
     case backlog(BacklogNotice)
-    /// An agent's changes to the flows, oldest first; Allow notices are never joined, so they hold one.
+    /// An agent's request that waits for the user's answer.
+    case agentRequest(AgentRequestNotice)
+    /// An agent's changes to the flows made at once, oldest first.
     case flow([FlowNotice])
     /// A notice about a project's workspace settings.
     case workspace(WorkspaceNotice)
@@ -171,7 +173,8 @@ package enum NoticeContent: Sendable, Hashable {
     /// state or a terminal's notification.
     package var awaitsReaction: Bool {
         switch self {
-        case .agent, .backlog, .flow, .workspace, .terminal, .command, .setupFailed, .flowDeleted, .placeRemoved,
+        case .agent, .agentRequest, .backlog, .flow, .workspace, .terminal, .command, .setupFailed, .flowDeleted,
+            .placeRemoved,
             .projectRemoved, .purgeLeftover, .tasksDeleted, .burst, .sharedFiles:
             true
         // The answer to the user's own click: its Undo is there for a moment, as Copied is.
@@ -269,6 +272,8 @@ package enum NoticeContent: Sendable, Hashable {
         case .agent(let notice):
             notice.kind == .workspacesCreated ? nil : .ofSource("agent.state")
         case .copied: .anywhere("copied")
+        // The one before asked for what the agent no longer wants.
+        case .agentRequest(let notice): .anywhere("agent-request:\(notice.subject)")
         case .teardown(let notice): .anywhere("teardown:\(notice.entry.recordFile.path(percentEncoded: false))")
         case .workspace(let notice): .anywhere("workspace-settings:\(PathKey.normalized(notice.project))")
         case .setupFailed(let notice): .anywhere("setup-failed:\(PathKey.normalized(notice.path))")
@@ -282,7 +287,7 @@ package enum NoticeContent: Sendable, Hashable {
     var joinsBurst: Bool {
         switch self {
         case .backlog: true
-        case .flow(let notices): notices.last.map { !$0.awaitsAllow && !$0.isProblem } ?? false
+        case .flow(let notices): notices.last.map { !$0.isProblem } ?? false
         case .workspace(let notice):
             if case .agentSaved = notice.kind { true } else { false }
         default: false
@@ -306,28 +311,6 @@ package enum NoticeContent: Sendable, Hashable {
         case .burst(let burst): burst.members.contains { $0.content.isBacklogDeletion }
         default: false
         }
-    }
-
-    /// The flow line a flow notice tells of, whose older notices lose Allow; `nil` for others and for a
-    /// follow-up about a failed Allow or Undo.
-    var flowLine: FlowLineKey? {
-        guard case .flow(let notices) = self, let last = notices.last, !last.isProblem, let line = last.line else {
-            return nil
-        }
-        return FlowLineKey(flow: last.flow, line: line)
-    }
-
-    /// True when it still offers Allow for the text of `line`.
-    func offersAllow(of line: FlowLineKey) -> Bool {
-        guard case .flow(let notices) = self else { return false }
-        return notices.contains { $0.awaitsAllow && $0.flow == line.flow && $0.line == line.line }
-    }
-
-    /// The same notice without Allow: the line no longer has the text it shows.
-    func withoutAllow() -> NoticeContent {
-        guard case .flow(var notices) = self else { return self }
-        for index in notices.indices { notices[index].allowing = nil }
-        return .flow(notices)
     }
 
     /// How many events it counts for in ×N: the tasks of a backlog change, one for the rest.
@@ -354,12 +337,6 @@ package enum NoticeContent: Sendable, Hashable {
             return later
         }
     }
-}
-
-/// A line of a flow, by the flow's slug and the line's id.
-struct FlowLineKey: Hashable {
-    var flow: String
-    var line: String
 }
 
 /// Which earlier notice a new one replaces.

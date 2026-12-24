@@ -30,11 +30,13 @@ extension AppStore: NoticeDomain {
         }
     }
 
+    // swiftlint:disable:next cyclomatic_complexity
     package func canAct(on content: NoticeContent) -> Bool {
         switch content {
+        case .agentRequest(let notice):
+            notice.isProblem || waits(notice)
         case .flow(let notices):
-            notices.allSatisfy { $0.change == nil && !$0.awaitsAllow }
-                || notices.contains { $0.awaitsAllow || $0.change.map(flows.canRevert) == true }
+            notices.allSatisfy { $0.change == nil } || notices.contains { $0.change.map(flows.canRevert) == true }
         case .workspace(let notice):
             if case .agentSaved(let change) = notice.kind {
                 appNotices.canRevertWorkspaceSettings(change)

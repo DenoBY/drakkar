@@ -21,12 +21,18 @@ struct AutomationService: CallService {
     /// The follows under way, by the id their client gave.
     let watches: Watches
 
-    init(parts: AutomationRunnerParts, trashed: TrashedFiles, follower: any FileFollower, watches: Watches) {
+    init(
+        parts: AutomationRunnerParts,
+        store: FileAutomationStore,
+        trashed: TrashedFiles,
+        follower: any FileFollower,
+        watches: Watches
+    ) {
         self.parts = parts
         self.trashed = trashed
         self.follower = follower
         self.watches = watches
-        store = parts.store()
+        self.store = store
     }
 
     var group: String { "automation" }
@@ -42,6 +48,7 @@ struct AutomationService: CallService {
         }
         if let reply = try await move(request, call: call) { return reply }
         do throws(AutomationStoreError) {
+            if let reply = try await answerRequest(request, call: call) { return reply }
             return try await answer(request)
         } catch {
             throw HostError.automation(error)
@@ -72,6 +79,29 @@ struct AutomationService: CallService {
         }
     }
 
+    /// Answers the calls about what an agent asks for; `nil` for any other.
+    ///
+    /// Requests lie outside the folders whose changes the host tells: each change of one is told here.
+    private func answerRequest(_ request: AutomationCall, call: HostCall) async throws(AutomationStoreError)
+        -> CallReply?
+    {
+        let reply: CallReply
+        switch request {
+        case .allowRequest(let slug, let id, let shown):
+            reply = .value(try await store.allowRequest(id, in: slug, shown: shown))
+        case .declineRequest(let slug, let id):
+            let deletion = try await store.declineRequest(id, in: slug)
+            if let deletion { trashed.keep(deletion.trashed, as: "automations/\(slug)") }
+            reply = .value(deletion)
+        case .followRenames(let slug, let renames):
+            try await store.followRenames(renames, in: slug)
+            reply = .value(Empty())
+        default: return nil
+        }
+        call.changed(.automations, key: "")
+        return reply
+    }
+
     /// True for a name of one folder: no separator, not hidden, not `.` or `..`.
     static func isFolderName(_ name: String) -> Bool {
         !name.isEmpty && !name.contains("/") && !name.hasPrefix(".") && !name.contains("\0")
@@ -85,7 +115,6 @@ struct AutomationService: CallService {
         case .list: return .streamed(await store.list())
         case .check(let id, let slug): return .value(await store.check(id, inFolder: slug))
         case .create(let automation, let prompt): return .value(try await store.create(automation, prompt: prompt))
-        case .propose(let automation, let prompt): return .value(try await store.propose(automation, prompt: prompt))
         case .edit(let slug, let shown, let edits):
             return .value(try await store.edit(slug, shown: shown, edits: edits))
         case .allow(let slug, let shown): return .value(try await store.allow(slug, shown: shown))
@@ -131,10 +160,6 @@ struct AutomationService: CallService {
             return .value(requests.remove(request))
         case .sessionInUse(let run, let session):
             return .value(runs.holdsSession(run: run, session: session) && parts.schedulerIsAlive())
-        case .authors(let versions):
-            let asked = Dictionary(versions.map { ($0.id, $0.hash) }) { first, _ in first }
-            let found = places.agentChanges.read(log: parts.log).authors(ofAutomations: asked)
-            return .value(found.map { AutomationAuthorNote(id: $0.key, author: $0.value) })
         case .told(let versions, let includingScheduler):
             let log = AutomationChangeLog(folder: places.folder)
             let told = versions.filter { version in
@@ -143,8 +168,8 @@ struct AutomationService: CallService {
             }
             return .value(told.map(\.id))
         case .noteTold(let id, let hash): try AutomationChangeLog(folder: places.folder).noteToldByApp(id, hash: hash)
-        case .export, .exportSize, .import:
-            // `move(_:call:)` answers them.
+        case .export, .exportSize, .import, .allowRequest, .declineRequest, .followRenames:
+            // `move(_:call:)` and `answerRequest(_:call:)` answer them.
             break
         }
         return .value(Empty())

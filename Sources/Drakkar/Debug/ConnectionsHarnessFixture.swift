@@ -244,7 +244,7 @@ final class ConnectionsHarnessFixture {
         _ = try? await config.saveFromForm(Connection(name: "primrose.API_KEY", kind: .secret), replacing: nil)
         try? await config.secrets.set("example", for: "API_KEY", in: "primrose.API_KEY")
         let landing = SSHServer(host: "landing.primrose.example", user: "deploy", key: key)
-        try? await config.propose(Connection(name: "primrose.landing", kind: .ssh(landing)))
+        _ = try? await config.ask(Connection(name: "primrose.landing", kind: .ssh(landing)), by: Self.agent)
         if ["folderbound", "foldermenu"].contains(variant) {
             try? await config.bind(folder: "primrose", to: ConnectionBinding(projects: [Self.primroseProject]))
         }
@@ -252,7 +252,10 @@ final class ConnectionsHarnessFixture {
 
     private static let primroseProject = "/Users/dev/Projects/Primrose"
 
-    /// The change from outside that the Allow states show.
+    private static var agent: AgentChangeAuthor {
+        AgentChangeAuthor(agent: .claude, place: "drakkar · main", savedAt: .now)
+    }
+
     private func proposeChange() async {
         let change: Connection? =
             switch variant {
@@ -279,7 +282,7 @@ final class ConnectionsHarnessFixture {
                 )
             default: nil
             }
-        if let change { try? await config.propose(change) }
+        if let change { _ = try? await config.ask(change, by: Self.agent) }
     }
 
     private func seedAutomations(_ store: AppStore) async {

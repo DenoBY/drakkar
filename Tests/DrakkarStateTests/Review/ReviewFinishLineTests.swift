@@ -84,16 +84,14 @@ struct ReviewFinishLineTests {
         #expect(review.finishLine?.menu == [[.copyNotes, .clearNotes]])
     }
 
-    @Test("A workspace without notes merges, Push and Delete in the menu; its text only says there is nothing yet")
+    @Test("A workspace without notes merges, Push and Delete in the menu; it says nothing beside the button")
     func workspaceWithoutNotes() async throws {
         let shown = try await shown(.workspace)
         #expect(
             shown.review.finishLine
                 == ReviewFinishLine(
                     mark: .notes,
-                    text: "No notes yet",
                     hint: Self.noNotes,
-                    goesWhenTight: true,
                     main: .merge,
                     menu: [[.push], [.delete]]
                 )
@@ -145,21 +143,21 @@ struct ReviewFinishLineTests {
         #expect(shown.review.finishLine == nil)
     }
 
-    @Test("An agent's copy opens a terminal with Delete beside; with notes both go to the menu")
+    @Test("Review names an agent's copy as its row does: by its folder, then by the branch its agent moved it onto")
+    func copyName() async throws {
+        let shown = try await shown(.agents)
+        #expect(shown.review.name(of: shown.copy) == "agent-a1")
+        #expect(shown.project.shortName(of: shown.copy) == "a1")
+        shown.copy.branch = "feature/io"
+        #expect(shown.review.name(of: shown.copy) == "feature/io")
+        #expect(shown.project.shortName(of: shown.copy) == "feature/io")
+    }
+
+    @Test("An agent's copy has no line without notes; with them it copies them, or sends them, and nothing else")
     func agentsCopy() async throws {
         let shown = try await shown(.agents)
         let review = shown.review
-        #expect(
-            review.finishLine
-                == ReviewFinishLine(
-                    mark: .notes,
-                    text: "No notes yet",
-                    hint: Self.noNotes,
-                    goesWhenTight: true,
-                    main: .openTerminal,
-                    beside: .delete
-                )
-        )
+        #expect(review.finishLine == nil)
         note(review)
         #expect(
             review.finishLine
@@ -168,7 +166,7 @@ struct ReviewFinishLineTests {
                     text: "1 note",
                     hint: "1 note in 1 file",
                     main: .copyNotes,
-                    menu: [[.clearNotes], [.openTerminal], [.delete]]
+                    menu: [[.clearNotes]]
                 )
         )
     }

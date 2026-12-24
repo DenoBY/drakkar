@@ -6,7 +6,6 @@ import Foundation
 /// panes' agents and the journal of calls of ``ConnectionServices``, the one set the window and the automations use.
 package struct MacConnectionsBook: ConnectionsBook, ConnectionsBookEdits {
     private let services: ConnectionServices
-    private let agentChanges: AgentChangeLog
     private let removesLeftValues: Bool
     package let connectionsFile: URL?
     private static let log = DrakkarLog(.automations)
@@ -15,13 +14,12 @@ package struct MacConnectionsBook: ConnectionsBook, ConnectionsBookEdits {
     ///
     /// - Parameters:
     ///   - services: The connections of the data folder `folder`.
-    ///   - folder: Drakkar's data folder, where who saved what is noted.
+    ///   - folder: Drakkar's data folder.
     ///   - removesLeftValues: Whether ``removeLeftValues()`` erases what no connection names: only on the standard data
     ///     folder, as another one, a test's or a harness's, shares the service in Keychain with the user's connections
     ///     and names none of them.
     package init(services: ConnectionServices, folder: AppSupportFolder, removesLeftValues: Bool) {
         self.services = services
-        agentChanges = AgentChangeLog(folder: folder)
         self.removesLeftValues = removesLeftValues
         connectionsFile = folder.file(ConnectionsConfig.fileName)
     }
@@ -105,25 +103,28 @@ package struct MacConnectionsBook: ConnectionsBook, ConnectionsBookEdits {
 
     // MARK: - ConnectionsBookEdits
 
-    package func propose(
-        _ connection: Connection,
-        by author: AgentChangeAuthor,
-        asNew: Bool
-    ) async throws(ConnectionsBookError) -> ConnectionEntry? {
-        let before = await config.snapshot()
+    package func ask(_ connection: Connection, by author: AgentChangeAuthor, asNew: Bool)
+        async throws(ConnectionsBookError) -> ConnectionRequest?
+    {
         try await Self.refusing { () async throws(ConnectionsConfigError) in
-            try await config.propose(connection, asNew: asNew)
+            try await config.ask(connection, by: author, asNew: asNew)
         }
-        // The same settings again: whatever waits was not this agent's doing.
-        if before.entry(named: connection.name)?.current != connection {
-            let known = Set(before.entries.map(\.name)).union([connection.name])
-            do throws(AutomationStoreError) {
-                try await agentChanges.noteSave(of: connection, by: author, known: known)
-            } catch {
-                Self.log.error("Who saved a change was not noted", error: error)
-            }
+    }
+
+    package func askDelete(_ name: String, by author: AgentChangeAuthor) async throws(ConnectionsBookError)
+        -> ConnectionRequest
+    {
+        try await Self.refusing { () async throws(ConnectionsConfigError) in
+            try await config.askDelete(name, by: author)
         }
-        return await config.snapshot().entry(named: connection.name)
+    }
+
+    package func allowRequest(_ shown: ShownConnectionRequest) async throws(ConnectionsBookError) {
+        try await Self.refusing { () async throws(ConnectionsConfigError) in try await config.allowRequest(shown) }
+    }
+
+    package func declineRequest(_ shown: ShownConnectionRequest) async throws(ConnectionsBookError) {
+        try await Self.refusing { () async throws(ConnectionsConfigError) in try await config.declineRequest(shown) }
     }
 
     package func rename(_ name: String, to newName: String, freeing: @escaping ConnectionNamesFreeing)
@@ -210,10 +211,6 @@ package struct MacConnectionsBook: ConnectionsBook, ConnectionsBookEdits {
         }
     }
 
-    package func authors(of waiting: [Connection]) async -> [String: AgentChangeAuthor] {
-        waiting.isEmpty ? [:] : agentChanges.authors(ofConnections: waiting)
-    }
-
     package func setValues(_ values: [String: SecretValue], in connection: String) async throws(ConnectionsBookError) {
         do throws(ConnectionSecretError) {
             for (secret, value) in values.sorted(by: { $0.key < $1.key }) {
@@ -266,16 +263,19 @@ package struct MacConnectionsBook: ConnectionsBook, ConnectionsBookEdits {
         return kept
     }
 
-    package func remove(_ name: String) async throws(ConnectionsBookError) -> RemovedConnection {
+    package func remove(_ name: String, answering shown: ShownConnectionRequest?) async throws(ConnectionsBookError)
+        -> RemovedConnection
+    {
         let removed = try await Self.refusing { () async throws(ConnectionsConfigError) -> RemovedConnection in
             let snapshot = await config.snapshot()
             guard let entry = snapshot.entry(named: name) else { throw .noSuchConnection(name) }
             let removed = RemovedConnection(
                 entry: entry,
                 place: snapshot.layout.place(of: .connection(name)),
-                binding: snapshot.bindings.own(name)
+                binding: snapshot.bindings.own(name),
+                request: snapshot.requests.first { $0.change.connection == name && $0.change.kind != .delete }
             )
-            try await config.remove(name)
+            try await config.remove(name, answering: shown)
             return removed
         }
         await services.callJournal.forget(name)
@@ -284,7 +284,12 @@ package struct MacConnectionsBook: ConnectionsBook, ConnectionsBookEdits {
 
     package func restore(_ removed: RemovedConnection) async throws(ConnectionsBookError) {
         try await Self.refusing { () async throws(ConnectionsConfigError) in
-            try await config.restore(removed.entry, binding: removed.binding, at: removed.place)
+            try await config.restore(
+                removed.entry,
+                binding: removed.binding,
+                request: removed.request,
+                at: removed.place
+            )
         }
     }
 
@@ -328,22 +333,11 @@ package struct MacConnectionsBook: ConnectionsBook, ConnectionsBookEdits {
         }
     }
 
-    /// Runs a change that gives connections new names, then keeps by the new names who saved what waits for Allow and
-    /// how the last calls went.
+    /// Runs a change that gives connections new names, then keeps by the new names how the last calls went.
     private func relocating(
         _ change: () async throws(ConnectionsConfigError) -> [ConnectionRename]
     ) async throws(ConnectionsBookError) -> [ConnectionRename] {
-        let before = await config.snapshot()
         let renames = try await Self.refusing(change)
-        for rename in renames {
-            guard let waiting = before.entry(named: rename.from).flatMap({ $0.change == nil ? nil : $0.current })
-            else { continue }
-            do throws(AutomationStoreError) {
-                try await agentChanges.noteRename(of: waiting, to: rename.to)
-            } catch {
-                Self.log.error("A renamed change lost who saved it", error: error)
-            }
-        }
         await services.callJournal.rename(renames.map { (from: $0.from, to: $0.to) })
         return renames
     }

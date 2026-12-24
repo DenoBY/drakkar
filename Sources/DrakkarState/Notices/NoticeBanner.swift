@@ -42,7 +42,7 @@ extension Notice {
         var words = self.words
         switch content {
         case .project(.gitInitialized): words.title = "Initialized git"
-        case .flow: words.author = nil
+        case .agentRequest, .flow: words.author = nil
         case .workspace(let notice) where isFrom(notice.project):
             switch notice.kind {
             case .agentSaved: words = NoticeWords("Workspaces set up")

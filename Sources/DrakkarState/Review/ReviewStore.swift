@@ -124,9 +124,8 @@ package final class ReviewStore {
         project?.main.branch ?? "HEAD"
     }
 
-    /// The name Review shows for a copy: the branch of the main checkout, a workspace's own name.
     package func name(of workspace: WorkspaceModel) -> String {
-        workspace.isMain ? (project?.mainName ?? workspace.name) : workspace.name
+        project?.name(of: workspace) ?? workspace.name
     }
 
     /// The changed files shown split into tracked ones and the UNVERSIONED group.

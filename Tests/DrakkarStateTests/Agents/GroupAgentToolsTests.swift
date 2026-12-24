@@ -434,11 +434,12 @@ struct GroupAgentToolsTests {
             agentID: fixture.agent
         )
         #expect(!saved.isError, "\(saved.text)")
-        #expect(titles() == ["Workspaces of web aren’t set up", "Workspaces set up · api"])
+        #expect(titles() == ["Workspaces of web aren’t set up"])
+        #expect(app.requestNotices.map(\.title) == ["shell wants to add a command · Setup of api"])
 
         let web = try #require(fixture.root.members.first { $0.project.name == "web" })
         web.settings.markWorkspaceSetupAnswered()
-        #expect(titles() == ["Workspaces set up · api"])
+        #expect(titles().isEmpty)
     }
 
     @Test("A notice from the main checkout of a folder without git names the folder once")

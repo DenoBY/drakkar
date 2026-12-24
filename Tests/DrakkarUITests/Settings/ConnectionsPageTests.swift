@@ -43,6 +43,10 @@ struct ConnectionsPageTests {
         #expect(ConnectionsPage.waiting(of: entry(Self.open), needsSignIn: true) == "needs sign-in")
         let waiting = entry(Self.keyed, allowed: Self.open)
         #expect(ConnectionsPage.waiting(of: waiting, needsSignIn: true) == "waits for Allow")
+        let removal = ConnectionChange(connection: ssh.name, kind: .delete)
+        #expect(ConnectionsPage.waiting(of: entry(ssh), asked: removal, needsSignIn: true) == "removal waits for Allow")
+        let change = ConnectionChange(connection: ssh.name, kind: .save(ssh))
+        #expect(ConnectionsPage.waiting(of: entry(ssh), asked: change, needsSignIn: false) == "change waits for Allow")
     }
 
     @Test("A row of SIGN-IN says where its machine stands, where it keeps a sign-in and what its link does")
@@ -231,6 +235,7 @@ struct ConnectionsPageTests {
                 == ConnectionRowText(
                     environment: "",
                     caption: "waits for Allow",
+                    isWaiting: true,
                     tip: "MCP · https://open/mcp\nBound to xyz-shop"
                 )
         )
@@ -263,16 +268,12 @@ struct ConnectionsPageTests {
         #expect(box.fix.hasSuffix("The box stays until a call or a test gets through."))
     }
 
-    @Test("The Allow box's head says an agent saved it, and says outside Drakkar for anything else")
+    @Test("The Allow box's head says the file changed outside Drakkar")
     func allowHead() {
         let was = Connection(name: "logs", kind: .mcpHTTP(MCPHTTPServer(url: "https://a.example")))
         let now = Connection(name: "logs", kind: .mcpHTTP(MCPHTTPServer(url: "https://b.example")))
         let then = "It runs only after you allow it:"
-        let author = AgentChangeAuthor(agent: .claude, place: "Scratch", savedAt: Date())
         let changed = ConnectionEntry(name: "logs", current: now, allowed: was)
-        let added = ConnectionEntry(name: "logs", current: now, allowed: nil)
-        #expect(ConnectionsPage.allowHead(of: changed, author: author) == "An agent changed this config. \(then)")
-        #expect(ConnectionsPage.allowHead(of: added, author: author) == "An agent added this config. \(then)")
         #expect(ConnectionsPage.allowHead(of: changed) == "This config changed outside Drakkar. \(then)")
     }
 
@@ -287,9 +288,18 @@ struct ConnectionsPageTests {
             kind: .mcpStdio(MCPStdioServer(command: "npx", args: ["logs@2"], env: ["T": "${T}"]))
         )
         let rows = ConnectionsPage.allowRows(of: ConnectionEntry(name: "logs", current: now, allowed: was))
-        #expect(rows == [.init("command npx logs@2", in: .added), .init("secret U", in: .removed)])
+        #expect(
+            rows == [
+                .init("command npx logs@2", in: .added), .init("env U ${U}", in: .removed),
+                .init("secret U", in: .removed),
+            ]
+        )
         let added = ConnectionsPage.allowRows(of: ConnectionEntry(name: "logs", current: now, allowed: nil))
-        #expect(added == [.init("command npx logs@2", in: .added), .init("secret T", in: .added)])
+        #expect(
+            added == [
+                .init("command npx logs@2", in: .added), .init("env T ${T}", in: .added), .init("secret T", in: .added),
+            ]
+        )
     }
 
     @Test("A connection removed outside Drakkar shows all it ran in Removed")
@@ -306,7 +316,8 @@ struct ConnectionsPageTests {
         #expect(
             ConnectionsPage.allowRows(of: ConnectionEntry(name: "prod", current: nil, allowed: ssh))
                 == [
-                    .init("server deploy@logs.example.com", in: .removed), .init("tool prod.exec", in: .removed),
+                    .init("server deploy@logs.example.com", in: .removed), .init("key in Keychain", in: .removed),
+                    .init("tool prod.exec", in: .removed),
                     .init("tool prod.download", in: .removed), .init("tool prod.upload", in: .removed),
                 ]
         )
@@ -321,7 +332,8 @@ struct ConnectionsPageTests {
         #expect(
             ConnectionsPage.allowRows(of: ConnectionEntry(name: "prod", current: allowed, allowed: nil))
                 == [
-                    .init("server deploy@logs.example.com", in: .added), .init("tool prod.exec", in: .added),
+                    .init("server deploy@logs.example.com", in: .added), .init("key in Keychain", in: .added),
+                    .init("tool prod.exec", in: .added),
                     .init("tool prod.download", in: .added), .init("tool prod.upload", in: .added),
                 ]
         )
@@ -332,20 +344,70 @@ struct ConnectionsPageTests {
         #expect(ConnectionsPage.allowRows(of: changed) == [.init("server deploy@logs2.example.com", in: .added)])
     }
 
-    @Test("Only env changed, which the box does not list: all the config runs, without groups")
+    @Test("A change of only env shows as its row; one of the environment alone shows all the config runs, plain")
     func allowRowsEnvOnly() {
         let was = Connection(
             name: "logs",
             kind: .mcpStdio(MCPStdioServer(command: "npx", args: ["logs"], env: ["T": "${T}"]))
         )
-        let now = Connection(
+        var now = Connection(
             name: "logs",
             kind: .mcpStdio(MCPStdioServer(command: "npx", args: ["logs"], env: ["T": "${T}", "MODE": "debug"]))
         )
         #expect(
             ConnectionsPage.allowRows(of: ConnectionEntry(name: "logs", current: now, allowed: was))
-                == [.init("command npx logs"), .init("secret T")]
+                == [.init("env MODE debug", in: .added)]
         )
+        now = was
+        now.environment = .production
+        #expect(
+            ConnectionsPage.allowRows(of: ConnectionEntry(name: "logs", current: now, allowed: was))
+                == [.init("command npx logs"), .init("env T ${T}"), .init("secret T")]
+        )
+    }
+
+    @Test("An agent's request shows what differs from what works: headers and a key's file too; a deletion no rows")
+    func requestRows() {
+        func shown(_ now: Connection?, over was: Connection?, _ kind: ConnectionChange.Kind) -> ShownConnectionRequest {
+            let author = AgentChangeAuthor(agent: .claude, place: "shop · main", savedAt: Date())
+            let name = now?.name ?? was?.name ?? ""
+            return ShownConnectionRequest(
+                ConnectionRequest(by: author, ConnectionChange(connection: name, kind: kind)),
+                over: ConnectionEntry(name: name, current: was ?? now, allowed: was)
+            )
+        }
+        func http(_ key: String) -> Connection {
+            let server = MCPHTTPServer(url: "https://a.example", headers: ["Authorization": "Bearer ${\(key)}"])
+            return Connection(name: "logs", kind: .mcpHTTP(server))
+        }
+        #expect(
+            ConnectionsPage.requestRows(of: shown(http("B"), over: http("A"), .save(http("B")))) == [
+                .init("header Authorization Bearer ${B}", in: .added), .init("secret B", in: .added),
+            ]
+        )
+        var editedByHand = shown(http("B"), over: http("A"), .save(http("B")))
+        editedByHand.entry.current = http("MINE")
+        #expect(
+            ConnectionsPage.requestRows(of: editedByHand).filter { $0.group == .removed } == [
+                .init("header Authorization Bearer ${MINE}", in: .removed), .init("secret MINE", in: .removed),
+            ]
+        )
+        var removedByHand = shown(http("A"), over: http("A"), .save(http("A")))
+        removedByHand.entry.current = nil
+        #expect(ConnectionsPage.requestRows(of: removedByHand).map(\.group) == [.added, .added, .added])
+        let deletion = shown(nil, over: http("A"), .delete)
+        #expect(ConnectionsPage.requestRows(of: deletion).isEmpty)
+        #expect(ConnectionsPage.requestNote(of: deletion) == "The values of its secrets go once its Undo ends")
+
+        func box(_ key: SSHServer.Key) -> Connection {
+            Connection(name: "box", kind: .ssh(SSHServer(host: "h", user: "u", key: key)))
+        }
+        let filed = box(.file("~/.ssh/deploy"))
+        #expect(
+            ConnectionsPage.requestRows(of: shown(filed, over: box(.stored), .save(filed)))
+                == [.init("key ~/.ssh/deploy", in: .added)]
+        )
+        #expect(ConnectionsPage.requestRows(of: shown(filed, over: nil, .add(filed))).count == 5)
     }
 
     @Test("A long key path keeps its start and its file name")

@@ -9,7 +9,7 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
     package var root: URL
     /// Command run in each new workspace, typed in Drakkar, such as `uv sync`.
     ///
-    /// Used when the repository has no `.drakkar/workspace/workspace.json` and no new setup waits in
+    /// Used when the repository has no `.drakkar/workspace/workspace.json` and no setup of its file waits in
     /// ``pendingCommands``; it runs without asking unless ``commandsCheckScripts``.
     package var setupCommand: String?
     /// Command run in a workspace before it is removed, typed in Drakkar.
@@ -31,11 +31,14 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
     /// path, then by the machine's host id; kept by the Drakkar that syncs them (``SharedFilesSync``); `nil` for none,
     /// which keeps the entry of a project with no shared lines as it was.
     package var sharedFilesBaselines: [String: [String: SharedFilesBaseline]]?
-    /// Commands the user did not type waiting for Allow.
+    /// Commands moved from `.drakkar/workspace/workspace.json` before the user allowed them, waiting for Allow: each
+    /// stands in for ``setupCommand``, ``teardownCommand`` or ``fullSetupCommand``, and the commands run only once
+    /// approved.
     ///
-    /// While there each new text stands in for ``setupCommand``, ``teardownCommand`` or ``fullSetupCommand``,
-    /// and the commands run only once approved; one waiting to go leaves the user's in place, running.
+    /// Drakkar 0.8.0 and before kept an agent's commands here too (``takeOldAgentCommands(files:settings:)``).
     package var pendingCommands: PendingWorkspaceCommands?
+    /// An agent's change of the commands that waits for the user's answer; what works goes on working beside it.
+    package var commandsRequest: WorkspaceCommandsRequest?
     /// Lines of the copy list an agent saved while git saw what they name: they wait for the user's Allow,
     /// which keeps those files out of git on this Mac.
     ///
@@ -107,7 +110,7 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
         case languageServersAllowed, favouriteBranches, unstarredBranches
         case pendingCommands, commandsCheckScripts, workspaceSetupAnswered, drakkarFolderKeptLocal
         case excludedFolders, includedFolders
-        case fullSetupCommand, sharedCopyList, sharedFilesBaselines, pendingSharedList
+        case commandsRequest, fullSetupCommand, sharedCopyList, sharedFilesBaselines, pendingSharedList
         // The key saved preferences already use.
         case pendingLines = "pendingSyncPaths"
     }
@@ -123,6 +126,7 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
         sharedCopyList: SharedCopyList? = nil,
         sharedFilesBaselines: [String: [String: SharedFilesBaseline]]? = nil,
         pendingCommands: PendingWorkspaceCommands? = nil,
+        commandsRequest: WorkspaceCommandsRequest? = nil,
         pendingLines: [String] = [],
         pendingSharedList: SharedCopyList? = nil,
         commandsCheckScripts: Bool = false,
@@ -152,6 +156,7 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
         self.sharedCopyList = sharedCopyList
         self.sharedFilesBaselines = sharedFilesBaselines
         self.pendingCommands = pendingCommands
+        self.commandsRequest = commandsRequest
         self.pendingLines = pendingLines
         self.pendingSharedList = pendingSharedList
         self.commandsCheckScripts = commandsCheckScripts
@@ -191,6 +196,7 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
         // Unreadable, the commands waiting for Allow are gone and the user's own run: nothing runs
         // that the user did not type or allow.
         pendingCommands = try? container.decodeIfPresent(PendingWorkspaceCommands.self, forKey: .pendingCommands)
+        commandsRequest = try? container.decodeIfPresent(WorkspaceCommandsRequest.self, forKey: .commandsRequest)
         // Unreadable, the lines no longer wait: they show as any line git sees.
         pendingLines = (try? container.decodeIfPresent([String].self, forKey: .pendingLines)) ?? []
         // Unreadable, the agent's lines no longer wait: nothing is shared that the user did not allow.
@@ -229,7 +235,7 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
     package var isEmpty: Bool {
         setupCommand == nil && teardownCommand == nil && fullSetupCommand == nil && copyPaths == nil && syncPaths == nil
             && removedPresets.isEmpty && sharedCopyList == nil && sharedFilesBaselines == nil
-            && pendingCommands == nil && pendingLines.isEmpty && pendingSharedList == nil
+            && pendingCommands == nil && commandsRequest == nil && pendingLines.isEmpty && pendingSharedList == nil
             && !commandsCheckScripts && !workspaceSetupAnswered && approvedCommands.isEmpty
             && skippedCommands.isEmpty && workspaceNames.isEmpty && favouriteSessions.isEmpty && !favouritesOnly
             && lastBranchType == nil && !hideSharedDatabaseWarning && flow == nil && !languageServersAllowed

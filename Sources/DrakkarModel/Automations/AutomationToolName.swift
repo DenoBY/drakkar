@@ -148,3 +148,15 @@ package enum AutomationToolName: Sendable, Hashable {
         return String(name.dropFirst(start.count).dropLast())
     }
 }
+
+extension AutomationToolName {
+    package static func renamed(_ tool: String, by renames: [ConnectionRename]) -> String {
+        if case .secret(let secret)? = AutomationToolName(tool),
+            let rename = renames.first(where: { $0.from == secret })
+        {
+            return AutomationToolName.secret(rename.to).name
+        }
+        guard let rename = renames.first(where: { tool.hasPrefix("\($0.from).") }) else { return tool }
+        return "\(rename.to)\(tool.dropFirst(rename.from.count))"
+    }
+}

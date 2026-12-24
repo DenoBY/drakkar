@@ -9,19 +9,19 @@ import SwiftUI
 /// A box names the project as a link to its item, its commands as its own box shows them, the user's edits
 /// made there with `Your edit: Allow saves it`, or its commands whose scripts changed with `Changed since you
 /// approved`, then `Sync` with its synced lines git sees and `Copy` with the
-/// files git sees of its copied lines. With one project its Allow is the primary button and there is no
-/// Allow all.
+/// files git sees of its copied lines. An agent's request about the project's commands has the box it has in the
+/// project, with a link to its item. A box alone has the primary button, and there is no Allow all.
 struct FolderWaitingList: View {
     var selection: WorkspaceSettingsSelection
     @Environment(\.settingsFonts) private var fonts
 
     var body: some View {
         let projects = selection.waitingProjects
-        let many = projects.count > 1
+        let many = projects.map { ($0.waits.hasOwnBox ? 1 : 0) + ($0.waits.asked == nil ? 0 : 1) }.reduce(0, +) > 1
         VStack(alignment: .leading, spacing: 0) {
             AllowBoxHead(text: WorkspaceSettingsForm.waitingHead(projects.count))
             ForEach(Array(projects.enumerated()), id: \.element.index) { offset, project in
-                box(project, isPrimary: !many)
+                boxes(project, isPrimary: !many)
                     .padding(.top, offset == 0 ? DesignTokens.Space.s6 : WorkspaceSettingsMetrics.fieldGap)
             }
             HStack(spacing: DesignTokens.Space.s12) {
@@ -35,17 +35,37 @@ struct FolderWaitingList: View {
         }
     }
 
+    private func boxes(_ project: WaitingProject, isPrimary: Bool) -> some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Space.s6) {
+            if project.waits.hasOwnBox { box(project, isPrimary: isPrimary) }
+            if let asked = project.waits.asked {
+                AgentRequestBox(
+                    text: asked.text,
+                    author: asked.request.author,
+                    rows: asked.rows(overField: false),
+                    isPrimary: isPrimary,
+                    decline: { selection.decline(asked, of: project) },
+                    allow: { selection.allow(asked, of: project) },
+                    lead: { link(to: project) }
+                )
+            }
+        }
+    }
+
+    private func link(to project: WaitingProject) -> some View {
+        let selection = selection
+        return SettingsLink(title: project.name, font: fonts.mono, hovers: true) {
+            selection.selectOnceRead(project.index)
+        }
+    }
+
     private func box(_ project: WaitingProject, isPrimary: Bool) -> some View {
         let selection = selection
         return SettingsAllowBox(
             allowTitle: WorkspaceSettingsForm.waitingAllowTitle(project.waits),
             isPrimary: isPrimary,
             allow: { selection.allow(project) },
-            head: {
-                SettingsLink(title: project.name, font: fonts.mono, hovers: true) {
-                    selection.selectOnceRead(project.index)
-                }
-            },
+            head: { link(to: project) },
             content: {
                 if let commands = project.waits.commands {
                     let shown = WorkspaceSettingsForm.allowCommands(commands, edited: project.edited)

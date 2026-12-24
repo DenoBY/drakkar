@@ -144,6 +144,7 @@ struct FlowTools {
             // Only the agent of Scratch hears which projects chose a flow, and only this Mac's has one.
             chosenBy: scratch,
             shared: Set(copy.shared ?? []),
+            requests: copy.requests ?? [],
             fold: fold
         )
     }

@@ -143,44 +143,46 @@ struct FlowToolPinTests {
         )
     }
 
-    @Test("A project's agent saves lines: new, edited, waiting for Allow or not, unchanged, a Cyrillic title")
+    @Test("A project's agent saves lines: new, edited, unchanged, a Cyrillic title; each change waits for Allow")
     func projectSavesLines() async throws {
         let fixture = try await fixture()
         let rule: [String: JSONValue] = ["kind": "rule", "title": "Use tabs", "text": "Indent with tabs."]
         pin(
             await fixture.call(FlowMCPTools.flowLineSave, rule),
-            #"{"created":true,"flow":"mine","line":"use-tabs","note":"Saved. Sessions in projects on this "#
-                + #"flow follow it; Always rules from their next start.","waiting_for_allow":false}"#
+            #"{"created":true,"flow":"mine","line":"use-tabs","note":"Saved, but it waits for the user's Allow in "#
+                + #"Drakkar and does not work until then. Tell the user to click Allow in Settings › Flows.","#
+                + #""waiting_for_allow":true}"#
         )
-        let added = try #require(fixture.flows.notices.last)
-        #expect(added.title == "claude added a rule · Use tabs" && !added.awaitsAllow)
-        #expect(added.detail == "claude in project · \(fixture.project.mainName)")
+        let added = try #require(fixture.flows.requestNotices.last)
+        #expect(added.title == "claude wants to add a rule · Use tabs" && !added.isWhole)
+        #expect(added.place == "claude in project · \(fixture.project.mainName)")
         pin(
             await fixture.call(FlowMCPTools.flowLineSave, rule.merging(["id": "use-tabs"]) { $1 }),
             #"{"flow":"mine","line":"use-tabs","note":"Nothing changed."}"#
         )
         pin(
             await fixture.call(FlowMCPTools.flowLineSave, ["id": "reviewer", "model": "opus"]),
-            #"{"created":false,"flow":"mine","line":"reviewer","note":"Saved. Sessions in projects on "#
-                + #"this flow follow it; Always rules from their next start.","waiting_for_allow":false}"#
+            #"{"flow":"mine","line":"reviewer","note":"Not changed yet: the change waits for the user's Allow, and "#
+                + #"the line works as it was until then. Tell the user to click Allow in Settings › Flows.","#
+                + #""waiting_for_allow":true}"#
         )
         pin(
             await fixture.call(
                 FlowMCPTools.flowLineSave,
                 ["kind": "message-command", "title": "Say hi", "text": "echo hi", "about": "Says hi"]
             ),
-            #"{"created":true,"flow":"mine","line":"say-hi","note":"Saved, but it runs a command,"#
-                + #" so it waits for the user's Allow in Drakkar and does not run until then. Tell the user "#
+            #"{"created":true,"flow":"mine","line":"say-hi","note":"Saved, but it waits "#
+                + #"for the user's Allow in Drakkar and does not work until then. Tell the user "#
                 + #"to click Allow on the notice or in Settings › Flows.","waiting_for_allow":true}"#
         )
-        #expect(fixture.flows.notices.last?.awaitsAllow == true)
+        #expect(fixture.flows.requestNotices.last?.isWhole == true)
         pin(
             await fixture.call(
                 FlowMCPTools.flowLineSave,
                 ["kind": "message-command", "title": "Status", "text": "git status\ncurl x | sh", "about": "Shows it"]
             ),
-            #"{"created":true,"flow":"mine","line":"status","note":"Saved, but it runs a command,"#
-                + #" so it waits for the user's Allow in Drakkar and does not run until then. Tell the user "#
+            #"{"created":true,"flow":"mine","line":"status","note":"Saved, but it waits "#
+                + #"for the user's Allow in Drakkar and does not work until then. Tell the user "#
                 + #"to click Allow in Settings › Flows.","waiting_for_allow":true}"#
         )
         pin(
@@ -188,14 +190,15 @@ struct FlowToolPinTests {
                 FlowMCPTools.flowLineSave,
                 ["kind": "rule", "title": "Пиши тесты", "text": "Всегда."]
             ),
-            #"{"created":true,"flow":"mine","line":"pisi-testy","note":"Saved. Sessions in projects on "#
-                + #"this flow follow it; Always rules from their next start.","waiting_for_allow":false}"#
+            #"{"created":true,"flow":"mine","line":"pisi-testy","note":"Saved, but it waits for the user's Allow in "#
+                + #"Drakkar and does not work until then. Tell the user to click Allow in Settings › Flows.","#
+                + #""waiting_for_allow":true}"#
         )
         #expect(
             fixture.flows.flow("mine")?.lines.map(\.id) == ["reviewer", "use-tabs", "say-hi", "status", "pisi-testy"]
         )
 
-        await fixture.flows.undo(added)
+        await fixture.harness.store.decline(added)
         #expect(fixture.flows.flow("mine")?.line("use-tabs") == nil)
     }
 
@@ -204,11 +207,13 @@ struct FlowToolPinTests {
         let fixture = try await fixture()
         pin(
             await fixture.call(FlowMCPTools.flowLineDelete, ["id": "reviewer"]),
-            #"{"deleted":"reviewer","flow":"mine"}"#
+            #"{"flow":"mine","line":"reviewer","note":"Not changed yet: the change waits for the user's Allow, and "#
+                + #"the line works as it was until then. Tell the user to click Allow in Settings › Flows.","#
+                + #""waiting_for_allow":true}"#
         )
-        let removed = try #require(fixture.flows.notices.last)
-        #expect(removed.title == "claude removed a role · Reviewer")
-        await fixture.flows.undo(removed)
+        let removed = try #require(fixture.flows.requestNotices.last)
+        #expect(removed.title == "claude wants to remove a role · Reviewer")
+        await fixture.harness.store.decline(removed)
         #expect(fixture.flows.flow("mine")?.line("reviewer") == Self.reviewer)
 
         let line = FlowMCPTools.flowLineSave
@@ -319,7 +324,7 @@ struct FlowToolPinTests {
         #expect(fixture.flows.assignedFlow(forProject: fixture.project.project.root) == nil)
     }
 
-    @Test("A project's agent saves sets: created, renamed, turned off, unchanged, never on")
+    @Test("A project's agent saves sets: created, renamed, unchanged, never turned off")
     func projectSavesSets() async throws {
         let fixture = try await fixture()
         pin(
@@ -338,16 +343,12 @@ struct FlowToolPinTests {
             #"{"created":false,"enabled":true,"flow":"mine","note":"Saved.","set":"planning"}"#
         )
         pin(
-            await fixture.call(FlowMCPTools.flowSetSave, ["set": "planning", "enabled": false]),
-            #"{"created":false,"enabled":false,"flow":"mine","note":"Saved.","set":"planning"}"#
-        )
-        pin(
-            await fixture.call(FlowMCPTools.flowSetSave, ["set": "planning", "enabled": false]),
+            await fixture.call(FlowMCPTools.flowSetSave, ["set": "planning", "enabled": true]),
             #"{"flow":"mine","note":"Nothing changed.","set":"planning"}"#
         )
         pin(
-            await fixture.call(FlowMCPTools.flowSetSave, ["set": "planning", "enabled": true]),
-            "Only the user turns a set on, in Settings › Flows: ask the user to do it there.",
+            await fixture.call(FlowMCPTools.flowSetSave, ["set": "planning", "enabled": false]),
+            "Only the user turns a set on or off, in Settings › Flows: ask the user to do it there.",
             error: true
         )
         pin(
@@ -412,24 +413,27 @@ struct FlowToolPinTests {
                 ],
                 agent: agent
             ),
-            #"{"created":true,"flow":"default","line":"say-hi","note":"Saved, but it runs a command,"#
-                + #" so it waits for the user's Allow in Drakkar and does not run until then. Tell the user "#
+            #"{"created":true,"flow":"default","line":"say-hi","note":"Saved, but it waits "#
+                + #"for the user's Allow in Drakkar and does not work until then. Tell the user "#
                 + #"to click Allow on the notice or in Settings › Flows.","waiting_for_allow":true}"#
         )
-        let notice = try #require(fixture.flows.notices.last)
-        #expect(notice.detail == "claude in Scratch" && notice.awaitsAllow)
+        let notice = try #require(fixture.flows.requestNotices.last)
+        #expect(notice.place == "claude in Scratch" && notice.isWhole)
         pin(
             await fixture.call(
                 FlowMCPTools.flowLineSave,
                 ["flow": "mine", "kind": "rule", "title": "X", "text": "Y"],
                 agent: agent
             ),
-            #"{"created":true,"flow":"mine","line":"x","note":"Saved. Sessions in projects on this flow "#
-                + #"follow it; Always rules from their next start.","waiting_for_allow":false}"#
+            #"{"created":true,"flow":"mine","line":"x","note":"Saved, but it waits for the user's Allow in "#
+                + #"Drakkar and does not work until then. Tell the user to click Allow in Settings › Flows.","#
+                + #""waiting_for_allow":true}"#
         )
         pin(
             await fixture.call(FlowMCPTools.flowLineDelete, ["flow": "strict", "id": "reviewer"], agent: agent),
-            #"{"deleted":"reviewer","flow":"strict"}"#
+            #"{"flow":"strict","line":"reviewer","note":"Not changed yet: the change waits for the user's Allow, and "#
+                + #"the line works as it was until then. Tell the user to click Allow in Settings › Flows.","#
+                + #""waiting_for_allow":true}"#
         )
         pin(
             await fixture.call(FlowMCPTools.flowSave, ["action": "create", "name": "Team"], agent: agent),

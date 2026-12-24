@@ -28,6 +28,7 @@ package struct FlowRemovedLine: Sendable, Hashable {
     package var index: Int
     /// Whether it waited for Allow then.
     package var wasWaiting: Bool
+    package var request: FlowRequest?
     /// The bytes of a line file; `nil` for a skill folder.
     package var text: Data?
     /// The skill folder's name in the line's history, `.files-<stamp>`; `nil` for a line file.
@@ -39,6 +40,7 @@ package struct FlowRemovedLine: Sendable, Hashable {
         line: FlowLine?,
         index: Int,
         wasWaiting: Bool,
+        request: FlowRequest? = nil,
         text: Data? = nil,
         keptFolder: String? = nil
     ) {
@@ -47,6 +49,7 @@ package struct FlowRemovedLine: Sendable, Hashable {
         self.line = line
         self.index = index
         self.wasWaiting = wasWaiting
+        self.request = request
         self.text = text
         self.keptFolder = keptFolder
     }
@@ -164,6 +167,22 @@ package protocol FlowStore: Sendable {
     /// - Throws: `FlowStoreError.changedSince` when what the line runs changed after it was shown,
     ///   so an Allow never approves a command the user did not see.
     func approveLine(_ id: String, in flow: String, as shown: FlowLine) async throws(FlowStoreError)
+
+    /// Keeps an agent's request for the user's Allow: a line the flow has stays as it is, a new one is written and
+    /// does not work.
+    ///
+    /// - Throws: `FlowStoreError`; `noSuchLine` when the flow lacks the line the request changes.
+    func ask(_ request: FlowRequest) async throws(FlowStoreError)
+
+    /// Makes the change `shown` asks for, the user's Allow.
+    ///
+    /// - Throws: `FlowStoreError.changedSince` when the request or the line changed after it was shown.
+    func allowRequest(_ shown: FlowRequest, over line: FlowLine) async throws(FlowStoreError)
+
+    /// Forgets the request `shown`: the line stays as it is, one the agent added goes.
+    ///
+    /// - Throws: `FlowStoreError.changedSince` when another request took its place after it was shown.
+    func declineRequest(_ shown: FlowRequest) async throws(FlowStoreError)
 
     /// Removes the line `id` from `flow`; its last text goes to the history. A skill folder is
     /// moved whole into the history, its `SKILL.md` also kept there as a version; the versions of
@@ -349,6 +368,8 @@ package actor FileFlowStore: FlowStore {
     private var watch: Task<Void, Never>?
     /// Read with the first snapshot.
     var approvals: FlowApprovals?
+    /// Read with the first snapshot.
+    var requests: AgentRequests<FlowLineChange>?
     /// What `flow-activity.json` holds, as last written.
     private var activity: FlowActivity?
     /// The words no flow, line or set name may start with: those the agents reserve in their plugins.

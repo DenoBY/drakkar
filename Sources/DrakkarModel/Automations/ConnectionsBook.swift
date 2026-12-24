@@ -53,20 +53,30 @@ extension ConnectionsBook {
 ///
 /// Values only come in: of a secret it tells whether it is set, and ``SecretValuesBefore`` stays on the machine.
 package protocol ConnectionsBookEdits: Sendable {
-    /// Saves what an agent proposes: only the file, so it waits for the user's Allow and what was allowed goes on
-    /// working.
+    /// Keeps what an agent asks for, for the user's answer: what works stays as it is, a new connection is written and
+    /// does not work.
     ///
     /// - Parameters:
     ///   - connection: The settings, with `${NAME}` for secrets.
     ///   - author: The agent, which the yellow block names.
     ///   - asNew: Whether it adds a connection: one of its name saved meanwhile is refused, not changed.
-    /// - Returns: The connection after the save.
+    /// - Returns: The request that waits; `nil` when the connection is that way already.
     /// - Throws: ``ConnectionsBookError`` with why it was not saved.
-    func propose(
-        _ connection: Connection,
-        by author: AgentChangeAuthor,
-        asNew: Bool
-    ) async throws(ConnectionsBookError) -> ConnectionEntry?
+    func ask(_ connection: Connection, by author: AgentChangeAuthor, asNew: Bool) async throws(ConnectionsBookError)
+        -> ConnectionRequest?
+
+    func askDelete(_ name: String, by author: AgentChangeAuthor) async throws(ConnectionsBookError)
+        -> ConnectionRequest
+
+    /// Makes the change `shown` asks for, the user's Allow, but a deletion, which is ``remove(_:answering:)``.
+    ///
+    /// - Throws: ``ConnectionsBookError/changedSinceShown(_:)`` when the request or the connection changed since.
+    func allowRequest(_ shown: ShownConnectionRequest) async throws(ConnectionsBookError)
+
+    /// Forgets the request `shown` about a connection that works, and the values of the secrets it alone names.
+    ///
+    /// - Throws: ``ConnectionsBookError/changedSinceShown(_:)`` when another took its place.
+    func declineRequest(_ shown: ShownConnectionRequest) async throws(ConnectionsBookError)
 
     /// Renames a connection with its values and its Allow.
     ///
@@ -146,9 +156,6 @@ package protocol ConnectionsBookEdits: Sendable {
     /// Adds a server the user chose in Import, its values first.
     func add(_ imported: ImportedConnection) async throws(ConnectionsBookError)
 
-    /// The agents whose saves made `waiting` wait for Allow, by connection.
-    func authors(of waiting: [Connection]) async -> [String: AgentChangeAuthor]
-
     /// Keeps values of secrets of `connection`, by secret.
     func setValues(_ values: [String: SecretValue], in connection: String) async throws(ConnectionsBookError)
 
@@ -170,8 +177,14 @@ package protocol ConnectionsBookEdits: Sendable {
 
     /// Deletes a connection from the files; its values stay, for ``restore(_:)``, until ``eraseValues(of:revoking:)``.
     ///
+    /// - Parameters:
+    ///   - name: The connection.
+    ///   - shown: The agent's request the user answers with it, refused when it or the connection changed since; `nil`
+    ///     for the user's own delete.
     /// - Returns: What puts it back.
-    func remove(_ name: String) async throws(ConnectionsBookError) -> RemovedConnection
+    /// - Throws: ``ConnectionsBookError``.
+    func remove(_ name: String, answering shown: ShownConnectionRequest?) async throws(ConnectionsBookError)
+        -> RemovedConnection
 
     /// Puts back a deleted connection as it stood: what was allowed runs again, what waited for Allow waits.
     ///
@@ -208,11 +221,19 @@ package struct RemovedConnection: Sendable, Hashable {
     package var place: ConnectionListPlace?
     /// Its own binding.
     package var binding: ConnectionBinding
+    /// The agent's request about it that waited; `nil` for none, and for the one its deletion answered with Allow.
+    package var request: ConnectionRequest?
 
-    package init(entry: ConnectionEntry, place: ConnectionListPlace?, binding: ConnectionBinding) {
+    package init(
+        entry: ConnectionEntry,
+        place: ConnectionListPlace?,
+        binding: ConnectionBinding,
+        request: ConnectionRequest? = nil
+    ) {
         self.entry = entry
         self.place = place
         self.binding = binding
+        self.request = request
     }
 }
 
@@ -229,6 +250,10 @@ package struct ConnectionsBookError: Error, Sendable, Hashable, Codable, UserFac
     /// Why a connection can't take a name another one has.
     package static func nameTaken(_ name: String) -> Self {
         Self("There is already a connection \(name). Choose another name.")
+    }
+
+    package static func changedSinceShown(_ name: String) -> Self {
+        Self("\(name) changed after it was shown. Look at it again.")
     }
 
     /// Why a deleted connection's name can't be used yet: its values stayed.

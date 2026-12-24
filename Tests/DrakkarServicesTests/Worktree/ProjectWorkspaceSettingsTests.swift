@@ -1,3 +1,4 @@
+import DrakkarHost
 import DrakkarModel
 import DrakkarTestSupport
 import Foundation
@@ -92,14 +93,20 @@ struct ProjectWorkspaceSettingsTests {
         #expect(checked.fullSetup == "make full")
         #expect(checked.commandSource.approvable?.fullSetup == "make full")
 
-        entry.pendingCommands = .waiting(.fullSetup, as: "make agent-full", by: .agent(.claude), besides: nil)
+        entry.pendingCommands = PendingWorkspaceCommands(
+            by: .projectFile,
+            setup: nil,
+            teardown: nil,
+            fullSetup: "make moved-full",
+            waiting: [.fullSetup]
+        )
         let waiting = ProjectWorkspaceSettings.onDisk(project: folder.url, preferences: entry)
-        #expect(waiting.setup == "make up" && waiting.fullSetup == "make agent-full")
+        #expect(waiting.setup == "make up" && waiting.fullSetup == "make moved-full")
         #expect(
             waiting.commandSource
                 == .awaitingAllow(
-                    WorkspaceCommands(setup: "make up", teardown: nil, fullSetup: "make agent-full"),
-                    by: .agent(.claude)
+                    WorkspaceCommands(setup: "make up", teardown: nil, fullSetup: "make moved-full"),
+                    by: .projectFile
                 )
         )
 
@@ -117,18 +124,18 @@ struct ProjectWorkspaceSettingsTests {
         let old = #"{"setup": "make up", "files": {}}"#
         entry.approvedCommands = [try JSONDecoder().decode(WorkspaceCommands.self, from: Data(old.utf8))]
         let plain = ProjectWorkspaceSettings.onDisk(project: folder.url, preferences: entry)
-        #expect(plain.approvalNeeded(for: "make up", preferences: entry) == nil)
+        #expect(plain.start(.setup)?.approvalNeeded(by: entry) == nil)
 
         try folder.write(#"{"setup": "make up", "fullSetup": "make full"}"#, to: WorkspaceConfig.relativePath)
         let added = ProjectWorkspaceSettings.onDisk(project: folder.url, preferences: entry)
-        #expect(added.approvalNeeded(for: "make full", preferences: entry) != nil)
+        #expect(added.start(.fullSetup)?.approvalNeeded(by: entry) != nil)
         entry.approvedCommands.append(try #require(added.commandSource.approvable))
-        #expect(added.approvalNeeded(for: "make full", preferences: entry) == nil)
+        #expect(added.start(.fullSetup)?.approvalNeeded(by: entry) == nil)
 
         try folder.write(#"{"setup": "make up", "fullSetup": "make full -v"}"#, to: WorkspaceConfig.relativePath)
         let changed = ProjectWorkspaceSettings.onDisk(project: folder.url, preferences: entry)
-        #expect(changed.approvalNeeded(for: "make full -v", preferences: entry) != nil)
-        #expect(changed.approvalNeeded(for: "make up", preferences: entry) != nil)
+        #expect(changed.start(.fullSetup)?.approvalNeeded(by: entry) != nil)
+        #expect(changed.start(.setup)?.approvalNeeded(by: entry) != nil)
     }
 
     @Test("Synced lines and removed presets survive a save and load; an entry without them reads as before modes")
@@ -173,137 +180,193 @@ struct ProjectWorkspaceSettingsTests {
         #expect(settings.shared.sync == ["skills"])
     }
 
-    @Test("A removal waiting on this Mac leaves the user's typed command running, with nothing to approve")
-    func removalOverTyped() throws {
-        let folder = try TempFolder()
-        var entry = ProjectPreferences(root: folder.url, setupCommand: "make up", fullSetupCommand: "make full")
-        entry.pendingCommands = .waiting(.fullSetup, as: nil, removing: "make full", by: .agent(.claude), besides: nil)
-        let settings = ProjectWorkspaceSettings.onDisk(project: folder.url, preferences: entry)
-        #expect(settings.fullSetup == "make full" && settings.setup == "make up")
-        #expect(settings.commandSource == .preferences)
-        let awaiting = try #require(settings.awaiting)
-        #expect(awaiting.waiting == [.fullSetup] && awaiting.removals == [.fullSetup] && !awaiting.hasNewText)
-        #expect(awaiting.commands.fullSetup == nil && awaiting.commands.setup == "make up")
-    }
-
-    @Test("A removal over commands the user allowed keeps them checked, the set unchanged")
-    func removalOverChecked() throws {
+    @Test("An agent's request changes nothing that works, for the user's typed commands and for those they allowed")
+    func requestOverOwn() throws {
         let folder = try TempFolder()
         var entry = ProjectPreferences(root: folder.url, setupCommand: "make up", teardownCommand: "make down")
+        entry.ask([.setup: "make new", .teardown: nil])
+        let typed = ProjectWorkspaceSettings.onDisk(project: folder.url, preferences: entry)
+        #expect(typed.setup == "make up" && typed.teardown == "make down" && typed.commandSource == .preferences)
+        #expect(typed.start(.setup)?.approvalNeeded(by: entry) == nil)
+        let asked = try #require(typed.asked)
+        #expect(asked.changed == [.setup, .teardown] && asked.added.isEmpty && asked.verb == .change)
+        #expect(asked.commands == WorkspaceCommands(setup: "make new", teardown: nil))
+        #expect(asked.working == WorkspaceCommands(setup: "make up", teardown: "make down"))
+
         entry.commandsCheckScripts = true
-        entry.pendingCommands = .waiting(.teardown, as: nil, removing: "make down", by: .agent(.claude), besides: nil)
-        let settings = ProjectWorkspaceSettings.onDisk(project: folder.url, preferences: entry)
         let running = WorkspaceCommands(setup: "make up", teardown: "make down")
-        #expect(settings.commandSource == .checked(running))
-        #expect(settings.teardown == "make down")
-        #expect(settings.awaiting?.commands == WorkspaceCommands(setup: "make up", teardown: nil))
+        entry.approvedCommands = [running]
+        let checked = ProjectWorkspaceSettings.onDisk(project: folder.url, preferences: entry)
+        #expect(checked.commandSource == .checked(running) && checked.asked == asked)
+        #expect(checked.start(.setup)?.approvalNeeded(by: entry) == nil)
+        #expect(checked.start(.teardown)?.approvalNeeded(by: entry) == nil)
     }
 
-    @Test("A removal beside a new text: the question is about the new one and the one that still runs")
-    func removalBesideNewText() throws {
+    @Test("A command a request adds asks about what Allow would leave, while the others run; a teardown has no start")
+    func requestAdds() throws {
         let folder = try TempFolder()
-        var entry = ProjectPreferences(root: folder.url, setupCommand: "make up", teardownCommand: "make down")
-        let removed = PendingWorkspaceCommands.waiting(
-            .teardown,
-            as: nil,
-            removing: "make down",
-            by: .agent(.claude),
-            besides: nil
-        )
-        entry.pendingCommands = .waiting(.setup, as: "make new", by: .agent(.claude), besides: removed)
+        var entry = ProjectPreferences(root: folder.url, teardownCommand: "make down")
+        entry.ask([.setup: "make new"])
         let settings = ProjectWorkspaceSettings.onDisk(project: folder.url, preferences: entry)
-        #expect(settings.setup == "make new" && settings.teardown == "make down")
+        #expect(settings.setup == nil && settings.asked?.verb == .add)
+        let whole = WorkspaceCommands(setup: "make new", teardown: "make down")
         #expect(
-            settings.commandSource
-                == .awaitingAllow(WorkspaceCommands(setup: "make new", teardown: "make down"), by: .agent(.claude))
+            settings.start(.setup)?.approvalNeeded(by: entry)
+                == .needsApproval(command: "make new", commands: whole, origin: .agent(.claude))
         )
-        #expect(settings.awaiting?.commands == WorkspaceCommands(setup: "make new", teardown: nil))
-        #expect(settings.awaiting?.removals == [.teardown])
+        #expect(settings.start(.teardown)?.approvalNeeded(by: entry) == nil)
+        #expect(ProjectWorkspaceSettings.isSetUpOnDisk(project: folder.url, preferences: entry))
+
+        // An approval of the same text before is no answer to the request.
+        entry.approvedCommands = [whole]
+        let start = try #require(settings.start(.setup))
+        #expect(entry.setupGate(for: start, asked: []) == .waits)
+        entry.skippedCommands = [whole]
+        #expect(entry.setupGate(for: start, asked: []) == .skips)
+
+        entry.ask([.teardown: "make agent-down"])
+        entry.teardownCommand = nil
+        let teardown = ProjectWorkspaceSettings.onDisk(project: folder.url, preferences: entry)
+        #expect(teardown.start(.teardown) == nil && teardown.asked?.added == [.teardown])
     }
 
-    @Test("A record that removes what the user does not have waits for nothing")
-    func oldRemovalOfNothing() throws {
-        let folder = try TempFolder()
-        var entry = ProjectPreferences(root: folder.url, setupCommand: "make up")
-        entry.pendingCommands = PendingWorkspaceCommands(
-            by: .projectFile,
-            setup: nil,
-            teardown: nil,
-            waiting: [.teardown]
-        )
-        let nothing = ProjectWorkspaceSettings.onDisk(project: folder.url, preferences: entry)
-        #expect(nothing.awaiting == nil && nothing.commandSource == .preferences && nothing.setup == "make up")
-
-        entry.pendingCommands = PendingWorkspaceCommands(by: .projectFile, setup: "make new", teardown: nil)
-        let left = ProjectWorkspaceSettings.onDisk(project: folder.url, preferences: entry)
-        #expect(left.awaiting?.waiting == [.setup] && left.setup == "make new")
-
-        entry.teardownCommand = "make down"
-        entry.pendingCommands = PendingWorkspaceCommands(
-            by: .agent(.claude),
-            setup: nil,
-            teardown: nil,
-            waiting: [.teardown]
-        )
-        let unrecorded = ProjectWorkspaceSettings.onDisk(project: folder.url, preferences: entry)
-        #expect(unrecorded.awaiting?.removals == [.teardown] && unrecorded.teardown == "make down")
-    }
-
-    @Test("In the project's file a removal stands while the file holds its text, approved or not")
-    func removalInFile() throws {
+    @Test("In the project's file the request stands over the file's text; a text it already has waits no more")
+    func requestOverFile() throws {
         let folder = try TempFolder()
         try folder.write(#"{"setup": "make up", "teardown": "make down\n"}"#, to: WorkspaceConfig.relativePath)
         var entry = ProjectPreferences(root: folder.url)
-        entry.pendingCommands = .waiting(.teardown, as: nil, removing: "make down", by: .agent(.claude), besides: nil)
-        let running = WorkspaceCommands(setup: "make up", teardown: "make down\n")
+        entry.ask([.setup: "make new", .teardown: "make down"])
+        let file = WorkspaceCommands(setup: "make up", teardown: "make down\n")
+        entry.approvedCommands = [file]
+        let settings = ProjectWorkspaceSettings.onDisk(project: folder.url, preferences: entry)
+        #expect(settings.commandSource == .repository(file) && settings.setup == "make up")
+        #expect(settings.start(.setup)?.approvalNeeded(by: entry) == nil)
+        #expect(settings.asked?.changed == [.setup])
+        #expect(settings.asked?.commands == WorkspaceCommands(setup: "make new", teardown: "make down\n"))
 
-        let waiting = ProjectWorkspaceSettings.onDisk(project: folder.url, preferences: entry)
-        #expect(waiting.commandSource == .repository(running) && waiting.teardown == "make down\n")
-        #expect(waiting.awaiting?.commands == WorkspaceCommands(setup: "make up", teardown: nil))
-        #expect(waiting.awaiting?.removals == [.teardown])
-
-        entry.approvedCommands = [running]
-        let approved = ProjectWorkspaceSettings.onDisk(project: folder.url, preferences: entry)
-        #expect(approved.awaiting?.removals == [.teardown])
-
-        try folder.write(#"{"setup": "make up", "teardown": "make other"}"#, to: WorkspaceConfig.relativePath)
-        let rewritten = ProjectWorkspaceSettings.onDisk(project: folder.url, preferences: entry)
-        #expect(rewritten.awaiting == nil && rewritten.teardown == "make other")
-
-        try folder.write(#"{"setup": "make up"}"#, to: WorkspaceConfig.relativePath)
-        #expect(ProjectWorkspaceSettings.onDisk(project: folder.url, preferences: entry).awaiting == nil)
+        try folder.write(#"{"setup": "make new", "teardown": "make down"}"#, to: WorkspaceConfig.relativePath)
+        #expect(ProjectWorkspaceSettings.onDisk(project: folder.url, preferences: entry).asked == nil)
     }
 
-    @Test("In the project's file each command of a mix stands on its own; a record without the text removes nothing")
-    func mixInFile() throws {
+    @Test("A second change builds on the one that waits; a command back to its working text leaves it")
+    func secondChange() throws {
+        let working = WorkspaceCommands(setup: "make up", teardown: nil)
+        let first = WorkspaceCommandsChange.asking([.setup: .set("make new\n")], over: working, besides: nil)
+        #expect(first?.edits == [.setup: .set("make new")])
+        let second = WorkspaceCommandsChange.asking([.teardown: .set("make down")], over: working, besides: first)
+        #expect(second?.edits == [.setup: .set("make new"), .teardown: .set("make down")])
+        let back = WorkspaceCommandsChange.asking([.setup: .set("make up")], over: working, besides: second)
+        #expect(back?.edits == [.teardown: .set("make down")])
+        #expect(WorkspaceCommandsChange.asking([.teardown: .clear], over: working, besides: back) == nil)
+    }
+
+    @Test("A request survives a save and load; an unreadable one is gone and the user's commands run")
+    func requestCoding() throws {
+        var entry = ProjectPreferences(root: URL(filePath: "/p/", directoryHint: .isDirectory), setupCommand: "make up")
+        entry.ask([.setup: "make new", .teardown: nil])
+        let data = try JSONEncoder().encode(entry)
+        #expect(try JSONDecoder().decode(ProjectPreferences.self, from: data) == entry)
+        let broken = #"{"root": "file:///p/", "setupCommand": "make up", "commandsRequest": {"change": 1}}"#
+        let read = try JSONDecoder().decode(ProjectPreferences.self, from: Data(broken.utf8))
+        #expect(read.commandsRequest == nil && read.setupCommand == "make up")
+    }
+
+    // MARK: - Commands Drakkar 0.8.0 kept as an agent's
+
+    private func taking(_ entry: ProjectPreferences, in folder: TempFolder) -> ProjectPreferences {
+        var taken = entry
+        let settings = ProjectWorkspaceSettings.onDisk(project: folder.url, preferences: entry)
+        let files = WorkspaceSettingsDisk.files(
+            of: folder.url,
+            copyListFiles: AgentDefinitions.known.registry.copyListFiles,
+            log: DrakkarLog.silent
+        )
+        taken.takeOldAgentCommands(files: files, settings: settings)
+        return taken
+    }
+
+    @Test("An old agent's commands on this Mac do not run before they are a request, and are one after")
+    func oldAgentCommands() throws {
+        let folder = try TempFolder()
+        var entry = ProjectPreferences(root: folder.url, setupCommand: "make up", teardownCommand: "make down")
+        entry.pendingCommands = PendingWorkspaceCommands(by: .agent(.claude), setup: "make new", teardown: nil)
+        let before = ProjectWorkspaceSettings.onDisk(project: folder.url, preferences: entry)
+        #expect(before.start(.setup)?.approvalNeeded(by: entry) != nil)
+
+        let taken = taking(entry, in: folder)
+        #expect(taken.pendingCommands == nil && taken.setupCommand == "make up")
+        #expect(taken.commandsRequest?.change.edits == [.setup: .set("make new"), .teardown: .clear])
+        #expect(taken.commandsRequest?.author.agent == .claude)
+        let after = ProjectWorkspaceSettings.onDisk(project: folder.url, preferences: taken)
+        #expect(after.setup == "make up" && after.start(.setup)?.approvalNeeded(by: taken) == nil)
+    }
+
+    @Test("An old agent's text in workspace.json leaves a later request as it is at every read")
+    func oldAgentTextBesideRequest() throws {
+        let folder = try TempFolder()
+        let file = folder.url.appending(path: WorkspaceConfig.relativePath)
+        try FileManager.default.createDirectory(
+            at: file.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        try Data(#"{"setup": "make new"}"#.utf8).write(to: file)
+        var entry = ProjectPreferences(root: folder.url)
+        entry.pendingCommands = PendingWorkspaceCommands(
+            by: .agent(.claude),
+            setup: "make new",
+            teardown: nil,
+            waiting: [.setup]
+        )
+        entry.ask([.teardown: "make down"])
+        let taken = taking(entry, in: folder)
+        #expect(taken.commandsRequest == entry.commandsRequest)
+    }
+
+    @Test("An old agent's commands Run allowed as they are become the project's; a moved one stays as it waits")
+    func oldAgentCommandsAllowed() throws {
+        let folder = try TempFolder()
+        var entry = ProjectPreferences(root: folder.url, teardownCommand: "make down")
+        entry.pendingCommands = PendingWorkspaceCommands(
+            by: .agent(.claude),
+            setup: "make new",
+            teardown: nil,
+            waiting: [.setup]
+        )
+        entry.approvedCommands = [WorkspaceCommands(setup: "make new", teardown: "make down")]
+        let allowed = taking(entry, in: folder)
+        #expect(allowed.setupCommand == "make new" && allowed.teardownCommand == "make down")
+        #expect(allowed.commandsCheckScripts && allowed.pendingCommands == nil && allowed.commandsRequest == nil)
+
+        entry.approvedCommands = []
+        entry.pendingCommands = PendingWorkspaceCommands(
+            authors: [.setup: .projectFile, .fullSetup: .agent(.claude)],
+            setup: "make moved",
+            teardown: nil,
+            fullSetup: "make full"
+        )
+        let mixed = taking(entry, in: folder)
+        #expect(mixed.pendingCommands?.authors == [.setup: .projectFile])
+        #expect(mixed.commandsRequest?.change.edits == [.fullSetup: .set("make full")])
+    }
+
+    @Test("In the project's file an old agent's new text keeps waiting there; its removal is a request")
+    func oldAgentCommandsInFile() throws {
         let folder = try TempFolder()
         try folder.write(#"{"setup": "make new", "teardown": "make down"}"#, to: WorkspaceConfig.relativePath)
-        var entry = ProjectPreferences(root: folder.url)
-        let removed = PendingWorkspaceCommands.waiting(
-            .teardown,
-            as: nil,
-            removing: "make down",
-            by: .agent(.claude),
-            besides: nil
-        )
-        entry.pendingCommands = .waiting(.setup, as: "make new", by: .agent(.claude), besides: removed)
-        let both = ProjectWorkspaceSettings.onDisk(project: folder.url, preferences: entry)
-        #expect(both.awaiting?.waiting == [.setup, .teardown] && both.awaiting?.hasNewText == true)
-
-        // Run in "Run this setup?" answered the new text; the removal still waits.
-        entry.approvedCommands = [WorkspaceCommands(setup: "make new", teardown: "make down")]
-        let answered = ProjectWorkspaceSettings.onDisk(project: folder.url, preferences: entry)
-        #expect(answered.awaiting?.waiting == [.teardown] && answered.awaiting?.hasNewText == false)
-        entry.approvedCommands = []
+        let old = """
+            {"root": "file:///p/", "pendingCommands": {"authors": {"setup": {"agent": {"_0": "claude"}}, "teardown": \
+            {"agent": {"_0": "claude"}}}, "setup": "make new", "removedTexts": {"teardown": "make down"}}}
+            """
+        let entry = try JSONDecoder().decode(ProjectPreferences.self, from: Data(old.utf8))
+        #expect(entry.pendingCommands?.waiting == [.setup, .teardown])
+        let taken = taking(entry, in: folder)
+        #expect(taken.pendingCommands?.waiting == [.setup])
+        #expect(taken.commandsRequest?.change.edits == [.teardown: .clear])
+        let settings = ProjectWorkspaceSettings.onDisk(project: folder.url, preferences: taken)
+        #expect(settings.awaiting?.waiting == [.setup] && settings.asked?.changed == [.teardown])
+        #expect(settings.start(.setup)?.approvalNeeded(by: taken) != nil)
 
         try folder.write(#"{"setup": "make new", "teardown": "make other"}"#, to: WorkspaceConfig.relativePath)
-        let diverged = ProjectWorkspaceSettings.onDisk(project: folder.url, preferences: entry)
-        #expect(diverged.awaiting?.waiting == [.setup])
-        #expect(diverged.awaiting?.commands.teardown == "make other")
-
-        try folder.write(#"{"setup": "make new", "teardown": "make down"}"#, to: WorkspaceConfig.relativePath)
-        entry.pendingCommands = PendingWorkspaceCommands(by: .agent(.claude), setup: "make new", teardown: nil)
-        let unrecorded = ProjectWorkspaceSettings.onDisk(project: folder.url, preferences: entry)
-        #expect(unrecorded.awaiting?.waiting == [.setup])
+        #expect(taking(entry, in: folder).commandsRequest == nil)
     }
 }

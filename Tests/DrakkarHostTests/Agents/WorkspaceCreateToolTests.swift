@@ -306,11 +306,81 @@ struct WorkspaceCreateToolTests {
         skipped.skippedCommands = [wait.commands]
         let gate = { [skipped] (project: URL) in
             await server.engine.isolated {
-                $0.creations.setupGate(of: wait.commands, for: project, preferences: skipped)
+                let setup = WorkspaceCommandStart(text: "", approvable: wait.commands, origin: wait.origin)
+                return $0.creations.setupGate(of: setup, for: project, preferences: skipped)
             }
         }
         #expect(await gate(server.repository) == .waits)
         #expect(await gate(server.root.appending(path: "other", directoryHint: .isDirectory)) == .skips)
+        await server.finish()
+    }
+
+    @Test("A setup an agent asks to change: the server runs the one before it, with no question")
+    func requestLeavesSetupRunning() async throws {
+        let server = try await ToolServer()
+        var preferences = ProjectPreferences(root: server.repository, setupCommand: "echo mine > setup-ran.txt")
+        preferences.ask([.setup: "echo agent > setup-ran.txt"])
+        try await server.tell(preferences: preferences)
+        let answer = await server.create(#"[{"task":"Fix it.","name":"fix-it"}]"#)
+        #expect(answer.text.contains(#""status":"setting_up""#), "\(answer.text)")
+        let started = try #require(
+            await eventuallyRead { await server.engine.isolated { $0.creations.starts.started.values.first } }
+        )
+        let ran = URL(filePath: started.workspace.folder).appending(path: "setup-ran.txt")
+        #expect(try String(contentsOf: ran, encoding: .utf8) == "mine\n")
+        await server.finish()
+    }
+
+    @Test("A setup the user types while an agent's waits is the one the server runs")
+    func typedBesideRequest() async throws {
+        let server = try await ToolServer()
+        var preferences = ProjectPreferences(root: server.repository)
+        preferences.ask([.setup: "echo agent > setup-ran.txt"])
+        try await server.tell(preferences: preferences)
+        _ = await server.create(#"[{"task":"Fix it.","name":"fix-it"}]"#)
+        #expect(await eventually { await server.engine.isolated { $0.creations.starts.waiting.count } == 1 })
+        preferences.setupCommand = "echo mine > setup-ran.txt"
+        try await server.tell(preferences: preferences)
+        let started = try #require(
+            await eventuallyRead { await server.engine.isolated { $0.creations.starts.started.values.first } }
+        )
+        let ran = URL(filePath: started.workspace.folder).appending(path: "setup-ran.txt")
+        #expect(try String(contentsOf: ran, encoding: .utf8) == "mine\n")
+        await server.finish()
+    }
+
+    @Test(
+        "A setup an agent adds waits, though approved before, until its request is allowed or declined on the Mac",
+        arguments: [true, false]
+    )
+    func requestAnswered(allowed: Bool) async throws {
+        let server = try await ToolServer()
+        let command = "echo agent > setup-ran.txt"
+        let commands = WorkspaceCommands(setup: command, teardown: nil)
+        var preferences = ProjectPreferences(root: server.repository, approvedCommands: [commands])
+        preferences.ask([.setup: command])
+        try await server.tell(preferences: preferences)
+        _ = await server.create(#"[{"task":"Fix it.","name":"fix-it"}]"#)
+        let wait = try #require(
+            await eventuallyRead { await server.engine.isolated { $0.creations.starts.waiting.values.first?.wait } }
+        )
+        #expect(wait.commands == commands && wait.request == preferences.commandsRequest?.id)
+        // Other settings told meanwhile answer nothing.
+        preferences.workspaceSetupAnswered = true
+        try await server.tell(preferences: preferences)
+        #expect(await server.engine.isolated { $0.creations.starts.waiting.count } == 1)
+
+        preferences.commandsRequest = nil
+        if allowed {
+            preferences.setupCommand = command
+            preferences.commandsCheckScripts = true
+        }
+        try await server.tell(preferences: preferences)
+        let started = try #require(
+            await eventuallyRead { await server.engine.isolated { $0.creations.starts.started.values.first } }
+        )
+        let ran = URL(filePath: started.workspace.folder).appending(path: "setup-ran.txt")
+        #expect(FileManager.default.fileExists(atPath: ran.path(percentEncoded: false)) == allowed)
         await server.finish()
     }
 

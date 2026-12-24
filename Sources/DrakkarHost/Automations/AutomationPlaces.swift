@@ -84,9 +84,8 @@ struct AutomationPlaces: Sendable {
         SharedAutomationFiles(folder: folder).appChangeNotices
     }
 
-    /// Which agent saved which version through the host's tools; this Mac's app writes it too.
-    var agentChanges: AutomationStateFile<AgentChanges> {
-        SharedAutomationFiles(folder: folder).agentChanges
+    var changeRequests: AgentRequestsFile<AutomationChange> {
+        AgentRequestsFile(url: file("automation-change-requests.json"), log: DrakkarLog(.automations), isPrivate: true)
     }
 
     /// Where the trash holds what the host deleted, for an Undo after it starts again.

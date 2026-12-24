@@ -5,7 +5,7 @@ import DrakkarServices
 import Foundation
 
 @MainActor
-protocol FlowsApp: NoticePostingApp, KnownProjectsApp, ToolCallersApp {
+protocol FlowsApp: NoticePostingApp, KnownProjectsApp, AgentRequestOriginApp {
     var settings: Settings { get }
     var services: StoreServices { get }
     var machines: MachineStore { get }
@@ -13,7 +13,6 @@ protocol FlowsApp: NoticePostingApp, KnownProjectsApp, ToolCallersApp {
     var settingsOfFlows: any FlowsSettings { get }
     var preferencesOfFlows: any FlowsPreferences { get }
     func serverPlace(at root: String) -> (id: HostID, store: ProjectStore)?
-    func noticeWindow(for project: ProjectStore) -> NoticeWindow?
 }
 
 extension AppStore: FlowsApp {

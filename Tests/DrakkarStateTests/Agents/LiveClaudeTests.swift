@@ -1180,7 +1180,7 @@ struct LiveClaudeTests {
         #expect(flows.isAwaitingApproval(id, in: "default"))
         // A check's Allow also approves its When and condition, which the notice's title does not show:
         // the notice offers Show and Undo, and Allow is in Settings › Flows.
-        #expect(flows.notices.contains { !$0.awaitsAllow && $0.line == id })
+        #expect(flows.requestNotices.contains { $0.subject == .flowLine(FlowLineRef(flow: "default", line: id)) })
         #expect(check.toolResults.contains { $0.contains("click Allow in Settings") })
     }
 

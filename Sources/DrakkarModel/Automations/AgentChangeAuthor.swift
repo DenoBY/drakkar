@@ -4,9 +4,7 @@
     import Foundation
 #endif
 
-/// The agent whose save made an automation or a connection wait for Allow.
-///
-/// It only explains the yellow block: it approves nothing, and it counts only for the version that agent saved.
+/// The agent that asked for a change that waits for Allow; it only explains the yellow block and approves nothing.
 package struct AgentChangeAuthor: Sendable, Hashable, Codable {
     package var agent: AgentKind
     /// Where the agent ran: its project's name, or Scratch.

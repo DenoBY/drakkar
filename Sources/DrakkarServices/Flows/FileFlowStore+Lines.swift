@@ -42,6 +42,9 @@ extension FileFlowStore {
             manifest.lines.append(line.id)
             try writeManifest(manifest, flow: flow)
         }
+        if approvedByUser, isAddition(line.id, in: flow) {
+            try changeRequests { $0.drop { $0.change.subject == FlowLineRef(flow: flow, line: line.id) } }
+        }
         known[flow]?.put(stored)
         // The "when the role finishes" lines of a role are in its set, so they follow it.
         arrange(after.finishingLines(of: line.id), in: flow, as: after, manifest: manifest)
@@ -107,8 +110,18 @@ extension FileFlowStore {
             line = try? readLineFile(old, id: id)
         }
         // A line whose file does not read is never allowed by its Undo.
-        let waiting = line.map { !loadedApprovals().isApproved($0, inFlow: flow, loading: loading) } ?? true
-        var removed = FlowRemovedLine(flow: flow, id: id, line: line, index: 0, wasWaiting: waiting)
+        let request = loadedRequests()[FlowLineRef(flow: flow, line: id)]
+        let waiting =
+            isAddition(id, in: flow)
+            || line.map { !loadedApprovals().isApproved($0, inFlow: flow, loading: loading) } ?? true
+        var removed = FlowRemovedLine(
+            flow: flow,
+            id: id,
+            line: line,
+            index: 0,
+            wasWaiting: waiting,
+            request: request
+        )
         try history.keep(old, flow: flow, entry: id)
         if item.isSkillFolder {
             // A skill folder goes whole into the history, scripts and all.
@@ -121,6 +134,7 @@ extension FileFlowStore {
         if item.folder != nil {
             FlowLayout.removeIfEmpty(item.url.deletingLastPathComponent())
         }
+        try changeRequests { $0.drop { $0.change.subject == FlowLineRef(flow: flow, line: id) } }
         return removed
     }
 
@@ -165,6 +179,8 @@ extension FileFlowStore {
         }
         // Also when writing flow.json fails after the line came back: the snapshot shows it.
         defer { refresh() }
+        // Before the line is back, so what waited never works meanwhile.
+        try changeRequests { waiting in removed.request.map { waiting.put($0) } }
         let stored: FlowLine?
         if let kept = removed.keptFolder {
             try moveBack(history.folder(flow: flow, line: id).appending(path: kept), to: item, in: flow)

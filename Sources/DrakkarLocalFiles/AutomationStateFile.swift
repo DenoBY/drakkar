@@ -9,8 +9,7 @@ import DrakkarModel
 /// One small JSON file of a machine's automation state, `{"version": 1, …}`, as both the app and the host read and
 /// write it.
 ///
-/// Each file is read fresh on every use and written by one process only, or under its ``FileLock`` where several
-/// write it, so a write from one process has nothing of another's to lose.
+/// Each file is read fresh on every use and written by one process only, so a write has nothing of another's to lose.
 package struct AutomationStateFile<Value: Codable & Sendable>: Sendable {
     package let url: URL
     package let versions: any DataFileVersions.Type
@@ -50,20 +49,6 @@ package struct AutomationStateFile<Value: Codable & Sendable>: Sendable {
         } catch {
             log.error("Automation state not written", error: error, context: url.lastPathComponent)
             throw .writeFailed(path: url.path(percentEncoded: false), reason: ErrorText.of(error))
-        }
-    }
-
-    /// Changes the value as ``update(log:_:)`` does, holding the file's ``FileLock``: for a file several processes
-    /// write.
-    ///
-    /// - Throws: `AutomationStoreError.writeFailed`, also when the task is cancelled while it waits for the lock.
-    package func updateHoldingLock(
-        log: DrakkarLog = .silent,
-        _ change: (inout Value) -> Void
-    ) async throws(AutomationStoreError) {
-        let cancelled = AutomationStoreError.writeFailed(path: url.path(percentEncoded: false), reason: "cancelled")
-        try await FileLock.holding(url, cancelled: cancelled) { () throws(AutomationStoreError) in
-            try update(log: log, change)
         }
     }
 

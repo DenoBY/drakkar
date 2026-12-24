@@ -153,7 +153,14 @@ struct WorkspaceConfigTests {
 
     @Test("A full setup waits for Allow on its own, keeps its author and survives a save and load")
     func pendingFullSetup() throws {
-        let pending = PendingWorkspaceCommands.waiting(.fullSetup, as: "make full", by: .agent(.claude), besides: nil)
+        let agents = PendingWorkspaceCommands(
+            by: .agent(.claude),
+            setup: nil,
+            teardown: nil,
+            fullSetup: "make full",
+            waiting: [.fullSetup]
+        )
+        let pending = try #require(agents)
         #expect(pending.waiting == [.fullSetup])
         #expect(pending.fullSetup == "make full" && pending.setup == nil)
         #expect(pending.command(.fullSetup, else: "mine") == "make full")
@@ -161,8 +168,13 @@ struct WorkspaceConfigTests {
         let decoded = try JSONDecoder().decode(PendingWorkspaceCommands.self, from: JSONEncoder().encode(pending))
         #expect(decoded == pending)
 
-        let both = PendingWorkspaceCommands.waiting(.setup, as: "make up", by: .projectFile, besides: pending)
-        #expect(both.authors == [.setup: .projectFile, .fullSetup: .agent(.claude)])
+        let mixed = PendingWorkspaceCommands(
+            authors: [.setup: .projectFile, .fullSetup: .agent(.claude)],
+            setup: "make up",
+            teardown: nil,
+            fullSetup: "make full"
+        )
+        let both = try #require(mixed)
         #expect(both.fullSetup == "make full" && both.by == .agent(.claude))
         let left = try #require(both.without([.setup]))
         #expect(left == pending)
@@ -170,50 +182,21 @@ struct WorkspaceConfigTests {
         #expect(PendingWorkspaceCommands.Command.fullSetup.pick(setup: 1, teardown: 2, fullSetup: 3) == 3)
     }
 
-    @Test("A removal keeps the user's command running, shows none, and holds the text it was saved over")
-    func pendingRemoval() throws {
-        let pending = PendingWorkspaceCommands.waiting(
-            .teardown,
-            as: nil,
-            removing: "make down\n",
-            by: .agent(.claude),
-            besides: nil
-        )
-        #expect(pending.removes(.teardown) && !pending.removes(.setup) && !pending.hasNewText)
-        #expect(pending.command(.teardown, else: "make down") == nil)
-        #expect(pending.running(.teardown, else: "make down") == "make down")
-        #expect(pending.running(.setup, else: "make up") == "make up")
-        #expect(pending.removedText(of: .teardown) == "make down")
-
-        let mixed = PendingWorkspaceCommands.waiting(.setup, as: "make new", by: .agent(.claude), besides: pending)
-        #expect(mixed.hasNewText && mixed.removes(.teardown))
-        #expect(mixed.running(.setup, else: "make up") == "make new")
-        #expect(mixed.removedText(of: .teardown) == "make down")
-        #expect(mixed.without([.setup]) == pending)
-
-        let typed = PendingWorkspaceCommands.waiting(.teardown, as: "make other", by: .agent(.claude), besides: pending)
-        #expect(typed.removedText(of: .teardown) == nil)
-    }
-
-    @Test("A removal's text survives a save and load; a record written without it still reads")
+    @Test("An old removal reads with the text it was saved over and survives a save; one without it still reads")
     func pendingRemovalCoding() throws {
-        let pending = PendingWorkspaceCommands.waiting(
-            .fullSetup,
-            as: nil,
-            removing: "make full",
-            by: .agent(.claude),
-            besides: nil
+        let removal = PendingWorkspaceCommands(
+            authors: [.fullSetup: .agent(.claude)],
+            setup: nil,
+            teardown: nil,
+            removedTexts: [.fullSetup: "make full"]
         )
+        let pending = try #require(removal)
+        #expect(pending.removes(.fullSetup) && pending.removedText(of: .fullSetup) == "make full")
         let data = try JSONEncoder().encode(pending)
-        #expect(String(bytes: data, encoding: .utf8)?.contains("removedTexts") == true)
         #expect(try JSONDecoder().decode(PendingWorkspaceCommands.self, from: data) == pending)
-
-        let plain = PendingWorkspaceCommands.waiting(.setup, as: "make up", by: .projectFile, besides: nil)
-        #expect(String(bytes: try JSONEncoder().encode(plain), encoding: .utf8)?.contains("removedTexts") == false)
 
         let old = #"{"by": {"projectFile": {}}, "waiting": ["setup", "teardown"], "setup": "make up"}"#
         let read = try JSONDecoder().decode(PendingWorkspaceCommands.self, from: Data(old.utf8))
         #expect(read.removes(.teardown) && read.removedText(of: .teardown) == nil)
-        #expect(read.holdingRemovedTexts([.teardown: "make down"]).removedText(of: .teardown) == "make down")
     }
 }

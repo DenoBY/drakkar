@@ -22,6 +22,26 @@ package enum LineDiff {
         return search.stopped ? [] : search.pairs
     }
 
+    /// The lines that come and go; in texts of more than `searchedLines`, all between their equal ends.
+    package static func changes<Element: Hashable>(
+        from old: [Element],
+        to new: [Element],
+        searchedLines: Int = .max
+    ) -> (added: [Element], removed: [Element]) {
+        guard max(old.count, new.count) <= searchedLines else {
+            let start = zip(old, new).prefix { $0 == $1 }.count
+            let end = zip(old.dropFirst(start).reversed(), new.dropFirst(start).reversed()).prefix { $0 == $1 }.count
+            return (Array(new[start..<new.count - end]), Array(old[start..<old.count - end]))
+        }
+        let kept = matches(old, new)
+        let keptOld = Set(kept.map(\.a))
+        let keptNew = Set(kept.map(\.b))
+        return (
+            added: new.indices.filter { !keptNew.contains($0) }.map { new[$0] },
+            removed: old.indices.filter { !keptOld.contains($0) }.map { old[$0] }
+        )
+    }
+
     private struct Search<Element: Hashable> {
         let a: [Element]
         let b: [Element]

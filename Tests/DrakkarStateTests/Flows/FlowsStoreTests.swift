@@ -57,6 +57,14 @@ final class FakeFlowStore: FlowStore, Sendable {
                         changedBy[ref] = writers[key]
                     }
                 }
+                for flow in flows {
+                    for line in flow.lines {
+                        let ref = FlowLineRef(flow: flow.slug, line: line.id)
+                        guard let request = state.requests[ref], request.change.isAddition else { continue }
+                        awaiting.insert(ref)
+                        changedBy[ref] = request.author.agent.rawValue
+                    }
+                }
                 state.awaitingApproval = awaiting
                 state.changedBy = changedBy
             }
@@ -93,6 +101,7 @@ final class FakeFlowStore: FlowStore, Sendable {
     {
         if approvedByUser {
             approve(line, in: flow)
+            forgetAdded(line.id, in: flow)
         } else if let author {
             if case .agent = author, let before = state.withLock({ $0.flow(flow) }) {
                 var after = before
@@ -189,7 +198,59 @@ final class FakeFlowStore: FlowStore, Sendable {
             throw .changedSince(flow: flow, line: id)
         }
         approve(line, in: flow)
+        forgetAdded(id, in: flow)
         replace(state.withLock { $0.flows })
+    }
+
+    private func keep(_ request: FlowRequest) {
+        state.withLock { $0.requests[request.change.subject] = request }
+    }
+
+    private func forgetAdded(_ line: String, in flow: String) {
+        let ref = FlowLineRef(flow: flow, line: line)
+        state.withLock { if $0.requests[ref]?.change.isAddition == true { $0.requests[ref] = nil } }
+    }
+
+    func ask(_ request: FlowRequest) async throws(FlowStoreError) {
+        keep(request)
+        if case .add(let line) = request.change.kind {
+            let author = FlowChange.agent(request.author.agent)
+            try await saveLine(line, in: request.change.flow, approvedByUser: false, changedBy: author)
+        }
+        replace(state.withLock { $0.flows })
+    }
+
+    func allowRequest(_ shown: FlowRequest, over line: FlowLine) async throws(FlowStoreError) {
+        let change = shown.change
+        let snapshot = state.withLock { $0 }
+        guard snapshot.requests[change.subject] == shown, snapshot.flow(change.flow)?.line(change.line) == line else {
+            throw .changedSince(flow: change.flow, line: change.line)
+        }
+        switch change.kind {
+        case .add:
+            try await approveLine(change.line, in: change.flow, as: line)
+        case .save:
+            guard let proposed = change.proposed(over: line) else { return }
+            let author = FlowChange.agent(shown.author.agent)
+            try await saveLine(proposed, in: change.flow, approvedByUser: true, changedBy: author)
+            state.withLock { $0.requests[change.subject] = nil }
+            replace(state.withLock { $0.flows })
+        case .delete:
+            try await deleteLine(change.line, in: change.flow)
+        }
+    }
+
+    func declineRequest(_ shown: FlowRequest) async throws(FlowStoreError) {
+        let ref = shown.change.subject
+        guard state.withLock({ $0.requests[ref] }) == shown else {
+            throw .changedSince(flow: ref.flow, line: ref.line)
+        }
+        if shown.change.isAddition {
+            try await deleteLine(ref.line, in: ref.flow)
+        } else {
+            state.withLock { $0.requests[ref] = nil }
+            replace(state.withLock { $0.flows })
+        }
     }
 
     @discardableResult
@@ -198,13 +259,15 @@ final class FakeFlowStore: FlowStore, Sendable {
         guard let lines = snapshot.flow(flow)?.lines, let index = lines.firstIndex(where: { $0.id == id }) else {
             throw .noSuchLine(flow: flow, line: id)
         }
+        state.withLock { $0.requests[FlowLineRef(flow: flow, line: id)] = nil }
         try change(flow) { $0.lines.removeAll { $0.id == id } }
         return FlowRemovedLine(
             flow: flow,
             id: id,
             line: lines[index],
             index: index,
-            wasWaiting: snapshot.isAwaitingApproval(id, in: flow)
+            wasWaiting: snapshot.isAwaitingApproval(id, in: flow),
+            request: snapshot.requests[FlowLineRef(flow: flow, line: id)]
         )
     }
 
@@ -218,6 +281,7 @@ final class FakeFlowStore: FlowStore, Sendable {
             throw .changedSince(flow: removed.flow, line: removed.id)
         }
         if approvedByUser { approve(line, in: removed.flow) }
+        if let request = removed.request { keep(request) }
         try change(removed.flow) { $0.lines.insert(line, at: min(removed.index, $0.lines.count)) }
     }
 

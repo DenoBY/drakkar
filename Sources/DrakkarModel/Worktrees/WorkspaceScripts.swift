@@ -34,18 +34,6 @@ package enum SetupOutcome: Sendable, Hashable, Codable {
     }
 }
 
-extension ProjectWorkspaceSettings {
-    /// Returns `needsApproval` when `command` runs only once approved and the user has not approved it.
-    ///
-    /// - Returns: `nil` when the command may run.
-    package func approvalNeeded(for command: String, preferences: ProjectPreferences) -> SetupOutcome? {
-        guard let commands = commandSource.approvable, !preferences.approvedCommands.contains(commands) else {
-            return nil
-        }
-        return .needsApproval(command: command, commands: commands, origin: commandSource.origin)
-    }
-}
-
 /// A workspace's own `.drakkar/workspace/` that a teardown moved aside so the main checkout's scripts could run.
 package struct SetAsideScripts: Sendable, Hashable, Codable {
     /// The first changed file, by path from the workspace root, such as `.drakkar/workspace/teardown.sh`.
@@ -109,6 +97,14 @@ package enum WorkspaceScript: String, Sendable, Hashable, Codable {
     case setup
     case fullSetup
     case teardown
+
+    package var command: PendingWorkspaceCommands.Command {
+        switch self {
+        case .setup: .setup
+        case .fullSetup: .fullSetup
+        case .teardown: .teardown
+        }
+    }
 }
 
 /// The variables a setup or teardown gets, as the workspace's panes do.

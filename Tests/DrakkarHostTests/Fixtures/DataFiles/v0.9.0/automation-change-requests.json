@@ -1,0 +1,56 @@
+{
+  "requests" : [
+    {
+      "author" : {
+        "agent" : "claude",
+        "place" : "shop · main",
+        "saved_at" : 788263200
+      },
+      "change" : {
+        "agentID" : "pane-1",
+        "automation" : "0B6F1C2A-3D4E-4F50-8A61-000000000007",
+        "kind" : {
+          "save" : {
+            "_0" : {
+              "files" : [
+                {
+                  "write" : {
+                    "data" : "UmVhZCB0aGUgbG9ncyBvZiB0b2RheS4=",
+                    "path" : "PROMPT.md"
+                  }
+                },
+                {
+                  "delete" : {
+                    "path" : "old.sh"
+                  }
+                }
+              ],
+              "settings" : {
+                "name" : "Morning logs",
+                "project" : null
+              }
+            }
+          }
+        }
+      },
+      "id" : "0B6F1C2A-3D4E-4F50-8A61-000000000001"
+    },
+    {
+      "author" : {
+        "agent" : "claude",
+        "place" : "shop · main",
+        "saved_at" : 788263200
+      },
+      "change" : {
+        "automation" : "0B6F1C2A-3D4E-4F50-8A61-000000000008",
+        "kind" : {
+          "add" : {
+            "hash" : "5f2c"
+          }
+        }
+      },
+      "id" : "0B6F1C2A-3D4E-4F50-8A61-000000000002"
+    }
+  ],
+  "version" : 1
+}

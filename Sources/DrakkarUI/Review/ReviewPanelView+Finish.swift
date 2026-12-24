@@ -19,11 +19,7 @@ extension ReviewPanelView: WindowAskFirstDelegate {
         let line = store.finishLine
         footer.isHidden = line == nil
         guard let line else { return }
-        footer.show(
-            line,
-            look: look(of: line.main, target: target, offline: offline),
-            besideLook: line.beside.map { look(of: $0, target: target, offline: offline) }
-        )
+        footer.show(line, look: look(of: line.main, target: target, offline: offline))
     }
 
     private func look(
@@ -66,18 +62,9 @@ extension ReviewPanelView: WindowAskFirstDelegate {
                 toolTip: operation.map(OperationText.resolveStopHint)
             )
         case .delete:
-            return ReviewFooter.Look(title: deleteTitle(target), isEnabled: answers)
+            return ReviewFooter.Look(title: "Delete workspace…", isEnabled: answers)
         case .copyNotes: return ReviewFooter.Look(title: "Copy as markdown")
-        case .openTerminal: return ReviewFooter.Look(title: "Open terminal here")
         case .clearNotes, .push, .resolveMyself, .abortStop: return ReviewFooter.Look(title: "")
-        }
-    }
-
-    private func deleteTitle(_ target: WorkspaceModel) -> String {
-        switch target.kind {
-        case .agent: "Delete agent worktree…"
-        case .external: "Delete…"
-        case .main, .workspace, .inRepositoryWorkspace: "Delete workspace…"
         }
     }
 
@@ -158,7 +145,6 @@ extension ReviewPanelView: WindowAskFirstDelegate {
         switch action {
         case .copyNotes: .copy
         case .clearNotes: .close
-        case .openTerminal: .terminal
         case .delete: .trash
         case .resolveMyself: .pencil
         default: nil
@@ -205,7 +191,6 @@ extension ReviewPanelView: WindowAskFirstDelegate {
         case .merge: Task { await store.finish.beginMerge(target) }
         case .push: screen.actions.finishItems(store, target).push.action?()
         case .delete: screen.actions.delete(target)
-        case .openTerminal: screen.project?.tabState.openShell(in: target)
         case .askToResolve:
             store.showGroupConflict(of: target)
             Task { await store.askAgentToResolve() }

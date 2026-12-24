@@ -54,7 +54,7 @@ private struct MacSignInMachine: SignInCheckMachine {
             noteClientUnknown: { try await signIns.records.noteClientUnknown($0, of: $1) },
             rename: { try await config.rename($0, to: $1) },
             delete: { name in
-                _ = try await book.remove(name)
+                _ = try await book.remove(name, answering: nil)
                 let background = TaskBag()
                 try await book.eraseValues(of: name, revoking: background)
                 await background.ended()

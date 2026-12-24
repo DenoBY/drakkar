@@ -57,7 +57,7 @@ struct ConnectionsSyncTests {
 
         // An agent's change waits for Allow: the server keeps the allowed version until the user allows it.
         let outside = ConnectionsConfig(folder: fixture.support, keychain: fixture.keychain)
-        try await outside.propose(box(host: "box-2.example"))
+        try await outside.editFile(box(host: "box-2.example"))
         await store.refresh()
         try await Task.sleep(for: .seconds(1.5))
         #expect(try await host(of: "box", on: server) == "box-1.example")

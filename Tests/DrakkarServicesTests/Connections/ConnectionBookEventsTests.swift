@@ -97,7 +97,7 @@ struct ConnectionBookEventsTests {
             return
         }
 
-        try await fixture.config.propose(Connection(name: "OTHER", kind: .secret))
+        try await fixture.config.editFile(Connection(name: "OTHER", kind: .secret))
         folders.changed(file)
         let outside = try #require(try await deliveries.next())
         #expect(Self.change(in: outside) == ConnectionBookChange(renames: [], origin: nil))

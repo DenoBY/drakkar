@@ -15,7 +15,7 @@ package enum WorkspaceSettingsWords {
         case none
         /// Typed by the user: they run without asking.
         case usersOwn
-        /// A new text someone other than the user saved waits for the user's Allow.
+        /// A text the user did not type waits for the user's Allow in the place of theirs.
         case waitingForAllow
         /// The user answered "Run this setup?" with Skip.
         case skipped
@@ -34,7 +34,7 @@ package enum WorkspaceSettingsWords {
             let approvable = settings.commandSource.approvable
             let approved = approvable.map(preferences.approvedCommands.contains) ?? true
             let skipped = approvable.map(preferences.skippedCommands.contains) ?? false
-            let waits = settings.awaiting?.hasNewText == true
+            let waits = settings.awaiting != nil
             self.init(
                 hasCommands: settings.setup != nil || settings.fullSetup != nil || settings.teardown != nil,
                 isTheUsers: approvable == nil,
@@ -51,7 +51,7 @@ package enum WorkspaceSettingsWords {
         /// - Parameters:
         ///   - hasCommands: True when the project has a setup, a full setup or a teardown.
         ///   - isTheUsers: True for the user's own commands, which run without asking.
-        ///   - waitsForNewText: True while a new text waits for the user's Allow.
+        ///   - waitsForNewText: True while a text the user did not type waits in the place of theirs.
         ///   - isSkipped: True when the user skipped the commands.
         ///   - isApproved: True when the user approved the commands as they are now.
         ///   - changedScripts: The scripts changed since the user allowed the commands.
@@ -267,32 +267,15 @@ package enum WorkspaceSettingsWords {
         }
     }
 
-    /// The commands waiting for the user's Allow and who saved them, those that wait to go named apart.
+    /// The commands the user did not type that wait for the user's Allow, and where they come from.
     ///
-    /// - Parameters:
-    ///   - pending: What waits.
-    ///   - inFile: True when the project keeps its commands in `.drakkar/workspace/workspace.json`.
-    /// - Returns: The object's `commands`, `by`, and `removed` with its note when a removal waits.
-    package static func waiting(_ pending: WorkspaceCommandsAwaitingAllow, inFile: Bool) -> [String: JSONValue] {
+    /// - Returns: The object's `commands` and `by`.
+    package static func waiting(_ pending: WorkspaceCommandsAwaitingAllow) -> [String: JSONValue] {
         let names = PendingWorkspaceCommands.Command.allCases.filter(pending.waiting.contains)
-        var object: [String: JSONValue] = [
+        return [
             "commands": .array(names.map { .string(toolName(of: $0)) }),
             "by": .string(author(pending.by)),
         ]
-        if !pending.removals.isEmpty {
-            object["removed"] = .array(names.filter(pending.removals.contains).map { .string(toolName(of: $0)) })
-            let stays = inFile ? " It stays in the file until then." : ""
-            object["removed_note"] = .string(removedNote(newText: pending.hasNewText) + stays)
-        }
-        return object
-    }
-
-    /// What a removal means until Allow: beside a new text nothing runs, as the commands are allowed as one set.
-    package static func removedNote(newText: Bool) -> String {
-        newText
-            ? "A command you removed stays until the user's Allow, and with a new text waiting the commands do "
-                + "not run until then."
-            : "A command you removed keeps running until the user's Allow."
     }
 
     /// The presets synced without an entry, and those the user removed; a listed one is in the list's rows.
@@ -316,7 +299,7 @@ package enum WorkspaceSettingsWords {
     }
 
     /// The command as the tools name it: `setup`, `full_setup`, `teardown`.
-    private static func toolName(of command: PendingWorkspaceCommands.Command) -> String {
+    static func toolName(of command: PendingWorkspaceCommands.Command) -> String {
         command.pick(setup: "setup", teardown: "teardown", fullSetup: "full_setup")
     }
 

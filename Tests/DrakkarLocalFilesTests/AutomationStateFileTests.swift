@@ -5,29 +5,33 @@ import Foundation
 import Testing
 
 struct AutomationStateFileTests {
-    private static let author = AgentChangeAuthor(
-        agent: .claude,
-        place: "sundial",
-        savedAt: Date(timeIntervalSince1970: 1e9)
-    )
+    private enum UserDataVersions: Int, DataFileVersions {
+        case v1 = 1
 
-    @Test("A reader leaves an older file of agent changes to the writer that sets it aside under the lock")
-    func readerLeavesOlder() async throws {
+        static let kind = DataFileKind.userData
+
+        func upgraded(_ file: JSONValue) -> JSONValue? { nil }
+    }
+
+    @Test("A reader leaves an older file to the writer that sets it aside")
+    func readerLeavesOlder() throws {
         let temp = try TempFolder()
-        let changes = SharedAutomationFiles(folder: temp.url).agentChanges
-        let older = Data(#"{"version":0,"automations":{}}"#.utf8)
-        try older.write(to: changes.url)
+        let notices = AutomationStateFile(
+            url: temp.url.appending(path: "state.json"),
+            versions: UserDataVersions.self,
+            empty: AutomationChangeNotices()
+        )
+        let older = Data(#"{"version":0,"hashes":{}}"#.utf8)
+        try older.write(to: notices.url)
         let id = UUID()
 
-        #expect(changes.read().authors(ofAutomations: [id: "a"]).isEmpty)
-        #expect(try Data(contentsOf: changes.url) == older)
+        #expect(notices.read()[id] == nil)
+        #expect(try Data(contentsOf: notices.url) == older)
 
-        try await changes.updateHoldingLock {
-            $0.noteSave(ofAutomation: id, hash: "a", by: Self.author, known: [id])
-        }
-        let aside = temp.url.appending(path: "agent-changes.v0.old.json")
+        try notices.update { $0[id] = "a" }
+        let aside = temp.url.appending(path: "state.v0.old.json")
         #expect(try Data(contentsOf: aside) == older)
-        #expect(changes.read().authors(ofAutomations: [id: "a"]) == [id: Self.author])
+        #expect(notices.read()[id] == "a")
     }
 
     @Test("A broken file reads as empty and is set aside by the change that writes over it")

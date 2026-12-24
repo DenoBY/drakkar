@@ -302,12 +302,11 @@ struct RunSetupPinTests {
         #expect(!saved.isError, "\(saved.text)")
         refusal(
             await fixture.run(["workspace": "search"]),
-            "Not run: the commands are waiting for the user's Allow in Workspace settings: they do not run until "
-                + "then. Tell the user; Drakkar runs only commands the user allowed."
+            "Not run: the setup you, the agent, saved waits for the user's Allow in Workspace settings; until then "
+                + "this would run the old commands. Tell the user."
         )
 
-        let shown = try #require(project.settings.snapshot().pending)
-        #expect(await project.settings.allowWorkspaceCommands(shown: shown.commands))
+        #expect(await project.settings.answerAllow(try #require(project.settings.snapshot().asked)))
         try disk.write(".drakkar/workspace/s.sh", "echo two\n", in: disk.repo())
         refusal(
             await fixture.run(["workspace": "search"]),

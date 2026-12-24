@@ -435,9 +435,8 @@ extension WorkspaceCreations {
     {
         for project in projects {
             let settings = await engine.maker.settings(of: project.project, preferences: project.preferences)
-            guard settings.setup != nil else { continue }
-            let commands = settings.commandSource.approvable
-            if setupGate(of: commands, for: project.project, preferences: project.preferences) == .waits { return true }
+            guard let setup = settings.start(.setup) else { continue }
+            if setupGate(of: setup, for: project.project, preferences: project.preferences) == .waits { return true }
         }
         return false
     }
@@ -510,20 +509,19 @@ extension WorkspaceCreations {
             guard runs.workspaces[key]?.setup?.result != .succeeded else { continue }
             let preferences = told?.preferences(of: member.project) ?? ProjectPreferences(root: member.project)
             let settings = await engine.maker.settings(of: member.project, preferences: preferences)
-            guard let setup = settings.setup else { continue }
-            let gate = setupGate(of: settings.commandSource.approvable, for: member.project, preferences: preferences)
-            guard let commands = settings.commandSource.approvable, gate != .runs else {
-                plan.runs.append(MemberSetup(member: member, preferences: preferences, command: setup))
+            guard let setup = settings.start(.setup) else { continue }
+            let gate = setupGate(of: setup, for: member.project, preferences: preferences)
+            guard let commands = setup.approvable, gate != .runs else {
+                plan.runs.append(MemberSetup(member: member, preferences: preferences, command: setup.text))
                 continue
             }
-            let origin = settings.commandSource.origin
             guard gate == .skips else {
-                plan.waits.append(Self.wait(of: member, in: folder, commands, origin))
+                plan.waits.append(Self.wait(of: member, in: folder, commands, setup.origin, preferences))
                 continue
             }
             let skipped = WorkspaceCommandRun(
-                .needsApproval(command: setup, commands: commands, origin: origin),
-                command: setup,
+                .needsApproval(command: setup.text, commands: commands, origin: setup.origin),
+                command: setup.text,
                 started: Date(),
                 duration: .zero
             )
@@ -572,7 +570,7 @@ extension WorkspaceCreations {
             switch result.outcome {
             case .needsApproval(_, let commands, let origin):
                 // The commands or their approval changed since they were read.
-                ran.waits.append(Self.wait(of: setup.member, in: folder, commands, origin))
+                ran.waits.append(Self.wait(of: setup.member, in: folder, commands, origin, setup.preferences))
             case let outcome where outcome.succeeded:
                 break
             default:
@@ -587,14 +585,16 @@ extension WorkspaceCreations {
         of member: ChildGroup.Member,
         in folder: URL,
         _ commands: WorkspaceCommands,
-        _ origin: SetupOrigin
+        _ origin: SetupOrigin,
+        _ preferences: ProjectPreferences
     ) -> HostSetupWait {
         HostSetupWait(
             workspace: member.worktree.path(percentEncoded: false),
             project: member.project.path(percentEncoded: false),
             commands: commands,
             origin: origin,
-            group: folder.path(percentEncoded: false)
+            group: folder.path(percentEncoded: false),
+            request: request(adding: commands, origin, preferences)
         )
     }
 
@@ -834,22 +834,19 @@ extension WorkspaceCreations {
         on engine: isolated some CreationsEngine
     ) async -> WorkspaceCommandRun? {
         let settings = await engine.maker.settings(of: root.path, preferences: preferences)
-        guard let setup = settings.setup else { return nil }
+        guard let setup = settings.start(.setup) else { return nil }
         let key = PathKey.normalized(worktree)
-        if let commands = settings.commandSource.approvable,
-            !preferences.approvedCommands.contains(commands)
-                || preferences.skippedCommands.contains(commands)
-        {
+        if let commands = setup.approvable, !setup.isAllowed(by: preferences) || setup.isSkipped(by: preferences) {
             let notRun = WorkspaceCommandRun(
-                .needsApproval(command: setup, commands: commands, origin: settings.commandSource.origin),
-                command: setup,
+                .needsApproval(command: setup.text, commands: commands, origin: setup.origin),
+                command: setup.text,
                 started: Date(),
                 duration: .zero
             )
             await engine.runLog.change(.record(notRun, as: .setup, workspace: key))
             return notRun
         }
-        engine.markRunning(key, RunningSetup(isFull: false, command: setup))
+        engine.markRunning(key, RunningSetup(isFull: false, command: setup.text))
         let request = ScriptRequest(
             script: .setup,
             workspace: worktree,

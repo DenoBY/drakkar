@@ -102,9 +102,10 @@ package final class CopyListEditClock {
 /// Stored in This Mac: Drakkar's own settings, saved by Done. Stored in Project:
 /// `.drakkar/workspace/workspace.json`, shown, not edited; only Committed / Kept local changes there. This Mac →
 /// Project writes the file (``saveToRepository()``), Project → This Mac moves it back and deletes it
-/// (``moveToThisMac()``). Commands an agent saved, or moved from a file nobody approved, wait for Allow
-/// (``allowCommands()``) apart from the user's own; editing one makes it the user's. The copy list
-/// shows what a new folder gets, each line copied or synced (``copyRows``).
+/// (``moveToThisMac()``). Commands moved from a file nobody approved wait for Allow (``allowCommands()``) in the
+/// fields; editing one makes it the user's. An agent's change of the commands waits in its own box beside the fields,
+/// which hold what works until the answer (``allow(_:)``, ``decline(_:)``). The copy list shows what a new folder gets,
+/// each line copied or synced (``copyRows``).
 @Observable
 package final class WorkspaceSettingsForm {
     @ObservationIgnored private weak var project: (any WorkspaceSettingsFormProject)?
@@ -809,20 +810,13 @@ package final class WorkspaceSettingsForm {
     /// The commands that wait for Allow in the order of their fields, each with its label and text.
     ///
     /// The text is what Allow applies: the user's edit (``editedWaitingCommands``) in place of the waiting one;
-    /// `nil` for one that clears the user's. A cleared field over a removal is no edit: it says what the box says.
+    /// `nil` for one the edit clears.
     package static func allowCommands(
         _ pending: WorkspaceCommandsAwaitingAllow,
         edited: [PendingWorkspaceCommands.Command: String] = [:]
     ) -> [AllowCommand] {
-        let edited = edits(edited, of: pending)
-        return fieldOrder.filter(pending.waiting.contains).map { command in
-            let text =
-                edited[command]
-                ?? command.pick(
-                    setup: pending.commands.setup,
-                    teardown: pending.commands.teardown,
-                    fullSetup: pending.commands.fullSetup
-                )
+        fieldOrder.filter(pending.waiting.contains).map { command in
+            let text = edited[command] ?? pending.commands.text(of: command)
             return AllowCommand(
                 command: command,
                 label: label(of: command),
@@ -849,10 +843,8 @@ package final class WorkspaceSettingsForm {
         "Changed since you approved: " + files.joined(separator: ", ")
     }
 
-    /// The head of the box over the commands that wait for Allow: `The agent changed the setup and
-    /// teardown. They run only after you allow them:`, or where they moved from; with a removal
-    /// `The agent removed the full setup. This applies only after you allow it.`: what ran until now goes on
-    /// running, so the old command is in its field and the box lists nothing when only removals wait.
+    /// The head of the box over the commands that wait for Allow: `The setup and teardown moved from
+    /// .drakkar/workspace/workspace.json. They run only after you allow them:`.
     ///
     /// It names only the commands still as they wait, not those the user edited; with every one edited, all.
     package static func allowHead(
@@ -860,79 +852,30 @@ package final class WorkspaceSettingsForm {
         edited: [PendingWorkspaceCommands.Command: String] = [:]
     ) -> String {
         let waiting = fieldOrder.filter(pending.waiting.contains)
-        let removals = pending.removals
-        let edits = edits(edited, of: pending)
-        let untouched = waiting.filter { edits[$0] == nil }
+        let untouched = waiting.filter { edited[$0] == nil }
         let named = untouched.isEmpty ? waiting : untouched
-        let what = whatWaits(
-            changed: names(named.filter { !removals.contains($0) }),
-            removed: names(named.filter(removals.contains)),
-            by: pending.by
-        )
-        let cleared = edits.values.contains { WorkspaceConfig.normalizedCommand($0) == nil }
-        let replaced = edits.keys.contains(where: removals.contains)
-        guard cleared || !removals.isEmpty else {
+        let what = whatWaits(names(named), by: pending.by)
+        let clears = edited.values.contains { WorkspaceConfig.normalizedCommand($0) == nil }
+        guard clears else {
             return
                 "\(what) \(named.count > 1 ? "They run only after you allow them:" : "It runs only after you allow it:")"
         }
-        let note = untouched.isEmpty ? editNote(clears: cleared, replaces: replaced, count: waiting.count) : nil
-        let end = allowBoxCommands(pending, edited: edited).isEmpty ? "." : ":"
-        return [what, note, "This applies only after you allow it\(end)"].compactMap(\.self).joined(separator: " ")
-    }
-
-    /// The rows of the box: none when only removals wait, as its head names them and their fields show what
-    /// keeps running until Allow.
-    package static func allowBoxCommands(
-        _ pending: WorkspaceCommandsAwaitingAllow,
-        edited: [PendingWorkspaceCommands.Command: String] = [:]
-    ) -> [AllowCommand] {
-        let rows = allowCommands(pending, edited: edited)
-        return rows.allSatisfy { $0.text == nil && !$0.isEdited } ? [] : rows
-    }
-
-    /// `edited` without a cleared field over a removal: the user only says what the agent said.
-    private static func edits(
-        _ edited: [PendingWorkspaceCommands.Command: String],
-        of pending: WorkspaceCommandsAwaitingAllow
-    ) -> [PendingWorkspaceCommands.Command: String] {
-        edited.filter { command, text in
-            !pending.removals.contains(command) || WorkspaceConfig.normalizedCommand(text) != nil
-        }
+        let note = untouched.isEmpty ? (waiting.count > 1 ? "Your edits remove them." : "Your edit removes it.") : nil
+        return [what, note, "This applies only after you allow it:"].compactMap(\.self).joined(separator: " ")
     }
 
     /// `setup, full setup and teardown`, in the order of `commands`.
-    private static func names(_ commands: [PendingWorkspaceCommands.Command]) -> String? {
+    private static func names(_ commands: [PendingWorkspaceCommands.Command]) -> String {
         let names = commands.map { label(of: $0).lowercased() }
-        guard let last = names.last else { return nil }
+        guard let last = names.last else { return "" }
         return names.count > 1 ? names.dropLast().joined(separator: ", ") + " and " + last : last
     }
 
-    /// The first sentence of the head: who changed and removed what.
-    private static func whatWaits(changed: String?, removed: String?, by author: PendingWorkspaceCommands.Author)
-        -> String
-    {
-        let file = WorkspaceConfig.relativePath
-        switch (author, changed, removed) {
-        case (.agent, let changed?, let removed?): return "The agent changed the \(changed) and removed the \(removed)."
-        case (.agent, _, let removed?): return "The agent removed the \(removed)."
-        case (.agent, let changed, nil): return "The agent changed the \(changed ?? "")."
-        case (.projectFile, let changed?, let removed?):
-            return "The \(changed) moved from \(file) and the \(removed) \(wasOrWere(removed)) removed from it."
-        case (.projectFile, _, let removed?): return "The \(removed) \(wasOrWere(removed)) removed from \(file)."
-        case (.projectFile, let changed, nil): return "The \(changed ?? "") moved from \(file)."
-        }
-    }
-
-    private static func wasOrWere(_ names: String) -> String { names.contains(" and ") ? "were" : "was" }
-
-    /// What the head says of the user's edits once every command that waits has one; `nil` for text typed over
-    /// new text only, which the box shows as it is.
-    private static func editNote(clears: Bool, replaces: Bool, count: Int) -> String? {
-        switch (clears, replaces) {
-        case (true, false): count > 1 ? "Your edits remove them." : "Your edit removes it."
-        case (false, true): count > 1 ? "Your edits replace them." : "Your edit replaces it."
-        case (true, true): "Your edits change them."
-        case (false, false): nil
+    /// The first sentence of the head: what waits and where it comes from.
+    private static func whatWaits(_ names: String, by author: PendingWorkspaceCommands.Author) -> String {
+        switch author {
+        case .agent: "The agent changed the \(names)."
+        case .projectFile: "The \(names) moved from \(WorkspaceConfig.relativePath)."
         }
     }
 
@@ -959,6 +902,16 @@ package final class WorkspaceSettingsForm {
         guard let pending = snapshot.pending, !isOverridden else { return }
         // A refusal means they changed since they were shown; the card reloads with the change.
         Task { await allow(commands: pending.commands, sync: []) }
+    }
+
+    package func allow(_ asked: AskedWorkspaceCommands) {
+        guard let project, !isOverridden else { return }
+        Task { await project.settings.answerAllow(asked) }
+    }
+
+    package func decline(_ asked: AskedWorkspaceCommands) {
+        guard let project, !isOverridden else { return }
+        project.settings.answerDecline(asked)
     }
 
     /// Allow of the box over commands whose scripts changed: approves them as the box shows them.

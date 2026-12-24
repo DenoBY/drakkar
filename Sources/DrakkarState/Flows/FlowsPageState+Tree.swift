@@ -49,9 +49,12 @@ extension FlowsPageState {
             shown.sets.append(setDraft.set)
         }
         let waiting = Set(flows.awaitingApproval.filter { $0.flow == flow.slug }.map(\.line))
+        let requests = flow.lines.compactMap { flows.request(about: $0.id, in: flow.slug) }
+            .filter { !$0.change.isAddition }
         return FlowsPage.tree(
             of: shown,
             waiting: waiting,
+            requests: Dictionary(requests.map { ($0.change.line, $0) }) { first, _ in first },
             plugins: flows.pluginStatuses(of: flow),
             dialect: flows.dialect
         )

@@ -1,0 +1,63 @@
+{
+  "requests" : [
+    {
+      "author" : {
+        "agent" : "claude",
+        "place" : "shop · main",
+        "saved_at" : 788263200
+      },
+      "change" : {
+        "connection" : "box",
+        "kind" : {
+          "save" : {
+            "_0" : {
+              "host" : "box.example.com",
+              "key_file" : "~/.ssh/id_ed25519",
+              "kind" : "ssh",
+              "name" : "box",
+              "port" : 22,
+              "user" : "deploy"
+            }
+          }
+        }
+      },
+      "id" : "0B6F1C2A-3D4E-4F50-8A61-000000000001"
+    },
+    {
+      "author" : {
+        "agent" : "claude",
+        "place" : "shop · main",
+        "saved_at" : 788263200
+      },
+      "change" : {
+        "connection" : "API_KEY",
+        "kind" : {
+          "add" : {
+            "_0" : {
+              "kind" : "secret",
+              "name" : "API_KEY"
+            }
+          }
+        }
+      },
+      "id" : "0B6F1C2A-3D4E-4F50-8A61-000000000002"
+    },
+    {
+      "author" : {
+        "agent" : "claude",
+        "place" : "shop · main",
+        "saved_at" : 788263200
+      },
+      "change" : {
+        "connection" : "old",
+        "kind" : {
+          "delete" : {
+
+          }
+        }
+      },
+      "id" : "0B6F1C2A-3D4E-4F50-8A61-000000000003"
+    }
+  ],
+  "version" : 1
+}

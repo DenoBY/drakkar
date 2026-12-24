@@ -109,6 +109,8 @@ extension AppStore {
         backlogs.undoBacklog(shown)
     }
 
+    var requestNotices: [AgentRequestNotice] { noticeCenter.requests }
+
     /// The workspace settings notices in the windows' stacks, oldest first.
     var workspaceNotices: [WorkspaceNotice] {
         noticeCenter.stacks.values.flatMap { $0.compactMap(Self.workspaceNotice) }
@@ -193,11 +195,23 @@ extension FlowsStore {
         if case .flow(let notices) = notice.content { notices.last } else { nil }
     }
 
+    var requestNotices: [AgentRequestNotice] {
+        app?.noticeCenter.requests ?? []
+    }
+
     /// Closes the flow notice `id` with ×.
     func dismissNotice(id: UUID) {
         let shown = app?.noticeCenter.firstNotice { content in
             if case .flow(let notices) = content { notices.contains { $0.id == id } } else { false }
         }
         if let shown { app?.noticeCenter.dismiss(shown.id, reason: .closed) }
+    }
+}
+
+extension NoticeCenter {
+    var requests: [AgentRequestNotice] {
+        stacks.values.flatMap(\.self).compactMap {
+            if case .agentRequest(let notice) = $0.content { notice } else { nil }
+        }
     }
 }

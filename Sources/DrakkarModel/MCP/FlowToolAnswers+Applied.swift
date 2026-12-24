@@ -6,29 +6,31 @@
 
 // What a flow tool answers once the Mac changed its flows as the agent asked.
 extension FlowToolAnswers {
-    /// `flow_line_save`: a line saved.
-    ///
     /// - Parameters:
     ///   - flow: The flow's slug.
     ///   - line: The line's id.
     ///   - created: Whether the line is new.
-    ///   - waiting: Whether it runs something and waits for the user's Allow.
     ///   - allowOnNotice: Whether the notice of the change offers Allow too.
     /// - Returns: The answer.
-    package static func lineSaved(flow: String, line: String, created: Bool, waiting: Bool, allowOnNotice: Bool)
+    package static func lineAdded(flow: String, line: String, created: Bool, allowOnNotice: Bool)
         -> JSONValue
     {
         let note =
-            waiting
-            ? "Saved, but it runs a command, so it waits for the user's Allow in Drakkar and does not run until then. "
-                + "Tell the user to click Allow \(allowOnNotice ? "on the notice or " : "")in Settings › Flows."
-            : "Saved. Sessions in projects on this flow follow it; Always rules from their next start."
+            "Saved, but it waits for the user's Allow in Drakkar and does not work until then. "
+            + "Tell the user to click Allow \(allowOnNotice ? "on the notice or " : "")in Settings › Flows."
         return [
             "flow": .string(flow),
             "line": .string(line),
             "created": .bool(created),
-            "waiting_for_allow": .bool(waiting),
+            "waiting_for_allow": true,
             "note": .string(note),
+        ]
+    }
+
+    package static func lineAsked(flow: String, line: String) -> JSONValue {
+        let note = AgentRequestText.notYet(of: "the line", in: "Settings › Flows")
+        return [
+            "flow": .string(flow), "line": .string(line), "waiting_for_allow": true, "note": .string(note),
         ]
     }
 

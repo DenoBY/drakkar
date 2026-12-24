@@ -24,11 +24,13 @@ extension FileFlowStore {
 
     package func approveLine(_ id: String, in flow: String, as shown: FlowLine) throws(FlowStoreError) {
         guard let line = try existingFlow(flow).line(id) else { throw .noSuchLine(flow: flow, line: id) }
-        guard let approval = FlowApprovals.key(for: line, inFlow: flow, loading: loading) else { return }
-        guard approval == FlowApprovals.key(for: shown, inFlow: flow, loading: loading) else {
-            throw .changedSince(flow: flow, line: id)
-        }
-        try approve(approval)
+        let isAdded = isAddition(id, in: flow)
+        let approval = FlowApprovals.key(for: line, inFlow: flow, loading: loading)
+        guard isAdded || approval != nil else { return }
+        guard approval == FlowApprovals.key(for: shown, inFlow: flow, loading: loading), !isAdded || line == shown
+        else { throw .changedSince(flow: flow, line: id) }
+        if let approval { try approve(approval) }
+        if isAdded { try changeRequests { $0.drop { $0.change.subject == FlowLineRef(flow: flow, line: id) } } }
         refresh()
     }
 

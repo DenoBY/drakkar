@@ -1,5 +1,6 @@
 import DrakkarModel
 import DrakkarServices
+import DrakkarTestSupport
 import Foundation
 import Testing
 
@@ -315,19 +316,14 @@ struct SetupApprovalEndToEndTests {
         try disk.write(".drakkar/workspace/setup.sh", "echo agent > ran.txt\n", in: repo)
         let project = await disk.open(repo)
         project.updatePreferences { entry in
-            entry.pendingCommands = PendingWorkspaceCommands(
-                by: .agent(.claude),
-                setup: "sh .drakkar/workspace/setup.sh\n",
-                teardown: nil
-            )
+            entry.ask([.setup: "sh .drakkar/workspace/setup.sh"])
         }
 
         let first = try await disk.newWorkspace(in: project)
         let question = try #require(project.setups.approval)
         #expect(question.origin == .agent(.claude))
         #expect(!disk.exists(first.path.appending(path: "ran.txt")))
-        let shown = try #require(project.settings.snapshot().pending).commands
-        #expect(await project.settings.allowWorkspaceCommands(shown: shown))
+        #expect(await project.settings.answerAllow(try #require(project.settings.snapshot().asked)))
         #expect(project.setups.approvals.isEmpty)
         #expect(read("ran.txt", in: first.path) == "agent\n")
 
@@ -336,36 +332,44 @@ struct SetupApprovalEndToEndTests {
         #expect(read("ran.txt", in: second.path) == "agent\n")
     }
 
-    @Test("Done that edits only the teardown: claude's setup still asks Run this setup?, with the user's teardown")
+    @Test("A setup claude asks to change goes on running in new workspaces; after Allow the new one runs")
+    func agentChangeLeavesSetupRunning() async throws {
+        let disk = try await DiskWorkspaces()
+        let project = await disk.open(disk.repo())
+        project.updatePreferences { entry in
+            entry.setupCommand = "echo mine > ran.txt"
+            entry.ask([.setup: "echo agent > ran.txt"])
+        }
+        let first = try await disk.newWorkspace(in: project)
+        #expect(project.setups.approvals.isEmpty && read("ran.txt", in: first.path) == "mine\n")
+
+        #expect(await project.settings.answerAllow(try #require(project.settings.snapshot().asked)))
+        let second = try await disk.newWorkspace(in: project)
+        #expect(project.setups.approvals.isEmpty && read("ran.txt", in: second.path) == "agent\n")
+    }
+
+    @Test("Done that edits only the teardown: claude's setup still asks Run this setup?, with its whole request")
     func editedTeardownLeavesSetupAsking() async throws {
         let disk = try await DiskWorkspaces()
         let repo = disk.repo()
         try disk.write(".drakkar/workspace/setup.sh", "echo agent > ran.txt\n", in: repo)
         let project = await disk.open(repo)
         project.updatePreferences { entry in
-            entry.setupCommand = "echo mine > mine.txt"
-            entry.pendingCommands = PendingWorkspaceCommands(
-                by: .agent(.claude),
-                setup: "sh .drakkar/workspace/setup.sh",
-                teardown: "echo agent"
-            )
+            entry.ask([.setup: "sh .drakkar/workspace/setup.sh", .teardown: "echo agent"])
         }
-        #expect(
-            project.settings.saveWorkspaceSettings(
-                setup: "sh .drakkar/workspace/setup.sh",
-                teardown: "echo bye",
-                copy: []
-            )
-        )
+        #expect(project.settings.saveWorkspaceSettings(setup: nil, teardown: "echo bye", copy: []))
+        #expect(project.settings.snapshot().teardown == "echo bye")
 
         let workspace = try await disk.newWorkspace(in: project)
         let question = try #require(project.setups.approval)
         #expect(question.origin == .agent(.claude))
-        #expect(question.commands.setup == "sh .drakkar/workspace/setup.sh" && question.commands.teardown == "echo bye")
+        #expect(
+            question.commands.setup == "sh .drakkar/workspace/setup.sh" && question.commands.teardown == "echo agent"
+        )
         #expect(!disk.exists(workspace.path.appending(path: "ran.txt")))
-        #expect(!disk.exists(workspace.path.appending(path: "mine.txt")))
         await project.setups.approveSetup(hash: question.hash)
         #expect(read("ran.txt", in: workspace.path) == "agent\n")
+        #expect(project.settings.snapshot().asked == nil && project.settings.snapshot().teardown == "echo agent")
     }
 
     @Test("Done that edits only the teardown of an allowed pair: the next workspace runs the setup without asking")
@@ -468,15 +472,8 @@ struct SetupApprovalEndToEndTests {
     /// Opens the repository with `sh .drakkar/workspace/setup.sh` saved by claude and allowed on the sheet.
     private func allowedSetup(in disk: DiskWorkspaces) async throws -> ProjectStore {
         let project = await disk.open(disk.repo())
-        project.updatePreferences { entry in
-            entry.pendingCommands = PendingWorkspaceCommands(
-                by: .agent(.claude),
-                setup: "sh .drakkar/workspace/setup.sh",
-                teardown: nil
-            )
-        }
-        let shown = try #require(project.settings.snapshot().pending).commands
-        #expect(await project.settings.allowWorkspaceCommands(shown: shown))
+        project.updatePreferences { $0.ask([.setup: "sh .drakkar/workspace/setup.sh"]) }
+        #expect(await project.settings.answerAllow(try #require(project.settings.snapshot().asked)))
         return project
     }
 

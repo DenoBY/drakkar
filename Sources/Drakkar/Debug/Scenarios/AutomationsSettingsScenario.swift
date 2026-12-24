@@ -866,6 +866,7 @@ enum AutomationsSettingsScenario {
     /// The editor is as tall as its wrapped lines at once, and neither the scroller nor the wheel changes that or
     /// moves the text past what they ask; a new width keeps the text at the top in place.
     private static func scrollLongPrompt(_ s: ScenarioContext, settings: NSWindow, folder: URL) async throws {
+        let roomWithoutBox = try s.ui.editorText(in: settings).enclosingScrollView?.contentView.bounds.height
         try await s.step("Another program writes a long PROMPT.md", within: .seconds(30)) {
             try longPrompt.write(to: folder.appending(path: "PROMPT.md"), atomically: true, encoding: .utf8)
         } expect: {
@@ -885,6 +886,8 @@ enum AutomationsSettingsScenario {
             try ScenarioCheckFailure.requireEqual(editor.string, longPrompt, "the long prompt")
             let laidOut = try s.found(editor.textLayoutManager, "its layout").usageBoundsForTextContainer.maxY
             try ScenarioCheckFailure.requireEqual(editor.frame.height, ceil(laidOut), "the editor’s height")
+            let room = editor.enclosingScrollView?.contentView.bounds.height
+            try ScenarioCheckFailure.requireEqual(room, roomWithoutBox, "the room for the text, the box gone")
             shown = editor
             height = editor.frame.height
         }

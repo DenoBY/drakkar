@@ -499,7 +499,7 @@ struct SidebarGridTests {
     func shownNames() {
         let names = [SubagentCopyNames(agentPrefix: "agent-", workflowPrefix: "wf_")]
         func shown(_ name: String, folder: String) -> String {
-            AgentCopyRow.shownName(name, folder: folder, copyNames: names)
+            names.shortName(name, folder: folder)
         }
         #expect(shown("agent-a7c1fc", folder: "agent-a7c1fc") == "a7c1fc")
         #expect(shown("wf_run-1", folder: "wf_run-1") == "wf_run-1")

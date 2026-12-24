@@ -42,7 +42,19 @@ extension FileFlowStore {
                 changedBy[ref] = approvals.author(of: line, inFlow: flow.slug, loading: loading)
             }
         }
-        return FlowSnapshot(flows: flows, issues: issues, awaitingApproval: awaiting, changedBy: changedBy)
+        let held = Set(flows.flatMap { flow in flow.lines.map { FlowLineRef(flow: flow.slug, line: $0.id) } })
+        let requests = loadedRequests().bySubject.filter { held.contains($0.key) }
+        // The approvals name who wrote the text of a line that runs something: a hand edit since is not the agent's.
+        for (ref, request) in requests where request.change.isAddition && awaiting.insert(ref).inserted {
+            changedBy[ref] = FlowChange.agent(request.author.agent).mark
+        }
+        return FlowSnapshot(
+            flows: flows,
+            issues: issues,
+            awaitingApproval: awaiting,
+            changedBy: changedBy,
+            requests: requests
+        )
     }
 
     private func readFlow(_ slug: String, in folder: URL, previous: Flow?, issues: inout [FlowIssue]) -> Flow {

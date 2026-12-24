@@ -74,7 +74,10 @@ extension FileAutomationStore {
         // A run that started before its Allow went keeps both: the move waits for it.
         do throws(HostError) {
             try refuseWhileBusy(id)
-            return try mapped { () throws(AutomationStoreError) in try delete(slug) }
+            var deletion = try mapped { () throws(AutomationStoreError) in try delete(slug) }
+            // What an agent asks for went with the automation: an Undo here brings back the copy alone.
+            deletion.request = nil
+            return deletion
         } catch {
             restore()
             throw error
@@ -136,6 +139,7 @@ extension FileAutomationStore {
                 guard package.enabled else { return }
                 ticks.set(true, for: automation.id, at: package.enabledAt.map(Self.date) ?? now())
             }
+            try takeRequest(of: package, was: hash, now: contents)
             try layRuns(package.runs, of: automation.id, into: &runs)
             try moveIn(staging, as: slug)
         } catch {
@@ -158,6 +162,20 @@ extension FileAutomationStore {
             }
         }
         return AutomationImport(slug: slug, key: package.key, allowed: allowed)
+    }
+
+    private func takeRequest(of package: AutomationPackage, was: String?, now contents: AutomationFolderContents)
+        throws(AutomationStoreError)
+    {
+        guard var request = package.request else { return }
+        // The pane is of the machine it left.
+        request.change.agentID = nil
+        if case .add(let added) = request.change.kind {
+            guard added == was, let parts = try? contents.hashParts() else { return }
+            request.change.kind = .add(hash: SHA256Digest.hex(of: Data(parts.approvalText.utf8)))
+        }
+        let taken = request
+        try change { $0.put(taken) }
     }
 
     // MARK: - The parts
@@ -201,8 +219,13 @@ extension FileAutomationStore {
     private func keep(_ id: UUID, log: DrakkarLog) -> () -> Void {
         let ticks = places.ticks.read()
         let allowed = places.approvals.read()[id]
+        let request = requests.read()[id]
         return { [places, now] in
             do throws(AutomationStoreError) {
+                try self.change { requests in
+                    requests.drop { $0.change.automation == id }
+                    if let request { requests.put(request) }
+                }
                 try places.approvals.update { $0[id] = allowed }
                 try places.ticks.update { current in
                     current.set(false, for: id, at: now())
@@ -265,7 +288,8 @@ extension FileAutomationStore {
             enabledAt: ticks.moment(of: id).map(Timestamp.init),
             schedule: .init(lastRun: times.lastRun.map(Timestamp.init), since: times.since.map(Timestamp.init)),
             allowed: row.holdsPermission ? row.entry.hash : nil,
-            runs: runs.runs
+            runs: runs.runs,
+            request: requests.read()[id]
         )
     }
 
@@ -455,6 +479,7 @@ enum AutomationPackageCheck {
         } catch {
             throw invalid(ErrorText.of(error))
         }
+        if let request = package.request { try check(request, of: automation) }
         for run in package.runs {
             for file in run.files where !FileAutomationStore.runFileNames.contains(file.path) {
                 throw invalid("\(file.path) isn't a file of a run's record.")
@@ -466,6 +491,19 @@ enum AutomationPackageCheck {
             else { throw invalid("The record of run \(run.id.uuidString.lowercased()) isn't this automation's.") }
         }
         return automation
+    }
+
+    private static func check(_ request: AutomationChangeRequest, of automation: Automation) throws(HostError) {
+        guard request.change.automation == automation.id else {
+            throw invalid("The change an agent asks for isn't this automation's.")
+        }
+        guard case .save(let edit) = request.change.kind else { return }
+        for path in edit.files.map(\.path) {
+            guard let path, !Automation.isSettingsFile(path) else {
+                throw invalid("The change an agent asks for writes \(Automation.fileName) itself.")
+            }
+            try checkPaths([path])
+        }
     }
 
     /// Lets through only paths inside the folder: no `.` or `..`, no empty part, none twice, and no file where

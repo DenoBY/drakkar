@@ -100,9 +100,7 @@ struct TrySetupToolTests {
     func removalWaitingRuns() async throws {
         let fixture = try await fixture()
         setUp(fixture.project, setup: "echo mine")
-        fixture.project.updatePreferences { entry in
-            entry.pendingCommands = .waiting(.setup, as: nil, removing: "echo mine", by: .agent(.claude), besides: nil)
-        }
+        fixture.project.updatePreferences { $0.ask([.setup: nil]) }
         let trial = await fixture.trial()
         #expect(!trial.isError, "\(trial.text)")
         #expect(try json(trial)["setup"]?["output"]?.stringValue?.hasPrefix("mine") == true)
@@ -119,8 +117,19 @@ struct TrySetupToolTests {
         #expect(!saved.isError, "\(saved.text)")
         let trial = await fixture.trial()
         #expect(trial.isError)
-        #expect(trial.text.contains("waiting for the user's Allow"))
+        #expect(
+            trial.text
+                == "Not tried: the setup you, the agent, saved for repo waits for the user's Allow in Workspace "
+                + "settings; "
+                + "nothing runs until then. Tell the user."
+        )
         #expect(fixture.project.workspaces.isEmpty && fixture.project.creations.pending.isEmpty)
+
+        // With a setup of the user's own the trial would try that one, not the agent's.
+        fixture.project.updatePreferences { $0.setupCommand = "echo mine" }
+        let old = await fixture.trial()
+        #expect(old.isError && old.text.contains("until then this would run the old commands"), "\(old.text)")
+        #expect(fixture.project.workspaces.isEmpty)
 
         let none = try await self.fixture()
         let nothing = await none.trial()
@@ -139,8 +148,7 @@ struct TrySetupToolTests {
             agentID: fixture.agent
         )
         #expect(!saved.isError, "\(saved.text)")
-        let waiting = try #require(fixture.project.settings.snapshot().pending)
-        #expect(await fixture.project.settings.allowWorkspaceCommands(shown: waiting.commands))
+        #expect(await fixture.project.settings.answerAllow(try #require(fixture.project.settings.snapshot().asked)))
         #expect(fixture.project.settings.snapshot().runsWithoutAsking)
 
         try fixture.disk.write(".drakkar/workspace/setup.sh", "echo two\n", in: repo)
@@ -151,7 +159,7 @@ struct TrySetupToolTests {
         #expect(trial.isError)
         #expect(trial.text.contains(".drakkar/workspace/setup.sh changed since the user allowed them"), "\(trial.text)")
         #expect(trial.text.contains("the user's Allow in Workspace settings or Run this setup?"), "\(trial.text)")
-        #expect(!trial.text.contains("waiting for the user's Allow"), "\(trial.text)")
+        #expect(!trial.text.contains("waits for the user's Allow"), "\(trial.text)")
         #expect(fixture.project.workspaces.isEmpty && fixture.project.creations.pending.isEmpty)
     }
 

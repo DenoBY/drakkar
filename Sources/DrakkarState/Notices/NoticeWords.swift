@@ -49,6 +49,7 @@ extension NoticeContent {
     package func words(from source: NoticeSource) -> NoticeWords {
         switch self {
         case .agent(let state): Self.words(of: state)
+        case .agentRequest(let notice): notice.words
         case .backlog(let notice): NoticeWords(notice.change.words(plural: notice.items.count > 1), notice.titles)
         case .flow(let notices): Self.words(of: notices)
         case .workspace(let notice): Self.words(of: notice)

@@ -15,7 +15,7 @@ extension AppStore: AutomationNoticesApp {
 }
 
 @MainActor
-protocol AutomationsApp: AutomationNoticesApp, MachineCachesApp {
+protocol AutomationsApp: AutomationNoticesApp, MachineCachesApp, AgentRequestOriginApp {
     var inboxOfAutomations: any AutomationsInbox { get }
     var connectionsOfAutomations: any AutomationsConnections { get }
     var services: StoreServices { get }

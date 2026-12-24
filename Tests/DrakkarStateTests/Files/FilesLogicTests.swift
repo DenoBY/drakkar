@@ -333,6 +333,17 @@ struct ThreeWayMergeTests {
         #expect(LineDiff.matches(["a", "b", "c"], ["a", "x", "c"], shouldStop: { true }).isEmpty)
         #expect(LineDiff.matches(["a", "b", "c"], ["a", "x", "c"]).count == 2)
     }
+
+    @Test("The lines that come and go; a text too long to search shows all between its equal ends")
+    func lineChanges() {
+        let (old, new) = (["a", "b", "c", "d", "e"], ["a", "x", "c", "y", "e"])
+        let searched = LineDiff.changes(from: old, to: new)
+        #expect(searched.added == ["x", "y"] && searched.removed == ["b", "d"])
+        let whole = LineDiff.changes(from: old, to: new, searchedLines: 4)
+        #expect(whole.added == ["x", "c", "y"] && whole.removed == ["b", "c", "d"])
+        let grown = LineDiff.changes(from: ["a", "a"], to: ["a", "a", "a"], searchedLines: 1)
+        #expect(grown.added == ["a"] && grown.removed.isEmpty)
+    }
 }
 
 @Suite("Text format")

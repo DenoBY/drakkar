@@ -47,6 +47,10 @@ extension FileFlowStore {
             {
                 try approve(approval)
             }
+            if isAddition(line.id, in: flow), let source = loadedRequests()[FlowLineRef(flow: flow, line: line.id)] {
+                let change = FlowLineChange(flow: slug, line: line.id, kind: .add(line))
+                try changeRequests { $0.put(FlowRequest(by: source.author, change)) }
+            }
             let text = Data(FlowFile.serialize(line).utf8)
             let folder = targetFolder(of: line, in: slug, as: source, manifest: manifest)
             if case .skill(let skill) = line.kind {
@@ -89,6 +93,7 @@ extension FileFlowStore {
             try keepVersionsInHistory(in: place, flow: flow)
         }
         try history.keepFlowFolder(folder, flow: flow)
+        try changeRequests { $0.drop { $0.change.flow == flow } }
         known[flow] = nil
     }
 

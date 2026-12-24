@@ -38,15 +38,8 @@ struct FlowProposalsTests {
         #expect(await eventually { flows.flow("default")?.line("branch") == Self.branch })
         #expect(flows.isAwaitingApproval("branch", in: "default"))
         #expect(await eventually { await noneWaiting(on: harness) })
-        let notice = harness.store.noticeCenter.firstNotice { content in
-            if case .flow(let notices) = content { notices.contains { $0.line == "branch" } } else { false }
-        }
-        guard case .flow(let shown)? = notice?.content else {
-            Issue.record("No notice of the change")
-            return
-        }
-        #expect(shown.first?.allowing == Self.branch)
-        #expect(shown.first?.title.contains("added a check") == true)
+        let notice = try #require(flows.requestNotices.first)
+        #expect(notice.isWhole && notice.title == "claude wants to add a check · make lint")
     }
 
     @Test("A plugin line, a set turned on and a flow that is gone are refused, and taken all the same")

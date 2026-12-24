@@ -89,6 +89,7 @@ enum Scenarios {
         ("agent-status", AgentStatusScenario.scenario),
         ("agent-waits-workspaces", WorkspaceWaitScenario.scenario),
         ("tools-notice", ToolsNoticeScenario.scenario),
+        ("agent-requests", AgentRequestsScenario.scenario),
         ("connection-call", ConnectionCallScenario.scenario),
         ("edit-scope", EditScopeScenario.scenario),
         ("push-many", PushManyScenario.scenario),

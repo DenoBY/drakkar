@@ -85,11 +85,10 @@ protocol AgentWorkspaceNotices: AnyObject {
 extension AppNotices: AgentWorkspaceNotices {}
 
 @MainActor
-protocol WorkspaceSettingsToolApp: AgentToolsApp {
+protocol WorkspaceSettingsToolApp: AgentToolsApp, AgentRequestOriginApp {
     var preferencesApp: any SavedPreferencesApp { get }
     var sharedFilesOfTools: any WorkspaceSettingsToolSharedFiles { get }
     var settingsToolNotices: any WorkspaceSettingsToolNotices { get }
-    func noticeWindow(for project: ProjectStore) -> NoticeWindow?
 }
 
 extension AppStore: WorkspaceSettingsToolApp {
@@ -108,6 +107,7 @@ extension SharedFilesRunner: WorkspaceSettingsToolSharedFiles {}
 protocol WorkspaceSettingsToolNotices: AnyObject {
     func rememberWorkspaceSettings(_ undo: WorkspaceSettingsUndo, in root: URL) -> UUID
     func showWorkspaceNotice(_ notice: WorkspaceNotice, from source: NoticeSource)
+    func show(_ notice: AgentRequestNotice, from source: NoticeSource, in window: NoticeWindow?)
 }
 
 extension AppNotices: WorkspaceSettingsToolNotices {}

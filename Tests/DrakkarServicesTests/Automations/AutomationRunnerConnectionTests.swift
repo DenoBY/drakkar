@@ -85,7 +85,7 @@ struct AutomationRunnerConnectionTests {
     func launchRefusesUnallowed() async throws {
         let fixture = try Fixture()
         try await fixture.keychain.store("value", for: "logs/LOGS_TOKEN")
-        try await fixture.config.propose(stdio("logs", secret: "LOGS_TOKEN"))
+        try await fixture.config.editFile(stdio("logs", secret: "LOGS_TOKEN"))
         do {
             _ = try await ConnectionLaunchCommand(connections: fixture.config).prepare("logs", environment: [:])
             Issue.record("A config waiting for Allow must not start")
@@ -101,7 +101,7 @@ struct AutomationRunnerConnectionTests {
         let fixture = try Fixture()
         try await fixture.keychain.store("value", for: "logs/LOGS_TOKEN")
         _ = try await fixture.config.saveFromForm(stdio("logs", secret: "LOGS_TOKEN"), replacing: nil)
-        try await fixture.config.propose(stdio("logs", secret: "LOGS_TOKEN", command: "/usr/bin/nc"))
+        try await fixture.config.editFile(stdio("logs", secret: "LOGS_TOKEN", command: "/usr/bin/nc"))
         let prepared = try await ConnectionLaunchCommand(connections: fixture.config).prepare("logs", environment: [:])
         #expect(prepared.executable == "/bin/cat")
     }
@@ -414,7 +414,7 @@ struct AutomationRunnerConnectionTests {
         #expect(result.text == "up 3 days\n")
         #expect(await responder.call("exec", [:]).isError)
 
-        try await fixture.config.propose(Connection(name: "new", kind: .ssh(stored)))
+        try await fixture.config.editFile(Connection(name: "new", kind: .ssh(stored)))
         do {
             _ = try await runner.exec(connection: "new", command: "uptime")
             Issue.record("A config waiting for Allow must not run")

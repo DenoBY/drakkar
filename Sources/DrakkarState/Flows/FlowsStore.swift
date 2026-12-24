@@ -18,10 +18,13 @@ package final class FlowsStore {
     package private(set) var flows: [Flow] = []
     /// Flow files that could not be read; their flows keep the last good version.
     package private(set) var issues: [FlowIssue] = []
-    /// Lines that run something and wait for the user's Allow; Drakkar does not run them.
+    /// Lines that wait for the user's Allow and do not work until then: those an agent added, and those that run
+    /// something the user has not allowed.
     package private(set) var awaitingApproval: Set<FlowLineRef> = []
     /// Who wrote a waiting line's current text, a ``FlowChange/mark``; see ``waitReason(of:in:)``.
     package private(set) var changedBy: [FlowLineRef: String] = [:]
+    /// The agents' changes that wait for the user's Allow, by the line they change.
+    package private(set) var requests: [FlowLineRef: FlowRequest] = [:]
     /// True once the flows are read.
     package private(set) var isLoaded = false
     /// Bumped when a project's flow changes: the mapping lives in the app's project preferences,
@@ -118,6 +121,10 @@ package final class FlowsStore {
     /// Whether line `id` of `flow` waits for the user's Allow.
     package func isAwaitingApproval(_ id: String, in flow: String) -> Bool {
         awaitingApproval.contains(FlowLineRef(flow: flow, line: id))
+    }
+
+    package func request(about id: String, in flow: String) -> FlowRequest? {
+        requests[FlowLineRef(flow: flow, line: id)]
     }
 
     /// Why line `id` of `flow` waits for Allow, as the page words it.
@@ -330,6 +337,27 @@ package final class FlowsStore {
     /// - Throws: `FlowStoreError`; `changedSince` when the command changed after it was shown.
     package func approveLine(_ id: String, in flow: String, as shown: FlowLine) async throws(FlowStoreError) {
         try await files(flow).approveLine(id, in: flow, as: shown)
+        await reload()
+    }
+
+    func ask(_ request: FlowRequest) async throws(FlowStoreError) {
+        try await files(request.change.flow).ask(request)
+        await reload()
+    }
+
+    /// Makes the change `shown` asks for, the user's Allow, if it and the line are still as shown.
+    ///
+    /// - Throws: `FlowStoreError`; `changedSince` when either changed after it was shown.
+    package func allow(_ shown: FlowRequest, over line: FlowLine) async throws(FlowStoreError) {
+        try await files(shown.change.flow).allowRequest(shown, over: line)
+        await reload()
+    }
+
+    /// Forgets the request `shown`: the line stays as it is, one the agent added goes.
+    ///
+    /// - Throws: `FlowStoreError`; `changedSince` when another request took its place after it was shown.
+    package func decline(_ shown: FlowRequest) async throws(FlowStoreError) {
+        try await files(shown.change.flow).declineRequest(shown)
         await reload()
     }
 
@@ -546,11 +574,37 @@ package final class FlowsStore {
         if changed { flows = snapshot.flows }
         if snapshot.issues != issues { issues = snapshot.issues }
         if snapshot.changedBy != changedBy { changedBy = snapshot.changedBy }
+        if snapshot.requests != requests {
+            requests = snapshot.requests
+            changed = true
+        }
         if snapshot.awaitingApproval != awaitingApproval {
             awaitingApproval = snapshot.awaitingApproval
             // An Allow adds the line's hook to the plugin, a changed command takes it out.
             changed = true
         }
         if changed { scheduleSync() }
+    }
+}
+
+extension FlowsStore: AgentRequestPlace {
+    func waits(_ id: UUID, about line: FlowLineRef) -> Bool { requests[line]?.id == id }
+
+    /// - Throws: `FlowStoreError`; `changedSince` when another request took its place, or the line it added changed.
+    func allow(_ id: UUID, about line: FlowLineRef) async throws {
+        guard let request = requests[line], request.id == id, let current = flow(line.flow)?.line(line.line) else {
+            throw FlowStoreError.changedSince(flow: line.flow, line: line.line)
+        }
+        let shown: FlowLine = if case .add(let added) = request.change.kind { added } else { current }
+        try await allow(request, over: shown)
+    }
+
+    func decline(_ id: UUID, about line: FlowLineRef) async throws {
+        guard let request = requests[line], request.id == id else { throw AgentRequestGone() }
+        try await decline(request)
+    }
+
+    package func requestText(_ change: FlowLineChange, over line: FlowLine) -> AgentRequestText {
+        AgentRequestText(change.verb(over: line), FlowChangeText.noun(of: change.proposed(over: line) ?? line))
     }
 }

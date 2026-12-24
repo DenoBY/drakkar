@@ -33,6 +33,20 @@ extension FlowsPage {
         [AllowRow(runsText(of: line, loading: loading) ?? command(of: line) ?? editorText(of: line), in: .added)]
     }
 
+    /// Everything `request` changes in `line`, by the lines of its file: those that come in Added, those that go in
+    /// Removed; a new line as it waits, and none for a removal.
+    package static func requestRows(_ request: FlowRequest, over line: FlowLine, loading: any FlowLoadCommands)
+        -> [AllowRow]
+    {
+        if request.change.isAddition { return allowRows(of: line, loading: loading) }
+        guard let proposed = request.change.proposed(over: line) else { return [] }
+        let lines = { (line: FlowLine) in FlowFile.serialize(line).components(separatedBy: "\n") }
+        let (added, removed) = LineDiff.changes(from: lines(line), to: lines(proposed))
+        return [(added, AllowRow.Group.added), (removed, .removed)].compactMap { texts, group in
+            texts.isEmpty ? nil : AllowRow(texts.joined(separator: "\n"), in: group)
+        }
+    }
+
     /// When a waiting line runs and for how long, under ``allowRows(of:loading:)``: `Runs before finishing a
     /// reply · up to 600 s`; `nil` for a skill or rule, which run as the agent loads them.
     package static func allowWhen(of line: FlowLine, in flow: Flow, dialect: any FlowDialect) -> String? {

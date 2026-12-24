@@ -105,17 +105,18 @@ struct AutomationMachinesTests {
         await client.disconnect()
     }
 
-    @Test("A server agent's change names its agent as this Mac's do, and is told of once, the server keeping it")
+    @Test("What a server's agent asks for names it and its server, and is told of once, the server keeping it")
     func serverChangesNameTheirAuthor() async throws {
         let fixture = try AutomationsFixture()
         _ = await fixture.harness.open()
         let server = try Server(base: fixture.base)
         let client = try await server.client()
-        let proposed = try await HostAutomations(client: client).propose(automation("Disk watch"), prompt: "Look.")
-        let id = try #require(proposed.automation?.id)
-        let hash = try #require(proposed.allowRequest?.hash)
+        let works = try await HostAutomations(client: client).create(automation("Disk watch"), prompt: "Look.")
+        let id = try #require(works.automation?.id)
         let author = AgentChangeAuthor(agent: .claude, place: "sundial", savedAt: Date(timeIntervalSince1970: 1e9))
-        try server.places.agentChanges.update { $0.noteSave(ofAutomation: id, hash: hash, by: author, known: [id]) }
+        let edit = AutomationEdit(files: [.write(path: "PROMPT.md", data: Data("Look twice.".utf8))])
+        let request = AutomationChangeRequest(by: author, AutomationChange(automation: id, kind: .save(edit)))
+        try server.places.changeRequests.write(AgentRequests([request]))
         // The app syncs the machines of its own once it read their caches: that comes first, else it forgets this one.
         #expect(await eventually { fixture.app.appNotices.hostNotices.serversReady })
         fixture.automations.syncServers(
@@ -123,23 +124,30 @@ struct AutomationMachinesTests {
             known: [server.id: "dev-1"],
             cached: [:]
         )
-        let key = AutomationsStore.rowKey(proposed.slug, on: server.id)
-        #expect(
-            await eventually {
-                fixture.automations.entry(slug: key).flatMap(fixture.automations.author(of:)) == author
-            }
-        )
+        let key = AutomationsStore.rowKey(works.slug, on: server.id)
+        #expect(await eventually { fixture.automations.entry(slug: key)?.asked?.author == author })
+        #expect(fixture.automations.entry(slug: key)?.isRunnable == true)
         // Told once its server said the window had not told it yet.
         let told = await eventually {
             fixture.app.noticeCenter.firstNotice { content in
-                if case .automation(.changed(let changed, _)) = content { return changed == id }
-                return false
+                guard case .agentRequest(let notice) = content else { return false }
+                return notice.id == request.id && notice.machine == "dev-1"
+                    && notice.title == "claude wants to change an automation · Disk watch"
             } != nil
         }
         #expect(told)
         // The server keeps that the window told it: a relaunch of the window does not tell it again.
-        #expect(await eventually { AutomationChangeLog(folder: server.places.folder).toldByApp(id, hash: hash) })
-        #expect(await HostAutomations(client: client).told([id: hash], includingScheduler: false) == [id])
+        #expect(
+            await eventually { AutomationChangeLog(folder: server.places.folder).toldByApp(request.id, hash: "asked") }
+        )
+        let toldThere = await HostAutomations(client: client).told([request.id: "asked"], includingScheduler: false)
+        #expect(toldThere == [request.id])
+
+        let row = try #require(fixture.automations.entry(slug: key))
+        try await fixture.automations.allow(try #require(row.asked), of: row)
+        let prompt = server.places.automation(works.slug).appending(path: "PROMPT.md")
+        #expect(try String(contentsOf: prompt, encoding: .utf8) == "Look twice.")
+        #expect(fixture.automations.entry(slug: key)?.asked == nil)
         await client.disconnect()
     }
 

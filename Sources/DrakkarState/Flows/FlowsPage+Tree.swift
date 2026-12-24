@@ -90,8 +90,8 @@ package struct FlowTreeNode: Sendable, Hashable, Identifiable {
     /// What a click on the row shows; `nil` for a folder, which a click only collapses.
     package var selection: FlowSelection?
     package var name: String
-    /// Under the name: when it acts in plain words, `waits for Allow`, or why a plugin does not load;
-    /// empty for none.
+    /// Under the name: when it acts in plain words, `waits for Allow`, `change waits for Allow`, or why a plugin
+    /// does not load; empty for none.
     package var when: String
     /// True when ``when`` says it waits for Allow.
     package var isWaiting = false
@@ -145,12 +145,14 @@ extension FlowsPage {
     /// - Parameters:
     ///   - flow: The flow, a new line or set not saved yet included.
     ///   - waiting: Ids of the lines waiting for Allow.
+    ///   - requests: The agents' changes of its lines that wait for Allow, by line id; those lines work as they are.
     ///   - plugins: The status of each plugin line, by line id.
     ///   - dialect: The agent's words for events and tools.
     /// - Returns: The top-level rows.
     package static func tree(
         of flow: Flow,
         waiting: Set<String> = [],
+        requests: [String: FlowRequest] = [:],
         plugins: [String: FlowPluginStatus] = [:],
         dialect: any FlowDialect
     ) -> [FlowTreeNode] {
@@ -170,7 +172,9 @@ extension FlowsPage {
                 !line.isPlugin && !isUnderRole(line)
                     && flow.setOf(line).flatMap { known.contains($0) ? $0 : nil } == set
             }
-            return byKind(lines).map { lineNode($0, in: flow, waiting: waiting, dialect: dialect) }
+            return byKind(lines).map {
+                lineNode($0, in: flow, waiting: waiting, requests: requests, dialect: dialect)
+            }
         }
         let sets = flow.sets.map { set in
             FlowTreeNode(
@@ -215,9 +219,13 @@ extension FlowsPage {
         _ line: FlowLine,
         in flow: Flow,
         waiting: Set<String>,
+        requests: [String: FlowRequest],
         dialect: any FlowDialect
     ) -> FlowTreeNode {
         let isWaiting = waiting.contains(line.id)
+        let asked = requests[line.id].map { request in
+            request.change.kind == .delete ? "removal waits for Allow" : "change waits for Allow"
+        }
         let isActive = flow.isActive(line)
         var children: [FlowTreeNode] = []
         switch line.kind {
@@ -233,7 +241,7 @@ extension FlowsPage {
                 if case .roleDone(let done) = child.kind { return done.role == line.id }
                 return false
             }
-            .map { lineNode($0, in: flow, waiting: waiting, dialect: dialect) }
+            .map { lineNode($0, in: flow, waiting: waiting, requests: requests, dialect: dialect) }
         default:
             break
         }
@@ -241,8 +249,8 @@ extension FlowsPage {
             item: .line(line),
             selection: .line(line.id),
             name: treeName(of: line),
-            when: isWaiting ? "waits for Allow" : when(of: line, in: flow, dialect: dialect),
-            isWaiting: isWaiting,
+            when: isWaiting ? "waits for Allow" : asked ?? when(of: line, in: flow, dialect: dialect),
+            isWaiting: isWaiting || asked != nil,
             isOff: !isActive,
             check: isWaiting ? .waiting : !line.enabled ? .off : isActive ? .on : .held,
             children: children
