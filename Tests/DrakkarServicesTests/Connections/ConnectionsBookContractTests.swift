@@ -150,18 +150,128 @@ struct ConnectionsBookContractTests {
 
     // MARK: - Changing
 
-    @Test("A proposal waits for Allow and a new one of a name there is refused", arguments: Kind.changing)
-    func propose(_ kind: Kind) async throws {
+    private static let author = AgentChangeAuthor(
+        agent: .claude,
+        place: "shop · main",
+        savedAt: Date(timeIntervalSince1970: 1_000)
+    )
+
+    private static func tracker(_ command: String, env: [String: String] = ["TOKEN": "${TOKEN}"]) -> Connection {
+        Connection(name: "tracker", kind: .mcpStdio(MCPStdioServer(command: command, args: [], env: env)))
+    }
+
+    @Test("A new connection of an agent waits for Allow; one of a name there is is refused", arguments: Kind.changing)
+    func askNew(_ kind: Kind) async throws {
         let fixture = try await Fixture(kind)
-        let author = AgentChangeAuthor(agent: .claude, place: "shop", savedAt: Date(timeIntervalSince1970: 1_000))
-        let proposed = Connection(name: "NEW", kind: .secret)
-        let entry = try await fixture.edits.propose(proposed, by: author, asNew: true)
-        #expect(entry?.current == proposed)
-        #expect(entry?.allowed == nil)
-        #expect(entry?.change != nil)
+        let new = Connection(name: "NEW", kind: .secret)
+        let request = try #require(try await fixture.edits.ask(new, by: Self.author, asNew: true))
+        #expect(request.change == ConnectionChange(connection: "NEW", kind: .add(new)) && request.author == Self.author)
+        #expect(try await fixture.snapshot().entry(named: "NEW")?.change == .added)
         await #expect(throws: ConnectionsBookError.self) {
-            _ = try await fixture.edits.propose(proposed, by: author, asNew: true)
+            _ = try await fixture.edits.ask(new, by: Self.author, asNew: true)
         }
+        let shown = try #require(try await fixture.snapshot().shownRequest(about: "NEW"))
+        try await fixture.edits.allowRequest(shown)
+        let snapshot = try await fixture.snapshot()
+        #expect(snapshot.entry(named: "NEW")?.allowed == new && snapshot.requests.isEmpty)
+    }
+
+    @Test("What works stays until Allow; a second change takes the first's place", arguments: Kind.changing)
+    func askChange(_ kind: Kind) async throws {
+        let fixture = try await Fixture(kind)
+        let was = Self.tracker("tracker")
+        let first = try await fixture.edits.ask(Self.tracker("tracker-2"), by: Self.author, asNew: false)
+        let stale = try #require(try await fixture.snapshot().shownRequest(about: "tracker"))
+        #expect(stale.request == first)
+        #expect(stale.entry == ConnectionEntry(name: "tracker", current: was, allowed: was))
+        let same = try await fixture.edits.ask(Self.tracker("tracker-2"), by: Self.author, asNew: false)
+        #expect(same == first)
+
+        _ = try await fixture.edits.ask(Self.tracker("tracker-3"), by: Self.author, asNew: false)
+        #expect(try await fixture.snapshot().requests.count == 1)
+        await #expect(throws: ConnectionsBookError.changedSinceShown("tracker")) {
+            try await fixture.edits.allowRequest(stale)
+        }
+        await #expect(throws: ConnectionsBookError.changedSinceShown("tracker")) {
+            try await fixture.edits.declineRequest(stale)
+        }
+        #expect(try await fixture.snapshot().entry(named: "tracker")?.allowed == was)
+
+        try await fixture.edits.allowRequest(try #require(try await fixture.snapshot().shownRequest(about: "tracker")))
+        let after = try await fixture.snapshot()
+        let now = Self.tracker("tracker-3")
+        #expect(after.entry(named: "tracker") == ConnectionEntry(name: "tracker", current: now, allowed: now))
+        #expect(after.requests.isEmpty)
+    }
+
+    @Test("An Allow of a change shown over settings the user changed since is refused", arguments: Kind.changing)
+    func allowOverChanged(_ kind: Kind) async throws {
+        let fixture = try await Fixture(kind)
+        _ = try await fixture.edits.ask(Self.tracker("tracker-2"), by: Self.author, asNew: false)
+        let stale = try #require(try await fixture.snapshot().shownRequest(about: "tracker"))
+        let users = Self.tracker("mine")
+        _ = try await fixture.edits.save(users, replacing: Self.tracker("tracker"))
+        await #expect(throws: ConnectionsBookError.changedSinceShown("tracker")) {
+            try await fixture.edits.allowRequest(stale)
+        }
+        #expect(try await fixture.snapshot().entry(named: "tracker")?.allowed == users)
+        #expect(try await fixture.snapshot().shownRequest(about: "tracker")?.request == stale.request)
+    }
+
+    @Test("Decline leaves what works and takes the values of secrets only the change named", arguments: Kind.changing)
+    func decline(_ kind: Kind) async throws {
+        let fixture = try await Fixture(kind)
+        let was = Self.tracker("tracker")
+        let changed = Self.tracker("tracker", env: ["TOKEN": "${TOKEN}", "OTHER": "${OTHER}"])
+        _ = try await fixture.edits.ask(changed, by: Self.author, asNew: false)
+        try await fixture.edits.setValues(["OTHER": SecretValue("typed")], in: "tracker")
+        let shown = try #require(try await fixture.snapshot().shownRequest(about: "tracker"))
+        try await fixture.edits.declineRequest(shown)
+        let after = try await fixture.snapshot()
+        #expect(after.requests.isEmpty)
+        #expect(after.entry(named: "tracker") == ConnectionEntry(name: "tracker", current: was, allowed: was))
+        #expect(await fixture.book.secretsSet(of: [changed]) == ["tracker": ["TOKEN": true, "OTHER": false]])
+    }
+
+    @Test("Asking for what works again takes the request back", arguments: Kind.changing)
+    func askWhatWorks(_ kind: Kind) async throws {
+        let fixture = try await Fixture(kind)
+        _ = try await fixture.edits.ask(Self.tracker("tracker-2"), by: Self.author, asNew: false)
+        #expect(try await fixture.edits.ask(Self.tracker("tracker"), by: Self.author, asNew: false) == nil)
+        #expect(try await fixture.snapshot().requests.isEmpty)
+    }
+
+    @Test("A deletion an agent asks for goes only as shown; its Undo asks nothing again", arguments: Kind.changing)
+    func askDelete(_ kind: Kind) async throws {
+        let fixture = try await Fixture(kind)
+        let asked = try await fixture.edits.askDelete("tracker", by: Self.author)
+        #expect(try await fixture.edits.askDelete("tracker", by: Self.author) == asked)
+        let snapshot = try await fixture.snapshot()
+        #expect(snapshot.entry(named: "tracker")?.allowed != nil && snapshot.waits("tracker"))
+        let shown = try #require(snapshot.shownRequest(about: "tracker"))
+        _ = try await fixture.edits.ask(Self.tracker("tracker-2"), by: Self.author, asNew: false)
+        await #expect(throws: ConnectionsBookError.changedSinceShown("tracker")) {
+            _ = try await fixture.edits.remove("tracker", answering: shown)
+        }
+        _ = try await fixture.edits.askDelete("tracker", by: Self.author)
+        let again = try #require(try await fixture.snapshot().shownRequest(about: "tracker"))
+        let removed = try await fixture.edits.remove("tracker", answering: again)
+        #expect(try await fixture.snapshot().requests.isEmpty)
+        try await fixture.edits.restore(removed)
+        #expect(try await fixture.snapshot().requests.isEmpty)
+        #expect(try await fixture.snapshot().entry(named: "tracker")?.allowed != nil)
+    }
+
+    @Test("A request follows a rename", arguments: Kind.changing)
+    func requestFollowsRename(_ kind: Kind) async throws {
+        let fixture = try await Fixture(kind)
+        let asked = try await fixture.edits.ask(Self.tracker("tracker-2"), by: Self.author, asNew: false)
+        _ = try await fixture.edits.rename("tracker", to: "tickets", freeing: Self.noneTaken)
+        let shown = try #require(try await fixture.snapshot().shownRequest(about: "tickets"))
+        #expect(shown.request.id == asked?.id && shown.request.author == Self.author)
+        #expect(shown.proposed?.name == "tickets")
+        try await fixture.edits.allowRequest(shown)
+        #expect(try await fixture.snapshot().entry(named: "tickets")?.allowed == shown.proposed)
     }
 
     @Test("A rename takes the values, the Allow and the binding along", arguments: Kind.changing)
@@ -223,11 +333,11 @@ struct ConnectionsBookContractTests {
     )
     func removeAndRestore(_ kind: Kind) async throws {
         let fixture = try await Fixture(kind)
-        let removed = try await fixture.edits.remove("OWN")
+        let removed = try await fixture.edits.remove("OWN", answering: nil)
         #expect(removed.entry.name == "OWN")
         #expect(ConnectionReach.agent(.project(Self.root)).reaches(removed.binding))
         #expect(try await fixture.snapshot().entry(named: "OWN") == nil)
-        await #expect(throws: ConnectionsBookError.self) { _ = try await fixture.edits.remove("OWN") }
+        await #expect(throws: ConnectionsBookError.self) { _ = try await fixture.edits.remove("OWN", answering: nil) }
         let own = Connection(name: "OWN", kind: .secret)
         #expect(await fixture.book.secretsSet(of: [own]) == ["OWN": ["OWN": true]])
 
@@ -237,7 +347,7 @@ struct ConnectionsBookContractTests {
         #expect(back.reaches("OWN", as: .agent(.project(Self.root))))
         await #expect(throws: ConnectionsBookError.self) { try await fixture.edits.restore(removed) }
 
-        _ = try await fixture.edits.remove("OWN")
+        _ = try await fixture.edits.remove("OWN", answering: nil)
         try await fixture.edits.eraseValues(of: "OWN", revoking: TaskBag())
         #expect(await fixture.book.secretsSet(of: [own]) == ["OWN": ["OWN": false]])
     }
@@ -245,22 +355,6 @@ struct ConnectionsBookContractTests {
     // MARK: - The Mac's
 
     private static let noneTaken: ConnectionNamesFreeing = { _ in }
-
-    @Test("The Mac notes which agent proposed a change, by the connection's name after a rename")
-    func macNotesTheAuthor() async throws {
-        let fixture = try await Fixture(.mac)
-        let folder = AppSupportFolder(url: try #require(fixture.folder).url)
-        let author = AgentChangeAuthor(agent: .claude, place: "shop", savedAt: Date(timeIntervalSince1970: 1_000))
-        let proposed = Connection(
-            name: "tracker",
-            kind: .mcpStdio(MCPStdioServer(command: "tracker-2", args: [], env: ["TOKEN": "${TOKEN}"]))
-        )
-        _ = try await fixture.edits.propose(proposed, by: author, asNew: false)
-        _ = try await fixture.edits.rename("tracker", to: "tickets", freeing: Self.noneTaken)
-        var renamed = proposed
-        renamed.name = "tickets"
-        #expect(AgentChangeLog(folder: folder).authors(ofConnections: [renamed]) == ["tickets": author])
-    }
 
     @Test("The Mac moves a renamed connection's values in Keychain and keeps a deleted one's for its Undo")
     func macKeychain() async throws {
@@ -271,7 +365,7 @@ struct ConnectionsBookContractTests {
         #expect(moved.values.contains(Self.token))
         #expect(moved.keys.contains { $0.contains("tickets") })
         #expect(!moved.keys.contains { $0.contains("tracker") })
-        _ = try await fixture.edits.remove("OWN")
+        _ = try await fixture.edits.remove("OWN", answering: nil)
         #expect(keychain.items.values.contains(Self.value))
     }
 
@@ -279,7 +373,7 @@ struct ConnectionsBookContractTests {
     func macLeftValues() async throws {
         let fixture = try await Fixture(.mac)
         let keychain = try #require(fixture.keychain)
-        _ = try await fixture.edits.remove("OWN")
+        _ = try await fixture.edits.remove("OWN", answering: nil)
         await (try fixture.edits).removeLeftValues()
         #expect(keychain.items.values.contains(Self.value))
 

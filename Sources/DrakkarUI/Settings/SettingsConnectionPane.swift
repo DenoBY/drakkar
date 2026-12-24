@@ -41,13 +41,13 @@ struct ConnectionPane: View {
             }
         }
         .task(id: valuesKey) {
-            await state.refreshValues(of: entry.name, secrets: connection?.secretNames ?? [], store: store)
+            await state.refreshValues(of: entry.name, secrets: store.secretNames(of: entry), store: store)
         }
         .onDisappear { [store, name = entry.name] in store.testing.forget(name) }
     }
 
     private var valuesKey: [String] {
-        [entry.name] + (connection?.secretNames ?? [])
+        [entry.name] + store.secretNames(of: entry)
     }
 
     private var paneHead: some View {
@@ -84,7 +84,9 @@ struct ConnectionPane: View {
                 .foregroundStyle(Theme.Color.textMuted.color)
                 .fixedSize(horizontal: false, vertical: true)
             }
-            if isWaiting { allowBox }
+            let request = store.snapshot.shownRequest(about: entry.name)
+            if isWaiting, request?.request.change.isAddition != true { allowBox }
+            if let request { requestBox(request) }
             if let problem = state.changeProblems[entry.name] {
                 Text(problem)
                     .font(fonts.small)
@@ -137,13 +139,34 @@ struct ConnectionPane: View {
     }
 
     private var allowBox: some View {
-        let author = store.author(of: entry)
-        return SettingsAllowBox(head: ConnectionsPage.allowHead(of: entry, author: author), allow: allow) {
+        SettingsAllowBox(head: ConnectionsPage.allowHead(of: entry), allow: allow) {
             AllowBoxRows(rows: ConnectionsPage.allowRows(of: entry))
-            if let author {
-                AllowBoxCaption(text: AutomationsPage.authorLine(author, now: .now))
-            } else if let changed = store.snapshot.fileChanged {
+            if let changed = store.snapshot.fileChanged {
                 AllowBoxCaption(text: "Changed on disk · \(GitFormat.date(changed, now: .now, calendar: .current))")
+            }
+        }
+    }
+
+    private func requestBox(_ shown: ShownConnectionRequest) -> some View {
+        AgentRequestBox(
+            text: ConnectionsStore.requestText(shown.request.change),
+            author: shown.request.author,
+            rows: ConnectionsPage.requestRows(of: shown),
+            note: ConnectionsPage.requestNote(of: shown),
+            decline: { answer(shown) { [store] in try await store.decline(shown) } },
+            allow: { answer(shown) { [store] in try await store.allow(shown) } }
+        )
+    }
+
+    private func answer(_ shown: ShownConnectionRequest, _ work: @escaping () async throws -> Void) {
+        let name = shown.entry.name
+        Task {
+            do {
+                try await work()
+                state.changeProblems[name] = nil
+                if store.entry(named: name) == nil, state.selected == name { state.select(nil) }
+            } catch {
+                state.changeProblems[name] = ErrorText.of(error)
             }
         }
     }
@@ -244,7 +267,7 @@ private struct ConnectionServerBody: View {
         }
         ConnectionTestRow(model: model, entry: entry)
             .padding(.bottom, ConnectionsMetrics.propsBottom)
-        ForEach(connection?.secretNames ?? [], id: \.self) { secret in
+        ForEach(store.secretNames(of: entry), id: \.self) { secret in
             ConnectionSecretRow(model: model, connection: entry.name, secret: secret)
         }
         let signsIn = model.signIns.showsGroup(of: entry.name)

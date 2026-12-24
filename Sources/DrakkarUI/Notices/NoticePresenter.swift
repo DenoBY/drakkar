@@ -440,7 +440,7 @@ package final class NoticePresenter {
         var face = NoticeFace(mark: .agent(request.agent), words)
         // A server's agent has no tab in the window: its place is the agent and its machine, `claude on dev-1`.
         if request.machine != nil { face.tab = words.author }
-        let show = open("Show", of: notice) { [weak self] in self?.show(request.subject) }
+        let show = open("Show", of: notice) { [weak self] in self?.show(request.subject, id: request.id) }
         var actions = [show]
         if !request.isProblem {
             let decline = action("Decline", .change, of: notice) { [store] in Task { await store.decline(request) } }
@@ -459,11 +459,13 @@ package final class NoticePresenter {
         return face
     }
 
-    private func show(_ subject: AgentRequestNotice.Subject) {
+    private func show(_ subject: AgentRequestNotice.Subject, id: UUID) {
         switch subject {
         case .flowLine(let line): hooks?.perform(.showFlow(line.flow, line: line.line))
         case .workspaceCommands(let root):
             store.appWindows.projectOrMember(at: root).map { openWorkspaceSettings?($0) }
+        case .automation(let automation): store.automations.show(automation)
+        case .connection(let name): store.connections.showPage(store.connections.connection(ofRequest: id) ?? name)
         }
     }
 

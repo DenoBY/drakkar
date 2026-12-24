@@ -123,7 +123,7 @@ struct ConnectionFoldersConfigTests {
         await #expect(
             throws: ConnectionsConfigError.nameProblem(.sameForAgents(other: "primrose.prod", as: "primrose_prod"))
         ) {
-            try await config.propose(ssh("primrose_prod"))
+            _ = try await config.ask(ssh("primrose_prod"), by: author)
         }
         await #expect(throws: ConnectionsConfigError.folderRemoval(connection: "prod", .connectionExists("prod"))) {
             try await config.removeFolder("primrose")
@@ -151,6 +151,8 @@ struct ConnectionFoldersConfigTests {
         #expect(keychain.items == ["API_KEY/API_KEY": "v"])
     }
 
+    private let author = AgentChangeAuthor(agent: .claude, place: "shop", savedAt: Date(timeIntervalSince1970: 9))
+
     @Test("A connection keeps its folder through a save, an agent's change, Allow and a rename; a delete forgets it")
     func keptThroughChanges() async throws {
         try await config.addFolder("prod")
@@ -158,8 +160,8 @@ struct ConnectionFoldersConfigTests {
         _ = try await config.saveFromForm(logs, replacing: nil)
 
         _ = try await config.saveFromForm(http("prod.logs", "https://y.example/mcp"), replacing: logs)
-        try await config.propose(http("prod.logs", "https://z.example/mcp"))
-        try await config.allow("prod.logs", shown: http("prod.logs", "https://z.example/mcp"))
+        _ = try await config.ask(http("prod.logs", "https://z.example/mcp"), by: author)
+        try await config.allowRequest(try #require(await config.snapshot().shownRequest(about: "prod.logs")))
         #expect(await config.snapshot().folder(of: "prod.logs") == "prod")
         #expect(!(try text(allowedFile)).contains("folders"))
 

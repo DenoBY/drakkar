@@ -244,8 +244,17 @@ struct HoldingAutomationStore: AutomationStore {
         try await store.create(automation, prompt: prompt)
     }
 
-    func propose(_ automation: Automation, prompt: String) async throws(AutomationStoreError) -> AutomationEntry {
-        try await store.propose(automation, prompt: prompt)
+    func allowRequest(_ id: UUID, in slug: String, shown: String) async throws(AutomationStoreError) -> AutomationEntry
+    {
+        try await store.allowRequest(id, in: slug, shown: shown)
+    }
+
+    func declineRequest(_ id: UUID, in slug: String) async throws(AutomationStoreError) -> AutomationDeletion? {
+        try await store.declineRequest(id, in: slug)
+    }
+
+    func followRenames(_ renames: [ConnectionRename], in slug: String) async throws(AutomationStoreError) {
+        try await store.followRenames(renames, in: slug)
     }
 
     func edit(
@@ -438,7 +447,6 @@ struct AutomationsFixture {
             launchAgent: agent,
             isFromApp: ownsJob,
             usesStandardFolder: ownsJob,
-            agentChanges: AgentChangeLog(folder: support),
             toldChanges: support.automationToldLog,
             sessionFolder: AutomationSessionFolder(folder: support),
             home: base

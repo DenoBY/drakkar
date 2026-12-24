@@ -191,7 +191,7 @@ struct ConnectionSSHHostTests {
         let allowed = Connection(name: "a", kind: .mcpHTTP(MCPHTTPServer(url: "http://x/mcp")))
         let waiting = Connection(name: "a", kind: .mcpHTTP(MCPHTTPServer(url: "http://y/mcp")))
         _ = try await config.saveFromForm(allowed, replacing: nil)
-        try await config.propose(waiting)
+        try await config.editFile(waiting)
         let entry = try #require(await config.snapshot().entry(named: "a"))
         try await config.remove("a")
 

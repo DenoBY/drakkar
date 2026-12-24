@@ -45,21 +45,61 @@ struct AutomationsPageTests {
         #expect(words(nil) == " this Mac's time (Europe/Minsk)")
     }
 
-    @Test("The yellow block says an agent saved it and names it below, and only that it changed for anything else")
-    func allowHeadAndAuthor() throws {
+    @Test("The yellow block of a change besides Drakkar's tools says only that it changed, or is new")
+    func allowHead() {
         let then = "It runs only after you allow it:"
         let new = AutomationAllowRequest(hash: "h", isNewAutomation: true, changes: [], runs: [])
         var changed = new
         changed.isNewAutomation = false
-        let saved = try #require(
-            Calendar.current.date(from: DateComponents(year: 2026, month: 11, day: 4, hour: 11, minute: 2))
-        )
-        let author = AgentChangeAuthor(agent: .claude, place: "billing", savedAt: saved)
-        #expect(AutomationsPage.allowHead(changed, author: author) == "An agent changed this automation. \(then)")
-        #expect(AutomationsPage.allowHead(new, author: author) == "An agent created this automation. \(then)")
         #expect(AutomationsPage.allowHead(changed) == "This automation changed. \(then)")
         #expect(AutomationsPage.allowHead(new) == "This automation is new on this Mac. \(then)")
-        #expect(AutomationsPage.authorLine(author, now: saved) == "Claude Code in billing · Today 11:02")
+    }
+
+    @Test("An agent's request shows its tools, settings and the changed lines of its files, not only their names")
+    func requestRows() {
+        let works = Automation(id: UUID(), name: "Morning logs", tools: ["logs.read"])
+        var wanted = works
+        wanted.model = "opus"
+        wanted.tasksAtOnce = 5
+        wanted.tools = ["logs.read", "chat.send"]
+        let asked = AutomationAsked(
+            id: UUID(),
+            author: AgentChangeAuthor(agent: .claude, place: "shop · main", savedAt: Date()),
+            agentID: nil,
+            automation: wanted,
+            request: AutomationAllowRequest(
+                hash: "h",
+                isNewAutomation: false,
+                changes: [
+                    .init(path: "PROMPT.md", kind: .changed), .init(path: "automation.json", kind: .changed),
+                    .init(path: "logo.png", kind: .removed),
+                ],
+                runs: [
+                    .init(item: .init(kind: .tool, value: "logs.read"), isNew: false),
+                    .init(item: .init(kind: .tool, value: "chat.send"), isNew: true),
+                ]
+            ),
+            texts: [AutomationTextChange(path: "PROMPT.md", from: "Read.\nBe short.", to: "Read.\nBe brief.\nStop.")]
+        )
+        let entry = AutomationEntry(
+            slug: "morning-logs",
+            folder: URL(filePath: "/a/morning-logs"),
+            automation: works,
+            status: .runnable,
+            hash: "w",
+            isEnabled: true,
+            lastRun: nil,
+            asked: asked
+        )
+        #expect(
+            AllowRow.ordered(AutomationsPage.requestRows(asked, over: entry, home: nil)) == [
+                .init("tool chat.send", in: .added), .init("model opus", in: .added),
+                .init("tasks at once 5", in: .added), .init("PROMPT.md\nBe brief.\nStop.", in: .added),
+                .init("logo.png", in: .removed), .init("PROMPT.md\nBe short.", in: .removed),
+            ]
+        )
+        let state = AutomationsPage.rowState(of: entry, mode: .always, running: nil, lastRun: nil)
+        #expect(state.word == "change waits for Allow")
     }
 
     @Test("The project's folder is under the home of the automation's machine, this Mac's shortens no server's")

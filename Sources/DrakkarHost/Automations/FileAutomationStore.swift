@@ -15,7 +15,7 @@ import DrakkarModel
 
 /// ``AutomationStore`` on the folders in the host's data folder.
 ///
-/// It writes the folders, `automation-enabled.json` and `automation-approvals.json`, and never
+/// It writes the folders, `automation-enabled.json`, `automation-approvals.json` and what agents ask for, and never
 /// `automation-schedule.json`, which belongs to the scheduler.
 actor FileAutomationStore: AutomationStore {
     private static let plainFile: mode_t = 0o644
@@ -77,20 +77,22 @@ actor FileAutomationStore: AutomationStore {
 
     @discardableResult
     func create(_ automation: Automation, prompt: String) throws(AutomationStoreError) -> AutomationEntry {
-        let (slug, written) = try makeFolder(of: automation, prompt: prompt)
-        try recordPermission(for: written, in: slug)
-        return try existing(slug).entry
+        let new = try newFolder(of: automation, prompt: prompt)
+        try moveIn(new)
+        try recordPermission(for: new.written, in: new.slug)
+        return try existing(new.slug).entry
     }
 
-    @discardableResult
-    func propose(_ automation: Automation, prompt: String) throws(AutomationStoreError) -> AutomationEntry {
-        try existing(try makeFolder(of: automation, prompt: prompt).slug).entry
+    struct NewFolder {
+        var slug: String
+        var staging: URL
+        var written: AutomationFolderContents
+        var hash: String
     }
 
-    /// Makes the folder of a new automation, whole; this allows nothing.
-    private func makeFolder(of automation: Automation, prompt: String) throws(AutomationStoreError) -> (
-        slug: String, written: AutomationFolderContents
-    ) {
+    func newFolder(of automation: Automation, prompt: String, files: [AutomationFolderEdit] = [])
+        throws(AutomationStoreError) -> NewFolder
+    {
         if let same = reader.rows().first(where: { $0.entry.automation?.id == automation.id }) {
             throw .refused(reason: "The automation in \(same.entry.slug) already has this id.")
         }
@@ -98,25 +100,39 @@ actor FileAutomationStore: AutomationStore {
         let promptData = Data(prompt.utf8)
         let taken = Set(reader.folderNames().map { $0.lowercased() })
         let slug = FlowSlug.make(fromFolded: fold(automation.name), taken: taken, fallback: "automation", reserved: [])
-        let target = places.automation(slug)
         // Built aside and moved in whole: nobody sees half a folder.
         let staging = places.root.appending(path: ".creating-\(UUID().uuidString)", directoryHint: .isDirectory)
-        do {
-            try StoredFile.write(settings, to: staging.appending(path: Automation.fileName), mode: Self.plainFile)
-            try StoredFile.write(
-                promptData,
-                to: staging.appending(path: AutomationFolderReader.promptFile),
-                mode: Self.plainFile
-            )
-            try FileManager.default.moveItem(at: staging, to: target)
+        var written = AutomationFolderContents()
+        var steps: [EditStep] = [
+            .write(path: Automation.fileName, data: settings, executable: nil),
+            .write(path: AutomationFolderReader.promptFile, data: promptData, executable: nil),
+        ]
+        steps += try plan(files, of: automation.id)
+        do throws(AutomationStoreError) {
+            for step in steps { try apply(step, in: staging, to: &written) }
+            return NewFolder(slug: slug, staging: staging, written: written, hash: try Self.hash(of: written))
         } catch {
             try? FileManager.default.removeItem(at: staging)
+            throw error
+        }
+    }
+
+    func moveIn(_ new: NewFolder) throws(AutomationStoreError) {
+        let target = places.automation(new.slug)
+        do {
+            try FileManager.default.moveItem(at: new.staging, to: target)
+        } catch {
+            try? FileManager.default.removeItem(at: new.staging)
             throw .writeFailed(path: target.path(percentEncoded: false), reason: ErrorText.of(error))
         }
-        var written = AutomationFolderContents()
-        written.put(settings, path: Automation.fileName, executable: false)
-        written.put(promptData, path: AutomationFolderReader.promptFile, executable: false)
-        return (slug, written)
+    }
+
+    private static func hash(of contents: AutomationFolderContents) throws(AutomationStoreError) -> String {
+        do throws(AutomationFolderRefusal) {
+            return SHA256Digest.hex(of: Data(try contents.hashParts().approvalText.utf8))
+        } catch {
+            throw .refused(reason: ErrorText.of(error))
+        }
     }
 
     @discardableResult
@@ -130,28 +146,48 @@ actor FileAutomationStore: AutomationStore {
         }
         let keepsPermission = row.holdsPermission && row.entry.hash == shown
         // Everything is checked before the first file is written.
-        let steps = try plan(edits, of: row)
+        let steps = try plan(edits, of: row.entry.automation?.id)
+        try followEdit(of: row, to: written.taking(steps))
         for step in steps {
-            try apply(step, in: slug, to: &written)
+            try apply(step, in: places.automation(slug), to: &written)
         }
         if keepsPermission {
             try recordPermission(for: written, in: slug)
         }
-        return try existing(slug).entry
+        let edited = try existing(slug).entry
+        // The user's own edit may have made what an agent asked for.
+        if edited.asked == nil, let id = edited.automation?.id, requests.read()[id]?.change.isAddition == false {
+            try drop(id)
+        }
+        return edited
     }
 
-    private enum EditStep {
+    func hash(of contents: AutomationFolderContents, after edits: [AutomationFolderEdit], in row: AutomationRow)
+        throws(AutomationStoreError) -> String
+    {
+        try Self.hash(of: contents.taking(try plan(edits, of: row.entry.automation?.id)))
+    }
+
+    private func followEdit(of row: AutomationRow, to contents: AutomationFolderContents) throws(AutomationStoreError) {
+        guard let id = row.entry.automation?.id, let old = row.entry.hash, var request = requests.read()[id],
+            request.change.kind == .add(hash: old)
+        else { return }
+        request.change.kind = .add(hash: try Self.hash(of: contents))
+        let followed = request
+        try change { $0.put(followed) }
+    }
+
+    enum EditStep {
         case write(path: String, data: Data, executable: Bool?)
         case delete(path: String)
     }
 
-    private func plan(_ edits: [AutomationFolderEdit], of row: AutomationRow) throws(AutomationStoreError) -> [EditStep]
-    {
+    private func plan(_ edits: [AutomationFolderEdit], of id: UUID?) throws(AutomationStoreError) -> [EditStep] {
         var steps: [EditStep] = []
         for edit in edits {
             switch edit {
             case .settings(let automation):
-                guard automation.id == row.entry.automation?.id else {
+                guard automation.id == id else {
                     throw .refused(reason: "\(Automation.fileName) keeps the id it has.")
                 }
                 steps.append(
@@ -178,10 +214,9 @@ actor FileAutomationStore: AutomationStore {
 
     private func apply(
         _ step: EditStep,
-        in slug: String,
+        in folder: URL,
         to written: inout AutomationFolderContents
     ) throws(AutomationStoreError) {
-        let folder = places.automation(slug)
         switch step {
         case .write(let path, let data, let asked):
             let executable = asked ?? written.isExecutable(path) ?? false
@@ -192,7 +227,6 @@ actor FileAutomationStore: AutomationStore {
                 mode: executable ? Self.executableFile : Self.plainFile,
                 temporaryFolder: places.root
             )
-            written.put(data, path: path, executable: executable)
         case .delete(let path):
             let target = folder.appending(path: path, directoryHint: .notDirectory)
             do {
@@ -200,8 +234,8 @@ actor FileAutomationStore: AutomationStore {
             } catch {
                 throw .writeFailed(path: target.path(percentEncoded: false), reason: ErrorText.of(error))
             }
-            written.remove(path)
         }
+        written.take(step)
     }
 
     /// Returns the file's bytes for `automation`, checked as if read from disk: a form can hold what a file can't.
@@ -227,6 +261,7 @@ actor FileAutomationStore: AutomationStore {
         if !row.holdsPermission {
             try recordPermission(for: contents, in: slug)
         }
+        if let id = row.entry.automation?.id, requests.read()[id]?.change.isAddition == true { try drop(id) }
         return try existing(slug).entry
     }
 
@@ -253,7 +288,7 @@ actor FileAutomationStore: AutomationStore {
         try places.approvals.update { $0[automation.id] = allowed }
     }
 
-    private func existing(_ slug: String) throws(AutomationStoreError) -> AutomationRow {
+    func existing(_ slug: String) throws(AutomationStoreError) -> AutomationRow {
         guard let row = reader.row(slug) else { throw .noSuchFolder(slug: slug) }
         return row
     }
@@ -338,12 +373,20 @@ actor FileAutomationStore: AutomationStore {
     func delete(_ slug: String) throws(AutomationStoreError) -> AutomationDeletion {
         let row = try existing(slug)
         let folder = places.automation(slug)
+        let request = row.entry.automation.flatMap { requests.read()[$0.id] }
+        let trashed: URL
         do {
-            let trashed = try trash(folder)
-            return AutomationDeletion(slug: slug, name: row.entry.automation?.name ?? slug, trashed: trashed)
+            trashed = try trash(folder)
         } catch {
             throw .writeFailed(path: folder.path(percentEncoded: false), reason: ErrorText.of(error))
         }
+        if let request { try? drop(request.change.automation) }
+        return AutomationDeletion(
+            slug: slug,
+            name: row.entry.automation?.name ?? slug,
+            trashed: trashed,
+            request: request
+        )
     }
 
     func restore(_ deletion: AutomationDeletion) throws(AutomationStoreError) {
@@ -356,5 +399,22 @@ actor FileAutomationStore: AutomationStore {
         } catch {
             throw .refused(reason: "The Trash no longer holds \(deletion.name).")
         }
+        if let request = deletion.request { try change { $0.put(request) } }
+    }
+}
+
+extension AutomationFolderContents {
+    mutating func take(_ step: FileAutomationStore.EditStep) {
+        switch step {
+        case .write(let path, let data, let executable):
+            put(data, path: path, executable: executable ?? isExecutable(path) ?? false)
+        case .delete(let path): remove(path)
+        }
+    }
+
+    func taking(_ steps: [FileAutomationStore.EditStep]) -> AutomationFolderContents {
+        var taken = self
+        for step in steps { taken.take(step) }
+        return taken
     }
 }

@@ -93,7 +93,7 @@ extension EngineConnections {
         let edits = try changing(on: engine)
         switch call {
         case .view:
-            return .streamed(try await bookView(edits, on: engine))
+            return .streamed(try await engine.connectionsBook?.snapshot() ?? ConnectionsSnapshot())
         case .secretsSet(let secrets):
             return .value(await engine.connectionsBook?.secretsSet(of: secrets) ?? [:])
         case .noteCalls(let calls, let machine):
@@ -105,6 +105,8 @@ extension EngineConnections {
             return .value(try await relocate(call, edits: edits, origin: origin, on: engine))
         case .stageAdditions, .stageKey, .commit, .takeBack, .importConnection:
             return try await answerValues(call, edits: edits, origin: origin, on: engine)
+        case .allowRequest, .declineRequest:
+            return .value(try await answerRequest(call, edits: edits, origin: origin, on: engine))
         case .save, .allow, .bind, .delete, .undoDelete, .setValues:
             return try await answerChange(call, edits: edits, origin: origin, on: engine)
         }
@@ -121,17 +123,17 @@ extension EngineConnections {
         case .save(let connection, let shown):
             if shown == nil { try await freeingDeletedNames(on: engine)([connection.name]) }
             let result = try await edits.save(connection, replacing: shown)
-            tellChanged(renames: [], origin: origin, on: engine)
+            tellChanged(ConnectionBookChange(origin: origin), on: engine)
             return .value(result)
         case .allow(let name, let shown):
             try await edits.allow(name, shown: shown)
-            tellChanged(renames: [], origin: origin, on: engine)
+            tellChanged(ConnectionBookChange(origin: origin), on: engine)
         case .bind(let target, let binding):
             switch target {
             case .connection(let name): try await edits.bind(connection: name, to: binding)
             case .folder(let name): try await edits.bind(folder: name, to: binding)
             }
-            tellChanged(renames: [], origin: origin, on: engine)
+            tellChanged(ConnectionBookChange(origin: origin), on: engine)
         case .delete(let name):
             let until = try await delete(name, by: nil, origin: origin, on: engine)
             return .value(ConnectionDeletion(until: Timestamp(until), by: nil, origin: origin))
@@ -145,12 +147,33 @@ extension EngineConnections {
         return .value(Empty())
     }
 
-    private func bookView(_ edits: any ConnectionsBookEdits, on engine: isolated some ConnectionsEngine)
-        async throws(ConnectionsBookError) -> ConnectionBookView
-    {
-        let snapshot = try await engine.connectionsBook?.snapshot() ?? ConnectionsSnapshot()
-        let waiting = snapshot.entries.filter { $0.change != nil }.compactMap(\.current)
-        return ConnectionBookView(snapshot: snapshot, authors: await edits.authors(of: waiting))
+    private func answerRequest(
+        _ call: ConnectionBookCall,
+        edits: any ConnectionsBookEdits,
+        origin: String,
+        on engine: isolated some ConnectionsEngine
+    ) async throws(ConnectionsBookError) -> ConnectionDeletion? {
+        let answered: ShownConnectionRequest
+        switch call {
+        case .allowRequest(let shown, let users):
+            answered = shown
+            guard shown.request.change.kind == .delete else {
+                try await edits.allowRequest(shown)
+                tellChanged(ConnectionBookChange(origin: origin), on: engine)
+                return nil
+            }
+            try ConnectionToolRules.checkUnusedToAllow(shown.entry.name, users: users)
+        case .declineRequest(let shown):
+            answered = shown
+            guard shown.request.change.isAddition, shown.entry.allowed == nil else {
+                try await edits.declineRequest(shown)
+                tellChanged(ConnectionBookChange(origin: origin), on: engine)
+                return nil
+            }
+        default: return nil
+        }
+        let until = try await delete(answered.entry.name, by: nil, origin: origin, answering: answered, on: engine)
+        return ConnectionDeletion(until: Timestamp(until), by: nil, origin: origin)
     }
 
     /// Runs a change that gives connections new names and tells it with them.
@@ -176,7 +199,7 @@ extension EngineConnections {
         case .move(let item, let place): renames = try await edits.move(item, to: place, freeing: freeing)
         default: renames = []
         }
-        tellChanged(renames: renames, origin: origin, on: engine)
+        tellChanged(ConnectionBookChange(renames: renames, origin: origin), on: engine)
         return renames
     }
 
@@ -213,7 +236,7 @@ extension EngineConnections {
             try await freeingDeletedNames(on: engine)([connection.name])
             let secrets = ConnectionSecretSet(values: values.mapValues(\.revealed))
             try await edits.add(ImportedConnection(connection: connection, secrets: secrets))
-            tellChanged(renames: [], origin: origin, on: engine)
+            tellChanged(ConnectionBookChange(origin: origin), on: engine)
         default:
             break
         }
@@ -260,7 +283,7 @@ extension EngineConnections {
         origin: String,
         on engine: isolated some ConnectionsEngine
     ) async throws(ConnectionsBookError) {
-        defer { tellChanged(renames: [], origin: origin, on: engine) }
+        defer { tellChanged(ConnectionBookChange(origin: origin), on: engine) }
         switch staged {
         case .additions(let connections):
             for (index, connection) in connections.enumerated() {

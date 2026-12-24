@@ -13,11 +13,13 @@ import DrakkarProtocol
 /// They answer through `/mcp` on a server, and through `agent.tool` for this Mac's window, which tells what only it
 /// knows (`AutomationToolFacts`). The window's Scratch asks each machine for its own automations and puts the answers
 /// together. An agent of a project reaches the automations of its project, and what it saves waits for the user's
-/// Allow. The connection tools have their own answer (`ConnectionTools`).
+/// Allow while the version allowed goes on. The connection tools have their own answer (`ConnectionTools`).
 struct AutomationTools {
     static var names: Set<String> { AutomationMCPTools.automationNames }
 
     let automations: MachineAutomations
+    /// The one store of the machine's automations, which the window's calls go to as well; `nil` without automations.
+    let store: FileAutomationStore?
     var parts: AutomationRunnerParts? { automations.parts }
     /// The machine as the guide and a save's answer name it.
     let machine: AutomationToolMachine
@@ -64,7 +66,7 @@ struct AutomationTools {
     private nonisolated(nonsending) func answer(_ params: AgentToolParams, as caller: AutomationCaller) async
         -> AgentToolAnswer
     {
-        guard let parts else {
+        guard let parts, let store else {
             return AgentToolAnswer(text: DrakkarMCPTools.noTool(params.tool), isError: true)
         }
         if params.tool == AutomationMCPTools.automationGuide {
@@ -76,7 +78,7 @@ struct AutomationTools {
             return AgentToolAnswer(text: AutomationGuide.guide(inScratch: caller == .scratch, on: machine))
         }
         do throws(AutomationToolRefusal) {
-            let answer = try await automationAnswer(params, as: caller, parts: parts)
+            let answer = try await automationAnswer(params, as: caller, store: store, parts: parts)
             return AgentToolAnswer(text: BacklogToolAnswers.text(of: answer), isError: false)
         } catch {
             return AgentToolAnswer(text: error.message, isError: true)
@@ -86,10 +88,10 @@ struct AutomationTools {
     private nonisolated(nonsending) func automationAnswer(
         _ params: AgentToolParams,
         as caller: AutomationCaller,
+        store: FileAutomationStore,
         parts: AutomationRunnerParts
     ) async throws(AutomationToolRefusal) -> JSONValue {
         let arguments = params.arguments
-        let store = parts.store()
         let entries = await store.list()
         // The pane may have retired meanwhile: it changes nothing then.
         if case .project(let place) = caller, await (try? engine())?.toolPlace(of: params.agentID) != place {
@@ -174,7 +176,7 @@ struct AutomationTools {
         }
         let automation = try AutomationToolAnswers.settings(
             from: arguments,
-            replacing: shown?.automation,
+            replacing: shown?.asked?.automation ?? shown?.automation,
             projectPath: caller.project.map {
                 AutomationToolAnswers.projectPath(of: URL(filePath: $0, directoryHint: .isDirectory))
             },
@@ -184,31 +186,32 @@ struct AutomationTools {
         )
         try await checkReach(of: automation, given: arguments)
         let renamed = shown.map(rows.slug(of:))
-        let taken = all.filter { $0.slug != renamed }.map(\.displayName) + (facts?.takenNames ?? [])
+        let taken = all.filter { $0.slug != renamed }.flatMap(\.names) + (facts?.takenNames ?? [])
         if let problem = AutomationToolAnswers.nameProblem(automation.name, takenBy: taken) {
             throw AutomationToolRefusal(problem)
         }
-        let files = try AutomationToolAnswers.fileEdits(from: arguments)
+        var files = try AutomationToolAnswers.fileEdits(from: arguments)
         if let machine = facts?.machine {
             throw AutomationToolAnswers.runsElsewhere(shown?.automation?.name ?? automation.name, on: machine.name)
         }
+        let prompt = arguments["prompt"]?.stringValue
+        let asker = FileAutomationStore.Asker(
+            author: await author(of: params.agentID, as: caller, toldPlace: facts?.place),
+            agentID: params.agentID
+        )
         let saved: AutomationEntry
         do throws(AutomationStoreError) {
             if let shown {
-                var edits: [AutomationFolderEdit] = [.settings(automation)]
-                if let prompt = arguments["prompt"]?.stringValue {
-                    edits.append(.write(path: Automation.promptFileName, data: Data(prompt.utf8)))
-                }
-                saved = try await store.edit(shown.slug, shown: nil, edits: edits + files)
+                if let prompt { files.insert(.write(path: Automation.promptFileName, data: Data(prompt.utf8)), at: 0) }
+                saved = try await store.ask(shown.slug, settings: automation, files: files, by: asker)
             } else {
-                var entry = try await store.propose(automation, prompt: arguments["prompt"]?.stringValue ?? "")
-                if !files.isEmpty { entry = try await store.edit(entry.slug, shown: nil, edits: files) }
-                saved = entry
+                saved = try await store.ask(automation, prompt: prompt ?? "", files: files, by: asker)
             }
         } catch {
             throw AutomationToolRefusal(error.agentSentence)
         }
-        await noteAuthor(of: saved, before: shown?.hash, all: all, by: await author(of: params.agentID, as: caller))
+        // A request lies outside the folders whose changes the engine tells.
+        if saved.asked != shown?.asked { await (try? engine())?.publish(.folderChanged(on: .automations), key: "") }
         return AutomationToolAnswers.saved(saved, created: shown == nil, on: (facts?.savedOn ?? machine).name)
     }
 
@@ -250,40 +253,20 @@ struct AutomationTools {
     }
 
     /// The agent that saves, as the window's yellow block names it.
-    private nonisolated(nonsending) func author(of agentID: String, as caller: AutomationCaller) async
-        -> AgentChangeAuthor
-    {
-        let place: String
-        switch caller {
-        case .project(let workspace):
-            place = workspace.projectName ?? URL(filePath: workspace.project).lastPathComponent
-        case .scratch:
-            place = AgentChangeAuthor.scratch
-        }
+    private nonisolated(nonsending) func author(
+        of agentID: String,
+        as caller: AutomationCaller,
+        toldPlace: String?
+    ) async -> AgentChangeAuthor {
+        let place: String =
+            switch caller {
+            case .project(let workspace):
+                toldPlace ?? workspace.projectName ?? URL(filePath: workspace.project).lastPathComponent
+            case .scratch: AgentChangeAuthor.scratch
+            }
         let now = parts?.now() ?? Date()
         let agent = AgentTurns.changeAuthor(seenInPane: await (try? engine())?.agentKind(ofPane: agentID))
         return AgentChangeAuthor(agent: agent, place: place, savedAt: now)
-    }
-
-    /// Notes which agent saved the version `saved` waits for Allow with, so the window names it on its yellow block;
-    /// the same bytes again were not this agent's doing.
-    private nonisolated(nonsending) func noteAuthor(
-        of saved: AutomationEntry,
-        before: String?,
-        all: [AutomationEntry],
-        by author: AgentChangeAuthor
-    ) async {
-        guard let parts, let id = saved.automation?.id, let hash = saved.allowRequest?.hash,
-            saved.hash != before
-        else { return }
-        let known = Set(all.compactMap(\.automation?.id)).union([id])
-        do throws(AutomationStoreError) {
-            try await parts.places.agentChanges.updateHoldingLock(log: parts.log) {
-                $0.noteSave(ofAutomation: id, hash: hash, by: author, known: known)
-            }
-        } catch {
-            parts.log.error("Who saved a change was not noted", error: error)
-        }
     }
 
     // MARK: - Runs

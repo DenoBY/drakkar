@@ -55,6 +55,7 @@ package struct ConnectionsSnapshot: Sendable, Hashable, Codable {
     package var order: [ConnectionListItem]
     /// Who the user bound folders and connections to, as the copy of what the user allowed keeps it.
     package var bindings: ConnectionBindings
+    package var requests: [ConnectionRequest]
 
     package init(
         entries: [ConnectionEntry] = [],
@@ -62,7 +63,8 @@ package struct ConnectionsSnapshot: Sendable, Hashable, Codable {
         fileChanged: Date? = nil,
         folders: [ConnectionFolder] = [],
         order: [ConnectionListItem] = [],
-        bindings: ConnectionBindings = ConnectionBindings()
+        bindings: ConnectionBindings = ConnectionBindings(),
+        requests: [ConnectionRequest] = []
     ) {
         self.entries = entries
         self.fileProblem = fileProblem
@@ -70,6 +72,7 @@ package struct ConnectionsSnapshot: Sendable, Hashable, Codable {
         self.folders = folders
         self.order = order
         self.bindings = bindings
+        self.requests = requests
     }
 
     /// The list's order, holding every entry: one the order does not name yet comes last.

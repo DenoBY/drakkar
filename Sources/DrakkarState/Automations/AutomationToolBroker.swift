@@ -133,7 +133,8 @@ final class AutomationToolBroker {
         if tool == AutomationMCPTools.automationResult || tool == AutomationMCPTools.automationRuns {
             await app.inboxOfAutomations.writesEnded()
         }
-        let facts = facts(machine: nil, besides: nil)
+        var facts = facts(machine: nil, besides: nil)
+        facts.place = app.toolCaller(ofAgent: agentID).map(app.requestPlace(of:))
         let context: ToolContext = inScratch ? .scratch(.automation(facts)) : .pane(.automation(facts))
         let answer: AgentToolAnswer
         switch await app.runInHost(tool, arguments: arguments, agentID: agentID, context: context) {
@@ -166,7 +167,7 @@ final class AutomationToolBroker {
         return AutomationToolFacts(
             machine: machine,
             projects: app?.toolProjects ?? [],
-            takenNames: taken.map(\.displayName)
+            takenNames: taken.flatMap(\.names)
         )
     }
 
@@ -180,7 +181,7 @@ final class AutomationToolBroker {
 }
 
 @MainActor
-protocol AutomationToolApp: ToolCallersApp, HostToolsApp {
+protocol AutomationToolApp: AgentRequestOriginApp, HostToolsApp {
     var toolProjects: [ListedProject] { get }
     var automations: AutomationsStore { get }
     var inboxOfAutomations: any AutomationsInbox { get }

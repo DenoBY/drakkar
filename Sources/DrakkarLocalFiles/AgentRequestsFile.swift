@@ -12,10 +12,12 @@ import DrakkarModel
 package struct AgentRequestsFile<Change: AgentRequestChange>: Sendable {
     package let url: URL
     private let log: DrakkarLog
+    private let isPrivate: Bool
 
-    package init(url: URL, log: DrakkarLog) {
+    package init(url: URL, log: DrakkarLog, isPrivate: Bool = false) {
         self.url = url
         self.log = log
+        self.isPrivate = isPrivate
     }
 
     package func read() -> AgentRequests<Change> {
@@ -36,7 +38,7 @@ package struct AgentRequestsFile<Change: AgentRequestChange>: Sendable {
     }
 
     package var file: VersionedFile<Stored> {
-        VersionedFile(url: url, versions: AgentRequestsVersions.self)
+        VersionedFile(url: url, versions: AgentRequestsVersions.self, mode: isPrivate ? 0o600 : nil)
     }
 
     package struct Stored: Codable, Sendable {

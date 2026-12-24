@@ -36,13 +36,14 @@ protocol ConnectionToolsEngine: AreaEngine {
     func automationsNow() -> Date
 
     func tellConnectionCalls()
-    func tellConnectionsChanged(renames: [ConnectionRename], origin: String?)
+    func tellConnectionsChanged(_ change: ConnectionBookChange)
     func freeingDeletedNames() -> ConnectionNamesFreeing
     @discardableResult
     func deleteConnection(
         _ name: String,
         by author: AgentChangeAuthor?,
         origin: String?,
+        answering shown: ShownConnectionRequest?,
         stillAsked: () throws(ConnectionsBookError) -> Void
     ) async throws(ConnectionsBookError) -> Date
 }
@@ -52,8 +53,8 @@ extension HostEngine: ConnectionToolsEngine {
 
     func tellConnectionCalls() { connections.tellCalls(on: self) }
 
-    func tellConnectionsChanged(renames: [ConnectionRename], origin: String?) {
-        connections.tellChanged(renames: renames, origin: origin, on: self)
+    func tellConnectionsChanged(_ change: ConnectionBookChange) {
+        connections.tellChanged(change, on: self)
     }
 
     func freeingDeletedNames() -> ConnectionNamesFreeing { connections.freeingDeletedNames(on: self) }
@@ -63,9 +64,17 @@ extension HostEngine: ConnectionToolsEngine {
         _ name: String,
         by author: AgentChangeAuthor?,
         origin: String?,
+        answering shown: ShownConnectionRequest?,
         stillAsked: () throws(ConnectionsBookError) -> Void
     ) async throws(ConnectionsBookError) -> Date {
-        try await connections.delete(name, by: author, origin: origin, stillAsked: stillAsked, on: self)
+        try await connections.delete(
+            name,
+            by: author,
+            origin: origin,
+            answering: shown,
+            stillAsked: stillAsked,
+            on: self
+        )
     }
 }
 
@@ -78,6 +87,7 @@ protocol BacklogToolsEngine: AreaEngine {
 extension HostEngine: BacklogToolsEngine {}
 
 protocol AutomationToolsEngine: AreaEngine {
+    func publish(_ body: HostEventBody, key: String)
     func toolPlace(of agentID: String) -> AgentWorkspace?
     func agentKind(ofPane agentID: String) -> AgentKind?
 }

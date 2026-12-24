@@ -31,8 +31,6 @@ package struct AutomationServices: Sendable {
     package var renameQueue: SignInRenameQueue
     /// Opens a sign-in's page in the browser, `false` when it could not; the composition root passes the system's.
     package var openInBrowser: @Sendable (URL) async -> Bool
-    /// Who saved connections and automations through Drakkar's tools.
-    package var agentChanges: AgentChangeLog
     /// Which version of each automation the user was already told changed.
     package var toldChanges: any AutomationToldLog
     /// The host keys SSH connections trust.
@@ -56,7 +54,6 @@ package struct AutomationServices: Sendable {
         launchAgent: AutomationLaunchAgent,
         isFromApp: Bool,
         usesStandardFolder: Bool,
-        agentChanges: AgentChangeLog,
         toldChanges: any AutomationToldLog,
         sessionFolder: AutomationSessionFolder,
         home: URL,
@@ -76,7 +73,6 @@ package struct AutomationServices: Sendable {
         signIns = connections.config.signIns
         renameQueue = connections.renameQueue
         self.openInBrowser = openInBrowser
-        self.agentChanges = agentChanges
         self.toldChanges = toldChanges
         knownHosts = connections.knownHosts
         sshRunner = connections.sshRunner

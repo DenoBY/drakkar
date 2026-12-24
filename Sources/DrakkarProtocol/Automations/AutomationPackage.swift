@@ -67,6 +67,8 @@ package struct AutomationPackage: Codable, Hashable, Sendable {
     package var allowed: String?
     /// Its runs, newest first; past the byte limit the older ones come without their output.
     package var runs: [Run]
+    /// What an agent asks to change of it, which waits for the user on the machine it goes to.
+    package var request: AutomationChangeRequest?
 
     package init(
         slug: String,
@@ -76,6 +78,7 @@ package struct AutomationPackage: Codable, Hashable, Sendable {
         schedule: Schedule,
         allowed: String?,
         runs: [Run],
+        request: AutomationChangeRequest? = nil,
         version: Int = AutomationPackage.currentVersion
     ) {
         self.version = version
@@ -86,6 +89,7 @@ package struct AutomationPackage: Codable, Hashable, Sendable {
         self.schedule = schedule
         self.allowed = allowed
         self.runs = runs
+        self.request = request
     }
 
     /// The SHA-256 of the package, hex: what `automation.delete` checks the folder still holds.
@@ -108,6 +112,7 @@ package struct AutomationPackage: Codable, Hashable, Sendable {
             ("enabled", enabled ? "1" : "0"), ("enabledAt", moment(enabledAt)),
             ("lastRun", moment(schedule.lastRun)), ("since", moment(schedule.since)), ("allowed", allowed ?? ""),
         ]
+        if let request { fields.append(("request", request.id.uuidString.lowercased())) }
         for run in runs {
             fields.append(("run", run.id.uuidString.lowercased()))
             add(run.files)

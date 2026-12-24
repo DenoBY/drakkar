@@ -1021,7 +1021,7 @@ struct AutomationsConnectionsTests {
 
         let config = ConnectionsConfig(folder: fixture.support, keychain: fixture.keychain)
         let proposed = Connection(name: "logs", kind: .mcpHTTP(MCPHTTPServer(url: "https://example.com/mcp")))
-        try await config.propose(proposed)
+        try await config.editFile(proposed)
         await store.refresh()
         #expect(store.entry(named: "logs")?.change == .added)
 

@@ -24,12 +24,21 @@ enum AgentRequestsScenario {
             "Sources/DrakkarState/Project/WorkspaceSettings/AskedWorkspaceCommands+Words.swift",
             "Sources/DrakkarState/Notices/AppNotices+WorkspaceRequests.swift",
             "Sources/DrakkarHost/Tools/FlowTools.swift",
+            "Sources/DrakkarModel/Automations/ConnectionRequest.swift",
+            "Sources/DrakkarState/Automations/ConnectionsStore+Requests.swift",
+            "Sources/DrakkarHost/Tools/ConnectionTools.swift",
+            "Sources/DrakkarHost/Connections/EngineConnections.swift",
+            "Sources/DrakkarModel/Automations/AutomationChange.swift",
+            "Sources/DrakkarHost/Automations/FileAutomationStore+Requests.swift",
+            "Sources/DrakkarState/Automations/AutomationsStore+Requests.swift",
+            "Sources/DrakkarHost/Tools/AutomationTools.swift",
         ).adding(Scenarios.notices),
         summary: "A project's claude changes a rule of its flow with Drakkar's tools: the rule stays as it is, the "
             + "notice says what claude wants, Show opens the box, Allow writes the change; its deletion of the rule is declined "
-            + "on the notice; a check it adds is allowed on the notice; its change of the project's setup waits the "
-            + "same "
-            + "way in Workspace settings, the old setup working, and its next one is declined on the notice"
+            + "on the notice; a check it adds is allowed on the notice. The same with the project's setup in "
+            + "Workspace settings, the old setup working. The same with a connection: it works as it was "
+            + "until Allow, its deletion is declined, and declining one it adds deletes it with an Undo; and with an "
+            + "automation: the version allowed can run until Allow, and declining one it adds puts it in the Trash"
     ) { s in
         let repo = try await s.prepare("Make the repository backend on main") {
             try await s.disk.makeGitRepository("backend")
@@ -52,6 +61,8 @@ enum AgentRequestsScenario {
         s.ui.exposeSwiftUIAccessibility()
         try await flowLine(as: pane, window: window, s: s)
         try await workspaceCommands(as: pane, project: project, window: window, s: s)
+        try await connection(as: pane, of: repo, window: window, s: s)
+        try await automation(as: pane, of: repo, window: window, s: s)
     }
 
     private static let rule = FlowLine(id: "use-tabs", title: "Use tabs", kind: .rule(text: "Indent with tabs."))
@@ -203,6 +214,165 @@ enum AgentRequestsScenario {
             try s.check(settings.asked == nil, "nothing waits", got: "a request")
             try ScenarioCheckFailure.requireEqual(settings.setup, "npm ci", "the setup")
             try s.check(settings.teardown == nil, "no teardown", got: settings.teardown ?? "")
+        }
+    }
+
+    private static func box(_ name: String = "box", host: String) -> Connection {
+        Connection(name: name, kind: .ssh(SSHServer(host: host, user: "deploy", key: .file("~/.ssh/id_ed25519"))))
+    }
+
+    private static func connection(as pane: PaneModel, of repo: URL, window: NSWindow, s: ScenarioContext) async throws
+    {
+        let connections = s.app.store.connections
+        let was = box(host: "old.example.com")
+        try await s.prepare("The project's connection box, and the agent moves it to another host") {
+            try await connections.save(was, replacing: nil)
+            let binding = ConnectionBinding(projects: [repo.path(percentEncoded: false)])
+            try await connections.bind(connection: "box", to: binding, notifying: false)
+            let change: JSONValue = [
+                "name": "box", "kind": "ssh", "host": "new.example.com", "user": "deploy",
+                "key_file": "~/.ssh/id_ed25519",
+            ]
+            let answer = try await ask(AutomationMCPTools.connectionSave, change, as: pane, s: s)
+            try s.check(answer.text.contains("Not changed yet"), "an answer that it waits", got: answer.text)
+        }
+        let wantsChange = "claude wants to change a connection · box"
+        try await s.step("Look at the notice and at the connection") {
+        } expect: {
+            _ = try s.notice(wantsChange, saying: "backend · main · waits for Allow", in: window)
+            try ScenarioCheckFailure.requireEqual(connections.entry(named: "box")?.allowed, was, "box, as it was")
+        }
+
+        var shown: NSWindow?
+        try await s.step("Click Show") {
+            let notice = try s.notice(wantsChange, in: window)
+            try s.user.press(try s.ui.button("Show", in: window, inside: notice))
+        } expect: {
+            let settings = try s.ui.settingsWindow()
+            try ScenarioCheckFailure.requireEqual(
+                s.ui.texts(after: "Added", count: 1, in: settings),
+                ["server deploy@new.example.com"],
+                "what comes"
+            )
+            _ = try s.ui.accessibleButton("Decline", in: settings)
+            shown = settings
+        }
+        let settings = try s.found(shown, "the Settings window")
+        await s.shot("connection-box", of: settings)
+
+        try await s.step("Click Allow") {
+            try s.user.press(try s.ui.accessibleButton("Allow", in: settings))
+        } expect: {
+            let now = box(host: "new.example.com")
+            try ScenarioCheckFailure.requireEqual(connections.entry(named: "box")?.allowed, now, "box")
+            try s.check(s.ui.accessibleButtons("Allow", in: settings).isEmpty, "no Allow left", got: "an Allow")
+        }
+
+        try await s.prepare("The agent deletes the connection") {
+            _ = try await ask(AutomationMCPTools.connectionDelete, ["name": "box"], as: pane, s: s)
+        }
+        let wantsRemoval = "claude wants to remove a connection · box"
+        try await s.step("Look at the notice of the deletion") {
+        } expect: {
+            _ = try s.notice(wantsRemoval, in: window)
+        }
+        try await s.step("Click Decline on the notice") {
+            let notice = try s.notice(wantsRemoval, in: window)
+            try s.user.press(try s.ui.button("Decline", in: window, inside: notice))
+        } expect: {
+            try s.check(connections.snapshot.requests.isEmpty, "nothing waits", got: "a request")
+            try s.check(connections.entry(named: "box")?.allowed != nil, "box still works", got: "gone")
+        }
+
+        try await s.prepare("The agent adds a connection") {
+            let edge: JSONValue = ["name": "edge", "kind": "ssh", "host": "edge.example.com", "user": "deploy"]
+            _ = try await ask(AutomationMCPTools.connectionSave, edge, as: pane, s: s)
+        }
+        let wantsNew = "claude wants to add a connection · edge"
+        try await s.step("Look at the notice of the new connection") {
+        } expect: {
+            _ = try s.notice(wantsNew, in: window)
+        }
+        try await s.step("Click Decline on the notice") {
+            let notice = try s.notice(wantsNew, in: window)
+            try s.user.press(try s.ui.button("Decline", in: window, inside: notice))
+        } expect: {
+            try s.check(connections.entry(named: "edge") == nil, "edge gone", got: "still there")
+            try s.check(connections.canUndoDelete("edge"), "its Undo", got: "none")
+        }
+    }
+
+    private static func automation(as pane: PaneModel, of repo: URL, window: NSWindow, s: ScenarioContext) async throws
+    {
+        let automations = s.app.store.automations
+        let logs = Automation(id: UUID(), name: "Morning logs", projectPath: PathKey.plain(repo))
+        var slug = ""
+        func prompt() async throws -> String {
+            String(bytes: try await automations.read(Automation.promptFileName, in: slug), encoding: .utf8) ?? ""
+        }
+        try await s.prepare("The project's automation Morning logs, and the agent changes its prompt") {
+            slug = try await automations.create(logs, prompt: "Read the logs.").slug
+            let change: JSONValue = ["automation": "Morning logs", "prompt": "Read the logs of today."]
+            let answer = try await ask(AutomationMCPTools.automationSave, change, as: pane, s: s)
+            try s.check(answer.text.contains("Not changed yet"), "an answer that it waits", got: answer.text)
+        }
+        let wantsChange = "claude wants to change an automation · Morning logs"
+        var read = ""
+        try await s.prepare("Read the prompt") { read = try await prompt() }
+        try await s.step("Look at the notice and at the automation") {
+        } expect: {
+            _ = try s.notice(wantsChange, saying: "backend · main · waits for Allow", in: window)
+            try ScenarioCheckFailure.requireEqual(read, "Read the logs.", "the prompt, as it was")
+            let entry = try s.found(automations.entry(slug: slug), "Morning logs")
+            try s.check(automations.canRunNow(entry), "it can run now", got: "\(entry.status)")
+        }
+
+        var shown: NSWindow?
+        try await s.step("Click Show") {
+            let notice = try s.notice(wantsChange, in: window)
+            try s.user.press(try s.ui.button("Show", in: window, inside: notice))
+        } expect: {
+            let settings = try s.ui.settingsWindow()
+            try ScenarioCheckFailure.requireEqual(
+                s.ui.texts(after: "Added", count: 1, in: settings),
+                ["PROMPT.md\nRead the logs of today."],
+                "what comes"
+            )
+            try ScenarioCheckFailure.requireEqual(
+                s.ui.texts(after: "Removed", count: 1, in: settings),
+                ["PROMPT.md\nRead the logs."],
+                "what goes"
+            )
+            _ = try s.ui.accessibleButton("Decline", in: settings)
+            shown = settings
+        }
+        let settings = try s.found(shown, "the Settings window")
+        await s.shot("automation-box", of: settings)
+
+        try await s.step("Click Allow") {
+            try s.user.press(try s.ui.accessibleButton("Allow", in: settings))
+        } expect: {
+            let entry = try s.found(automations.entry(slug: slug), "Morning logs")
+            try s.check(entry.asked == nil && entry.isRunnable, "nothing waits", got: "\(entry.status)")
+            try s.check(s.ui.accessibleButtons("Allow", in: settings).isEmpty, "no Allow left", got: "an Allow")
+        }
+        try await s.prepare("Read the prompt again; the agent adds an automation") {
+            read = try await prompt()
+            let new: JSONValue = ["name": "Nightly", "prompt": "Check the build."]
+            _ = try await ask(AutomationMCPTools.automationSave, new, as: pane, s: s)
+        }
+        let wantsNew = "claude wants to add an automation · Nightly"
+        try await s.step("Look at the prompt and at the notice") {
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(read, "Read the logs of today.", "the prompt")
+            _ = try s.notice(wantsNew, in: window)
+        }
+        try await s.step("Click Decline on the notice") {
+            let notice = try s.notice(wantsNew, in: window)
+            try s.user.press(try s.ui.button("Decline", in: window, inside: notice))
+        } expect: {
+            let names = automations.entries.map(\.displayName)
+            try ScenarioCheckFailure.requireEqual(names, ["Morning logs"], "the automations left")
         }
     }
 

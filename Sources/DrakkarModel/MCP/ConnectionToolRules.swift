@@ -114,6 +114,15 @@ package struct ConnectionToolRules: Sendable {
         )
     }
 
+    package static func checkUnusedToAllow(_ name: String, users: [ConnectionUser]?) throws(ConnectionsBookError) {
+        guard let users else {
+            throw ConnectionsBookError("Drakkar is still reading the automations. Try again in a moment.")
+        }
+        guard !users.isEmpty else { return }
+        let names = users.map(\.name).joined(separator: ", ")
+        throw ConnectionsBookError("\(name) is used by \(names) now. Delete it yourself, or change those first.")
+    }
+
     /// The automations of `users` as `connection_delete` names them: all of them to the agent of Scratch, to an agent
     /// of a project those of its project, the others only counted.
     private func named(_ users: [ConnectionUser]) -> String {
@@ -124,9 +133,23 @@ package struct ConnectionToolRules: Sendable {
         return (own.map(\.name) + counted).joined(separator: ", ")
     }
 
-    /// What `connection_delete` tells the agent it did.
     package static func deletedAnswer(_ name: String) -> JSONValue {
-        ["connection": .string(name), "deleted": true, "note": "The user can undo it for a while from the notice."]
+        [
+            "connection": .string(name), "deleted": true, "waits_for_allow": false,
+            "note": "The user can undo it for a while from the notice.",
+        ]
+    }
+
+    package static func deletionAsked(_ name: String) -> JSONValue {
+        [
+            "connection": .string(name), "deleted": false, "waits_for_allow": true,
+            "note": .string(notYet("the deletion")),
+        ]
+    }
+
+    private static func notYet(_ change: String) -> String {
+        "Not changed yet: \(change) waits for the user's Allow, and the connection works as it was until then. Tell the "
+            + "user to click Allow in Settings › Connections."
     }
 
     // MARK: - connection_save
@@ -193,19 +216,25 @@ package struct ConnectionToolRules: Sendable {
     }
 
     /// What `connection_save` tells the agent it did, before the secrets still to set.
-    package static func savedNote(renamedFrom: String?, waits: Bool, proposed: Bool, missing: [String]) -> String {
+    package static func savedNote(renamedFrom: String?, change: ConnectionChange?, proposed: Bool, missing: [String])
+        -> String
+    {
         let renamed = renamedFrom.map {
             "Renamed from \($0), with its values, its Allow and the automations that use it. "
         }
         let rest =
-            if !waits {
-                "Nothing changed that needs the user's Allow."
-            } else if !proposed {
-                "An earlier change to it still waits for the user's Allow: tell the user to click Allow in "
-                    + "Settings › Connections."
+            if let change {
+                if !proposed {
+                    "An earlier change to it still waits for the user's Allow: tell the user to click Allow in "
+                        + "Settings › Connections."
+                } else if change.isAddition {
+                    "It is saved in a file on this Mac, not in your branch. It waits for the user's Allow and does not "
+                        + "work until then: tell the user to click Allow in Settings › Connections."
+                } else {
+                    notYet("the change")
+                }
             } else {
-                "It is saved in a file on this Mac, not in your branch. It waits for the user's Allow and changes "
-                    + "nothing until then: tell the user to click Allow in Settings › Connections."
+                "Nothing changed that needs the user's Allow."
             }
         var note = (renamed ?? "") + rest
         if !missing.isEmpty {
@@ -377,10 +406,32 @@ package struct ConnectionToolRules: Sendable {
     ) -> JSONValue {
         var object: [String: JSONValue] = [
             "connection": .string(entry.name),
-            "waits_for_allow": .bool(entry.change != nil),
+            "waits_for_allow": .bool(snapshot.waits(entry.name)),
         ]
         if let folder = snapshot.folder(of: entry.name) { object["folder"] = .string(folder) }
         guard let connection = entry.shown else { return .object(object) }
+        object.merge(Self.settings(of: connection)) { _, setting in setting }
+        if let shown = snapshot.shownRequest(about: entry.name), !shown.request.change.isAddition {
+            object["change_waiting_for_allow"] =
+                shown.proposed.map { proposed in
+                    var settings = Self.settings(of: proposed)
+                    settings["secrets"] = .array(proposed.secretNames.map(JSONValue.string))
+                    return .object(settings)
+                } ?? "deletion"
+        }
+        object["secrets"] = .array(
+            connection.secretNames.map { ["name": .string($0), "set": .bool(secretsSet[$0] == true)] }
+        )
+        switch tools {
+        case .success(let tools)?: object["tools"] = ConnectionCallTool.json(of: tools)
+        case .failure(let refusal)?: object["tools_problem"] = .string(ErrorText.of(refusal))
+        case nil: break
+        }
+        return .object(object)
+    }
+
+    private static func settings(of connection: Connection) -> [String: JSONValue] {
+        var object: [String: JSONValue] = [:]
         switch connection.kind {
         case .mcpStdio(let server):
             object["kind"] = "mcp"
@@ -395,17 +446,9 @@ package struct ConnectionToolRules: Sendable {
             object["port"] = .number(Double(server.port))
         case .secret:
             object["kind"] = "secret"
-            object["env"] = .string(ConnectionEnv.variable(of: entry.name))
+            object["env"] = .string(ConnectionEnv.variable(of: connection.name))
         }
-        object["secrets"] = .array(
-            connection.secretNames.map { ["name": .string($0), "set": .bool(secretsSet[$0] == true)] }
-        )
-        switch tools {
-        case .success(let tools)?: object["tools"] = ConnectionCallTool.json(of: tools)
-        case .failure(let refusal)?: object["tools_problem"] = .string(ErrorText.of(refusal))
-        case nil: break
-        }
-        return .object(object)
+        return object
     }
 
     /// The connections among `entries` whose tools `connection_list` reads: the allowed MCP servers and SSH hosts.

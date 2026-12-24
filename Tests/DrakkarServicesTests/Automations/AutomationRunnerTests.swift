@@ -185,6 +185,31 @@ struct AutomationRunnerTests {
         #expect(fixture.requests.pending().isEmpty)
     }
 
+    @Test("What an agent asks to change keeps the version allowed on its schedule, and one banner tells of it")
+    func agentsRequest() async throws {
+        let fixture = try AutomationRunnerFixture()
+        let entry = try await fixture.make()
+        let runner = fixture.runner()
+        await runner.tick()
+        let author = AgentChangeAuthor(agent: .claude, place: "shop · main", savedAt: fixture.clock.now)
+        let asked = try await fixture.store.ask(
+            entry.slug,
+            settings: try #require(entry.automation),
+            files: [.write(path: "PROMPT.md", data: Data("Another.".utf8))],
+            by: FileAutomationStore.Asker(author: author)
+        )
+        #expect(asked.isRunnable && asked.asked != nil)
+        fixture.clock.move(by: 3660)
+        await runner.tick()
+        await runner.tick()
+        #expect(await eventually { fixture.agent.requests.count == 1 })
+        #expect(
+            fixture.banners.banners.map(\.title).filter { $0.contains("wants") } == [
+                "claude wants to change an automation · Morning logs"
+            ]
+        )
+    }
+
     @Test("A folder that waits for Allow does not run: a row in Runs and one banner per change")
     func waitsForAllow() async throws {
         let fixture = try AutomationRunnerFixture()

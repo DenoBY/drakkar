@@ -120,6 +120,7 @@ package struct AutomationEntry: Sendable, Hashable, Codable {
     /// A schedule fires for nothing earlier, so a tick after a long time does not start a run for a firing the
     /// user turned off.
     package var enabledAt: Date?
+    package var asked: AutomationAsked?
 
     package init(
         slug: String,
@@ -129,7 +130,8 @@ package struct AutomationEntry: Sendable, Hashable, Codable {
         hash: String?,
         isEnabled: Bool,
         lastRun: Date?,
-        enabledAt: Date? = nil
+        enabledAt: Date? = nil,
+        asked: AutomationAsked? = nil
     ) {
         self.slug = slug
         self.folder = folder
@@ -139,6 +141,7 @@ package struct AutomationEntry: Sendable, Hashable, Codable {
         self.isEnabled = isEnabled
         self.lastRun = lastRun
         self.enabledAt = enabledAt
+        self.asked = asked
     }
 }
 
@@ -187,11 +190,13 @@ package struct AutomationDeletion: Sendable, Hashable, Codable {
     package var name: String
     /// Where the Trash holds it.
     package var trashed: URL
+    package var request: AutomationChangeRequest?
 
-    package init(slug: String, name: String, trashed: URL) {
+    package init(slug: String, name: String, trashed: URL, request: AutomationChangeRequest? = nil) {
         self.slug = slug
         self.name = name
         self.trashed = trashed
+        self.request = request
     }
 }
 
@@ -245,5 +250,10 @@ extension AutomationEntry {
     /// The name the row goes by.
     package var displayName: String {
         automation?.name ?? slug
+    }
+
+    /// The names no other automation may take: its own, and the one an agent asks to give it.
+    package var names: [String] {
+        [displayName] + (asked.map { $0.automation.name == displayName ? [] : [$0.automation.name] } ?? [])
     }
 }

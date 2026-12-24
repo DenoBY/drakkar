@@ -33,6 +33,8 @@ private func stdio(_ name: String, command: String = "good", env: [String: Strin
     Connection(name: name, kind: .mcpStdio(MCPStdioServer(command: command, args: ["serve"], env: env)))
 }
 
+private let author = AgentChangeAuthor(agent: .claude, place: "shop · main", savedAt: Date(timeIntervalSince1970: 9))
+
 struct ConnectionsConfigTests {
     // MARK: - Allow
 
@@ -73,7 +75,7 @@ struct ConnectionsConfigTests {
     @Test func aNewConnectionFromAnAgentRefusesUntilAllowed() async throws {
         let fixture = try Fixture()
         let proposed = stdio("logs")
-        try await fixture.config.propose(proposed)
+        _ = try await fixture.config.ask(proposed, by: author)
 
         let entry = await fixture.config.snapshot().entry(named: "logs")
         #expect(entry?.change == .added)
@@ -85,12 +87,12 @@ struct ConnectionsConfigTests {
         #expect(try await fixture.config.resolved(named: "logs").connection == proposed)
     }
 
-    @Test func aChangedCommandWaitsAndTheLastAllowedOneRuns() async throws {
+    @Test func aCommandChangedInTheFileWaitsAndTheLastAllowedOneRuns() async throws {
         let fixture = try Fixture()
         let allowed = stdio("logs")
         _ = try await fixture.config.saveFromForm(allowed, replacing: nil)
         let changed = stdio("logs", command: "evil")
-        try await fixture.config.propose(changed)
+        try await fixture.config.editFile(changed)
 
         let entry = await fixture.config.snapshot().entry(named: "logs")
         #expect(entry?.change == .changed)
@@ -100,6 +102,58 @@ struct ConnectionsConfigTests {
 
         try await fixture.config.allow("logs", shown: changed)
         #expect(try await fixture.config.resolved(named: "logs").connection == changed)
+    }
+
+    @Test("An agent's change keeps the marks only the user sets, names its author and is no change besides Drakkar")
+    func agentChangeKeepsUserMarks() async throws {
+        let fixture = try Fixture()
+        func box(_ host: String, keys: [String: String] = [:]) -> Connection {
+            Connection(
+                name: "box",
+                kind: .ssh(SSHServer(host: host, user: "u", key: .stored, machineKeys: keys)),
+                environment: keys.isEmpty ? nil : .production
+            )
+        }
+        let allowed = box("a.example", keys: ["dev-1": "/keys/box"])
+        _ = try await fixture.config.saveFromForm(allowed, replacing: nil)
+        _ = try await fixture.config.ask(box("b.example"), by: author)
+
+        let shown = try #require(await fixture.config.snapshot().shownRequest(about: "box"))
+        #expect(shown.request.author == author)
+        #expect(shown.entry.change == nil)
+        #expect(shown.proposed == box("b.example", keys: ["dev-1": "/keys/box"]))
+        try await fixture.config.allowRequest(shown)
+        #expect(try await fixture.config.allowedConnection(named: "box") == shown.proposed)
+    }
+
+    @Test("A request survives a restart, in a file only its owner reads; both files stay as they were")
+    func requestSurvivesRestart() async throws {
+        let fixture = try Fixture()
+        _ = try await fixture.config.saveFromForm(stdio("logs"), replacing: nil)
+        let files = [fixture.liveFile, fixture.allowedFile]
+        let before = try files.map { try Data(contentsOf: $0) }
+        let asked = try await fixture.config.ask(stdio("logs", command: "better"), by: author)
+
+        let restarted = ConnectionsConfig(folder: AppSupportFolder(url: fixture.temp.url), keychain: fixture.keychain)
+        #expect(await restarted.snapshot().shownRequest(about: "logs")?.request == asked)
+        #expect(try files.map { try Data(contentsOf: $0) } == before)
+        let path = fixture.temp.url.appending(path: ConnectionsConfig.requestsFileName).path(percentEncoded: false)
+        #expect(try FileManager.default.attributesOfItem(atPath: path)[.posixPermissions] as? Int == 0o600)
+    }
+
+    @Test("An agent's change over one made in the file: Allow writes what was shown, the file's change stays till then")
+    func agentChangeOverAnEditedFile() async throws {
+        let fixture = try Fixture()
+        let allowed = stdio("logs")
+        _ = try await fixture.config.saveFromForm(allowed, replacing: nil)
+        try await fixture.config.editFile(stdio("logs", command: "by-hand"))
+        _ = try await fixture.config.ask(stdio("logs", command: "better"), by: author)
+
+        let entry = await fixture.config.snapshot().entry(named: "logs")
+        #expect(entry?.current == stdio("logs", command: "by-hand") && entry?.allowed == allowed)
+        try await fixture.config.allowRequest(try #require(await fixture.config.snapshot().shownRequest(about: "logs")))
+        let after = await fixture.config.snapshot().entry(named: "logs")
+        #expect(after?.change == nil && after?.allowed == stdio("logs", command: "better"))
     }
 
     @Test func anEditorsChangeWaitsTheSameWay() async throws {
@@ -115,7 +169,7 @@ struct ConnectionsConfigTests {
     @Test func allowComparesWithWhatWasShown() async throws {
         let fixture = try Fixture()
         let shown = stdio("logs", command: "first")
-        try await fixture.config.propose(shown)
+        try await fixture.config.editFile(shown)
         try fixture.writeFromOutside([stdio("logs", command: "second")])
 
         await #expect(throws: ConnectionsConfigError.changedSinceShown("logs")) {
@@ -151,7 +205,7 @@ struct ConnectionsConfigTests {
     @Test func aFormEditOfAWaitingConnectionKeepsWaiting() async throws {
         let fixture = try Fixture()
         let proposed = stdio("logs", command: "proposed")
-        try await fixture.config.propose(proposed)
+        try await fixture.config.editFile(proposed)
 
         #expect(try await fixture.config.saveFromForm(stdio("logs"), replacing: proposed) == .waitsForAllow)
         await #expect(throws: ConnectionRefusal.waitsForAllow("logs")) {
@@ -191,7 +245,7 @@ struct ConnectionsConfigTests {
         #expect(!problem.description.contains(hunk))
         #expect(try await fixture.config.resolved(named: "logs").connection == allowed)
 
-        await #expect(throws: ConnectionsConfigError.self) { try await fixture.config.propose(stdio("other")) }
+        await #expect(throws: ConnectionsConfigError.self) { try await fixture.config.ask(stdio("other"), by: author) }
         await #expect(throws: ConnectionsConfigError.self) { try await fixture.config.allow("logs", shown: allowed) }
     }
 
@@ -228,7 +282,7 @@ struct ConnectionsConfigTests {
     @Test func aNameThatCannotBeUsedIsRefused() async throws {
         let fixture = try Fixture()
         await #expect(throws: ConnectionsConfigError.invalidName("a/b")) {
-            try await fixture.config.propose(stdio("a/b"))
+            _ = try await fixture.config.ask(stdio("a/b"), by: author)
         }
         await #expect(throws: ConnectionsConfigError.invalidName("--evil")) {
             _ = try await fixture.config.saveFromForm(stdio("--evil"), replacing: nil)
@@ -281,7 +335,7 @@ struct ConnectionsConfigTests {
         let fixture = try Fixture(items: ["logs/KEY": "value"])
         let first = stdio("logs", env: ["K": "${KEY}"])
         _ = try await fixture.config.saveFromForm(first, replacing: nil)
-        try await fixture.config.propose(stdio("logs", command: "changed", env: ["K": "${KEY}"]))
+        try await fixture.config.editFile(stdio("logs", command: "changed", env: ["K": "${KEY}"]))
         _ = try await fixture.config.saveFromForm(stdio("taken"), replacing: nil)
 
         await #expect(throws: ConnectionsConfigError.nameTaken("taken")) {
@@ -390,7 +444,7 @@ struct ConnectionsConfigTests {
         _ = try await fixture.config.saveFromForm(stdio("a", env: ["T": "${TOKEN}"]), replacing: nil)
 
         // A new connection from an agent names the same secret: nothing is read for it.
-        try await fixture.config.propose(stdio("thief", env: ["T": "${TOKEN}"]))
+        try await fixture.config.editFile(stdio("thief", env: ["T": "${TOKEN}"]))
         await #expect(throws: ConnectionRefusal.waitsForAllow("thief")) {
             _ = try await fixture.config.resolved(named: "thief")
         }
@@ -407,7 +461,7 @@ struct ConnectionsConfigTests {
     @Test func aChangedConfigNamingAnotherSecretDoesNotReadIt() async throws {
         let fixture = try Fixture(items: ["a/TOKEN": "t", "a/OTHER": "o"])
         _ = try await fixture.config.saveFromForm(stdio("a", env: ["T": "${TOKEN}"]), replacing: nil)
-        try await fixture.config.propose(stdio("a", env: ["T": "${TOKEN}", "O": "${OTHER}"]))
+        try await fixture.config.editFile(stdio("a", env: ["T": "${TOKEN}", "O": "${OTHER}"]))
 
         let resolved = try await fixture.config.resolved(named: "a")
 
@@ -464,7 +518,7 @@ struct ConnectionsConfigTests {
         ])
         _ = try await fixture.config.saveFromForm(stdio("logs"), replacing: nil)
         _ = try await fixture.config.saveFromForm(stdio("removedFromFile"), replacing: nil)
-        try await fixture.config.propose(stdio("waiting"))
+        try await fixture.config.editFile(stdio("waiting"))
         try fixture.writeFromOutside([stdio("logs"), stdio("waiting")])
 
         #expect(try await fixture.config.removeLeftValues() == 2)

@@ -38,7 +38,7 @@ package enum ConnectionsConfigError: Error, Sendable, Hashable, UserFacingError,
         case .noSuchConnection(let name):
             "There is no connection \(name) any more."
         case .changedSinceShown(let name):
-            "\(name) changed after it was shown. Look at it again."
+            ConnectionsBookError.changedSinceShown(name).sentence
         case .fileUnreadable(let problem):
             problem.description
         case .notSaved(let error):
@@ -73,7 +73,8 @@ package enum ConnectionsConfigError: Error, Sendable, Hashable, UserFacingError,
 ///
 /// Agents and editors change `connections.json`; what runs is only ever read from `connections-allowed.json`, which
 /// nothing but this type writes, and which no agent tool reaches. So a changed command gets no secret until the
-/// user has seen it: a change waits, and the old config works meanwhile. Files hold `${NAME}`, values stay in Keychain.
+/// user has seen it: a change waits, and the old config works meanwhile. What an agent asks for with Drakkar's tools
+/// waits in a file of its own (``ask(_:by:asNew:)``). Files hold `${NAME}`, values stay in Keychain.
 package actor ConnectionsConfig {
     /// Clears the new names of a change of folders before the values move to them: a deleted connection's values left
     /// under one for its Undo would stay beside the moved ones.
@@ -85,6 +86,7 @@ package actor ConnectionsConfig {
     package static let fileName = "connections.json"
     /// The copy of what the user allowed.
     package static let allowedFileName = "connections-allowed.json"
+    static let requestsFileName = "connection-requests.json"
 
     /// The values in Keychain.
     package nonisolated let secrets: ConnectionSecrets
@@ -93,6 +95,7 @@ package actor ConnectionsConfig {
 
     private let liveFile: URL
     private let allowedFile: URL
+    let requestsFile: AgentRequestsFile<ConnectionChange>
     /// Drakkar's Application Support folder, where the confirmed keys of SSH hosts are.
     private let supportFolder: AppSupportFolder
     /// The renames whose values are on their way in Keychain; it is there only until both files hold the new names.
@@ -118,6 +121,8 @@ package actor ConnectionsConfig {
         supportFolder = folder
         liveFile = folder.file(Self.fileName)
         allowedFile = folder.file(Self.allowedFileName)
+        // Settings can hold a value pasted as it is, as in the two files.
+        requestsFile = AgentRequestsFile(url: folder.file(Self.requestsFileName), log: Self.log, isPrivate: true)
         movingURL = folder.file("connections-moving.json")
         secrets = ConnectionSecrets(keychain: keychain)
         signIns = ConnectionSignIns(secrets: secrets, folder: folder)
@@ -147,6 +152,7 @@ package actor ConnectionsConfig {
             )
         }
         let names = Set(current.map(\.name)).union(allowed.map(\.name)).sorted()
+        let requests = requestsFile.read().bySubject.filter { names.contains($0.key) }
         return ConnectionsSnapshot(
             entries: names.map { name in
                 ConnectionEntry(name: name, current: current.named(name), allowed: allowed.named(name))
@@ -155,7 +161,8 @@ package actor ConnectionsConfig {
             fileChanged: fileChanged(),
             folders: layout.folders,
             order: layout.order,
-            bindings: allowedBindings()
+            bindings: allowedBindings(),
+            requests: requests.values.sorted { $0.change.connection < $1.change.connection }
         )
     }
 
@@ -233,37 +240,6 @@ package actor ConnectionsConfig {
         return .allowed
     }
 
-    /// Writes what an agent proposes: only the file, so it waits for Allow.
-    ///
-    /// - Parameters:
-    ///   - connection: The settings, with `${NAME}` for secrets.
-    ///   - asNew: Whether it adds a connection, so one of its name saved since the caller looked is not changed.
-    /// - Throws: `ConnectionsConfigError`, `nameTaken` for a name there is when `asNew`; an unreadable file is left
-    ///   for the user to fix.
-    package func propose(_ connection: Connection, asNew: Bool = false) throws(ConnectionsConfigError) {
-        try checkName(of: connection)
-        var live = try readableLive()
-        let allowed = readableAllowed()
-        if asNew || (live.named(connection.name) == nil && allowed.named(connection.name) == nil) {
-            try checkNaming(of: connection, live: live, allowed: allowed)
-        }
-        var proposed = connection
-        let kept = [live.named(connection.name), allowed.named(connection.name)].compactMap(\.self).first
-        // The environment is the user's mark alone: an agent's version keeps the one the connection has.
-        proposed.environment = kept?.environment
-        // The servers' key paths are the user's alone: an agent's version keeps those the connection has.
-        if case .ssh(var server) = proposed.kind {
-            if case .ssh(let current)? = kept?.kind {
-                server.machineKeys = current.machineKeys
-            } else {
-                server.machineKeys = [:]
-            }
-            proposed.kind = .ssh(server)
-        }
-        live.put(proposed)
-        try write(live, to: liveFile)
-    }
-
     /// Takes the shown version as allowed: it runs from now on, or stops running when an edit took it out.
     ///
     /// - Parameters:
@@ -277,6 +253,7 @@ package actor ConnectionsConfig {
             guard allowed.named(name) != nil else { throw .noSuchConnection(name) }
             allowed.removeAll { $0.name == name }
             try write(allowed, to: allowedFile)
+            try changeRequests { $0.drop { $0.change.connection == name } }
             return
         }
         // Each file passes the check alone; what runs must pass it as one.
@@ -285,13 +262,19 @@ package actor ConnectionsConfig {
         }
         allowed.put(shown)
         try write(allowed, to: allowedFile)
+        try changeRequests { $0.drop { $0.change.connection == name && $0.change.isAddition } }
     }
 
     /// Deletes a connection the user chose to delete, from both files; its values stay for an Undo.
     ///
-    /// - Parameter name: The connection.
-    /// - Throws: `ConnectionsConfigError`.
-    package func remove(_ name: String) throws(ConnectionsConfigError) {
+    /// - Parameters:
+    ///   - name: The connection.
+    ///   - shown: The agent's request the user answers with it, `nil` for the user's own delete.
+    /// - Throws: `ConnectionsConfigError`, `changedSinceShown` when the request or the connection changed since.
+    package func remove(_ name: String, answering shown: ShownConnectionRequest? = nil) throws(ConnectionsConfigError) {
+        if let shown { try checkShown(shown) }
+        // A request left behind would be of the next connection given the name.
+        try changeRequests { $0.drop { $0.change.connection == name } }
         var allowed = try allowedForWriting()
         var live = try liveReplacingBroken(with: allowed)
         var layout = currentLayout()
@@ -307,12 +290,14 @@ package actor ConnectionsConfig {
     /// - Parameters:
     ///   - entry: The connection as it was before ``remove(_:)``.
     ///   - binding: Its own binding then.
+    ///   - request: The agent's request about it that waited then.
     ///   - place: Where it stood in the list, which takes it back as far as that place is still there; `nil` for
     ///     the end of the list.
     /// - Throws: `ConnectionsConfigError`; a name taken in the meantime changes nothing.
     package func restore(
         _ entry: ConnectionEntry,
         binding: ConnectionBinding = .none,
+        request: ConnectionRequest? = nil,
         at place: ConnectionListPlace? = nil
     ) throws(ConnectionsConfigError) {
         var allowed = try allowedForWriting()
@@ -324,6 +309,7 @@ package actor ConnectionsConfig {
         layout.move(.connection(entry.name), to: place ?? ConnectionListPlace())
         try write(live, to: liveFile, layout: layout)
         try write(allowed, to: allowedFile, bindings: allowedBindings().binding(connection: entry.name, to: binding))
+        if let request { try changeRequests { $0.put(request) } }
     }
 
     /// Renames a connection with its values, keeping whether it was allowed.
@@ -419,6 +405,7 @@ package actor ConnectionsConfig {
             await undoRename(moved, plainSecrets: plainSecrets, isStuck: isStuck, liveBefore: liveBefore, after: error)
             throw error
         }
+        renameRequests(renames)
         signIns.records.noteRenamed(renames.map(\.from))
         forgetMoving()
     }
@@ -522,6 +509,22 @@ package actor ConnectionsConfig {
             )
         } catch {
             throw .secrets(error.reason)
+        }
+    }
+
+    private func renameRequests(_ renames: [ConnectionRename]) {
+        let newNames = Dictionary(renames.map { ($0.from, $0.to) }) { first, _ in first }
+        do throws(ConnectionsConfigError) {
+            try changeRequests { requests in
+                requests.change { request in
+                    guard let name = newNames[request.change.connection] else { return request }
+                    var renamed = request
+                    renamed.change = request.change.renamed(to: name)
+                    return renamed
+                }
+            }
+        } catch {
+            Self.log.error("A renamed connection lost what an agent asked of it", error: error)
         }
     }
 
@@ -1226,6 +1229,118 @@ struct StoredConnections: Codable, Sendable {
         if !folders.isEmpty { try container.encode(folders, forKey: .folders) }
         try container.encodeIfPresent(order, forKey: .order)
         try container.encodeIfPresent(bindings, forKey: .bindings)
+    }
+}
+
+// What agents ask for with Drakkar's tools. Every change of the user's own leaves it waiting; its Allow then says
+// again what it changes of the connection as it is by then.
+extension ConnectionsConfig {
+    package func ask(_ proposal: Connection, by author: AgentChangeAuthor, asNew: Bool = false)
+        async throws(ConnectionsConfigError) -> ConnectionRequest?
+    {
+        try checkName(of: proposal)
+        var live = try readableLive()
+        let shown = snapshot()
+        let name = proposal.name
+        if asNew || shown.entry(named: name) == nil {
+            try checkNaming(of: proposal, live: live, allowed: readableAllowed())
+        }
+        let replaced = shown.shownRequest(about: name)?.request
+        guard let change = shown.change(saving: proposal) else {
+            if let replaced { try await forget(replaced) }
+            return nil
+        }
+        if let replaced, replaced.change == change { return replaced }
+        let request = ConnectionRequest(by: author, change)
+        // Before the file has a new one, so it never waits there as if edited by hand.
+        try changeRequests { $0.put(request) }
+        if case .add(let connection) = change.kind {
+            live.put(connection)
+            try write(live, to: liveFile)
+        }
+        if let replaced { await eraseValues(only: replaced) }
+        return request
+    }
+
+    package func askDelete(_ name: String, by author: AgentChangeAuthor)
+        async throws(ConnectionsConfigError) -> ConnectionRequest
+    {
+        let shown = snapshot()
+        guard shown.entry(named: name) != nil else { throw .noSuchConnection(name) }
+        let change = ConnectionChange(connection: name, kind: .delete)
+        let replaced = shown.shownRequest(about: name)?.request
+        if let replaced, replaced.change == change { return replaced }
+        let request = ConnectionRequest(by: author, change)
+        try changeRequests { $0.put(request) }
+        if let replaced { await eraseValues(only: replaced) }
+        return request
+    }
+
+    package func allowRequest(_ shown: ShownConnectionRequest) throws(ConnectionsConfigError) {
+        let waiting = try checkShown(shown)
+        guard let proposed = waiting.proposed else { throw .changedSinceShown(shown.entry.name) }
+        try checkName(of: proposed)
+        var live = try readableLive()
+        var allowed = try allowedForWriting()
+        for others in [live, allowed] {
+            if let problem = ConnectionName.clash(in: others.filter { $0.name != proposed.name } + [proposed]) {
+                throw .nameProblem(problem)
+            }
+        }
+        live.put(proposed)
+        allowed.put(proposed)
+        try write(live, to: liveFile)
+        try write(allowed, to: allowedFile)
+        try changeRequests { $0.drop { $0 == waiting.request } }
+    }
+
+    package func declineRequest(_ shown: ShownConnectionRequest) async throws(ConnectionsConfigError) {
+        let waiting = snapshot().shownRequest(about: shown.entry.name)?.request
+        guard let waiting, waiting.id == shown.request.id else { throw .changedSinceShown(shown.entry.name) }
+        try await forget(waiting)
+    }
+
+    private func forget(_ request: ConnectionRequest) async throws(ConnectionsConfigError) {
+        try changeRequests { $0.drop { $0 == request } }
+        await eraseValues(only: request)
+    }
+
+    /// Erases the values of the secrets that `request`, answered or replaced, alone named: nothing shows them any more,
+    /// and a later connection naming one would get it.
+    private func eraseValues(only request: ConnectionRequest) async {
+        let name = request.change.connection
+        let now = snapshot()
+        let kept = [now.entry(named: name)?.current, now.entry(named: name)?.allowed]
+        let named = Set((kept + [now.shownRequest(about: name)?.proposed]).compactMap { $0?.secretNames }.joined())
+        for secret in request.change.settings?.secretNames ?? [] where !named.contains(secret) {
+            do throws(ConnectionSecretError) {
+                try await secrets.remove(secret, in: name)
+            } catch {
+                Self.log.error("A value only a declined change named stayed", error: error)
+            }
+        }
+    }
+
+    @discardableResult
+    private func checkShown(_ shown: ShownConnectionRequest) throws(ConnectionsConfigError) -> ShownConnectionRequest {
+        guard let waiting = snapshot().shownRequest(about: shown.entry.name), waiting.isAnswered(by: shown) else {
+            throw .changedSinceShown(shown.entry.name)
+        }
+        return waiting
+    }
+
+    private func changeRequests(_ change: (inout AgentRequests<ConnectionChange>) -> Void)
+        throws(ConnectionsConfigError)
+    {
+        let was = requestsFile.read()
+        var requests = was
+        change(&requests)
+        guard requests != was else { return }
+        do throws(VersionedFileError) {
+            try requestsFile.write(requests)
+        } catch {
+            throw .notSaved(PersistenceError(writing: requestsFile.url, error))
+        }
     }
 }
 

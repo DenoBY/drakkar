@@ -13,8 +13,7 @@ import DrakkarModel
 /// engine, as ``SecretValue``: no answer and no event carries one, a secret is only set or not. The method is
 /// `connectionBook.<name>`; its params are the call itself.
 package enum ConnectionBookCall: Codable, Hashable, Sendable {
-    /// The connections, who saved what waits for Allow and the deletes whose Undo works: ``ConnectionBookView``,
-    /// streamed.
+    /// The connections with what waits for Allow: ``ConnectionsSnapshot``, streamed.
     case view
     /// Whether the secrets have a value, by connection and secret: `[String: [String: Bool]]`; one Keychain can't tell
     /// of is left out.
@@ -23,6 +22,8 @@ package enum ConnectionBookCall: Codable, Hashable, Sendable {
     case save(connection: Connection, replacing: Connection?)
     /// Allows the version the user was shown, if the file still holds it.
     case allow(name: String, shown: Connection?)
+    case allowRequest(shown: ShownConnectionRequest, users: [ConnectionUser]?)
+    case declineRequest(shown: ShownConnectionRequest)
     /// Renames a connection with its values: `[ConnectionRename]`.
     case rename(name: String, to: String)
     /// Makes a folder, empty or with a connection moved into it: `[ConnectionRename]`.
@@ -65,6 +66,8 @@ package enum ConnectionBookCall: Codable, Hashable, Sendable {
         case .secretsSet: "connectionBook.secretsSet"
         case .save: "connectionBook.save"
         case .allow: "connectionBook.allow"
+        case .allowRequest: "connectionBook.request.allow"
+        case .declineRequest: "connectionBook.request.decline"
         case .rename: "connectionBook.rename"
         case .addFolder: "connectionBook.folder.add"
         case .renameFolder: "connectionBook.folder.rename"
@@ -99,18 +102,6 @@ extension ConnectionBookCall: CustomStringConvertible {
     package var description: String { method }
 }
 
-/// The connections of the user's Mac as Settings › Connections shows them.
-package struct ConnectionBookView: Codable, Hashable, Sendable {
-    package var snapshot: ConnectionsSnapshot
-    /// The agent whose save made each connection that waits for Allow wait, by name.
-    package var authors: [String: AgentChangeAuthor]
-
-    package init(snapshot: ConnectionsSnapshot, authors: [String: AgentChangeAuthor]) {
-        self.snapshot = snapshot
-        self.authors = authors
-    }
-}
-
 /// A connection the user adds, with the values typed for its `${NAME}`s.
 package struct ConnectionAddition: Codable, Hashable, Sendable {
     package var connection: Connection
@@ -143,14 +134,14 @@ package struct HostConnectionBook: Sendable {
         self.client = client
     }
 
-    /// The connections with who saved what waits and the deletes whose Undo works.
-    package func view() async throws(HostError) -> ConnectionBookView {
+    /// The connections with what waits for Allow.
+    package func view() async throws(HostError) -> ConnectionsSnapshot {
         let call = ConnectionBookCall.view
         let opened = try await client.open(
             RPCMethod<ConnectionBookCall, StreamedAnswer>(call.method, changesState: false),
             call
         )
-        return try await StreamedAnswer.read(ConnectionBookView.self, from: opened.stream)
+        return try await StreamedAnswer.read(ConnectionsSnapshot.self, from: opened.stream)
     }
 
     /// Whether the secrets have a value, by connection and secret; one Keychain can't tell of is left out.
@@ -168,6 +159,16 @@ package struct HostConnectionBook: Sendable {
     /// Allows the version the user was shown.
     package func allow(_ name: String, shown: Connection?) async throws(HostError) {
         _ = try await call(.allow(name: name, shown: shown), as: Empty.self)
+    }
+
+    /// - Returns: When the Undo of the deletion it asked for ends; `nil` for another change.
+    package func allow(_ shown: ShownConnectionRequest, users: [ConnectionUser]?) async throws(HostError) -> Date? {
+        try await call(.allowRequest(shown: shown, users: users), as: ConnectionDeletion?.self)?.until.date
+    }
+
+    /// - Returns: When the Undo of the connection that went with it ends; `nil` when none did.
+    package func decline(_ shown: ShownConnectionRequest) async throws(HostError) -> Date? {
+        try await call(.declineRequest(shown: shown), as: ConnectionDeletion?.self)?.until.date
     }
 
     /// Renames a connection with its values.

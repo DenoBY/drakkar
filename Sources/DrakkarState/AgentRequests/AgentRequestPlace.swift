@@ -24,6 +24,8 @@ extension AppStore {
         switch notice.subject {
         case .flowLine(let line): flows.waits(notice.id, about: line)
         case .workspaceCommands(let project): appNotices.waits(notice.id, about: project)
+        case .connection(let name): connections.waits(notice.id, about: name)
+        case .automation(let id): automations.waits(notice.id, about: id)
         }
     }
 
@@ -33,6 +35,8 @@ extension AppStore {
             switch notice.subject {
             case .flowLine(let line): try await flows.allow(notice.id, about: line)
             case .workspaceCommands(let project): try await appNotices.allow(notice.id, about: project)
+            case .connection(let name): try await connections.allow(notice.id, about: name)
+            case .automation(let id): try await automations.allow(notice.id, about: id)
             }
         }
     }
@@ -43,6 +47,8 @@ extension AppStore {
             switch notice.subject {
             case .flowLine(let line): try await flows.decline(notice.id, about: line)
             case .workspaceCommands(let project): try await appNotices.decline(notice.id, about: project)
+            case .connection(let name): try await connections.decline(notice.id, about: name)
+            case .automation(let id): try await automations.decline(notice.id, about: id)
             }
         }
     }
@@ -82,31 +88,41 @@ struct AgentRequestOrigin {
     }
 }
 
-extension FlowsApp {
+@MainActor
+protocol AgentRequestOriginApp: NoticePostingApp, ToolCallersApp {
+    func noticeWindow(for project: ProjectStore) -> NoticeWindow?
+}
+
+extension AppStore: AgentRequestOriginApp {}
+
+extension AgentRequestOriginApp {
     /// Where the agent `agent` of the pane `agentID` asks from: the window of its tab for one of a project of this Mac,
     /// the front window for the agent of Scratch and for one of the server `machine`.
     func requestOrigin(of agent: AgentKind, agentID: String?, machine: String?) -> AgentRequestOrigin {
         if let machine {
             return AgentRequestOrigin(place: machine, window: appNoticeWindow, source: .app, machine: machine)
         }
-        switch agentID.flatMap(toolCaller(ofAgent:)) {
-        case .project(let place)?:
-            // The workspace (its branch's name), not the tab: a tab may be titled "flow: Mine".
-            let workspace = place.project.workspace(of: place.tab)
-            let name = workspace.isMain ? place.project.mainName : workspace.name
+        let caller = agentID.flatMap(toolCaller(ofAgent:))
+        let place = caller.map(requestPlace(of:)) ?? ""
+        switch caller {
+        case .project(let pane)?:
             return AgentRequestOrigin(
-                place: "\(place.project.project.name) · \(name)",
-                window: noticeWindow(for: place.project),
-                source: place.project.noticeSource(of: place.tab, agent: agent)
+                place: place,
+                window: noticeWindow(for: pane.project),
+                source: pane.project.noticeSource(of: pane.tab, agent: agent)
             )
         case .scratch?:
-            return AgentRequestOrigin(
-                place: ScratchStore.name,
-                window: appNoticeWindow,
-                source: .scratch(agent: agent)
-            )
+            return AgentRequestOrigin(place: place, window: appNoticeWindow, source: .scratch(agent: agent))
         case nil:
-            return AgentRequestOrigin(place: "", window: appNoticeWindow, source: .app)
+            return AgentRequestOrigin(place: place, window: appNoticeWindow, source: .app)
         }
+    }
+
+    /// `drakkar · main`, or Scratch.
+    func requestPlace(of caller: AgentToolCaller) -> String {
+        guard case .project(let pane) = caller else { return ScratchStore.name }
+        // The workspace (its branch's name), not the tab: a tab may be titled "flow: Mine".
+        let workspace = pane.project.workspace(of: pane.tab)
+        return "\(pane.project.project.name) · \(workspace.isMain ? pane.project.mainName : workspace.name)"
     }
 }

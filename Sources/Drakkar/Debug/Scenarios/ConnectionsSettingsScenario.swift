@@ -1370,7 +1370,9 @@ enum ConnectionsSettingsScenario {
     private static func clashes(_ s: ScenarioContext, settings: NSWindow, connections: ConnectionsStore) async throws {
         let host = SSHServer(host: "127.0.0.1", port: 1, user: "deploy", key: .file("~/.ssh/id_ed25519"))
         try await s.prepare("An agent adds landing to prod, and landing outside folders is there from before") {
-            try await connectionsFiles(s).propose(Connection(name: "prod.landing", kind: .ssh(host)))
+            let author = AgentChangeAuthor(agent: .claude, place: "backend · main", savedAt: .now)
+            let landing = Connection(name: "prod.landing", kind: .ssh(host))
+            _ = try await connectionsFiles(s).ask(landing, by: author)
             try await writePastTheStore([Connection(name: "landing", kind: .ssh(host))], s: s)
         }
         try await s.step("Look at the list") {

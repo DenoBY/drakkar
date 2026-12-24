@@ -77,16 +77,6 @@ package protocol AutomationStore: AutomationCatalog {
     @discardableResult
     func create(_ automation: Automation, prompt: String) async throws(AutomationStoreError) -> AutomationEntry
 
-    /// Creates an automation an agent asked for: unticked, and nothing allowed, so it waits for the user's Allow.
-    ///
-    /// - Parameters:
-    ///   - automation: Its settings.
-    ///   - prompt: The text of `PROMPT.md`.
-    /// - Returns: The new row.
-    /// - Throws: `AutomationStoreError`.
-    @discardableResult
-    func propose(_ automation: Automation, prompt: String) async throws(AutomationStoreError) -> AutomationEntry
-
     /// Saves a form's change to a folder.
     ///
     /// The permission stays only when there was one and the folder on disk was what the form showed; otherwise
@@ -113,6 +103,25 @@ package protocol AutomationStore: AutomationCatalog {
     ///   `.cannotAllow` when Allow would not make it run.
     @discardableResult
     func allow(_ slug: String, shown: String) async throws(AutomationStoreError) -> AutomationEntry
+
+    /// Makes the change the agent's request `id` asks for, the user's Allow.
+    ///
+    /// - Parameters:
+    ///   - id: ``AutomationAsked/id`` of what the user saw.
+    ///   - slug: The automation's folder.
+    ///   - shown: ``AutomationEntry/hash`` of the row the user saw it over.
+    /// - Returns: The row after it; a folder changed by hand still waits.
+    /// - Throws: `AutomationStoreError.changedSince` when either is no longer what was shown.
+    @discardableResult
+    func allowRequest(_ id: UUID, in slug: String, shown: String) async throws(AutomationStoreError) -> AutomationEntry
+
+    /// Forgets the agent's request `id`; an automation it added goes to the Trash.
+    ///
+    /// - Returns: What ``restore(_:)`` takes for the automation it added; `nil` for another change.
+    /// - Throws: `AutomationStoreError.changedSince` when another request took its place.
+    func declineRequest(_ id: UUID, in slug: String) async throws(AutomationStoreError) -> AutomationDeletion?
+
+    func followRenames(_ renames: [ConnectionRename], in slug: String) async throws(AutomationStoreError)
 
     /// Sets the tick of an automation in the list.
     ///

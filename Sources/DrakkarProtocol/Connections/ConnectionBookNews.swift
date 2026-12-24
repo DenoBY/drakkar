@@ -13,10 +13,22 @@ package struct ConnectionBookChange: Codable, Hashable, Sendable {
     package var renames: [ConnectionRename]
     /// The connection of the client whose call made the change, `nil` for an agent's: the client that made it knows.
     package var origin: String?
+    package var asked: AgentRequestNews?
 
-    package init(renames: [ConnectionRename] = [], origin: String? = nil) {
+    package init(renames: [ConnectionRename] = [], origin: String? = nil, asked: AgentRequestNews? = nil) {
         self.renames = renames
         self.origin = origin
+        self.asked = asked
+    }
+}
+
+package struct AgentRequestNews: Codable, Hashable, Sendable {
+    package var request: UUID
+    package var agentID: String
+
+    package init(request: UUID, agentID: String) {
+        self.request = request
+        self.agentID = agentID
     }
 }
 

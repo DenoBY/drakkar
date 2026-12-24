@@ -73,9 +73,10 @@ package final class AutomationsPageActions {
         state.keep(files: rows, of: slug, changedBy: changer(of: slug))
     }
 
-    /// The agent whose save makes the automation `slug` wait for Allow, `nil` when anything else changed it.
+    /// The agent that wrote the files of `slug`, `nil` when anything else did: only of an automation it added, as its
+    /// other changes stay out of the folder.
     private func changer(of slug: String) -> AgentKind? {
-        automations.entry(slug: slug).flatMap(automations.author(of:))?.agent
+        automations.entry(slug: slug)?.asked.flatMap { $0.isNew ? $0.author.agent : nil }
     }
 
     // MARK: - Doing
@@ -116,18 +117,33 @@ package final class AutomationsPageActions {
     package func allow(_ entry: AutomationEntry, shown request: AutomationAllowRequest) {
         writes.perform { [self] in
             try await automations.allow(entry.slug, shown: request.hash)
-            notices.post(
-                .message(
-                    NoticeMessage(
-                        .done,
-                        title: "\(entry.displayName) allowed",
-                        detail: allowedDetail(of: automations.entry(slug: entry.slug))
-                    )
-                ),
-                category: nil,
-                in: .settings
-            )
+            tellAllowed(entry)
         }
+    }
+
+    package func allow(_ asked: AutomationAsked, of entry: AutomationEntry) {
+        writes.perform { [self] in
+            try await automations.allow(asked, of: entry)
+            tellAllowed(entry)
+        }
+    }
+
+    package func decline(_ asked: AutomationAsked, of entry: AutomationEntry) {
+        writes.perform { [automations] in try await automations.decline(asked, of: entry) }
+    }
+
+    private func tellAllowed(_ entry: AutomationEntry) {
+        notices.post(
+            .message(
+                NoticeMessage(
+                    .done,
+                    title: "\(entry.displayName) allowed",
+                    detail: allowedDetail(of: automations.entry(slug: entry.slug))
+                )
+            ),
+            category: nil,
+            in: .settings
+        )
     }
 
     private func allowedDetail(of entry: AutomationEntry?) -> String {

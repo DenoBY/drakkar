@@ -45,9 +45,10 @@ struct ConnectionToolTests {
             _ tool: String,
             _ arguments: [String: JSONValue] = [:],
             users: [ConnectionUser]? = [],
-            as agentID: String = "main"
+            as agentID: String = "main",
+            place: String? = nil
         ) async throws -> AgentToolAnswer {
-            let facts = ConnectionToolFacts(users: users)
+            let facts = ConnectionToolFacts(users: users, place: place)
             return try await client.agentTool(
                 AgentToolParams(agentID: agentID, tool: tool, arguments: arguments, context: .pane(.connection(facts)))
             )
@@ -166,7 +167,7 @@ struct ConnectionToolTests {
         #expect(json["note"]?.stringValue?.contains("Ask the user to set STRIPE_KEY there") == true, "\(saved.text)")
         let snapshot = fixture.book.snapshotNow
         #expect(snapshot.bindings.own("stripe") == ConnectionBinding(projects: [Self.root]))
-        #expect(fixture.book.state.withLock { $0.proposed.map(\.place) } == ["shop"])
+        #expect(fixture.book.state.withLock { $0.askedBy.map(\.place) } == ["shop"])
     }
 
     @Test("A save into another project's folder, of a shared connection or under a name it can't see is refused")
@@ -201,7 +202,7 @@ struct ConnectionToolTests {
             ["name": "deploy", "kind": "mcp", "server": ["command": "deploy", "env": ["KEY": "${SSH_PRIVATE_KEY}"]]]
         )
         #expect(ownKey.isError && ownKey.text.contains("SSH_PRIVATE_KEY"), "\(ownKey.text)")
-        #expect(fixture.book.state.withLock { $0.proposed.isEmpty })
+        #expect(fixture.book.state.withLock { $0.askedBy.isEmpty })
     }
 
     @Test("A rename keeps the connection's binding and says so; a folder that is there in any case takes it")
@@ -243,15 +244,77 @@ struct ConnectionToolTests {
         #expect(reading.text == "Drakkar is still reading the automations. Try again in a moment.")
         let unseen = try await fixture.call(AutomationMCPTools.connectionDelete, ["name": "ZEBRA"])
         #expect(unseen.text == "There is no such connection: connection_list shows them.")
-        let deleted = try await fixture.call(AutomationMCPTools.connectionDelete, ["name": "OWN"])
-        #expect(!deleted.isError && Self.json(deleted)["deleted"] == .bool(true), "\(deleted.text)")
-        #expect(fixture.book.state.withLock { $0.removed } == ["OWN"])
+    }
+
+    @Test("A delete waits for Allow while the connection works; one an agent added that never worked goes now")
+    func deletes() async throws {
+        let fixture = try await Fixture(Self.book())
+        let asked = try await fixture.call(AutomationMCPTools.connectionDelete, ["name": "OWN"])
+        #expect(!asked.isError && Self.json(asked)["deleted"] == .bool(false), "\(asked.text)")
+        #expect(Self.json(asked)["waits_for_allow"] == .bool(true))
+        #expect(Self.json(asked)["note"]?.stringValue?.hasPrefix("Not changed yet:") == true, "\(asked.text)")
+        #expect(fixture.book.snapshotNow.entry(named: "OWN")?.allowed != nil)
+        let listed = try await fixture.call(AutomationMCPTools.connectionList)
+        let own = Self.json(listed)["connections"]?.arrayValue?.first
+        #expect(own?["change_waiting_for_allow"] == "deletion" && own?["kind"] == "secret", "\(listed.text)")
+
+        _ = try await fixture.call(AutomationMCPTools.connectionSave, ["name": "NEW", "kind": "secret"])
+        let gone = try await fixture.call(AutomationMCPTools.connectionDelete, ["name": "NEW"])
+        #expect(Self.json(gone)["deleted"] == .bool(true), "\(gone.text)")
+        #expect(fixture.book.state.withLock { $0.removed } == ["NEW"])
+    }
+
+    @Test("A change waits while what works stays, the list showing both; the client is told the agent's pane")
+    func changeWaits() async throws {
+        let fixture = try await Fixture(Self.book())
+        var deliveries = await fixture.client.events([.connectionBook]).makeAsyncIterator()
+        _ = try await deliveries.next()
+        func save(_ command: String) async throws -> AgentToolAnswer {
+            try await fixture.call(
+                AutomationMCPTools.connectionSave,
+                ["name": "logs", "kind": "mcp", "server": ["command": .string(command)]],
+                place: "shop · main"
+            )
+        }
+        let saved = try await save("logs-2")
+        #expect(Self.json(saved)["waits_for_allow"] == .bool(true), "\(saved.text)")
+        #expect(Self.json(saved)["note"]?.stringValue?.hasPrefix("Not changed yet:") == true, "\(saved.text)")
+        #expect(Self.json(saved)["secrets_not_set"] == [], "\(saved.text)")
+        let request = try #require(fixture.book.snapshotNow.requests.first)
+        #expect(request.author.place == "shop · main")
+        guard case .event(let event)? = try await deliveries.next(), case .connectionsChanged(let told) = event.body
+        else {
+            Issue.record("No change was told")
+            return
+        }
+        #expect(told.asked == AgentRequestNews(request: request.id, agentID: "main"))
+
+        let listed = try await fixture.call(AutomationMCPTools.connectionList)
+        let items = Self.json(listed)["connections"]?.arrayValue ?? []
+        let logs = try #require(items.first { $0["connection"]?.stringValue == "logs" })
+        #expect(logs["command"] == "logs-server" && logs["waits_for_allow"] == .bool(true), "\(listed.text)")
+        #expect(
+            logs["change_waiting_for_allow"] == ["kind": "mcp", "command": "logs-2", "secrets": []],
+            "\(listed.text)"
+        )
+
+        _ = try await save("logs-2")
+        guard case .event(let again)? = try await deliveries.next(), case .connectionsChanged(let same) = again.body
+        else {
+            Issue.record("No change was told")
+            return
+        }
+        #expect(same.asked == nil && fixture.book.snapshotNow.requests == [request])
     }
 
     @Test("A pane that leaves its place while a save or delete waits changes nothing", arguments: [true, false])
     func aPaneThatLeftChangesNothing(saves: Bool) async throws {
         let fixture = try await Fixture(Self.book())
         let client = fixture.client
+        if !saves {
+            _ = try await fixture.call(AutomationMCPTools.connectionSave, ["name": "ADDED", "kind": "secret"])
+        }
+        let asked = fixture.book.state.withLock { $0.askedBy.count }
         // The engine's start removes them once first.
         #expect(await eventually { fixture.book.state.withLock { $0.leftRemovals } == 1 })
         fixture.book.beforeLeftValues.withLock {
@@ -263,9 +326,9 @@ struct ConnectionToolTests {
         let answer =
             saves
             ? try await fixture.call(AutomationMCPTools.connectionSave, ["name": "NEW", "kind": "secret"])
-            : try await fixture.call(AutomationMCPTools.connectionDelete, ["name": "OWN"])
+            : try await fixture.call(AutomationMCPTools.connectionDelete, ["name": "ADDED"])
         #expect(answer.isError && answer.text == DrakkarMCPTools.noPane("main"), "\(answer.text)")
-        #expect(fixture.book.state.withLock { $0.proposed.isEmpty && $0.removed.isEmpty })
+        #expect(fixture.book.state.withLock { $0.askedBy.count == asked && $0.removed.isEmpty })
     }
 
     @Test("A server's copy of the Mac's connections changes nothing: save and delete say only the Mac does")
@@ -449,9 +512,9 @@ struct ConnectionToolTests {
             #expect(!answer.text.contains("other.") && !answer.text.contains("other/"), "\(answer.text)")
         }
         // Scratch reaches it: the machine's connections name the clash themselves.
-        let proposed = fixture.book.state.withLock { $0.proposed.count }
+        let proposed = fixture.book.state.withLock { $0.askedBy.count }
         let clash: [String: JSONValue] = ["name": "other_box", "kind": "ssh", "host": "h", "user": "u"]
         _ = try await fixture.scratch(AutomationMCPTools.connectionSave, clash)
-        #expect(fixture.book.state.withLock { $0.proposed.count } == proposed + 1)
+        #expect(fixture.book.state.withLock { $0.askedBy.count } == proposed + 1)
     }
 }

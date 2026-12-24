@@ -84,7 +84,6 @@ struct AppDataFileSamplesTests {
     ]
 
     private static let automationSamples: [DataFileSamples] = [
-        .of("agent-changes.json") { SharedAutomationFiles(folder: $0).agentChanges.stored },
         .of("automation-change-notices.json") { SharedAutomationFiles(folder: $0).changeNotices.stored },
         .of("automation-app-change-notices.json") { SharedAutomationFiles(folder: $0).appChangeNotices.stored },
     ]

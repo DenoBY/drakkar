@@ -81,14 +81,14 @@ package enum AutomationMCPTools {
         return [
             MCPTool(
                 name: automationSave,
-                description: "Create or change a Drakkar automation, which waits for the user's Allow; only when the "
-                    + "user asks." + readGuide,
+                description: "Create or change a Drakkar automation, which waits for the user's Allow, one you change "
+                    + "going on as it was; only when the user asks." + readGuide,
                 inputSchema: saveSchema(inScratch: inScratch, on: machine)
             ),
             MCPTool(
                 name: automationList,
                 description: "List \(whose) with their settings, last run and whether each is ready, waits for Allow "
-                    + "or is broken." + readGuide,
+                    + "or is broken; `change_waiting_for_allow` is your change of one that works." + readGuide,
                 inputSchema: ["type": "object", "properties": [:], "additionalProperties": false]
             ),
             MCPTool(

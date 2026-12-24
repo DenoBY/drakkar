@@ -83,10 +83,6 @@ package final class AutomationsStore {
     package private(set) var automationToShow: AutomationShowRequest?
     /// Moves whenever a run's record may have changed: a run can start and end between two reads of ``running``.
     package internal(set) var runsRevision = 0
-    /// The agent that saved what is on disk, by automation, for those that saved it through Drakkar's tools.
-    private(set) var authors: [UUID: AgentChangeAuthor] = [:]
-    /// The same of each server's automations, as its host keeps it, by the server.
-    var serverAuthors: [HostID: [UUID: AgentChangeAuthor]] = [:]
 
     @ObservationIgnored weak var app: (any AutomationsApp)?
     /// How often the store ticks by itself once started; `nil` for never, as in tests that call ``tick()``
@@ -106,8 +102,8 @@ package final class AutomationsStore {
     @ObservationIgnored private var jobWantsRetry = false
     @ObservationIgnored private var isSyncingJob = false
     @ObservationIgnored private var needsJobSync = false
-    /// The version of each automation already told of in this launch.
-    @ObservationIgnored var toldChanges: [UUID: String] = [:]
+    /// What of the automations was already told of in this launch, by ``AutomationNews/id``.
+    @ObservationIgnored var toldNews: [UUID: String] = [:]
 
     private static let log = DrakkarLog(.automations)
 
@@ -145,13 +141,6 @@ package final class AutomationsStore {
     /// The row of the automation `id`.
     package func entry(id: UUID) -> AutomationEntry? {
         entries.first { $0.automation?.id == id }
-    }
-
-    /// The agent whose save makes `entry` wait for Allow; `nil` when anything else changed it.
-    package func author(of entry: AutomationEntry) -> AgentChangeAuthor? {
-        guard entry.allowRequest != nil, let id = entry.automation?.id else { return nil }
-        if let server = rowMachines[entry.slug] { return serverAuthors[server]?[id] }
-        return authors[id]
     }
 
     /// The current moment.
@@ -330,37 +319,17 @@ package final class AutomationsStore {
         // A host that did not answer, as one stopping while the app quits, is no list without automations: that
         // would take the launchd job away.
         guard let read = await services.store.listIfRead() else { return }
-        let found = await authors(of: read, services: services)
         // Re-check after await. Only an older read gives way: whoever awaits this one, such as an agent's tool, acts
         // on the entries right after, so they must hold what it read even while a newer read is still under way.
         guard current > appliedRefresh else { return }
         appliedRefresh = current
         ownEntries = read
         mergeMachines()
-        if found != authors { authors = found }
         let isFirst = !isLoaded
         isLoaded = true
         await tellOfChanges(in: read, isFirstRead: isFirst, services: services)
         app?.inboxOfAutomations.noteAutomationsChanged()
         if jobHadTicks != hasTicks { await syncJob() }
-    }
-
-    /// Reads who saved the versions that wait for Allow.
-    private func authors(of read: [AutomationEntry], services: AutomationServices) async -> [UUID: AgentChangeAuthor] {
-        let waiting = Self.waitingVersions(read)
-        guard !waiting.isEmpty else { return [:] }
-        let log = services.agentChanges
-        let versions = waiting
-        return await readingFiles { log.authors(ofAutomations: versions) }
-    }
-
-    /// The version that waits for Allow of each automation of `read` that waits.
-    static func waitingVersions(_ read: [AutomationEntry]) -> [UUID: String] {
-        var waiting: [UUID: String] = [:]
-        for entry in read {
-            if let id = entry.automation?.id, let request = entry.allowRequest { waiting[id] = request.hash }
-        }
-        return waiting
     }
 
     /// Reads the runs under way again.
@@ -566,7 +535,7 @@ package final class AutomationsStore {
 
     /// The next free `Untitled`, for `+ Add`.
     package var newAutomationName: String {
-        let taken = Set(entries.map { $0.displayName.lowercased() })
+        let taken = Set(entries.flatMap(\.names).map { $0.lowercased() })
         return NumberedName.free("Untitled", separator: " ") { taken.contains($0.lowercased()) }
     }
 
@@ -577,7 +546,7 @@ package final class AutomationsStore {
     ///   - slug: The row being renamed, whose own name doesn't count as taken.
     /// - Returns: The reason, in the words of the place that shows it.
     package func nameProblem(_ name: String, renaming slug: String? = nil) -> String? {
-        AutomationToolAnswers.nameProblem(name, takenBy: entries.filter { $0.slug != slug }.map(\.displayName))
+        AutomationToolAnswers.nameProblem(name, takenBy: entries.filter { $0.slug != slug }.flatMap(\.names))
     }
 
     /// Creates an automation from the form: allowed at once, without its tick.
@@ -682,7 +651,7 @@ package final class AutomationsStore {
     }
 
     /// Reads the rows of the machine of `home` again.
-    private func reread(_ home: AutomationHome) async {
+    func reread(_ home: AutomationHome) async {
         if let server = home.server { await reloadServer(server) } else { await refresh() }
     }
 
@@ -731,20 +700,25 @@ package final class AutomationsStore {
         }
         let home = try home(ofRow: slug)
         do throws(AutomationStoreError) {
-            var deletion = try await home.store.delete(home.slug)
-            // Its Undo goes to its machine by the row's key.
-            if home.server != nil { deletion.slug = slug }
+            let deletion = try await home.store.delete(home.slug)
             await reread(home)
-            let until = (app?.noticeCenter.now ?? .now) + Notice.actionWindow
-            app?.noticeCenter.post(
-                .automation(.deleted(deletion)),
-                category: nil,
-                in: .settings,
-                actionsLastUntil: until
-            )
+            tellDeleted(deletion, ofRow: slug, in: home)
         } catch {
             throw .refused(reason: ErrorText.of(error))
         }
+    }
+
+    func tellDeleted(_ deletion: AutomationDeletion, ofRow slug: String, in home: AutomationHome) {
+        var deletion = deletion
+        // Its Undo goes to its machine by the row's key.
+        if home.server != nil { deletion.slug = slug }
+        let until = (app?.noticeCenter.now ?? .now) + Notice.actionWindow
+        app?.noticeCenter.post(
+            .automation(.deleted(deletion)),
+            category: nil,
+            in: .settings,
+            actionsLastUntil: until
+        )
     }
 
     /// Undo of ``delete(_:)``.
@@ -828,7 +802,7 @@ package final class AutomationsStore {
 
     // MARK: - Telling of changes
 
-    /// Tells once of each version that waits for Allow; the program tells while the app is closed.
+    /// Tells once of what waits for the user; the program tells while the app is closed.
     private func tellOfChanges(
         in read: [AutomationEntry],
         isFirstRead: Bool,
@@ -836,25 +810,50 @@ package final class AutomationsStore {
     ) async {
         let log = services.toldChanges
         for entry in read {
-            guard let id = entry.automation?.id, let request = entry.allowRequest, toldChanges[id] != request.hash
-            else { continue }
-            let hash = request.hash
-            toldChanges[id] = hash
-            let wasTold = await readingFiles {
-                log.toldByApp(id, hash: hash) || (isFirstRead && log.toldByProgram(id, hash: hash))
+            for news in entry.news where toldNews[news.id] != news.version {
+                toldNews[news.id] = news.version
+                let wasTold = await readingFiles {
+                    log.toldByApp(news.id, hash: news.version)
+                        || (isFirstRead && log.toldByProgram(news.id, hash: news.version))
+                }
+                if wasTold { continue }
+                await noteTold(news.id, hash: news.version, services: services)
+                post(news, of: entry)
             }
-            if wasTold { continue }
-            await noteTold(id, hash: hash, services: services)
-            app?.noticeCenter.post(
-                .automation(.changed(automation: id, name: entry.displayName)),
+        }
+    }
+
+    func post(_ news: AutomationNews, of entry: AutomationEntry, on machine: String? = nil) {
+        guard let app else { return }
+        switch news {
+        case .changed(let automation, _):
+            app.noticeCenter.post(
+                .automation(.changed(automation: automation, name: entry.displayName)),
                 category: .needsYou,
-                in: app?.settingsOrAppNoticeWindow
+                in: app.settingsOrAppNoticeWindow
+            )
+        case .asked(let asked):
+            let agent = asked.author.agent
+            let origin = app.requestOrigin(of: agent, agentID: asked.agentID, machine: machine)
+            let notice = AgentRequestNotice(
+                id: asked.id,
+                subject: .automation(asked.automation.id),
+                agent: agent,
+                title: Self.requestText(asked).title(by: agent, of: entry.displayName),
+                place: origin.words(of: agent),
+                machine: origin.machine
+            )
+            app.noticeCenter.post(
+                .agentRequest(notice),
+                category: .projectChanged,
+                from: origin.source,
+                in: origin.window
             )
         }
     }
 
     private func noteTold(_ id: UUID, hash: String, services: AutomationServices) async {
-        toldChanges[id] = hash
+        toldNews[id] = hash
         let log = services.toldChanges
         let failure: AutomationStoreError? = await readingFiles {
             do throws(AutomationStoreError) {

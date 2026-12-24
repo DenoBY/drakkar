@@ -330,6 +330,15 @@ struct HostEventBodyTests {
                 #"{"at":1700000000123,"hostId":"h1","key":"k","kind":"connection.changed","payload":{"origin":"c1","renames":[{"from":"a","to":"ops.a"}]},"runId":"11111111-1111-1111-1111-111111111111","seq":7,"topic":"connectionBook"}"#
         ),
         Sample(
+            name: "connectionAsked",
+            topic: .connectionBook,
+            body: .connectionsChanged(
+                ConnectionBookChange(asked: AgentRequestNews(request: first, agentID: "pane-1"))
+            ),
+            json:
+                #"{"at":1700000000123,"hostId":"h1","key":"k","kind":"connection.changed","payload":{"asked":{"agentID":"pane-1","request":"11111111-1111-1111-1111-111111111111"},"renames":[]},"runId":"11111111-1111-1111-1111-111111111111","seq":7,"topic":"connectionBook"}"#
+        ),
+        Sample(
             name: "connectionDeleted",
             topic: .connectionBook,
             body: .connectionDeleted(ConnectionDeletion(until: Self.at, by: nil, origin: nil)),

@@ -85,12 +85,10 @@ protocol AgentWorkspaceNotices: AnyObject {
 extension AppNotices: AgentWorkspaceNotices {}
 
 @MainActor
-protocol WorkspaceSettingsToolApp: AgentToolsApp {
+protocol WorkspaceSettingsToolApp: AgentToolsApp, AgentRequestOriginApp {
     var preferencesApp: any SavedPreferencesApp { get }
     var sharedFilesOfTools: any WorkspaceSettingsToolSharedFiles { get }
     var settingsToolNotices: any WorkspaceSettingsToolNotices { get }
-    func noticeWindow(for project: ProjectStore) -> NoticeWindow?
-    func requestOrigin(of agent: AgentKind, agentID: String?, machine: String?) -> AgentRequestOrigin
 }
 
 extension AppStore: WorkspaceSettingsToolApp {

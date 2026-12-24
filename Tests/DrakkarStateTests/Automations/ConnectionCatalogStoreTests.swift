@@ -89,9 +89,12 @@ struct ConnectionCatalogStoreTests {
         #expect(Self.catalog(of: store, ofProjectAt: Self.shop).first?.environment == .production)
         var proposed = ssh("prod")
         proposed.kind = .ssh(SSHServer(host: "10.0.0.2", user: "deploy", key: .file("~/.ssh/id_ed25519")))
-        try await ConnectionsConfig(folder: fixture.support, keychain: fixture.keychain).propose(proposed)
+        let config = ConnectionsConfig(folder: fixture.support, keychain: fixture.keychain)
+        let author = AgentChangeAuthor(agent: .claude, place: "shop · main", savedAt: Date())
+        _ = try await config.ask(proposed, by: author)
         await store.refresh()
-        #expect(store.entry(named: "prod")?.current?.environment == .production)
+        let asked = store.snapshot.shownRequest(about: "prod")?.proposed
+        #expect(asked?.environment == .production && asked?.kind == proposed.kind)
 
         try await store.save(Connection(name: "TOKEN", kind: .secret), replacing: nil)
         await #expect(throws: AutomationActionError.self) { try await store.setEnvironment(.production, of: "TOKEN") }

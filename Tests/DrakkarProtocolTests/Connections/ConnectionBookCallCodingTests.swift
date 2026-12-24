@@ -39,6 +39,9 @@ struct ConnectionBookCallCodingTests {
                 "connectionBook.stage.key",
             .commit(staging: UUID()): "connectionBook.stage.commit",
             .takeBack(staging: UUID()): "connectionBook.stage.takeBack",
+            .allowRequest(shown: Self.shown, users: [ConnectionUser(name: "Nightly", projectPath: "/p")]):
+                "connectionBook.request.allow",
+            .declineRequest(shown: Self.shown): "connectionBook.request.decline",
             .importConnection(connection: Self.tracker, values: ["TOKEN": value]): "connectionBook.import",
             .noteCalls(
                 calls: ["box": ConnectionCallRecord(at: Date(timeIntervalSince1970: 7), failure: .keyNotAccepted)],
@@ -59,26 +62,31 @@ struct ConnectionBookCallCodingTests {
         #expect(String(bytes: wire, encoding: .utf8) == #""sk_1""#)
     }
 
-    @Test("The view comes back whole: entries, folders, order, bindings, problem and authors")
+    @Test("The view comes back whole: entries, folders, order, bindings, problem and requests")
     func view() throws {
-        let author = AgentChangeAuthor(agent: .claude, place: "shop", savedAt: Date(timeIntervalSince1970: 3))
-        let view = ConnectionBookView(
-            snapshot: ConnectionsSnapshot(
-                entries: [
-                    ConnectionEntry(name: "ops.tracker", current: Self.tracker, allowed: nil),
-                    ConnectionEntry(name: "box", current: nil, allowed: Self.box),
-                ],
-                fileProblem: ConnectionConfigError(message: "Broken.", fix: "Fix it."),
-                fileChanged: Date(timeIntervalSince1970: 5),
-                folders: [ConnectionFolder(name: "ops", connections: ["ops.tracker"])],
-                order: [.connection("box"), .folder("ops")],
-                bindings: ConnectionBindings().binding(connection: "box", to: ConnectionBinding(projects: ["/p"]))
-            ),
-            authors: ["ops.tracker": author]
+        let view = ConnectionsSnapshot(
+            entries: [
+                ConnectionEntry(name: "ops.tracker", current: Self.tracker, allowed: nil),
+                ConnectionEntry(name: "box", current: nil, allowed: Self.box),
+            ],
+            fileProblem: ConnectionConfigError(message: "Broken.", fix: "Fix it."),
+            fileChanged: Date(timeIntervalSince1970: 5),
+            folders: [ConnectionFolder(name: "ops", connections: ["ops.tracker"])],
+            order: [.connection("box"), .folder("ops")],
+            bindings: ConnectionBindings().binding(connection: "box", to: ConnectionBinding(projects: ["/p"])),
+            requests: [Self.shown.request]
         )
         let wire = try RPCCoding.encodeWhole(view)
-        #expect(try RPCCoding.decoder.decode(ConnectionBookView.self, from: Data(wire)) == view)
+        #expect(try RPCCoding.decoder.decode(ConnectionsSnapshot.self, from: Data(wire)) == view)
     }
+
+    private static let shown = ShownConnectionRequest(
+        ConnectionRequest(
+            by: AgentChangeAuthor(agent: .claude, place: "shop", savedAt: Date(timeIntervalSince1970: 3)),
+            ConnectionChange(connection: "box", kind: .save(box))
+        ),
+        over: ConnectionEntry(name: "box", current: box, allowed: nil)
+    )
 
     @Test("A refusal of the book keeps its words")
     func refusal() throws {

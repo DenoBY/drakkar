@@ -45,6 +45,10 @@ package struct AgentRequests<Change: AgentRequestChange>: Sendable, Hashable {
         bySubject[request.change.subject] = request
     }
 
+    package mutating func change(_ change: (AgentRequest<Change>) -> AgentRequest<Change>) {
+        self = AgentRequests(bySubject.values.map(change))
+    }
+
     package mutating func drop(where isGone: (AgentRequest<Change>) -> Bool) {
         bySubject = bySubject.filter { !isGone($0.value) }
     }
