@@ -57,7 +57,7 @@ enum ReviewFindScenario {
         let window = try await s.openProject(repo)
 
         try await s.step("Choose View › Review") {
-            try s.user.choose("View", "Review", in: window)
+            try s.user.openReview(in: window)
         } expect: {
             _ = try s.ui.changedFileRow(file, in: window)
         }

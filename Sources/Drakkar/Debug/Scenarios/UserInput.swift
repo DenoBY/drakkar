@@ -50,6 +50,13 @@ struct UserInput {
         try Self.perform(item, action: action, in: window)
     }
 
+    func openReview(in window: NSWindow) throws(ScenarioCheckFailure) {
+        try choose("View", "Review", in: window)
+        let project = (window.windowController as? ProjectWindowController)?.project
+        let hidOpenPanel = project?.viewState.isChangesPanelOnScreen == false
+        if hidOpenPanel { try choose("View", "Review", in: window) }
+    }
+
     /// Validates `item` with its target in the window's responder chain and sends its action there.
     private static func perform(_ item: NSMenuItem, action: Selector, in window: NSWindow) throws(ScenarioCheckFailure)
     {

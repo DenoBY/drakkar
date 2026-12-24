@@ -108,7 +108,7 @@ enum ReviewDefinitionScenario {
         }
 
         try await s.step("Choose View › Review", within: .seconds(30)) {
-            try s.user.choose("View", "Review", in: window)
+            try s.user.openReview(in: window)
         } expect: {
             _ = try s.ui.changedFileRow(app, in: window)
             _ = try s.ui.changedFileRow(models, in: window)

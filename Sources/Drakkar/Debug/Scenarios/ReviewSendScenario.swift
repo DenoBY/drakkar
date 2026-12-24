@@ -55,7 +55,7 @@ enum ReviewSendScenario {
         }
         let review = try s.found(s.app.store.reviews?.store(for: project), "the project's review")
         try await s.step("Press ⌘4 (Review)") {
-            try s.user.choose("View", "Review", in: window)
+            try s.user.openReview(in: window)
         } expect: {
             _ = try s.ui.changedFileRow(file, in: window)
         }

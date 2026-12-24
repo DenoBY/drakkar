@@ -100,7 +100,7 @@ enum ServerReviewSendScenario {
             store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: pane.sessionID ?? "", agentID: pane.agentID))
         }
         try await s.step("Press ⌘4 (Review)", within: .seconds(30)) {
-            try s.user.choose("View", "Review", in: window)
+            try s.user.openReview(in: window)
         } expect: {
             _ = try s.ui.changedFileRow(file, in: window)
         }
@@ -143,7 +143,7 @@ enum ServerReviewSendScenario {
             try s.check(!shown.contains { $0.contains("wait") }, "the strip without it", got: "\(shown)")
         }
         try await s.step("Press ⌘4 (Review)") {
-            try s.user.choose("View", "Review", in: window)
+            try s.user.openReview(in: window)
         } expect: {
             _ = try s.ui.finishButton(in: window)
         }

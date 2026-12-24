@@ -308,7 +308,7 @@ enum MergedChildScenario {
             try s.check(project.workspace(of: tab) === child, "the tab of \(name) in front", got: "another")
         }
         try await s.step("Press ⌘4 (Review of \(name))", within: .seconds(30)) {
-            try s.user.choose("View", "Review", in: window)
+            try s.user.openReview(in: window)
         } expect: {
             try s.check(project.viewState.isChangesPanelShown, "the Changes panel", got: "hidden")
             // On once Review has read the commit the workspace is ahead with.

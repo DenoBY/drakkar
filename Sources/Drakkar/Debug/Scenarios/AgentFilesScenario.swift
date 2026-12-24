@@ -83,7 +83,7 @@ enum AgentFilesScenario {
         }
 
         try await s.step("Press ⌘4 (Review of the workspace)") {
-            try s.user.choose("View", "Review", in: window)
+            try s.user.openReview(in: window)
         } expect: {
             try s.check(project.viewState.isChangesPanelShown, "the Changes panel", got: "hidden")
             _ = try s.ui.label("SYNCED FILES", in: window)
@@ -250,7 +250,7 @@ enum AgentFilesScenario {
         s: ScenarioContext
     ) async throws {
         try await s.step("Press ⌘4 (Review of the workspace)", within: limit) {
-            try s.user.choose("View", "Review", in: window)
+            try s.user.openReview(in: window)
         } expect: {
             try s.check(project.viewState.isChangesPanelShown, "the Changes panel", got: "hidden")
             if let label { _ = try s.ui.label(label, in: window) }
@@ -319,7 +319,7 @@ enum AgentFilesScenario {
         }
 
         try await s.step("Press ⌘4 (Review of the workspace)", within: .seconds(30)) {
-            try s.user.choose("View", "Review", in: window)
+            try s.user.openReview(in: window)
         } expect: {
             try s.check(project.viewState.isChangesPanelShown, "the Changes panel", got: "hidden")
             _ = try s.ui.changedFileRow(file, in: window)
@@ -385,7 +385,7 @@ enum AgentFilesScenario {
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: locked) }
 
         try await s.step("Press ⌘4 (Review of the workspace)", within: .seconds(30)) {
-            try s.user.choose("View", "Review", in: window)
+            try s.user.openReview(in: window)
         } expect: {
             try s.check(project.viewState.isChangesPanelShown, "the Changes panel", got: "hidden")
             let row = try s.ui.agentFilesRow(in: window)
@@ -439,7 +439,7 @@ enum AgentFilesScenario {
         }
 
         try await s.step("Press ⌘4 (Review of the workspace)", within: .seconds(30)) {
-            try s.user.choose("View", "Review", in: window)
+            try s.user.openReview(in: window)
         } expect: {
             try s.check(project.viewState.isChangesPanelShown, "the Changes panel", got: "hidden")
             let row = try s.ui.agentFilesRow(in: window)
@@ -626,7 +626,7 @@ enum AgentFilesScenario {
         }
 
         try await s.step("Press ⌘4 (Review of the workspace)", within: .seconds(30)) {
-            try s.user.choose("View", "Review", in: window)
+            try s.user.openReview(in: window)
         } expect: {
             try s.check(project.viewState.isChangesPanelShown, "the Changes panel", got: "hidden")
             // On once Review has read the commit the workspace is ahead with.

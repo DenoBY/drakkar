@@ -1809,7 +1809,7 @@ enum SiteShotsScenario {
         let window = site.window
         try await showTab(of: .health, site, s: s)
         try await s.step("Choose View › Review", within: .seconds(30)) {
-            try s.user.choose("View", "Review", in: window)
+            try s.user.openReview(in: window)
         } expect: {
             try s.check(
                 site.project.viewState.isChangesPanelShown,

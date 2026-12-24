@@ -82,7 +82,7 @@ enum MergeSafetyScenario {
         }
 
         try await s.step("Press ⌘4 (Review of the workspace)", within: .seconds(30)) {
-            try s.user.choose("View", "Review", in: window)
+            try s.user.openReview(in: window)
         } expect: {
             try s.check(project.viewState.isChangesPanelShown, "the Changes panel", got: "hidden")
             // On once Review has read the commit the workspace is ahead with.
