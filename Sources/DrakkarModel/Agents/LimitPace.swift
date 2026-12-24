@@ -10,14 +10,7 @@ package struct LimitPace: Sendable, Hashable {
     package enum Window: Sendable, Hashable, CaseIterable {
         case fiveHour, week
 
-        package var label: String {
-            switch self {
-            case .fiveHour: "5h"
-            case .week: "week"
-            }
-        }
-
-        fileprivate var name: String {
+        package var name: String {
             switch self {
             case .fiveHour: "5-hour limit"
             case .week: "Weekly limit"
