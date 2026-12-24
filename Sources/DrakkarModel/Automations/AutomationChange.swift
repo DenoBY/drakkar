@@ -134,16 +134,14 @@ package struct AutomationTextChange: Sendable, Hashable, Codable {
     package var removed: [String]
 
     /// The texts are compared again before each step of a run.
-    private static let lineLimit = 2000
+    private static let searchedLines = 2000
 
-    package init?(path: String, from old: String, to new: String) {
+    package init(path: String, from old: String, to new: String) {
         self.path = path
         let lines = { (text: String) in
             text.isEmpty ? [] : text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
         }
-        let (was, now) = (lines(old), lines(new))
-        guard max(was.count, now.count) <= Self.lineLimit else { return nil }
-        (added, removed) = LineDiff.changes(from: was, to: now)
+        (added, removed) = LineDiff.changes(from: lines(old), to: lines(new), searchedLines: Self.searchedLines)
     }
 }
 

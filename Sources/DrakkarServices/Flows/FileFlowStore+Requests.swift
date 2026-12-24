@@ -19,12 +19,18 @@ extension FileFlowStore {
     package func ask(_ request: FlowRequest) throws(FlowStoreError) {
         let change = request.change
         if case .add(let line) = change.kind {
+            let replaced = loadedRequests()[change.subject]
             // Before the line is there, so it never works meanwhile.
             try changeRequests { $0.put(request) }
             do {
                 try saveLine(line, in: change.flow, approvedByUser: false, changedBy: .agent(request.author.agent))
             } catch {
-                try? changeRequests { $0.drop { $0 == request } }
+                let mustStayOff = (try? existingFlow(change.flow))?.line(change.line) != nil
+                if let replaced {
+                    try? changeRequests { $0.put(replaced) }
+                } else if !mustStayOff {
+                    try? changeRequests { $0.drop { $0 == request } }
+                }
                 throw error
             }
             return
@@ -72,11 +78,15 @@ extension FileFlowStore {
     }
 
     func changeRequests(_ change: (inout AgentRequests<FlowLineChange>) -> Void) throws(FlowStoreError) {
+        var updated = loadedRequests()
+        change(&updated)
+        guard updated != loadedRequests() else { return }
         do throws(VersionedFileError) {
-            requests = try requestsFile.change(change)
+            try requestsFile.write(updated)
         } catch {
             throw .writeFailed(path: requestsFile.url.path(percentEncoded: false), reason: ErrorText.of(error))
         }
+        requests = updated
     }
 
     func isAddition(_ id: String, in flow: String) -> Bool {

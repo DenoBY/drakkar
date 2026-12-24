@@ -37,6 +37,23 @@ struct FlowRequestsTests {
         #expect(await store(in: temp).load().awaitingApproval.isEmpty)
     }
 
+    @Test("A new line whose next save fails keeps waiting under the request before")
+    func failedSaveOfAnAddedLine() async throws {
+        let temp = try TempFolder()
+        let store = store(in: temp)
+        let skill = FlowLine(
+            id: "tabs",
+            title: "Tabs",
+            kind: .skill(FlowSkill(name: "tabs", when: "always", body: "Use tabs."))
+        )
+        let first = Self.request(.add(skill))
+        try await store.ask(first)
+        await #expect(throws: FlowStoreError.self) { try await store.ask(Self.request(.add(Self.rule))) }
+        let snapshot = await store.load()
+        #expect(snapshot.requests == [first.change.subject: first])
+        #expect(snapshot.isAwaitingApproval("tabs", in: Self.flow))
+    }
+
     @Test("A change of a line leaves its file until Allow, which writes it; one declined is forgotten")
     func change() async throws {
         let temp = try TempFolder()

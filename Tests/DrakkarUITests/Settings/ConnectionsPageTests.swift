@@ -392,6 +392,9 @@ struct ConnectionsPageTests {
                 .init("header Authorization Bearer ${MINE}", in: .removed), .init("secret MINE", in: .removed),
             ]
         )
+        var removedByHand = shown(http("A"), over: http("A"), .save(http("A")))
+        removedByHand.entry.current = nil
+        #expect(ConnectionsPage.requestRows(of: removedByHand).map(\.group) == [.added, .added, .added])
         let deletion = shown(nil, over: http("A"), .delete)
         #expect(ConnectionsPage.requestRows(of: deletion).isEmpty)
         #expect(ConnectionsPage.requestNote(of: deletion) == "The values of its secrets go once its Undo ends")

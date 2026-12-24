@@ -233,6 +233,15 @@ struct AutomationRequestsTests {
         try Data("Other.".utf8).write(to: file)
         let entry = await store.list().first
         #expect(entry?.allowRequest != nil && entry?.asked == nil)
+
+        let automation = try #require(entry?.automation)
+        let later = [write("Agent's.", to: "PROMPT.md")]
+        let asked = try #require(
+            try await store.ask(made.slug, settings: automation, files: later, by: Self.asker).asked
+        )
+        #expect(!asked.isNew)
+        #expect(try await store.declineRequest(asked.id, in: made.slug) == nil)
+        #expect(try prompt(of: made.slug) == "Other.")
     }
 
     @Test("A renamed connection's tools take the new name in what waits, under the same request")

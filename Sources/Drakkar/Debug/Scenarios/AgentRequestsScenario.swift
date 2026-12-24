@@ -25,6 +25,7 @@ enum AgentRequestsScenario {
             "Sources/DrakkarState/Notices/AppNotices+WorkspaceRequests.swift",
             "Sources/DrakkarHost/Tools/FlowTools.swift",
             "Sources/DrakkarModel/Automations/ConnectionRequest.swift",
+            "Sources/DrakkarServices/Connections/ConnectionsConfig+Requests.swift",
             "Sources/DrakkarState/Automations/ConnectionsStore+Requests.swift",
             "Sources/DrakkarHost/Tools/ConnectionTools.swift",
             "Sources/DrakkarHost/Connections/EngineConnections.swift",

@@ -35,10 +35,8 @@ extension FileAutomationStore {
         guard let current = row.entry.automation, let contents = row.contents else {
             throw .refused(reason: row.entry.brokenReason ?? "\(slug) can't be read.")
         }
+        if row.entry.asked?.isNew == true { return try write(settings, files, in: row, contents, by: asker) }
         let waiting = requests.read()[current.id]
-        if waiting?.change.isAddition == true {
-            return try write(settings, files, in: row, contents, by: asker)
-        }
         var edit = AutomationEdit()
         if case .save(let before)? = waiting?.change.kind { edit = before }
         for case .delete(let path) in files where !contents.laying(edit).holdsAnything(at: path) {

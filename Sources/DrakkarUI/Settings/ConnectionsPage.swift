@@ -296,10 +296,14 @@ package enum ConnectionsPage {
 
     static func requestRows(of shown: ShownConnectionRequest) -> [AllowRow] {
         guard let proposed = shown.proposed else { return [] }
-        let known = Set(([shown.entry.allowed].compactMap(\.self) + [proposed]).flatMap(runs(of:)).map(\.text))
-        let overwrittenHandEdit = (shown.entry.current.map(runs(of:)) ?? []).filter { !known.contains($0.text) }
+        let was = shown.entry.allowed.map(runs(of:)) ?? []
+        let byHand = shown.entry.current.map(runs(of:)) ?? []
+        let now = runs(of: proposed)
+        let undoneByHand = now.filter { was.contains($0) && !byHand.contains($0) }
+        let writtenByHand = byHand.filter { !was.contains($0) && !now.contains($0) }
         return rows(from: shown.entry.allowed, to: proposed)
-            + overwrittenHandEdit.map { AllowRow($0.text, in: .removed) }
+            + undoneByHand.map { AllowRow($0.text, in: .added) }
+            + writtenByHand.map { AllowRow($0.text, in: .removed) }
     }
 
     static func requestNote(of shown: ShownConnectionRequest) -> String? {

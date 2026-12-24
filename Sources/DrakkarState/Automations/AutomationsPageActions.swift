@@ -124,7 +124,8 @@ package final class AutomationsPageActions {
     package func allow(_ asked: AutomationAsked, of entry: AutomationEntry) {
         writes.perform { [self] in
             try await automations.allow(asked, of: entry)
-            tellAllowed(entry)
+            let stillWaitsForAllow = automations.entry(slug: entry.slug)?.allowRequest != nil
+            if !stillWaitsForAllow { tellAllowed(entry) }
         }
     }
 

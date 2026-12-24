@@ -24,7 +24,8 @@ extension AutomationsStore: AgentRequestPlace {
     package func allow(_ asked: AutomationAsked, of entry: AutomationEntry) async throws {
         let home = try home(ofRow: entry.slug)
         try await answering(home) { () async throws(AutomationStoreError) in
-            _ = try await home.store.allowRequest(asked.id, in: home.slug, shown: entry.hash ?? "")
+            let allowed = try await home.store.allowRequest(asked.id, in: home.slug, shown: entry.hash ?? "")
+            await noteUsersOwn(allowed, in: home)
         }
     }
 

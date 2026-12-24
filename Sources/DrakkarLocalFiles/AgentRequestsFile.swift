@@ -37,15 +37,11 @@ package struct AgentRequestsFile<Change: AgentRequestChange>: Sendable {
         try file.replace(with: Stored(requests: sorted))
     }
 
-    @discardableResult
-    package func change(_ change: (inout AgentRequests<Change>) -> Void) throws(VersionedFileError)
-        -> AgentRequests<Change>
-    {
+    package func change(_ change: (inout AgentRequests<Change>) -> Void) throws(VersionedFileError) {
         let was = read()
         var changed = was
         change(&changed)
         if changed != was { try write(changed) }
-        return changed
     }
 
     package var file: VersionedFile<Stored> {

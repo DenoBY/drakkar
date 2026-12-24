@@ -599,23 +599,17 @@ package final class AutomationsStore {
         shown: String?,
         edits: [AutomationFolderEdit]
     ) async throws(AutomationActionError) -> AutomationEntry {
-        guard let services else { throw .noSuchAutomation }
+        guard services != nil else { throw .noSuchAutomation }
         let home = try home(ofRow: slug)
         do throws(AutomationStoreError) {
             var entry = try await home.store.edit(home.slug, shown: shown, edits: edits)
             if let server = home.server {
-                // The user's own save: no news to them on that server either.
-                if let id = entry.automation?.id, let request = entry.allowRequest {
-                    await noteTold(id, hash: request.hash, on: home.host)
-                }
+                await noteUsersOwn(entry, in: home)
                 await reloadServer(server)
                 entry.slug = slug
                 return self.entry(slug: slug) ?? entry
             }
-            // The user's own save: its version is no news to them, even if it keeps waiting.
-            if let id = entry.automation?.id, let request = entry.allowRequest {
-                await noteTold(id, hash: request.hash, services: services)
-            }
+            await noteUsersOwn(entry, in: home)
             await refresh()
             return entry
         } catch {
@@ -849,6 +843,16 @@ package final class AutomationsStore {
                 from: origin.source,
                 in: origin.window
             )
+        }
+    }
+
+    /// A version the user made is no news to them, even if it keeps waiting.
+    func noteUsersOwn(_ entry: AutomationEntry, in home: AutomationHome) async {
+        guard let id = entry.automation?.id, let request = entry.allowRequest else { return }
+        if home.server != nil {
+            await noteTold(id, hash: request.hash, on: home.host)
+        } else if let services {
+            await noteTold(id, hash: request.hash, services: services)
         }
     }
 
