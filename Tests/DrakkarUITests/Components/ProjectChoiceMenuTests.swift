@@ -38,6 +38,19 @@ struct ProjectChoiceListTests {
         #expect(none.rows.first?.name == "No project")
     }
 
+    @Test("All projects stands over the projects of several, and the filter leaves it")
+    func allProjectsFirst() {
+        var list = ProjectChoiceList(
+            mode: .multiple(header: "BOUND TO"),
+            projects: Self.projects(),
+            pinned: ProjectChoice(id: "*", name: "All projects")
+        )
+        #expect(list.rows.map(\.name) == ["All projects"] + Self.names)
+        list.filter("shop")
+        #expect(list.rows.map(\.name) == ["All projects", "Shop"])
+        #expect(list.chosen?.name == "Shop")
+    }
+
     @Test("The filter keeps names holding it, case aside; No project stays, the first match lit")
     func filter() {
         var several = Self.several()

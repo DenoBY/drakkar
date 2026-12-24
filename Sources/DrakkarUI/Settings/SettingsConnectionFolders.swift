@@ -294,6 +294,10 @@ extension SettingsModel {
         ask(connectionActions.toggleBinding(project: root, of: target))
     }
 
+    func toggleAllProjects(of target: ConnectionBindingChange.Target) {
+        ask(connectionActions.toggleAllProjects(of: target))
+    }
+
     /// Binds a folder or a connection as `binding` says; when that stops automations, it asks first.
     func bind(_ target: ConnectionBindingChange.Target, to binding: ConnectionBinding) {
         ask(connectionActions.bind(target, to: binding))

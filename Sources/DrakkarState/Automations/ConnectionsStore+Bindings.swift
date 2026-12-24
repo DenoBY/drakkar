@@ -51,7 +51,7 @@ extension ConnectionsStore {
         let change = ConnectionBindingChange(
             target: target,
             binding: binding,
-            names: bindingNames(of: binding),
+            names: sentenceNames(of: binding),
             was: was,
             stopped: stopped
         )
@@ -95,8 +95,9 @@ extension ConnectionsStore {
     }
 
     /// The names of the projects `binding` holds, as the page lists them: in the order of the tabs, a project not open
-    /// by its folder's name.
+    /// by its folder's name; for all projects, their one name.
     package func bindingNames(of binding: ConnectionBinding) -> [String] {
+        guard !binding.allProjects else { return [Self.allProjectsName] }
         let open = (app?.windowsApp.projects ?? []).compactMap {
             ConnectionReach.key(Self.projectPath(of: $0.project.root))
         }
@@ -106,6 +107,14 @@ extension ConnectionsStore {
         }
         return projects.map(projectName(at:))
     }
+
+    /// ``bindingNames(of:)`` within a sentence: `Agents of every project`.
+    package func sentenceNames(of binding: ConnectionBinding) -> [String] {
+        binding.allProjects ? [Self.everyProject] : bindingNames(of: binding)
+    }
+
+    package static let allProjectsName = "All projects"
+    package static let everyProject = "every project"
 
     /// What the page calls Scratch.
     package static let scratchName = "Scratch"

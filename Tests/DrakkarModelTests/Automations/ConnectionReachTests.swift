@@ -100,6 +100,54 @@ struct ConnectionReachTests {
         #expect(!shown.reaches(folder: "ops", as: primrose))
     }
 
+    @Test("Bound to all projects: every project's agents and automations get it, no agent files into such a folder")
+    func allProjects() {
+        var shown = snapshot()
+        let all = ConnectionBinding(projects: [Self.shop], allProjects: true)
+        shown.bindings = shown.bindings.binding(connection: "tracker", to: all).binding(folder: "primrose", to: all)
+        for project in [Self.primrose, Self.shop, Self.drakkar, "/added/later"] {
+            for name in ["tracker", "primrose.landing", "primrose.DB_PASSWORD"] {
+                #expect(shown.reaches(name, as: .agent(.project(project))), "\(name) \(project)")
+                #expect(shown.reaches(name, as: .project(project)), "\(name) \(project)")
+            }
+            #expect(!shown.reaches("DEPLOY_TOKEN", as: .agent(.project(project))))
+            #expect(!shown.reaches(folder: "primrose", as: .filing(project)))
+        }
+        #expect(shown.reaches(folder: "primrose", as: .everything))
+        #expect(all.setting(allProjects: false) == ConnectionBinding(projects: [Self.shop]))
+        #expect(all.keyed == all)
+    }
+
+    @Test("An agent of a project uses a connection of all projects but neither changes, deletes nor adds to it")
+    func allProjectsAreTheUsersToChange() {
+        var shown = snapshot()
+        let all = ConnectionBinding(allProjects: true)
+        shown.bindings = shown.bindings.binding(connection: "tracker", to: all).binding(folder: "primrose", to: all)
+        let rules = ConnectionToolRules(snapshot: shown, caller: .project(Self.primrose)) { $0.lowercased() }
+        #expect(rules.reaches("tracker"))
+        #expect(throws: AutomationToolRefusal.self) { try rules.checkOwn("tracker") }
+        #expect(throws: AutomationToolRefusal.self) { try rules.deleted(["name": "tracker"]) }
+        let added: [String: JSONValue] = ["name": "NEW_TOKEN", "kind": "secret", "folder": "primrose"]
+        let refusal = #expect(throws: AutomationToolRefusal.self) { try rules.saveRequest(added) }
+        #expect(refusal?.message.hasPrefix("primrose is a folder of every project: only the user adds to it") == true)
+    }
+
+    @Test("Two secrets of one name clash for the projects both reach: all of them, or the other's when one is for all")
+    func allProjectsClash() {
+        var shown = snapshotOfSameNames()
+        let all = ConnectionBinding(allProjects: true)
+        shown.bindings = shown.bindings.binding(connection: "ZABBIX_TOKEN", to: all)
+        #expect(
+            shown.envClashes(of: "ZABBIX_TOKEN").first?.binding == ConnectionBinding(projects: [Self.primrose])
+        )
+        #expect(
+            shown.envClashes(of: "primrose.ZABBIX_TOKEN").first?.binding
+                == ConnectionBinding(projects: [Self.primrose])
+        )
+        shown.bindings = shown.bindings.binding(folder: "primrose", to: all)
+        #expect(shown.envClashes(of: "ZABBIX_TOKEN").first?.binding == all)
+    }
+
     @Test("Bindings follow renames of connections and of their folder")
     func renames() {
         let bindings = snapshot().bindings.renamed(
@@ -127,7 +175,7 @@ struct ConnectionReachTests {
         let shown = snapshotOfSameNames()
         let clashes = shown.envClashes(of: "ZABBIX_TOKEN")
         #expect(clashes.map(\.other) == ["primrose.ZABBIX_TOKEN"])
-        #expect(clashes.first?.projects == [Self.primrose])
+        #expect(clashes.first?.binding == ConnectionBinding(projects: [Self.primrose]))
         #expect(clashes.first?.scratch == true)
         #expect(shown.envClashes(of: "DEPLOY_TOKEN").isEmpty)
 
@@ -166,6 +214,9 @@ struct ConnectionReachTests {
         #expect(binding.words == [Self.primrose, Self.shop])
         let again = try JSONDecoder().decode(ConnectionBinding.self, from: JSONEncoder().encode(binding))
         #expect(again == binding)
+        let all = ConnectionBinding(projects: [Self.shop], allProjects: true)
+        #expect(all.words == ["*", Self.shop])
+        #expect(ConnectionBinding(words: all.words) == all)
         let old = ConnectionBinding(words: ["relative", "scratch", Self.shop])
         #expect(old == ConnectionBinding(projects: [Self.shop]))
         let file = #"{"folders":{"ops":["scratch"]},"connections":{"tracker":["scratch",""# + Self.shop + #""]}}"#

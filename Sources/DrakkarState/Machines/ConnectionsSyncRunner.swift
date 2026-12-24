@@ -397,13 +397,14 @@ package final class ConnectionsSyncRunner {
         }
     }
 
-    /// Who `connection` goes to on the machine `hostId`: the places there of its projects; `nil` when it is bound and
-    /// none of them is there.
+    /// Who `connection` goes to on the machine `hostId`: the places there of its projects, or every project there;
+    /// `nil` when it is bound and none of them is there.
     private func binding(of connection: SyncedConnection, on hostId: HostID) -> ConnectionBinding? {
         let bound = connection.binding
         guard !bound.isEmpty else { return bound }
         let places = ConnectionBinding(
-            projects: bound.projects.sorted().compactMap { delegate?.placeRoot(ofProjectAt: $0, on: hostId) }
+            projects: bound.projects.sorted().compactMap { delegate?.placeRoot(ofProjectAt: $0, on: hostId) },
+            allProjects: bound.allProjects
         )
         return places.isEmpty ? nil : places
     }

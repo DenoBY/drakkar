@@ -199,6 +199,11 @@ struct ConnectionActionsTests {
         let own = ConnectionBinding(projects: [drakkar])
         #expect(await eventually { store.snapshot.bindings.folder("primrose") == own })
         #expect(actions.bind(.folder("primrose"), to: own) == nil)
+        #expect(actions.toggleAllProjects(of: .folder("primrose")) == nil)
+        #expect(await eventually { store.snapshot.bindings.folder("primrose").allProjects })
+        #expect(store.bindingNames(of: store.snapshot.binding(of: "primrose.API_KEY")) == ["All projects"])
+        #expect(actions.toggleAllProjects(of: .folder("primrose")) == nil)
+        #expect(await eventually { store.snapshot.bindings.folder("primrose") == own })
 
         let question = actions.bind(.folder("primrose"), to: ConnectionBinding(projects: [primrose]))
         #expect(

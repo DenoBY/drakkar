@@ -311,6 +311,12 @@ package struct ConnectionActions {
         return bind(target, to: was.setting(project: root, to: !was.includes(.project(root), by: ConnectionReach.key)))
     }
 
+    /// The projects `target` is bound to stay as they were, to come back to.
+    package func toggleAllProjects(of target: ConnectionBindingChange.Target) -> ConnectionBindQuestion? {
+        let was = store.binding(of: target)
+        return bind(target, to: was.setting(allProjects: !was.allProjects))
+    }
+
     /// Binds a folder or a connection as `binding` says, unless that stops automations of other projects.
     ///
     /// - Returns: The question to ask first; `nil` once the binding started or nothing changes.
@@ -330,7 +336,7 @@ package struct ConnectionActions {
         return ConnectionBindQuestion(
             target: target,
             binding: binding,
-            names: store.bindingNames(of: binding),
+            names: store.sentenceNames(of: binding),
             count: count,
             users: users(stopped)
         )

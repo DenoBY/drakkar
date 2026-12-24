@@ -171,6 +171,20 @@ struct ConnectionsPageTests {
         #expect(ConnectionBindingWords.folder(names: [], keptFromScratch: ["A_KEY"]).quiet != nil)
     }
 
+    @Test("Bound to all projects, the words say every project and that later ones get it; a secret, that they read it")
+    func everyProjectWords() {
+        let every = [ConnectionsStore.everyProject]
+        #expect(
+            ConnectionBindingWords.call(key: nil, names: every)
+                == "Agents of every project and Scratch call it through Drakkar with connection_call. Projects added "
+                + "later get it too."
+        )
+        let secret = ConnectionBindingWords.secret(env: "NPM_TOKEN", names: every).line
+        #expect(secret.hasPrefix("Agents of every project and Scratch start with $NPM_TOKEN in their environment and"))
+        #expect(secret.contains("can read it") && secret.hasSuffix("Projects added later get it too."))
+        #expect(ConnectionBindingWords.folder(names: every).quiet?.hasPrefix("Projects added later get it too") == true)
+    }
+
     @Test("Two secrets of one variable: a line for the projects bound to both, and one for Scratch")
     func clashWords() {
         #expect(
@@ -502,11 +516,12 @@ struct ConnectionFoldersListTests {
             ConnectionFolderProject(path: "/p/shop", name: "Shop"),
             ConnectionFolderProject(path: "/p/drakkar", name: "Drakkar"),
         ]
-        let choices = SettingsConnectionsPage.boundChoices(
+        let (choices, all) = SettingsConnectionsPage.boundChoices(
             projects: projects,
             binding: ConnectionBinding(projects: ["/p/shop"]),
             folder: ConnectionBinding(projects: ["/p/primrose/"])
         )
+        #expect(all?.name == "All projects" && all?.isTicked == false && all?.isEnabled == true)
         #expect(choices.map(\.name) == ["Primrose", "Shop", "Drakkar"])
         #expect(choices.map(\.id) == ["/p/primrose", "/p/shop", "/p/drakkar"])
         let primrose = choices.first { $0.name == "Primrose" }
@@ -514,6 +529,18 @@ struct ConnectionFoldersListTests {
         #expect(primrose?.hint == "From folder: move it out to drop Primrose")
         #expect(choices.first { $0.name == "Shop" }?.hint == nil)
         #expect(choices.filter(\.isTicked).map(\.name) == ["Primrose", "Shop"])
+    }
+
+    @Test("BOUND TO with All projects ticked: every project ticked and grey; from the folder, All projects grey too")
+    func boundChoicesOfAllProjects() {
+        let projects = [ConnectionFolderProject(path: "/p/shop", name: "Shop")]
+        let every = ConnectionBinding(allProjects: true)
+        let own = SettingsConnectionsPage.boundChoices(projects: projects, binding: every, folder: nil)
+        #expect(own.pinned?.isTicked == true && own.pinned?.isEnabled == true)
+        #expect(own.projects.allSatisfy { $0.isTicked && !$0.isEnabled })
+        let given = SettingsConnectionsPage.boundChoices(projects: projects, binding: .none, folder: every)
+        #expect(given.pinned?.isTicked == true && given.pinned?.isEnabled == false)
+        #expect(given.pinned?.note == "from folder")
     }
 
     @Test("BOUND TO lists the open projects in tab order, then every other known one and the bound closed ones A–Z")

@@ -61,7 +61,7 @@ package struct ConnectionToolRules: Sendable {
         caller == .scratch ? .everything : .agent(caller)
     }
 
-    /// The folders it may file into: those bound to no one or to its project; all of them for Scratch.
+    /// The folders it may file into: those bound to no one or to its project, not to all; all of them for Scratch.
     package var folderReach: ConnectionReach {
         guard case .project(let key) = caller else { return .everything }
         return .filing(key)
@@ -285,11 +285,11 @@ package struct ConnectionToolRules: Sendable {
             throw AutomationToolRefusal("There is no connection \(from) to rename: connection_list shows them.")
         }
         if let name, let named = ConnectionName.folder(of: name), !snapshot.reaches(folder: named, as: folderReach) {
-            throw AutomationToolRefusal("\(Self.foreignFolder(named)) Choose another folder.")
+            throw AutomationToolRefusal("\(closedFolder(named)) Choose another folder.")
         }
         let target = target(of: folder)
         if let target: String? = target, let target, !snapshot.reaches(folder: target, as: folderReach) {
-            throw AutomationToolRefusal("\(Self.foreignFolder(target)) Choose another folder.")
+            throw AutomationToolRefusal("\(closedFolder(target)) Choose another folder.")
         }
         try checkBinding(renamedFrom: renamedFrom, name: name, target: target)
     }
@@ -353,9 +353,11 @@ package struct ConnectionToolRules: Sendable {
         }
     }
 
-    /// Why a folder bound to another project is closed to the caller, naming nothing in it.
-    private static func foreignFolder(_ folder: String) -> String {
-        "\(folder) is a folder of another project, which you, the agent, can't see or change."
+    /// Why a folder is closed to the caller, naming nothing in it.
+    private func closedFolder(_ folder: String) -> String {
+        snapshot.bindings.folder(folder).allProjects
+            ? "\(folder) is a folder of every project: only the user adds to it, in Settings › Connections."
+            : "\(folder) is a folder of another project, which you, the agent, can't see or change."
     }
 
     /// Takes `new_name` out of the arguments; a rename leaves `name` holding the new name.
