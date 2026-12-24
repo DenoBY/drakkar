@@ -141,6 +141,29 @@ struct WorkspaceSettingsFormTests {
         #expect(form.sharing == .committed)
     }
 
+    @Test("What waits for the first read runs once, after it, with the suggestions there; later it runs at once")
+    func onceRead() async throws {
+        let folder = try TempFolder()
+        _ = try folder.write("notes", to: "CLAUDE.md")
+        let held = HeldSettings()
+        let project = await Harness(root: folder.url, workspaceSettings: held).open()
+        let preset = try #require(project.agents.presets.first?.path)
+        held.holdMatches(of: preset)
+        let form = WorkspaceSettingsForm(project: project)
+        #expect(await eventually { held.holdsMatches })
+
+        var ran: [String] = []
+        form.onceRead { ran.append("first, \(form.disk.facts.presets.isEmpty ? "unread" : "read")") }
+        form.onceRead { ran.append("second, \(form.disk.facts.presets.isEmpty ? "unread" : "read")") }
+        #expect(ran.isEmpty && !form.hasRead)
+
+        held.releaseMatches()
+        await form.firstRead()
+        #expect(ran == ["second, read"])
+        form.onceRead { ran.append("later") }
+        #expect(ran == ["second, read", "later"])
+    }
+
     @Test("A read of what the copy list finds that ends after a later one is dropped: the later read has the last word")
     func latestFactsRead() async throws {
         let folder = try TempFolder()

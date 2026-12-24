@@ -157,6 +157,13 @@ struct WorkspaceFilesPart: View {
     }
 
     private func add(shared: Bool, at anchor: NSView?) {
+        guard form.hasRead else {
+            form.onceRead { [weak anchor] in
+                guard let anchor, anchor.window != nil else { return }
+                add(shared: shared, at: anchor)
+            }
+            return
+        }
         // On one machine the agent's suggestion of the shared files goes there too: the list is one.
         let common = shared || !isSplit ? machines.sharedSuggestions : []
         let own = shared ? [] : form.suggestions
