@@ -24,12 +24,10 @@ struct ConnectionSecretLeakTests {
 
     private static let box = Connection(name: "ops.box", kind: .ssh(SSHServer(host: "h", user: "u", key: .stored)))
 
-    @Test("No value reaches a client: not in an answer, an error, an event or the log")
+    @Test("No value reaches a client: not in an answer, an error, an event or the log", .replacesLogBackend)
     func noValueLeaves() async throws {
         let lines = KeptLog()
-        let installed = LogBackends.installed
         LogBackends.install(lines)
-        defer { LogBackends.install(installed) }
         let refusing = try await FakeHTTPServer { request in
             FakeHTTPServer.Response(status: 401, body: "bad key: \(request.headers["authorization"] ?? "")")
         }

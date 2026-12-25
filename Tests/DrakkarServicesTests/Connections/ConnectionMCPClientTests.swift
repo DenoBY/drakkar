@@ -506,7 +506,7 @@ struct ConnectionMCPClientTests {
 
     // MARK: - Secrets stay in Keychain
 
-    @Test func aSecretReachesNeitherAFileNorALogNorAPrintout() async throws {
+    @Test(.replacesLogBackend) func aSecretReachesNeitherAFileNorALogNorAPrintout() async throws {
         let started = Date.now
         // What the app logs reaches the system log through the backend its composition root installs.
         LogBackends.install(DarwinLogBackend(file: nil))
