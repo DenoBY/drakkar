@@ -224,7 +224,7 @@ package final class SettingsModel {
 
     /// Looks up the agents' programs again, for the Agents page.
     func checkAgents() {
-        for agent in AgentKind.agents {
+        for agent in AgentKind.offered {
             Task {
                 let check = await app.locateAgent(agent)
                 programs[agent] = check

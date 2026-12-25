@@ -72,7 +72,7 @@ extension WorkspacesSidebar {
                 project?.tabState.resume(session, in: workspace)
             }
         }
-        for kind in AgentKind.agents + [.shell] {
+        for kind in AgentKind.offered + [.shell] {
             add("New \(kind.name) tab", kind) { [weak project, weak workspace] in
                 guard let workspace else { return }
                 project?.tabState.openNewTab(kind, in: workspace)

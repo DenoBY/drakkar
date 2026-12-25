@@ -43,7 +43,8 @@ struct EditGuardTests {
     /// The host's answer to the hook `body` of an agent whose scope is `scope`: Claude Code's refusal, `nil` when the
     /// edit may go ahead.
     static func reply(to body: Data, scope: AgentEditScope, writable: [URL]) -> [UInt8]? {
-        guard let hook = try? ClaudeHookReader.parse(hook: [UInt8](body), agentID: "pane-1"), let edit = hook.edit,
+        guard let hook = try? ClaudeHookReader.parse(hook: [UInt8](body), agentID: "pane-1"),
+            let edit = hook.edits.first,
             let reason = EditScopeCheck.refusal(ofEditing: edit.path, cwd: edit.cwd, scope: scope, writable: writable)
         else { return nil }
         return ClaudeHookReader.editRefusal(reason)

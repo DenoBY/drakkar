@@ -82,9 +82,9 @@ extension AppStore {
     }
 
     /// Plays what an agent's status line reported, as the host tells it.
-    func playUsage(_ usage: AgentUsage, ofAgent agentID: String?) {
-        feed().host?.play(DrakkarProtocol.AgentNotice.usage(agentID: agentID, usage))
-        agentRuns.noteUsage(usage, ofAgent: agentID)
+    func playUsage(_ usage: AgentUsage, by agent: AgentKind = .claude, ofAgent agentID: String?) {
+        feed().host?.play(DrakkarProtocol.AgentNotice.usage(agentID: agentID, agent: agent, usage))
+        agentRuns.noteUsage(usage, by: agent, ofAgent: agentID)
     }
 
     private func feed() -> HookFeed {

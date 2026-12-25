@@ -90,7 +90,7 @@ struct LiveClaudeAgentTests {
             case .agentNotice(.event(let told), _):
                 #expect(told.paneID == "pane-live" && told.sessionID == session)
                 if let status = told.status { statuses.append(status) }
-            case .agentNotice(.usage(_, let told), _): usage = told
+            case .agentNotice(.usage(_, _, let told), _): usage = told
             case .agentNotice(.turn, _): break
             default: Issue.record("An agent's notice \(body.kind) does not read")
             }

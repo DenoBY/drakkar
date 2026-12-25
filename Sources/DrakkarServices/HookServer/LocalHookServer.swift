@@ -101,7 +101,7 @@ package actor LocalHookServer: HookServer {
             throw .listenFailed(reason: Self.reason(of: error))
         }
         let handler = HookRequestHandler(
-            gate: HookGate(token: token, routes: receiver.routes),
+            gate: HookGate(token: token, routes: receiver.routes, agents: receiver.agents),
             receiver: receiver,
             unexpandedMCPHeaders: unexpandedSink
         )

@@ -72,13 +72,13 @@ struct HookReading: Sendable {
             return HookReceipt(answer: .badRequest)
         }
         var receipt = await engine.takeHook(input, of: request, receivedAt: receivedAt)
-        receipt.edit = input.edit
+        receipt.edits = input.edits
         let read = receipt
         if let context = await engine.startContext(of: read, request) {
             receipt.answer = .json(context)
         }
-        if request.agentID != nil, let note = moveNote(of: receipt) {
-            receipt.answer = .json(HostAgents.contextOutput(note, at: .prompt, of: request.agent, in: adapters))
+        if request.agentID != nil, let reader = adapters[request.agent]?.hookReader, let note = moveNote(of: receipt) {
+            receipt.answer = .json(reader.contextOutput(note, at: .prompt))
             receipt.reply = .context
         }
         return receipt
@@ -101,20 +101,19 @@ struct HookReading: Sendable {
         return moveNotes.take(prompt.sessionID, log: log)
     }
 
-    /// The receipt of a read hook with its answer: the agent's refusal of a file edit outside the scope of the pane's
+    /// The receipt of a read hook with its answer: the agent's refusal of an edit of any file outside the scope of the pane's
     /// place, as it is now (``EditScopes``); the receipt as it was for any other hook, and an agent placed nowhere.
     private func answer(_ receipt: HookReceipt, to request: HookRequest) async -> HookReceipt {
-        guard let edit = receipt.edit, let workspace = request.agentID.flatMap(places.workspace(of:)),
-            let scope = await editScopes.scope(of: workspace),
-            let reason = EditScopeCheck.refusal(
-                ofEditing: edit.path,
-                cwd: edit.cwd,
-                scope: scope,
-                writable: alwaysWritable
-            )
+        guard !receipt.edits.isEmpty, let reader = adapters[request.agent]?.hookReader,
+            let workspace = request.agentID.flatMap(places.workspace(of:)),
+            let scope = await editScopes.scope(of: workspace)
         else { return receipt }
+        let reasons = receipt.edits.lazy.compactMap { edit in
+            EditScopeCheck.refusal(ofEditing: edit.path, cwd: edit.cwd, scope: scope, writable: alwaysWritable)
+        }
+        guard let reason = reasons.first else { return receipt }
         var answered = receipt
-        answered.answer = .json(HostAgents.editRefusal(reason, of: request.agent, in: adapters))
+        answered.answer = .json(reader.editRefusal(reason))
         return answered
     }
 }

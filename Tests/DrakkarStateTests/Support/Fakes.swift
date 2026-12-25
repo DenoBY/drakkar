@@ -1202,6 +1202,7 @@ struct Harness {
 
     /// - Parameters:
     ///   - repository: What the fake git describes.
+    ///   - agent: The agent the store and this Mac's host run, besides Claude Code.
     ///   - root: A real folder to open instead of a made-up one.
     ///   - client: Git to use instead of the fake, such as the real one on `root`.
     ///   - flowStore: The flows; none by default.
@@ -1213,6 +1214,7 @@ struct Harness {
     ///   - fileWatcher: Follows the disk; nothing ever changes by default.
     ///   - hookServer: Takes the agents' hooks; one that never loses its port by default.
     ///   - writeHookSettings: Writes the hook files for an endpoint; writes nothing by default.
+    ///   - writeFakeHooks: The same for the tests' own agent.
     ///   - workspaceFiles: Tells what new workspaces miss; git on the disk by default.
     ///   - asksFirstWorkspaceSetup: Whether the first New workspace asks "Set up workspaces for …?".
     ///   - probe: Finds servers among background shells instead of ``serverProbe``, such as the real one.
@@ -1236,6 +1238,7 @@ struct Harness {
     ///     data folder from the start: the host outlives its test, and each watch holds a folder and its parents open.
     init(
         repository: FakeRepository = FakeRepository(),
+        agent: AgentUnderTest = .claude,
         root: URL? = nil,
         client: (any GitClient)? = nil,
         flowStore: (any FlowStore)? = nil,
@@ -1247,6 +1250,7 @@ struct Harness {
         writeHookSettings: @escaping @Sendable (HookEndpoint) throws -> HookFiles = { _ in
             HookFiles(settings: URL(filePath: "/hooks.json"))
         },
+        writeFakeHooks: @escaping @Sendable (HookEndpoint) throws -> Void = { _ in },
         workspaceFiles: (any WorkspaceFileTools)? = nil,
         asksFirstWorkspaceSetup: Bool = false,
         probe: (any ServerProbe)? = nil,
@@ -1280,6 +1284,7 @@ struct Harness {
         worktrees.creationNotes.withLock { $0 = notes }
         let host = LocalHost.inProcess(
             hooks: hooks,
+            agent: agent,
             terminals: terminals,
             turnTimings: turns,
             serverProbe: probe ?? serverProbe,
@@ -1313,9 +1318,10 @@ struct Harness {
                     )
             ),
             worktrees: worktrees,
-            adapters: AgentAdapterSet([
-                ClaudeAdapter(locator: locator, writeHookFiles: { endpoint, _ in try writeHookSettings(endpoint) })
-            ]),
+            adapters: AgentAdapterSet(
+                [ClaudeAdapter(locator: locator, writeHookFiles: { endpoint, _ in try writeHookSettings(endpoint) })]
+                    + agent.ownMacAdapters(writeFiles: writeFakeHooks)
+            ),
             hookServer: hookServer,
             sessions: sessions,
             settings: settings,

@@ -18,6 +18,7 @@ protocol QueuedHookReceiver: HookReceiver {
 
 extension QueuedHookReceiver {
     var routes: Set<HookRoute> { HookRoute.withShim }
+    var agents: Set<AgentKind> { Set(AgentKind.agents) }
 
     func queueHook(_ request: HookRequest) -> HookOrder.Pending<HookAnswer> {
         switch request.route {

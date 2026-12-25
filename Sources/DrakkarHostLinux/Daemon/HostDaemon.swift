@@ -219,7 +219,8 @@ package actor HostDaemon: HostDaemonControl {
             hooks = await HookListener.start(
                 keptIn: try folder.machineStateFolder() + "/hooks.json",
                 log: log,
-                routes: engine.hookRoutes
+                routes: engine.hookRoutes,
+                agents: engine.hookAgents
             ) {
                 let pending = engine.queueHook($0)
                 if traced { hookLog.info("hook queued: \($0.route) \($0.body.count) bytes") }

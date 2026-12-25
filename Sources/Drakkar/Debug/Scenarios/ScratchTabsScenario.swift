@@ -112,7 +112,7 @@ enum ScratchTabsScenario {
             usage.model = "Opus 5.6"
             usage.effort = "high"
             usage.context = AgentUsage.Context(usedTokens: 220_000, windowSize: 1_000_000, percent: 22)
-            s.app.store.agentRuns.noteUsage(usage, ofAgent: second.agentID)
+            s.app.store.agentRuns.noteUsage(usage, by: .claude, ofAgent: second.agentID)
         }
         try await s.step("Look at the bar under the terminal: the model and the context of the tab in front") {
         } expect: {

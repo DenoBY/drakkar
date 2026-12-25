@@ -191,7 +191,7 @@ private struct AutomationFields {
     mutating func agent(_ key: String) throws(AutomationFileError) -> AgentKind {
         guard let text = try text(key) else { return .defaultAgent }
         guard let agent = AgentKind(rawValue: text), agent.isAgent else {
-            throw invalid(key, "must be one of: \(AgentKind.agents.map(\.rawValue).joined(separator: ", "))")
+            throw invalid(key, "must be one of: \(AgentKind.offered.map(\.rawValue).joined(separator: ", "))")
         }
         return agent
     }

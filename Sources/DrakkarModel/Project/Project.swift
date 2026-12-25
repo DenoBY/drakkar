@@ -152,9 +152,12 @@ package struct Workspace: Sendable, Hashable, Codable, Identifiable {
 /// Only which one: what an agent is comes from its ``AgentDefinition`` (``AgentKind/definition``).
 package enum AgentKind: String, Sendable, Hashable, Codable, CaseIterable {
     case claude
+    #if DEBUG
+        case fake
+    #endif
     case shell
 
-    /// The coding agents Drakkar can run, in the order its interface offers them.
+    /// The coding agents this build knows, in the order its interface lists them.
     package static let agents = allCases.filter(\.isAgent)
 
     /// The agent a new tab or workspace starts when nothing chose another.

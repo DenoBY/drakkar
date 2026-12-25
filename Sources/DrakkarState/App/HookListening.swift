@@ -106,31 +106,47 @@ package final class HookListening {
     /// - Parameters:
     ///   - services: The hook server and where the hook files go.
     ///   - listeningAgain: Restart listening: a new port and a new token.
+    ///   - earlier: The launchers before a restart: an agent whose files cannot be written keeps its own.
     ///   - proxy: The proxy Drakkar sets for this Mac's agents, read as the files are written.
-    /// - Returns: The launchers of new agents; `nil` when the server cannot listen or an agent's hook
-    ///   settings cannot be written.
+    /// - Returns: The launchers of new agents; `nil` when the server cannot listen or no agent's hook
+    ///   settings can be written.
     static func makeLauncher(
         _ services: StoreServices,
         listeningAgain: Bool = false,
+        earlier: AgentLaunchers? = nil,
         proxy: () -> AgentProxy?
     ) async -> AgentLaunchers? {
+        let endpoint: HookEndpoint
         do {
-            let endpoint =
+            endpoint =
                 listeningAgain ? try await services.hookServer.listenAgain() : try await services.hookServer.start()
-            let proxy = proxy()
-            var launchers: [AgentKind: any AgentLauncher] = [:]
-            for adapter in services.adapters.all {
+        } catch {
+            log.error("Hook server failed to start", error: error)
+            return nil
+        }
+        let written = writeLaunchers(for: endpoint, services, proxy: proxy())
+        guard !written.isEmpty else { return nil }
+        return AgentLaunchers(endpoint: endpoint, byAgent: written.keepingOthers(of: earlier))
+    }
+
+    private static func writeLaunchers(
+        for endpoint: HookEndpoint,
+        _ services: StoreServices,
+        proxy: AgentProxy?
+    ) -> [AgentKind: any AgentLauncher] {
+        var launchers: [AgentKind: any AgentLauncher] = [:]
+        for adapter in services.adapters.all {
+            do {
                 launchers[adapter.kind] = try adapter.launcher(
                     for: endpoint,
                     environment: services.environment,
                     proxy: proxy
                 )
+            } catch {
+                DrakkarLog(.agents).error("Agent files not written for \(adapter.kind.name)", error: error)
             }
-            return AgentLaunchers(endpoint: endpoint, byAgent: launchers)
-        } catch {
-            log.error("Hook server failed to start", error: error)
-            return nil
         }
+        return launchers
     }
 
     /// Follows the hook server losing its port for good, to say so in a window.
@@ -211,8 +227,8 @@ package final class HookListening {
         let previous = launcher
         let attempt = Task { [weak self, services] in
             // After the files written before: theirs would replace those of the new port.
-            _ = await previous?.value
-            let made = await Self.makeLauncher(services, listeningAgain: true) {
+            let earlier = await previous?.value
+            let made = await Self.makeLauncher(services, listeningAgain: true, earlier: earlier) {
                 self?.agentProxy?.macProxy
             }
             if let made { self?.agentTokens.insert(made.token) }
@@ -247,22 +263,9 @@ package final class HookListening {
         let services = services
         launcher = Task { [weak self] () -> AgentLaunchers? in
             guard let made = await previous?.value else { return nil }
-            do {
-                // Read after await: the proxy now, a later change waits for this.
-                let proxy = self?.agentProxy?.macProxy
-                var launchers: [AgentKind: any AgentLauncher] = [:]
-                for adapter in services.adapters.all {
-                    launchers[adapter.kind] = try adapter.launcher(
-                        for: made.endpoint,
-                        environment: services.environment,
-                        proxy: proxy
-                    )
-                }
-                return AgentLaunchers(endpoint: made.endpoint, byAgent: launchers)
-            } catch {
-                DrakkarLog(.agents).error("Agent files not written again for a new proxy", error: error)
-                return made
-            }
+            // Read after await: the proxy now, a later change waits for this.
+            let written = Self.writeLaunchers(for: made.endpoint, services, proxy: self?.agentProxy?.macProxy)
+            return AgentLaunchers(endpoint: made.endpoint, byAgent: written.keepingOthers(of: made))
         }
     }
 

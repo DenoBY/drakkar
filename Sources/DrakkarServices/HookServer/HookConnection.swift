@@ -16,8 +16,8 @@ struct HookRequestHandler: Sendable {
         if let message = refusal.logMessage {
             Self.log.error(message)
         }
-        if refusal.reason == .unexpandedToken, refusal.route == .mcp {
-            unexpandedMCPHeaders.yield(refusal.agent)
+        if refusal.reason == .unexpandedToken, refusal.route == .mcp, let agent = refusal.agent {
+            unexpandedMCPHeaders.yield(agent)
         }
         return result
     }

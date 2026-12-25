@@ -161,7 +161,9 @@ package struct AgentRegistry: Sendable {
     /// The worktree conventions of the agents Drakkar runs, then those it only recognises, in the order a
     /// path rule is tried.
     package var worktreeConventions: [AgentWorktreeConvention] {
-        all.map(\.worktrees) + AgentWorktreeConventions.recognized
+        let own = all.map(\.worktrees)
+        let run = Set(own.map(\.id))
+        return own + AgentWorktreeConventions.recognized.filter { !run.contains($0.id) }
     }
 
     /// The folders inside a checkout where the agents Drakkar runs put their own copies, such as
@@ -175,9 +177,9 @@ package struct AgentRegistry: Sendable {
     }
 
     /// The convention of the agent whose `WorktreeCreate` hook makes subagents' copies under the workspace
-    /// root: the default agent, as a copy's marker names no other.
+    /// root: the first that asks for such copies, as a copy's marker names no agent.
     package var copyMaker: AgentWorktreeConvention? {
-        self[.defaultAgent]?.worktrees
+        all.lazy.map(\.worktrees).first { $0.subagentCopies != nil }
     }
 
     /// Reads a lock reason with each agent's adapter; `nil` when none of them wrote it.

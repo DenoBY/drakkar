@@ -1,0 +1,148 @@
+#if DEBUG
+    import DrakkarHost
+    import DrakkarModel
+    import DrakkarProtocol
+    import Foundation
+
+    package struct FakeHostAdapter: HostAgentAdapter {
+        package let agent: any AgentDefinition = FakeAgent()
+        package let setup: (any HostAgentSetup)?
+
+        package init(setup: (any HostAgentSetup)? = nil) {
+            self.setup = setup
+        }
+
+        package var hookReader: any AgentHookReader.Type { FakeHookReader.self }
+        package var alwaysWritable: [URL] { [] }
+
+        package func copyProbe(on platform: any HostPlatform) -> any AgentCopyProbe { NoCopies() }
+
+        package func sessions(on machine: AgentSessionsMachine) -> AgentSessions {
+            AgentSessions(store: NoSessions(), projects: { _ in [] }, mover: NothingToMove())
+        }
+
+        package func flowPluginRoot(in folder: URL) -> URL {
+            folder.appending(path: "fake-flows", directoryHint: .isDirectory)
+        }
+
+        package func writeAutomationSessionFiles(
+            servers: [AgentMCPServer],
+            automation: URL,
+            model: String?,
+            into folder: URL
+        ) throws(AgentHeadlessRefusal) -> (folder: String, files: AgentSessionFiles) {
+            throw AgentHeadlessRefusal(cause: .filesNotWritten, description: "Fake Agent runs no automations")
+        }
+
+        package func writeServerFiles(
+            hookURL: String,
+            token: String,
+            in folders: ServerAgentFolders,
+            env: [String: String]
+        ) throws(AgentFileFailure) -> (files: AgentLaunchFiles, leftOut: [AgentFileFailure]) {
+            let hooks = folders.support.appending(path: "fake-hooks.json", directoryHint: .notDirectory)
+            return (AgentLaunchFiles(hookURL: hookURL, token: token, settings: hooks, mcpConfig: nil), [])
+        }
+    }
+
+    private struct FakeHookReader: AgentHookReader {
+        static func parse(hook body: [UInt8], agentID: String?) throws -> ParsedHook {
+            let hook = try JSONDecoder().decode(FakeHook.self, from: Data(body))
+            let reply: AgentHookReply =
+                switch hook.moment {
+                case .opened: .context
+                case .changing: .editCheck
+                case .asked, .blocked, .finished, .spent, .closed: .empty
+                }
+            return ParsedHook(
+                reply: reply,
+                input: Told(hook: hook, pane: agentID),
+                edits: (hook.files ?? []).map { EditedFile(path: $0, cwd: hook.folder) }
+            )
+        }
+
+        static func editRefusal(_ reason: String) -> [UInt8] {
+            Array(#"{"refused":\#(JSONText.quoted(reason))}"#.utf8)
+        }
+
+        static func contextOutput(_ context: String, at moment: AgentContextMoment) -> [UInt8] {
+            Array(#"{"note":\#(JSONText.quoted(context))}"#.utf8)
+        }
+
+        func event(from hook: ParsedHook, at now: Date) -> AgentEvent? {
+            guard let told = hook.input as? Told else { return nil }
+            let text = told.hook.text
+            let kind: AgentEvent.Kind =
+                switch told.hook.moment {
+                case .opened: .sessionStarted(reason: .startup, title: nil)
+                case .asked: .promptSubmitted(by: .user, title: nil, line: text)
+                case .changing: .working(activity: text)
+                case .blocked: .needsUser(activity: text, ask: nil)
+                case .finished: .turnEnded(lastMessage: text, work: nil)
+                case .spent: .limitReached(lastMessage: text, work: nil)
+                case .closed: .sessionEnded(reason: .exit)
+                }
+            return AgentEvent(
+                agent: .fake,
+                paneID: told.pane,
+                sessionID: told.hook.chat,
+                receivedAt: now,
+                cwd: told.hook.folder.map { URL(filePath: $0, directoryHint: .isDirectory) },
+                kind: kind
+            )
+        }
+
+        func forget(session: String) {}
+        func takeLog() -> AgentHookLog? { nil }
+
+        private struct Told: Sendable {
+            var hook: FakeHook
+            var pane: String?
+        }
+    }
+
+    private struct NoCopies: AgentCopyProbe {
+        func isHolderAlive(_ lock: AgentLock) async -> Bool { false }
+        func holderFolder(of lock: AgentLock) -> URL? { nil }
+        func copyBase(gitdir: URL) -> String? { nil }
+    }
+
+    private struct NoSessions: SessionStore {
+        let renameNote = ""
+
+        func copyFolders(inProject root: URL) -> [URL] { [] }
+        func sessions(in scope: SessionScope) async -> [SessionSummary] { [] }
+        func sessionUpdates(in scope: SessionScope) -> AsyncStream<[SessionSummary]> { AsyncStream { $0.yield([]) } }
+        func transcript(at file: URL) async throws(SessionStoreError) -> [TranscriptItem] {
+            throw Self.nothing(at: file)
+        }
+        func followTranscript(at file: URL) -> AsyncThrowingStream<[TranscriptItem], any Error> {
+            AsyncThrowingStream { $0.finish(throwing: Self.nothing(at: file)) }
+        }
+        func liveSessions() async -> [AgentPresence] { [] }
+        func liveSessionUpdates() -> AsyncStream<[AgentPresence]> { AsyncStream { $0.yield([]) } }
+        func rename(_ session: SessionSummary, to title: String) async throws(SessionStoreError) {
+            throw Self.nothing(at: session.transcript)
+        }
+        func hasTranscript(ofSession sessionID: String) async -> Bool? { false }
+
+        private static func nothing(at file: URL) -> SessionStoreError {
+            .readFailed(path: file.path(percentEncoded: false), reason: "Fake Agent keeps no transcripts")
+        }
+    }
+
+    private struct NothingToMove: AgentSessionMoving {
+        func export(_ move: UUID, workspace: URL, workspaceID: UUID) async throws -> SessionsExport {
+            SessionsExport(sessions: [], files: [:], package: nil)
+        }
+        func size(of workspace: URL, workspaceID: UUID) -> UInt64 { 0 }
+        func `import`(_ move: UUID, workspace: URL, workspaceID: UUID, files: [String: String]) async throws
+            -> SessionsImport
+        { SessionsImport(transcripts: [:]) }
+        func release(_ move: UUID) async throws {}
+        func abort(_ move: UUID) async throws {}
+        func sessions(laidBy move: UUID) -> [String] { [] }
+        func changed(laidBy move: UUID) -> [String] { [] }
+        func takeBack(laidBy move: UUID) {}
+    }
+#endif

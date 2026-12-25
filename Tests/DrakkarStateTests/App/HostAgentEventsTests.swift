@@ -11,37 +11,42 @@ import Testing
 @MainActor
 @Suite("Agent events from this Mac's host", .hangGuard)
 struct HostAgentEventsTests {
-    private func hook(_ name: String, session: String, extra: String = "") -> Data {
-        Data(#"{"hook_event_name":"\#(name)","session_id":"\#(session)","cwd":"/tmp"\#(extra)}"#.utf8)
+    private func receive(
+        _ moment: AgentUnderTest.Moment,
+        session: String,
+        of agent: AgentUnderTest,
+        in pane: PaneModel,
+        harness: Harness
+    ) async -> HookReceipt? {
+        let body = Data(agent.hook(moment, session: session))
+        return await harness.hooks.receiveHook(body, of: agent.kind, agentID: pane.agentID)
     }
 
-    @Test("A hook the host read changes its pane; a status line's usage is kept on it; a gone session is forgotten")
-    func hooksReachTheStoreByTheTopic() async throws {
-        let harness = Harness()
+    private func receive(_ usage: AgentUsage, of agent: AgentUnderTest, in pane: PaneModel, harness: Harness) async {
+        await harness.hooks.receiveStatusLine(Data(agent.statusLine(usage)), of: agent.kind, agentID: pane.agentID)
+    }
+
+    @Test(
+        "A hook the host read changes its pane; a status line's usage is kept on it; a gone session is forgotten",
+        arguments: AgentUnderTest.all
+    )
+    func hooksReachTheStoreByTheTopic(agent: AgentUnderTest) async throws {
+        let harness = Harness(agent: agent)
         let project = await harness.open()
-        let pane = try #require(project.tabState.newTab(.claude).agentPane)
+        let pane = try #require(project.tabState.newTab(agent.kind).agentPane)
         #expect(await eventually { pane.command != nil })
         let session = pane.hookSession
 
-        let started = await harness.hooks.receiveHook(
-            hook("SessionStart", session: session, extra: #","source":"startup""#),
-            of: .claude,
-            agentID: pane.agentID
-        )
+        let started = await receive(.sessionStarted, session: session, of: agent, in: pane, harness: harness)
         #expect(started?.events.count == 1)
         #expect(started?.reply == .context)
-        _ = await harness.hooks.receiveHook(
-            hook("UserPromptSubmit", session: session, extra: #","prompt":"hi""#),
-            of: .claude,
-            agentID: pane.agentID
-        )
+        _ = await receive(.prompt("hi"), session: session, of: agent, in: pane, harness: harness)
         #expect(await eventually { pane.status == .working })
 
-        let line = Data(#"{"session_id":"\#(session)","model":{"display_name":"Opus"}}"#.utf8)
-        await harness.hooks.receiveStatusLine(line, of: .claude, agentID: pane.agentID)
+        await receive(AgentUsage(sessionID: session, model: "Opus"), of: agent, in: pane, harness: harness)
         #expect(await eventually { pane.usage?.model == "Opus" })
 
-        #expect(await harness.hooks.receiveHook(Data("{not json".utf8), of: .claude, agentID: pane.agentID) == nil)
+        #expect(await harness.hooks.receiveHook(Data("{not json".utf8), of: agent.kind, agentID: pane.agentID) == nil)
 
         let engine = try #require(harness.hooks.engine.withLock { $0 })
         #expect(try await Self.agentRecords(of: engine).map(\.sessionID) == [session])
@@ -49,27 +54,30 @@ struct HostAgentEventsTests {
         #expect(try await Self.agentRecords(of: engine).isEmpty)
     }
 
-    @Test("A status line without a session still gives the pane its usage and the app the last limits")
-    func statusLineWithoutSession() async throws {
-        let harness = Harness()
+    @Test(
+        "A status line without a session still gives the pane its usage and the app the last limits",
+        arguments: AgentUnderTest.all
+    )
+    func statusLineWithoutSession(agent: AgentUnderTest) async throws {
+        let harness = Harness(agent: agent)
         let project = await harness.open()
-        let pane = try #require(project.tabState.newTab(.claude).agentPane)
+        let pane = try #require(project.tabState.newTab(agent.kind).agentPane)
         #expect(await eventually { pane.command != nil })
-        let line = Data(
-            #"{"model":{"display_name":"Opus"},"rate_limits":{"five_hour":{"used_percentage":40,"resets_at":4102444800}}}"#
-                .utf8
-        )
-        await harness.hooks.receiveStatusLine(line, of: .claude, agentID: pane.agentID)
+        let limit = AgentUsage.Limit(percent: 40, resetsAt: Date(timeIntervalSince1970: 4_102_444_800))
+        await receive(AgentUsage(model: "Opus", fiveHour: limit), of: agent, in: pane, harness: harness)
         #expect(await eventually { pane.usage?.model == "Opus" })
-        #expect(harness.store.accountLimits?.fiveHour?.percent == 40)
+        #expect(harness.store.agentRuns.lastLimits.mapValues { $0.fiveHour?.percent } == [agent.kind: 40])
     }
 
-    @Test("The last the host knew of an agent, after its journal lost the notices, sets the pane's status and usage")
-    func recordsAfterAGap() async throws {
-        let harness = Harness()
+    @Test(
+        "The last the host knew of an agent, after its journal lost the notices, sets the pane's status and usage",
+        arguments: AgentUnderTest.all
+    )
+    func recordsAfterAGap(agent: AgentUnderTest) async throws {
+        let harness = Harness(agent: agent)
         let project = await harness.open()
-        let pane = try #require(project.tabState.newTab(.claude).agentPane)
-        let session = try await startedSession(of: pane, harness: harness)
+        let pane = try #require(project.tabState.newTab(agent.kind).agentPane)
+        let session = try await startedSession(of: pane, agent: agent, harness: harness)
         let at = Date()
         harness.store.agentRuns.adoptAgentRecords([
             AgentRecord(
@@ -97,12 +105,15 @@ struct HostAgentEventsTests {
         #expect(pane.usage?.model == "Opus")
     }
 
-    @Test("A record's hold replaces the pane's: a hold the host let go of waits no more, a later release ends it")
-    func recordHoldAfterAGap() async throws {
-        let harness = Harness()
+    @Test(
+        "A record's hold replaces the pane's: a hold the host let go of waits no more, a later release ends it",
+        arguments: AgentUnderTest.all
+    )
+    func recordHoldAfterAGap(agent: AgentUnderTest) async throws {
+        let harness = Harness(agent: agent)
         let project = await harness.open()
-        let pane = try #require(project.tabState.newTab(.claude).agentPane)
-        let session = try await doneSession(of: pane, harness: harness)
+        let pane = try #require(project.tabState.newTab(agent.kind).agentPane)
+        let session = try await doneSession(of: pane, agent: agent, harness: harness)
         var held = AgentHold()
         held.workspaces = 2
         held.names = ["ws-1", "ws-2"]
@@ -125,12 +136,15 @@ struct HostAgentEventsTests {
         #expect(pane.displayStatus == .done)
     }
 
-    @Test("A record of a host that tells no hold sets the status it tells, with the hold in it, and keeps the pane's")
-    func recordWithoutHold() async throws {
-        let harness = Harness()
+    @Test(
+        "A record of a host that tells no hold sets the status it tells, with the hold in it, and keeps the pane's",
+        arguments: AgentUnderTest.all
+    )
+    func recordWithoutHold(agent: AgentUnderTest) async throws {
+        let harness = Harness(agent: agent)
         let project = await harness.open()
-        let pane = try #require(project.tabState.newTab(.claude).agentPane)
-        let session = try await doneSession(of: pane, harness: harness)
+        let pane = try #require(project.tabState.newTab(agent.kind).agentPane)
+        let session = try await doneSession(of: pane, agent: agent, harness: harness)
         let hold = pane.turn.hold
         harness.store.agentRuns.adoptAgentRecords([
             AgentRecord(
@@ -147,27 +161,19 @@ struct HostAgentEventsTests {
     }
 
     /// The session of the agent in `pane`, once its start reached the pane.
-    private func startedSession(of pane: PaneModel, harness: Harness) async throws -> String {
+    private func startedSession(of pane: PaneModel, agent: AgentUnderTest, harness: Harness) async throws -> String {
         #expect(await eventually { pane.command != nil })
         let session = pane.hookSession
-        _ = await harness.hooks.receiveHook(
-            hook("SessionStart", session: session, extra: #","source":"startup""#),
-            of: .claude,
-            agentID: pane.agentID
-        )
+        _ = await receive(.sessionStarted, session: session, of: agent, in: pane, harness: harness)
         #expect(await eventually { pane.sessionID == session })
         return session
     }
 
     /// The session of the agent in `pane`, once its first turn ended in the pane.
-    private func doneSession(of pane: PaneModel, harness: Harness) async throws -> String {
-        let session = try await startedSession(of: pane, harness: harness)
-        for (name, extra) in [("UserPromptSubmit", #","prompt":"split it""#), ("Stop", "")] {
-            _ = await harness.hooks.receiveHook(
-                hook(name, session: session, extra: extra),
-                of: .claude,
-                agentID: pane.agentID
-            )
+    private func doneSession(of pane: PaneModel, agent: AgentUnderTest, harness: Harness) async throws -> String {
+        let session = try await startedSession(of: pane, agent: agent, harness: harness)
+        for moment in [AgentUnderTest.Moment.prompt("split it"), .turnEnded("Done.")] {
+            _ = await receive(moment, session: session, of: agent, in: pane, harness: harness)
         }
         #expect(await eventually { pane.displayStatus == .done })
         return session

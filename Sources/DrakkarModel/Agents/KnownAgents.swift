@@ -10,6 +10,9 @@ extension AgentDefinitions {
 }
 
 extension AgentKind {
+    /// The agents a user may pick, in the order of ``agents``: one still being built is known, not offered.
+    package static let offered: [AgentKind] = [.claude]
+
     /// What the agent of this kind is, `nil` for a shell.
     package var definition: (any AgentDefinition)? {
         AgentDefinitions.known[self]

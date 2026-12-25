@@ -16,6 +16,9 @@ package enum AgentMark {
     static func outline(of kind: AgentKind) -> CGPath? {
         switch kind {
         case .claude: claudeOutline
+        #if DEBUG
+            case .fake: nil
+        #endif
         case .shell: nil
         }
     }

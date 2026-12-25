@@ -51,7 +51,13 @@ struct HookListenerTests {
         }
         let file = folder.appending(path: "hooks.json").path
         let listener = try #require(
-            await HookListener.start(keptIn: file, log: DrakkarLog.silent, routes: HookRoute.withoutShim, serve: serve)
+            await HookListener.start(
+                keptIn: file,
+                log: DrakkarLog.silent,
+                routes: HookRoute.withoutShim,
+                agents: [.claude],
+                serve: serve
+            )
         )
         let endpoint = listener.endpoint
 
@@ -86,7 +92,13 @@ struct HookListenerTests {
         }
         let file = folder.appending(path: "hooks.json").path
         let listener = try #require(
-            await HookListener.start(keptIn: file, log: DrakkarLog.silent, routes: HookRoute.withoutShim, serve: serve)
+            await HookListener.start(
+                keptIn: file,
+                log: DrakkarLog.silent,
+                routes: HookRoute.withoutShim,
+                agents: [.claude],
+                serve: serve
+            )
         )
         let endpoint = listener.endpoint
 
@@ -112,7 +124,13 @@ struct HookListenerTests {
         }
         let file = folder.appending(path: "hooks.json").path
         let listener = try #require(
-            await HookListener.start(keptIn: file, log: DrakkarLog.silent, routes: HookRoute.withoutShim, serve: serve)
+            await HookListener.start(
+                keptIn: file,
+                log: DrakkarLog.silent,
+                routes: HookRoute.withoutShim,
+                agents: [.claude],
+                serve: serve
+            )
         )
         let endpoint = listener.endpoint
         func answer(_ bytes: [UInt8]) throws -> String {
@@ -154,6 +172,7 @@ struct HookListenerTests {
                 keptIn: folder.appending(path: "hooks.json").path,
                 log: DrakkarLog.silent,
                 routes: HookRoute.withoutShim,
+                agents: [.claude],
                 limits: HookLimits(requestTimeout: .seconds(1))
             ) { _ in
                 served.withLock { $0 += 1 }
@@ -196,6 +215,7 @@ struct HookListenerTests {
                 keptIn: file,
                 log: DrakkarLog.silent,
                 routes: HookRoute.withoutShim,
+                agents: [.claude],
                 limits: limits,
                 serve: serve
             )
@@ -234,6 +254,7 @@ struct HookListenerTests {
                 keptIn: folder.appending(path: "hooks.json").path,
                 log: DrakkarLog.silent,
                 routes: HookRoute.withoutShim,
+                agents: [.claude],
                 limits: limits
             ) { request in
                 .now {
@@ -299,7 +320,8 @@ struct HookListenerTests {
             await HookListener.start(
                 keptIn: temp.url.appending(path: "hooks.json").path,
                 log: DrakkarLog.silent,
-                routes: engine.hookRoutes
+                routes: engine.hookRoutes,
+                agents: engine.hookAgents
             ) { engine.queueHook($0) }
         )
         for exchange in HookExchange.onEveryMachine {
