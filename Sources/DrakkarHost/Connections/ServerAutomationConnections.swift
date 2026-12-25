@@ -395,6 +395,8 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
 
     package func removeLeftovers(olderThan moment: Date) {}
 
+    var proxy: ConnectionProxySource { store.proxy }
+
     func signIns(processes: any ProcessRunner, folder: URL) -> ServerSignIns {
         store.machineSignIns(processes: processes, folder: folder)
     }
@@ -422,7 +424,7 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
     }
 
     /// What `drakkar-host mcp-launch <connection>` becomes: the stdio server of a connection with its values filled
-    /// in, its environment that of ``MCPStdioServer/environment(over:sessions:)``.
+    /// in, its environment that of ``MCPStdioServer/environment(over:sessions:proxy:)``.
     ///
     /// - Parameters:
     ///   - name: The connection.
@@ -436,7 +438,11 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
             throw AutomationConnectionRefusal("There is no connection \(name) with a server to start.")
         }
         var filled = server.filled(with: try await values(of: connection))
-        filled.env = filled.environment(over: environment, sessions: AgentDefinitions.known.sessionVariables)
+        filled.env = filled.environment(
+            over: environment,
+            sessions: AgentDefinitions.known.sessionVariables,
+            proxy: await proxy()
+        )
         return filled
     }
 }

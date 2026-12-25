@@ -175,6 +175,10 @@ package struct ClaudeSetup: Sendable {
 extension ClaudeSetup: HostAgentSetup {
     package var scratch: URL { folders.scratch }
 
+    package func givenProxy() -> AgentProxy? {
+        proxyKeeper.kept()
+    }
+
     package func program() -> URL? {
         installer.current()
     }

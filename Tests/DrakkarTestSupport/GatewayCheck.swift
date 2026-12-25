@@ -34,6 +34,9 @@ package struct GatewayCheck: Sendable, CustomTestStringConvertible {
         GatewayCheck("a stopped gateway starts nothing", stopped),
         GatewayCheck("a stop ends a server in its start", stoppedAtStart),
         GatewayCheck("a stop ends a server in a call", stoppedInACall),
+        GatewayCheck("a stdio server gets the machine's proxy, and starts again with a changed one", changedProxy),
+        GatewayCheck("a server that prints the proxy's password shows none", hiddenProxyPassword),
+        GatewayCheck("a stop while the proxy is read starts nothing", stoppedAtProxy),
         GatewayCheck("an SSH host offers its tools", sshTools),
         GatewayCheck("an SSH failure is told apart from the command's", sshFailures),
     ]
@@ -42,8 +45,15 @@ package struct GatewayCheck: Sendable, CustomTestStringConvertible {
         GatewayCheck("a 401 of a server with a key refused the key", keyRefused),
         GatewayCheck("a 401 of a server without a key needs a sign-in", needsSignIn),
         GatewayCheck("an HTTP error is told by its code", httpError),
+        GatewayCheck("a 403 sends the user to the proxy and the key, not to the address", forbidden),
         GatewayCheck("an event stream is answered", eventStream),
         GatewayCheck("a failure shows no value", hiddenValues),
+    ]
+
+    /// Over a server that also plays the proxy: the machine's own transport, not a fake `curl`.
+    package static let proxied = [
+        GatewayCheck("a server is asked through the proxy, signed in to, one on loopback straight", throughProxy),
+        GatewayCheck("a proxy that refuses the password is named, not the server", proxyRefusedSignIn),
     ]
 
     private init(_ name: String, _ body: @escaping @Sendable (any GatewayMachine) async throws -> Void) {
@@ -61,6 +71,7 @@ package struct GatewayCheck: Sendable, CustomTestStringConvertible {
         let temp: TempFolder
         let script: GatewayServerScript
         let stand: GatewayStand
+        let proxy: CurrentProxy
 
         var gateway: MachineConnectionGateway { stand.gateway }
 
@@ -69,8 +80,10 @@ package struct GatewayCheck: Sendable, CustomTestStringConvertible {
             callLimit: Duration = .seconds(600),
             idleLimit: Duration = .seconds(600),
             ssh: any ProcessRunner = SSHAnswers(),
+            proxy: CurrentProxy = CurrentProxy(),
             http: @escaping @Sendable (GatewaySetup.HTTPAsk) -> GatewaySetup.HTTPReply = { _ in .init(status: 404) }
         ) async throws {
+            self.proxy = proxy
             temp = try TempFolder()
             script = try GatewayServerScript(in: temp)
             stand = try await machine.stand(
@@ -79,6 +92,7 @@ package struct GatewayCheck: Sendable, CustomTestStringConvertible {
                     callLimit: callLimit,
                     idleLimit: idleLimit,
                     ssh: ssh,
+                    proxy: { await proxy.read() },
                     http: http
                 )
             )
@@ -119,6 +133,33 @@ package struct GatewayCheck: Sendable, CustomTestStringConvertible {
 
         func failure(of connection: String) -> ConnectionFailure? {
             stand.journal.records()[connection]?.failure
+        }
+    }
+
+    private actor CurrentProxy {
+        private var value: AgentProxy?
+        private var isHeld = false
+        private var readers: [CheckedContinuation<Void, Never>] = []
+
+        var waiting: Int { readers.count }
+
+        func set(_ proxy: AgentProxy?) {
+            value = proxy
+        }
+
+        func hold() {
+            isHeld = true
+        }
+
+        func letGo() {
+            isHeld = false
+            for reader in readers { reader.resume() }
+            readers = []
+        }
+
+        func read() async -> AgentProxy? {
+            if isHeld { await withCheckedContinuation { readers.append($0) } }
+            return value
         }
     }
 
@@ -320,6 +361,82 @@ package struct GatewayCheck: Sendable, CustomTestStringConvertible {
         await bench.gateway.stopAll()
     }
 
+    // MARK: - The proxy
+
+    private static func proxy(at address: String, password: String = "p@ss") -> AgentProxy {
+        AgentProxy(address: address, user: "me", password: password)
+    }
+
+    private static func changedProxy(_ machine: any GatewayMachine) async throws {
+        let bench = try await Bench(machine)
+        #expect(await bench.call("proxy") == MCPToolResult(text: ""))
+        await bench.proxy.set(proxy(at: "http://one.example:3128"))
+        #expect(await bench.call("proxy") == MCPToolResult(text: "http://me:p%40ss@one.example:3128"))
+        _ = await bench.call("echo")
+        #expect(bench.script.pids.count == 2)
+        await bench.proxy.set(proxy(at: "http://two.example:3128"))
+        #expect(await bench.call("proxy") == MCPToolResult(text: "http://me:p%40ss@two.example:3128"))
+        #expect(bench.script.pids.count == 3)
+        await bench.gateway.stopAll()
+    }
+
+    private static func hiddenProxyPassword(_ machine: any GatewayMachine) async throws {
+        let bench = try await Bench(machine)
+        await bench.proxy.set(proxy(at: "http://one.example:3128"))
+        let output = "lost http://me:••••@one.example:3128"
+        #expect(await bench.call("leak") == .error("The server stopped: \(output)"))
+        #expect(bench.failure(of: "srv") == .serverStopped(code: 3, output: output))
+        await bench.gateway.stopAll()
+    }
+
+    private static func stoppedAtProxy(_ machine: any GatewayMachine) async throws {
+        let bench = try await Bench(machine)
+        await bench.proxy.hold()
+        async let starting = bench.call("echo")
+        #expect(await eventually { await bench.proxy.waiting == 1 })
+        await bench.gateway.stopAll()
+        await bench.proxy.letGo()
+        #expect(await starting.text.hasSuffix("is stopping: srv does not start."))
+        #expect(bench.script.pids.isEmpty)
+        #expect(bench.stand.journal.records().isEmpty)
+    }
+
+    private static func throughProxy(_ machine: any GatewayMachine) async throws {
+        let remote = "http://mcp.example.test/mcp"
+        let signIn = "Basic " + Data("me:p@ss".utf8).base64EncodedString()
+        let bench = try await Bench(machine) { ask in
+            guard ask.message?["id"] != nil else { return .init(status: 202) }
+            let isProxied = ask.target == remote && ask.proxyAuthorization == signIn
+            let way = isProxied ? "proxied" : ask.proxyAuthorization == nil ? "straight" : "lost"
+            let body = http(ask, result: #"{"content":[{"type":"text","text":"\#(way)"}]}"#)
+            return .init(status: 200, headers: ["Content-Type": "application/json"], body: body)
+        }
+        await bench.proxy.set(proxy(at: String(bench.stand.address.dropLast("/mcp".count))))
+        try await bench.save(Connection(name: "far", kind: .mcpHTTP(MCPHTTPServer(url: remote))), [:])
+        try await bench.saveHTTP()
+        #expect(await bench.call("search", of: "far") == MCPToolResult(text: "proxied"))
+        #expect(await bench.call("search", of: "web") == MCPToolResult(text: "straight"))
+        await bench.gateway.stopAll()
+    }
+
+    private static func proxyRefusedSignIn(_ machine: any GatewayMachine) async throws {
+        let bench = try await Bench(machine) { _ in
+            .init(status: 407, headers: ["Proxy-Authenticate": "Basic realm=\"p\""])
+        }
+        let proxy = proxy(at: String(bench.stand.address.dropLast("/mcp".count)), password: "old")
+        await bench.proxy.set(proxy)
+        let failure = ConnectionFailure.notReached(
+            through: proxy.endpoint,
+            reason: ConnectionFailure.proxyRefusedSignIn
+        )
+        for (name, url) in [("plain", "http://mcp.example.test/mcp"), ("tunnel", "https://mcp.example.test/mcp")] {
+            try await bench.save(Connection(name: name, kind: .mcpHTTP(MCPHTTPServer(url: url))), [:])
+            #expect(await bench.call("search", of: name) == .error(failure.detail), "\(name)")
+            #expect(bench.failure(of: name) == failure, "\(name)")
+        }
+        await bench.gateway.stopAll()
+    }
+
     // MARK: - HTTP
 
     private static func keyRefused(_ machine: any GatewayMachine) async throws {
@@ -343,6 +460,14 @@ package struct GatewayCheck: Sendable, CustomTestStringConvertible {
         try await bench.saveHTTP()
         #expect(await bench.call("search", of: "web") == .error("The server answered with HTTP 503."))
         #expect(bench.failure(of: "web")?.fix == ConnectionFailure.httpServerFix)
+        await bench.gateway.stopAll()
+    }
+
+    private static func forbidden(_ machine: any GatewayMachine) async throws {
+        let bench = try await Bench(machine) { _ in .init(status: 403, body: "Sorry, you have been blocked") }
+        try await bench.saveHTTP()
+        #expect(await bench.call("search", of: "web") == .error("The server refused the request (HTTP 403)."))
+        #expect(bench.failure(of: "web") == .forbidden)
         await bench.gateway.stopAll()
     }
 

@@ -13,7 +13,7 @@ package typealias ServerSignIns = MachineSignIns<SignInFiles>
 extension ConnectionStore {
     /// The server's sign-ins, their requests sent through `curl` with each request's file written in `folder`.
     package nonisolated func machineSignIns(processes: any ProcessRunner, folder: URL) -> ServerSignIns {
-        machineSignIns(poster: CurlSignInPoster(processes: processes, folder: folder))
+        machineSignIns(poster: CurlSignInPoster(processes: processes, folder: folder, proxy: proxy))
     }
 
     package nonisolated func machineSignIns(poster: any SignInPoster) -> ServerSignIns {
@@ -30,9 +30,11 @@ struct CurlSignInPoster: SignInPoster {
     let processes: any ProcessRunner
     /// Where a request's file is written.
     let folder: URL
+    let proxy: ConnectionProxySource
     var timeout: Duration = requestLimit
 
     func post(_ request: MCPOAuthRequest) async -> (status: Int, body: Data)? {
+        let proxy = await proxy()?.taking(request.url.absoluteString)
         let answer: HostCurl.Answer
         do throws(HostCurl.Failure) {
             let post = HostCurl.Post(
@@ -40,7 +42,8 @@ struct CurlSignInPoster: SignInPoster {
                 headers: request.headers,
                 body: request.body,
                 answerLimit: Self.answerLimit,
-                timeout: timeout
+                timeout: timeout,
+                proxy: proxy
             )
             answer = try await HostCurl.post(post, folder: folder, processes: processes)
         } catch {

@@ -34,12 +34,16 @@ struct MCPServersTests {
             DrakkarEnvironment.token: "secret", DrakkarEnvironment.agentID: "1", DrakkarEnvironment.supportFolder: "/s",
             "PATH": "/usr/bin", "HOME": "/h",
         ]
-        #expect(server.environment(over: base, sessions: sessions) == ["KEY": "value", "PATH": "/own", "HOME": "/h"])
+        #expect(
+            server.environment(over: base, sessions: sessions, proxy: nil) == [
+                "KEY": "value", "PATH": "/own", "HOME": "/h",
+            ]
+        )
     }
 
     @Test func aServerKeepsADrakkarVariableItsConfigNames() {
         let server = MCPStdioServer(command: "c", env: [DrakkarEnvironment.agentID: "its-own"])
-        let environment = server.environment(over: [DrakkarEnvironment.agentID: "pane"], sessions: sessions)
+        let environment = server.environment(over: [DrakkarEnvironment.agentID: "pane"], sessions: sessions, proxy: nil)
         #expect(environment == [DrakkarEnvironment.agentID: "its-own"])
     }
 
@@ -49,8 +53,29 @@ struct MCPServersTests {
             "GITHUB_TOKEN": "the-users", "NPM_TOKEN": "the-users", "DB_PASSWORD": "the-users",
             "DEPLOY_KEY": "the-users", "PATH": "/usr/bin", "HTTPS_PROXY": "http://proxy",
         ]
-        let environment = server.environment(over: base, sessions: sessions)
+        let environment = server.environment(over: base, sessions: sessions, proxy: nil)
         #expect(environment == ["GITHUB_TOKEN": "its-own", "PATH": "/usr/bin", "HTTPS_PROXY": "http://proxy"])
+    }
+
+    @Test func aServerGetsTheProxyOfTheAgentsOverTheShellsWithItsSignInAndLoopbackLetBy() {
+        let proxy = AgentProxy(address: "http://p.example:1", user: "u", password: "s3", bypass: "corp.test")
+        let environment = MCPStdioServer(command: "c")
+            .environment(over: ["HTTPS_PROXY": "http://shell", "HOME": "/h"], sessions: sessions, proxy: proxy)
+        #expect(environment == proxy.variables.merging(["HOME": "/h"]) { own, _ in own })
+        #expect(environment["https_proxy"] == "http://u:s3@p.example:1")
+        #expect(environment["NO_PROXY"] == "corp.test,127.0.0.1,localhost")
+    }
+
+    @Test func aProxyTheServersConfigNamesWinsInBothSpellings() {
+        let server = MCPStdioServer(command: "c", env: ["HTTPS_PROXY": "http://own"])
+        let environment = server.environment(
+            over: [:],
+            sessions: sessions,
+            proxy: AgentProxy(address: "http://p.example:1")
+        )
+        #expect(environment["HTTPS_PROXY"] == "http://own")
+        #expect(environment["https_proxy"] == nil)
+        #expect(environment["HTTP_PROXY"] == "http://p.example:1")
     }
 
     @Test func aServerGetsNoneOfWhatTheAgentSignsInWith() {
@@ -60,7 +85,7 @@ struct MCPServersTests {
         ]
         var base = Dictionary(uniqueKeysWithValues: signIn.map { ($0, "sign-in") })
         base["HOME"] = "/h"
-        #expect(MCPStdioServer(command: "c").environment(over: base, sessions: sessions) == ["HOME": "/h"])
+        #expect(MCPStdioServer(command: "c").environment(over: base, sessions: sessions, proxy: nil) == ["HOME": "/h"])
     }
 
     @Test func aServerGetsNoneOfTheAgentsSessionOrTheWorkspacesVariables() {
@@ -68,6 +93,6 @@ struct MCPServersTests {
             "CLAUDECODE": "1", "CLAUDE_CODE_ENTRYPOINT": "cli", WorkspaceEnvironment.port: "41040",
             WorkspaceEnvironment.workspace: "ws-1", "HOME": "/h",
         ]
-        #expect(MCPStdioServer(command: "c").environment(over: base, sessions: sessions) == ["HOME": "/h"])
+        #expect(MCPStdioServer(command: "c").environment(over: base, sessions: sessions, proxy: nil) == ["HOME": "/h"])
     }
 }

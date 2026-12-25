@@ -18,9 +18,10 @@ struct ServerGatewayHTTPTests {
         to url: String,
         headers: [String: String] = [:],
         values: [String: String] = [:],
+        proxy: AgentProxy? = nil,
         folder: URL
     ) async throws -> MachineConnectionGateway {
-        let store = ConnectionStore(folder: nil, log: .silent)
+        let store = ConnectionStore(folder: nil, log: .silent, proxy: { proxy })
         let connection = Connection(name: "web", kind: .mcpHTTP(MCPHTTPServer(url: url, headers: headers)))
         try await store.put(try connection.synced(binding: ConnectionBinding(projects: [site])))
         for (name, value) in values {
@@ -154,5 +155,18 @@ struct ServerGatewayHTTPTests {
         )
         #expect(answer.text.hasPrefix("Couldn't reach the server: "))
         await after.stopAll()
+    }
+
+    @Test("A proxy that refuses the tunnel is named, not the server")
+    func proxyRefuses() async throws {
+        let temp = try TempFolder()
+        let fake = try LoopbackHTTPServer { _ in .init(status: 403) }
+        let proxy = AgentProxy(address: String(fake.address.dropLast("/mcp".count)))
+        let gateway = try await Self.gateway(to: "https://mcp.example.test/mcp", proxy: proxy, folder: temp.url)
+        let answer = await Self.call(gateway)
+        #expect(answer.isError)
+        #expect(answer.text.hasPrefix("Couldn't reach the server through the proxy \(proxy.endpoint): "))
+        #expect(answer.text.contains("403"), "\(answer.text)")
+        await gateway.stopAll()
     }
 }

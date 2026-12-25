@@ -31,6 +31,7 @@ package actor ConnectionStore {
     private let folder: URL?
     nonisolated let log: DrakkarLog
     nonisolated let now: @Sendable () -> Date
+    nonisolated let proxy: ConnectionProxySource
     private var connections: [String: SyncedConnection]?
     private var memorySecrets: [SecretKey: SecretFile] = [:]
     /// The server's own sign-ins.
@@ -47,13 +48,16 @@ package actor ConnectionStore {
     ///   - log: Where a file that does not read or write is told.
     ///   - signInLockWaitLimit: How long a sign-in's lock is waited for.
     ///   - now: The clock the sign-ins are renewed by.
+    ///   - proxy: The proxy of the server's agents.
     package init(
         folder: URL?,
         log: DrakkarLog,
         signInLockWaitLimit: Duration = SignInLocks.waitLimit,
-        now: @escaping @Sendable () -> Date = { Date() }
+        now: @escaping @Sendable () -> Date = { Date() },
+        proxy: @escaping ConnectionProxySource = { nil }
     ) {
         self.folder = folder
+        self.proxy = proxy
         self.log = log
         (changes, changed) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
         self.now = now

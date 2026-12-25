@@ -211,6 +211,24 @@ extension ConnectionFailure {
 
     /// What to do about an MCP server over HTTP that was not reached.
     package static let httpServerFix = "Check \"url\" in the config, or that the server is running."
+    package static let forbidden = ConnectionFailure(
+        .other("Refused (HTTP 403)"),
+        detail: "The server refused the request (HTTP 403).",
+        fix: "It may block your network or the key. Check Settings › Proxy."
+    )
+
+    package static let proxyFix = "Check Settings › Proxy, or add the host to Bypass."
+
+    package static func notReached(through endpoint: String, reason: String) -> ConnectionFailure {
+        ConnectionFailure(
+            .other("Couldn't connect through the proxy"),
+            detail: "Couldn't reach the server through the proxy \(endpoint): \(reason)",
+            fix: proxyFix
+        )
+    }
+
+    package static let proxyRefusedSignIn = "it refused the sign-in (407)."
+
     /// What to do about a stdio MCP server that was not reached.
     package static let stdioServerFix = "Install the server, or check \"command\" in the config."
 

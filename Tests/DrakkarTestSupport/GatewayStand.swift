@@ -13,15 +13,20 @@ package struct GatewaySetup: Sendable {
     package var callLimit: Duration
     package var idleLimit: Duration
     package var ssh: any ProcessRunner
+    package var proxy: ConnectionProxySource
     /// Plays the HTTP server at ``GatewayStand/address``.
     package var http: @Sendable (HTTPAsk) -> HTTPReply
 
     package struct HTTPAsk: Sendable {
+        package var target: String
         package var authorization: String?
+        package var proxyAuthorization: String?
         package var message: JSONValue?
 
-        package init(authorization: String?, message: JSONValue?) {
+        package init(target: String, authorization: String?, proxyAuthorization: String? = nil, message: JSONValue?) {
+            self.target = target
             self.authorization = authorization
+            self.proxyAuthorization = proxyAuthorization
             self.message = message
         }
     }
@@ -113,6 +118,8 @@ struct GatewayServerScript {
                 *'"name":"refuse"'*) printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32602,"message":"bad"}}\n' "$id" ;;
                 *'"name":"broken"'*) printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32603,"message":"down"}}\n' "$id" ;;
                 *'"name":"mute"'*) echo mute >> "$here/calls" ;;
+                *'"name":"proxy"'*) text "$HTTPS_PROXY" ;;
+                *'"name":"leak"'*) printf 'lost %s\n' "$HTTPS_PROXY" >&2; exit 3 ;;
                 *'"name":"die"'*) printf 'lost\n%s\n' "$KEY" >&2; exit 3 ;;
               esac
             done

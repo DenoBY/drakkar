@@ -196,7 +196,7 @@ enum ProxySettingsScenario {
     // MARK: - Parts
 
     /// Opens Settings with ⌘, and picks Proxy in its list.
-    private static func openProxyPage(from projectWindow: NSWindow, s: ScenarioContext) async throws -> NSWindow {
+    static func openProxyPage(from projectWindow: NSWindow, s: ScenarioContext) async throws -> NSWindow {
         var settings: NSWindow?
         try await s.step("Press ⌘, (Settings…)") {
             try s.user.press(",", .command, in: projectWindow)

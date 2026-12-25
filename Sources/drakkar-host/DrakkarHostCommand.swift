@@ -174,7 +174,8 @@ enum DrakkarHostCommand {
         let home = (try? HostFolder.ofCurrentUser())?.home ?? ProcessInfo.processInfo.environment["HOME"] ?? "/"
         let connections = ConnectionStore(
             folder: storage.folder?.appending(path: ConnectionStore.folderName, directoryHint: .isDirectory),
-            log: platform.log
+            log: platform.log,
+            proxy: { setup.givenProxy() }
         )
         let automations = automationFolder(log: platform.log).map { folder in
             var parts = automationParts(folder: folder, platform: platform, connections: connections, agent: agent)
@@ -314,6 +315,7 @@ enum DrakkarHostCommand {
         /// This machine's folder of automations.
         let data: URL
         let platform: LinuxPlatform
+        let agent: ServerAgent
         let connections: ConnectionStore
 
         init?() {
@@ -323,10 +325,12 @@ enum DrakkarHostCommand {
             else { return nil }
             platform = LinuxPlatform(logFile: try? folder.logFile(), process: "automation")
             data = URL(filePath: machine, directoryHint: .isDirectory)
+            agent = serverAgent(platform: platform)
             connections = ConnectionStore(
                 folder: URL(filePath: state, directoryHint: .isDirectory)
                     .appending(path: ConnectionStore.folderName, directoryHint: .isDirectory),
-                log: platform.log
+                log: platform.log,
+                proxy: { [agent] in agent.setup.givenProxy() }
             )
         }
     }
@@ -341,7 +345,7 @@ enum DrakkarHostCommand {
             folder: setup.data,
             platform: setup.platform,
             connections: setup.connections,
-            agent: serverAgent(platform: setup.platform)
+            agent: setup.agent
         )
         return await AutomationRunCommand.run(run, parts: parts)
     }
@@ -356,7 +360,7 @@ enum DrakkarHostCommand {
             folder: setup.data,
             platform: setup.platform,
             connections: setup.connections,
-            agent: serverAgent(platform: setup.platform)
+            agent: setup.agent
         )
         let machine = AutomationRunServer.Machine(
             // A server lists no projects by name: an automation there has its project.

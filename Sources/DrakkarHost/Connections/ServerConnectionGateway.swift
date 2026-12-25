@@ -29,6 +29,7 @@ extension MachineConnectionGateway {
                 processes: processes,
                 environment: environment,
                 folder: folder,
+                agentProxy: connections.proxy,
                 log: log
             ),
             ssh: ServerGatewaySSH(connections: connections, processes: processes, home: home),
@@ -58,19 +59,29 @@ private struct ServerGatewayServers: GatewayServers {
     let processes: any ProcessRunner
     let environment: [String: String]
     let folder: URL
+    let agentProxy: ConnectionProxySource
     let log: DrakkarLog
 
     var clientVersion: String { "0" }
 
+    func proxy() async -> AgentProxy? {
+        await agentProxy()
+    }
+
     func makeChannel(
         for resolved: ResolvedConnection,
+        through proxy: AgentProxy?,
         timeout: Duration
     ) throws(MCPClientError) -> any MCPChannel {
         switch resolved.connection.kind {
         case .mcpStdio(let server):
             return try MCPStdioChannel(
                 server: server,
-                environment: server.environment(over: environment, sessions: AgentDefinitions.known.sessionVariables),
+                environment: server.environment(
+                    over: environment,
+                    sessions: AgentDefinitions.known.sessionVariables,
+                    proxy: proxy
+                ),
                 directory: folder,
                 secrets: resolved.secrets,
                 processes: processes,
@@ -85,7 +96,7 @@ private struct ServerGatewayServers: GatewayServers {
                     serverURL: server.url,
                     signIns: signIns
                 ),
-                transport: MCPCurlTransport(processes: processes, folder: folder),
+                transport: MCPCurlTransport(processes: processes, folder: folder, proxy: proxy),
                 timeout: timeout
             )
         case .ssh, .secret:

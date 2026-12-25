@@ -21,6 +21,49 @@ extension AgentCopies {
         return candidates.first { $0.orderedPanes.contains { $0.sessionID == session } }
     }
 
+    func nameMaker(ofUnmarked copy: WorkspaceModel) {
+        guard case .agent = copy.kind, copy.record.requester == AgentRequester(), let app else { return }
+        let key = PathKey.normalized(copy.path)
+        if let session = app.preferencesApp.preferences(for: model.project.root).copySessions?[key] {
+            copy.record.requester = AgentRequester(session: session)
+        } else if let added = watch.madeAt(of: copy.path),
+            let maker = app.subagentsApp.subagentActivity.worktreeAdds.onlyMaker(ofWorktreeAddedAt: added)
+        {
+            name(maker, asMakerOfUnmarked: copy)
+        }
+    }
+
+    func followSession(ofPane pane: String, from old: String?, to session: String) {
+        for copy in model.agentWorktrees.values.joined() where watch.entry(at: copy.path)?.marker == nil {
+            let named = copy.record.requester
+            let isRestored = named.pane == nil && named.session != nil && named.session == old
+            guard named.pane == pane || isRestored else { continue }
+            name(AgentRequester(pane: pane, session: session), asMakerOfUnmarked: copy)
+        }
+    }
+
+    func forgetMakers(ofCopiesNotIn listed: Set<String>) {
+        guard let app, let kept = app.preferencesApp.preferences(for: model.project.root).copySessions else { return }
+        let present = kept.filter { listed.contains($0.key) }
+        guard present.count < kept.count else { return }
+        updatePreferences { $0.copySessions = present.isEmpty ? nil : present }
+    }
+
+    // Kept in the preferences, not in a marker: by a marker Drakkar removes a copy as its own.
+    private func name(_ maker: AgentRequester, asMakerOfUnmarked copy: WorkspaceModel) {
+        copy.record.requester = maker
+        guard let session = maker.session else { return }
+        let key = PathKey.normalized(copy.path)
+        updatePreferences { $0.copySessions = ($0.copySessions ?? [:]).merging([key: session]) { _, new in new } }
+    }
+
+    private func updatePreferences(_ change: (inout ProjectPreferences) -> Void) {
+        guard let app else { return }
+        var entry = app.preferencesApp.preferences(for: model.project.root)
+        change(&entry)
+        app.preferencesApp.remember(entry)
+    }
+
     /// The agents' copies one `⑂ N agent worktrees` row under `parentPath` lists: with `tab`, those its
     /// agent asked for; without, the others.
     ///

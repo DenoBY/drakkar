@@ -91,6 +91,7 @@ enum Scenarios {
         ("tools-notice", ToolsNoticeScenario.scenario),
         ("agent-requests", AgentRequestsScenario.scenario),
         ("connection-call", ConnectionCallScenario.scenario),
+        ("connection-proxy", ConnectionProxyScenario.scenario),
         ("edit-scope", EditScopeScenario.scenario),
         ("push-many", PushManyScenario.scenario),
         ("update-project", UpdateProjectScenario.scenario),

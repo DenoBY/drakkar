@@ -52,17 +52,29 @@ extension MCPStdioServer {
     }
 
     /// Returns the whole environment of the server's process: `base` without the variables of a workspace and of
-    /// `sessions`, without Drakkar's own and without what reads as a secret, whoever it was kept for, then its `env`.
+    /// `sessions`, without Drakkar's own and without what reads as a secret, whoever it was kept for, then `proxy`,
+    /// then its `env`.
     ///
-    /// A server is someone else's program: the only secrets it gets are those its config names.
+    /// A server is someone else's program: the only secrets it gets are those its config names, and the sign-in of the
+    /// proxy it reaches the network through.
     ///
     /// - Parameters:
     ///   - base: The environment to start from, such as that of the agent that calls the server.
     ///   - sessions: The variables the agents' sessions set (``AgentDefinitions/sessionVariables``).
+    ///   - proxy: The proxy of the machine's agents, `nil` when Drakkar sets none. A variable `env` names in either
+    ///     spelling is left to it: tools differ in the spelling they read first.
     /// - Returns: The environment; `env` as it is, so fill it in first.
-    package func environment(over base: [String: String], sessions: [SessionVariables]) -> [String: String] {
-        SessionVariables.cleaned(base, sessions: sessions)
+    package func environment(
+        over base: [String: String],
+        sessions: [SessionVariables],
+        proxy: AgentProxy?
+    ) -> [String: String] {
+        let own = Set(env.keys.map { $0.lowercased() })
+        let given = proxy?.variables ?? [:]
+        return SessionVariables.cleaned(base, sessions: sessions)
             .filter { !$0.key.hasPrefix("DRAKKAR_") && !SecretVariableName.matches($0.key) }
+            .merging(given) { _, given in given }
+            .filter { given[$0.key] == nil || !own.contains($0.key.lowercased()) }
             .merging(env) { _, own in own }
     }
 }

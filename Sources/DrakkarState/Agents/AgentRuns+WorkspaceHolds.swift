@@ -54,6 +54,7 @@ extension AgentRuns {
         let sharesOld = agents.contains { $0 !== pane && $0.sessionID == old }
         for project in appWindows.projects {
             project.recordWorkspaceEvent(.sessionMoved(pane: pane.id, from: sharesOld ? nil : old, to: session))
+            project.agentCopies.followSession(ofPane: pane.agentID, from: sharesOld ? nil : old, to: session)
             for workspace in project.workspaces where workspace.record.createdBy == .agent {
                 let named = workspace.record.requester
                 let follows =

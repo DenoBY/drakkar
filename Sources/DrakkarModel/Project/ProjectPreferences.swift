@@ -65,6 +65,7 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
     package var skippedCommands: [WorkspaceCommands]
     /// Names the user gave workspaces with Rename, by the workspace's folder path.
     package var workspaceNames: [String: String]
+    package var copySessions: [String: String]?
     /// Ids of the Claude Code sessions starred in the Sessions list, sorted.
     ///
     /// Drakkar keeps them itself: nothing is written into Claude Code's files.
@@ -106,7 +107,8 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
     private enum CodingKeys: String, CodingKey {
         case root, setupCommand, teardownCommand, copyPaths, syncPaths, removedPresets, approvedCommands
         case skippedCommands
-        case workspaceNames, favouriteSessions, favouritesOnly, lastBranchType, hideSharedDatabaseWarning, flow
+        case workspaceNames, copySessions, favouriteSessions, favouritesOnly, lastBranchType, hideSharedDatabaseWarning,
+            flow
         case languageServersAllowed, favouriteBranches, unstarredBranches
         case pendingCommands, commandsCheckScripts, workspaceSetupAnswered, drakkarFolderKeptLocal
         case excludedFolders, includedFolders
@@ -134,6 +136,7 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
         approvedCommands: [WorkspaceCommands] = [],
         skippedCommands: [WorkspaceCommands] = [],
         workspaceNames: [String: String] = [:],
+        copySessions: [String: String]? = nil,
         favouriteSessions: [String] = [],
         favouritesOnly: Bool = false,
         lastBranchType: String? = nil,
@@ -164,6 +167,7 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
         self.approvedCommands = approvedCommands
         self.skippedCommands = skippedCommands
         self.workspaceNames = workspaceNames
+        self.copySessions = copySessions
         self.favouriteSessions = favouriteSessions
         self.favouritesOnly = favouritesOnly
         self.lastBranchType = lastBranchType
@@ -210,6 +214,7 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
         approvedCommands = (try? container.decodeIfPresent([WorkspaceCommands].self, forKey: .approvedCommands)) ?? []
         skippedCommands = (try? container.decodeIfPresent([WorkspaceCommands].self, forKey: .skippedCommands)) ?? []
         workspaceNames = (try? container.decodeIfPresent([String: String].self, forKey: .workspaceNames)) ?? [:]
+        copySessions = try? container.decodeIfPresent([String: String].self, forKey: .copySessions)
         // Stars are a convenience: a value this Drakkar cannot read drops them, not the project's entry.
         favouriteSessions = (try? container.decodeIfPresent([String].self, forKey: .favouriteSessions)) ?? []
         favouritesOnly = (try? container.decodeIfPresent(Bool.self, forKey: .favouritesOnly)) ?? false
@@ -237,7 +242,8 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
             && removedPresets.isEmpty && sharedCopyList == nil && sharedFilesBaselines == nil
             && pendingCommands == nil && commandsRequest == nil && pendingLines.isEmpty && pendingSharedList == nil
             && !commandsCheckScripts && !workspaceSetupAnswered && approvedCommands.isEmpty
-            && skippedCommands.isEmpty && workspaceNames.isEmpty && favouriteSessions.isEmpty && !favouritesOnly
+            && skippedCommands.isEmpty && workspaceNames.isEmpty && copySessions == nil && favouriteSessions.isEmpty
+            && !favouritesOnly
             && lastBranchType == nil && !hideSharedDatabaseWarning && flow == nil && !languageServersAllowed
             && favouriteBranches.isEmpty && unstarredBranches.isEmpty && !drakkarFolderKeptLocal
             && excludedFolders.isEmpty && includedFolders.isEmpty

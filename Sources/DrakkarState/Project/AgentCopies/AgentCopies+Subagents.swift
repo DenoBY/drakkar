@@ -55,6 +55,7 @@ struct SubagentActivity: Equatable {
     /// Subagents some list of background work named in flight, by id: a later list of their session
     /// without them means they are over.
     private(set) var listed: Set<String> = []
+    private(set) var worktreeAdds = WorktreeAdds()
 
     /// Starts with nothing heard of, for the agents whose copies are named as `copyNames` says.
     init(copyNames: [SubagentCopyNames]) {
@@ -63,6 +64,7 @@ struct SubagentActivity: Equatable {
 
     /// Takes what one agent event says.
     mutating func record(_ event: AgentEvent) {
+        worktreeAdds.record(event)
         switch event.kind {
         case .subagentStarted:
             if let id = event.subagentID {

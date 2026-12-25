@@ -16,9 +16,14 @@ package protocol GatewayServers: Sendable {
     /// Drakkar's version for `clientInfo`.
     var clientVersion: String { get }
 
+    func proxy() async -> AgentProxy?
+
     /// Starts a conversation with the server of `connection`, a stdio server as its own process; nothing is sent yet.
+    ///
+    /// Not `async`: a stop of the gateway must not come between its check and the start of a process.
     func makeChannel(
         for connection: ResolvedConnection,
+        through proxy: AgentProxy?,
         timeout: Duration
     ) throws(MCPClientError) -> any MCPChannel
 }

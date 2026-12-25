@@ -29,7 +29,13 @@ enum BackgroundCommands {
         let environment = ProcessInfo.processInfo.environment
         let folder = AppSupportFolder.current(environment: environment)
         let keychain = SystemKeychain.connections(interaction: .refused)
-        let connections = ConnectionsConfig(folder: folder, keychain: keychain)
+        let connections = ConnectionsConfig(folder: folder, keychain: keychain) {
+            let settings = await FileSettingsStore(folder: folder).load()
+            return await MacAgentProxy.proxy(
+                settings: settings,
+                keychain: SystemKeychain.proxies(interaction: .refused)
+            )
+        }
         let processes = SystemProcessRunner()
         // A closed agent must end a write with an error, not end this process.
         signal(SIGPIPE) { _ in }

@@ -123,6 +123,98 @@ struct CopyOwnerTests {
         #expect(names(under: nil, fixture).isEmpty)
     }
 
+    private func command(_ name: ClaudeHookEvent.Name, _ command: String, in tab: TabModel, _ fixture: Fixture) throws {
+        let pane = try fixture.pane(of: tab)
+        fixture.disk.app.handle(
+            ClaudeHookEvent(
+                name: name,
+                sessionID: try #require(pane.sessionID),
+                agentID: pane.agentID,
+                toolName: "Bash",
+                toolInput: .init(command: command)
+            )
+        )
+    }
+
+    private func addByHand(_ name: String, _ fixture: Fixture) async throws -> URL {
+        let path = fixture.disk.repo().appending(path: ".claude/worktrees/\(name)", directoryHint: .isDirectory)
+        let added = try await fixture.disk.runner.run(
+            ProcessRequest(
+                executable: "/usr/bin/git",
+                arguments: ["worktree", "add", "-b", name, path.path(percentEncoded: false)],
+                currentDirectory: fixture.disk.repo()
+            )
+        )
+        #expect(added.succeeded, "\(added.stderrText)")
+        return path
+    }
+
+    @Test("A copy an agent adds with git worktree add stands under its tab, and has no marker")
+    func addedByCommand() async throws {
+        let fixture = try await fixture()
+        let git = "cd /tmp && git -C . worktree add -b by-hand ../by-hand"
+        try command(.preToolUse, git, in: fixture.second, fixture)
+        _ = try await addByHand("by-hand", fixture)
+        try command(.postToolUse, git, in: fixture.second, fixture)
+        await fixture.project.refreshGit()
+        #expect(names(under: fixture.second, fixture) == ["by-hand"])
+        #expect(names(under: nil, fixture).isEmpty)
+        let copy = try #require(fixture.project.agentWorktrees.values.joined().first)
+        #expect(copy.record.id == nil)
+        #expect(copy.record.createdBy == .user)
+
+        let cleared = "7e6f5a4b-0000-4c3d-8e9f-000000000004"
+        let pane = try fixture.pane(of: fixture.second)
+        fixture.disk.app.handle(
+            ClaudeHookEvent(name: .sessionStart, sessionID: cleared, agentID: pane.agentID, source: "clear")
+        )
+        #expect(pane.sessionID == cleared)
+        #expect(names(under: fixture.second, fixture) == ["by-hand"])
+        let kept = fixture.disk.app.preferences.preferences(for: fixture.project.project.root).copySessions
+        #expect(kept.map { Array($0.values) } == [cleared])
+    }
+
+    @Test("After a relaunch the copy finds its tab by the session kept, forgotten once the copy is gone")
+    func addedBeforeRelaunch() async throws {
+        let fixture = try await fixture()
+        let path = try await addByHand("earlier", fixture)
+        let root = fixture.project.project.root
+        var entry = fixture.disk.app.preferences.preferences(for: root)
+        entry.copySessions = [PathKey.normalized(path): Self.secondSession]
+        fixture.disk.app.preferences.remember(entry)
+        await fixture.project.refreshGit()
+        #expect(names(under: fixture.second, fixture) == ["earlier"])
+
+        let removed = try await fixture.disk.runner.run(
+            ProcessRequest(
+                executable: "/usr/bin/git",
+                arguments: ["worktree", "remove", path.path(percentEncoded: false)],
+                currentDirectory: fixture.disk.repo()
+            )
+        )
+        #expect(removed.succeeded, "\(removed.stderrText)")
+        await fixture.project.refreshGit()
+        #expect(fixture.disk.app.preferences.preferences(for: root).copySessions == nil)
+    }
+
+    @Test("A copy added while no agent's command, or two agents' ones, ran stands above the tabs")
+    func addedByNobodyKnown() async throws {
+        let fixture = try await fixture()
+        try command(.preToolUse, "git status", in: fixture.first, fixture)
+        _ = try await addByHand("by-user", fixture)
+        await fixture.project.refreshGit()
+        #expect(names(under: nil, fixture) == ["by-user"])
+
+        let git = "git worktree add x"
+        try command(.preToolUse, git, in: fixture.first, fixture)
+        try command(.preToolUse, git, in: fixture.second, fixture)
+        _ = try await addByHand("by-either", fixture)
+        await fixture.project.refreshGit()
+        #expect(Set(names(under: nil, fixture)).contains("by-either"))
+        #expect(names(under: fixture.first, fixture).isEmpty)
+        #expect(names(under: fixture.second, fixture).isEmpty)
+    }
+
     @Test("A copy no tab asked for stays in the workspace's own row")
     func unknownOwner() async throws {
         let fixture = try await fixture()

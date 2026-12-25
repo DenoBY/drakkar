@@ -93,6 +93,8 @@ package struct MCPHTTPAnswer: Sendable {
             return
         case 300...399:
             throw .failed("The server redirects somewhere else (\(status)). Use the final address.")
+        case 403:
+            throw .forbidden
         case 404, 405, 406, 415:
             throw .notMCP("The server answered with HTTP \(status).")
         default:

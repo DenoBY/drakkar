@@ -16,6 +16,7 @@ package actor MachineConnectionGateway: ConnectionGateway {
     private struct Session {
         /// What it was started with, values in: a change starts it again.
         let resolved: ResolvedConnection
+        let proxy: AgentProxy?
         let channel: any MCPChannel
         var tools: [MCPTool]?
         var nextID = 100
@@ -334,9 +335,10 @@ package actor MachineConnectionGateway: ConnectionGateway {
 
     /// The running server of `connection`, started when there is none or it was started with other settings.
     private func session(of connection: String) async throws(ConnectionCallRefusal) -> Session {
-        let resolved = try await connections.resolved(named: connection)
+        let proxy = await servers.proxy()
+        let resolved = try await connections.resolved(named: connection).reached(through: proxy)
         if let running = sessions[connection] {
-            if running.resolved == resolved { return running }
+            if running.resolved == resolved, running.proxy == proxy { return running }
             log.info("A connection's server starts again with its new settings")
             await stop(connection)
         }
@@ -344,7 +346,7 @@ package actor MachineConnectionGateway: ConnectionGateway {
         let start = nextStart
         nextStart += 1
         do throws(MCPClientError) {
-            let channel = try servers.makeChannel(for: resolved, timeout: callLimit)
+            let channel = try servers.makeChannel(for: resolved, through: proxy, timeout: callLimit)
             starting[start] = channel
             do throws(MCPClientError) {
                 try await withLimit { [clientVersion = servers.clientVersion] () throws(MCPClientError) in
@@ -356,7 +358,7 @@ package actor MachineConnectionGateway: ConnectionGateway {
             }
             // ``stopAll()`` took it while it started, and closes it.
             guard starting.removeValue(forKey: start) != nil else { throw .notTried(stopping(connection).description) }
-            let session = Session(resolved: resolved, channel: channel, lastCall: clock.now)
+            let session = Session(resolved: resolved, proxy: proxy, channel: channel, lastCall: clock.now)
             sessions[connection] = session
             keep(connection)
             return session
