@@ -49,7 +49,7 @@ enum NewTabMenu {
             if let title = section.title {
                 entries.append(.header(title.uppercased(), trailingIcon: section.icon, trailing: section.place))
             }
-            for kind in AgentKind.agents + [.shell] {
+            for kind in AgentKind.offered + [.shell] {
                 number += 1
                 let key = String(number)
                 var item = MenuItem(kind.name.capitalized, glyph: kind.mark, key: key) { section.open(kind) }

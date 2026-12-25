@@ -1,10 +1,11 @@
 import DrakkarModel
+import DrakkarTestSupport
 import Foundation
 import Testing
 
-@Test("Claude is the only agent and the default one; a shell is no agent and has no install guide")
+@Test("Claude is the only agent offered and the default one; a shell is no agent and has no install guide")
 func agentKinds() {
-    #expect(AgentKind.agents == [.claude])
+    #expect(AgentKind.offered == [.claude])
     #expect(AgentKind.defaultAgent == .claude)
     #expect(AgentKind.claude.isAgent)
     #expect(!AgentKind.shell.isAgent)
@@ -37,6 +38,32 @@ func variableOwner() {
     #expect(ConnectionEnv.owner(of: "CLAUDE_CONFIG_DIR") == .claude)
     #expect(ConnectionEnv.owner(of: "ZABBIX_TOKEN") == nil)
 }
+
+#if DEBUG
+    @Test("The tests' own agent is known and never offered to a user")
+    func fakeAgentIsNotOffered() {
+        #expect(AgentKind.agents == [.claude, .fake])
+        #expect(AgentKind.fake.isAgent)
+        #expect(!AgentKind.offered.contains(.fake))
+    }
+
+    @Test("The agent that asks for copies of its subagents makes them, whatever agents run beside it")
+    func copyMakerAsksForCopies() {
+        let fake = FakeAgent().profile
+        #expect(AgentRegistry([fake, ClaudeAgent.profile]).copyMaker == ClaudeAgent.worktrees)
+        #expect(AgentRegistry([fake]).copyMaker == nil)
+    }
+
+    @Test("An agent Drakkar runs is recognized by its own convention alone")
+    func runAgentIsRecognizedOnce() {
+        var run = FakeAgent().profile
+        run.worktrees.id = "codex"
+        let conventions = AgentRegistry([ClaudeAgent.profile, run]).worktreeConventions
+        #expect(conventions.filter { $0.id == "codex" } == [run.worktrees])
+        #expect(Set(conventions.map(\.id)).count == conventions.count)
+        #expect(conventions.contains { $0.id == "gemini" })
+    }
+#endif
 
 @Test("Synced files are recorded for the agent whose root they name first, else for the first agent")
 func syncedFilesOwner() {

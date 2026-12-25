@@ -152,7 +152,7 @@ extension HostEngine {
             let sessions = given.adapters.defaultAgent.sessions(
                 on: AgentSessionsMachine(
                     platform: platform,
-                    index: storage.folder.map { SessionIndexFile.inside($0, build: given.identity.build) },
+                    cache: storage.folder.map { AgentSessionsCache(folder: $0, build: given.identity.build) },
                     byWorkspaceID: given.role.indexesSessionsByWorkspace,
                     moves: moves,
                     gates: moveGates

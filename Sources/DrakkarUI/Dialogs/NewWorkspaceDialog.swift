@@ -6,7 +6,7 @@ import DrakkarState
 /// The Agent switch of the New workspace forms: a segment for each agent, then shell.
 enum AgentSwitch {
     /// What the segments start, in their order.
-    static let kinds = AgentKind.agents + [.shell]
+    static let kinds = AgentKind.offered + [.shell]
 
     /// A switch with the default agent chosen.
     static func make() -> SegmentedControl {

@@ -12,6 +12,8 @@ import DrakkarProtocol
 extension HostEngine {
     package nonisolated var hookRoutes: Set<HookRoute> { role.hookRoutes }
 
+    package nonisolated var hookAgents: Set<AgentKind> { Set(adapters.all.map(\.kind)) }
+
     /// Decides what becomes of each route on every machine, whose hook server only reads requests and writes answers.
     ///
     /// Called as the request is read whole, before any task starts: hooks and status lines are read in that order

@@ -221,7 +221,10 @@ extension AgentRuns {
             pane.command = nil
             statusChanged(of: agent, from: before)
         case .found(let executable):
-            guard let launcher = launchers.byAgent[pane.kind] else { return }
+            guard let launcher = launchers.byAgent[pane.kind] else {
+                cannotLaunchAgent(in: pane, start: start)
+                return
+            }
             let launch: AgentLaunch
             do {
                 launch = try launcher.launch(start, program: executable, agentID: pane.agentID, in: startPlace.place)

@@ -321,6 +321,7 @@ struct SilentNotifier: Notifier {
 /// Hooks nobody reads: the benchmarks start no agent.
 private struct UnheardHooks: HookReceiver {
     let routes: Set<HookRoute> = []
+    let agents: Set<AgentKind> = []
 
     func queueHook(_ request: HookRequest) -> HookOrder.Pending<HookAnswer> { .now { .empty } }
     func queueForget(session: String) {}

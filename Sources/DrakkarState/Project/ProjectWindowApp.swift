@@ -19,7 +19,7 @@ extension AppStore: ProjectWindowApp {
     package var activitiesApp: any ProjectActivitiesApp { setupActivities }
     package var panelsApp: any ProjectPanelsApp { panels }
     package var teardownsApp: any ProjectTeardownsApp { workspaceTrash }
-    package var accountLimits: AgentUsage? { agentRuns.lastLimits }
+    package var accountLimits: AgentUsage? { agentRuns.lastLimits[.defaultAgent] }
 }
 
 /// The settings the project's window follows, the app's screens it opens and the shared lines it shows.

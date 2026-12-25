@@ -158,6 +158,7 @@ struct InProcessHost: HostUnderTest {
         platform: any HostPlatform = Self.systemPlatform,
         storage: HostStorage = .inMemory,
         claude: ClaudeFolders = Self.noClaude,
+        agent: AgentUnderTest = .claude,
         agents: AgentRegistry = AgentRegistry([]),
         connections: ConnectionStore? = nil,
         book: (any ConnectionsBook & ConnectionsBookEdits)? = nil,
@@ -172,7 +173,7 @@ struct InProcessHost: HostUnderTest {
     ) {
         self.flowPlugins = flowPlugins
         let identity = HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test-build")
-        let adapters = HostAgentAdapters([ClaudeHostAdapter(folders: claude)], registry: agents)
+        let adapters = agent.adapters(claude: claude, registry: agents)
         let seams = HostEngine.TestSeams(
             turnTimings: turnTimings,
             connectionUndoWindow: connectionUndoWindow,

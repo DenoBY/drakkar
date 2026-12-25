@@ -33,7 +33,7 @@ package struct SessionIndexFile: Sendable {
         self.quiet = quiet
     }
 
-    /// The index in the host's data folder.
+    /// The index in the host's data folder, Claude Code's alone (``AgentSessionsCache``).
     package static func inside(_ folder: URL, build: String) -> SessionIndexFile {
         SessionIndexFile(url: folder.appending(path: fileName, directoryHint: .notDirectory), build: build)
     }

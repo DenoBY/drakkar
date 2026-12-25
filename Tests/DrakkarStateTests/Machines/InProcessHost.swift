@@ -18,6 +18,7 @@ extension LocalHost {
     ///   - storage: Where it keeps the projects' data; by default only while the test runs.
     ///   - hooks: Hands a hook server's hooks to the engine, as the app's composition root does; `nil` leaves the
     ///     engine without hooks.
+    ///   - agent: The agent the engine runs, besides Claude Code.
     ///   - terminals: The terminals in place of this Mac's, such as a server's sessions; `nil` keeps this Mac's.
     ///   - turnTimings: How long the host waits, and how often it checks, for the turns of its agents.
     ///   - serverProbe: Tells which background shells of an agent serve in place of this Mac's check.
@@ -41,6 +42,7 @@ extension LocalHost {
         trash: @escaping DarwinPlatform.Trash = { _ in throw CocoaError(.featureUnsupported) },
         storage: HostStorage = .inMemory,
         hooks: EngineHookRelay? = nil,
+        agent: AgentUnderTest = .claude,
         terminals: (any HostTerminals)? = nil,
         turnTimings: AgentTurnTimings = AgentTurnTimings(),
         serverProbe: (any ServerProbe)? = nil,
@@ -75,13 +77,11 @@ extension LocalHost {
                 )
             }
         let setup = claudeSetup?(platform)
-        let agent =
-            setup.map(ClaudeHostAdapter.init(setup:))
-            ?? ClaudeHostAdapter(
-                folders: ClaudeFolders(
-                    root: FileManager.default.temporaryDirectory.appending(path: "no-claude-\(UUID().uuidString)")
-                )
-            )
+        let noClaude = ClaudeFolders(
+            root: FileManager.default.temporaryDirectory.appending(path: "no-claude-\(UUID().uuidString)")
+        )
+        let adapters =
+            setup.map { HostAgentAdapters([ClaudeHostAdapter(setup: $0)]) } ?? agent.adapters(claude: noClaude)
         let seams = HostEngine.TestSeams(
             turnTimings: turnTimings,
             liveSessions: liveSessions,
@@ -95,7 +95,7 @@ extension LocalHost {
                     identity: identity,
                     platform: platform,
                     storage: storage,
-                    adapters: HostAgentAdapters([agent]),
+                    adapters: adapters,
                     connections: connectionBook ?? MemoryConnectionsBook(),
                     automations: automations,
                     ask: ask,
@@ -108,7 +108,7 @@ extension LocalHost {
                     identity: identity,
                     platform: platform,
                     storage: storage,
-                    adapters: HostAgentAdapters([agent]),
+                    adapters: adapters,
                     connections: connections ?? ConnectionStore(folder: nil, log: DrakkarLog.silent),
                     automations: automations,
                     ask: ask,
@@ -207,6 +207,7 @@ final class EngineHookRelay: HookReceiver, Sendable {
     }
 
     var routes: Set<HookRoute> { HookRoute.withShim }
+    var agents: Set<AgentKind> { Set(AgentKind.agents) }
 
     /// Stops the engine for a fixture that goes: a store that started keeps its host, and so the host's folder watches,
     /// for the life of the process.

@@ -29,8 +29,8 @@ struct AgentTurns {
     }
 
     private(set) var entries: [String: Entry] = [:]
-    /// The last status line that reported limits, any agent's: the limits are the account's.
-    private var lastLimits: AgentUsage?
+    /// The last status line that reported limits, by agent: every pane of an agent runs on one account of it.
+    private var lastLimits: [AgentKind: AgentUsage] = [:]
 
     /// How many panes it keeps: a client that dies without forgetting its panes would otherwise grow it for ever.
     static let limit = 1024
@@ -60,7 +60,7 @@ struct AgentTurns {
             keep(agentID, entry)
             return nil
         }
-        let reset = (entry.usage.flatMap { $0.hasLimits ? $0 : nil } ?? lastLimits)?.limitReset(now: now)
+        let reset = (entry.usage.flatMap { $0.hasLimits ? $0 : nil } ?? lastLimits[event.agent])?.limitReset(now: now)
         entry.turn.apply(event, ask: nil, limitResetsAt: reset, now: now)
         if event.subagentID == nil { entry.turn.followHold(event, now: now) }
         entry.kind = event.agent
@@ -118,9 +118,9 @@ struct AgentTurns {
         return result
     }
 
-    /// Takes what a status line reported for the pane `agentID`, `nil` for one outside a pane.
-    mutating func noteUsage(_ usage: AgentUsage, of agentID: String?) {
-        if usage.hasLimits { lastLimits = usage }
+    /// Takes what a status line of `agent` reported for the pane `agentID`, `nil` for one outside a pane.
+    mutating func noteUsage(_ usage: AgentUsage, by agent: AgentKind, of agentID: String?) {
+        if usage.hasLimits { lastLimits[agent] = usage }
         guard let agentID, entries[agentID]?.turn.exit == nil else { return }
         entries[agentID]?.usage = usage
     }

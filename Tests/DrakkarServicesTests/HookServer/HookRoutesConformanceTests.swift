@@ -12,6 +12,7 @@ struct HookRoutesConformanceTests {
     private struct EngineReceiver: HookReceiver {
         let engine: HostEngine
         var routes: Set<HookRoute> { engine.hookRoutes }
+        var agents: Set<AgentKind> { engine.hookAgents }
 
         func queueHook(_ request: HookRequest) -> HookOrder.Pending<HookAnswer> { engine.queueHook(request) }
         func queueForget(session: String) { engine.queueForget(session: session) }

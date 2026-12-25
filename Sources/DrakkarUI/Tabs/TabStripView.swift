@@ -314,7 +314,7 @@ package final class TabStripView: Surface {
     ///
     /// The menus open with no row lit; ↵ opens a shell (`isReturnDefault`).
     static func agentRows(pick: @escaping (AgentKind) -> Void) -> [MenuEntry] {
-        (AgentKind.agents + [.shell]).enumerated().map { index, kind in
+        (AgentKind.offered + [.shell]).enumerated().map { index, kind in
             let key = Character(String(index + 1))
             var item = MenuItem(kind.name.capitalized, glyph: kind.mark, key: String(key)) { pick(kind) }
             item.iconColor = kind.markColor

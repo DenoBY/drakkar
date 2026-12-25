@@ -24,9 +24,9 @@ struct AgentRunTests {
         let setup: ClaudeSetup
         let program: URL
 
-        /// - Parameter otherKind: Whether the host also holds Claude Code's adapter as an agent of another kind.
+        /// - Parameter otherAgents: The adapters the host holds besides Claude Code's, each with its setup.
         /// - Throws: When the folder or the fake program can't be made.
-        init(otherKind: Bool = false) throws {
+        init(otherAgents: (ClaudeSetup) -> [any HostAgentAdapter] = { _ in [] }) throws {
             root = try LocalDisk().makeFolder(named: "drakkar-agent-run")
             let platform = RecordingPlatform()
             setup = ClaudeSetup(
@@ -46,10 +46,7 @@ struct AgentRunTests {
                 identity: HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test-build"),
                 platform: platform,
                 storage: .inMemory,
-                adapters: HostAgentAdapters(
-                    [ClaudeHostAdapter(setup: setup)]
-                        + (otherKind ? [OtherKindAdapter(base: ClaudeHostAdapter(setup: setup))] : [])
-                )
+                adapters: HostAgentAdapters([ClaudeHostAdapter(setup: setup)] + otherAgents(setup))
             )
         }
 
@@ -79,63 +76,6 @@ struct AgentRunTests {
                 cleanSettings: root.appending(path: "support/claude-hooks-clean.json")
             )
         }
-    }
-
-    /// Claude Code's adapter as an agent of another kind: one with a setup whose files the host does not write.
-    private struct OtherKindAdapter: HostAgentAdapter {
-        let base: ClaudeHostAdapter
-
-        var agent: any AgentDefinition { OtherKindAgent() }
-        var hookReader: any AgentHookReader.Type { base.hookReader }
-        var alwaysWritable: [URL] { base.alwaysWritable }
-        var setup: (any HostAgentSetup)? { base.setup }
-
-        func copyProbe(on platform: any HostPlatform) -> any AgentCopyProbe { base.copyProbe(on: platform) }
-
-        func sessions(on machine: AgentSessionsMachine) -> AgentSessions { base.sessions(on: machine) }
-
-        func flowPluginRoot(in folder: URL) -> URL { base.flowPluginRoot(in: folder) }
-
-        func writeAutomationSessionFiles(
-            servers: [AgentMCPServer],
-            automation: URL,
-            model: String?,
-            into folder: URL
-        ) throws(AgentHeadlessRefusal) -> (folder: String, files: AgentSessionFiles) {
-            try base.writeAutomationSessionFiles(servers: servers, automation: automation, model: model, into: folder)
-        }
-
-        func writeServerFiles(
-            hookURL: String,
-            token: String,
-            in folders: ServerAgentFolders,
-            env: [String: String]
-        ) throws(AgentFileFailure) -> (files: AgentLaunchFiles, leftOut: [AgentFileFailure]) {
-            try base.writeServerFiles(hookURL: hookURL, token: token, in: folders, env: env)
-        }
-    }
-
-    /// Claude Code as an agent of another kind.
-    private struct OtherKindAgent: AgentDefinition {
-        private let base = ClaudeAgent()
-
-        var kind: AgentKind { .shell }
-        var profile: AgentProfile { base.profile }
-        var displayName: String { base.displayName }
-        var productName: String { base.productName }
-        var mark: String { base.mark }
-        var installGuide: URL? { base.installGuide }
-        var signInCommand: String { base.signInCommand }
-        var instructionFiles: String { base.instructionFiles }
-        var sessionVariables: SessionVariables { base.sessionVariables }
-        var flowDialect: (any FlowDialect)? { base.flowDialect }
-        var timings: AgentTimings { base.timings }
-
-        func usage(statusLine body: Data) throws -> AgentUsage { try base.usage(statusLine: body) }
-
-        func ownsVariable(_ name: String) -> Bool { base.ownsVariable(name) }
-
-        func command(for request: AgentCommandRequest) -> AgentCommand { base.command(for: request) }
     }
 
     private static let session = "5f0c2a8e-9a3c-4f5e-8b1d-2c7e6a4b9d10"
@@ -434,24 +374,26 @@ struct AgentRunTests {
         await client.disconnect()
     }
 
-    @Test("Only the default agent, whose files the host writes, launches: another kind with a setup is refused")
-    func otherKindRefused() async throws {
-        let server = try Server(otherKind: true)
-        defer { try? FileManager.default.removeItem(at: server.root) }
-        await server.engine.useAgentFiles(server.files, for: .claude)
-        let client = try await server.client()
-        var params = Self.params(.new(sessionID: Self.session))
-        params.agent = .shell
-        await #expect(throws: HostError.refused(.notOnThisMachine)) {
-            _ = try await client.call(.agentRun, params)
+    #if DEBUG
+        @Test("Only an agent whose files the host wrote launches: another one, set up without files, is refused")
+        func agentWithoutFilesRefused() async throws {
+            let server = try Server { [FakeHostAdapter(setup: $0)] }
+            defer { try? FileManager.default.removeItem(at: server.root) }
+            await server.engine.useAgentFiles(server.files, for: .claude)
+            let client = try await server.client()
+            var params = Self.params(.new(sessionID: Self.session))
+            params.agent = .fake
+            await #expect(throws: HostError.refused(.notOnThisMachine)) {
+                _ = try await client.call(.agentRun, params)
+            }
+            params.agent = .claude
+            guard case .direct = try await client.call(.agentRun, params) else {
+                Issue.record("Not a direct launch")
+                return
+            }
+            await client.disconnect()
         }
-        params.agent = .claude
-        guard case .direct = try await client.call(.agentRun, params) else {
-            Issue.record("Not a direct launch")
-            return
-        }
-        await client.disconnect()
-    }
+    #endif
 
     @Test("This Mac's host launches no agent of its own")
     func refusedOnThisMac() async throws {

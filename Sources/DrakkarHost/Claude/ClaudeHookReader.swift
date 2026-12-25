@@ -12,7 +12,7 @@ struct ClaudeHookReader: AgentHookReader {
 
     static func parse(hook body: [UInt8], agentID: String?) throws -> ParsedHook {
         let hook = try ClaudeHookEvent(json: Data(body), agentID: agentID)
-        return ParsedHook(reply: hook.reply, input: hook, edit: EditGuard.editedFile(of: hook))
+        return ParsedHook(reply: hook.reply, input: hook, edits: EditGuard.editedFile(of: hook).map { [$0] } ?? [])
     }
 
     static func editRefusal(_ reason: String) -> [UInt8] {

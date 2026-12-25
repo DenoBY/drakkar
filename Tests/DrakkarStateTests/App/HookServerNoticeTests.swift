@@ -71,9 +71,10 @@ struct HookServerNoticeTests {
     let server = LosingHookServer()
     let written = WrittenHooks()
 
-    private func harness() -> Harness {
+    private func harness(agent: AgentUnderTest = .claude) -> Harness {
         let written = written
         return Harness(
+            agent: agent,
             hookServer: server,
             writeHookSettings: { endpoint in
                 written.urls.withLock { $0.append(endpoint.url) }
@@ -86,6 +87,63 @@ struct HookServerNoticeTests {
     private func hookURL(of pane: PaneModel) -> String? {
         pane.command?.environment[DrakkarEnvironment.hookURL]
     }
+
+    #if DEBUG
+        private func harness(
+            writingClaude: @escaping @Sendable (HookEndpoint) throws -> HookFiles,
+            writingFake: @escaping @Sendable (HookEndpoint) throws -> Void
+        ) -> Harness {
+            Harness(
+                agent: .fake,
+                hookServer: server,
+                writeHookSettings: writingClaude,
+                writeFakeHooks: writingFake
+            )
+        }
+
+        private func start(_ kind: AgentKind, in project: ProjectStore) async throws -> PaneModel {
+            let pane = try #require(project.tabState.newTab(kind).agentPane)
+            #expect(await eventually { pane.command != nil || pane.launch.unlaunched != nil })
+            return pane
+        }
+
+        @Test("An agent whose files cannot be written does not start; the others start and report")
+        func oneAgentsFilesNotWritten() async throws {
+            let harness = harness(
+                writingClaude: { _ in HookFiles(settings: URL(filePath: "/hooks.json")) },
+                writingFake: { _ in throw CocoaError(.fileWriteNoPermission) }
+            )
+            let project = await harness.open()
+            let claude = try await start(.claude, in: project)
+            #expect(hookURL(of: claude) == "http://127.0.0.1:5000/hook")
+            let fake = try await start(.fake, in: project)
+            #expect(fake.command == nil && fake.launch.unlaunched != nil)
+        }
+
+        @Test("Files not written for a new proxy leave the agent its earlier start; not written for a new port, none")
+        func oneAgentsFilesNotWrittenAgain() async throws {
+            let writes = Mutex(0)
+            let harness = harness(
+                writingClaude: { _ in
+                    let count = writes.withLock {
+                        $0 += 1; return $0
+                    }
+                    guard count == 1 else { throw CocoaError(.fileWriteNoPermission) }
+                    return HookFiles(settings: URL(filePath: "/hooks.json"))
+                },
+                writingFake: { _ in }
+            )
+            let project = await harness.open()
+            _ = await harness.store.hookListening.launcher?.value
+            harness.store.hookListening.writeAgentFilesAgain()
+            #expect(hookURL(of: try await start(.claude, in: project)) == "http://127.0.0.1:5000/hook")
+
+            await harness.store.hookListening.restartListening()
+            #expect(hookURL(of: try await start(.fake, in: project)) == "http://127.0.0.1:5001/hook")
+            let claude = try await start(.claude, in: project)
+            #expect(claude.command == nil && claude.launch.unlaunched != nil)
+        }
+    #endif
 
     /// Opens the project, loses the port and waits for the notice.
     private func lost(_ harness: Harness) async -> ProjectStore {
@@ -112,21 +170,24 @@ struct HookServerNoticeTests {
         #expect(harness.store.hookNotice == nil)
     }
 
-    @Test("Agents started before the restart get Listening again; ones started after it use the new port")
-    func restartWithAgents() async throws {
-        let harness = harness()
+    @Test(
+        "Agents started before the restart get Listening again; ones started after it use the new port",
+        arguments: AgentUnderTest.all
+    )
+    func restartWithAgents(agent: AgentUnderTest) async throws {
+        let harness = harness(agent: agent)
         let project = await harness.open()
-        let pane = try #require(project.tabState.newTab(.claude).agentPane)
+        let pane = try #require(project.tabState.newTab(agent.kind).agentPane)
         #expect(await eventually { pane.command != nil })
         server.losePort()
-        #expect(await eventually { harness.store.hookNotice?.kind == .lost(agent: .claude) })
+        #expect(await eventually { harness.store.hookNotice?.kind == .lost(agent: agent.kind) })
 
         await harness.store.hookListening.restartListening()
         let notice = try #require(harness.store.hookNotice)
         #expect(notice.kind == .listeningAgain)
         harness.store.dismissHookNotice(id: notice.id)
 
-        let later = try #require(project.tabState.newTab(.claude).agentPane)
+        let later = try #require(project.tabState.newTab(agent.kind).agentPane)
         #expect(await eventually { later.command != nil })
         #expect(hookURL(of: later) == "http://127.0.0.1:5001/hook")
         #expect(harness.store.hookNotice == nil)

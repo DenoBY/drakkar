@@ -139,13 +139,8 @@ package struct AgentDefinitions: Sendable {
         AgentKind.agents.compactMap { agents[$0] }
     }
 
-    /// The agent that reads what an agent of `kind` posts: its own, the default agent for a kind none describes.
-    package func speaking(_ kind: AgentKind) -> any AgentDefinition {
-        agents[kind] ?? defaultAgent
-    }
-
     /// How soon the agent of `kind` follows up its own events; the default agent's pace for a kind none describes.
     package func timings(of kind: AgentKind) -> AgentTimings {
-        speaking(kind).timings
+        (agents[kind] ?? defaultAgent).timings
     }
 }

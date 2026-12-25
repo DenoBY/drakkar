@@ -86,13 +86,14 @@ package final class HookListener: Sendable {
         keptIn file: String,
         log: DrakkarLog,
         routes: Set<HookRoute>,
+        agents: Set<AgentKind>,
         limits: HookLimits = .standard,
         serve: @escaping @Sendable (HookRequest) -> HookOrder.Pending<HookAnswer>
     ) async -> HookListener? {
         let kept = HookEndpoint.kept(in: file)
         let token = kept?.token ?? HookGate.makeToken()
         let settings = Settings(
-            gate: HookGate(token: token, routes: routes),
+            gate: HookGate(token: token, routes: routes, agents: agents),
             limits: limits,
             log: log
         )

@@ -24,8 +24,8 @@ extension EngineTurns {
             case .event(let event):
                 engine.followWork(of: event)
                 before = followTurn(of: event, on: engine)
-            case .usage(let agentID, let usage):
-                kept.noteUsage(usage, of: agentID)
+            case .usage(let agentID, let agent, let usage):
+                kept.noteUsage(usage, by: agent, of: agentID)
             case .turn:
                 break
             }
@@ -43,7 +43,7 @@ extension EngineTurns {
     private static func key(of notice: AgentNotice) -> String {
         switch notice {
         case .event(let event): event.paneID ?? event.sessionID
-        case .usage(let agentID, let usage): agentID ?? usage.sessionID ?? ""
+        case .usage(let agentID, _, let usage): agentID ?? usage.sessionID ?? ""
         case .turn(let agentID, _, _): agentID
         }
     }
@@ -54,7 +54,7 @@ extension EngineTurns {
             engine.followWork(of: event)
             // The client has the event, not its notice.
             engine.notify(of: event, from: followTurn(of: event, on: engine))
-        case .usage(let agentID, let usage): kept.noteUsage(usage, of: agentID)
+        case .usage(let agentID, let agent, let usage): kept.noteUsage(usage, by: agent, of: agentID)
         case .turn: break
         }
     }

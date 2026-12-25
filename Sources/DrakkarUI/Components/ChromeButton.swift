@@ -247,7 +247,7 @@ package class ChromeButton: NSControl {
             attributes: [.font: titleFont, .foregroundColor: foreground.nsColor]
         )
         if accentsAgentMark, isEnabled, !isFilled {
-            for agent in AgentKind.agents {
+            for agent in AgentKind.offered {
                 for range in title.ranges(of: agent.mark) {
                     text.addAttribute(
                         .foregroundColor,

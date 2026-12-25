@@ -6,6 +6,7 @@ struct EngineHooks: HookReceiver {
     let engine: HostEngine
 
     var routes: Set<HookRoute> { engine.hookRoutes }
+    var agents: Set<AgentKind> { engine.hookAgents }
 
     func queueHook(_ request: HookRequest) -> HookOrder.Pending<HookAnswer> {
         engine.queueHook(request)
