@@ -14,8 +14,8 @@ import Synchronization
 package enum AgentNotice: Codable, Hashable, Sendable {
     /// Something the agent did.
     case event(AgentEvent)
-    /// What the agent's status line reported: its model, context and limits.
-    case usage(agentID: String?, AgentUsage)
+    /// What the status line of an agent of the kind `agent` reported: its model, context and limits.
+    case usage(agentID: String?, agent: AgentKind, AgentUsage)
     /// A fact the host took about the turn of the agent in the pane `agentID` besides its events, such as a wait for
     /// its wake that passed or the exit a client told: a subscriber applies it to its own turn of the agent after the
     /// events told before it. `origin` is the connection of the client that told it, which has it already; `nil` for

@@ -28,11 +28,12 @@ extension AgentRuns {
     ///
     /// - Parameters:
     ///   - status: What the agent reported.
+    ///   - kind: The agent.
     ///   - agentID: The pane the status line runs in, `nil` when it named none.
-    package func noteUsage(_ status: AgentUsage, ofAgent agentID: String?) {
+    package func noteUsage(_ status: AgentUsage, by kind: AgentKind, ofAgent agentID: String?) {
         if status.hasLimits {
-            let limits = (lastLimits ?? AgentUsage()).limits(updatedBy: status, now: now())
-            if limits != lastLimits { lastLimits = limits }
+            let limits = (lastLimits[kind] ?? AgentUsage()).limits(updatedBy: status, now: now())
+            if limits != lastLimits[kind] { lastLimits[kind] = limits }
         }
         if let agentID, let pane = runningAgent(agentID)?.pane, pane.kind.isAgent, pane.usage != status {
             pane.usage = status

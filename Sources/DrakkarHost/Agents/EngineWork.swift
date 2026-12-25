@@ -725,7 +725,7 @@ extension EngineWork {
                 on: engine
             )
         else { return nil }
-        return HostAgents.contextOutput(context, at: .sessionStart, of: request.agent, in: engine.adapters)
+        return engine.adapters[request.agent]?.hookReader.contextOutput(context, at: .sessionStart)
     }
 
     /// The projects of the workspace of a folder of several repositories `place` is, `nil` for any other place.

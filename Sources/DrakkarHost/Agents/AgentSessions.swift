@@ -15,13 +15,28 @@ package struct AgentSessions: Sendable {
     let projects: @Sendable (_ worktreesRoot: URL?) async -> [AgentProject]
     /// Moves the sessions of a workspace that moves to another machine.
     let mover: any AgentSessionMoving
+
+    package init(
+        store: any SessionStore,
+        projects: @escaping @Sendable (_ worktreesRoot: URL?) async -> [AgentProject],
+        mover: any AgentSessionMoving
+    ) {
+        self.store = store
+        self.projects = projects
+        self.mover = mover
+    }
+}
+
+package struct AgentSessionsCache: Sendable {
+    package let folder: URL
+    package let build: String
 }
 
 /// What an adapter makes a machine's ``AgentSessions`` with.
 package struct AgentSessionsMachine: Sendable {
     let platform: any HostPlatform
-    /// Where the cache of summaries is kept between launches; `nil` keeps it in memory only.
-    let index: SessionIndexFile?
+    /// `nil` keeps the cache of sessions in memory only; its file is each adapter's own.
+    let cache: AgentSessionsCache?
     /// True on a server, whose agents keep a workspace's sessions in a folder named after its id, where a move lays
     /// them.
     let byWorkspaceID: Bool
@@ -31,7 +46,7 @@ package struct AgentSessionsMachine: Sendable {
 }
 
 /// Moves an agent's sessions with a workspace: packs them on the machine it leaves, lays them on the one it moves to.
-protocol AgentSessionMoving: Sendable {
+package protocol AgentSessionMoving: Sendable {
     /// Packs the sessions that ran in the workspace at `workspace`.
     ///
     /// - Throws: `MoveRefusal.sessionRunning` while the agent of one of them runs.

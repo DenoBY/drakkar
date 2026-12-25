@@ -86,6 +86,10 @@ struct AgentTurnsTests {
         _ = await host.engine.receiveHook(TestHooks.request(name, agent: "pane-1", session: Self.session, extra))
     }
 
+    private func hook(_ moment: AgentUnderTest.Moment, of agent: AgentUnderTest, on host: InProcessHost) async {
+        _ = await host.engine.receiveHook(agent.request(moment, session: Self.session, pane: "pane-1"))
+    }
+
     /// The status the host's snapshot of `agents` gives the agent of `pane-1`.
     private func snapshotStatus(of host: InProcessHost) async throws -> AgentStatus? {
         try await snapshotRecord(of: host)?.status
@@ -102,11 +106,14 @@ struct AgentTurnsTests {
         return records.first { $0.agentID == "pane-1" }
     }
 
-    @Test("The snapshot tells an agent's own status and its hold apart: a client's own hold may be let go since")
-    func snapshotHoldApart() async throws {
-        let host = InProcessHost()
-        await hook("UserPromptSubmit", #","prompt":"split it""#, on: host)
-        await hook("Stop", #","last_assistant_message":"Created.""#, on: host)
+    @Test(
+        "The snapshot tells an agent's own status and its hold apart: a client's own hold may be let go since",
+        arguments: AgentUnderTest.all
+    )
+    func snapshotHoldApart(agent: AgentUnderTest) async throws {
+        let host = InProcessHost(agent: agent)
+        await hook(.prompt("split it"), of: agent, on: host)
+        await hook(.turnEnded("Created."), of: agent, on: host)
         await host.engine.waitForQueued()
         // The engine's own count, which finds no such workspace, waits until the snapshot is read.
         let (gate, open) = AsyncStream.makeStream(of: Void.self)
@@ -136,15 +143,18 @@ struct AgentTurnsTests {
         await client.disconnect()
     }
 
-    @Test("Facts a client tells are taken in order with the hooks and told on with their origin")
-    func toldFacts() async throws {
-        let host = InProcessHost(turnTimings: AgentTurnTimings(promptGrace: .milliseconds(50)))
+    @Test(
+        "Facts a client tells are taken in order with the hooks and told on with their origin",
+        arguments: AgentUnderTest.all
+    )
+    func toldFacts(agent: AgentUnderTest) async throws {
+        let host = InProcessHost(agent: agent, turnTimings: AgentTurnTimings(promptGrace: .milliseconds(50)))
         let client = try await client(of: host)
         let log = AgentNoticeLog(client, host: host.identity.hostId)
         let launched = AgentTurnFact.launched(withPrompt: true, session: Self.session)
         // The answer comes once the fact is queued: the program's first hook is read after it.
         _ = try await client.call(.agentTurn, AgentTurnParams(agentID: "pane-1", fact: launched))
-        await hook("SessionStart", #","source":"startup""#, on: host)
+        await hook(.sessionStarted, of: agent, on: host)
         #expect(await eventually { !log.foundFacts.isEmpty })
         #expect(log.foundFacts == [.promptLapsed])
         #expect(log.turnFacts.first?.fact == launched)
@@ -153,7 +163,7 @@ struct AgentTurnsTests {
         _ = try await client.call(.agentTurn, AgentTurnParams(agentID: "pane-1", fact: .exited(code: 2)))
         #expect(try await snapshotStatus(of: host) == .exited(code: 2))
         // A hook of the gone process does not bring the agent back.
-        await hook("UserPromptSubmit", #","prompt":"late""#, on: host)
+        await hook(.prompt("late"), of: agent, on: host)
         #expect(try await snapshotStatus(of: host) == .exited(code: 2))
         #expect(await eventually { log.turnFacts.map(\.fact) == [launched, .promptLapsed, .exited(code: 2)] })
         await client.disconnect()
@@ -194,30 +204,27 @@ struct AgentTurnsTests {
         await client.disconnect()
     }
 
-    @Test("A hook read after its usage limit started over is read as of when it came: the limit has its time and ends")
-    func limitReadLate() async throws {
+    @Test(
+        "A hook read after its usage limit started over is read as of when it came: the limit has its time and ends",
+        arguments: AgentUnderTest.all
+    )
+    func limitReadLate(agent: AgentUnderTest) async throws {
         // An hour back: the real clock at the read is past the limit too, so the hook is read as of the engine's.
         let came = Date().addingTimeInterval(-3600)
         let clock = TurnClock(came)
         var timings = AgentTurnTimings()
         timings.now = { clock.date }
-        let host = InProcessHost(turnTimings: timings)
+        let host = InProcessHost(agent: agent, turnTimings: timings)
         let client = try await client(of: host)
         let log = AgentNoticeLog(client, host: host.identity.hostId)
-        await hook("UserPromptSubmit", #","prompt":"go on""#, on: host)
+        await hook(.prompt("go on"), of: agent, on: host)
         let resetsAt = came.addingTimeInterval(0.3)
         let usage = AgentUsage(fiveHour: AgentUsage.Limit(percent: 100, resetsAt: resetsAt))
-        host.engine.queuePlayed(.usage(agentID: "pane-1", usage))
+        host.engine.queuePlayed(.usage(agentID: "pane-1", agent: agent.kind, usage))
         // The engine reads the hook only after the limit started over, as a loaded machine may.
         let (gate, open) = AsyncStream.makeStream(of: Void.self)
         _ = host.engine.hooks.order.enqueue { for await _ in gate {} }
-        let limit = TestHooks.request(
-            "StopFailure",
-            agent: "pane-1",
-            session: Self.session,
-            #","error":"rate_limit","last_assistant_message":"Half done.""#
-        )
-        let read = host.engine.queueRead(limit)
+        let read = host.engine.queueRead(agent.request(.hitLimit, session: Self.session, pane: "pane-1"))
         clock.date = resetsAt.addingTimeInterval(1)
         open.finish()
         _ = await read.value(or: HookReceipt(answer: .empty))
@@ -225,6 +232,28 @@ struct AgentTurnsTests {
         #expect(try await snapshotStatus(of: host) == .idle)
         await client.disconnect()
     }
+
+    #if DEBUG
+        @Test("The limits of one agent's account say nothing of another's")
+        func limitsOfEachAgent() async {
+            let host = InProcessHost(agent: .fake)
+            let resetsAt = Date().addingTimeInterval(3600)
+            let usage = AgentUsage(fiveHour: AgentUsage.Limit(percent: 100, resetsAt: resetsAt))
+            _ = await host.engine.receiveHook(AgentUnderTest.claude.request(usage, pane: "pane-2"))
+            await hook(.prompt("go on"), of: .fake, on: host)
+            await hook(.hitLimit, of: .fake, on: host)
+            #expect(await host.engine.turn(ofAgent: "pane-1")?.status == .limit(resetsAt: nil))
+
+            _ = await host.engine.receiveHook(AgentUnderTest.fake.request(usage, pane: "pane-3"))
+            await hook(.prompt("go on"), of: .fake, on: host)
+            await hook(.hitLimit, of: .fake, on: host)
+            guard case .limit(let known?) = await host.engine.turn(ofAgent: "pane-1")?.status else {
+                Issue.record("The agent's own account has a time")
+                return
+            }
+            #expect(abs(known.timeIntervalSince(resetsAt)) < 1)
+        }
+    #endif
 
     @Test("The registry's first word of an agent's process is told though the turn takes nothing of it; again, not")
     func processTold() async throws {

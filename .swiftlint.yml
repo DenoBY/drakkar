@@ -560,7 +560,7 @@ custom_rules:
       # The harnesses and scenarios drive Claude as tests do, and name the steps and the texts they check.
       - "Sources/Drakkar/Debug/"
       # Setting up a server and the machine cards install Claude Code and sign it in: one agent's screens until a
-      # second one sets up on a machine (as in claude_outside_adapter).
+      # second one sets up on a machine (as in agent_outside_adapter).
       - "Sources/DrakkarMachineLink/(ServerSetter|ServerMachines(\\+(Actions|Cards|Known))?|ServerRequirements|MachineState)\\.swift"
       - "Sources/DrakkarUI/Machines/(MachineSetupView|MachineSetupTaskView|SetupStepParts)\\.swift"
       - "Sources/DrakkarState/MachineScreens/(MachineSetupModel|MachineModels|MachineDetail)\\.swift"
@@ -637,11 +637,12 @@ custom_rules:
       - doccomment
     message: "CMT-6: no task, bug or decision numbers in comments; describe the code"
     severity: error
-  claude_outside_adapter:
+  # The names of every agent, those not run yet too: a new agent joins the regex and gets its own folders below.
+  agent_outside_adapter:
     included: "Sources/.*\\.swift"
     excluded:
       # The agent's adapter in each layer.
-      - "Sources/Drakkar(Host|LocalFiles|Model|Protocol|Services|State)/Claude/"
+      - "Sources/Drakkar(Host|LocalFiles|Model|Protocol|Services|State)/(Claude|Codex)/"
       # Composition roots pick the agent: the app target only wires (ARCH-9), its Debug harnesses drive Claude
       # as tests do; the server's host is wired in DrakkarHostCommand; KnownAgents lists the agents.
       - "Sources/Drakkar/"
@@ -660,9 +661,10 @@ custom_rules:
       - "Sources/DrakkarUI/Machines/(MachineSetupView|MachineSetupTaskView|SetupStepParts)\\.swift"
       - "Sources/DrakkarState/MachineScreens/(MachineSetupModel|MachineModels|MachineDetail)\\.swift"
       - "Sources/DrakkarState/Machines/AgentProxyStore\\.swift"
-    regex: "\\w*[Cc]laude\\w*"
+    # `codeX` is a column of code in a diff.
+    regex: "\\w*([Cc]laude|[Cc]odex)\\w*|\\.fake\\b"
     excluded_match_kinds: [comment, doccomment, string]
-    message: "ARCH-10: Claude's code lives in its adapter (a Claude folder); elsewhere speak of the agent of a kind: adapters[kind], kind.productName; the pane's, the call's or the turn's kind when one is known, AgentKind.defaultAgent only when nothing chose the agent"
+    message: "ARCH-10: an agent's code lives in its adapter (a folder named after it in each layer); elsewhere speak of the agent of a kind: adapters[kind], kind.productName; the pane's, the call's or the turn's kind when one is known, AgentKind.defaultAgent only when nothing chose the agent"
     severity: error
   # `.defaultAgent` is for a place nothing chose the agent in: a fallback or a default argument hides a caller that
   # knows the agent of its pane, call, turn or files and does not pass it.

@@ -1,0 +1,81 @@
+#if DEBUG
+    import DrakkarModel
+    import Foundation
+
+    /// Unlike Claude Code wherever an agent may differ: it picks its session's id itself, names several files in one
+    /// hook, lists no processes, runs no flows and makes no copies.
+    package struct FakeAgent: AgentDefinition {
+        package init() {}
+
+        package var kind: AgentKind { .fake }
+        package var displayName: String { "Fake" }
+        package var productName: String { "Fake Agent" }
+        package var mark: String { "◆" }
+        package var installGuide: URL? { nil }
+        package var signInCommand: String { "fake sign-in" }
+        package var instructionFiles: String { "FAKE.md" }
+        package var flowDialect: (any FlowDialect)? { nil }
+        package var sessionVariables: SessionVariables {
+            SessionVariables(names: ["FAKE_SESSION"], prefix: "FAKE_SESSION_")
+        }
+        package var timings: AgentTimings {
+            AgentTimings(wakeGrace: .seconds(10), promptGrace: .seconds(60))
+        }
+        package var profile: AgentProfile {
+            AgentProfile(
+                kind: .fake,
+                files: AgentFileSet(agent: "fake", reader: productName, roots: ["FAKE.md"], neverCarried: []),
+                worktrees: AgentWorktreeConvention(id: "fake", displayName: displayName, pathRules: [])
+            )
+        }
+
+        package func usage(statusLine body: Data) throws -> AgentUsage {
+            let line = try JSONDecoder().decode(FakeStatusLine.self, from: body)
+            return AgentUsage(
+                sessionID: line.chat,
+                model: line.engine,
+                fiveHour: line.spent.map {
+                    AgentUsage.Limit(percent: $0, resetsAt: line.resets.map(Date.init(timeIntervalSince1970:)))
+                }
+            )
+        }
+
+        package func ownsVariable(_ name: String) -> Bool { name.hasPrefix("FAKE_") }
+
+        package func command(for request: AgentCommandRequest) -> AgentCommand {
+            let session: [String] =
+                switch request.session {
+                case .new, .request: []
+                case .resume(let id): ["--continue", id]
+                case .fork(let id, _): ["--copy", id]
+                }
+            return AgentCommand(
+                arguments: ["--hooks", request.settings] + session + (request.session.prompt.map { ["--", $0] } ?? []),
+                environment: [
+                    DrakkarEnvironment.agentID: request.agentID,
+                    DrakkarEnvironment.token: request.token,
+                    DrakkarEnvironment.hookURL: request.hookURL,
+                ]
+            )
+        }
+    }
+
+    struct FakeStatusLine: Codable {
+        var chat: String?
+        var engine: String?
+        var spent: Int?
+        var resets: Double?
+    }
+
+    struct FakeHook: Codable {
+        enum Moment: String, Codable {
+            case opened, asked, blocked, finished, spent, closed, changing
+        }
+
+        var moment: Moment
+        var chat: String
+        var folder: String?
+        var text: String?
+        var files: [String]?
+    }
+#endif

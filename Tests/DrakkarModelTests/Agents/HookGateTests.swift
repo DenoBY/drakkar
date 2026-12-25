@@ -3,7 +3,7 @@ import Testing
 
 @Suite("What a hook server lets through by a request's head")
 struct HookGateTests {
-    private let gate = HookGate(token: "t0k", routes: HookRoute.withShim)
+    private let gate = HookGate(token: "t0k", routes: HookRoute.withShim, agents: [.claude])
 
     private func check(
         _ target: String,
@@ -95,18 +95,28 @@ struct HookGateTests {
         #expect(HookStatus.forbidden.allow == nil)
     }
 
-    @Test func aMissingOrUnknownAgentKindIsTheDefaultAgent() throws {
+    @Test func aHookWithoutTheKindIsTheDefaultAgents() throws {
         #expect(try check("/hook", kind: nil).get().agent == .defaultAgent)
-        #expect(try check("/hook", kind: "codex").get().agent == .defaultAgent)
         #expect(try check("/hook", kind: AgentKind.claude.rawValue).get().agent == .claude)
     }
 
-    @Test func aKindThatIsNoAgentIsTheDefaultAgent() throws {
-        #expect(!AgentKind.shell.isAgent)
-        #expect(try check("/hook", kind: AgentKind.shell.rawValue).get().agent == .defaultAgent)
-        let refused = refusal(check("/mcp", token: HookGate.unexpandedToken, kind: AgentKind.shell.rawValue))
-        #expect(refused?.agent == .defaultAgent)
+    @Test(arguments: ["codex", AgentKind.shell.rawValue, ""])
+    func aNamedAgentTheMachineDoesNotRunIs400(kind: String) {
+        let refused = refusal(check("/hook", kind: kind))
+        #expect(refused == HookRefusal(reason: .unknownAgent, route: .hook, agent: nil))
+        #expect(refused?.status == .badRequest)
+        #expect(refused?.logMessage != nil)
+        #expect(refusal(check("/hook", token: "wrong", kind: kind))?.reason == .wrongToken)
+        #expect(refusal(check("/mcp", token: HookGate.unexpandedToken, kind: kind))?.agent == nil)
     }
+
+    #if DEBUG
+        @Test func anAgentTheMachineRunsIsAdmittedAsItself() throws {
+            let both = HookGate(token: "t0k", routes: HookRoute.withShim, agents: [.claude, .fake])
+            #expect(try check("/hook", kind: "fake", gate: both).get().agent == .fake)
+            #expect(refusal(check("/hook", kind: "fake"))?.reason == .unknownAgent)
+        }
+    #endif
 
     @Test func anEmptyOrMissingAgentIDIsNil() throws {
         #expect(try check("/hook", agentID: "").get().agentID == nil)
@@ -114,7 +124,7 @@ struct HookGateTests {
     }
 
     @Test func aMachineWithoutTheShimRefusesEnvWith404() throws {
-        let server = HookGate(token: "t0k", routes: HookRoute.withoutShim)
+        let server = HookGate(token: "t0k", routes: HookRoute.withoutShim, agents: [.claude])
         #expect(refusal(check("/env", gate: server))?.status == .notFound)
         #expect(try check("/env").get().route == .env)
         for route in HookRoute.allCases where route != .env {

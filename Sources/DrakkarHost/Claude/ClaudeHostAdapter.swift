@@ -65,7 +65,7 @@ package struct ClaudeHostAdapter: HostAgentAdapter {
             watcher: platform.watcher ?? NoFolderWatcher(),
             follower: platform.follower,
             log: platform.log,
-            index: machine.index,
+            index: machine.cache.map { SessionIndexFile.inside($0.folder, build: $0.build) },
             byWorkspaceID: machine.byWorkspaceID,
             isRunning: { ClaudeSessions.isRunning($0, processStart: platform.processStart(of:)) }
         )

@@ -2,6 +2,7 @@ import DrakkarModel
 
 package protocol HookReceiver: Sendable {
     var routes: Set<HookRoute> { get }
+    var agents: Set<AgentKind> { get }
 
     func queueHook(_ request: HookRequest) -> HookOrder.Pending<HookAnswer>
 

@@ -92,8 +92,7 @@ package struct ServerAgentFolders: Sendable {
 /// The agent adapters of a host, by kind.
 package struct HostAgentAdapters: Sendable {
     private let adapters: [AgentKind: any HostAgentAdapter]
-    /// The adapter of ``AgentKind/defaultAgent``: it reads the hooks of an agent of a kind none runs, and its sessions
-    /// are what `sessions.*` serves.
+    /// The adapter of ``AgentKind/defaultAgent``, whose sessions are what `sessions.*` serves.
     package let defaultAgent: any HostAgentAdapter
     /// The agents the adapters run, as the Mac and a server's host both describe them.
     package let agents: AgentDefinitions
@@ -132,10 +131,5 @@ package struct HostAgentAdapters: Sendable {
     /// Where Scratch starts the agents the host sets up, which share it; `nil` on a host that sets up none.
     package var scratch: URL? {
         all.lazy.compactMap(\.setup).first?.scratch
-    }
-
-    /// The adapter that reads the hooks of `kind`: its own, the default agent's for a kind none runs.
-    func reading(_ kind: AgentKind) -> any HostAgentAdapter {
-        adapters[kind] ?? defaultAgent
     }
 }

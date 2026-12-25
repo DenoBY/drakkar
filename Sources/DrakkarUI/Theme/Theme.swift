@@ -56,6 +56,9 @@ extension AgentKind {
     package var markColor: RGBA {
         switch self {
         case .claude: Theme.Color.claudeMark
+        #if DEBUG
+            case .fake: Theme.Color.textMuted
+        #endif
         case .shell: Theme.Color.textMuted
         }
     }

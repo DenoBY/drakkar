@@ -65,8 +65,8 @@ package struct AgentWorktreeConvention: Sendable, Hashable, Identifiable {
     }
 }
 
-/// The worktree conventions of coding agents Drakkar recognises but does not run; those of the agents it
-/// runs come from their adapters (``AgentRegistry/worktreeConventions``).
+/// The worktree conventions of coding agents Drakkar recognises without running them; an agent it runs brings its own,
+/// which replaces the one here (``AgentRegistry/worktreeConventions``).
 package enum AgentWorktreeConventions {
     /// The agents in the order a path rule is tried, after the ones Drakkar runs.
     package static let recognized: [AgentWorktreeConvention] = [

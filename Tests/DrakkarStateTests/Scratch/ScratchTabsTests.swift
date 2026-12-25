@@ -390,7 +390,7 @@ struct ScratchTabsTests {
         var usage = AgentUsage()
         usage.model = "Opus 5.6"
         usage.context = AgentUsage.Context(usedTokens: 220_000, windowSize: 1_000_000, percent: 22)
-        fixture.app.agentRuns.noteUsage(usage, ofAgent: first.pane.agentID)
+        fixture.app.agentRuns.noteUsage(usage, by: .claude, ofAgent: first.pane.agentID)
         #expect(first.pane.usage == usage)
         #expect(second.pane.usage == nil)
 

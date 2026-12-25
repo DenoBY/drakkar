@@ -38,9 +38,9 @@ package final class AgentRuns {
     /// How often the processes that keep agents' copies and external worktrees busy are checked for
     /// having exited (``ProjectStore/refreshBusy(workRead:)``).
     @ObservationIgnored var busyProcessCheckInterval = Duration.seconds(5)
-    /// The subscription limits as the agents last told them: they are the account's, and an agent without updates of
-    /// its own, such as the Scratch one, goes by them.
-    var lastLimits: AgentUsage?
+    /// The subscription limits as the agents of each kind last told them: they are the account's, and an agent without
+    /// updates of its own, such as the Scratch one, goes by them.
+    var lastLimits: [AgentKind: AgentUsage] = [:]
     /// The terminals of this Mac's panes, which tell who may have a pane's secrets.
     @ObservationIgnored package weak var paneTerminals: (any PaneTerminals)?
     /// Tells this Mac's host where the agent of each pane works.
@@ -151,7 +151,7 @@ extension AgentRuns {
     private func take(_ notice: AgentNotice, own: String) {
         switch notice {
         case .event(let event): handle(event)
-        case .usage(let agentID, let usage): noteUsage(usage, ofAgent: agentID)
+        case .usage(let agentID, let agent, let usage): noteUsage(usage, by: agent, ofAgent: agentID)
         case .turn(let agentID, let fact, let origin) where origin != own: take(fact, ofAgent: agentID)
         case .turn: break
         }
@@ -190,7 +190,7 @@ extension AgentRuns {
             let pane = agent.pane
             // A record of the pane's last session, or of an agent that exited since, is not this one's.
             guard pane.exit == nil, pane.sessionID == record.sessionID else { continue }
-            if let usage = record.usage { noteUsage(usage, ofAgent: agentID) }
+            if let usage = record.usage { noteUsage(usage, by: pane.kind, ofAgent: agentID) }
             guard let status = record.status else { continue }
             let hold = record.hold ?? pane.turn.hold
             guard pane.status != status || pane.turn.hold != hold else { continue }
@@ -225,7 +225,8 @@ extension AgentRuns {
         // A hook that comes after the process ended, such as a permission request it never waited
         // for, must not cover "exited".
         if pane.exit == nil, pane.admit(event) {
-            pane.apply(event, limitResetsAt: limitReset(of: pane, at: event.receivedAt ?? now()), home: home(of: agent))
+            let reset = limitReset(of: event.agent, in: pane, at: event.receivedAt ?? now())
+            pane.apply(event, limitResetsAt: reset, home: home(of: agent))
         }
         if event.subagentID == nil { followTurn(event, of: pane) }
         if before.isBusy { endTurn(of: pane) }
@@ -432,7 +433,7 @@ extension AgentNotice {
     fileprivate var agentID: String? {
         switch self {
         case .event(let event): event.paneID
-        case .usage(let agentID, _): agentID
+        case .usage(let agentID, _, _): agentID
         case .turn(let agentID, _, _): agentID
         }
     }

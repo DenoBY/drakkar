@@ -1,6 +1,7 @@
 import DrakkarHost
 import DrakkarModel
 import DrakkarProtocol
+import DrakkarTestSupport
 import Foundation
 import Testing
 
@@ -38,6 +39,39 @@ extension HostSuites.HostConformanceTests {
             await client.disconnect()
         }
     }
+
+    #if DEBUG
+        @Test("An edit of several files is refused when any of them is outside, and names that one")
+        func editOfSeveralFiles() async throws {
+            let host = InProcessHost(agent: .fake)
+            let client = client(of: host)
+            try await client.connect(over: await host.connect())
+            let fixture = try await repository(with: HostGitClient(client: client), on: host)
+            let workspace = fixture.root.appending(path: "ws-1", directoryHint: .isDirectory)
+            try await fixture.git("worktree", "add", "-b", "ws-1", workspace.path(percentEncoded: false))
+            let layout = WorktreeLayout(root: nil, repoKey: "repo", inRepositoryFolder: ".worktrees")
+            _ = try await HostWorktrees(client: client).workspaces(of: fixture.repository, layout: layout)
+            let placed = AgentWorkspace(
+                project: fixture.repository.path(percentEncoded: false),
+                folder: workspace.path(percentEncoded: false)
+            )
+            _ = try await client.call(.agentPlace, AgentPlacement(agentID: "pane-ws", workspace: placed))
+            func refusal(ofEditing files: [URL]) async -> String? {
+                let body = AgentUnderTest.fakeEdit(
+                    of: files.map { $0.path(percentEncoded: false) },
+                    session: Self.firstSession
+                )
+                let request = HookRequest(route: .hook, agent: .fake, agentID: "pane-ws", body: body)
+                return AgentUnderTest.fake.refusalReason(in: await host.engine.receiveHook(request))
+            }
+            let inside = workspace.appending(path: "README.md")
+            let outside = fixture.repository.appending(path: "OUTSIDE.md")
+            #expect(await refusal(ofEditing: [inside, workspace.appending(path: "a.txt")]) == nil)
+            let reason = try #require(await refusal(ofEditing: [inside, outside]))
+            #expect(reason.contains("OUTSIDE.md") && reason.contains("is outside workspace ws-1"), "\(reason)")
+            await client.disconnect()
+        }
+    #endif
 
     /// Posts a hook as ``postHook(_:agent:session:_:to:)`` does and returns the body of the answer.
     func postHookReply(_ name: String, agent: String, session: String, _ extra: String, to host: any HostUnderTest)

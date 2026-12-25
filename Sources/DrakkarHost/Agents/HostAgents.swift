@@ -13,8 +13,8 @@ package struct HookReceipt: Sendable {
     /// The agents' events, in the order they were told; none for a status line.
     package var events: [AgentEvent]
     package var reply: AgentHookReply
-    /// The file the hook edits, which the answer checks against the agent's scope once the hook is read.
-    var edit: EditedFile?
+    /// The files the hook edits, which the answer checks against the agent's scope once the hook is read.
+    var edits: [EditedFile] = []
 
     package init(answer: HookAnswer, events: [AgentEvent] = [], reply: AgentHookReply = .empty) {
         self.answer = answer
@@ -28,6 +28,11 @@ package struct EditedFile: Sendable, Hashable {
     var path: String
     /// The agent's working directory, a relative `path` is taken from; `nil` when the hook did not tell it.
     var cwd: String?
+
+    package init(path: String, cwd: String?) {
+        self.path = path
+        self.cwd = cwd
+    }
 }
 
 /// A hook's input one agent's reader parsed, outside the host's actor.
@@ -35,9 +40,14 @@ package struct ParsedHook: Sendable {
     /// What the reply to the hook may hold.
     var reply: AgentHookReply
     /// The reader's own reading of the input, which only it opens.
-    var input: any Sendable
-    /// The file the hook edits, `nil` for a hook of no file-editing tool.
-    var edit: EditedFile?
+    package var input: any Sendable
+    var edits: [EditedFile]
+
+    package init(reply: AgentHookReply, input: any Sendable, edits: [EditedFile] = []) {
+        self.reply = reply
+        self.input = input
+        self.edits = edits
+    }
 }
 
 /// How a host reads one agent's hooks: its adapter's dialect, kept for the life of the host.
@@ -66,7 +76,6 @@ package protocol AgentHookReader: Sendable {
 /// It only follows: no hook waits on it for a decision. The engine answers after the reading (``HostEngine``): an
 /// edit check, the context of a starting session, and the note of a move with a moved session's first prompt.
 struct HostAgents {
-    /// The readers by agent; a kind none reads goes to the default agent's.
     private var readers: [AgentKind: any AgentHookReader]
     private let adapters: HostAgentAdapters
     private(set) var records: [String: AgentRecord] = [:]
@@ -94,30 +103,15 @@ struct HostAgents {
         case hook(ParsedHook, agent: AgentKind)
         case statusLine(AgentUsage, agent: AgentKind)
 
-        /// The file a hook edits, `nil` for any other input.
-        var edit: EditedFile? {
-            if case .hook(let hook, _) = self { hook.edit } else { nil }
+        var edits: [EditedFile] {
+            if case .hook(let hook, _) = self { hook.edits } else { [] }
         }
     }
 
-    /// The output of `agent` to a hook that refuses its file edit for `reason`.
-    static func editRefusal(_ reason: String, of agent: AgentKind, in adapters: HostAgentAdapters) -> [UInt8] {
-        adapters.reading(agent).hookReader.editRefusal(reason)
-    }
-
-    /// The output of `agent` to the hook of a starting session or subagent that adds `context` at `moment`.
-    static func contextOutput(
-        _ context: String,
-        at moment: AgentContextMoment,
-        of agent: AgentKind,
-        in adapters: HostAgentAdapters
-    ) -> [UInt8] {
-        adapters.reading(agent).hookReader.contextOutput(context, at: moment)
-    }
-
-    /// Parses a request's body, `nil` when it is not one of its agent's or the route is no hook's.
+    /// Parses a request's body, `nil` when it is not one of its agent's, no adapter runs the agent or the route is no
+    /// hook's.
     static func parse(_ request: HookRequest, in adapters: HostAgentAdapters) -> Input? {
-        let adapter = adapters.reading(request.agent)
+        guard let adapter = adapters[request.agent] else { return nil }
         let kind = adapter.kind
         let reader = adapter.hookReader
         switch request.route {
@@ -145,7 +139,7 @@ struct HostAgents {
         case .statusLine(let usage, let kind):
             guard var reader = readers[kind] else { return Reading(notices: [], answer: .empty) }
             defer { readers[kind] = reader }
-            return readStatusLine(usage, agentID: agentID, with: &reader, at: now)
+            return readStatusLine(usage, of: kind, agentID: agentID, with: &reader, at: now)
         }
     }
 
@@ -171,6 +165,7 @@ struct HostAgents {
 
     private mutating func readStatusLine(
         _ usage: AgentUsage,
+        of kind: AgentKind,
         agentID: String?,
         with reader: inout any AgentHookReader,
         at now: Date
@@ -178,13 +173,13 @@ struct HostAgents {
         // The window's status bar shows the usage; the agent's own line prints nothing of Drakkar's.
         // Without a session there is no agent to keep it on; it is told every time, for the limits and the pane.
         guard let session = usage.sessionID else {
-            return Reading(notices: [.usage(agentID: agentID, usage)], answer: .empty)
+            return Reading(notices: [.usage(agentID: agentID, agent: kind, usage)], answer: .empty)
         }
         var record = record(agentID: agentID, sessionID: session, at: now)
         let changed = record.usage != usage
         record.usage = usage
         if let dropped = keep(record) { reader.forget(session: dropped.sessionID) }
-        return Reading(notices: changed ? [.usage(agentID: agentID, usage)] : [], answer: .empty)
+        return Reading(notices: changed ? [.usage(agentID: agentID, agent: kind, usage)] : [], answer: .empty)
     }
 
     /// How many agents the host keeps: one that died without its `SessionEnd` would otherwise stay for ever.

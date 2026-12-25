@@ -527,7 +527,7 @@ struct SettingsPageView: View {
     private var agents: some View {
         VStack(alignment: .leading, spacing: DesignTokens.Space.s24) {
             SettingsGroup(heading: .programs) {
-                ForEach(AgentKind.agents, id: \.self) { agent in
+                ForEach(AgentKind.offered, id: \.self) { agent in
                     SettingsRow(
                         .agentPath,
                         label: agent.name,

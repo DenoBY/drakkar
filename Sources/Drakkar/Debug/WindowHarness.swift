@@ -320,7 +320,11 @@ final class WindowHarness {
                     windowSize: 1_000_000,
                     percent: percent
                 )
-                store.agentRuns.noteUsage(AgentUsage(model: "Opus 5.5", context: context), ofAgent: pane.agentID)
+                store.agentRuns.noteUsage(
+                    AgentUsage(model: "Opus 5.5", context: context),
+                    by: .claude,
+                    ofAgent: pane.agentID
+                )
             }
         }
         if state != "notices" { project.markAllSeen() }
@@ -437,7 +441,11 @@ final class WindowHarness {
     private func showTabRows(_ project: ProjectStore) async {
         func report(_ percent: Int, for pane: PaneModel) {
             let context = AgentUsage.Context(usedTokens: percent * 10_000, windowSize: 1_000_000, percent: percent)
-            store.agentRuns.noteUsage(AgentUsage(model: "Opus 5.5", context: context), ofAgent: pane.agentID)
+            store.agentRuns.noteUsage(
+                AgentUsage(model: "Opus 5.5", context: context),
+                by: .claude,
+                ofAgent: pane.agentID
+            )
         }
         func send(
             _ pane: PaneModel,
