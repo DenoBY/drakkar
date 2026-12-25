@@ -40,30 +40,30 @@ enum FlowSessionsScenario {
         }
         let run = Run(s: s, window: window, project: project)
         try await run.newTab()
-        let open = try await run.edit(expecting: "first rule", refusals: 1)
+        let open = try await run.edit("notes-1.txt", refusedBy: "first rule")
 
         try await s.prepare("The check is changed to the second rule") {
             try await flows.saveLine(check("before-edits", "second rule"), in: slug, approvedByUser: true)
         }
-        try await run.compare(open, refusals: 2, newTab: "second rule")
+        try await run.compare(open, file: "notes-2.txt", newTab: "second rule")
 
         try await s.prepare("The check is turned off") {
             var off = check("before-edits", "second rule")
             off.enabled = false
             try await flows.saveLine(off, in: slug, approvedByUser: true)
         }
-        try await run.compare(open, refusals: 3, newTab: nil)
+        try await run.compare(open, file: "notes-3.txt", newTab: nil)
 
         try await s.prepare("The check is another file, renamed") {
             _ = try await flows.deleteLine("before-edits", in: slug)
             try await flows.saveLine(check("renamed", "third rule"), in: slug, approvedByUser: true)
         }
-        try await run.compare(open, refusals: 4, newTab: "third rule")
+        try await run.compare(open, file: "notes-4.txt", newTab: "third rule")
 
         try await s.prepare("The project goes back to the default flow") {
             flows.setFlow(nil, forProject: project.project.root)
         }
-        try await run.compare(open, refusals: 5, newTab: nil)
+        try await run.compare(open, file: "notes-5.txt", newTab: nil)
         await s.shot("open-session", of: window)
     }
 
@@ -94,39 +94,33 @@ enum FlowSessionsScenario {
             }
         }
 
-        /// The active tab's claude edits a file: the check of its session refuses it by `rule`, or none does for `nil`.
         @discardableResult
-        func edit(expecting rule: String?, refusals: Int = 1) async throws -> PaneModel {
+        func edit(_ file: String, refusedBy rule: String?) async throws -> PaneModel {
             let pane = try s.runningClaude(in: project)
-            let file = project.project.root.appending(path: "notes.txt").path(percentEncoded: false)
-            try await s.step("claude edits notes.txt; expected: \(rule ?? "allowed")", within: .seconds(30)) {
-                s.user.type("edit Edit \(file)\n", in: window)
+            let path = project.project.root.appending(path: file).path(percentEncoded: false)
+            try await s.step("claude edits \(file); expected: \(rule ?? "allowed")", within: .seconds(30)) {
+                s.user.type("edit Edit \(path)\n", in: window)
             } expect: {
-                let screen = try s.ui.screen(of: pane)
-                if let rule {
-                    let count = screen.components(separatedBy: FakeClaude.checkRefused).count - 1
-                    try ScenarioCheckFailure.requireEqual(count, refusals, "the refusals on the screen")
-                    try ScenarioCheckFailure.requireEqual(
-                        screen.components(separatedBy: rule).count - 1,
-                        refusals,
-                        "the refusals by the \(rule)"
-                    )
-                } else {
-                    try s.check(screen.contains(FakeClaude.editAllowed), "the edit allowed", got: s.tail(screen))
-                }
+                let unwrapped = try s.ui.screen(of: pane).replacingOccurrences(of: "\n", with: "")
+                let asked = try s.found(unwrapped.range(of: file, options: .backwards), "\(file) on the screen")
+                let answer = String(unwrapped[asked.upperBound...])
+                let expected = rule == nil ? FakeClaude.editAllowed : FakeClaude.checkRefused
+                try s.check(answer.contains(expected), "“\(expected)”", got: s.tail(answer))
+                if let rule { try s.check(answer.contains(rule), "the \(rule)", got: s.tail(answer)) }
             }
             return pane
         }
 
         /// The tab `open` still refuses by the first rule; a tab opened now follows `newTab`.
-        func compare(_ open: PaneModel, refusals: Int, newTab rule: String?) async throws {
-            try await edit(expecting: "first rule", refusals: refusals)
+        func compare(_ open: PaneModel, file: String, newTab rule: String?) async throws {
+            try await edit(file, refusedBy: "first rule")
             try await newTab()
-            try await edit(expecting: rule)
+            try await edit(file, refusedBy: rule)
             try await s.step("Press ⇧⌘[ (Previous Tab)") {
                 try s.user.press("{", .command, in: window)
             } expect: {
                 try s.check(project.activeTab?.agentPane === open, "the first tab", got: "another tab")
+                try s.requireTyping(into: open, in: window)
             }
         }
     }

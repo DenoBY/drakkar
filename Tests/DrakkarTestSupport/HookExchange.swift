@@ -69,13 +69,14 @@ package struct HookExchange: Sendable, CustomTestStringConvertible {
         ),
         HookExchange("the reports of an unknown pane", to: HookRoute.reports.rawValue, gives: 200),
         HookExchange("the reports of no pane", to: HookRoute.reports.rawValue, from: nil, gives: 200),
-        HookExchange("a check without a line", to: HookRoute.flow.rawValue, gives: 400),
         HookExchange(
-            "a check of an unknown pane",
+            "a flow check of a session from before the update",
             to: HookRoute.flow.rawValue + "?line=tests&check=c0ffee&limit=5",
             stop,
-            gives: 200
+            gives: 200,
+            .jsonContaining("restart the session to get flow checks")
         ),
+        HookExchange("a flow check that names no pane", to: HookRoute.flow.rawValue, from: nil, stop, gives: 200),
         HookExchange(
             "a ping",
             to: HookRoute.mcp.rawValue,

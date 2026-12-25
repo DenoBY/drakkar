@@ -163,18 +163,23 @@ struct FlowCheckScriptTests {
         #expect(try await finish.run("Stop", #"{"stop_hook_active":true}"#).stdout.isEmpty)
     }
 
-    @Test("A program the command leaves running does not hold the check, and nothing is left in the temporary folder")
-    func leavesServer() async throws {
-        let plugin = try await Plugin([Self.tool(.before, "sleep 30 & echo $!; exit 1")])
-        let folder = try plugin.temp.folder("tmp").path(percentEncoded: false)
-        let started = ContinuousClock.now
-        let failed = try await plugin.run("PreToolUse", Self.editInput, environment: ["TMPDIR": folder])
-        #expect(failed.status == 2)
-        #expect(ContinuousClock.now - started < .seconds(20))
-        #expect(try FileManager.default.contentsOfDirectory(atPath: folder).isEmpty)
-        let pid = try #require(failed.stderrText.split(separator: "\n").last.flatMap { Int32($0) })
-        #expect(kill(pid, SIGKILL) == 0)
-    }
+    // Workaround: swift-corelibs Process tells of an exit only once every descendant is gone. Remove when it does not.
+    #if os(macOS)
+        @Test(
+            "A program the command leaves running does not hold the check, and nothing is left in the temporary folder"
+        )
+        func leavesServer() async throws {
+            let plugin = try await Plugin([Self.tool(.before, "sleep 30 & echo $!; exit 1")])
+            let folder = try plugin.temp.folder("tmp").path(percentEncoded: false)
+            let started = ContinuousClock.now
+            let failed = try await plugin.run("PreToolUse", Self.editInput, environment: ["TMPDIR": folder])
+            #expect(failed.status == 2)
+            #expect(ContinuousClock.now - started < .seconds(20))
+            #expect(try FileManager.default.contentsOfDirectory(atPath: folder).isEmpty)
+            let pid = try #require(failed.stderrText.split(separator: "\n").last.flatMap { Int32($0) })
+            #expect(kill(pid, SIGKILL) == 0)
+        }
+    #endif
 
     @Test("An input larger than the system lets into an environment is read whole, whatever the user exports")
     func largeInput() async throws {

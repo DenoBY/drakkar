@@ -268,7 +268,13 @@ struct FlowPluginBuilderTests {
         #expect(link(of: root, by: writer).map(exists) == true)
     }
 
-    @Test("An old folder a running program names stays")
+    @Test(
+        "An old folder a running program names stays",
+        .enabled(
+            if: !(InProcessHost.systemPlatform.processTable is UnknownProcessTable),
+            "The tests' platform on Linux tells of no processes"
+        )
+    )
     func keepsWhatRuns() async throws {
         let (writer, temp) = try Self.builder()
         defer { try? FileManager.default.removeItem(at: temp) }

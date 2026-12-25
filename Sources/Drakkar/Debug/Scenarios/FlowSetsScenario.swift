@@ -785,7 +785,7 @@ enum FlowSetsScenario {
     /// A check with `block: once` in its file does not run and says why; clearing Block once takes the key out.
     private static func blockOnce(_ s: ScenarioContext, settings: NSWindow, folder: URL) async throws {
         let file = folder.appending(path: "\(setID)/\(check).md")
-        let note = "no “Block once”"
+        let note = "Doesn’t run: Claude has no “Block once”."
         try await s.prepare("The file of \(checkTitle) has block: once, as an earlier Drakkar wrote it") {
             let text = try String(contentsOf: file, encoding: .utf8)
             try Data(text.replacing("kind: tool-check\n", with: "kind: tool-check\nblock: once\n").utf8).write(to: file)
@@ -793,7 +793,7 @@ enum FlowSetsScenario {
         try await s.step("Look at \(checkTitle)") {
         } expect: {
             _ = try blockOnceBox(in: settings, s: s)
-            try s.check(s.ui.showsText(note, in: settings), "why it doesn’t run", got: "no “\(note)”")
+            try s.check(s.ui.showsText(startingWith: note, in: settings), "why it doesn’t run", got: "no “\(note)”")
             let flow = try s.found(s.app.store.flows.flow(slug), "the flow \(slug)")
             let line = try line(check, flows: s.app.store.flows)
             try s.check(!flow.isActive(line), "\(checkTitle) not running", got: "running")
@@ -805,7 +805,7 @@ enum FlowSetsScenario {
         } expect: {
             let text = try String(contentsOf: file, encoding: .utf8)
             try s.check(!text.contains("block:"), "no block in \(relative(file))", got: text)
-            try s.check(!s.ui.showsText(note, in: settings), "the note gone", got: "still there")
+            try s.check(!s.ui.showsText(startingWith: note, in: settings), "the note gone", got: "still there")
             let left = s.ui.accessibleElements(in: settings).contains { $0.name == "Block once" }
             try s.check(!left, "no Block once in a check without it", got: "there is one")
         }
