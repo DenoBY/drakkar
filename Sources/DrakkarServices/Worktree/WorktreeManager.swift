@@ -327,7 +327,9 @@ package protocol WorktreeManager: Sendable {
 
     /// A worktree without a marker is left alone.
     ///
-    /// - Parameter worktree: The worktree folder; it must exist, since git locates the gitdir from it.
+    /// - Parameters:
+    ///   - standIn: Who answers for the conversation that asked, `nil` once it is back itself.
+    ///   - worktree: The worktree folder; it must exist, since git locates the gitdir from it.
     /// - Throws: `GitError` when git cannot locate the gitdir, `WorktreeError` when the marker cannot be written.
     func setStandIn(_ standIn: AgentSeat?, of worktree: URL) async throws
 

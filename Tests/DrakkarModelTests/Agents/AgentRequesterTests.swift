@@ -33,7 +33,10 @@ struct AgentRequesterTests {
         let cleared = move(made, in: "tab-1", from: "asked", to: "next")
         #expect(cleared.holder(among: [OpenAgent(pane: "tab-9", session: "next")]) == "tab-9")
         let again = move(cleared, in: "tab-9", from: "next", to: "third")
-        #expect(again == AgentRequester(pane: "tab-1", session: "asked", standIn: AgentSeat(pane: "tab-9", session: "third")))
+        #expect(
+            again
+                == AgentRequester(pane: "tab-1", session: "asked", standIn: AgentSeat(pane: "tab-9", session: "third"))
+        )
     }
 
     @Test("Another conversation opened in the same tab stands in until the one that asked is back there")
@@ -55,7 +58,9 @@ struct AgentRequesterTests {
         let moved = move(cleared, in: "tab-2", from: "asked", to: "later", besides: [first])
         #expect(moved.standIn == AgentSeat(pane: "tab-2", session: "later"))
         #expect(moved.holder(among: [first]) == nil)
-        #expect(move(moved, in: "tab-1", from: "empty", to: "more").standIn == AgentSeat(pane: "tab-2", session: "later"))
+        #expect(
+            move(moved, in: "tab-1", from: "empty", to: "more").standIn == AgentSeat(pane: "tab-2", session: "later")
+        )
     }
 
     @Test("Of two panes on one conversation the one that asked answers, else always the same one")

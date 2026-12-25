@@ -259,7 +259,10 @@ struct WorkspaceMakerTests {
         )
         let file = try await TempRepository.client.gitPath(DrakkarWorktreeMarker.fileName, in: made.workspace.path)
         try Data(try #require(MarkerSamples.originals["hook"]).utf8).write(to: file)
-        try await maker.changeMarker(of: made.workspace.path, .standIn(AgentSeat(pane: "pane-new", session: "sess-new")))
+        try await maker.changeMarker(
+            of: made.workspace.path,
+            .standIn(AgentSeat(pane: "pane-new", session: "sess-new"))
+        )
         #expect(String(bytes: try Data(contentsOf: file), encoding: .utf8) == MarkerSamples.changed["hook.standIn"])
     }
 
