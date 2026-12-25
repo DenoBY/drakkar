@@ -8,11 +8,11 @@ extension FileFlowStore {
         approvedByUser: Bool,
         changedBy author: FlowChange?
     ) throws(FlowStoreError) {
-        let shown = try existingFlow(flow).line(line.id)
-        var line = line
+        let known = try existingFlow(flow).line(line.id)
+        var saved = line
         // The other files have saves of their own.
-        if let shown { line.files = shown.files }
-        try save(line, over: shown, in: flow, approvedByUser: approvedByUser, changedBy: author)
+        if let known { saved.files = known.files }
+        try save(saved, over: known, in: flow, allowing: approvedByUser ? line : nil, changedBy: author)
     }
 
     /// Writes what makes `shown` into `line`, its files too: only what differs, so what changed on disk since it was
@@ -21,7 +21,7 @@ extension FileFlowStore {
         _ line: FlowLine,
         over shown: FlowLine?,
         in flow: String,
-        approvedByUser: Bool,
+        allowing seen: FlowLine?,
         changedBy author: FlowChange?
     ) throws(FlowStoreError) {
         guard FlowSlug.isValid(line.place.name, reserved: reservedNames),
@@ -47,7 +47,7 @@ extension FileFlowStore {
         }
         // The user turning it on takes the line as it is now.
         if stored.enabled { stored.lost = nil }
-        try settleApproval(of: stored, shown: line, in: flow, approvedByUser: approvedByUser, changedBy: author)
+        try settleApproval(of: stored, allowing: seen, in: flow, changedBy: author)
         // Also when a write fails part way: the snapshot shows what is there.
         defer { refresh() }
         let writer = FlowVersionAuthor(writing: author)
@@ -59,7 +59,7 @@ extension FileFlowStore {
         let said = manifest
         manifest.put(stored)
         if manifest != said { try writeManifest(manifest, flow: flow) }
-        if approvedByUser, isAddition(line.id, in: flow) {
+        if seen != nil, isAddition(line.id, in: flow) {
             try changeRequests { $0.drop { $0.change.subject == FlowLineRef(flow: flow, line: line.id) } }
         }
         known[flow]?.put(stored)
@@ -68,16 +68,15 @@ extension FileFlowStore {
     /// Allows `stored` or leaves it waiting, as ``saveLine(_:in:approvedByUser:changedBy:)`` says.
     private func settleApproval(
         of stored: FlowLine,
-        shown: FlowLine,
+        allowing seen: FlowLine?,
         in flow: String,
-        approvedByUser: Bool,
         changedBy author: FlowChange?
     ) throws(FlowStoreError) {
         let approval = FlowApprovals.key(for: stored, inFlow: flow, loading: loading)
-        if approvedByUser {
+        if let seen {
             // The user allows what the page showed: a line whose files changed on disk since keeps
             // waiting, as changed outside Drakkar.
-            if let approval, approval == FlowApprovals.key(for: shown, inFlow: flow, loading: loading) {
+            if let approval, approval == FlowApprovals.key(for: seen, inFlow: flow, loading: loading) {
                 try approve(approval)
             } else if let approval {
                 try recordChange(approval, by: .outside)

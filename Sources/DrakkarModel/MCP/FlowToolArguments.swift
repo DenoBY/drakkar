@@ -155,9 +155,11 @@ package enum SharedSkill {
 
     /// What of the `SKILL.md` text `text` only one agent reads, such as `the field "model"`; `nil` for a standard skill.
     package static func agentsOwn(in text: String, loading: any FlowLoadCommands) -> String? {
-        if let field = Frontmatter.split(text).0.keys.first(where: { !fields.contains($0) }) {
+        let header = Frontmatter.split(text).0
+        if let field = header.keys.first(where: { !fields.contains($0) }) {
             return "the field \"\(field)\""
         }
+        if !header.isPlain { return "a header that is not plain `key: value` lines between two `---`" }
         return loading.loadCommands(in: text).first.map { "the command \($0)" }
     }
 }

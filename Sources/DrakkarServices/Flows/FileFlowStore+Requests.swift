@@ -61,7 +61,7 @@ extension FileFlowStore {
             do {
                 let waiting = try existingFlow(change.flow).line(change.line)
                 let author = FlowChange.agent(request.author.agent)
-                try save(line, over: waiting, in: change.flow, approvedByUser: false, changedBy: author)
+                try save(line, over: waiting, in: change.flow, allowing: nil, changedBy: author)
             } catch {
                 let mustStayOff = (try? existingFlow(change.flow))?.line(change.line) != nil
                 if let replaced {
@@ -97,7 +97,13 @@ extension FileFlowStore {
             // What waited for another reason, such as an edit outside Drakkar, is not in what the user was shown.
             let worked = loadedApprovals().isApproved(current, inFlow: change.flow, loading: loading)
             let author = FlowChange.agent(shown.author.agent)
-            try save(proposed, over: current, in: change.flow, approvedByUser: worked, changedBy: author)
+            try save(
+                proposed,
+                over: current,
+                in: change.flow,
+                allowing: worked ? proposed : nil,
+                changedBy: author
+            )
             try changeRequests { $0.drop { $0 == shown } }
             refresh()
         case .delete:

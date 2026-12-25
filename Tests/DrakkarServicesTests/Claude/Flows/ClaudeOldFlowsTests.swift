@@ -201,6 +201,21 @@ struct ClaudeOldFlowsTests {
 
     // MARK: - Safety
 
+    @Test(
+        "A flow of today's format without a version is not taken over, whatever of the user's own is beside its lines",
+        arguments: [#"{"name": "W", "items": []}"#, #"{"name": "W"}"#, nil]
+    )
+    func handWritten(manifest: String?) async throws {
+        let support = try Support()
+        let header = "---\nname: x\ndescription: x\n---\nText."
+        var files = ["rules/tone.md": "Be brief.", "notes.md": header, "mine/SKILL.md": header]
+        files["flow.json"] = manifest
+        try support.write(files, to: "w")
+        let flow = try #require(await support.store().load().flow("w"))
+        #expect(flow.lines.map(\.id) == ["rules/tone.md"])
+        #expect(support.textsByPath(in: support.flows.appending(path: "w")) == files)
+    }
+
     @Test("A flow.json that does not read keeps the old folder as it is, and says to fix it")
     func brokenManifest() async throws {
         let support = try Support()

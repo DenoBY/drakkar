@@ -33,6 +33,14 @@ struct ClaudeRunningMarkdownTests {
             "---\nname:hooks\n---\nx",
             "---\n- a\n---\nx",
             "---\nname: a\njust words\n---\nx",
+            "---\nallowed-tools: Bash\n--- x\nx",
+            "---\nallowed-tools: Bash ---\nx",
+            "---\nallowed-tools: Bash ---\nname: a\n---\nx",
+            "---\ndescription: a --- b\nname: a\n---\nx",
+            "\u{FEFF}---\nallowed-tools: Bash\n---\nx",
+            "---\u{0C}\nallowed-tools: Bash\n---\nx",
+            "---\rallowed-tools: Bash\r---\rx",
+            "\n---\nallowed-tools: Bash\n---\nx",
         ]
         for text in odd {
             #expect(
@@ -40,6 +48,7 @@ struct ClaudeRunningMarkdownTests {
                 "\(text.debugDescription)"
             )
         }
+        #expect(ClaudeRunningMarkdown.runs(in: "Text.\n\n---\n\nMore --- text.").isEmpty)
         #expect(ClaudeRunningMarkdown.runs(in: "---\n# a comment\nname: a\n\ndescription: |\n  b\n  c\n---\nx").isEmpty)
     }
 

@@ -94,7 +94,9 @@ package enum FlowFile {
             unread.enabled = false
             manifest.items.append(unread)
         }
-        manifest.groups = try entries(of: "groups", in: &fields, skipped: &skipped, id: \.id, group)
+        let groups = try entries(of: "groups", in: &fields, skipped: &skipped, id: \.group.id, group)
+        manifest.groups = groups.map(\.group)
+        manifest.otherGroupFields = Dictionary(uniqueKeysWithValues: groups.map { ($0.group.id, $0.otherFields) })
         if let taken = manifest.groups.first(where: { !FlowSlug.isValid($0.id, reserved: reserved) }) {
             skipped.append(entryError("group id \"\(taken.id)\" is not kebab-case, like my-group"))
             manifest.groups.removeAll { !FlowSlug.isValid($0.id, reserved: reserved) }
@@ -114,10 +116,12 @@ package enum FlowFile {
         if !manifest.groups.isEmpty {
             fields["groups"] = .array(
                 manifest.groups.map { group in
-                    [
-                        "id": .string(group.id), "name": .string(group.name), "about": .string(group.about),
-                        "enabled": .bool(group.enabled),
-                    ]
+                    var fields = manifest.otherGroupFields[group.id] ?? [:]
+                    fields["id"] = .string(group.id)
+                    fields["name"] = .string(group.name)
+                    fields["about"] = .string(group.about)
+                    fields["enabled"] = .bool(group.enabled)
+                    return .object(fields)
                 }
             )
         }
@@ -182,18 +186,23 @@ package enum FlowFile {
         return .object(fields)
     }
 
-    private static func group(_ record: [String: JSONValue], number: Int) throws(FlowFileError) -> FlowGroup {
+    private static func group(_ record: [String: JSONValue], number: Int) throws(FlowFileError) -> (
+        group: FlowGroup, otherFields: [String: JSONValue]
+    ) {
         var fields = record
-        guard case .string(let id)? = fields["id"] else { throw entryError("group \(number) has no \"id\"") }
+        guard case .string(let id)? = fields.removeValue(forKey: "id") else {
+            throw entryError("group \(number) has no \"id\"")
+        }
         let context = "group \"\(id)\""
         guard let name = try text("name", of: context, in: &fields), !name.trimming(.whitespacesAndNewlines).isEmpty
         else { throw entryError("\(context) has no \"name\"") }
-        return FlowGroup(
+        let group = FlowGroup(
             id: id,
             name: name,
             about: try text("about", of: context, in: &fields) ?? "",
             enabled: try flag("enabled", of: context, in: &fields)
         )
+        return (group, fields)
     }
 
     private static func text(_ key: String, of context: String, in fields: inout [String: JSONValue])
@@ -253,6 +262,8 @@ package struct FlowManifest: Sendable, Hashable {
     package var name: String
     package var items: [Item]
     package var groups: [FlowGroup]
+    package var otherGroupFields: [String: [String: JSONValue]] = [:]
+
     /// The keys of `flow.json` this Drakkar does not know, written back as they were.
     package var otherFields: [String: JSONValue] = [:]
 

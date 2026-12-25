@@ -33,17 +33,20 @@ struct OldFlowFolder {
 
     /// Whether `folder` holds a flow of the old format.
     static func isOld(_ folder: URL) -> Bool {
-        let items = FlowLayout.visibleItems(in: folder)
-        let hasLines = items.contains { item in
+        let fields = (try? Data(contentsOf: manifestFile(folder)))
+            .flatMap { try? JSONDecoder().decode(JSONValue.self, from: $0) }?.objectValue
+        if let fields {
+            guard fields["version"]?.intValue ?? 1 < FlowFile.version else { return false }
+            if fields["lines"] != nil || fields["sets"] != nil { return true }
+            if fields["items"] != nil || fields["groups"] != nil { return false }
+        }
+        let writtenByHandAsTodays = !FlowLayout(folder: folder, agents: [.claude], reserved: []).items.isEmpty
+        guard !writtenByHandAsTodays else { return false }
+        return FlowLayout.visibleItems(in: folder).contains { item in
             FilePaths.isFolder(item)
                 ? isSkillFolder(item)
                 : item.pathExtension == OldFlowFile.lineExtension && startsWithHeader(item)
         }
-        guard let data = try? Data(contentsOf: manifestFile(folder)),
-            let fields = (try? JSONDecoder().decode(JSONValue.self, from: data))?.objectValue
-        else { return hasLines }
-        guard fields["version"]?.intValue ?? 1 < FlowFile.version else { return false }
-        return hasLines || fields["lines"] != nil || fields["sets"] != nil
     }
 
     /// Reads the folder.

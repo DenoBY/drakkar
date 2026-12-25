@@ -16,6 +16,7 @@ struct FlowFileTests {
               "about" : "Before finishing",
               "enabled" : false,
               "id" : "review",
+              "later" : 1,
               "name" : "Review"
             }
           ],
