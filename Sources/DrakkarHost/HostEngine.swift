@@ -705,7 +705,6 @@ package actor HostEngine {
 
     private func cancelFollowUps() {
         background.cancelFollowing()
-        turns.stopFollowingLiveSources()
     }
 
     /// Closes the clients' connections and waits for what ran on them, the live streams of language servers and

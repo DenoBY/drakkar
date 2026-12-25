@@ -55,7 +55,7 @@ struct AgentTurnWaits {
     var deadlines: Set<String> = []
     /// The watch of the end of each pane's usage limit; a newer limit's watch takes over.
     var limits: [String: UUID] = [:]
-    var liveSources: [Task<Void, Never>]?
+    var followsLiveSources = false
     /// The last listing of each agent's processes, for a pane that stops starting after it: a listing read while it
     /// started told it nothing, and the agent's registry may not change again.
     var live: [AgentKind: [AgentPresence]] = [:]
@@ -105,10 +105,6 @@ final class EngineTurns {
         self.liveSources = liveSources
     }
 
-    deinit {
-        waits.liveSources?.forEach { $0.cancel() }
-    }
-
     subscript(agentID: String) -> AgentTurns.Entry? { kept[agentID] }
 
     var entries: [String: AgentTurns.Entry] { kept.entries }
@@ -132,10 +128,6 @@ final class EngineTurns {
     func forget(_ agentID: String) {
         kept.forget(agentID)
         scratchFolders.removeValue(forKey: agentID)
-    }
-
-    func stopFollowingLiveSources() {
-        waits.liveSources?.forEach { $0.cancel() }
     }
 
     /// Applies an agent's event to its pane's turn and starts the waits it calls for.
@@ -461,19 +453,19 @@ final class EngineTurns {
     // MARK: - Live sources
 
     private func followLiveSources(on engine: isolated some TurnsEngine) {
-        guard waits.liveSources == nil else { return }
-        waits.liveSources = liveSources.compactMap { kind, open in
-            open().map { news in
-                Task { [weak engine] in
-                    for await news in news {
-                        switch news {
-                        case .running(let live):
-                            await engine?.isolated {
-                                $0.turns.waits.live[kind] = live
-                                $0.turns.adopt(live, by: kind, on: $0)
-                            }
-                        case .notice(let notice): engine?.queueLive(notice)
+        guard !waits.followsLiveSources else { return }
+        waits.followsLiveSources = true
+        for (kind, open) in liveSources {
+            guard let told = open() else { continue }
+            engine.background.follow { [weak engine] in
+                for await news in told {
+                    switch news {
+                    case .running(let live):
+                        await engine?.isolated {
+                            $0.turns.waits.live[kind] = live
+                            $0.turns.adopt(live, by: kind, on: $0)
                         }
+                    case .notice(let notice): engine?.queueLive(notice)
                     }
                 }
             }
