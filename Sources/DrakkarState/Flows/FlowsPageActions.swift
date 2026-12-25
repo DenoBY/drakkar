@@ -24,15 +24,12 @@ package final class FlowSaveQueue {
     }
 }
 
-/// What the controls of Settings › Flows do to the flow shown: its lines, sets and the files of its lines, written
+/// What the controls of Settings › Flows do to the flow shown: its lines, groups and the files of its lines, written
 /// one after another; a failure shows why on the right.
 ///
 /// Each write returns its work, done once it is written.
 @Observable
 package final class FlowsPageActions {
-    /// Earlier versions of a file of a line's folder, for History.
-    package private(set) var fileHistory: [FlowHistoryEntry] = []
-
     @ObservationIgnored package let flows: FlowsStore
     @ObservationIgnored package let state: FlowsPageState
     /// The `flows/` folder, named by a failure to write in it.
@@ -137,7 +134,7 @@ package final class FlowsPageActions {
                 } else {
                     try await flows.saveLine(copy, in: slug, approvedByUser: approves)
                 }
-                state.showNew(copy, in: slug)
+                state.show(.line(copy.id), in: slug)
             }
         }
     }
@@ -155,50 +152,34 @@ package final class FlowsPageActions {
         }
     }
 
-    /// Loads History of line `line`, or of its file `file`; what comes after another line or file opened is dropped.
+    /// Loads History of the file of `line` that shows; what comes after another line or file opened is dropped.
     @discardableResult
-    package func loadHistory(of line: String, file: String? = nil, in slug: String) -> Task<Void, Never> {
+    package func loadHistory(of line: FlowLine, in slug: String) -> Task<Void, Never> {
         state.history = []
-        fileHistory = []
+        let file = state.shownFile(of: line)
         return Task { [state, flows] in
-            if let file {
-                let entries = await flows.history(ofFile: file, line: line, in: slug)
-                // Re-check after await: another line or file may be open by now.
-                guard state.openLine == line, state.tab == file else { return }
-                fileHistory = entries
-            } else {
-                let entries = await flows.history(of: line, in: slug)
-                guard state.openLine == line else { return }
-                state.history = entries
-            }
+            let entries =
+                file == line.place.mainFileName
+                ? await flows.history(of: line.id, in: slug)
+                : await flows.history(ofFile: file, line: line.id, in: slug)
+            // Re-check after await: another line or file may be open by now.
+            guard state.openLine == line.id, state.shownFile(of: line) == file else { return }
+            state.history = entries
         }
     }
 
-    /// The line's own text as the version picked in History had it, by its place in the list.
-    package func version(_ id: String) -> String? {
-        guard let index = Int(id), state.history.indices.contains(index) else { return nil }
-        return state.history[index].text
-    }
-
-    /// Restores the version picked in History of the own text of line `line`.
-    package func restoreVersion(_ id: String, of line: String, in slug: String) {
-        if let old = version(id) { restore(old, of: line, in: slug) }
-    }
-
-    /// Restores the version picked in History of the file `path` of `line`, which shows.
-    package func restoreVersion(_ id: String, ofFile path: String, line: String, in slug: String) {
-        guard !FlowsPage.isMainFile(path, of: line) else {
-            // Taken first: showing the file drops what History read.
-            guard let old = version(id) else { return }
-            state.showFile(path, of: line)
-            restore(old, of: line, in: slug)
+    /// Restores the version picked in History, by its place in the list, of the file of `line` that shows.
+    package func restoreVersion(_ id: String, of line: FlowLine, in slug: String) {
+        guard let index = Int(id), state.history.indices.contains(index) else { return }
+        let old = state.history[index].text
+        let file = state.shownFile(of: line)
+        guard file != line.place.mainFileName else {
+            restore(old, of: line.id, in: slug)
             return
         }
-        guard let index = Int(id), fileHistory.indices.contains(index) else { return }
-        let text = fileHistory[index].text
         saves.run { [self] in
-            await perform("save", line: line) { [state, flows] in
-                try await state.restoreFile(text, path: path, of: line, in: slug, flows: flows)
+            await perform("save", line: line.id) { [state, flows] in
+                try await state.restoreFile(old, path: file, of: line.id, in: slug, flows: flows)
             }
         }
     }
@@ -216,50 +197,66 @@ package final class FlowsPageActions {
         }
     }
 
-    // MARK: - Sets
+    // MARK: - Groups
 
-    /// Saves `edit` of set `id` of flow `slug`; a new set gets its id from its name first, and the line
-    /// New set… was picked in moves into it.
+    /// Saves `edit` of group `id` of flow `slug`; a new group gets its id from its name first, and the line
+    /// New group… was picked in moves into it.
     @discardableResult
-    package func changeSet(
+    package func changeGroup(
         _ id: String,
         in slug: String,
         _ edit: @escaping (inout FlowGroup) -> Void
     ) -> Task<Void, Never> {
         saves.run { [self] in
             guard let flow = flows.flow(slug) else { return }
-            let draft = state.setDraft.flatMap {
-                $0.flow == slug && ($0.set.id == id || id == FlowsPage.draftID) ? $0.set : nil
+            let draft = state.groupDraft.flatMap {
+                $0.flow == slug && ($0.group.id == id || id == FlowsPage.draftID) ? $0.group : nil
             }
             guard let current = flow.group(id) ?? draft.flatMap({ flow.group($0.id) ?? $0 }) else { return }
             var next = current
             edit(&next)
-            guard next != current, let save = state.setToSave(next, in: flow) else { return }
+            guard next != current, let save = state.groupToSave(next, in: flow) else { return }
             let moving = save.moving.flatMap(flow.line)
-            await perform("save", line: FlowProblem.setLine(save.set.id)) { [flows] in
-                try await flows.saveGroup(save.set, in: slug)
+            await perform("save", line: FlowProblem.groupLine(save.group.id)) { [flows] in
+                try await flows.saveGroup(save.group, in: slug)
                 if var line = moving {
-                    line.group = save.set.id
+                    line.group = save.group.id
                     try await flows.saveLine(line, in: slug, approvedByUser: false)
                 }
             }
         }
     }
 
+    /// Moves line `id` into `group`, or out of any for `nil`; it stays in sight.
+    @discardableResult
+    package func move(_ id: String, toGroup group: String?, in slug: String) -> Task<Void, Never> {
+        if state.openLine == id { state.keepSelectionInSight(in: slug) }
+        return change(id, in: slug) { $0.group = group }
+    }
+
     // MARK: - Delete
 
-    /// Deletes what `selection` names without asking, offering Undo.
+    /// Deletes line, or ungroups the group, `selection` names without asking, offering Undo.
     @discardableResult
     package func delete(_ selection: FlowSelection, in slug: String) -> Task<Void, Never> {
         saves.run { [self] in
-            let id = selection.line ?? selection.key
+            let id = selection.line ?? selection.group.map(FlowProblem.groupLine) ?? ""
             await perform("delete", line: id) { [state, flows] in
                 try await state.delete(selection, in: slug, flows: flows)
             }
         }
     }
 
-    /// Runs a change of line `id` (or `set/<id>`); a failure shows why on the right.
+    @discardableResult
+    package func deleteFile(_ path: String, of line: String, in slug: String) -> Task<Void, Never> {
+        saves.run { [self] in
+            await perform("delete", line: line) { [state, flows] in
+                try await state.deleteFile(path, of: line, in: slug, flows: flows)
+            }
+        }
+    }
+
+    /// Runs a change of line `id` (or `group/<id>`); a failure shows why on the right.
     private func perform(_ action: String, line id: String, _ work: @escaping () async throws -> Void) async {
         do {
             try await work()
@@ -272,6 +269,6 @@ package final class FlowsPageActions {
 }
 
 extension FlowProblem {
-    /// The ``line`` of a failed change of set `id`.
-    package static func setLine(_ id: String) -> String { "set/" + id }
+    /// The ``line`` of a failed change of group `id`.
+    package static func groupLine(_ id: String) -> String { "group/" + id }
 }

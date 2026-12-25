@@ -123,6 +123,28 @@ package struct FlowTrashedFile: Sendable, Hashable {
     }
 }
 
+package struct FlowExport: Sendable, Hashable {
+    package var folder: URL
+    /// What stayed out of it, by path in the flow's folder.
+    package var leftOut: [String]
+
+    package init(folder: URL, leftOut: [String] = []) {
+        self.folder = folder
+        self.leftOut = leftOut
+    }
+}
+
+package struct FlowImport: Sendable, Hashable {
+    package var slug: String
+    /// What did not come along, by path in the folder.
+    package var leftOut: [String]
+
+    package init(slug: String, leftOut: [String] = []) {
+        self.slug = slug
+        self.leftOut = leftOut
+    }
+}
+
 /// Moves an item to the Trash and returns where it went.
 package typealias FlowTrash = @Sendable (URL) throws -> URL
 
@@ -303,6 +325,26 @@ package protocol FlowStore: Sendable {
     /// - Throws: `FlowStoreError`.
     func duplicateFlow(_ flow: String, named name: String, avoiding reserved: Set<String>) async throws(FlowStoreError)
         -> String
+
+    /// Writes `flow` as a folder of its own inside `folder`, for another Mac or a colleague: its files as they are,
+    /// without links, hidden files and the lines an agent added that the user has not answered.
+    ///
+    /// Nothing already there is written over: a taken name gets a number.
+    ///
+    /// - Throws: `FlowStoreError`.
+    func exportFlow(_ flow: String, into folder: URL) async throws(FlowStoreError) -> FlowExport
+
+    /// Copies the flow in `folder`, which came from elsewhere, under a name no flow has.
+    ///
+    /// What runs something waits for Allow, even a text allowed before under the same names.
+    ///
+    /// - Parameters:
+    ///   - folder: The flow's folder; nothing in it is written.
+    ///   - reserved: Slugs the flow must not take besides the flows' own, as for ``createFlow(named:avoiding:)``.
+    /// - Returns: The copy, and what did not come along.
+    /// - Throws: `FlowStoreError`; `notImportable` for a folder that is no flow, or that holds a symlink or more than a
+    ///   flow does.
+    func importFlow(from folder: URL, avoiding reserved: Set<String>) async throws(FlowStoreError) -> FlowImport
 
     /// Removes `flow`; its folder goes to the history whole, the text of every line and `flow.json` also as versions.
     ///

@@ -42,6 +42,7 @@ package struct Flow: Sendable, Hashable, Identifiable, Codable {
             line.enabled = item.enabled
             line.group = item.group
             line.lost = item.lost
+            line.leftBehind = item.leftBehind
             ordered.append(line)
         }
         ordered += left.values.sorted { $0.id < $1.id }.map { FlowLine($0.place, text: $0.text, files: $0.files) }

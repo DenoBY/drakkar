@@ -172,7 +172,7 @@ extension HostEngine {
             }
         }
 
-        /// Folds a title for the id of a line or set a flow tool adds, as the Mac's flows name them.
+        /// Folds a title for the id of a line or group a flow tool adds, as the Mac's flows name them.
         ///
         /// The app's on this Mac. A server only lowercases it, as its build lacks the transliteration of full
         /// Foundation, so the id of a title in another script may differ from the Mac's.

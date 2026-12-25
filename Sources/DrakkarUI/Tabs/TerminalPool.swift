@@ -17,7 +17,7 @@ package final class TerminalPool: PaneTerminals, LocalForegrounds {
     private let store: any PaneTerminalsApp
     private let link: TerminalLink
     private var terminals: [UUID: Entry] = [:]
-    /// Text waiting for the prompt of a new shell, by pane.
+    /// Text waiting for the prompt of a new shell or agent, by pane.
     private var pendingInput: [UUID: String] = [:]
     package private(set) lazy var foregrounds = PaneForegrounds(local: self)
     private lazy var serverPastes = ServerPastes(store: store, files: link.files)
@@ -110,6 +110,12 @@ package final class TerminalPool: PaneTerminals, LocalForegrounds {
             try? await Task.sleep(for: Self.promptTimeout)
             self?.typePendingInput(of: id)
         }
+    }
+
+    /// Types `text` at the prompt of the agent in `pane`, which has just reported in, without Return.
+    package func typeAtAgentPrompt(_ text: String, in pane: PaneModel) {
+        pendingInput[pane.id] = text
+        promptIsUp(in: pane.id)
     }
 
     private func promptIsUp(in paneID: UUID) {

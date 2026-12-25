@@ -42,13 +42,19 @@ package struct ClaudeOldFlows: OldFlows {
             // The first of two lines with one id worked; the other stays in the history with the old folder.
             guard seen.insert(item.id).inserted else { continue }
             var new = line.map { taken(over: $0, roles, &places) } ?? unread(item, &places)
+            if item.isSkillFolder {
+                if let target = Self.target(ofLink: item.url) {
+                    flow.links[new.id] = target
+                } else {
+                    new.leftBehind = Self.leftBehind(in: item)
+                }
+            }
             if unanswered.contains(item.id) {
                 new.enabled = false
                 new.lost = .unanswered
             }
             flow.lines.append(new)
             flow.origins[new.id] = item.id
-            if item.isSkillFolder, let target = Self.target(ofLink: item.url) { flow.links[new.id] = target }
         }
         return flow
     }
@@ -76,6 +82,24 @@ package struct ClaudeOldFlows: OldFlows {
 
     private static func files(of item: OldFlowFolder.Item) -> [FlowLineFile]? {
         try? FlowLineFolder.read(item.url, mainFile: OldFlowFile.skillFileName).files
+    }
+
+    /// The hidden files and the links of a skill's folder, which no line has; `nil` when there are none.
+    private static func leftBehind(in item: OldFlowFolder.Item) -> [String]? {
+        guard let enumerator = FileManager.default.enumerator(atPath: PathKey.plain(item.url)) else { return nil }
+        var left: [String] = []
+        while let path = enumerator.nextObject() as? String {
+            let name = path.split(separator: "/").last ?? ""
+            let type = enumerator.fileAttributes?[.type] as? FileAttributeType
+            if type == .typeSymbolicLink {
+                if path != OldFlowFile.skillFileName { left.append("\(path) (a link)") }
+            } else if name.hasPrefix(".") {
+                let isFolder = type == .typeDirectory
+                if isFolder { enumerator.skipDescendants() }
+                if name != ".DS_Store", !name.hasSuffix(".tmp") { left.append(isFolder ? path + "/" : path) }
+            }
+        }
+        return left.isEmpty ? nil : left.sorted()
     }
 
     private func taken(over line: OldFlowLine, _ roles: [String: OldFlowLine], _ places: inout Places) -> FlowLine {

@@ -40,16 +40,19 @@ package final class SettingsWindowController: NSWindowController, NSWindowDelega
         footer = ObservationLoop { [weak self] in
             guard let self else { return }
             self.statusBar.show(
-                [AppStatusBar.item("Changes apply right away")],
+                [
+                    AppStatusBar.item(
+                        self.model.page == .flows ? "Changes apply to new sessions" : "Changes apply right away"
+                    )
+                ],
                 trailing: self.model.footerPath,
                 leadingViews: self.runningLinks.views(model: self.model)
             )
             // The notices sit above the footer of a page that shows one: Delete and History stay in reach.
             let hasFooter =
                 switch self.model.page {
+                case .flows: true
                 // An open file fills its pane: nothing stands under it.
-                case .flows:
-                    if case .file = self.model.flowsPage.selection { false } else { true }
                 case .automations:
                     self.model.automationsPage.selection != nil && self.model.automationsPage.openFile == nil
                 case .connections: !self.model.app.connections.snapshot.entries.isEmpty

@@ -1113,24 +1113,24 @@ extension SiteShotsScenario {
 
     // MARK: - Flows
 
-    /// The set of the default flow and the hook selected in the picture.
-    static let testsSet = FlowGroup(id: "tests", name: "Tests", about: "Keep the suite green")
+    /// The group of the default flow and the hook selected in the picture.
+    static let testsGroup = FlowGroup(id: "tests", name: "Tests", about: "Keep the suite green")
     static let finishCheck = "Run the tests"
 
-    /// The lines of the default flow: the set Tests with a rule and a hook before finishing, and a rule, a skill
+    /// The lines of the default flow: the group Tests with a rule and a hook before finishing, and a rule, a skill
     /// and a subagent outside it.
     static let flowLines: [FlowLine] = [
         FlowLine(
             FlowPlace(kind: .rule, name: "test-every-endpoint"),
             title: "Test every endpoint",
-            group: testsSet.id,
+            group: testsGroup.id,
             about: "A test that calls it over HTTP",
             text: "Each endpoint in bookmarks/app.py has a test in tests/test_app.py that calls it over HTTP.\n"
         ),
         FlowsHarnessFixture.hook(
             "run-the-tests",
             finishCheck,
-            group: testsSet.id,
+            group: testsGroup.id,
             about: "The suite passes before claude says done",
             at: "Stop",
             command: #"sh "${CLAUDE_PLUGIN_ROOT}/hooks/run-the-tests/check.sh""#,
@@ -1164,38 +1164,30 @@ extension SiteShotsScenario {
         ),
     ]
 
-    /// Writes the set and the lines into the default flow, as Settings › Flows saves them.
+    /// Writes the group and the lines into the default flow, as Settings › Flows saves them.
     static func writeDefaultFlow(s: ScenarioContext) async throws {
         let flows = s.app.store.flows
-        try await s.prepare("The user's default flow: the set Tests and four lines") {
+        try await s.prepare("The user's default flow: the group Tests and five lines") {
             var slug = s.app.store.settings.defaultFlow
             if flows.flow(slug) == nil {
                 slug = try await flows.createFlow(named: "Default")
                 await flows.setDefaultFlow(slug)
             }
-            try await flows.saveGroup(testsSet, in: slug)
+            try await flows.saveGroup(testsGroup, in: slug)
             for line in flowLines { try await flows.saveLine(line, in: slug, approvedByUser: true) }
         }
     }
 
-    /// Clicks Run the tests in the tree: its fields on the right.
+    /// Clicks Run the tests in the tree: what its file says on the right, over its script.
     static func showFinishCheck(s: ScenarioContext) async throws {
         let settings = try s.ui.settingsWindow()
-        if s.ui.accessibleButtons(finishCheck, in: settings).isEmpty {
-            try await s.step("Click the chevron of \(testsSet.name)") {
-                let buttons = s.ui.accessibleElements(in: settings).filter { $0.role == .button }
-                let row = try s.found(buttons.firstIndex { $0.name == testsSet.name }, "the row of \(testsSet.name)")
-                let chevron = buttons[row...].dropFirst().first { $0.name == "Expand" }
-                try s.user.press(try s.found(chevron, "its chevron", got: s.ui.buttonSummary(in: settings)))
-            } expect: {
-                _ = try s.ui.accessibleButton(finishCheck, in: settings)
-            }
-        }
         try await s.step("Click \(finishCheck) in the tree") {
             try s.user.press(try s.ui.accessibleButton(finishCheck, in: settings))
         } expect: {
-            try s.check(s.ui.showsText("Time limit", in: settings), "Time limit", got: s.ui.buttonSummary(in: settings))
-            try s.check(s.ui.showsText("Check before finishing", in: settings), "its kind", got: "another")
+            try s.requireRow(finishCheck, isLit: true, in: settings)
+            try FlowSetsScenario.requireField("event", "Stop", in: settings, s: s)
+            let tab = try s.ui.accessibleButton("check.sh", in: settings)
+            try s.check(tab.isSelected, "check.sh shown", got: "another file")
         }
     }
 

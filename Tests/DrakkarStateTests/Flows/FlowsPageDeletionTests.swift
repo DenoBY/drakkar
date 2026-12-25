@@ -20,7 +20,7 @@ extension FlowsPageTests {
         let harness = Harness(flowStore: FakeFlowStore([Self.defaultFlow]))
         let flows = harness.store.flows
         await flows.start()
-        let page = FlowsPageState(reservedNames: flowDialect.reservedNames, dialect: flowDialect)
+        let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
 
         try await page.delete(.line(Self.keepClean), in: "default", flows: flows)
         try await page.delete(.line(Self.splitWork), in: "default", flows: flows)
@@ -51,7 +51,7 @@ extension FlowsPageTests {
         let flows = FlowsStore(store: FakeFlowStore([Self.defaultFlow]), plugins: nil, dialect: flowDialect)
         flows.deletions.clock = hand.clock
         await flows.start()
-        var page: FlowsPageState? = FlowsPageState(reservedNames: flowDialect.reservedNames, dialect: flowDialect)
+        var page: FlowsPageState? = FlowsPageState(reservedNames: flowDialect.reservedNames)
         try await page?.delete(.line(Self.keepClean), in: "default", flows: flows)
         try await page?.delete(.line(Self.splitWork), in: "default", flows: flows)
         let pending = flows.deletions.pending

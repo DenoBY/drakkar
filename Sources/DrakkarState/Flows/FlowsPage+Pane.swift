@@ -12,6 +12,7 @@ extension FlowsPage {
         return switch reason {
         case .added: "The agent changed this line. \(then)"
         case .runs: "This line runs something. \(then)"
+        case .imported: "This line came with an import and runs something. \(then)"
         case .outside: "This line changed outside Drakkar. \(then)"
         }
     }
@@ -61,13 +62,13 @@ extension FlowsPage {
         return [(saidName, said.compactMap(\.self).joined(separator: "\n"))]
     }
 
-    /// The files of `line` as text, the one with its own text first; one that is no text by its size and digest.
+    /// The files of `line` as text, in the order of its tabs; one that is no text by its size and digest.
     private static func documents(of line: FlowLine) -> [(name: String, text: String)] {
-        let others = line.files.map { file -> (name: String, text: String) in
+        files(of: line).map { path in
+            guard let file = line.file(path) else { return (path, line.text) }
             let name = file.path + (file.executable ? " (executable)" : "")
             return (name, editorText(of: file) ?? "\(file.data.count) bytes, not text: \(file.digest)")
         }
-        return [(line.place.mainFileName, line.text)] + others
     }
 
     // MARK: - History

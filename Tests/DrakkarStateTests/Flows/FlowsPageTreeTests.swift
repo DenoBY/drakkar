@@ -6,8 +6,8 @@ import Testing
 
 @testable import DrakkarState
 
-/// The tree, the selection, the captions, the editor's saves and Undo of Settings › Flows, on the
-/// flows of the page's sample data: Default with its planning set, and Strict review.
+/// The tree, what a line's file says, the selection, the editor's saves and Undo of Settings › Flows, on the
+/// flows of the page's sample data: Default with its planning group, and Strict review.
 extension FlowsPageTests {
     static let keepClean = "rules/keep-clean.md"
     static let splitWork = "rules/split-work.md"
@@ -23,7 +23,7 @@ extension FlowsPageTests {
         "rm"
     )
 
-    /// Default: two rules, and a planning set with a skill and its two critics, two hooks around tools, a rule only
+    /// Default: two rules, and a planning group with a skill and its two critics, two hooks around tools, a rule only
     /// Claude Code gets and a hook at the end of a session.
     static let defaultFlow = Flow(
         slug: "default",
@@ -102,151 +102,233 @@ extension FlowsPageTests {
         groups: [FlowGroup(id: "swift", name: "Swift", about: "How Swift is written here")]
     )
 
-    private static func node(_ id: String, in tree: [FlowTreeNode]) -> FlowTreeNode? {
+    private static func rows(_ flow: Flow, waiting: Set<String> = []) -> [FlowTreeSection] {
+        FlowsPage.tree(of: flow, agents: [.claude], waiting: waiting)
+    }
+
+    private static func node(_ id: String, in tree: [FlowTreeSection]) -> FlowTreeNode? {
         tree.flatMap(\.flattened).first { $0.id == id }
     }
 
+    private static let planning = FlowSelection.group("planning", in: .claude)
+
     // MARK: - Tree
 
-    @Test("Default: the set on top with its lines by kind, a skill holding its files, the free lines below")
-    func defaultTree() throws {
-        let tree = FlowsPage.tree(of: Self.defaultFlow)
-        #expect(tree.map(\.id) == ["set/planning", "line/\(Self.keepClean)", "line/\(Self.splitWork)"])
-        let planning = tree[0]
-        #expect(planning.name == "Planning")
-        #expect(planning.check == .on)
+    @Test("Shared holds what every agent gets, an agent's section its own: its lines by kind, then its groups")
+    func sections() throws {
+        let tree = Self.rows(Self.strictFlow, waiting: [Self.tests])
+        #expect(tree.map(\.title) == ["Shared", "Claude"])
+        #expect(tree.map(\.folders) == ["rules, skills", "claude/"])
         #expect(
-            planning.children.compactMap(\.selection)
-                == [Self.planMode, Self.plan, Self.planGate, Self.onlyPlan, Self.endHook.id].map(FlowSelection.line)
-        )
-        #expect(
-            planning.children.map(\.when) == [
-                "always", "the agent loads it", "PreToolUse · ExitPlanMode|AskUserQuestion",
-                "PreToolUse · Edit|Write|NotebookEdit", "SessionEnd",
+            tree[0].flattened.map(\.id) == [
+                "line/rules/ctx.md", "line/rules/plan.md", "line/\(Self.releaseNotes)", "group//swift",
+                "line/skills/swift",
             ]
         )
-        let plan = planning.children[1]
-        #expect(plan.children.map(\.name) == ["SKILL.md", "critic-code.md", "critic-intent.md"])
-        #expect(plan.children[1].selection == .file(line: Self.plan, path: "critic-code.md"))
-        #expect(plan.children.allSatisfy { $0.check == nil && $0.when.isEmpty })
-        #expect(tree.flatMap(\.flattened).allSatisfy { !$0.isOff && !$0.isWaiting })
-        #expect(FlowsPage.firstSelection(in: tree) == .line(Self.plan))
-        #expect(tree.map(\.when) == ["", "always", "always"])
-    }
-
-    @Test("Strict review: the set, then lines by kind; a hook holds its files, a rule and a subagent none")
-    func strictTree() throws {
-        let tree = FlowsPage.tree(of: Self.strictFlow, waiting: [Self.tests])
         #expect(
-            tree.map(\.id) == [
-                "set/swift", "line/rules/ctx.md", "line/rules/plan.md", "line/\(Self.releaseNotes)",
+            tree[1].flattened.map(\.id) == [
                 "line/\(Self.worker)", "line/claude/agents/reviewer.md", "line/claude/hooks/status",
-                "line/\(Self.tests)", "line/claude/hooks/precompact",
+                "line/\(Self.tests)", "line/claude/hooks/precompact", "group/claude/swift", "line/claude/hooks/format",
             ]
         )
-        #expect(tree[0].children.map(\.id) == ["line/skills/swift", "line/claude/hooks/format"])
-        #expect(tree[0].children.map(\.when) == ["the agent loads it", "PostToolUse · Edit|Write"])
-
-        let notes = try #require(Self.node("line/\(Self.releaseNotes)", in: tree))
-        #expect(notes.children.map(\.name) == ["SKILL.md", "scripts", "template.md"])
-        #expect(notes.children[1].children.map(\.name) == ["collect.sh"])
-        #expect(notes.children[1].children.map(\.isExecutable) == [true])
-        #expect(notes.children.map(\.isExecutable) == [false, false, false])
-        #expect(Self.node("line/\(Self.tests)", in: tree)?.children.map(\.name) == ["hook.json"])
-        #expect(Self.node("line/\(Self.worker)", in: tree)?.children.isEmpty == true)
-
-        func when(_ id: String) -> String? { Self.node("line/" + id, in: tree)?.when }
-        #expect(when("rules/ctx.md") == "always")
-        #expect(when(Self.worker) == "the agent hands work to it")
-        #expect(when("claude/hooks/status") == "UserPromptSubmit")
-        #expect(when(Self.tests) == "waits for Allow")
+        #expect(tree.map { $0.rows.last?.children.count } == [1, 1])
+        #expect(
+            tree[1].flattened.map(\.detail) == [
+                "subagent", "subagent", "UserPromptSubmit", "waits for Allow", "PreCompact · auto", "",
+                "PostToolUse · Edit|Write",
+            ]
+        )
+        #expect(tree[0].flattened.map(\.detail) == ["rule", "rule", "skill", "", "skill"])
         #expect(Self.node("line/\(Self.tests)", in: tree)?.check == .waiting)
-        #expect(when("claude/hooks/precompact") == "PreCompact · auto")
-        #expect(FlowsPage.tree(of: Self.strictFlow).allSatisfy { $0.check == .on })
     }
 
-    @Test("A hook at several moments is told by the first and how many more; one without events, or unread, says so")
-    func hookMoments() {
-        var hook = FlowLine.hook("gate", "x")
-        hook.text = """
-            {"hooks": {"Stop": [{"hooks": []}], "PreToolUse": [{"matcher": "Edit", "hooks": []}, {"hooks": []}],
-             "SomethingNew": "as the agent has it"}}
-            """
-        #expect(FlowsPage.hookEvents(of: hook) == ["PreToolUse · Edit", "PreToolUse", "SomethingNew", "Stop"])
-        #expect(FlowsPage.when(of: hook) == "PreToolUse · Edit +3")
-        hook.text = #"{"hooks": {}}"#
-        #expect(FlowsPage.when(of: hook) == "no events yet")
-        hook.text = "not json"
-        #expect(FlowsPage.when(of: hook) == "no events yet")
-        #expect(FlowsPage.hookEvents(of: .rule("r", "R", "x")).isEmpty)
+    @Test("Every agent the page is given has a section, one it is not given none; a group without lines is in Shared")
+    func agentsAndEmptyGroups() {
+        var flow = Self.defaultFlow
+        flow.groups.append(FlowGroup(id: "later", name: "Later"))
+        flow.lines.append(FlowLine(FlowPlace(agent: .fake, kind: .hook, name: "gate"), text: #"{"hooks": {}}"#))
+        let tree = FlowsPage.tree(of: flow, agents: [.claude, .fake])
+        #expect(tree.map(\.agent) == [nil, .claude, .fake])
+        #expect(tree[0].rows.map(\.id).last == "group//later")
+        #expect(tree[2].rows.map(\.id) == ["line/\(AgentKind.fake.rawValue)/hooks/gate"])
+        #expect(tree[2].rows.map(\.detail) == ["hook"])
+        #expect(Self.rows(flow).count == 2)
+    }
+
+    @Test("The filter leaves Shared and one agent's section; a line picked elsewhere gives way, one in sight stays")
+    func agentFilter() async throws {
+        var flow = Self.defaultFlow
+        let fakeHook = FlowLine(FlowPlace(agent: .fake, kind: .hook, name: "gate"), text: #"{"hooks": {}}"#)
+        flow.lines.append(fakeHook)
+        let flows = FlowsStore(
+            store: FakeFlowStore([flow, Self.strictFlow]),
+            plugins: nil,
+            dialect: flowDialect,
+            agents: [.claude, .fake]
+        )
+        await flows.start()
+        #expect(flows.sectionAgents(of: flow) == [.claude, .fake])
+        // Nobody can pick that agent yet, and this flow has nothing of it: no section and so no filter.
+        #expect(flows.sectionAgents(of: Self.strictFlow) == [.claude])
+
+        let page = FlowsPageState(reservedNames: [])
+        page.show(.line(Self.keepClean), in: "default")
+        page.filter(by: .fake, in: flow, flows: flows)
+        #expect(page.tree(of: flow, flows: flows).map(\.agent) == [nil, .fake])
+        #expect(page.selection == .line(Self.keepClean))
+        page.select(.line(fakeHook.id))
+        page.filter(by: .claude, in: flow, flows: flows)
+        #expect(page.tree(of: flow, flows: flows).map(\.agent) == [nil, .claude])
+        #expect(page.selection == .line(Self.keepClean))
+        // Show on a notice, and a new line, come in sight whatever the filter.
+        page.show(flow: "default", line: fakeHook.id)
+        #expect(page.agentFilter == nil && page.selection == .line(fakeHook.id))
+        page.filter(by: .fake, in: flow, flows: flows)
+        page.add(FlowAddition(agent: .claude, kind: .hook), to: "default")
+        #expect(page.agentFilter == nil)
     }
 
     @Test(
-        "A set that is off greys its lines and holds their ticks; a line off stays off; a missing set's line is greyed on top"
+        "A group that is off greys its lines and holds their ticks; a line off stays off; a missing group's line is greyed"
     )
-    func setOffGreysLines() {
+    func groupOffGreysLines() throws {
         var flow = Self.defaultFlow
         flow.groups[0].enabled = false
         flow.lines[5].enabled = false
         flow.lines.append(.rule("lost", "Lost", group: "gone", "x"))
-        let tree = FlowsPage.tree(of: flow)
-        let planning = tree[0]
+        let tree = Self.rows(flow)
+        let planning = try #require(Self.node("group/claude/planning", in: tree))
         #expect(planning.isOff && planning.check == .off)
         #expect(planning.children.allSatisfy { $0.isOff })
-        #expect(planning.children.map(\.check) == [.held, .held, .held, .off, .held])
-        #expect(planning.children[1].children.allSatisfy { $0.isOff })
-        #expect(
-            tree.map(\.id)
-                == ["set/planning", "line/\(Self.keepClean)", "line/\(Self.splitWork)", "line/rules/lost.md"]
-        )
-        #expect(tree[3].isOff && tree[3].check == .held)
-        #expect(!tree[1].isOff && tree[1].check == .on)
+        #expect(planning.children.map(\.check) == [.held, .held, .off, .held])
+        let lost = try #require(Self.node("line/rules/lost.md", in: tree))
+        #expect(lost.isOff && lost.check == .held)
+        #expect(tree[0].rows[0].check == .on && !tree[0].rows[0].isOff)
     }
 
-    @Test("A line that came over off says what it lost while it is off; turned on, it is a line as any other")
-    func lost() throws {
-        func note(of line: FlowLine) -> String? { FlowsPage.lostNote(of: line, dialect: ClaudeFlowDialect()) }
+    @Test("A line that came over off says what it lost while it is off; what stayed in the history, until dismissed")
+    func notesOfLine() throws {
+        func texts(_ line: FlowLine) -> [String] { FlowsPage.notes(of: line, inFlow: "f").map(\.text) }
         var line = FlowLine.hook("tests", title: "Tests", "swift test")
-        #expect(note(of: line) == nil)
+        #expect(texts(line).isEmpty)
         line.lost = .filesChanged
-        #expect(note(of: line) == nil)
+        #expect(texts(line).isEmpty)
         line.enabled = false
-        #expect(note(of: line)?.hasPrefix("Turned off: it ran only when files changed") == true)
-        line.lost = nil
-        #expect(note(of: line) == nil)
+        #expect(texts(line).first?.hasPrefix("It ran only when files changed, and Claude has no such hook.") == true)
+        let node = try #require(Self.rows(Flow(slug: "f", name: "F", lines: [line]))[1].rows.first)
+        #expect(node.isOff && node.check == .off && node.detail == "off · changed in the update")
         for loss in FlowLoss.allCases {
             line.lost = loss
-            #expect(note(of: line)?.hasPrefix("Turned off: ") == true)
+            #expect(texts(line).count == 1)
         }
-        let node = try #require(FlowsPage.tree(of: Flow(slug: "f", name: "F", lines: [line])).first)
-        #expect(node.isOff && node.check == .off)
+        line.lost = nil
+        line.leftBehind = [".env", "notes (a link)"]
+        #expect(
+            texts(line) == [
+                "Left out as the flow moved to files: .env, notes (a link). They are only in flow-history/f."
+            ]
+        )
+        #expect(FlowsPage.notes(of: line, inFlow: "f", missing: ["python3 is not on dev"]).count == 2)
     }
 
-    // MARK: - Captions
+    // MARK: - What the file says
 
-    @Test("Each kind has its label and path; a hook its events as its file has them; a set that is off says so")
-    func captions() throws {
-        let strict = Self.strictFlow
-        let flow = Self.defaultFlow
-        func line(_ id: String, in flow: Flow) throws -> FlowLine { try #require(flow.line(id)) }
-        func caption(_ row: FlowPaneRow, _ id: String, in flow: Flow) throws -> String? {
-            FlowsPage.caption(for: row, of: try line(id, in: flow), in: flow)?.text
-        }
+    @Test("A hook says its keys in the file's order, also those Drakkar never saw")
+    func hookFields() {
+        var hook = FlowLine.hook("gate", "x")
+        hook.text = #"""
+            {"description": "Mine", "hooks": {"SomethingNew": [{"when": {"b": 1, "a": [true]}, "hooks": [
+              {"type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/gate/check.py\"", "timeout": 30,
+               "args": ["-I", "x"]}]}]}}
+            """#
+        #expect(
+            FlowFileField.all(of: hook) == [
+                FlowFileField("file", "claude/hooks/gate/hook.json"), FlowFileField("description", "Mine"),
+                FlowFileField("event", "SomethingNew"), FlowFileField("when", #"{"a":[true],"b":1}"#),
+                FlowFileField("type", "command"),
+                FlowFileField("command", #""${CLAUDE_PLUGIN_ROOT}/hooks/gate/check.py""#),
+                FlowFileField("timeout", "30"), FlowFileField("args", "-I, x"),
+            ]
+        )
+        #expect(FlowsPage.summary(of: hook) == "SomethingNew")
+    }
 
-        #expect(FlowsPage.kindLabel(of: try line(Self.plan, in: flow)) == "Skill")
-        #expect(FlowsPage.kindLabel(of: try line(Self.worker, in: strict)) == "Subagent")
-        #expect(FlowsPage.path(of: try line(Self.plan, in: flow)) == "skills/plan/")
-        #expect(FlowsPage.path(of: try line(Self.planGate, in: flow)) == "claude/hooks/plan-gate/")
-        #expect(FlowsPage.path(of: try line(Self.keepClean, in: flow)) == "rules/keep-clean.md")
+    @Test("Of several hooks, what they have alike is said once, what tells them apart a row each")
+    func severalHooks() {
+        var hook = FlowLine.hook("gate", "x")
+        hook.text = """
+            {"hooks": {"PreToolUse": [
+              {"matcher": "Edit|Write", "hooks": [{"type": "command", "command": "check.py", "timeout": 30}]},
+              {"matcher": "Bash", "hooks": [
+                {"type": "command", "if": "Bash(git commit *)", "command": "check.py", "timeout": 30}]}]}}
+            """
+        #expect(
+            FlowFileField.all(of: hook).dropFirst() == [
+                FlowFileField("event", "PreToolUse"), FlowFileField("matcher", "Edit|Write"),
+                FlowFileField("", "Bash · if Bash(git commit *)"), FlowFileField("type", "command"),
+                FlowFileField("command", "check.py"), FlowFileField("timeout", "30"),
+            ]
+        )
+        #expect(FlowsPage.summary(of: hook) == "PreToolUse · Edit|Write, Bash")
+        hook.text = """
+            {"hooks": {"Stop": [{"hooks": [{"command": "a"}]}], "PreToolUse": [{"matcher": "Edit", "hooks": [
+              {"command": "a"}]}], "Later": "as the agent has it"}}
+            """
+        #expect(
+            FlowFileField.all(of: hook).dropFirst() == [
+                FlowFileField("event", "Stop · command a"),
+                FlowFileField("", "PreToolUse · matcher Edit · command a"), FlowFileField("", "Later"),
+            ]
+        )
+        #expect(FlowsPage.summary(of: hook) == "Stop; PreToolUse · Edit; Later")
+    }
 
-        #expect(FlowsPage.paneRows == [.kind, .set])
-        #expect(try caption(.kind, Self.planGate, in: flow) == "PreToolUse · ExitPlanMode|AskUserQuestion")
-        #expect(try caption(.kind, Self.endHook.id, in: flow) == "SessionEnd")
-        #expect(try caption(.kind, Self.keepClean, in: flow) == nil)
-        #expect(try caption(.set, Self.plan, in: flow) == nil)
-        var off = flow
-        off.groups[0].enabled = false
-        #expect(try caption(.set, Self.plan, in: off) == "the set is off")
+    @Test(
+        "A header says its keys, a value of several lines as written; a rule and a file that does not read only the file"
+    )
+    func headerFields() {
+        var skill = FlowLine.skill("plan", when: "Before \"big\" work", "# Plan")
+        skill.text = """
+            ---
+            name: plan
+            description: "Plans: a big task"
+            # a note
+            allowed-tools:
+              - Read
+              - Grep
+            hooks:
+              Stop:
+                - command: x
+            ---
+            Text: not a key
+            """
+        #expect(
+            FlowFileField.all(of: skill).dropFirst() == [
+                FlowFileField("name", "plan"), FlowFileField("description", "Plans: a big task"),
+                FlowFileField("allowed-tools", "  - Read\n  - Grep"),
+                FlowFileField("hooks", "  Stop:\n    - command: x"),
+            ]
+        )
+        #expect(FlowFileField.all(of: .rule("r", "R", "x")) == [FlowFileField("file", "rules/r.md")])
+        var hook = FlowLine.hook("gate", "x")
+        hook.text = "not json"
+        #expect(FlowFileField.all(of: hook) == [FlowFileField("file", "claude/hooks/gate/hook.json")])
+        #expect(FlowsPage.summary(of: hook) == "hook")
+    }
+
+    @Test("A hook's tabs start with its scripts, another line's with its own text; Ask agent names the file")
+    func files() throws {
+        let hook = FlowLine.hook("gate", title: "Gate", "x", files: [.text("check.py"), .text("lib/a.py")])
+        #expect(FlowsPage.files(of: hook) == ["check.py", "lib/a.py", "hook.json"])
+        #expect(
+            FlowsPage.files(of: try #require(Self.defaultFlow.line(Self.plan)))
+                == ["SKILL.md", "critic-code.md", "critic-intent.md"]
+        )
+        #expect(FlowsPage.files(of: .rule("r", "R", "x")) == ["r.md"])
+        #expect(
+            FlowsPage.question(about: hook, in: Self.defaultFlow)
+                == "In my flow Default, claude/hooks/gate/hook.json: "
+        )
     }
 
     @Test("A file that is no text is read only; only an empty rule needs a hint; hook.json is no prose")
@@ -261,366 +343,79 @@ extension FlowsPageTests {
 
     // MARK: - Selection
 
-    @Test("A skill's file row opens the file, its own row shows the form with no file open; the address follows")
-    func selectionAndFiles() throws {
-        let flow = Self.strictFlow
-        let page = FlowsPageState(reservedNames: flowDialect.reservedNames, dialect: flowDialect)
-        page.select(.line(Self.releaseNotes))
-        #expect(page.tab == nil)
-        #expect(page.editorAddress(in: flow) == FlowEditorAddress(flow: "strict-review", line: Self.releaseNotes))
-        page.select(.file(line: Self.releaseNotes, path: "scripts/collect.sh"))
-        #expect(page.tab == "scripts/collect.sh")
-        #expect(page.editorAddress(in: flow)?.file == "scripts/collect.sh")
-        page.select(.file(line: Self.releaseNotes, path: "template.md"))
-        #expect(page.editorAddress(in: flow)?.file == "template.md")
-        // The skill's own row shows its form: the editor's address no longer points at the file.
-        page.select(.line(Self.releaseNotes))
-        #expect(page.tab == nil)
-        #expect(page.openLine == Self.releaseNotes)
-        #expect(page.editorAddress(in: flow) == FlowEditorAddress(flow: "strict-review", line: Self.releaseNotes))
-        // SKILL.md's row is the skill's own text.
-        page.select(.file(line: Self.releaseNotes, path: "SKILL.md"))
-        #expect(page.editorAddress(in: flow) == FlowEditorAddress(flow: "strict-review", line: Self.releaseNotes))
-        page.select(.line(Self.worker))
-        #expect(page.tab == nil)
-        #expect(page.editorAddress(in: flow) == FlowEditorAddress(flow: "strict-review", line: Self.worker))
-        page.select(.set("swift"))
-        #expect(page.openSet == "swift" && page.openLine == nil)
+    @Test("A line shows its first file until a tab is picked; the editor's address follows, one gone gives way")
+    func openFile() throws {
+        let page = FlowsPageState(reservedNames: [])
+        let hook = FlowLine.hook("gate", "x", files: [.text("check.py"), .text("lib.py")])
+        var flow = Flow(slug: "f", name: "F", lines: [hook, .rule("r", "R", "x")])
+        page.select(.line(hook.id))
+        #expect(page.editorAddress(in: flow) == FlowEditorAddress(flow: "f", line: hook.id, file: "check.py"))
+        page.open(file: "hook.json")
+        #expect(page.editorAddress(in: flow) == FlowEditorAddress(flow: "f", line: hook.id))
+        page.open(file: "lib.py")
+        #expect(page.shownFile(of: hook) == "lib.py")
+        flow.lines[0].files.removeLast()
+        #expect(page.editorAddress(in: flow)?.file == "check.py")
+
+        page.select(.line("rules/r.md"))
+        #expect(page.openFile == nil)
+        #expect(page.editorAddress(in: flow) == FlowEditorAddress(flow: "f", line: "rules/r.md"))
+        page.select(.group("g", in: nil))
         #expect(page.editorAddress(in: flow) == nil)
-
-        page.resizeTree(to: 100)
-        #expect(page.treeWidth == 220)
-        page.resizeTree(to: 1000)
-        #expect(page.treeWidth == 460)
-        page.resizeTree(to: 333)
-        #expect(page.treeWidth == 333)
+        #expect(page.openGroup == "g" && page.openLine == nil)
     }
 
-    private static let triage = "skills/triage"
+    @Test("A group shows its lines until collapsed, its row lit for the one selected; Show opens it again")
+    func collapse() throws {
+        let page = FlowsPageState(reservedNames: [])
+        let tree = Self.rows(Self.defaultFlow)
+        let group = try #require(Self.node("group/claude/planning", in: tree))
+        #expect(page.isExpanded(group, in: "default"))
+        page.select(.line(Self.onlyPlan))
+        #expect(!page.isLit(group, in: "default"))
+        #expect(page.rowToDelete(among: tree, in: "default") == .line(Self.onlyPlan))
 
-    private static let nestedSkill = Flow(
-        slug: "f",
-        name: "F",
-        lines: [
-            .skill(
-                "triage",
-                "y",
-                files: [
-                    .text("scripts/parse.py", executable: true),
-                    .text("scripts/lib/helpers.py"),
-                    .text("references/format.md"),
-                    .text("notes.md"),
-                ]
-            )
-        ]
-    )
-
-    @Test("A skill's files stand in folders under short names: SKILL.md, folders, files; a folder has no screen")
-    func skillFileTree() throws {
-        let tree = FlowsPage.tree(of: Self.nestedSkill)
-        let skill = try #require(Self.node("line/skills/triage", in: tree))
-        #expect(skill.children.map(\.name) == ["SKILL.md", "references", "scripts", "notes.md"])
-        #expect(
-            skill.children.map(\.id) == [
-                "file/skills/triage/SKILL.md", "folder/skills/triage/references", "folder/skills/triage/scripts",
-                "file/skills/triage/notes.md",
-            ]
-        )
-        let scripts = try #require(Self.node("folder/skills/triage/scripts", in: tree))
-        #expect(scripts.isFolder)
-        #expect(scripts.selection == nil)
-        #expect(scripts.check == nil)
-        #expect(scripts.children.map(\.name) == ["lib", "parse.py"])
-        #expect(scripts.children[1].selection == .file(line: Self.triage, path: "scripts/parse.py"))
-        #expect(scripts.children[1].isExecutable)
-        let helpers = try #require(Self.node("file/skills/triage/scripts/lib/helpers.py", in: tree))
-        #expect(helpers.name == "helpers.py")
-        #expect(skill.holds(helpers.id))
-    }
-
-    @Test("A folder of a skill shows its rows until collapsed; collapsing only moves the light onto it")
-    func skillFolderCollapses() throws {
-        let flow = Self.nestedSkill
-        let page = FlowsPageState(reservedNames: flowDialect.reservedNames, dialect: flowDialect)
-        let tree = FlowsPage.tree(of: flow)
-        let scripts = try #require(Self.node("folder/skills/triage/scripts", in: tree))
-        let lib = try #require(Self.node("folder/skills/triage/scripts/lib", in: tree))
-        let helpers = try #require(Self.node("file/skills/triage/scripts/lib/helpers.py", in: tree))
-        let path = "scripts/lib/helpers.py"
-        #expect(page.isExpanded(scripts, in: "f") && page.isExpanded(lib, in: "f"))
-
-        page.select(.file(line: Self.triage, path: path))
-        #expect(page.isLit(helpers, in: "f"))
-        #expect(!page.isLit(lib, in: "f") && !page.isLit(scripts, in: "f"))
-
-        page.toggle(lib, in: "f")
-        #expect(!page.isExpanded(lib, in: "f"))
-        #expect(page.selection == .file(line: Self.triage, path: path))
-        #expect(page.tab == path)
-        #expect(page.editorAddress(in: flow)?.file == path)
-        #expect(page.isLit(lib, in: "f"))
-        #expect(!page.isLit(scripts, in: "f"))
-
-        page.toggle(scripts, in: "f")
-        #expect(page.isLit(scripts, in: "f"))
-        page.toggle(scripts, in: "f")
-        page.toggle(lib, in: "f")
-        #expect(page.isLit(helpers, in: "f"))
-        #expect(!page.isLit(lib, in: "f"))
-
-        // Nothing of it open: a collapsed folder stays dark and the selection stays.
-        page.select(.line(Self.triage))
-        page.toggle(scripts, in: "f")
-        #expect(!page.isLit(scripts, in: "f"))
-        #expect(page.selection == .line(Self.triage))
-        // What was collapsed in one flow says nothing of another.
-        #expect(page.isExpanded(scripts, in: "other"))
-    }
-
-    @Test("Show selects the line and expands the rows above it until the user collapses one")
-    func showAndCollapse() throws {
-        let flow = Self.defaultFlow
-        let page = FlowsPageState(reservedNames: flowDialect.reservedNames, dialect: flowDialect)
-        let tree = FlowsPage.tree(of: flow)
-        let planning = tree[0]
-        let plan = try #require(Self.node("line/\(Self.plan)", in: tree))
-        // Collapsed until the user expands them; what is selected does not hold them open.
-        #expect(!page.isExpanded(planning, in: "default"))
-        page.select(.line(Self.planGate))
-        #expect(!page.isExpanded(planning, in: "default"))
-        #expect(page.isLit(planning, in: "default"))
-        page.select(nil)
-        #expect(!page.isExpanded(planning, in: "default"))
-        #expect(!page.isExpanded(plan, in: "default"))
-
-        page.show(flow: "default", line: Self.planGate)
-        #expect(page.selection == .line(Self.planGate))
-        #expect(page.isExpanded(planning, in: "default"))
-        #expect(!page.isExpanded(plan, in: "default"))
-
-        // Show again elsewhere: what was shown stays in sight, nothing jumps.
-        page.show(flow: "default", line: Self.keepClean)
-        #expect(page.isExpanded(planning, in: "default"))
-
-        // A line the Set field moves into a collapsed set stays in sight.
-        let other = FlowsPageState(reservedNames: flowDialect.reservedNames, dialect: flowDialect)
-        other.select(.line(Self.planGate))
-        other.keepSelectionInSight(in: "default")
-        #expect(other.isExpanded(planning, in: "default"))
-
-        // Collapsing a row below a shown one keeps the rows above it expanded.
-        page.show(.file(line: Self.plan, path: "critic-code.md"), in: "default")
-        #expect(page.isExpanded(planning, in: "default") && page.isExpanded(plan, in: "default"))
-        page.toggle(plan, in: "default")
-        #expect(!page.isExpanded(plan, in: "default"))
-        #expect(page.isExpanded(planning, in: "default"))
-    }
-
-    @Test("Collapsing a skill with its file open keeps the file shown and moves the light to its row, and back")
-    func collapseSkillWithFile() throws {
-        let flow = Self.defaultFlow
-        let page = FlowsPageState(reservedNames: flowDialect.reservedNames, dialect: flowDialect)
-        let tree = FlowsPage.tree(of: flow)
-        let plan = try #require(Self.node("line/\(Self.plan)", in: tree))
-        let file = try #require(Self.node("file/\(Self.plan)/critic-code.md", in: tree))
-        let selected = FlowSelection.file(line: Self.plan, path: "critic-code.md")
-        page.toggle(tree[0], in: "default")
-        page.toggle(plan, in: "default")
-        page.select(selected)
-        #expect(page.isLit(file, in: "default"))
-        #expect(!page.isLit(plan, in: "default"))
-        #expect(!page.isLit(tree[0], in: "default"))
-
-        page.toggle(plan, in: "default")
-        #expect(!page.isExpanded(plan, in: "default"))
-        #expect(page.selection == selected)
-        #expect(page.editorAddress(in: flow)?.file == "critic-code.md")
-        #expect(page.isLit(plan, in: "default"))
-
-        page.toggle(plan, in: "default")
-        #expect(page.isExpanded(plan, in: "default"))
-        #expect(page.selection == selected)
-        #expect(!page.isLit(plan, in: "default"))
-        #expect(page.isLit(file, in: "default"))
-
-        // A click on the skill's row shows its form, always; the row stays as it was.
-        page.select(.line(Self.plan))
-        #expect(page.tab == nil)
-        #expect(page.isExpanded(plan, in: "default"))
-        #expect(page.isLit(plan, in: "default"))
-        #expect(!page.isLit(file, in: "default"))
-
-        // So does collapsing a set: what shows stays, the set takes the light.
-        page.select(selected)
-        page.toggle(tree[0], in: "default")
-        #expect(page.selection == selected)
-        #expect(page.isLit(tree[0], in: "default"))
-    }
-
-    @Test("⌫ deletes only the row lit: a collapsed folder, skill or set lit in the row's place deletes nothing")
-    func deleteKeyFollowsTheLight() throws {
-        let page = FlowsPageState(reservedNames: flowDialect.reservedNames, dialect: flowDialect)
-        let nested = FlowsPage.tree(of: Self.nestedSkill)
-        let skill = try #require(Self.node("line/skills/triage", in: nested))
-        let scripts = try #require(Self.node("folder/skills/triage/scripts", in: nested))
-        let file = FlowSelection.file(line: Self.triage, path: "scripts/parse.py")
-        page.toggle(skill, in: "f")
-        page.select(file)
-        #expect(page.rowToDelete(among: nested, in: "f") == file)
-
-        page.toggle(scripts, in: "f")
-        #expect(page.isLit(scripts, in: "f"))
-        #expect(page.rowToDelete(among: nested, in: "f") == nil)
-        page.toggle(scripts, in: "f")
-        #expect(page.rowToDelete(among: nested, in: "f") == file)
-
-        page.toggle(skill, in: "f")
-        #expect(page.isLit(skill, in: "f"))
-        #expect(page.rowToDelete(among: nested, in: "f") == nil)
-        // A click selects the skill: then the row lit is the row that goes.
-        page.select(.line(Self.triage))
-        #expect(page.rowToDelete(among: nested, in: "f") == .line(Self.triage))
-
-        let tree = FlowsPage.tree(of: Self.defaultFlow)
-        page.select(.line(Self.planGate))
-        #expect(page.isLit(tree[0], in: "default"))
+        page.toggle(group, in: "default")
+        #expect(!page.isExpanded(group, in: "default") && page.isExpanded(group, in: "other"))
+        #expect(page.isLit(group, in: "default"))
+        // ⌫ would take more than the row lit.
         #expect(page.rowToDelete(among: tree, in: "default") == nil)
-        page.select(.set("planning"))
-        #expect(page.rowToDelete(among: tree, in: "default") == .set("planning"))
-    }
 
-    @Test("A right click keeps what the selected row, or the skill of the file open, shows; other rows get selected")
-    func menuKeepsWhatShows() throws {
-        let page = FlowsPageState(reservedNames: flowDialect.reservedNames, dialect: flowDialect)
-        let tree = FlowsPage.tree(of: Self.nestedSkill)
-        let skill = try #require(Self.node("line/skills/triage", in: tree))
-        let scripts = try #require(Self.node("folder/skills/triage/scripts", in: tree))
-        let parse = try #require(Self.node("file/skills/triage/scripts/parse.py", in: tree))
-        let main = try #require(Self.node("file/skills/triage/SKILL.md", in: tree))
-        let open = FlowSelection.file(line: Self.triage, path: "scripts/parse.py")
+        page.show(flow: "default", line: Self.onlyPlan)
+        #expect(page.isExpanded(group, in: "default"))
+        page.toggle(group, in: "default")
+        #expect(!page.isExpanded(group, in: "default"))
+        page.toggle(group, in: "default")
+        #expect(page.isExpanded(group, in: "default"))
 
-        page.select(open)
-        page.problem = FlowProblem(line: Self.triage, text: "Couldn’t save")
-        page.selectForMenu(skill)
-        page.selectForMenu(parse)
-        page.selectForMenu(scripts)
-        #expect(page.selection == open)
-        #expect(page.tab == "scripts/parse.py")
-        #expect(page.problem != nil)
-
-        page.selectForMenu(main)
-        #expect(page.selection == .file(line: Self.triage, path: "SKILL.md"))
-
-        page.select(.line(Self.triage))
-        page.problem = FlowProblem(line: Self.triage, text: "Couldn’t save")
-        page.selectForMenu(skill)
-        #expect(page.selection == .line(Self.triage))
-        #expect(page.problem != nil)
-        page.selectForMenu(parse)
-        #expect(page.selection == open)
-
-        let other = FlowsPage.tree(of: Self.defaultFlow)
-        page.selectForMenu(try #require(Self.node("line/\(Self.plan)", in: other)))
-        #expect(page.selection == .line(Self.plan))
-        #expect(page.tab == nil)
-    }
-
-    @Test("A new skill and a copy of one show their form over an expanded row, also once a save names them")
-    func newSkillExpanded() throws {
-        let page = FlowsPageState(reservedNames: flowDialect.reservedNames, dialect: flowDialect)
-        func row(_ line: FlowLine) throws -> FlowTreeNode {
-            let flow = Flow(slug: "work", name: "Work", lines: [line])
-            return try #require(FlowsPage.tree(of: flow).first)
-        }
-
-        page.add(.skill, to: "work")
-        var draft = try #require(page.draft?.line)
-        #expect(page.selection == .line("skills/+new") && FlowsPage.isDraft(draft.id))
-        #expect(try row(draft).children.map(\.name) == ["SKILL.md"])
-        #expect(page.isExpanded(try row(draft), in: "work"))
-
-        draft.title = "Plan"
-        let saved = try #require(page.lineToSave(draft, in: Flow(slug: "work", name: "Work")))
-        #expect(saved.id == "skills/plan" && page.selection == .line(saved.id))
-        #expect(page.isExpanded(try row(saved), in: "work"))
-
-        page.add(.skill, to: "work")
-        var closed = try #require(page.draft?.line)
-        closed.title = "Later"
-        page.select(nil)
-        let late = try #require(page.lineToSave(closed, in: Flow(slug: "work", name: "Work")))
-        #expect(late.id == "skills/later")
-        #expect(page.isExpanded(try row(late), in: "work"))
-
-        let copy = FlowsPage.duplicate(
-            saved,
-            in: Flow(slug: "work", name: "Work", lines: [saved]),
-            reserved: flowDialect.reservedNames
-        )
-        page.showNew(copy, in: "work")
-        #expect(copy.id == "skills/plan-copy" && page.selection == .line(copy.id))
-        #expect(page.isExpanded(try row(copy), in: "work"))
-
-        let subagent = FlowsPage.blank(.subagent, agent: .claude, name: "worker")
-        page.showNew(subagent, in: "work")
-        #expect(!page.toggledRows.contains("work/\(FlowSelection.line(subagent.id).key)"))
-    }
-
-    @Test("An open file gone from the flow shows the skill's settings; one still there and SKILL.md stay")
-    func openFileGone() throws {
-        var flow = Self.defaultFlow
-        let page = FlowsPageState(reservedNames: flowDialect.reservedNames, dialect: flowDialect)
-        page.select(.file(line: Self.plan, path: "critic-code.md"))
-        #expect(!page.isOpenFileGone(in: flow))
-        page.closeOpenFileIfGone(in: flow)
-        #expect(page.selection == .file(line: Self.plan, path: "critic-code.md"))
-
-        let index = try #require(flow.lines.firstIndex { $0.id == Self.plan })
-        flow.lines[index].files.removeAll { $0.path == "critic-code.md" }
-        #expect(page.isOpenFileGone(in: flow))
-        page.closeOpenFileIfGone(in: flow)
-        #expect(page.selection == .line(Self.plan))
-        #expect(page.tab == nil)
-        #expect(page.editorAddress(in: flow) == FlowEditorAddress(flow: "default", line: Self.plan))
-
-        page.select(.file(line: Self.plan, path: "SKILL.md"))
-        #expect(!page.isOpenFileGone(in: flow))
-    }
-
-    @Test("A click on a folder only collapses it: no selection, the file open stays")
-    func folderHasNoScreen() throws {
-        let flow = Self.nestedSkill
-        let page = FlowsPageState(reservedNames: flowDialect.reservedNames, dialect: flowDialect)
-        let tree = FlowsPage.tree(of: flow)
-        let scripts = try #require(Self.node("folder/skills/triage/scripts", in: tree))
-        #expect(scripts.selection == nil)
-        page.select(.line(Self.triage))
-        page.toggle(scripts, in: "f")
-        #expect(!page.isExpanded(scripts, in: "f"))
-        #expect(page.selection == .line(Self.triage))
-        #expect(!page.isLit(scripts, in: "f"))
+        // Its menu opens on it, and on a line keeps the file open.
+        page.select(.line(Self.plan))
+        page.open(file: "critic-code.md")
+        page.selectForMenu(try #require(tree[0].flattened.first { $0.id == "line/\(Self.plan)" }))
+        #expect(page.openFile == "critic-code.md")
+        page.selectForMenu(group)
+        #expect(page.selection == Self.planning)
     }
 
     @Test("A new line shows in the tree where it goes and keeps its row selected once its first save names it")
     func newLineInTree() async throws {
         let flows = FlowsStore(store: FakeFlowStore([Self.defaultFlow]), plugins: nil, dialect: flowDialect)
         await flows.start()
-        let page = FlowsPageState(reservedNames: flowDialect.reservedNames, dialect: flowDialect)
-        page.add(.rule, to: "default", set: "planning")
+        let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
+        let addition = FlowAddition(agent: .claude, kind: .rule)
+        page.add(addition, to: "default", group: "planning")
         let flow = try #require(flows.flow("default"))
-        let tree = page.tree(of: flow, flows: flows)
-        // A rule: after the set's rule, before its skill.
-        let draft = "rules/+new.md"
+        let draft = "claude/rules/+new.md"
+        let group = try #require(Self.node("group/claude/planning", in: page.tree(of: flow, flows: flows)))
         #expect(
-            tree[0].children.map(\.id).prefix(3)
-                == ["line/\(Self.planMode)", "line/\(draft)", "line/\(Self.plan)"]
+            group.children.map(\.id).prefix(3) == ["line/\(Self.planMode)", "line/\(draft)", "line/\(Self.planGate)"]
         )
-        #expect(tree[0].children[1].name == "Untitled")
+        #expect(group.children[1].name == "Untitled")
         let address = try #require(page.editorAddress(in: flow))
         #expect(address.line == draft)
-        let blank = FlowsPage.blank(.rule, agent: .claude)
+        let blank = FlowsPage.blank(addition)
         try await page.saveText("Plan first.", at: address, shown: blank, flows: flows)
-        let rule = "rules/rule.md"
+        let rule = "claude/rules/rule.md"
         #expect(flows.flow("default")?.line(rule)?.text == "Plan first.")
         #expect(flows.flow("default")?.line(rule)?.group == "planning")
         #expect(page.selection == .line(rule))
@@ -631,19 +426,19 @@ extension FlowsPageTests {
 
     // MARK: - Delete and Undo
 
-    @Test("Delete selects the first skill; Undo brings the line back at its place and selects it in sight")
+    @Test("Delete selects the first line; Undo brings the line back at its place and selects it in sight")
     func deleteAndUndoLine() async throws {
         let flows = FlowsStore(store: FakeFlowStore([Self.defaultFlow]), plugins: nil, dialect: flowDialect)
         await flows.start()
-        let page = FlowsPageState(reservedNames: flowDialect.reservedNames, dialect: flowDialect)
+        let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
         page.select(.line(Self.onlyPlan))
-        let planning = FlowsPage.tree(of: Self.defaultFlow)[0]
-        #expect(!page.isExpanded(planning, in: "default"))
+        let group = try #require(Self.node("group/claude/planning", in: Self.rows(Self.defaultFlow)))
+        page.toggle(group, in: "default")
 
         try await page.delete(.line(Self.onlyPlan), in: "default", flows: flows)
         #expect(flows.flow("default")?.line(Self.onlyPlan) == nil)
-        #expect(page.selection == .line(Self.plan))
-        #expect(page.isExpanded(planning, in: "default"))
+        #expect(page.selection == .line(Self.keepClean))
+        #expect(!page.isExpanded(group, in: "default"))
         #expect(flows.deletions.pending.last?.deletion.title == "Deleted “Only the plan while planning”")
         #expect(flows.deletions.pending.last?.deletion.detail == nil)
         #expect(flows.deletions.pending.last?.deletion.flow == "default")
@@ -651,14 +446,9 @@ extension FlowsPageTests {
         try await Self.undoLast(page, flows: flows)
         #expect(flows.flow("default")?.lines.map(\.id) == Self.defaultFlow.lines.map(\.id))
         #expect(page.selection == .line(Self.onlyPlan))
+        #expect(page.isExpanded(group, in: "default"))
         #expect(flows.deletions.pending.isEmpty)
         #expect(page.mayWrite(FlowEditorAddress(flow: "default", line: Self.onlyPlan)))
-
-        // A whole skill: then the first line of the flow, wherever it is.
-        try await page.delete(.line(Self.plan), in: "default", flows: flows)
-        #expect(page.selection == .line(Self.planMode))
-        try await Self.undoLast(page, flows: flows)
-        #expect(page.selection == .line(Self.plan))
     }
 
     @Test("Undo shows the flow it was deleted from; a failed Undo takes the offer down and says why")
@@ -669,19 +459,12 @@ extension FlowsPageTests {
             dialect: flowDialect
         )
         await flows.start()
-        let page = FlowsPageState(reservedNames: flowDialect.reservedNames, dialect: flowDialect)
+        let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
         page.flow = "default"
         try await page.delete(.line(Self.keepClean), in: "default", flows: flows)
         page.showFlow(try #require(flows.flow("strict-review")), flows: flows)
         #expect(page.flow == "strict-review")
-        // The first row, its set, which stays collapsed.
-        #expect(page.selection == .set("swift"))
-        #expect(
-            !page.isExpanded(
-                FlowsPage.tree(of: try #require(flows.flow("strict-review")))[0],
-                in: "strict-review"
-            )
-        )
+        #expect(page.selection == .line("rules/ctx.md"))
         try await Self.undoLast(page, flows: flows)
         #expect(page.flow == "default")
         #expect(page.selection == .line(Self.keepClean))
@@ -692,108 +475,59 @@ extension FlowsPageTests {
             try await Self.undoLast(page, flows: flows)
         }
         #expect(flows.deletions.pending.isEmpty)
-        #expect(page.importNote?.flow == "default")
-        #expect(page.importNote?.isProblem == true)
+        #expect(page.flowNote?.flow == "default")
+        #expect(page.flowNote?.isProblem == true)
     }
 
-    @Test(
-        "Delete of the open file shows the skill's settings and drops its late saves; Undo brings it back and opens it"
-    )
+    @Test("Delete of the open file shows the line's own and drops its late saves; Undo brings it back and opens it")
     func deleteAndUndoFile() async throws {
         let flows = FlowsStore(store: FakeFlowStore([Self.defaultFlow]), plugins: nil, dialect: flowDialect)
         await flows.start()
-        let page = FlowsPageState(reservedNames: flowDialect.reservedNames, dialect: flowDialect)
-        page.select(.file(line: Self.plan, path: "critic-code.md"))
+        let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
+        page.select(.line(Self.plan))
+        page.open(file: "critic-code.md")
         let flow = try #require(flows.flow("default"))
         let address = try #require(page.editorAddress(in: flow))
         let shown = try #require(flow.line(Self.plan))
 
-        try await page.delete(.file(line: Self.plan, path: "SKILL.md"), in: "default", flows: flows)
+        try await page.deleteFile("SKILL.md", of: Self.plan, in: "default", flows: flows)
         #expect(flows.deletions.pending.isEmpty)
-        try await page.delete(.file(line: Self.plan, path: "critic-code.md"), in: "default", flows: flows)
-        #expect(page.selection == .line(Self.plan))
-        #expect(page.tab == nil)
+        try await page.deleteFile("critic-code.md", of: Self.plan, in: "default", flows: flows)
+        #expect(page.selection == .line(Self.plan) && page.openFile == "SKILL.md")
         #expect(flows.deletions.pending.last?.deletion.title == "Deleted critic-code.md")
         #expect(flows.deletions.pending.last?.deletion.detail == "Moved to the Trash.")
         #expect(!page.mayWrite(address))
         try await page.saveText("# Changed", at: address, shown: shown, flows: flows)
         #expect(Self.files(of: Self.plan, in: flows) == ["critic-intent.md"])
 
+        page.select(.line(Self.keepClean))
         try await Self.undoLast(page, flows: flows)
         #expect(Self.files(of: Self.plan, in: flows) == ["critic-code.md", "critic-intent.md"])
-        #expect(page.selection == .file(line: Self.plan, path: "critic-code.md"))
-        #expect(page.tab == "critic-code.md")
+        #expect(page.selection == .line(Self.plan) && page.openFile == "critic-code.md")
         #expect(page.mayWrite(address))
     }
 
-    @Test("A version picked in a file's History goes into that file, which shows; a file deleted since stays deleted")
-    func restoreFileVersion() async throws {
-        let store = FakeFlowStore([Self.defaultFlow])
-        store.fileVersions.withLock {
-            $0["critic-code.md"] = [
-                FlowLineVersion(stamp: "20261105-101500-000", text: "# Old", changedBy: .user)
-            ]
-        }
-        let flows = FlowsStore(store: store, plugins: nil, dialect: flowDialect)
-        await flows.start()
-        let page = FlowsPageState(reservedNames: flowDialect.reservedNames, dialect: flowDialect)
-        page.select(.line(Self.keepClean))
-
-        let versions = await flows.history(ofFile: "critic-code.md", line: Self.plan, in: "default")
-        #expect(versions.map(\.text) == ["# Old"])
-        #expect(versions.first?.changedBy == .user)
-        #expect(versions.first?.date != nil)
-        #expect(await flows.history(ofFile: "critic-intent.md", line: Self.plan, in: "default").isEmpty)
-
-        let text = try #require(versions.first?.text)
-        try await page.restoreFile(text, path: "critic-code.md", of: Self.plan, in: "default", flows: flows)
-        #expect(Self.fileText("critic-code.md", of: Self.plan, in: flows) == "# Old")
-        #expect(page.selection == .file(line: Self.plan, path: "critic-code.md"))
-        #expect(page.tab == "critic-code.md")
-
-        // Showing already, it stays as it is.
-        try await page.restoreFile("# Older", path: "critic-code.md", of: Self.plan, in: "default", flows: flows)
-        #expect(Self.fileText("critic-code.md", of: Self.plan, in: flows) == "# Older")
-        #expect(page.selection == .file(line: Self.plan, path: "critic-code.md"))
-
-        try await page.delete(.file(line: Self.plan, path: "critic-code.md"), in: "default", flows: flows)
-        try await page.restoreFile(text, path: "critic-code.md", of: Self.plan, in: "default", flows: flows)
-        #expect(Self.files(of: Self.plan, in: flows) == ["critic-intent.md"])
-        #expect(page.selection == .line(Self.plan))
-    }
-
-    @Test("A skill's own file shows as a click on its row does, only if it does not show yet")
-    func showFile() {
-        let page = FlowsPageState(reservedNames: flowDialect.reservedNames, dialect: flowDialect)
-        page.select(.line(Self.plan))
-        page.history = [FlowHistoryEntry(text: "", date: nil, changedBy: nil)]
-        page.showFile("SKILL.md", of: Self.plan)
-        #expect(page.selection == .file(line: Self.plan, path: "SKILL.md"))
-        #expect(page.history.isEmpty)
-        page.history = [FlowHistoryEntry(text: "", date: nil, changedBy: nil)]
-        page.showFile("SKILL.md", of: Self.plan)
-        #expect(page.history.count == 1)
-    }
-
-    @Test("Delete set leaves its lines and selects the first skill; Undo puts the set back with them and selects it")
-    func deleteAndUndoSet() async throws {
+    @Test("Ungroup leaves its lines and selects the first; Undo puts the group back with them and selects it")
+    func ungroupAndUndo() async throws {
         let flows = FlowsStore(store: FakeFlowStore([Self.defaultFlow]), plugins: nil, dialect: flowDialect)
         await flows.start()
-        let page = FlowsPageState(reservedNames: flowDialect.reservedNames, dialect: flowDialect)
-        page.select(.set("planning"))
-        try await page.delete(.set("planning"), in: "default", flows: flows)
+        let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
+        page.select(Self.planning)
+        try await page.delete(Self.planning, in: "default", flows: flows)
         let flow = try #require(flows.flow("default"))
         #expect(flow.groups.isEmpty)
         #expect(flow.lines.count == Self.defaultFlow.lines.count)
-        #expect(page.selection == .line(Self.plan))
-        #expect(flows.deletions.pending.last?.deletion.title == "Deleted the set “Planning”; its lines stay")
-        #expect(page.setToSave(FlowGroup(id: "planning", name: "P"), in: flow) == nil)
+        #expect(page.selection == .line(Self.keepClean))
+        #expect(flows.deletions.pending.last?.deletion.title == "Ungrouped “Planning”; its lines stay")
+        #expect(page.groupToSave(FlowGroup(id: "planning", name: "P"), in: flow) == nil)
 
         try await Self.undoLast(page, flows: flows)
-        #expect(flows.flow("default")?.groups.map(\.id) == ["planning"])
-        #expect(flows.flow("default")?.line(Self.plan)?.group == "planning")
-        #expect(page.selection == .set("planning"))
-        #expect(page.setToSave(FlowGroup(id: "planning", name: "P"), in: try #require(flows.flow("default"))) != nil)
+        let back = try #require(flows.flow("default"))
+        #expect(back.groups.map(\.id) == ["planning"])
+        #expect(back.line(Self.plan)?.group == "planning")
+        #expect(page.openGroup == "planning")
+        #expect(page.tree(of: back, flows: flows).flatMap(\.flattened).contains { page.isLit($0, in: "default") })
+        #expect(page.groupToSave(FlowGroup(id: "planning", name: "P"), in: back) != nil)
     }
 
     // MARK: - Editor saves
@@ -803,11 +537,12 @@ extension FlowsPageTests {
         let store = FakeFlowStore([Self.defaultFlow])
         let flows = FlowsStore(store: store, plugins: nil, dialect: flowDialect)
         await flows.start()
-        let page = FlowsPageState(reservedNames: flowDialect.reservedNames, dialect: flowDialect)
+        let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
         page.select(.line(Self.keepClean))
         var flow = try #require(flows.flow("default"))
         let rule = try #require(page.editorAddress(in: flow))
-        page.select(.file(line: Self.plan, path: "critic-intent.md"))
+        page.select(.line(Self.plan))
+        page.open(file: "critic-intent.md")
         let file = try #require(page.editorAddress(in: flow))
         let skill = try #require(flow.line(Self.plan))
 
@@ -826,9 +561,10 @@ extension FlowsPageTests {
         #expect(Self.fileText("critic-intent.md", of: Self.plan, in: flows) == "# Intent")
 
         // Renamed: the old name's late save is dropped, the file stays open under the new one.
-        page.select(.file(line: Self.plan, path: "critic-intent.md"))
+        page.select(.line(Self.plan))
+        page.open(file: "critic-intent.md")
         try await page.renameFile("critic-intent.md", to: "intent.md", of: Self.plan, in: "default", flows: flows)
-        #expect(page.selection == .file(line: Self.plan, path: "intent.md"))
+        #expect(page.openFile == "intent.md")
         try await page.saveText(
             "# Lost",
             at: file,
@@ -837,8 +573,7 @@ extension FlowsPageTests {
         )
         #expect(Self.files(of: Self.plan, in: flows) == ["critic-code.md", "intent.md"])
         try await page.createFile("notes.md", of: Self.plan, in: "default", flows: flows)
-        #expect(page.selection == .file(line: Self.plan, path: "notes.md"))
-        #expect(page.tab == "notes.md")
+        #expect(page.openFile == "notes.md")
         #expect(Self.files(of: Self.plan, in: flows) == ["critic-code.md", "intent.md", "notes.md"])
 
         // Deleted from the page: the late save never brings the line back.

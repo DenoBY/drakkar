@@ -2,44 +2,17 @@ import DrakkarModel
 import DrakkarServices
 import Foundation
 
-/// A row of properties on the right of Settings › Flows for the selected line.
-package enum FlowPaneRow: Sendable, Hashable {
-    /// What the line is, with the path of its file.
-    case kind
-    case set
-}
+/// A yellow line under a line's name: what stands between it and working as it was meant to.
+package enum FlowLineNote: Sendable, Hashable {
+    /// It came over off from the format before, without what no agent has.
+    case lost(String)
+    case leftBehind(String)
+    case cannotRun(String)
 
-/// The muted line under a control on the right of Settings › Flows.
-package struct FlowCaption: Sendable, Hashable {
-    /// A part of the line, joined to the next by ` · `.
-    package struct Part: Sendable, Hashable {
-        package var text: String
-        /// True for the agent's own words (an event, a matcher), shown monospaced.
-        package var isTechnical: Bool
-
-        package init(text: String, isTechnical: Bool) {
-            self.text = text
-            self.isTechnical = isTechnical
+    package var text: String {
+        switch self {
+        case .lost(let text), .leftBehind(let text), .cannotRun(let text): text
         }
-    }
-
-    package var parts: [Part]
-
-    package init(parts: [Part]) {
-        self.parts = parts
-    }
-
-    /// The line as plain text.
-    package var text: String { parts.map(\.text).joined(separator: " · ") }
-
-    /// A line of plain words.
-    package static func words(_ text: String) -> FlowCaption {
-        FlowCaption(parts: [Part(text: text, isTechnical: false)])
-    }
-
-    /// A line of the agent's own words.
-    package static func technical(_ text: String) -> FlowCaption {
-        FlowCaption(parts: [Part(text: text, isTechnical: true)])
     }
 }
 
@@ -57,61 +30,46 @@ extension FlowsPage {
         }
     }
 
-    /// The path of the line's file or folder in its flow's folder, after its kind: `rules/tone.md`,
-    /// `claude/hooks/gate/`.
-    package static func path(of line: FlowLine) -> String {
-        line.isFolder ? line.id + "/" : line.id
+    /// The names of the files of `line` as its tabs go: a hook's scripts before the `hook.json` that calls them, of any
+    /// other line the file with its text first.
+    package static func files(of line: FlowLine) -> [String] {
+        let main = line.place.mainFileName
+        let others = line.files.map(\.path)
+        return line.kind == .hook ? others + [main] : [main] + others
     }
 
-    /// What the line had that no agent has, for one that came over off; `nil` for any other.
-    ///
-    /// Turning it on takes it as it is.
-    package static func lostNote(of line: FlowLine, dialect: any FlowDialect) -> String? {
-        guard !line.enabled else { return nil }
-        let agent = (line.agent ?? dialect.agent).displayName
-        return switch line.lost {
+    /// The notes of line `line` of `flow`, `missing` being the programs its scripts need that a machine lacks.
+    package static func notes(of line: FlowLine, inFlow flow: String, missing: [String] = []) -> [FlowLineNote] {
+        let lost = line.enabled ? nil : line.lost.map { FlowLineNote.lost(lostNote($0, agent: line.agent)) }
+        let left = line.leftBehind.map { files in
+            FlowLineNote.leftBehind(
+                "Left out as the flow moved to files: \(files.joined(separator: ", ")). They are only in "
+                    + "\(FileFlowStore.historyFolderName)/\(flow)."
+            )
+        }
+        return [lost, left].compactMap(\.self) + missing.map { .cannotRun("A script of it can’t run: \($0).") }
+    }
+
+    private static func lostNote(_ loss: FlowLoss, agent: AgentKind?) -> String {
+        let agent = agent?.displayName ?? "The agent"
+        return switch loss {
         case .filesChanged:
-            "Turned off: it ran only when files changed, and \(agent) has no such hook. Turned on, it runs before every "
-                + "reply ends."
+            "It ran only when files changed, and \(agent) has no such hook. Turned on, it runs before every reply ends."
         case .handTo:
-            "Turned off: it handed the reply to a subagent, and \(agent) can’t do that by itself. Turned on, it only "
-                + "reminds the agent to."
+            "It handed the reply to a subagent, and \(agent) can’t do that by itself. Turned on, it only reminds the "
+                + "agent to."
         case .blockOnce:
-            "Turned off: it stopped the agent once for each objection, and \(agent) has no such setting. Turned on, each "
-                + "failure stops the agent."
-        case .plugin:
-            "Turned off: flows no longer load plugins. \(agent) installs them itself: \(agent.lowercased()) plugin."
-        case .unanswered: "Turned off: an agent added it, and it was not answered before the flow became files."
-        case .unreadable: "Turned off: its file could not be read. The text is as it was."
-        case nil: nil
+            "It stopped the agent once for each objection, and \(agent) has no such setting. Turned on, each failure "
+                + "stops the agent."
+        case .plugin: "Flows no longer load plugins: \(agent) installs them itself."
+        case .unanswered: "An agent added it, and it was not answered before the flow became files."
+        case .unreadable: "Its file could not be read as the flow moved to files. The text is as it was."
         }
     }
 
-    /// The property rows the right of the page shows for a line, in order.
-    package static let paneRows: [FlowPaneRow] = [.kind, .set]
-
-    /// The muted line under `row` of `line`; `nil` for a row without one.
-    ///
-    /// The set row's caption, `the set is off`, shows only for a line in a set that is off.
-    package static func caption(for row: FlowPaneRow, of line: FlowLine, in flow: Flow) -> FlowCaption? {
-        switch row {
-        case .kind:
-            let events = hookEvents(of: line)
-            return events.isEmpty ? nil : .technical(events.joined(separator: ", "))
-        case .set:
-            guard let group = line.group, flow.group(group)?.enabled == false else { return nil }
-            return .words("the set is off")
-        }
-    }
-
-    /// The events a hook runs at with their matchers, as its file has them: `PreToolUse · Edit|Write`; empty for a line
-    /// of another kind.
-    package static func hookEvents(of line: FlowLine) -> [String] {
-        guard line.kind == .hook, let events = try? FlowFile.hooks(in: line.text).events else { return [] }
-        return events.keys.sorted().flatMap { event -> [String] in
-            let matchers = events[event]?.arrayValue?.map { $0["matcher"]?.stringValue ?? "" } ?? [""]
-            return matchers.map { $0.isEmpty ? event : "\(event) · \($0)" }
-        }
+    /// What Ask agent to change… types for the agent, which the user finishes: `In my flow Default, rules/tone.md: `.
+    package static func question(about line: FlowLine, in flow: Flow) -> String {
+        "In my flow \(flow.name), \(line.place.mainPath): "
     }
 
     // MARK: - Editor

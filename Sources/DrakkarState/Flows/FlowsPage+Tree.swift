@@ -5,35 +5,33 @@ import Foundation
 
 /// What is picked in the tree of Settings › Flows; the right of the page shows it.
 package enum FlowSelection: Sendable, Hashable {
-    case set(String)
+    /// A group by id, by its row in the section of an agent; `nil` for Shared.
+    case group(String, in: AgentKind?)
     /// A line by id.
     case line(String)
-    /// A file of a line's folder, the one with its text among them.
-    case file(line: String, path: String)
 
     /// The id of its row in the tree, unique in the flow.
     package var key: String {
         switch self {
-        case .set(let id): "set/" + id
+        case .group(let id, let agent): "group/\(agent?.rawValue ?? "")/\(id)"
         case .line(let id): "line/" + id
-        case .file(let line, let path): "file/\(line)/\(path)"
         }
     }
 
-    /// The line it is or whose file it is; `nil` for a set.
+    /// The line it is; `nil` for a group.
     package var line: String? {
-        switch self {
-        case .line(let id), .file(let id, _): id
-        case .set: nil
-        }
+        if case .line(let id) = self { id } else { nil }
     }
 
-    /// The same pick with line `old` named `new`, as a new line gets its id on its first save.
-    func renaming(line old: String, to new: String) -> FlowSelection {
+    package var group: String? {
+        if case .group(let id, _) = self { id } else { nil }
+    }
+
+    /// The agent whose section it is in; `nil` for Shared.
+    package var agent: AgentKind? {
         switch self {
-        case .line(old): .line(new)
-        case .file(old, let path): .file(line: new, path: path)
-        default: self
+        case .group(_, let agent): agent
+        case .line(let id): FlowPlace.parse(id, agents: AgentKind.agents)?.place.agent
         }
     }
 }
@@ -42,7 +40,7 @@ package enum FlowSelection: Sendable, Hashable {
 package enum FlowTreeCheck: Sendable, Hashable {
     case on
     case off
-    /// On, but its set is off, so it does nothing: a grey tick that comes back with it.
+    /// On, but its group is off, so it does nothing: a grey tick that comes back with it.
     case held
     /// Waiting for Allow: it can't be turned on or off until then.
     case waiting
@@ -51,95 +49,101 @@ package enum FlowTreeCheck: Sendable, Hashable {
 /// A row of the tree of Settings › Flows with the rows under it.
 package struct FlowTreeNode: Sendable, Hashable, Identifiable {
     package enum Item: Sendable, Hashable {
-        case set(FlowGroup)
+        case group(FlowGroup)
         case line(FlowLine)
-        /// A file of a line's folder: the line and the file's path in it.
-        case file(FlowLine, path: String)
-        /// A folder in a line's folder: the line and the folder's path in it. It has no screen of its own.
-        case folder(FlowLine, path: String)
     }
 
     package var item: Item
-    /// What a click on the row shows; `nil` for a folder, which a click only collapses.
-    package var selection: FlowSelection?
+    package var selection: FlowSelection
     package var name: String
-    /// Under the name: when it acts in plain words, `waits for Allow`, `change waits for Allow`; empty for none.
-    package var when: String
-    /// True when ``when`` says it waits for Allow.
+    /// Under the name: what the line is, a hook's events with their matchers, or what stands in its way.
+    package var detail = ""
+    /// True when ``detail`` says it waits for Allow.
     package var isWaiting = false
-    /// Greyed: it does nothing, being off itself or in a set that is off.
+    /// Greyed: it does nothing, being off itself or in a group that is off.
     package var isOff = false
-    /// `nil` for a row without a checkbox: a file.
-    package var check: FlowTreeCheck?
-    /// True for a file of a line's folder that runs as a command.
-    package var isExecutable = false
+    package var check: FlowTreeCheck
     package var children: [FlowTreeNode] = []
 
-    package var id: String {
-        if case .folder(let line, let path) = item { return Self.folderID(line: line.id, path: path) }
-        return selection?.key ?? ""
-    }
+    package var id: String { selection.key }
 
-    /// The ``id`` of the row of the folder `path` of `line`.
-    static func folderID(line: String, path: String) -> String {
-        "folder/\(line)/\(path)"
-    }
-
-    /// True for a folder in a line's folder.
-    package var isFolder: Bool {
-        if case .folder = item { return true }
-        return false
-    }
-
-    /// Whether the row with ``FlowSelection/key`` `key` is under it, at any depth.
+    /// Whether the row with ``FlowSelection/key`` `key` is under it.
     package func holds(_ key: String) -> Bool {
-        children.contains { $0.id == key || $0.holds(key) }
-    }
-
-    /// Depth first, itself before its rows.
-    package var flattened: [FlowTreeNode] {
-        [self] + children.flatMap(\.flattened)
+        children.contains { $0.id == key }
     }
 }
 
-extension FlowsPage {
-    /// The tree of `flow`, top to bottom: sets with their lines, then the lines in no set.
-    ///
-    /// Lines go by kind — rules, skills, subagents, hooks — and keep the flow's order within a kind. A line's folder
-    /// holds the file with its text, then its folders, then its other files, each by the last part of its path. A line
-    /// naming a set the flow lacks is at the top level, greyed.
-    ///
-    /// - Parameters:
-    ///   - flow: The flow, a new line or set not saved yet included.
-    ///   - waiting: Ids of the lines waiting for Allow.
-    ///   - requests: The agents' changes of its lines that wait for Allow, by line id; those lines work as they are.
-    /// - Returns: The top-level rows.
-    package static func tree(
-        of flow: Flow,
-        waiting: Set<String> = [],
-        requests: [String: FlowRequest] = [:]
-    ) -> [FlowTreeNode] {
-        func rows(in group: String?) -> [FlowTreeNode] {
-            let lines = flow.lines.filter { line in line.group.flatMap(flow.group(_:))?.id == group }
-            return byKind(lines).map { lineNode($0, in: flow, waiting: waiting, requests: requests) }
+/// A part of the tree: what every agent gets, or what only one does.
+package struct FlowTreeSection: Sendable, Hashable, Identifiable {
+    package var agent: AgentKind?
+    package var rows: [FlowTreeNode]
+
+    package var id: String { agent?.rawValue ?? "" }
+
+    package var title: String { FlowsPage.sectionTitle(agent) }
+
+    package var folders: String {
+        guard let agent else {
+            return FlowPlace.Kind.allCases.filter(\.isShared).map(\.folder).joined(separator: ", ")
         }
-        let sets = flow.groups.map { group in
-            FlowTreeNode(
-                item: .set(group),
-                selection: .set(group.id),
-                name: group.name,
-                when: "",
-                isOff: !group.enabled,
-                check: group.enabled ? .on : .off,
-                children: rows(in: group.id)
-            )
-        }
-        return sets + rows(in: nil)
+        return agent.rawValue + "/"
     }
 
-    /// `lines` in tree order: by kind, in their own order within a kind.
-    private static func byKind(_ lines: [FlowLine]) -> [FlowLine] {
-        FlowPlace.Kind.allCases.flatMap { kind in lines.filter { $0.kind == kind } }
+    package var flattened: [FlowTreeNode] { rows.flatMap { [$0] + $0.children } }
+}
+
+extension FlowsPage {
+    package static func sectionTitle(_ agent: AgentKind?) -> String { agent?.displayName ?? "Shared" }
+
+    /// The tree of `flow`: what agents share, then a section of each of `agents`.
+    ///
+    /// In a section the lines in no group come first, by kind — rules, skills, subagents, hooks — in the flow's order
+    /// within a kind, then its groups with their lines. A group with lines in two sections has a row in both; one with
+    /// no lines stands in Shared. A line naming a group the flow lacks is in none, greyed.
+    ///
+    /// - Parameters:
+    ///   - flow: The flow, a new line or group not saved yet included.
+    ///   - agents: The agents that get a section.
+    ///   - waiting: Ids of the lines waiting for Allow.
+    ///   - requests: The agents' changes of its lines that wait for Allow, by line id; those lines work as they are.
+    /// - Returns: The sections, top to bottom, one without rows too.
+    package static func tree(
+        of flow: Flow,
+        agents: [AgentKind],
+        waiting: Set<String> = [],
+        requests: [String: FlowRequest] = [:]
+    ) -> [FlowTreeSection] {
+        ([nil] + agents.map(Optional.some)).map { agent in
+            FlowTreeSection(agent: agent, rows: rows(of: agent, in: flow, waiting: waiting, requests: requests))
+        }
+    }
+
+    private static func rows(
+        of agent: AgentKind?,
+        in flow: Flow,
+        waiting: Set<String>,
+        requests: [String: FlowRequest]
+    ) -> [FlowTreeNode] {
+        let own = flow.lines.filter { $0.agent == agent }
+        func rows(in group: String?) -> [FlowTreeNode] {
+            let lines = own.filter { line in line.group.flatMap(flow.group(_:))?.id == group }
+            return FlowPlace.Kind.allCases.flatMap { kind in lines.filter { $0.kind == kind } }
+                .map { lineNode($0, in: flow, waiting: waiting, requests: requests) }
+        }
+        let groups = flow.groups.compactMap { group -> FlowTreeNode? in
+            let rows = rows(in: group.id)
+            let isEmpty = !flow.lines.contains { $0.group == group.id }
+            guard !rows.isEmpty || (isEmpty && agent == nil) else { return nil }
+            return FlowTreeNode(
+                item: .group(group),
+                selection: .group(group.id, in: agent),
+                name: group.name,
+                isOff: !group.enabled,
+                check: group.enabled ? .on : .off,
+                children: rows
+            )
+        }
+        return rows(in: nil) + groups
     }
 
     private static func lineNode(
@@ -152,53 +156,23 @@ extension FlowsPage {
         let asked = requests[line.id].map { request in
             request.change.kind == .delete ? "removal waits for Allow" : "change waits for Allow"
         }
+        let changed = line.lost != nil && !line.enabled ? "off · changed in the update" : nil
         let isActive = flow.isActive(line)
-        var children: [FlowTreeNode] = []
-        if line.isFolder {
-            let commands = Set(line.files.filter(\.executable).map(\.path))
-            let main = line.place.mainFileName
-            children = FolderTreeNode.tree(of: [main] + line.files.map(\.path), main: main)
-                .map { fileNode($0, of: line, commands: commands, isOff: !isActive) }
-        }
         return FlowTreeNode(
             item: .line(line),
             selection: .line(line.id),
             name: line.title.isEmpty ? "Untitled" : line.title,
-            when: isWaiting ? "waits for Allow" : asked ?? when(of: line),
+            detail: isWaiting ? "waits for Allow" : asked ?? changed ?? summary(of: line),
             isWaiting: isWaiting || asked != nil,
             isOff: !isActive,
-            check: isWaiting ? .waiting : !line.enabled ? .off : isActive ? .on : .held,
-            children: children
+            check: isWaiting ? .waiting : !line.enabled ? .off : isActive ? .on : .held
         )
     }
 
-    /// The row of a file or folder of `line`, with what the folder holds.
-    private static func fileNode(
-        _ node: FolderTreeNode,
-        of line: FlowLine,
-        commands: Set<String>,
-        isOff: Bool
-    ) -> FlowTreeNode {
-        FlowTreeNode(
-            item: node.isFolder ? .folder(line, path: node.path) : .file(line, path: node.path),
-            selection: node.isFolder ? nil : .file(line: line.id, path: node.path),
-            name: node.name,
-            when: "",
-            isOff: isOff,
-            isExecutable: commands.contains(node.path),
-            children: node.children.map { fileNode($0, of: line, commands: commands, isOff: isOff) }
-        )
-    }
-
-    /// When `line` acts, under its name in the tree: in plain words, or for a hook its first event and matcher.
-    package static func when(of line: FlowLine) -> String {
-        switch line.kind {
-        case .rule: return "always"
-        case .skill: return "the agent loads it"
-        case .subagent: return "the agent hands work to it"
-        case .hook:
-            let events = hookEvents(of: line)
-            return (events.first ?? "no events yet") + (events.count > 1 ? " +\(events.count - 1)" : "")
-        }
+    /// What `line` is, under its name: `rule`, `skill`, `subagent`, or a hook's events with their matchers as its file
+    /// has them, `PreToolUse · Edit|Write, Bash`.
+    package static func summary(of line: FlowLine) -> String {
+        let events = FlowFileField.events(of: line)
+        return events.isEmpty ? kindLabel(of: line.kind).lowercased() : events.joined(separator: "; ")
     }
 }

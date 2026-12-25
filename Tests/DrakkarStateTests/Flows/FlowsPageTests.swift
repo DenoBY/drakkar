@@ -32,9 +32,11 @@ struct FlowsPageTests {
         )
 
         let flow = Flow(slug: "f", name: "F", lines: [old])
-        let row = FlowsPage.tree(of: flow, requests: [old.id: change]).first
-        #expect(row?.when == "change waits for Allow" && row?.isWaiting == true && row?.check == .on)
-        #expect(FlowsPage.tree(of: flow, requests: [old.id: removal]).first?.when == "removal waits for Allow")
+        func row(_ request: FlowRequest) -> FlowTreeNode? {
+            FlowsPage.tree(of: flow, agents: [], requests: [old.id: request]).first?.rows.first
+        }
+        #expect(row(change)?.detail == "change waits for Allow" && row(change)?.isWaiting == true)
+        #expect(row(change)?.check == .on && row(removal)?.detail == "removal waits for Allow")
     }
 
     @Test("A script an agent adds, changes, makes executable or takes out of a hook shows in the change that waits")
@@ -87,28 +89,30 @@ struct FlowsPageTests {
         "+ Add opens an empty line of a kind where its kind goes; saving names it after the title, unique in its folder"
     )
     func newLines() throws {
-        #expect(FlowAddition.allCases.map(\.label) == ["Rule", "Skill", "Subagent", "Hook"])
+        let additions = FlowAddition.all(of: nil) + FlowAddition.all(of: .claude)
+        #expect(additions.map(\.label) == ["Rule", "Skill", "Hook", "Subagent", "Skill", "Rule"])
         #expect(
-            FlowAddition.allCases.map { FlowsPage.blank($0, agent: .claude).id } == [
-                "rules/+new.md", "skills/+new", "claude/agents/+new.md", "claude/hooks/+new",
+            additions.map { FlowsPage.blank($0).id } == [
+                "rules/+new.md", "skills/+new", "claude/hooks/+new", "claude/agents/+new.md", "claude/skills/+new",
+                "claude/rules/+new.md",
             ]
         )
-        #expect(FlowAddition.allCases.allSatisfy { FlowsPage.isDraft(FlowsPage.blank($0, agent: .claude).id) })
+        #expect(additions.allSatisfy { FlowsPage.isDraft(FlowsPage.blank($0).id) })
         #expect(!FlowsPage.isDraft("rules/new.md") && !FlowsPage.isDraft("x"))
 
         let flow = Flow(slug: "f", name: "F", lines: [.skill("release-notes", ""), .rule("other", "", "")])
-        var skill = FlowsPage.blank(.skill, agent: .claude)
+        var skill = FlowsPage.blank(FlowAddition(agent: nil, kind: .skill))
         #expect(skill.title.isEmpty)
         skill.title = "Release notes"
         let named = FlowsPage.named(skill, in: flow, reserved: flowDialect.reservedNames)
         #expect(named.id == "skills/release-notes-2")
         #expect(named.text == "---\nname: release-notes-2\ndescription: \n---\n")
         // A rule of that name is in another folder: the name is free there.
-        var rule = FlowsPage.blank(.rule, agent: .claude)
+        var rule = FlowsPage.blank(FlowAddition(agent: nil, kind: .rule))
         rule.title = "Release notes"
         #expect(FlowsPage.named(rule, in: flow, reserved: flowDialect.reservedNames).id == "rules/release-notes.md")
 
-        let hook = FlowsPage.blank(.hook, agent: .claude)
+        let hook = FlowsPage.blank(FlowAddition(agent: .claude, kind: .hook))
         #expect(FlowsPage.named(hook, in: flow, reserved: flowDialect.reservedNames).id == "claude/hooks/hook")
         #expect(try FlowFile.hooks(in: hook.text).events.isEmpty)
     }
@@ -195,7 +199,7 @@ struct FlowsPageTests {
     }
 
     @Test("A summary counts lines by what they are, in a fixed order")
-    func setSummary() {
+    func groupSummary() {
         let flow = Flow(
             slug: "f",
             name: "F",
@@ -209,8 +213,8 @@ struct FlowsPageTests {
         #expect(FlowsPage.summary(ofGroup: "empty", in: flow) == "empty")
     }
 
-    @Test("A flow is not used, not empty, only while a line does something: lines of a set that is off do not count")
-    func listNoteWithSets() {
+    @Test("A flow is not used, not empty, only while a line does something: lines of a group that is off do not count")
+    func listNoteWithGroups() {
         var flow = Flow(
             slug: "b",
             name: "B",
@@ -222,38 +226,38 @@ struct FlowsPageTests {
         #expect(FlowsPage.listNote(of: flow, isDefault: false, projects: []) == "not used")
     }
 
-    @Test("A new set is written once named, its id from the name; New set… moves its line in on that save")
-    func newSet() throws {
+    @Test("A new group is written once named, its id from the name; New group… moves its line in on that save")
+    func newGroup() throws {
         let flow = Flow(slug: "work", name: "Work", groups: [FlowGroup(id: "planning", name: "Planning")])
-        let page = FlowsPageState(reservedNames: flowDialect.reservedNames, dialect: flowDialect)
-        page.addSet(to: "work", moving: "tests")
-        #expect(page.openSet == FlowsPage.draftID)
+        let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
+        page.addGroup(to: "work", moving: "tests")
+        #expect(page.openGroup == FlowsPage.draftID)
 
-        var set = FlowGroup(id: FlowsPage.draftID, name: "", about: "Plan first")
-        #expect(page.setToSave(set, in: flow) == nil)
-        set.name = "Planning"
-        let save = try #require(page.setToSave(set, in: flow))
-        #expect(save.set.id == "planning-2")
-        #expect(save.set.about == "Plan first")
+        var group = FlowGroup(id: FlowsPage.draftID, name: "", about: "Plan first")
+        #expect(page.groupToSave(group, in: flow) == nil)
+        group.name = "Planning"
+        let save = try #require(page.groupToSave(group, in: flow))
+        #expect(save.group.id == "planning-2")
+        #expect(save.group.about == "Plan first")
         #expect(save.moving == "tests")
-        #expect(page.openSet == "planning-2")
+        #expect(page.openGroup == "planning-2")
 
-        // A later save, also after the set closed, keeps the id and moves nothing.
+        // A later save, also after the group closed, keeps the id and moves nothing.
         page.select(nil)
-        set.about = "Plan before work"
-        let later = try #require(page.setToSave(set, in: flow))
-        #expect(later.set.id == "planning-2")
+        group.about = "Plan before work"
+        let later = try #require(page.groupToSave(group, in: flow))
+        #expect(later.group.id == "planning-2")
         #expect(later.moving == nil)
 
-        page.removeSet("planning-2", in: "work")
-        #expect(page.setToSave(later.set, in: flow) == nil)
-        #expect(page.setToSave(FlowGroup(id: "planning", name: "P"), in: flow)?.set.id == "planning")
+        page.removeGroup("planning-2", in: "work")
+        #expect(page.groupToSave(later.group, in: flow) == nil)
+        #expect(page.groupToSave(FlowGroup(id: "planning", name: "P"), in: flow)?.group.id == "planning")
     }
 
-    @Test("+ Add to a set opens a new line already in it")
-    func addToSet() throws {
-        let page = FlowsPageState(reservedNames: flowDialect.reservedNames, dialect: flowDialect)
-        page.add(.skill, to: "work", set: "planning")
+    @Test("+ Add to a group opens a new line already in it")
+    func addToGroup() throws {
+        let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
+        page.add(FlowAddition(agent: nil, kind: .skill), to: "work", group: "planning")
         #expect(page.draft?.line.group == "planning")
         #expect(page.selection == .line("skills/+new"))
         var skill = try #require(page.draft?.line)
@@ -269,13 +273,13 @@ struct FlowsPageTests {
         let harness = Harness(flowStore: flowStore)
         _ = await harness.open()
         let flows = harness.store.flows
-        let page = FlowsPageState(reservedNames: flowDialect.reservedNames, dialect: flowDialect)
-        page.add(.rule, to: "work")
+        let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
+        page.add(FlowAddition(agent: nil, kind: .rule), to: "work")
         #expect(page.openLine == "rules/+new.md")
 
         // Another selection closes the line first; the Name field commits as it goes away.
         page.select(nil)
-        var typed = FlowsPage.blank(.rule, agent: .claude)
+        var typed = FlowsPage.blank(FlowAddition(agent: nil, kind: .rule))
         typed.title = "Tests first"
         let flow = try #require(flows.flow("work"))
         let line = try #require(page.lineToSave(typed, in: flow))
@@ -292,21 +296,21 @@ struct FlowsPageTests {
     func lateSaves() throws {
         let old = FlowLine.rule("rule", "", "")
         let flow = Flow(slug: "work", name: "Work", lines: [old])
-        let page = FlowsPageState(reservedNames: flowDialect.reservedNames, dialect: flowDialect)
-        page.add(.subagent, to: "work")
-        var subagent = FlowsPage.blank(.subagent, agent: .claude)
+        let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
+        page.add(FlowAddition(agent: .claude, kind: .subagent), to: "work")
+        var subagent = FlowsPage.blank(FlowAddition(agent: .claude, kind: .subagent))
         subagent.title = "Reviewer"
         let saved = try #require(page.lineToSave(subagent, in: flow))
         #expect(saved.id == "claude/agents/reviewer.md")
         #expect(page.openLine == saved.id)
         #expect(page.draft?.line.id == saved.id)
 
-        page.add(.rule, to: "work")
-        let blank = FlowsPage.blank(.rule, agent: .claude)
+        page.add(FlowAddition(agent: nil, kind: .rule), to: "work")
+        let blank = FlowsPage.blank(FlowAddition(agent: nil, kind: .rule))
         page.remove(blank.id, in: "work")
         #expect(page.lineToSave(blank, in: flow) == nil)
         // The next new line saves, the one deleted before it holding nothing back.
-        page.add(.rule, to: "work")
+        page.add(FlowAddition(agent: nil, kind: .rule), to: "work")
         var next = blank
         next.title = "Next"
         #expect(page.lineToSave(next, in: flow)?.id == "rules/next.md")

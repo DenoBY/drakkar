@@ -128,6 +128,7 @@ extension FlowStoreError {
         case .invalidFilePath(let path): FlowToolAnswers.invalidFilePath(path)
         case .fileTaken(let path): FlowToolAnswers.fileTaken(path)
         case .noSuchFile(_, let line, let path): FlowToolAnswers.noSuchFile(line: line, path: path)
+        case .notImportable: sentence
         }
     }
 }

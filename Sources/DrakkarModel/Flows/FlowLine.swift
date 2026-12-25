@@ -23,6 +23,10 @@ package struct FlowLine: Sendable, Hashable, Identifiable, Codable {
     package var files: [FlowLineFile]
     /// What the line had before flows were folders of the agents' own files and no agent has; the line came over off.
     package var lost: FlowLoss?
+    /// The hidden files and links of its folder, such as `.env`, `notes (a link)`, that stayed in the history only.
+    ///
+    /// They did not come over from the format before; the user dismissing the note clears it.
+    package var leftBehind: [String]?
 
     package init(
         _ place: FlowPlace,
@@ -32,7 +36,8 @@ package struct FlowLine: Sendable, Hashable, Identifiable, Codable {
         about: String = "",
         text: String,
         files: [FlowLineFile] = [],
-        lost: FlowLoss? = nil
+        lost: FlowLoss? = nil,
+        leftBehind: [String]? = nil
     ) {
         self.place = place
         self.title = title ?? place.name
@@ -42,6 +47,7 @@ package struct FlowLine: Sendable, Hashable, Identifiable, Codable {
         self.text = text
         self.files = files
         self.lost = lost
+        self.leftBehind = leftBehind
     }
 
     /// The path of its file or folder in the flow's folder: `rules/tone.md`, `claude/hooks/gate`.

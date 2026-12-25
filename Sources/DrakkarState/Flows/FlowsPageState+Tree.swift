@@ -19,13 +19,6 @@ package struct FlowEditorAddress: Sendable, Hashable {
     }
 }
 
-/// A tree row selected without the tree, which keeps the rows above it expanded.
-struct ShownRow: Hashable {
-    var flow: String
-    /// Its ``FlowSelection/key``.
-    var key: String
-}
-
 extension FlowsPageState {
     /// The widths the tree can be dragged to, in points.
     package static let treeWidths: ClosedRange<Double> = 220...460
@@ -38,138 +31,81 @@ extension FlowsPageState {
 
     // MARK: - Tree
 
-    /// The tree of `flow` as the page shows it: with the new line or set while it is not saved, lines
-    /// waiting for Allow from `flows`.
-    package func tree(of flow: Flow, flows: FlowsStore) -> [FlowTreeNode] {
+    /// The tree of `flow` as the page shows it: with the new line or group while it is not saved, lines waiting for
+    /// Allow from `flows`, and only Shared and the section of the agent it is filtered by.
+    package func tree(of flow: Flow, flows: FlowsStore) -> [FlowTreeSection] {
         var shown = flow
         if let draft, draft.flow == flow.slug, flow.line(draft.line.id) == nil {
             shown.lines.append(draft.line)
         }
-        if let setDraft, setDraft.flow == flow.slug, flow.group(setDraft.set.id) == nil {
-            shown.groups.append(setDraft.set)
+        if let groupDraft, groupDraft.flow == flow.slug, flow.group(groupDraft.group.id) == nil {
+            shown.groups.append(groupDraft.group)
         }
         let waiting = Set(flows.awaitingApproval.filter { $0.flow == flow.slug }.map(\.line))
         let requests = flow.lines.compactMap { flows.request(about: $0.id, in: flow.slug) }
             .filter { !$0.change.isAddition }
-        return FlowsPage.tree(
+        let sections = FlowsPage.tree(
             of: shown,
+            agents: flows.sectionAgents(of: flow),
             waiting: waiting,
             requests: Dictionary(requests.map { ($0.change.line, $0) }) { first, _ in first }
         )
+        return sections.filter { $0.agent == nil || agentFilter == nil || $0.agent == agentFilter }
     }
 
-    /// Whether `node` of the tree of `flow` shows its rows.
-    ///
-    /// It is collapsed until the user expands it, or while a row selected without the tree is under it. What is selected
-    /// in the tree does not hold it open: the user may collapse a row with its file open.
-    ///
-    /// A folder of a line is the other way round: it shows its rows until the user collapses it.
+    /// Whether the group `node` of the tree of `flow` shows its lines: until the user collapses it, and again while a
+    /// line of it is selected without the tree.
     package func isExpanded(_ node: FlowTreeNode, in flow: String) -> Bool {
-        if node.isFolder { return !collapsedFolders.contains(Self.rowKey(node.id, in: flow)) }
-        return isExpandedByUser(node, in: flow) || revealed.contains { $0.flow == flow && node.holds($0.key) }
+        !collapsedGroups.contains(Self.rowKey(node.id, in: flow)) || holdsRevealed(node, in: flow)
     }
 
-    /// Shows or hides the rows of `node`; what is selected and shown stays, and ``isLit(_:in:)`` moves to `node`.
+    /// Shows or hides the lines of the group `node`; what is selected and shown stays, and ``isLit(_:in:)`` moves to
+    /// `node`.
     package func toggle(_ node: FlowTreeNode, in flow: String) {
         let key = Self.rowKey(node.id, in: flow)
-        if node.isFolder {
-            collapsedFolders.formSymmetricDifference([key])
-            return
+        if isExpanded(node, in: flow) {
+            collapsedGroups.insert(key)
+            if holdsRevealed(node, in: flow) { revealed = nil }
+        } else {
+            collapsedGroups.remove(key)
         }
-        guard isExpanded(node, in: flow) else {
-            toggledRows.formSymmetricDifference([key])
-            return
-        }
-        let under = revealed.filter { $0.flow == flow && node.holds($0.key) }
-        if !under.isEmpty {
-            // The rows above `node` keep showing it, as they showed what was under it.
-            revealed.subtract(under)
-            revealed.insert(ShownRow(flow: flow, key: node.id))
-        }
-        toggledRows.remove(key)
     }
 
-    /// Whether `node` is lit in the tree of `flow`: the selected row, or a collapsed row with the selected one under
+    private func holdsRevealed(_ node: FlowTreeNode, in flow: String) -> Bool {
+        node.children.contains { Self.rowKey($0.id, in: flow) == revealed }
+    }
+
+    /// Whether `node` is lit in the tree of `flow`: the selected row, or a collapsed group with the selected one under
     /// it.
     package func isLit(_ node: FlowTreeNode, in flow: String) -> Bool {
-        if let folderCursor { return node.id == folderCursor }
         guard let selection else { return false }
         return node.selection == selection || (node.holds(selection.key) && !isExpanded(node, in: flow))
     }
 
-    /// The row ⌫ deletes in the tree of `flow`: the one selected, unless a collapsed row above it is lit in its place.
-    ///
-    /// That row deletes nothing: a folder has no Delete, and a line or set would take more than the row shown;
-    /// `Delete` in its menu does it. So does a folder the arrows stand on.
-    package func rowToDelete(among tree: [FlowTreeNode], in flow: String) -> FlowSelection? {
-        guard let selection, folderCursor == nil else { return nil }
-        let isStoodInFor = tree.flatMap(\.flattened).contains { $0.holds(selection.key) && !isExpanded($0, in: flow) }
+    /// The row ⌫ deletes in the tree of `flow`: the one selected, unless a collapsed group is lit in its place, which
+    /// would take more than the row shown.
+    package func rowToDelete(among tree: [FlowTreeSection], in flow: String) -> FlowSelection? {
+        guard let selection else { return nil }
+        let isStoodInFor = tree.flatMap(\.rows).contains { $0.holds(selection.key) && !isExpanded($0, in: flow) }
         return isStoodInFor ? nil : selection
     }
 
-    /// Selects `node` as its menu opens, unless what shows is its own already.
-    ///
-    /// That is the row selected, or on a line's row a file of that line. A folder has nothing to show, so what shows
-    /// stays too.
     package func selectForMenu(_ node: FlowTreeNode) {
-        if node.id != folderCursor { folderCursor = nil }
-        guard let row = node.selection, row != selection else { return }
-        if case .line(let line) = row, case .file(line, _) = selection { return }
-        select(row)
+        if node.selection != selection { select(node.selection) }
     }
 
-    /// Goes to `node` as a click does, except that a folder only takes the light: a click there collapses it.
-    package func move(to node: FlowTreeNode) {
-        if let selection = node.selection {
-            select(selection)
-        } else {
-            folderCursor = node.id
-        }
-    }
-
-    /// Keeps the selected row in sight wherever it goes in `flow`, as when the Set field moves it into a collapsed set.
+    /// Keeps the selected row in sight wherever it goes in `flow`, as when it moves into a collapsed group.
     package func keepSelectionInSight(in flow: String) {
-        if let selection { revealed.insert(ShownRow(flow: flow, key: selection.key)) }
-    }
-
-    /// Shows the rows down to `folder` of `line`: the line's own and each folder on the way.
-    ///
-    /// - Parameters:
-    ///   - folder: The folder's path in the line's; empty for its root.
-    ///   - line: The line.
-    ///   - flow: The flow.
-    func showRows(downTo folder: String, of line: String, in flow: String) {
-        toggledRows.insert(Self.rowKey(FlowSelection.line(line).key, in: flow))
-        let way = folder.isEmpty ? [] : [folder] + FolderTreeNode.folders(above: folder)
-        for path in way {
-            collapsedFolders.remove(Self.rowKey(FlowTreeNode.folderID(line: line, path: path), in: flow))
-        }
-    }
-
-    private func isExpandedByUser(_ node: FlowTreeNode, in flow: String) -> Bool {
-        toggledRows.contains(Self.rowKey(node.id, in: flow))
+        revealed = selection.map { Self.rowKey($0.key, in: flow) }
     }
 
     private static func rowKey(_ row: String, in flow: String) -> String {
         "\(flow)/\(row)"
     }
 
-    /// Moves what keeps a new line's or set's rows expanded to the id its first save gave it.
-    func renameShown(_ old: FlowSelection, to new: FlowSelection, in flow: String) {
-        moveExpanded(old, to: new, in: flow)
-        guard revealed.remove(ShownRow(flow: flow, key: old.key)) != nil else { return }
-        revealed.insert(ShownRow(flow: flow, key: new.key))
-    }
-
-    /// Keeps a new line's own row expanded under the id its first save gave it.
-    func moveExpanded(_ old: FlowSelection, to new: FlowSelection, in flow: String) {
-        guard toggledRows.remove(Self.rowKey(old.key, in: flow)) != nil else { return }
-        toggledRows.insert(Self.rowKey(new.key, in: flow))
-    }
-
-    /// Shows `flow` with its first row selected, so no collapsed row opens to show it.
     package func showFlow(_ flow: Flow, flows: FlowsStore) {
-        show(FlowsPage.tree(of: flow).first?.selection, in: flow.slug)
+        self.flow = flow.slug
+        select(tree(of: flow, flows: flows).lazy.flatMap(\.flattened).first?.selection)
     }
 
     /// Creates a flow under an unused `New flow` name and shows it, asking nothing.
@@ -186,13 +122,22 @@ extension FlowsPageState {
 
     // MARK: - Editor
 
-    /// Where the editor of the selection writes in `flow`: the selected line's own text, or the file of it
-    /// selected; `nil` when nothing editable is selected.
+    /// The file of `line` that shows, by its path in the line's folder: the one picked in the tabs while the line has
+    /// it, else the first.
+    package func shownFile(of line: FlowLine) -> String {
+        let files = FlowsPage.files(of: line)
+        guard openLine == line.id, let openFile, files.contains(openFile) else { return files[0] }
+        return openFile
+    }
+
+    /// Where the editor of the selected line writes in `flow`: its own text or the file of it that shows; `nil` when no
+    /// line is selected.
     package func editorAddress(in flow: Flow) -> FlowEditorAddress? {
-        guard let id = selection?.line else { return nil }
-        let line = draft.flatMap { $0.flow == flow.slug && $0.line.id == id ? $0.line : nil } ?? flow.line(id)
-        guard line != nil else { return nil }
-        return FlowEditorAddress(flow: flow.slug, line: id, file: tab)
+        guard let id = openLine,
+            let line = draft.flatMap({ $0.flow == flow.slug && $0.line.id == id ? $0.line : nil }) ?? flow.line(id)
+        else { return nil }
+        let file = shownFile(of: line)
+        return FlowEditorAddress(flow: flow.slug, line: id, file: file == line.place.mainFileName ? nil : file)
     }
 
     /// The key of the mode picked in the editor at `address`; `nil` for a new line, as all of them share its id.
@@ -274,8 +219,7 @@ extension FlowsPageState {
 
     // MARK: - Files
 
-    /// Adds the empty file `path` to `line` of flow `slug`, its folders showing, and opens it as a click on its
-    /// row does, unless something else was picked meanwhile.
+    /// Adds the empty file `path` to `line` of flow `slug` and opens it, unless something else was picked meanwhile.
     ///
     /// - Parameters:
     ///   - path: The file's path in the line's folder.
@@ -292,16 +236,15 @@ extension FlowsPageState {
         flows: FlowsStore
     ) async throws(FlowStoreError) {
         guard let shown = flows.flow(slug)?.line(line) else { throw .noSuchLine(flow: slug, line: line) }
-        let before = selection
+        let before = (selection, openFile)
         try await flows.createFile(path, of: shown, in: slug)
         removedFiles.remove(FlowEditorAddress(flow: slug, line: line, file: path))
-        showRows(downTo: FolderTreeNode.folder(of: path), of: line, in: slug)
-        // Re-check after await: another row may have been picked.
-        if opens, selection == before { select(.file(line: line, path: path)) }
+        // Re-check after await: another row or file may have been picked.
+        if opens, openLine == line, (selection, openFile) == before { open(file: path) }
     }
 
-    /// Renames the file `path` of `line` of flow `slug`, its folders showing; saves to the old name are dropped,
-    /// and an open file stays open under the new one.
+    /// Renames the file `path` of `line` of flow `slug`; saves to the old name are dropped, and an open file stays open
+    /// under the new one.
     ///
     /// - Throws: `FlowStoreError`; `invalidFilePath`, `fileTaken`.
     package func renameFile(_ path: String, to newPath: String, of line: String, in slug: String, flows: FlowsStore)
@@ -309,7 +252,7 @@ extension FlowsPageState {
     {
         guard let shown = flows.flow(slug)?.line(line) else { throw .noSuchLine(flow: slug, line: line) }
         let old = FlowEditorAddress(flow: slug, line: line, file: path)
-        let wasOpen = selection == .file(line: line, path: path)
+        let wasOpen = openLine == line && shownFile(of: shown) == path
         removedFiles.insert(old)
         do throws(FlowStoreError) {
             try await flows.renameFile(path, to: newPath, of: shown, in: slug)
@@ -318,15 +261,8 @@ extension FlowsPageState {
             throw error
         }
         removedFiles.remove(FlowEditorAddress(flow: slug, line: line, file: newPath))
-        showRows(downTo: FolderTreeNode.folder(of: newPath), of: line, in: slug)
-        // Re-check after await: the old name may have gone from the flow already, which shows the line's settings.
-        if wasOpen, selection?.line == line { select(.file(line: line, path: newPath)) }
-    }
-
-    /// Shows the file `path` of `line` as a click on its row does, unless it shows already.
-    package func showFile(_ path: String, of line: String) {
-        let row = FlowSelection.file(line: line, path: path)
-        if selection != row { select(row) }
+        // Re-check after await: another line or file may have been picked.
+        if wasOpen, openLine == line, openFile == nil || openFile == path { open(file: newPath) }
     }
 
     /// Brings back an earlier text of the file `path` of `line` of flow `slug` and shows the file.
@@ -341,41 +277,28 @@ extension FlowsPageState {
         guard mayWrite(FlowEditorAddress(flow: slug, line: line, file: path)),
             let shown = flows.flow(slug)?.line(line), shown.file(path) != nil
         else { return }
-        showFile(path, of: line)
         try await flows.saveFile(path, data: Data(text.utf8), of: shown, in: slug, approvedByUser: false)
-    }
-
-    /// Whether the file selected is gone from `flow`, by the page or from outside it.
-    package func isOpenFileGone(in flow: Flow) -> Bool {
-        guard case .file(let id, _) = selection, let tab, let line = flow.line(id) else { return false }
-        return line.file(tab) == nil
-    }
-
-    /// Shows the settings of the line when the file selected is gone from `flow`.
-    package func closeOpenFileIfGone(in flow: Flow) {
-        guard isOpenFileGone(in: flow), let line = selection?.line else { return }
-        select(.line(line))
     }
 
     // MARK: - Naming a file
 
-    /// Opens the name of a file in its row of the tree, which comes into sight.
+    /// Opens the name of a file of `line` over its text.
     ///
     /// - Parameters:
-    ///   - line: The line.
+    ///   - line: The line, which gets selected.
     ///   - flow: The flow.
     ///   - folder: Where a new file goes, by its path in the line's folder.
     ///   - path: The file renamed, by its path in the line's folder; `nil` for a new one.
     package func startFileNaming(line: String, in flow: String, folder: String = "", path: String? = nil) {
-        let place = path.map(FolderTreeNode.folder(of:)) ?? folder
-        showRows(downTo: place, of: line, in: flow)
+        if openLine != line { select(.line(line)) }
+        if let path { open(file: path) }
         fileNaming = FlowFileNaming(
             flow: flow,
             line: line,
-            folder: place,
+            folder: path.map(FolderTreeNode.folder(of:)) ?? folder,
             path: path,
-            startedOn: selection,
-            name: path.flatMap { $0.split(separator: "/").last.map(String.init) } ?? ""
+            startedOn: openFile,
+            name: path?.split(separator: "/").last.map(String.init) ?? ""
         )
     }
 
@@ -393,12 +316,11 @@ extension FlowsPageState {
         fileNaming = nil
     }
 
-    /// Gives the file of naming `id` the name typed, from the folder it was typed in, in flow `slug`, and closes the
-    /// name.
+    /// Gives the file of naming `id` the name typed, in flow `slug`, and closes the name.
     ///
-    /// An empty or unchanged name just closes it. A name the folder can't take keeps it open with the
-    /// reason, so it needn't be typed again, unless something else was picked since. A new file opens unless something
-    /// else was picked since.
+    /// An empty or unchanged name just closes it. A name the folder can't take keeps it
+    /// open with the reason, so it needn't be typed again, unless something else was picked since. A new file opens
+    /// unless something else was picked since.
     ///
     /// - Throws: `FlowStoreError`, the name closed, for what the name is not to blame for.
     package func applyFileName(_ id: UUID, in slug: String, flows: FlowsStore) async throws(FlowStoreError) {
@@ -408,7 +330,7 @@ extension FlowsPageState {
             fileNaming = nil
             return
         }
-        let isStillThere = selection == naming.startedOn
+        let isStillThere = openLine == naming.line && openFile == naming.startedOn
         do throws(FlowStoreError) {
             if let path = naming.path {
                 try await renameFile(path, to: typed, of: naming.line, in: slug, flows: flows)
@@ -418,7 +340,7 @@ extension FlowsPageState {
         } catch {
             // Re-check after await: the name may have been cancelled, or another opened.
             guard fileNaming?.id == id else { throw error }
-            if selection == naming.startedOn, let problem = FlowsPage.fileNameProblem(error) {
+            if openLine == naming.line, openFile == naming.startedOn, let problem = FlowsPage.fileNameProblem(error) {
                 fileNaming?.problem = problem
                 return
             }
@@ -431,23 +353,18 @@ extension FlowsPageState {
     // MARK: - Delete and Undo
 
     /// Deletes what `selection` names in flow `slug` without asking, offering Undo: a line with
-    /// its files, a set leaving its lines, a file of a line's folder; nothing for the file with the line's text.
+    /// its files, a group leaving its lines.
     ///
-    /// Saves its fields and editors make as they close are dropped. Then the flow's first skill is
-    /// selected, else its first line; after the file open, the line's settings show. Its Undo is kept by
-    /// ``FlowsStore/deletions``.
+    /// Saves its fields and editors make as they close are dropped. Then the flow's first line is selected. Its Undo is
+    /// kept by ``FlowsStore/deletions``.
     ///
     /// - Throws: `FlowStoreError`; the selection then comes back.
     package func delete(_ selection: FlowSelection, in slug: String, flows: FlowsStore) async throws(FlowStoreError) {
         switch selection {
         case .line(let id):
             try await deleteLine(id, in: slug, flows: flows)
-        case .set(let id):
-            try await deleteSet(id, in: slug, flows: flows)
-        case .file(let line, let path) where FlowsPage.isMainFile(path, of: line):
-            return
-        case .file(let line, let path):
-            try await deleteFile(path, of: line, in: slug, flows: flows)
+        case .group(let id, _):
+            try await ungroup(id, in: slug, flows: flows)
         }
     }
 
@@ -472,37 +389,41 @@ extension FlowsPageState {
         }
     }
 
-    private func deleteSet(_ id: String, in slug: String, flows: FlowsStore) async throws(FlowStoreError) {
+    private func ungroup(_ id: String, in slug: String, flows: FlowsStore) async throws(FlowStoreError) {
         let before = selection
-        let set = flows.flow(slug)?.group(id)
-        removeSet(id, in: slug)
-        guard id != FlowsPage.draftID, let set else {
+        let group = flows.flow(slug)?.group(id)
+        removeGroup(id, in: slug)
+        guard id != FlowsPage.draftID, let group else {
             selectFirst(in: slug, flows: flows)
             return
         }
         do throws(FlowStoreError) {
-            let removedSet = try await flows.deleteGroup(id, in: slug, keepLines: true)
+            let removedGroup = try await flows.deleteGroup(id, in: slug, keepLines: true)
             selectFirst(in: slug, flows: flows)
-            let name = set.name.isEmpty ? "New set" : set.name
+            let name = group.name.isEmpty ? "New group" : group.name
             flows.deletions.offer(
-                FlowDeletion(action: .group(removedSet), title: "Deleted the set “\(name)”; its lines stay")
+                FlowDeletion(action: .group(removedGroup), title: "Ungrouped “\(name)”; its lines stay")
             )
         } catch {
-            if flows.flow(slug)?.group(id) != nil { removedSets.remove(FlowSetRef(flow: slug, set: id)) }
+            if flows.flow(slug)?.group(id) != nil { removedGroups.remove(FlowGroupRef(flow: slug, group: id)) }
             if self.selection == nil { select(before) }
             throw error
         }
     }
 
-    private func deleteFile(_ path: String, of line: String, in slug: String, flows: FlowsStore)
+    /// Moves the file `path` of `line` in flow `slug` to the Trash without asking, offering Undo; nothing for the file
+    /// with the line's text.
+    ///
+    /// - Throws: `FlowStoreError`; the file then opens again.
+    package func deleteFile(_ path: String, of line: String, in slug: String, flows: FlowsStore)
         async throws(FlowStoreError)
     {
+        guard !FlowsPage.isMainFile(path, of: line) else { return }
         guard let shown = flows.flow(slug)?.line(line) else { throw .noSuchLine(flow: slug, line: line) }
         let address = FlowEditorAddress(flow: slug, line: line, file: path)
-        let before = selection
-        let isOpen = selection == .file(line: line, path: path)
+        let wasOpen = openLine == line && shownFile(of: shown) == path
         removedFiles.insert(address)
-        if isOpen { select(.line(line)) }
+        if wasOpen { open(file: shown.place.mainFileName) }
         do throws(FlowStoreError) {
             let trashed = try await flows.deleteFile(path, of: shown, in: slug)
             let name = path.split(separator: "/").last.map(String.init) ?? path
@@ -511,19 +432,16 @@ extension FlowsPageState {
             )
         } catch {
             if flows.flow(slug)?.line(line)?.file(path) != nil { removedFiles.remove(address) }
-            if isOpen, selection == .line(line) { select(before) }
+            if wasOpen, openLine == line, openFile == shown.place.mainFileName { open(file: path) }
             throw error
         }
     }
 
-    /// Selects the first skill of flow `slug`, else its first line, when nothing is selected: the
-    /// user may have picked something while a deletion was on its way.
+    /// Selects the first row of flow `slug` when nothing is selected: the user may have picked something while a
+    /// deletion was on its way.
     private func selectFirst(in slug: String, flows: FlowsStore) {
         guard selection == nil, let flow = flows.flow(slug) else { return }
-        guard let first = FlowsPage.firstSelection(in: FlowsPage.tree(of: flow)) else {
-            return
-        }
-        show(first, in: slug)
+        showFlow(flow, flows: flows)
     }
 
     /// Takes in an Undo of `deletion` from its notice, whether the page shows or not: what came back is
@@ -531,7 +449,7 @@ extension FlowsPageState {
     /// failed one says why under the flow's head.
     package func noteUndo(of deletion: FlowDeletion, failure: FlowStoreError?) {
         if let failure {
-            importNote = ImportNote(
+            flowNote = FlowNote(
                 flow: deletion.flow,
                 text: FlowsPage.failure(failure, action: "undo"),
                 isProblem: true
@@ -543,25 +461,14 @@ extension FlowsPageState {
             removed.remove(FlowLineRef(flow: line.flow, line: line.id))
             show(.line(line.id), in: line.flow)
         case .group(let group):
-            removedSets.remove(FlowSetRef(flow: group.flow, set: group.group.id))
-            show(.set(group.group.id), in: group.flow)
+            removedGroups.remove(FlowGroupRef(flow: group.flow, group: group.group.id))
+            let agent = group.members.first.flatMap { FlowSelection.line($0.id).agent }
+            show(.group(group.group.id, in: agent), in: group.flow)
         case .file(let file):
             removedFiles.remove(FlowEditorAddress(flow: file.flow, line: file.line, file: file.path))
-            show(.file(line: file.line, path: file.path), in: file.flow)
+            show(.line(file.line), in: file.flow)
+            open(file: file.path)
         }
-    }
-}
-
-extension FlowsPage {
-    /// What the page selects in `tree` after a deletion: the first skill, else the first line; `nil`
-    /// for a tree without lines.
-    package static func firstSelection(in tree: [FlowTreeNode]) -> FlowSelection? {
-        let lines = tree.flatMap(\.flattened).compactMap { node -> FlowLine? in
-            if case .line(let line) = node.item { return line }
-            return nil
-        }
-        let skill = lines.first { $0.kind == .skill }
-        return (skill ?? lines.first).map { .line($0.id) }
     }
 }
 

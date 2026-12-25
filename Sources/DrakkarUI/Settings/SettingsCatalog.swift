@@ -217,7 +217,8 @@ enum SettingsKey: String, CaseIterable {
                 nil,
                 "Flow",
                 words: [
-                    "New flow", "Duplicate", "Rename", "Set as default", "default flow", "Delete flow",
+                    "New flow", "Duplicate", "Rename", "Set as default", "default flow", "Delete flow", "Export",
+                    "Import", "Show in Finder",
                     "workflow", "how the agent works",
                 ]
             )
@@ -234,8 +235,8 @@ enum SettingsKey: String, CaseIterable {
                 .flows,
                 nil,
                 "Add",
-                words: FlowAddition.allCases.map(\.label) + [
-                    "Set", "rule", "skill", "role", "subagent", "agent", "model", "command", "check", "tests", "review",
+                words: FlowPlace.Kind.allCases.map(FlowsPage.kindLabel) + [
+                    "Group", "agent", "model", "command", "check", "tests", "review", "Ask agent to change",
                     "hook", "hooks.json", "event", "matcher", "History", "Allow", "checkbox", "Undo", "Rename",
                     "Duplicate", "Reveal in Finder", "file",
                 ]

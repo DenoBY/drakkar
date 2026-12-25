@@ -12,7 +12,7 @@ extension FileFlowStore {
         return slug
     }
 
-    private func newSlug(for name: String, avoiding reserved: Set<String>) -> String {
+    func newSlug(for name: String, avoiding reserved: Set<String>) -> String {
         FlowSlug.make(from: name, taken: takenSlugs().union(reserved), fallback: "flow", reserved: reservedNames)
     }
 
@@ -90,15 +90,15 @@ extension FileFlowStore {
     func writeManifest(_ manifest: FlowManifest, flow: String) throws(FlowStoreError) {
         let file = manifestFile(flow)
         do throws(VersionedFileError) {
-            try versionedManifest(flow).keepOlderCopy()
+            try versionedManifest(file).keepOlderCopy()
         } catch {
             throw .writeFailed(path: file.path(percentEncoded: false), reason: ErrorText.of(error))
         }
         try write(FlowFile.serialize(manifest), to: file, key: key(flow, FlowFile.manifestName))
     }
 
-    func versionedManifest(_ flow: String) -> VersionedFile<JSONValue> {
-        VersionedFile(url: manifestFile(flow), versions: ManifestVersions.self, stamp: .implied)
+    func versionedManifest(_ file: URL) -> VersionedFile<JSONValue> {
+        VersionedFile(url: file, versions: ManifestVersions.self, stamp: .implied)
     }
 
     func createFirstFlowIfNeeded() {

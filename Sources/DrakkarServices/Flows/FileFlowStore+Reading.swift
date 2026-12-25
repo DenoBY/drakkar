@@ -70,7 +70,7 @@ extension FileFlowStore {
         var tellsWhatIsOff = true
         do throws(FlowFileError) {
             var skipped: [FlowFileError] = []
-            if let read = try readManifest(slug, skipped: &skipped) {
+            if let read = try readManifest(manifestFile(slug), skipped: &skipped) {
                 manifest = read
             }
             issues += skipped.map { FlowIssue(file: "\(slug)/\($0.file)", message: $0.message, isSkippedFile: true) }
@@ -130,19 +130,19 @@ extension FileFlowStore {
         return (FlowLine(item.place, text: text, files: contents.files), contents.skipped)
     }
 
-    /// The flow's `flow.json` as it is on disk, `nil` when there is none; `skipped` gets the entries left out of it.
+    /// The `flow.json` at `file` as it is on disk, `nil` when there is none; `skipped` gets the entries left out of it.
     ///
     /// One without a version is a hand-written one of today's format: a flow of the format before was taken over.
-    private func readManifest(_ flow: String, skipped: inout [FlowFileError]) throws(FlowFileError) -> FlowManifest? {
+    func readManifest(_ file: URL, skipped: inout [FlowFileError]) throws(FlowFileError) -> FlowManifest? {
         let data: Data
         do {
-            data = try Data(contentsOf: manifestFile(flow))
+            data = try Data(contentsOf: file)
         } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
             return nil
         } catch {
             throw FlowFileError(file: FlowFile.manifestName, problem: .unreadable(ErrorText.of(error)))
         }
-        if case .newer(let version) = versionedManifest(flow).decode(data) {
+        if case .newer(let version) = versionedManifest(file).decode(data) {
             throw FlowFileError(
                 file: FlowFile.manifestName,
                 problem: .invalidManifest("it is of version \(version), which this Drakkar does not read")
@@ -173,7 +173,7 @@ extension FileFlowStore {
         var skipped: [FlowFileError] = []
         var manifest: FlowManifest
         do throws(FlowFileError) {
-            manifest = try readManifest(flow.slug, skipped: &skipped) ?? flow.manifest
+            manifest = try readManifest(manifestFile(flow.slug), skipped: &skipped) ?? flow.manifest
         } catch {
             throw .brokenManifest(flow: flow.slug)
         }

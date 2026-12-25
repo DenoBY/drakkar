@@ -38,10 +38,7 @@ extension FileFlowStore {
             } catch {
                 throw .writeFailed(path: PathKey.plain(item.url), reason: error.message)
             }
-            stored.title = line.title
-            stored.about = line.about
-            stored.enabled = line.enabled
-            stored.group = line.group
+            stored.describe(as: line)
         } else if FlowLayout.exists(item.url) {
             throw .changedSince(flow: flow, line: line.id)
         }
@@ -290,7 +287,7 @@ extension FlowVersionAuthor {
     fileprivate init(writing change: FlowChange?) {
         switch change {
         case .agent(let agent): self = .agent(agent)
-        case .outside: self = .outside
+        case .imported, .outside: self = .outside
         case nil: self = .user
         }
     }
@@ -304,5 +301,6 @@ extension FlowLine {
         enabled = other.enabled
         group = other.group
         lost = other.lost
+        leftBehind = other.leftBehind
     }
 }

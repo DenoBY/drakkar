@@ -84,11 +84,7 @@ extension FileFlowStore {
                     )
                     continue
                 }
-                if let mainFile = line.kind.mainFile {
-                    try files.createDirectory(at: item.url, withIntermediateDirectories: true)
-                    try FlowLineFolder.write(line.files, into: item.url, besides: mainFile)
-                }
-                try AtomicFile.write(Data(line.text.utf8), to: item.file)
+                try item.write(line)
             }
             for other in flow.others {
                 let copy = folder.appending(path: other.lastPathComponent, directoryHint: .notDirectory)

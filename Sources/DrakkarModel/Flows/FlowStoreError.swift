@@ -21,6 +21,8 @@ package enum FlowStoreError: Error, Sendable, Hashable {
     case fileTaken(String)
     /// No file `path` in the folder of `line`.
     case noSuchFile(flow: String, line: String, path: String)
+    /// A folder Import was given that is no flow, or holds what a flow must not bring along.
+    case notImportable(reason: String)
 }
 
 extension FlowStoreError: UserFacingError {
@@ -29,7 +31,7 @@ extension FlowStoreError: UserFacingError {
         case .noSuchFlow, .emptyName, .changedSince, .fileTaken:
             phrase.prefix(1).uppercased() + phrase.dropFirst() + "."
         // A name of the user's opens these: it stays as written.
-        case .noSuchLine, .invalidLineID, .brokenManifest, .invalidFilePath, .noSuchFile: phrase + "."
+        case .noSuchLine, .invalidLineID, .brokenManifest, .invalidFilePath, .noSuchFile, .notImportable: phrase + "."
         case .writeFailed(_, let reason): reason.hasSuffix(".") ? reason : reason + "."
         }
     }
@@ -47,6 +49,7 @@ extension FlowStoreError: UserFacingError {
         case .invalidFilePath(let path): "“\(path)” cannot be a file of this folder"
         case .fileTaken(let path): "the folder already has \(path)"
         case .noSuchFile(_, _, let path): "\(path) is no longer in the folder"
+        case .notImportable(let reason): reason
         }
     }
 }

@@ -144,6 +144,7 @@ package final class ScratchWindowController: NSWindowController, NSWindowDelegat
                 server.link.map { ExitStrip.Shown.scratchLink($0, on: server.name, agent: pane.kind) }
             }
             content.body.show(.terminal(terminal, link: link))
+            if let text = store.scratch.takeUnsentText(of: tab) { pool.typeAtAgentPrompt(text, in: pane) }
         case .agentMissing(let missing):
             content.body.show(.message(id: MessageID(tab: tab)) { self.notFoundMessage(missing, of: tab) })
         case .didNotStart(let failure):

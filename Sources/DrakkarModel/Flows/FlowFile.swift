@@ -39,7 +39,7 @@
 ///
 /// An item needs `path`; without `name` the line goes by its file, without `enabled` it is on, without `group` it is in
 /// none. A line without an item is on, last in the order. `lost` is a ``FlowLoss`` of a line that came over from the
-/// format before. A group needs `id`, by which items name it, and `name`. An entry that does not read is reported
+/// format before, `left` the files of its folder that stayed in the history then. A group needs `id`, by which items name it, and `name`. An entry that does not read is reported
 /// and left out, and its line is off. A key this Drakkar does not know is written back as it was.
 ///
 /// Whether a line may run something is not in these files: Drakkar keeps approvals on this Mac (see
@@ -171,6 +171,7 @@ package enum FlowFile {
         item.enabled = try flag("enabled", of: context, in: &fields)
         item.group = try text("group", of: context, in: &fields)
         item.lost = try text("lost", of: context, in: &fields).flatMap(FlowLoss.init(rawValue:))
+        item.leftBehind = fields.removeValue(forKey: "left")?.arrayValue?.compactMap(\.stringValue)
         item.otherFields = fields
         return item
     }
@@ -183,6 +184,7 @@ package enum FlowFile {
         if !item.enabled { fields["enabled"] = false }
         if let group = item.group { fields["group"] = .string(group) }
         if let lost = item.lost { fields["lost"] = .string(lost.rawValue) }
+        if let left = item.leftBehind { fields["left"] = .array(left.map(JSONValue.string)) }
         return .object(fields)
     }
 
@@ -242,6 +244,7 @@ package struct FlowManifest: Sendable, Hashable {
         package var enabled = true
         package var group: String?
         package var lost: FlowLoss?
+        package var leftBehind: [String]?
         /// The keys this Drakkar does not know, written back as they were.
         package var otherFields: [String: JSONValue] = [:]
 
@@ -256,6 +259,7 @@ package struct FlowManifest: Sendable, Hashable {
             enabled = line.enabled
             group = line.group
             lost = line.lost
+            leftBehind = line.leftBehind
         }
     }
 

@@ -39,9 +39,6 @@ enum FlowsSettingsMetrics {
     static let checkbox = Metrics.checkboxSize
     static let icon: CGFloat = 14
     static let iconGap: CGFloat = DesignTokens.Space.s8
-    /// A file or folder of a line: its chevron's place two levels in from the line, so the rows of a line line up
-    /// with those of the Files tree.
-    static let skillFileIndent: CGFloat = levelStep * 2
     static let nameGap = Scale.length(1)
     static let grip: CGFloat = 7
     static let footerHeight = Scale.length(42)
@@ -65,6 +62,10 @@ enum FlowsSettingsMetrics {
     /// A row of fields stays over the border above the text, and the text under it.
     static let fieldsLimits = FlowFieldsLimits(fields: DesignTokens.Size.s36, part: Scale.length(124))
     static let labelWidth = Scale.length(74)
+    static let keyWidth = Scale.length(86)
+    static let fieldRowHeight: CGFloat = DesignTokens.Size.s20
+    static let tabsHeight: CGFloat = DesignTokens.Size.s30
+    static let tabLine: CGFloat = 2
     static let propRowGap: CGFloat = DesignTokens.Space.s8
     static let propColumnGap: CGFloat = DesignTokens.Space.s12
     static let propsInsets = EdgeInsets(
@@ -74,7 +75,6 @@ enum FlowsSettingsMetrics {
         trailing: DesignTokens.Space.s20
     )
     static let controlGap: CGFloat = DesignTokens.Space.s8
-    static let setWidth = Scale.length(190)
     static let choiceListWidth = Scale.length(300)
     static let boxInsets = EdgeInsets(
         top: DesignTokens.Space.s4,
@@ -94,9 +94,10 @@ enum FlowsSettingsMetrics {
     )
     static let flowMenuWidth = Scale.length(300)
     static let projectsWidth = Scale.length(320)
-    static let addMenuWidth = Scale.length(268)
+    static let addMenuWidth = Scale.length(200)
+    static let agentsMenuWidth = Scale.length(150)
     static let lineMenuWidth = Scale.length(220)
-    static let setMenuWidth = Scale.length(260)
+    static let groupMenuWidth = Scale.length(260)
     static let fileMenuWidth = Scale.length(260)
     static let historyWidth = Scale.length(300)
     /// A menu at the pointer keeps this far from the page's edges.
@@ -110,12 +111,9 @@ enum FlowMenu {
     static let add = "flows.add"
     static let history = "flows.history"
     static let lineContext = "flows.ctx.line"
-    static let setContext = "flows.ctx.set"
-    static let folderContext = "flows.ctx.folder"
+    static let groupContext = "flows.ctx.group"
     static let fileContext = "flows.ctx.file"
-    static let fileHistory = "flows.ctx.file.history"
-    /// A select of the right side, by its row: `flows.select.when`.
-    static func select(_ row: String) -> String { "flows.select." + row }
+    static let agents = "flows.agents"
 }
 
 enum FlowIcon {
@@ -142,7 +140,7 @@ extension KitCheckbox {
     }
 }
 
-/// A red text action of a footer: Delete, Delete set.
+/// A red text action of a footer: Delete.
 struct FlowDeleteButton: View {
     var title: String
     var action: () -> Void
@@ -211,6 +209,8 @@ struct FlowInlineField: View {
     var problem: ((String) -> String?)?
     /// What VoiceOver calls the field; on the field alone, so that the reason under it reads as itself.
     var accessibilityName = ""
+    /// As wide as its text rather than all there is, for what stands right after it.
+    var fitsText = false
     var commit: (String) -> Void
     @State private var text = ""
     @State private var isHovered = false
@@ -220,7 +220,7 @@ struct FlowInlineField: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: FlowsSettingsMetrics.renameHintGap) {
-            field.alignmentGuide(.fieldCenter) { $0[VerticalAlignment.center] }
+            sizedField.alignmentGuide(.fieldCenter) { $0[VerticalAlignment.center] }
             if focused, !keyHints.isEmpty { KeyHintText(keyHints, font: fonts.monoSmall) }
             if let shownProblem {
                 Text(shownProblem)
@@ -239,6 +239,19 @@ struct FlowInlineField: View {
             text = value
         } else {
             commit(text)
+        }
+    }
+
+    @ViewBuilder private var sizedField: some View {
+        if fitsText {
+            Text(text.isEmpty ? placeholder : text)
+                .font(Font(font))
+                .lineLimit(1)
+                .padding(.trailing, FlowsSettingsMetrics.inlineInset)
+                .hidden()
+                .overlay(alignment: .leading) { field }
+        } else {
+            field
         }
     }
 
@@ -355,36 +368,6 @@ struct FlowTextBox: View {
             focused = false
         }
         .onDisappear { if text != value { commit(text) } }
-    }
-}
-
-/// The muted line under a control: words, and Claude Code's own in mono.
-struct FlowCaptionText: View {
-    var caption: FlowCaption
-    var color = Theme.Color.textMuted
-    @Environment(\.settingsFonts) private var fonts
-
-    var body: some View {
-        // One text, so a long caption wraps under the control instead of losing its end.
-        Text(text)
-            .font(captionFont)
-            .foregroundStyle(color.color)
-            .fixedSize(horizontal: false, vertical: true)
-    }
-
-    private var text: AttributedString {
-        var text = AttributedString()
-        for (index, part) in caption.parts.enumerated() {
-            if index > 0 { text += AttributedString(" · ") }
-            var piece = AttributedString(part.text)
-            if part.isTechnical { piece.font = fonts.monoSmall }
-            text += piece
-        }
-        return text
-    }
-
-    private var captionFont: Font {
-        fonts.font(DesignTokens.Text.hint)
     }
 }
 

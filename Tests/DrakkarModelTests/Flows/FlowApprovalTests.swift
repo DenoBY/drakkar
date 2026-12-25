@@ -80,11 +80,13 @@ struct FlowApprovalTests {
 
     @Test("The marks of who wrote a text read back; one Drakkar does not know names nobody")
     func marks() {
-        for change in [FlowChange.agent(.claude), .outside] { #expect(FlowChange(mark: change.mark) == change) }
+        for change in [FlowChange.agent(.claude), .imported, .outside] {
+            #expect(FlowChange(mark: change.mark) == change)
+        }
         for author in [FlowVersionAuthor.user, .agent(.claude), .outside] {
             #expect(FlowVersionAuthor(mark: author.mark) == author)
         }
-        #expect(FlowChange(mark: "imported") == nil && FlowVersionAuthor(mark: "someone") == nil)
+        #expect(FlowChange(mark: "someone") == nil && FlowVersionAuthor(mark: "someone") == nil)
     }
 
     @Test("A change keeps only what differs, and makes the line again over what it is by then")
