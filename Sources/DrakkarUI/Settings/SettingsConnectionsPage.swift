@@ -7,7 +7,7 @@ import SwiftUI
 ///
 /// The list 300 wide (`padding: 6px 8px`), rows 28 tall on one line and 38 on two (`padding: 0 8px`, `gap: 8px`)
 /// with a 14-point kind icon and 1 between the lines; the panel's head `padding: 12px 20px 10px`, `gap: 8px`; section labels `padding: 6px 20px 4px`; secret rows at least
-/// 34 tall (`padding: 3px 20px`); tools 26 tall with a 170-point name; the config up to 240 tall; properties a
+/// 34 tall (`padding: 6px 20px`); tools 26 tall with a 170-point name; the config up to 240 tall; properties a
 /// 96-point label column with `gap: 6px 12px`, `padding: 0 20px 12px`; a 72-point port; reasons
 /// `margin: 0 20px 12px`, `padding: 10px 12px`, `gap: 8px`; hints `padding: 8px 20px 12px`.
 package enum ConnectionsMetrics {
@@ -59,6 +59,7 @@ package enum ConnectionsMetrics {
         trailing: DesignTokens.Space.s20
     )
     static let secretRowHeight = Scale.length(34)
+    static let rowBoxInset: CGFloat = DesignTokens.Space.s6
     static let secretValueWidth = Scale.length(64)
     static let sideInset: CGFloat = DesignTokens.Space.s20
     static let toolRowHeight: CGFloat = DesignTokens.Size.s26

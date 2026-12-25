@@ -280,13 +280,11 @@ struct SettingsPageView: View {
                 + "automations, connections, flows and any project's backlog, but no workspaces. The folder applies to "
                 + "new sessions; the permission mode, to resumed ones too."
         case .notifications:
-            "In window: the stack at the bottom right. macOS: a banner while Drakkar is in the background. The sound "
-                + "plays with either. Everything also stays in the history under the bell in the title bar until you quit."
+            "Where Drakkar tells you that an agent finished, needs you or failed."
         case .files:
             "Folders the Files tree, Open file and Find in files leave out — in every project or in one."
         case .languages:
-            "Completion, go to definition and errors in the editor come from language servers. Drakkar looks for each on "
-                + "your login shell PATH, then in the Homebrew, npm, cargo and go folders, and never installs one by itself."
+            "Completion, go to definition and errors come from language servers on your PATH."
         default:
             nil
         }

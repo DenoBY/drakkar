@@ -12,7 +12,8 @@ import Foundation
 /// test failed with what it printed), `-editfail`, `-jsonbad`, `-changesecret`, `-allow`, `-allowout`, `-addssh`,
 /// `-addsshpaste`, `-trust`, `-ssh`, `-sshok` (its test passed), `-sshchanged`, `-lastcall` (its last call failed,
 /// with the notice), `-rowmenu`, `-rename`, `-renamedup`, `-delused`, `-empty`; with the folder primrose,
-/// `-folder` (its landing waits for Allow), `-folderenv` (its secret's env name), `-foldermove` (a move refused),
+/// `-folder` (its landing waits for Allow), `-folderpane` (its own panel, an MCP server in it too), `-folderenv` (its
+/// secret's env name), `-foldermove` (a move refused),
 /// `-foldername` (Drakkar's own name typed for a folder), `-folderbound` (primrose bound to the project Primrose, with
 /// its notice), `-folderbind` (the question before it) and `-foldermenu` (the bound folder's menu);
 /// `-oauth-<stage>`: atlassian, which signs in in the browser, in place of tracker (``ConnectionSignInsHarness``).
@@ -245,6 +246,10 @@ final class ConnectionsHarnessFixture {
         try? await config.secrets.set("example", for: "API_KEY", in: "primrose.API_KEY")
         let landing = SSHServer(host: "landing.primrose.example", user: "deploy", key: key)
         _ = try? await config.ask(Connection(name: "primrose.landing", kind: .ssh(landing)), by: Self.agent)
+        if variant == "folderpane" {
+            let docs = MCPHTTPServer(url: "https://docs.example.com/mcp")
+            _ = try? await config.saveFromForm(Connection(name: "primrose.docs", kind: .mcpHTTP(docs)), replacing: nil)
+        }
         if ["folderbound", "foldermenu"].contains(variant) {
             try? await config.bind(folder: "primrose", to: ConnectionBinding(projects: [Self.primroseProject]))
         }
@@ -410,6 +415,7 @@ final class ConnectionsHarnessFixture {
         switch variant {
         case "rowmenu": model.openConnectionMenu(of: "chats")
         case "foldermenu": model.openConnectionFolderMenu(of: "primrose")
+        case "folderpane": model.connectionsPage.selectFolder("primrose")
 
         default: model.connectionsPage.dialog = Self.dialogs[variant]
         }

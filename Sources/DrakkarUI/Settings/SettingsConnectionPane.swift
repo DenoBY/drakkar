@@ -649,7 +649,7 @@ struct ConnectionUsers: View {
     }
 }
 
-/// A row of a panel at least 34 tall under a divider: a secret, or Used by.
+/// A row of a panel under a divider: 34 tall on one line, clear of the dividers on several.
 struct ConnectionRowBox<Content: View>: View {
     @ViewBuilder var content: Content
 
@@ -658,6 +658,7 @@ struct ConnectionRowBox<Content: View>: View {
             content
         }
         .padding(.horizontal, ConnectionsMetrics.sideInset)
+        .padding(.vertical, ConnectionsMetrics.rowBoxInset)
         .frame(maxWidth: .infinity, minHeight: ConnectionsMetrics.secretRowHeight, alignment: .leading)
         .background(alignment: .top) { Theme.Color.borderDivider.color.frame(height: 1) }
     }

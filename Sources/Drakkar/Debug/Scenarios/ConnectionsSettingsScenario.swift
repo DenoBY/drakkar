@@ -1138,6 +1138,8 @@ enum ConnectionsSettingsScenario {
         } expect: {
             let words = "Everything in it, including connections added later, goes to agents of \(name) and Scratch"
             try s.check(s.ui.showsText(startingWith: words, in: settings), "the folder's plain words", got: "not said")
+            let holds = "2 SSH, 1 MCP, 1 secret"
+            try s.check(s.ui.showsText(holds, in: settings), "“\(holds)”", got: "not said")
         }
         await s.shot("folder-pane-bound", of: settings)
         try await s.step("Look at prod in the list") {
