@@ -6,7 +6,43 @@ extension FileFlowStore {
     static let requestsFileName = "flow-requests.json"
 
     var requestsFile: AgentRequestsFile<FlowLineChange> {
-        AgentRequestsFile(url: folder.file(Self.requestsFileName), log: Self.log)
+        AgentRequestsFile(url: folder.file(Self.requestsFileName), log: Self.log, versions: RequestsVersions.self)
+    }
+
+    private enum RequestsVersions: Int, DataFileVersions {
+        case v1 = 1
+        case v2
+
+        static let kind = DataFileKind.userData
+
+        /// Drops the requests: a change of a line of the format before says nothing of today's line.
+        ///
+        /// The agent has to ask again. What it added is in the flow, off (``unansweredOldLines(of:)``).
+        func upgraded(_ file: JSONValue) -> JSONValue? {
+            switch self {
+            case .v1: ["requests": []]
+            case .v2: nil
+            }
+        }
+    }
+
+    /// The ids of the lines agents added to `flow` in the format before, which the user had not answered: that file, or
+    /// the copy kept as it was first written over, names them.
+    func unansweredOldLines(of flow: String) -> Set<String> {
+        let files = [requestsFile.url, folder.file("flow-requests.v1.json")]
+        for file in files {
+            guard let data = try? Data(contentsOf: file),
+                let fields = (try? JSONDecoder().decode(JSONValue.self, from: data))?.objectValue,
+                fields["version"]?.intValue == 1
+            else { continue }
+            let added = fields["requests"]?.arrayValue?.compactMap { request -> String? in
+                guard let change = request["change"], change["flow"]?.stringValue == flow, change["kind"]?["add"] != nil
+                else { return nil }
+                return change["line"]?.stringValue
+            }
+            return Set(added ?? [])
+        }
+        return []
     }
 
     func loadedRequests() -> AgentRequests<FlowLineChange> {
@@ -23,7 +59,9 @@ extension FileFlowStore {
             // Before the line is there, so it never works meanwhile.
             try changeRequests { $0.put(request) }
             do {
-                try saveLine(line, in: change.flow, approvedByUser: false, changedBy: .agent(request.author.agent))
+                let waiting = try existingFlow(change.flow).line(change.line)
+                let author = FlowChange.agent(request.author.agent)
+                try save(line, over: waiting, in: change.flow, approvedByUser: false, changedBy: author)
             } catch {
                 let mustStayOff = (try? existingFlow(change.flow))?.line(change.line) != nil
                 if let replaced {
@@ -59,7 +97,7 @@ extension FileFlowStore {
             // What waited for another reason, such as an edit outside Drakkar, is not in what the user was shown.
             let worked = loadedApprovals().isApproved(current, inFlow: change.flow, loading: loading)
             let author = FlowChange.agent(shown.author.agent)
-            try saveLine(proposed, in: change.flow, approvedByUser: worked, changedBy: author)
+            try save(proposed, over: current, in: change.flow, approvedByUser: worked, changedBy: author)
             try changeRequests { $0.drop { $0 == shown } }
             refresh()
         case .delete:

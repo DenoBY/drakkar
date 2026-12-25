@@ -11,14 +11,8 @@ package struct Flow: Sendable, Hashable, Identifiable, Codable {
     package var name: String
     /// Lines in the order the user put them.
     package var lines: [FlowLine]
-    /// Sets of lines, in the order of `flow.json`.
-    package var sets: [FlowSet]
-    /// The set folder each line's file or skill folder is in, by line id; a line not here is at the
-    /// root of the flow's folder.
-    ///
-    /// Where a line is on disk, not what set it is in: ``FlowLine/set`` is, and Drakkar moves a line
-    /// into the folder of its set when it writes the line.
-    package var folders: [String: String]
+    /// Groups of lines, in the order of `flow.json`.
+    package var groups: [FlowGroup]
 
     package var id: String { slug }
 
@@ -27,41 +21,36 @@ package struct Flow: Sendable, Hashable, Identifiable, Codable {
     /// Name of the empty flow Drakkar creates on first launch.
     package static let firstName = "Default"
 
-    package init(
-        slug: String,
-        name: String,
-        lines: [FlowLine] = [],
-        sets: [FlowSet] = [],
-        folders: [String: String] = [:]
-    ) {
+    package init(slug: String, name: String, lines: [FlowLine] = [], groups: [FlowGroup] = []) {
         self.slug = slug
         self.name = name
         self.lines = lines
-        self.sets = sets
-        self.folders = folders
+        self.groups = groups
     }
 
     /// Builds a flow from its manifest and the lines read from its folder.
     ///
-    /// Lines keep the manifest's order; ids the manifest lists without a file are skipped, and files
-    /// it does not list come last, by id, so a file added by hand still shows up. `folders` is where
-    /// each line was found, as in ``folders``.
-    package init(slug: String, manifest: FlowManifest, lines: [FlowLine], folders: [String: String] = [:]) {
-        let byID = Dictionary(lines.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+    /// Lines keep the manifest's order and what it says of them; a line it lists without files is skipped, and files it
+    /// does not list come last, by path, so a file added by hand still shows up.
+    package init(slug: String, manifest: FlowManifest, lines: [FlowLine]) {
+        var left = Dictionary(lines.map { ($0.id, $0) }) { first, _ in first }
         var ordered: [FlowLine] = []
-        var placed: Set<String> = []
-        for id in manifest.lines where !placed.contains(id) {
-            guard let line = byID[id] else { continue }
+        for item in manifest.items {
+            guard var line = left.removeValue(forKey: item.path) else { continue }
+            line.title = item.name ?? line.place.name
+            line.about = item.about
+            line.enabled = item.enabled
+            line.group = item.group
+            line.lost = item.lost
             ordered.append(line)
-            placed.insert(id)
         }
-        ordered += lines.filter { !placed.contains($0.id) }.sorted { $0.id < $1.id }
-        self.init(slug: slug, name: manifest.name, lines: ordered, sets: manifest.sets, folders: folders)
+        ordered += left.values.sorted { $0.id < $1.id }.map { FlowLine($0.place, text: $0.text, files: $0.files) }
+        self.init(slug: slug, name: manifest.name, lines: ordered, groups: manifest.groups)
     }
 
-    /// The manifest that stores this flow's name, line order and sets.
+    /// The manifest that stores this flow's name, its lines' order and names, and its groups.
     package var manifest: FlowManifest {
-        FlowManifest(name: name, lines: lines.map(\.id), sets: sets)
+        FlowManifest(name: name, items: lines.map(FlowManifest.Item.init), groups: groups)
     }
 
     /// The line with `id`.
@@ -69,55 +58,19 @@ package struct Flow: Sendable, Hashable, Identifiable, Codable {
         lines.first { $0.id == id }
     }
 
-    /// The set with `id`.
-    package func set(_ id: String) -> FlowSet? {
-        sets.first { $0.id == id }
+    /// The group with `id`.
+    package func group(_ id: String) -> FlowGroup? {
+        groups.first { $0.id == id }
     }
 
-    /// The path of the file or skill folder of `line` inside the flow's folder, as it is on disk:
-    /// `plan-gate.md`, `planning/plan-gate.md`, `planning/plan`.
-    package func itemPath(of line: FlowLine) -> String {
-        let name: String
-        if case .skill(let skill) = line.kind, skill.isFolder {
-            name = line.id
-        } else {
-            name = FlowFile.fileName(of: line.id)
-        }
-        return folders[line.id].map { "\($0)/\(name)" } ?? name
-    }
-
-    /// The path of the file holding the text of `line` inside the flow's folder: `plan-gate.md`,
-    /// `planning/plan/SKILL.md`.
-    package func filePath(of line: FlowLine) -> String {
-        guard case .skill(let skill) = line.kind, skill.isFolder else { return itemPath(of: line) }
-        return "\(itemPath(of: line))/\(FlowFile.skillFileName)"
-    }
-
-    // MARK: - Sets
-
-    /// The id of the set `line` is in, `nil` for none; the only way to tell what a set holds.
+    /// Whether `line` does anything: it is on, and so is its group when it has one.
     ///
-    /// A "when the role finishes" line is in the set of its role.
-    package func setOf(_ line: FlowLine) -> String? {
-        if case .roleDone(let done) = line.kind {
-            return role(of: done)?.set
-        }
-        return line.set
-    }
-
-    /// Whether `line` does anything: it is on, and so is its set when it has one.
-    ///
-    /// A line with a setting no agent has does nothing (``FlowLine/retiredSetting``).
-    /// A line naming a set the flow does not have does nothing: a broken or edited `flow.json` never
-    /// turns on what was off. A "when the role finishes" line works only while its role does.
+    /// A line naming a group the flow does not have does nothing: a broken or edited `flow.json` never turns on what
+    /// was off.
     package func isActive(_ line: FlowLine) -> Bool {
-        guard line.enabled, line.retiredSetting == nil else { return false }
-        if case .roleDone(let done) = line.kind {
-            guard let role = role(of: done) else { return false }
-            return isActive(role)
-        }
-        guard let id = line.set else { return true }
-        return set(id)?.enabled == true
+        guard line.enabled else { return false }
+        guard let id = line.group else { return true }
+        return group(id)?.enabled == true
     }
 
     /// The flow with every line that does nothing turned off, for what runs and loads it.
@@ -133,36 +86,25 @@ package struct Flow: Sendable, Hashable, Identifiable, Codable {
 
     /// The lines that do something now and did nothing, or were not there, in `previous`.
     ///
-    /// A line that starts working without the user's own action must wait for Allow again: this
-    /// covers its switch, its set's switch, its `set` key, the set's entry in `flow.json`, and for a
-    /// "when the role finishes" line its role.
+    /// A line that starts working without the user's own action must wait for Allow again: this covers its switch, its
+    /// group's switch, which group it is in, and the group's entry in `flow.json`.
     package func newlyActive(from previous: Flow) -> [FlowLine] {
         lines.filter { line in
             isActive(line) && !(previous.line(line.id).map(previous.isActive) ?? false)
         }
     }
 
-    /// Whether `line` would work if every set were on: it is on, and for a "when the role
-    /// finishes" line so is its role.
-    package func isArmed(_ line: FlowLine) -> Bool {
-        guard line.enabled, line.retiredSetting == nil else { return false }
-        if case .roleDone(let done) = line.kind {
-            return role(of: done)?.enabled == true
-        }
-        return true
-    }
-
-    /// The lines that do nothing now, only because their set is off, and that were turned on,
-    /// added, or moved to another set since `previous`.
+    /// The lines that do nothing now, only because their group is off, and that were turned on, added, or moved to
+    /// another group since `previous`.
     ///
-    /// The user turning a set on allows only what the user saw on: a line armed by someone else
-    /// inside a set that is off must wait for Allow too, or it would run with its old Allow once
-    /// the set is turned on. A line that works both before and now keeps working as allowed.
+    /// The user turning a group on allows only what the user saw on: a line armed by someone else inside a group that is
+    /// off must wait for Allow too, or it would run with its old Allow once the group is turned on. A line that works
+    /// both before and now keeps working as allowed.
     package func newlyArmed(from previous: Flow) -> [FlowLine] {
         lines.filter { line in
-            guard isArmed(line), !isActive(line) else { return false }
+            guard line.enabled, !isActive(line) else { return false }
             guard let before = previous.line(line.id) else { return true }
-            return !previous.isArmed(before) || previous.setOf(before) != setOf(line)
+            return !before.enabled || before.group != line.group
         }
     }
 
@@ -172,37 +114,16 @@ package struct Flow: Sendable, Hashable, Identifiable, Codable {
         let ids = Set(newlyActive(from: previous).map(\.id)).union(newlyArmed(from: previous).map(\.id))
         return lines.filter { ids.contains($0.id) }
     }
-
-    private func role(of done: FlowRoleDone) -> FlowLine? {
-        guard let role = line(done.role), case .role = role.kind else { return nil }
-        return role
-    }
-}
-
-/// The contents of a flow's `flow.json`: its name, the order of its lines and its sets.
-package struct FlowManifest: Sendable, Hashable {
-    package var name: String
-    /// Line ids in order.
-    package var lines: [String]
-    package var sets: [FlowSet]
-    /// The keys of `flow.json` this Drakkar does not know, written back as they were.
-    package var otherFields: [String: JSONValue] = [:]
-
-    package init(name: String, lines: [String] = [], sets: [FlowSet] = []) {
-        self.name = name
-        self.lines = lines
-        self.sets = sets
-    }
 }
 
 /// A flow file that could not be read; the flow keeps the last good version of it.
 package struct FlowIssue: Sendable, Hashable {
-    /// The file's path inside the flows folder, such as `default/reviewer.md`.
+    /// The file's path inside the flows folder, such as `default/claude/hooks/gate/hook.json`.
     package var file: String
-    /// What is wrong, such as `unknown model "opuss"`.
+    /// What is wrong, such as `not UTF-8 text`.
     package var message: String
     /// `file` was read and is in use, only without part of it, such as a symlink in a skill folder,
-    /// a bad set in `flow.json` or a line's unknown set; `false` when the flow keeps the last good
+    /// a bad group in `flow.json` or a line's unknown group; `false` when the flow keeps the last good
     /// version instead.
     package var isSkippedFile: Bool
 
@@ -212,8 +133,8 @@ package struct FlowIssue: Sendable, Hashable {
         self.isSkippedFile = isSkippedFile
     }
 
-    /// A file left out of the skill folder `folder` (`<flow>/<id>`), such as `notes.md (a symlink)`.
-    package static func skipped(_ entry: String, inSkill folder: String) -> FlowIssue {
+    /// A file left out of the folder of line `folder` (`<flow>/<line>`), such as `notes.md (a symlink)`.
+    package static func skipped(_ entry: String, in folder: String) -> FlowIssue {
         FlowIssue(file: folder, message: "skipped: \(entry)", isSkippedFile: true)
     }
 }
@@ -260,36 +181,50 @@ package struct FlowSnapshot: Sendable, Hashable {
 extension Flow {
     /// This flow, the default one, with `own`, a project's own flow, added after it: what an agent runs in the project.
     ///
-    /// Both flows' lines apply, rules, checks and hooks of each stacking. Only two lines of one name clash, two skills,
-    /// two roles or two that run at a hook event (``FlowLine/sessionSlot``): there the project's line, while it works,
-    /// takes the place of this flow's. The lines come out of their sets, each working as its own flow made it.
+    /// Both flows' lines apply, rules of one name stacking. Only two others of one kind and name clash
+    /// (``FlowLine/sessionSlot``): there the project's line, while it works, takes the place of this flow's, a line of
+    /// one agent only that agent's. The lines come out of their groups, each working as its own flow made it.
     ///
     /// - Parameter own: The project's flow; both flows' lines that may not run should be off already (``runnable``).
     /// - Returns: The flow, named `<this> + <own>`, with `own`'s slug.
     package func adding(_ own: Flow) -> Flow {
-        let taken = Set(own.lines.filter(\.enabled).compactMap(\.sessionSlot))
-        let kept = lines.filter { line in line.sessionSlot.map { !taken.contains($0) } ?? true }
+        let working = own.lines.filter { $0.enabled && $0.sessionSlot != nil }
+        let kept = lines.filter { line in
+            !working.contains {
+                $0.sessionSlot == line.sessionSlot && ($0.agent == nil || $0.agent == line.agent)
+            }
+        }
         let stacked = (kept + own.lines).map { line in
             var free = line
-            free.set = nil
+            free.group = nil
             return free
         }
         return Flow(slug: own.slug, name: "\(name) + \(own.name)", lines: stacked)
     }
 
-    /// The flow a set exports as: the lines of set `id` (``setOf(_:)``), out of any set, as their
-    /// own switches say whether the set is on or off; named after the set, with its id as the slug.
-    ///
-    /// - Parameter id: The set; lines waiting for Allow should be disabled already.
-    /// - Returns: The flow, `nil` when this flow has no set `id`.
-    package func part(ofSet id: String) -> Flow? {
-        guard let set = self.set(id) else { return nil }
-        let lines = self.lines.filter { setOf($0) == id }.map { line in
-            var free = line
-            free.set = nil
-            return free
+    /// The lines that are on and that `agent` loads, in order: of two of one kind and name, the one made for `agent`
+    /// rather than every agent's.
+    package func working(for agent: AgentKind) -> [FlowLine] {
+        let mine = lines.filter { $0.enabled && $0.isFor(agent) }
+        let owned = Set(mine.filter { $0.agent != nil }.compactMap(\.sessionSlot))
+        return mine.filter { line in line.agent != nil || !(line.sessionSlot.map(owned.contains) ?? false) }
+    }
+}
+
+extension Flow {
+    package mutating func put(_ line: FlowLine) {
+        if let index = lines.firstIndex(where: { $0.id == line.id }) {
+            lines[index] = line
+        } else {
+            lines.append(line)
         }
-        // A "when the role finishes" line of a role that is off still does nothing.
-        return Flow(slug: id, name: set.name, lines: lines).runnable
+    }
+
+    package mutating func put(_ group: FlowGroup) {
+        if let index = groups.firstIndex(where: { $0.id == group.id }) {
+            groups[index] = group
+        } else {
+            groups.append(group)
+        }
     }
 }

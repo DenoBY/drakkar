@@ -66,7 +66,11 @@ enum AgentRequestsScenario {
         try await automation(as: pane, of: repo, window: window, s: s)
     }
 
-    private static let rule = FlowLine(id: "use-tabs", title: "Use tabs", kind: .rule(text: "Indent with tabs."))
+    private static let rule = FlowLine(
+        FlowPlace(kind: .rule, name: "use-tabs"),
+        title: "Use tabs",
+        text: "Indent with tabs."
+    )
 
     private static func flowLine(as pane: PaneModel, window: NSWindow, s: ScenarioContext) async throws {
         let flows = s.app.store.flows
@@ -77,8 +81,8 @@ enum AgentRequestsScenario {
         }
 
         try await s.prepare("The agent changes the rule") {
-            let change: JSONValue = ["id": "use-tabs", "text": "Indent with 4 spaces."]
-            let answer = try await ask(FlowMCPTools.flowLineSave, change, as: pane, s: s)
+            let change: JSONValue = ["path": .string(rule.id), "text": "Indent with 4 spaces."]
+            let answer = try await ask(FlowMCPTools.flowFileSave, change, as: pane, s: s)
             try s.check(answer.text.contains("Not changed yet"), "an answer that it waits", got: answer.text)
         }
         let wantsChange = "claude wants to change a rule · Use tabs"
@@ -86,7 +90,7 @@ enum AgentRequestsScenario {
         } expect: {
             let notice = try s.notice(wantsChange, saying: "backend · main · waits for Allow", in: window)
             _ = try s.ui.button("Decline", in: window, inside: notice)
-            try ScenarioCheckFailure.requireEqual(flows.flow(slug)?.line("use-tabs"), rule, "the rule, as it was")
+            try ScenarioCheckFailure.requireEqual(flows.flow(slug)?.line(rule.id), rule, "the rule, as it was")
         }
         await s.shot("flow-notice", of: window)
 
@@ -98,12 +102,12 @@ enum AgentRequestsScenario {
             let settings = try s.ui.settingsWindow()
             try ScenarioCheckFailure.requireEqual(
                 s.ui.texts(after: "Added", count: 1, in: settings),
-                ["Indent with 4 spaces."],
+                ["use-tabs.md\nIndent with 4 spaces."],
                 "what comes"
             )
             try ScenarioCheckFailure.requireEqual(
                 s.ui.texts(after: "Removed", count: 1, in: settings),
-                ["Indent with tabs."],
+                ["use-tabs.md\nIndent with tabs."],
                 "what goes"
             )
             _ = try s.ui.accessibleButton("Decline", in: settings)
@@ -115,13 +119,13 @@ enum AgentRequestsScenario {
         try await s.step("Click Allow") {
             try s.user.press(try s.ui.accessibleButton("Allow", in: settings))
         } expect: {
-            let line = flows.flow(slug)?.line("use-tabs")
-            try ScenarioCheckFailure.requireEqual(line?.kind, .rule(text: "Indent with 4 spaces."), "the rule")
+            let line = flows.flow(slug)?.line(rule.id)
+            try ScenarioCheckFailure.requireEqual(line?.text, "Indent with 4 spaces.", "the rule")
             try s.check(s.ui.accessibleButtons("Allow", in: settings).isEmpty, "no Allow left", got: "an Allow")
         }
 
         try await s.prepare("The agent deletes the rule") {
-            _ = try await ask(FlowMCPTools.flowLineDelete, ["id": "use-tabs"], as: pane, s: s)
+            _ = try await ask(FlowMCPTools.flowFileDelete, ["path": .string(rule.id)], as: pane, s: s)
         }
         let wantsRemoval = "claude wants to remove a rule · Use tabs"
         try await s.step("Click Decline on the notice") {
@@ -129,22 +133,40 @@ enum AgentRequestsScenario {
             try s.user.press(try s.ui.button("Decline", in: window, inside: notice))
         } expect: {
             try s.check(flows.requests.isEmpty, "nothing waits", got: "\(flows.requests.count) requests")
-            try s.check(flows.flow(slug)?.line("use-tabs") != nil, "the rule still there", got: "gone")
+            try s.check(flows.flow(slug)?.line(rule.id) != nil, "the rule still there", got: "gone")
         }
 
-        try await s.prepare("The agent adds a command run on each message") {
-            let check: JSONValue = [
-                "kind": "message-command", "title": "Status", "about": "Shows the status", "text": "git status",
+        let hook = "claude/hooks/status"
+        try await s.prepare("The agent adds a hook run on each message, then its script") {
+            let hooks =
+                #"{"hooks": {"UserPromptSubmit": [{"hooks": [{"type": "command", "command": "sh status.sh"}]}]}}"#
+            let file: JSONValue = [
+                "path": .string("\(hook)/hook.json"), "name": "Status", "about": "Shows the status",
+                "text": .string(hooks),
             ]
-            _ = try await ask(FlowMCPTools.flowLineSave, check, as: pane, s: s)
+            _ = try await ask(FlowMCPTools.flowFileSave, file, as: pane, s: s)
+            let script: JSONValue = ["path": .string("\(hook)/status.sh"), "text": "git status\n"]
+            _ = try await ask(FlowMCPTools.flowFileSave, script, as: pane, s: s)
         }
-        let wantsCheck = "claude wants to add a check · git status"
-        try await s.step("Click Allow on the notice") {
-            try s.check(flows.isAwaitingApproval("status", in: slug), "the check waiting", got: "not waiting")
-            let notice = try s.notice(wantsCheck, in: window)
-            try s.user.press(try s.ui.button("Allow", in: window, inside: notice))
+        let wantsHook = "claude wants to add a hook · Status"
+        try await s.step("Click Show on the notice") {
+            try s.check(flows.isAwaitingApproval(hook, in: slug), "the hook waiting", got: "not waiting")
+            let notice = try s.notice(wantsHook, in: window)
+            try s.user.press(try s.ui.button("Show", in: window, inside: notice))
         } expect: {
-            try s.check(!flows.isAwaitingApproval("status", in: slug), "the check allowed", got: "still waiting")
+            let rows = s.ui.texts(after: "Added", count: 2, in: settings)
+            try s.check(
+                rows.contains("status.sh\ngit status\n"),
+                "the script it runs",
+                got: rows.joined(separator: " | ")
+            )
+        }
+        await s.shot("flow-hook-box", of: settings)
+
+        try await s.step("Click Allow") {
+            try s.user.press(try s.ui.accessibleButton("Allow", in: settings))
+        } expect: {
+            try s.check(!flows.isAwaitingApproval(hook, in: slug), "the hook allowed", got: "still waiting")
         }
     }
 

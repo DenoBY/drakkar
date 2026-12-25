@@ -2,7 +2,6 @@ import DrakkarModel
 import DrakkarServices
 import DrakkarTestSupport
 import Foundation
-import Synchronization
 import Testing
 
 @testable import DrakkarState
@@ -23,8 +22,8 @@ extension FlowsPageTests {
         await flows.start()
         let page = FlowsPageState(reservedNames: flowDialect.reservedNames, dialect: flowDialect)
 
-        try await page.delete(.line("keep-clean"), in: "default", flows: flows)
-        try await page.delete(.line("split-work"), in: "default", flows: flows)
+        try await page.delete(.line(Self.keepClean), in: "default", flows: flows)
+        try await page.delete(.line(Self.splitWork), in: "default", flows: flows)
         let pending = flows.deletions.pending
         #expect(
             pending.map(\.deletion.title) == [
@@ -37,7 +36,7 @@ extension FlowsPageTests {
 
         // The older one first: the newer did not replace it.
         #expect(try await flows.deletions.undo(pending[0].id))
-        #expect(flows.flow("default")?.line("keep-clean") != nil)
+        #expect(flows.flow("default")?.line(Self.keepClean) != nil)
         #expect(!flows.deletions.holds(pending[0].id))
         #expect(try await flows.deletions.undo(pending[1].id))
         // Each line comes back at the place it had when it was deleted.
@@ -53,82 +52,21 @@ extension FlowsPageTests {
         flows.deletions.clock = hand.clock
         await flows.start()
         var page: FlowsPageState? = FlowsPageState(reservedNames: flowDialect.reservedNames, dialect: flowDialect)
-        try await page?.delete(.line("keep-clean"), in: "default", flows: flows)
-        try await page?.delete(.line("split-work"), in: "default", flows: flows)
+        try await page?.delete(.line(Self.keepClean), in: "default", flows: flows)
+        try await page?.delete(.line(Self.splitWork), in: "default", flows: flows)
         let pending = flows.deletions.pending
         // Settings closes: nothing takes the Undo down.
         page = nil
 
         hand.advance(by: .seconds(119))
-        await flows.deletions.expire()
+        flows.deletions.expire()
         #expect(try await flows.deletions.undo(pending[0].id))
-        #expect(flows.flow("default")?.line("keep-clean") != nil)
+        #expect(flows.flow("default")?.line(Self.keepClean) != nil)
 
         hand.advance(by: .seconds(1))
-        await flows.deletions.expire()
+        flows.deletions.expire()
         #expect(!flows.deletions.holds(pending[1].id))
         #expect(try await !flows.deletions.undo(pending[1].id))
-        #expect(flows.flow("default")?.line("split-work") == nil)
-    }
-
-    @Test("A removed plugin keeps its copy for two minutes, past a later deletion; then the copy goes")
-    func pluginCopyGoesWithItsUndo() async throws {
-        let hand = HandClock()
-        let imports = FakeFlowImports([Self.teamPlugin()])
-        let flows = FlowsStore(
-            store: FakeFlowStore([Self.strictFlow]),
-            plugins: nil,
-            imports: imports,
-            dialect: flowDialect
-        )
-        flows.deletions.clock = hand.clock
-        await flows.start()
-        let page = FlowsPageState(reservedNames: flowDialect.reservedNames, dialect: flowDialect)
-
-        try await page.delete(.plugin("team"), in: "strict-review", flows: flows)
-        try await page.delete(.line("ctx"), in: "strict-review", flows: flows)
-        hand.advance(by: .seconds(60))
-        await flows.deletions.expire()
-        #expect(imports.removed.withLock { $0 }.isEmpty)
-        #expect(flows.importedPlugins.count == 1)
-
-        hand.advance(by: .seconds(60))
-        await flows.deletions.expire()
-        #expect(flows.deletions.pending.isEmpty)
-        #expect(imports.removed.withLock { $0 } == ["team-conventions"])
-        #expect(flows.importedPlugins.isEmpty)
-    }
-
-    @Test("A plugin's copy stays while an Undo of it runs, though another deletion of the plugin expires meanwhile")
-    func pluginCopyStaysDuringItsUndo() async throws {
-        let hand = HandClock()
-        let imports = FakeFlowImports([Self.teamPlugin()])
-        let other = Flow(
-            slug: "other",
-            name: "Other",
-            lines: [FlowLine(id: "team", title: "team-conventions", kind: .plugin(name: "team-conventions"))]
-        )
-        let store = FakeFlowStore([Self.strictFlow, other])
-        let flows = FlowsStore(store: store, plugins: nil, imports: imports, dialect: flowDialect)
-        flows.deletions.clock = hand.clock
-        await flows.start()
-        let page = FlowsPageState(reservedNames: flowDialect.reservedNames, dialect: flowDialect)
-
-        try await page.delete(.plugin("team"), in: "strict-review", flows: flows)
-        hand.advance(by: .seconds(60))
-        try await page.delete(.plugin("team"), in: "other", flows: flows)
-        let undone = try #require(flows.deletions.pending.last?.id)
-        store.duringRestore.withLock {
-            $0 = { [flows] in
-                hand.advance(by: .seconds(60))
-                await flows.deletions.expire()
-            }
-        }
-
-        #expect(try await flows.deletions.undo(undone))
-        #expect(flows.deletions.pending.isEmpty)
-        #expect(flows.flow("other")?.line("team") != nil)
-        #expect(imports.removed.withLock { $0 }.isEmpty)
-        #expect(flows.importedPlugins.count == 1)
+        #expect(flows.flow("default")?.line(Self.splitWork) == nil)
     }
 }

@@ -55,38 +55,13 @@ struct AppDataFileSamplesTests {
     ]
 
     private static let flowSamples: [DataFileSamples] = [
-        .of("flow-plugins--imported.json") { folder in
-            let importer = FlowPluginImporter(
-                folder: AppSupportFolder(url: folder),
-                git: TempRepository.client,
-                claudeHome: folder.appending(path: "home")
-            )
-            return await importer.sourcesFile
-        },
         .of("flow-approvals.json") { FlowApprovals.file($0.appending(path: FlowApprovals.fileName)) },
-        .of("flow-plugin-approvals.json") {
-            FlowApprovals.file($0.appending(path: FlowPluginImporter.approvalsName))
-        },
         .of("flow-history--authors.json") { FlowVersionAuthors.file(in: $0) },
         .of("flow-requests.json") { folder in
-            await FileFlowStore(folder: AppSupportFolder(url: folder), watcher: FakeFileWatcher()).requestsFile.file
+            await FileFlowStore(folder: AppSupportFolder(url: folder), watcher: FakeFileWatcher(), oldFlows: nil)
+                .requestsFile.file
         },
         .of("flow-activity.json") { FlowActivity.file(in: AppSupportFolder(url: $0)) },
-        .of(
-            "flows--flow.json",
-            file: { folder -> VersionedFile<JSONValue> in
-                VersionedFile(
-                    url: folder.appending(path: FlowFile.manifestName),
-                    versions: FileFlowStore.ManifestVersions.self,
-                    stamp: .implied
-                )
-            },
-            write: { manifest, file in
-                try file.keepOlderCopy()
-                let parsed = try FlowFile.parseManifest(JSONEncoder().encode(manifest), reserved: [])
-                try FlowFile.serialize(parsed).write(to: file.url)
-            }
-        ),
     ]
 
     private static let automationSamples: [DataFileSamples] = [
@@ -113,6 +88,34 @@ struct AppDataFileSamplesTests {
     @Test("The app's flow files of released Drakkars read and are written back the same", arguments: flowSamples)
     func flows(_ samples: DataFileSamples) async throws {
         try await samples.check(in: Self.fixtures)
+    }
+
+    /// Its lines were other files, so the file is no version of today's `flow.json`: the whole folder is taken over.
+    @Test("The flow.json of a released Drakkar is taken over with its folder, which stays in the history as it was")
+    func oldFlow() async throws {
+        let sample = try Data(contentsOf: Self.fixtures.appending(path: "v0.4.0/flows--flow.json"))
+        let temp = try TempFolder()
+        try temp.write("---\nkind: rule\ntitle: Tests\n---\n\nRun the tests.\n", to: "flows/default/tests.md")
+        let file = temp.url.appending(path: "flows/default/\(FlowFile.manifestName)")
+        try sample.write(to: file)
+        let folder = AppSupportFolder(url: temp.url)
+        let store = FileFlowStore(folder: folder, watcher: FakeFileWatcher(), oldFlows: ClaudeOldFlows())
+        let flow = try #require(await store.load().flow("default"))
+        #expect(flow.name == "Default" && flow.lines.map(\.id) == ["rules/tests.md"])
+        #expect(flow.groups == [FlowGroup(id: "strict", name: "Strict", about: "Only for releases.", enabled: false)])
+
+        let written = try Data(contentsOf: file)
+        #expect(try JSONDecoder().decode(JSONValue.self, from: written)["version"] == 2)
+        let again = FileFlowStore(folder: folder, watcher: FakeFileWatcher(), oldFlows: ClaudeOldFlows())
+        #expect(await again.load().flow("default") == flow)
+        #expect(try Data(contentsOf: file) == written)
+
+        let history = temp.url.appending(path: "flow-history/default", directoryHint: .isDirectory)
+        let kept = try FileManager.default.contentsOfDirectory(atPath: history.path(percentEncoded: false))
+            .filter { $0.hasPrefix(".folder-") }
+        #expect(kept.count == 1)
+        let old = history.appending(path: "\(kept.first ?? "")/\(FlowFile.manifestName)")
+        #expect(try Data(contentsOf: old) == sample)
     }
 
     @Test(

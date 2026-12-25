@@ -1113,64 +1113,54 @@ extension SiteShotsScenario {
 
     // MARK: - Flows
 
-    /// The set of the default flow and the check selected in the picture.
-    static let testsSet = FlowSet(id: "tests", name: "Tests", about: "Keep the suite green")
+    /// The set of the default flow and the hook selected in the picture.
+    static let testsSet = FlowGroup(id: "tests", name: "Tests", about: "Keep the suite green")
     static let finishCheck = "Run the tests"
 
-    /// The lines of the default flow: the set Tests with a rule and a check before finishing, and a rule, a skill
-    /// and a role outside it.
+    /// The lines of the default flow: the set Tests with a rule and a hook before finishing, and a rule, a skill
+    /// and a subagent outside it.
     static let flowLines: [FlowLine] = [
         FlowLine(
-            id: "test-every-endpoint",
+            FlowPlace(kind: .rule, name: "test-every-endpoint"),
             title: "Test every endpoint",
-            set: testsSet.id,
+            group: testsSet.id,
             about: "A test that calls it over HTTP",
-            kind: .rule(
-                text: "Each endpoint in bookmarks/app.py has a test in tests/test_app.py that calls it over HTTP."
-            )
+            text: "Each endpoint in bookmarks/app.py has a test in tests/test_app.py that calls it over HTTP.\n"
         ),
-        FlowLine(
-            id: "run-the-tests",
-            title: finishCheck,
-            set: testsSet.id,
+        FlowsHarnessFixture.hook(
+            "run-the-tests",
+            finishCheck,
+            group: testsSet.id,
             about: "The suite passes before claude says done",
-            kind: .finishCheck(
-                FlowFinishCheck(
-                    action: .command("python3 -m unittest -q"),
-                    timeLimit: .seconds(300)
+            at: "Stop",
+            command: #"sh "${CLAUDE_PLUGIN_ROOT}/hooks/run-the-tests/check.sh""#,
+            files: [
+                FlowLineFile(
+                    path: "check.sh",
+                    data: Data("#!/bin/sh\npython3 -m unittest -q >&2 || exit 2\n".utf8)
                 )
-            )
+            ]
         ),
         FlowLine(
-            id: "standard-library-only",
+            FlowPlace(kind: .rule, name: "standard-library-only"),
             title: "Standard library only",
             about: "No new dependencies without asking",
-            kind: .rule(text: "The API runs on the Python standard library alone: ask before adding a dependency.")
+            text: "The API runs on the Python standard library alone: ask before adding a dependency.\n"
         ),
         FlowLine(
-            id: "curl-examples",
+            FlowPlace(kind: .skill, name: "curl-examples"),
             title: "curl examples",
             about: "How the README shows an endpoint",
-            kind: .skill(
-                FlowSkill(
-                    name: "curl-examples",
-                    when: "Documenting an endpoint in README.md",
-                    body: "Show each endpoint with one `curl` line against `localhost:8000` and the answer under it."
-                )
-            )
+            text: "---\nname: curl-examples\ndescription: Documenting an endpoint in README.md\n---\n\n"
+                + "Show each endpoint with one `curl` line against `localhost:8000` and the answer under it.\n"
         ),
         FlowLine(
-            id: "reviewer",
+            FlowPlace(agent: .claude, kind: .subagent, name: "reviewer"),
             title: "Reviewer",
             about: "A second look before a merge",
-            kind: .role(
-                FlowRole(
-                    callItFor: "A second look at a change before it is merged",
-                    instructions: "Read the diff against main. List what breaks the API or its tests, nothing else.",
-                    model: .sonnet,
-                    access: .readOnly
-                )
-            )
+            text: "---\nname: reviewer\ndescription: A second look at a change before it is merged\nmodel: sonnet\n"
+                + "tools: Read, Grep, Glob\n---\n\n"
+                + "Read the diff against main. List what breaks the API or its tests, nothing else.\n"
         ),
     ]
 
@@ -1183,7 +1173,7 @@ extension SiteShotsScenario {
                 slug = try await flows.createFlow(named: "Default")
                 await flows.setDefaultFlow(slug)
             }
-            try await flows.saveSet(testsSet, in: slug)
+            try await flows.saveGroup(testsSet, in: slug)
             for line in flowLines { try await flows.saveLine(line, in: slug, approvedByUser: true) }
         }
     }

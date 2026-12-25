@@ -7,40 +7,46 @@ import DrakkarState
 import DrakkarUI
 import Foundation
 
-/// Settings › Flows on the tree: Allow a check that runs a command, and one whose command is taller than the window
-/// with the tree, its name, its text and footer in sight, move it into a set, delete the set
+/// Settings › Flows on the tree: Allow hooks with the script they run, one taller than the window with the tree, the
+/// name and footer in sight, move a hook into a set, delete the set
 /// from its right-click menu and Undo; a skill's row shows its form alone and a file its text alone; edit a file of a
 /// skill and delete it with Undo; New file from a skill's menu, whose name stays in the tree with the reason on a taken
 /// one, and from a folder's; a folder collapses with its file still shown; the arrows and ↵ in the tree; an earlier version from a file's History;
 /// the border above a line's text, its height the same for every line until a double click; ⌥⌘P through a rule's
-/// Markdown modes, no switch on a check; a check with `block: once` says why it does not run until Block once is cleared;
+/// Markdown modes, no switch on `hook.json`; a flow of the format before comes over, its check with `block: once` off
+/// with the reason until it is turned on;
 /// Add to of a set's menu, a submenu without Set, puts a rule into the set, and
 /// the Add button, with the set selected, at the top level; New flow, with no dialog, whose Projects… says a project
 /// adds it to Default.
 ///
-/// A set's lines live in `flows/<flow>/<set>/`, the others at the root of the flow's folder; the
-/// approval is kept in `flow-approvals.json`, apart from the files, so moving a line between
-/// folders neither allows nor withdraws it (skill `architecture`, `claude-code.md`, Flows). A deleted
+/// A set is only told in `flow.json`; the approval is kept in `flow-approvals.json`, apart from the files, so moving a
+/// line into a set neither allows nor withdraws it (skill `architecture`, `flows.md`). A deleted
 /// file of a skill goes to the Trash, the scenario's own under its root.
 enum FlowSetsScenario {
     static let slug = "strict"
     static let flowName = "Strict review"
     static let setName = "Review"
     static let setID = "review"
-    static let check = "run-tests"
+    static let check = "claude/hooks/run-tests"
     static let checkTitle = "Run tests"
-    static let longCheck = "lint-comments"
+    static let longCheck = "claude/hooks/lint-comments"
     static let longCheckTitle = "Lint comments"
+    static let script = "check.sh"
+    static let scriptText = "#!/bin/sh\nswift test >&2 || exit 2\n"
     /// Far taller than the window, with lines that wrap.
-    static let longCommand = (1...200).map { step in
-        step.isMultiple(of: 20)
-            ? "echo 'step \(step): " + String(repeating: "a line long enough to wrap in the box ", count: 6) + "'"
-            : "echo 'step \(step)'"
-    }.joined(separator: "\n")
-    static let rule = "keep-tidy"
+    static let longScript =
+        "#!/bin/sh\n"
+        + (1...200).map { step in
+            step.isMultiple(of: 20)
+                ? "echo 'step \(step): " + String(repeating: "a line long enough to wrap in the box ", count: 6) + "'"
+                : "echo 'step \(step)'"
+        }.joined(separator: "\n")
+    static let rule = "rules/keep-tidy.md"
     static let ruleTitle = "Keep tidy"
     static let ruleText = "Remove what you no longer use."
-    static let skill = "notes"
+    static let otherRuleTitle = "Small commits"
+    static let skill = "skills/notes"
+    static let skillText = "SKILL.md"
     static let skillFile = "template.md"
     static let skillFolder = "references"
     static let folderFile = "references/format.md"
@@ -50,7 +56,7 @@ enum FlowSetsScenario {
     /// The titles of the Undo notices in the Settings window's stack.
     static let setDeleted = "Deleted the set “\(setName)”; its lines stay"
     static let fileDeleted = "Deleted \(skillFile)"
-    static let takenReason = "the skill already has \(skillFile)"
+    static let takenReason = "the folder already has \(skillFile)"
     static let freeName = "draft.md"
     static let edgeDrag: CGFloat = 30
 
@@ -89,20 +95,20 @@ enum FlowSetsScenario {
             "Sources/DrakkarServices/Flows/",
             "Sources/DrakkarUI/Welcome/",
         ).adding(Scenarios.notices),
-        summary: "Settings › Flows: Allow a check, one with a command taller than the window, move it into the set "
+        summary: "Settings › Flows: Allow a hook, one with a script taller than the window, move it into the set "
             + "Review, delete the set and Undo; "
-            + "a skill's form and its files; edit a file, delete it and Undo; files move, the Allow stays; New file "
+            + "a skill's form and its files; edit a file, delete it and Undo; the Allow stays; New file "
             + "with a taken name and in a folder; a folder collapses; the arrows and ↵; a file's History; the border above a line's "
-            + "text; ⌥⌘P through a rule's Markdown modes, no switch on a check; Block once cleared from a check that has it; "
+            + "text; ⌥⌘P through a rule's Markdown modes, no switch on hook.json; a flow of the format before comes over, its check with Block once off; "
             + "Add to of a set's menu adds into the set, "
             + "+ Add at the top level with the set selected; New flow, adding to Default"
     ) { s in
         let support = s.root.url.appending(path: "support", directoryHint: .isDirectory)
         let folder = support.appending(path: "flows/\(slug)", directoryHint: .isDirectory)
         try await s.prepare(
-            "Write the flow Strict review: the set Review with a rule, a check that runs swift test, a skill with a file"
+            "Write the flow Strict review: the set Review with a rule, a hook that runs swift test, a skill with a file"
         ) {
-            try writeFlow(in: folder)
+            FlowsHarnessFixture.write(strict, into: folder.deletingLastPathComponent())
         }
         let flows = s.app.store.flows
         let settings = try await openFlows(s)
@@ -135,13 +141,12 @@ enum FlowSetsScenario {
             try s.user.press(try s.ui.accessibleButton(checkTitle, in: settings))
         } expect: {
             _ = try s.ui.accessibleButton("Allow", in: settings)
-            // The command under Added, and when it runs under the group.
             let box = s.ui.texts(after: "Added", count: 2, in: settings)
-            try ScenarioCheckFailure.requireEqual(box.first, "swift test", "the command under Added")
-            try s.check(
-                box.last?.hasPrefix("Runs ") == true,
-                "when it runs under it",
-                got: box.joined(separator: " | ")
+            try s.check(box.first?.hasPrefix("hook.json\n") == true, "hook.json under Added", got: box.first ?? "")
+            try ScenarioCheckFailure.requireEqual(
+                box.last,
+                "\(script) (executable)\n\(scriptText)",
+                "the script it runs under it"
             )
         }
         await s.shot("waiting", of: settings)
@@ -158,7 +163,6 @@ enum FlowSetsScenario {
                 got: "a row waits"
             )
             allowed = try requireApproval(of: try line(check, flows: flows), support: support, s: s)
-            try requireFile(folder.appending(path: "\(check).md"), s: s)
             let field = try s.ui.accessibleButton("Set", in: settings)
             try s.check(field.value == "None", "Set: None", got: field.value ?? "")
         }
@@ -176,9 +180,8 @@ enum FlowSetsScenario {
             try s.user.press(try s.found(choices.last, "\(setName) in the list"))
         } expect: {
             let moved = try line(check, flows: flows)
-            try ScenarioCheckFailure.requireEqual(moved.set, setID, "the set of \(checkTitle)")
-            try requireFile(folder.appending(path: "\(setID)/\(check).md"), s: s)
-            try requireNoFile(folder.appending(path: "\(check).md"), s: s)
+            try ScenarioCheckFailure.requireEqual(moved.group, setID, "the set of \(checkTitle)")
+            try requireFile(folder.appending(path: moved.place.mainPath), s: s)
             try ScenarioCheckFailure.requireEqual(
                 try requireApproval(of: moved, support: support, s: s),
                 approval,
@@ -203,13 +206,12 @@ enum FlowSetsScenario {
             try s.user.press(try s.ui.accessibleButton("Delete set", in: settings))
         } expect: {
             let flow = try strictFlow(flows)
-            try s.check(flow.sets.isEmpty, "no set left", got: flow.sets.map(\.name).joined(separator: ", "))
+            try s.check(flow.groups.isEmpty, "no set left", got: flow.groups.map(\.name).joined(separator: ", "))
             for id in [check, rule] {
                 let kept = try line(id, flows: flows)
-                try s.check(kept.set == nil, "\(id) kept, in no set", got: kept.set ?? "")
-                try requireFile(folder.appending(path: "\(id).md"), s: s)
+                try s.check(kept.group == nil, "\(id) kept, in no set", got: kept.group ?? "")
+                try requireFile(folder.appending(path: id), s: s)
             }
-            try requireNoFile(folder.appending(path: setID, directoryHint: .isDirectory), s: s)
             try ScenarioCheckFailure.requireEqual(
                 try requireApproval(of: try line(check, flows: flows), support: support, s: s),
                 approval,
@@ -225,10 +227,9 @@ enum FlowSetsScenario {
             try s.user.press(try s.ui.button("Undo", in: settings, inside: notice))
         } expect: {
             let flow = try strictFlow(flows)
-            try ScenarioCheckFailure.requireEqual(flow.sets.map(\.id), [setID], "the sets")
+            try ScenarioCheckFailure.requireEqual(flow.groups.map(\.id), [setID], "the sets")
             for id in [check, rule] {
-                try ScenarioCheckFailure.requireEqual(try line(id, flows: flows).set, setID, "the set of \(id)")
-                try requireFile(folder.appending(path: "\(setID)/\(id).md"), s: s)
+                try ScenarioCheckFailure.requireEqual(try line(id, flows: flows).group, setID, "the set of \(id)")
             }
             try ScenarioCheckFailure.requireEqual(
                 try requireApproval(of: try line(check, flows: flows), support: support, s: s),
@@ -247,10 +248,10 @@ enum FlowSetsScenario {
         try await bringBackVersion(s, settings: settings, folder: folder)
         try await dragBorder(s, settings: settings)
         try await previewRule(s, settings: settings)
-        try await blockOnce(s, settings: settings, folder: folder)
         try await addIntoSet(s, settings: settings)
         try await addAtTop(s, settings: settings)
         try await newFlow(s, settings: settings)
+        try await takeOverOldFlow(s, settings: settings, support: support)
     }
 
     /// Opens Settings › Flows from the Welcome window with ⌘,.
@@ -285,16 +286,20 @@ enum FlowSetsScenario {
         return settings
     }
 
-    /// A check whose command is taller than the window: its Allow box scrolls the command inside, and the tree, the
-    /// name, Allow, the text and the footer all stay in the window.
+    /// A hook whose script is taller than the window: its Allow box scrolls the script inside, and the tree, the
+    /// name, Allow and the footer all stay in the window.
     private static func allowLongCommand(_ s: ScenarioContext, settings: NSWindow) async throws {
         let flows = s.app.store.flows
         try await s.step("Click \(longCheckTitle) in the tree") {
             try s.user.press(try s.ui.accessibleButton(longCheckTitle, in: settings))
         } expect: {
             try s.requireRow(longCheckTitle, isLit: true, in: settings)
-            let box = s.ui.texts(after: "Added", count: 1, in: settings)
-            try ScenarioCheckFailure.requireEqual(box.first, longCommand, "the whole command under Added")
+            let box = s.ui.texts(after: "Added", count: 2, in: settings)
+            try ScenarioCheckFailure.requireEqual(
+                box.last,
+                "\(script) (executable)\n\(longScript)",
+                "the whole script under Added"
+            )
         }
         await s.shot("waiting-long", of: settings)
 
@@ -305,11 +310,6 @@ enum FlowSetsScenario {
             }
             let name = s.ui.accessibleElements(in: settings).first { $0.name == "Name" }
             try requireInWindow(try s.found(name, "the field Name"), settings: settings, s: s)
-            let editor = try codeEditor(in: settings, s: s)
-            try ScenarioCheckFailure.requireEqual(editor.string, longCommand, "the editor's text")
-            let scroll = try s.found(editor.enclosingScrollView, "the editor's scroll view")
-            try s.check(UIProbe.isOnScreen(scroll), "the editor on screen", got: "\(scroll.visibleRect)")
-            try requireInWindow(scroll, settings: settings, s: s)
         }
 
         try await s.step("Click Allow") {
@@ -331,13 +331,6 @@ enum FlowSetsScenario {
         try s.check(content.contains(frame), "\(element.description) in the window \(content)", got: "\(frame)")
     }
 
-    /// Fails unless all of `view` is inside the content of `settings`.
-    private static func requireInWindow(_ view: NSView, settings: NSWindow, s: ScenarioContext) throws {
-        let frame = view.convert(view.bounds, to: nil)
-        let content = settings.contentLayoutRect.insetBy(dx: -0.5, dy: -0.5)
-        try s.check(content.contains(frame), "\(UIProbe.name(of: view)) in the window \(content)", got: "\(frame)")
-    }
-
     /// Shows the skill's form, opens its file, types into it, deletes it from its row's menu and brings it back.
     private static func editAndDeleteFile(_ s: ScenarioContext, settings: NSWindow, folder: URL) async throws {
         let flows = s.app.store.flows
@@ -351,7 +344,7 @@ enum FlowSetsScenario {
         try await s.step("Click the chevron of Notes") {
             try s.user.press(try s.treeChevron(ofRow: "Notes", in: settings))
         } expect: {
-            for row in [FlowFile.skillFileName, skillFolder, folderFile, skillFile] {
+            for row in [skillText, skillFolder, folderFile, skillFile] {
                 _ = try s.ui.accessibleButton(row, in: settings)
             }
             try s.requireRow("Notes", isLit: true, in: settings)
@@ -384,7 +377,7 @@ enum FlowSetsScenario {
         }
 
         try await s.step("Click SKILL.md in the tree") {
-            try s.user.press(try s.ui.accessibleButton(FlowFile.skillFileName, in: settings))
+            try s.user.press(try s.ui.accessibleButton(skillText, in: settings))
         } expect: {
             let text = try String(contentsOf: file, encoding: .utf8)
             try s.check(text.hasPrefix(typed), "\(skillFile) saved with “\(typed)”", got: text)
@@ -613,14 +606,14 @@ enum FlowSetsScenario {
         try await s.step("Press ← on Notes") {
             s.user.postKey(String(Arrow.left), [], in: settings)
         } expect: {
-            try s.requireNoRow(FlowFile.skillFileName, in: settings)
+            try s.requireNoRow(skillText, in: settings)
             try s.requireRow("Notes", isLit: true, in: settings)
         }
 
         try await s.step("Press ↵ on Notes") {
             s.user.postKey("\r", [], in: settings)
         } expect: {
-            _ = try s.ui.accessibleButton(FlowFile.skillFileName, in: settings)
+            _ = try s.ui.accessibleButton(skillText, in: settings)
             try s.requireRow("Notes", isLit: true, in: settings)
         }
 
@@ -686,8 +679,8 @@ enum FlowSetsScenario {
             ruleHead = try aboutTop(in: settings, s: s)
         }
 
-        try await s.step("Click \(checkTitle) in the tree") {
-            try s.user.press(try s.ui.accessibleButton(checkTitle, in: settings))
+        try await s.step("Click \(otherRuleTitle) in the tree") {
+            try s.user.press(try s.ui.accessibleButton(otherRuleTitle, in: settings))
         } expect: {
             _ = try edge(in: settings, s: s)
             let head = try aboutTop(in: settings, s: s)
@@ -713,10 +706,10 @@ enum FlowSetsScenario {
             try requireBorder(at: start + edgeDrag, in: settings, s: s)
         }
 
-        try await s.step("Click \(checkTitle) in the tree") {
-            try s.user.press(try s.ui.accessibleButton(checkTitle, in: settings))
+        try await s.step("Click \(otherRuleTitle) in the tree") {
+            try s.user.press(try s.ui.accessibleButton(otherRuleTitle, in: settings))
         } expect: {
-            try s.requireRow(checkTitle, isLit: true, in: settings)
+            try s.requireRow(otherRuleTitle, isLit: true, in: settings)
             try requireBorder(at: start + edgeDrag, in: settings, s: s)
         }
 
@@ -742,7 +735,7 @@ enum FlowSetsScenario {
         }
     }
 
-    /// ⌥⌘P takes a rule through its modes with the keyboard out of the editor; the check next to it shows no switch.
+    /// ⌥⌘P takes a rule through its modes with the keyboard out of the editor; `hook.json` shows no switch.
     private static func previewRule(_ s: ScenarioContext, settings: NSWindow) async throws {
         try await s.step("Click \(ruleTitle) in the tree") {
             try s.user.press(try s.ui.accessibleButton(ruleTitle, in: settings))
@@ -772,50 +765,83 @@ enum FlowSetsScenario {
         }
         await s.shot("rule-editor", of: settings)
 
-        try await s.step("Click \(checkTitle) in the tree") {
-            try s.user.press(try s.ui.accessibleButton(checkTitle, in: settings))
+        try await s.step("Click the chevron of \(checkTitle)") {
+            try s.user.press(try s.treeChevron(ofRow: checkTitle, in: settings))
+        } expect: {
+            _ = try s.ui.accessibleButton("hook.json", in: settings)
+            _ = try s.ui.accessibleButton(script, in: settings)
+        }
+        try await s.step("Click hook.json in the tree") {
+            try s.user.press(try s.ui.accessibleButton("hook.json", in: settings))
         } expect: {
             let editor = try codeEditor(in: settings, s: s)
-            try s.check(editor.string.contains("swift test"), "the check's command", got: editor.string)
+            try s.check(editor.string.contains("PostToolUse"), "the hook as Claude Code reads it", got: editor.string)
             try s.requireNoMarkdownSwitch(in: settings)
         }
-        await s.shot("check-no-switch", of: settings)
+        await s.shot("hook-no-switch", of: settings)
     }
 
-    /// A check with `block: once` in its file does not run and says why; clearing Block once takes the key out.
-    private static func blockOnce(_ s: ScenarioContext, settings: NSWindow, folder: URL) async throws {
-        let file = folder.appending(path: "\(setID)/\(check).md")
-        let note = "Doesn’t run: Claude has no “Block once”."
-        try await s.prepare("The file of \(checkTitle) has block: once, as an earlier Drakkar wrote it") {
-            let text = try String(contentsOf: file, encoding: .utf8)
-            try Data(text.replacing("kind: tool-check\n", with: "kind: tool-check\nblock: once\n").utf8).write(to: file)
-        }
-        try await s.step("Look at \(checkTitle)") {
-        } expect: {
-            _ = try blockOnceBox(in: settings, s: s)
-            try s.check(s.ui.showsText(startingWith: note, in: settings), "why it doesn’t run", got: "no “\(note)”")
-            let flow = try s.found(s.app.store.flows.flow(slug), "the flow \(slug)")
-            let line = try line(check, flows: s.app.store.flows)
-            try s.check(!flow.isActive(line), "\(checkTitle) not running", got: "running")
-        }
-        await s.shot("block-once", of: settings)
+    /// A flow of the format before, put into `flows/`: it comes over into files, the old folder whole in the history; its
+    /// check with `block: once` is off and says why, until it is turned on.
+    private static func takeOverOldFlow(_ s: ScenarioContext, settings: NSWindow, support: URL) async throws {
+        let flows = s.app.store.flows
+        let folder = support.appending(path: "flows/older", directoryHint: .isDirectory)
+        let gate = "claude/hooks/gate"
+        try await s.prepare("Put a flow of the format before into flows/: a check with block: once") {
+            let old = support.appending(path: "older", directoryHint: .isDirectory)
+            try FileManager.default.createDirectory(at: old, withIntermediateDirectories: true)
+            try Data(#"{"lines": ["gate"], "name": "Older"}"#.utf8).write(to: old.appending(path: "flow.json"))
+            let check = """
+                ---
+                kind: tool-check
+                title: Gate
+                timing: before
+                tools: Edit, Write
+                action: command
+                block: once
+                ---
 
-        try await s.step("Clear Block once") {
-            try s.user.press(try blockOnceBox(in: settings, s: s))
+                exit 1
+
+                """
+            try Data(check.utf8).write(to: old.appending(path: "gate.md"))
+            try FileManager.default.moveItem(at: old, to: folder)
+        }
+        try await s.step("Click the flow select") {
+            try s.user.press(try s.ui.accessibleButton("Flow", in: settings))
         } expect: {
-            let text = try String(contentsOf: file, encoding: .utf8)
-            try s.check(!text.contains("block:"), "no block in \(relative(file))", got: text)
+            _ = try s.ui.accessibleButton("Older", in: settings)
+        }
+        let note = "Turned off: it stopped the agent once for each objection"
+        try await s.step("Choose Older") {
+            try s.user.press(try s.ui.accessibleButton("Older", in: settings))
+        } expect: {
+            let line = try s.found(flows.flow("older")?.line(gate), "the check as \(gate)")
+            try s.check(!line.enabled, "it off", got: "on")
+            try s.check(s.ui.showsText(startingWith: note, in: settings), "why it is off", got: "no “\(note)”")
+            for path in ["hook.json", "check.sh", "run.sh"] {
+                try requireFile(folder.appending(path: "\(gate)/\(path)"), s: s)
+            }
+            try requireNoFile(folder.appending(path: "gate.md"), s: s)
+            let history = support.appending(path: "flow-history/older", directoryHint: .isDirectory)
+            let kept = try FileManager.default.contentsOfDirectory(atPath: history.path(percentEncoded: false))
+            let whole = try s.found(kept.first { $0.hasPrefix(".folder-") }, "the old folder in the history")
+            try requireFile(history.appending(path: "\(whole)/gate.md"), s: s)
+        }
+        await s.shot("taken-over", of: settings)
+
+        try await s.step("Click Allow") {
+            try s.user.press(try s.ui.accessibleButton("Allow", in: settings))
+        } expect: {
+            try s.check(!flows.isAwaitingApproval(gate, in: "older"), "it allowed", got: "still waiting")
+        }
+        try await s.step("Turn it on") {
+            let box = s.ui.accessibleElements(in: settings).first { $0.role == .checkBox }
+            try s.user.press(try s.found(box, "its checkbox"))
+        } expect: {
+            try s.check(flows.flow("older")?.line(gate)?.enabled == true, "it on", got: "off")
             try s.check(!s.ui.showsText(startingWith: note, in: settings), "the note gone", got: "still there")
-            let left = s.ui.accessibleElements(in: settings).contains { $0.name == "Block once" }
-            try s.check(!left, "no Block once in a check without it", got: "there is one")
         }
-    }
-
-    /// The Block once checkbox of the selected line.
-    private static func blockOnceBox(in window: NSWindow, s: ScenarioContext) throws(ScenarioCheckFailure)
-        -> AccessibleElement
-    {
-        try s.found(s.ui.accessibleElements(in: window).first { $0.name == "Block once" }, "the Block once checkbox")
     }
 
     /// Add to of a set's menu opens the kinds of + Add beside it, without Set; the rule picked there goes into the set.
@@ -831,12 +857,9 @@ enum FlowSetsScenario {
             setsBefore = s.ui.accessibleButtons("Set", in: settings).count
             try s.user.press(try s.ui.accessibleButton("Add to \(setName)", in: settings))
         } expect: {
-            for item in ["Rule", "Rule when it fits", "Skill", "Role", "Hook"] {
+            for item in ["Rule", "Skill", "Subagent", "Hook"] {
                 _ = try s.ui.accessibleButton(item, in: settings)
             }
-            // A role's finish line lives in its role's set.
-            let finish = "Command when it finishes"
-            try s.check(s.ui.accessibleButtons(finish, in: settings).isEmpty, "no \(finish)", got: "there is one")
             // Sets hold no sets: no Set besides the line's field.
             try ScenarioCheckFailure.requireEqual(
                 s.ui.accessibleButtons("Set", in: settings).count,
@@ -870,7 +893,6 @@ enum FlowSetsScenario {
             try s.check(s.ui.showsText(head, in: settings), "the head \(head)", got: "not there")
             _ = try s.ui.accessibleButton("Rule", in: settings)
             try s.check(s.ui.accessibleButtons("Set", in: settings).count == 1, "Set in the menu", got: "not there")
-            _ = try s.ui.accessibleButton("Command when it finishes", in: settings)
         }
         await s.shot("add-menu-set-selected", of: settings)
 
@@ -944,7 +966,7 @@ enum FlowSetsScenario {
     /// Fails unless a skill's form shows, with no text under it.
     private static func requireSkillForm(in window: NSWindow, s: ScenarioContext) throws {
         _ = try s.ui.accessibleButton("Set", in: window)
-        try s.check(s.ui.showsText("Loads when", in: window), "the field Loads when", got: "not there")
+        try s.check(s.ui.showsText("Kind", in: window), "the row Kind", got: "not there")
         try s.requireNoMarkdownSwitch(in: window)
         let handles = s.ui.views(in: window).compactMap { $0 as? DividerHandle }
         try s.check(handles.isEmpty, "no border over a text", got: "\(handles.count)")
@@ -994,77 +1016,46 @@ enum FlowSetsScenario {
 
     private static let templateText = "## Features\n\n## Fixes\n"
 
-    /// The flow on disk before Drakkar reads it: the set Review holding a rule in its folder, a check
-    /// that runs a command at the root, and a skill folder with a template, as a user writes them by hand.
-    private static func writeFlow(in folder: URL) throws {
-        for sub in [setID, skill, "\(skill)/\(skillFolder)"] {
-            try FileManager.default.createDirectory(
-                at: folder.appending(path: sub, directoryHint: .isDirectory),
-                withIntermediateDirectories: true
-            )
-        }
-        let manifest = """
-            {"lines": ["\(rule)", "\(check)", "\(skill)", "\(longCheck)"], "name": "\(flowName)",
-             "sets": [{"about": "Checks before claude says done", "enabled": true, "id": "\(setID)", "name": "\(setName)"}]}
-
-            """
-        let ruleFile = """
-            ---
-            kind: rule
-            title: Keep tidy
-            enabled: true
-            set: \(setID)
-            ---
-
-            Remove what you no longer use.
-
-            """
-        let checkFile = """
-            ---
-            kind: tool-check
-            title: \(checkTitle)
-            enabled: true
-            about: Runs the tests after edits
-            timing: after
-            tools: Edit, Write
-            action: command
-            ---
-
-            swift test
-
-            """
-        let longCheckFile = """
-            ---
-            kind: tool-check
-            title: \(longCheckTitle)
-            enabled: true
-            timing: before
-            tools: Edit, Write
-            action: command
-            ---
-
-            \(longCommand)
-
-            """
-        let skillText = """
-            ---
-            kind: skill
-            title: Notes
-            enabled: true
-            when: Writing release notes
-            ---
-
-            Fill the template.
-
-            """
-        try Data(manifest.utf8).write(to: folder.appending(path: FlowFile.manifestName))
-        try Data(ruleFile.utf8).write(to: folder.appending(path: "\(setID)/\(rule).md"))
-        try Data(checkFile.utf8).write(to: folder.appending(path: "\(check).md"))
-        try Data(longCheckFile.utf8).write(to: folder.appending(path: "\(longCheck).md"))
-        try Data(skillText.utf8).write(to: folder.appending(path: "\(skill)/\(FlowFile.skillFileName)"))
-        try Data(templateText.utf8).write(to: folder.appending(path: "\(skill)/\(skillFile)"))
-        try Data(folderFileText.utf8).write(to: folder.appending(path: "\(skill)/\(folderFile)"))
-    }
+    private static let strict = Flow(
+        slug: slug,
+        name: flowName,
+        lines: [
+            FlowLine(
+                FlowPlace(kind: .rule, name: "keep-tidy"),
+                title: ruleTitle,
+                group: setID,
+                text: ruleText + "\n"
+            ),
+            FlowLine(FlowPlace(kind: .rule, name: "small-commits"), title: otherRuleTitle, text: "One change each.\n"),
+            FlowsHarnessFixture.hook(
+                "run-tests",
+                checkTitle,
+                about: "Runs the tests after edits",
+                at: "PostToolUse",
+                matcher: "Edit|Write",
+                command: #""${CLAUDE_PLUGIN_ROOT}/hooks/run-tests/check.sh""#,
+                files: [FlowLineFile(path: script, data: Data(scriptText.utf8))]
+            ),
+            FlowLine(
+                FlowPlace(kind: .skill, name: "notes"),
+                title: "Notes",
+                text: "---\nname: notes\ndescription: Writing release notes\n---\n\nFill the template.\n",
+                files: [
+                    FlowLineFile(path: folderFile, data: Data(folderFileText.utf8)),
+                    FlowLineFile(path: skillFile, data: Data(templateText.utf8)),
+                ]
+            ),
+            FlowsHarnessFixture.hook(
+                "lint-comments",
+                longCheckTitle,
+                at: "PreToolUse",
+                matcher: "Edit|Write",
+                command: #""${CLAUDE_PLUGIN_ROOT}/hooks/lint-comments/check.sh""#,
+                files: [FlowLineFile(path: script, data: Data(longScript.utf8))]
+            ),
+        ],
+        groups: [FlowGroup(id: setID, name: setName, about: "Checks before claude says done")]
+    )
 
     private static func strictFlow(_ flows: FlowsStore) throws(ScenarioCheckFailure) -> Flow {
         guard let flow = flows.flows.first(where: { $0.slug == slug }) else {

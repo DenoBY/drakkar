@@ -43,7 +43,9 @@ enum FlowSessionsScenario {
         let open = try await run.edit("notes-1.txt", refusedBy: "first rule")
 
         try await s.prepare("The check is changed to the second rule") {
-            try await flows.saveLine(check("before-edits", "second rule"), in: slug, approvedByUser: true)
+            let shown = try s.found(flows.flow(slug)?.lines.first, "the check")
+            let script = try s.found(check("before-edits", "second rule").files.first, "its script")
+            try await flows.saveFile(script.path, data: script.data, of: shown, in: slug)
         }
         try await run.compare(open, file: "notes-2.txt", newTab: "second rule")
 
@@ -55,7 +57,7 @@ enum FlowSessionsScenario {
         try await run.compare(open, file: "notes-3.txt", newTab: nil)
 
         try await s.prepare("The check is another file, renamed") {
-            _ = try await flows.deleteLine("before-edits", in: slug)
+            _ = try await flows.deleteLine(check("before-edits", "").id, in: slug)
             try await flows.saveLine(check("renamed", "third rule"), in: slug, approvedByUser: true)
         }
         try await run.compare(open, file: "notes-4.txt", newTab: "third rule")
@@ -67,14 +69,15 @@ enum FlowSessionsScenario {
         await s.shot("open-session", of: window)
     }
 
-    private static func check(_ id: String, _ rule: String) -> FlowLine {
-        FlowLine(
-            id: id,
-            title: "Before edits",
+    private static func check(_ name: String, _ rule: String) -> FlowLine {
+        FlowsHarnessFixture.hook(
+            name,
+            "Before edits",
             about: "Refuses every edit",
-            kind: .toolCheck(
-                FlowToolCheck(timing: .before, tools: "Edit, Write", action: .command("echo \(rule); exit 1"))
-            )
+            at: "PreToolUse",
+            matcher: "Edit|Write",
+            command: #"sh "${CLAUDE_PLUGIN_ROOT}/hooks/\#(name)/check.sh""#,
+            files: [FlowLineFile(path: "check.sh", data: Data("#!/bin/sh\necho \(rule) >&2\nexit 2\n".utf8))]
         )
     }
 

@@ -12,12 +12,19 @@ import Testing
 @Suite("Proposals of flow changes", .hangGuard)
 @MainActor
 struct FlowProposalsTests {
-    static let rule = FlowLine(id: "tests-first", title: "Tests first", kind: .rule(text: "Write the test first."))
-    static let branch = FlowLine(
-        id: "branch",
-        title: "Branch",
-        kind: .messageCommand(FlowCommand(command: "make lint"))
+    static let rule = FlowLine.rule("tests-first", "Tests first", "Write the test first.")
+    /// The hooks an agent asks for, and the line they make.
+    static let branchFile = FlowFileArguments(
+        path: "claude/hooks/branch/hook.json",
+        text: FlowLine.hookText(at: "UserPromptSubmit", "make lint"),
+        name: "Branch",
+        about: "Lints on each message"
     )
+    static let branch: FlowLine = {
+        var line = FlowLine.hook("branch", title: "Branch", at: "UserPromptSubmit", "make lint")
+        line.about = "Lints on each message"
+        return line
+    }()
 
     private func opened(_ flows: [Flow]) async throws -> (Harness, HostEngine) {
         let harness = Harness(flowStore: FakeFlowStore(flows, tracksApprovals: true))
@@ -30,37 +37,52 @@ struct FlowProposalsTests {
         (try? await HostFlows(client: harness.thisMac.client).proposals().isEmpty) == true
     }
 
-    @Test("A command an agent of a host adds lands in the flow waiting for Allow, with a notice that offers it")
+    @Test("Hooks an agent of a host adds land in the flow waiting for Allow, with a notice")
     func lineWaitsForAllow() async throws {
         let (harness, engine) = try await opened([Flow(slug: "default", name: "Default", lines: [Self.rule])])
         let flows = harness.store.flows
-        await engine.propose(.saveLine(flow: "default", line: Self.branch), by: .claude, agentID: nil)
-        #expect(await eventually { flows.flow("default")?.line("branch") == Self.branch })
-        #expect(flows.isAwaitingApproval("branch", in: "default"))
+        await engine.propose(.saveFile(flow: "default", file: Self.branchFile), by: .claude, agentID: nil)
+        #expect(await eventually { flows.flow("default")?.line(Self.branch.id) == Self.branch })
+        #expect(flows.isAwaitingApproval(Self.branch.id, in: "default"))
         #expect(await eventually { await noneWaiting(on: harness) })
         let notice = try #require(flows.requestNotices.first)
-        #expect(notice.isWhole && notice.title == "claude wants to add a check · make lint")
+        #expect(notice.title == "claude wants to add a hook · Branch")
     }
 
-    @Test("A plugin line, a set turned on and a flow that is gone are refused, and taken all the same")
+    @Test(
+        "A change for an older Drakkar's format, a group turned on, a flow that is gone: refused, and taken all the same"
+    )
     func refused() async throws {
         let flow = Flow(
             slug: "default",
             name: "Default",
             lines: [Self.rule],
-            sets: [FlowSet(id: "planning", name: "Planning", enabled: false)]
+            groups: [FlowGroup(id: "planning", name: "Planning", enabled: false)]
         )
         let (harness, engine) = try await opened([flow])
-        let plugin = FlowLine(id: "tools", title: "Tools", kind: .plugin(name: "tools"))
-        await engine.propose(.saveLine(flow: "default", line: plugin), by: .claude, agentID: nil)
+        await engine.propose(.outdated, by: .claude, agentID: nil)
         await engine.propose(
-            .saveSet(flow: "default", set: FlowSet(id: "planning", name: "Planning", enabled: true)),
+            .saveGroup(flow: "default", group: FlowGroup(id: "planning", name: "Planning", enabled: true)),
             by: .claude,
             agentID: nil
         )
-        await engine.propose(.deleteLine(flow: "gone", id: "tests-first"), by: .claude, agentID: nil)
+        await engine.propose(.deleteFile(flow: "gone", path: Self.rule.id), by: .claude, agentID: nil)
         #expect(await eventually { await noneWaiting(on: harness) })
         #expect(harness.store.flows.flow("default") == flow)
+        #expect(harness.store.flows.requests.isEmpty)
+    }
+
+    @Test("A change for an older Drakkar's format is refused with a reason that says to ask again")
+    func outdated() async throws {
+        let harness = Harness(flowStore: FakeFlowStore([Flow(slug: "default", name: "Default")]))
+        _ = await harness.open()
+        let author = FlowChangeAuthor(agent: .claude, agentID: nil, host: .thisMac)
+        do throws(FlowProposalRefusal) {
+            try await harness.store.flows.applyAgentChange(.outdated, by: author, scope: .everything)
+            Issue.record("not refused")
+        } catch {
+            #expect(error.reason.contains("ask again"), "\(error.reason)")
+        }
     }
 
     @Test("An agent of a project: its new flow becomes the project's own; Default, another flow and a shared one stay")
@@ -83,8 +105,8 @@ struct FlowProposalsTests {
             #expect(await eventually { await noneWaiting(on: harness) })
         }
 
-        await propose(.saveLine(flow: "default", line: Self.branch))
-        await propose(.saveLine(flow: "strict", line: Self.branch))
+        await propose(.saveFile(flow: "default", file: Self.branchFile))
+        await propose(.saveFile(flow: "strict", file: Self.branchFile))
         await propose(.renameFlow(flow: "strict", name: "Mine now"))
         #expect(flows.flow("default")?.lines == [Self.rule])
         #expect(flows.flow("strict") == strict)
@@ -94,14 +116,14 @@ struct FlowProposalsTests {
         #expect(flows.assignedFlow(forProject: root) == made.slug)
         await propose(.createFlow(name: "Second"))
         #expect(!flows.flows.contains { $0.name == "Second" })
-        await propose(.saveLine(flow: made.slug, line: Self.branch))
-        #expect(flows.flow(made.slug)?.line("branch") == Self.branch)
-        #expect(flows.isAwaitingApproval("branch", in: made.slug))
+        await propose(.saveFile(flow: made.slug, file: Self.branchFile))
+        #expect(flows.flow(made.slug)?.line(Self.branch.id) == Self.branch)
+        #expect(flows.isAwaitingApproval(Self.branch.id, in: made.slug))
 
         // Another project has the flow too: the agent's change is refused.
         flows.setFlow(made.slug, forProject: root.deletingLastPathComponent().appending(path: "other"))
-        await propose(.deleteLine(flow: made.slug, id: "branch"))
-        #expect(flows.flow(made.slug)?.line("branch") == Self.branch)
+        await propose(.deleteFile(flow: made.slug, path: Self.branch.id))
+        #expect(flows.flow(made.slug)?.line(Self.branch.id) == Self.branch)
     }
 
     @Test("A flow an agent of a host creates is made once")

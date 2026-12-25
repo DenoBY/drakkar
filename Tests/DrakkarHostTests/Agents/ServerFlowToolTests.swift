@@ -10,7 +10,7 @@ import Testing
 /// project's own while it has none.
 @Suite("Flow tools of a server's agent")
 struct ServerFlowToolTests {
-    private static let rule = FlowLine(id: "tests-first", title: "Tests first", kind: .rule(text: "Write tests."))
+    private static let rule = FlowLine(FlowPlace(kind: .rule, name: "tests-first"), text: "Write tests.")
 
     /// Default, Mine and Strict review, `shared` other projects' too.
     private static func copy(shared: Set<String> = []) -> FlowsCopy {
@@ -58,7 +58,7 @@ struct ServerFlowToolTests {
         #expect(Self.json(list.text)["note"]?.stringValue == FlowToolAnswers.noOwnFlow)
         let get = await server.call(FlowMCPTools.flowGet)
         #expect(get.isError && get.text == FlowToolAnswers.noOwnFlow)
-        let line = await server.call(FlowMCPTools.flowLineSave, #"{"flow":"default","id":"tests-first"}"#)
+        let line = await server.call(FlowMCPTools.flowFileSave, #"{"flow":"default","path":"rules/tests-first.md"}"#)
         #expect(line.isError && line.text == FlowToolAnswers.noFlow("default"))
 
         let created = await server.call(FlowMCPTools.flowSave, #"{"action":"create","name":"Docs"}"#)
@@ -78,13 +78,13 @@ struct ServerFlowToolTests {
         #expect(list["flows"]?.arrayValue?.compactMap { $0["flow"]?.stringValue } == ["mine"])
         #expect(list["flows"]?.arrayValue?.first?["shared"] == false)
 
-        let saved = await server.call(FlowMCPTools.flowLineSave, #"{"id":"tests-first","enabled":false}"#)
+        let saved = await server.call(FlowMCPTools.flowFileSave, #"{"path":"rules/tests-first.md","enabled":false}"#)
         #expect(!saved.isError, "\(saved.text)")
         for (tool, arguments) in [
             (FlowMCPTools.flowGet, #"{"flow":"strict"}"#),
-            (FlowMCPTools.flowLineSave, #"{"flow":"strict","id":"tests-first","enabled":false}"#),
-            (FlowMCPTools.flowLineDelete, #"{"flow":"Default","id":"tests-first"}"#),
-            (FlowMCPTools.flowSetSave, #"{"flow":"strict","name":"Planning"}"#),
+            (FlowMCPTools.flowFileSave, #"{"flow":"strict","path":"rules/tests-first.md","enabled":false}"#),
+            (FlowMCPTools.flowFileDelete, #"{"flow":"Default","path":"rules/tests-first.md"}"#),
+            (FlowMCPTools.flowGroupSave, #"{"flow":"strict","name":"Planning"}"#),
             (FlowMCPTools.flowSave, #"{"action":"rename","flow":"strict","name":"Mine too"}"#),
             (FlowMCPTools.flowSave, #"{"action":"duplicate","flow":"default","name":"Copy"}"#),
         ] {
@@ -97,11 +97,10 @@ struct ServerFlowToolTests {
         let renamed = await server.call(FlowMCPTools.flowSave, #"{"action":"rename","flow":"mine","name":"Mine 2"}"#)
         #expect(!renamed.isError, "\(renamed.text)")
 
-        var off = Self.rule
-        off.enabled = false
+        let off = FlowFileArguments(path: Self.rule.id, enabled: false)
         #expect(
             try await Self.proposed(on: server) == [
-                .saveLine(flow: "mine", line: off), .renameFlow(flow: "mine", name: "Mine 2"),
+                .saveFile(flow: "mine", file: off), .renameFlow(flow: "mine", name: "Mine 2"),
             ]
         )
         await server.finish()
@@ -113,9 +112,9 @@ struct ServerFlowToolTests {
         let get = Self.json(await server.call(FlowMCPTools.flowGet).text)
         #expect(get["shared"] == true && get["flow"]?.stringValue == "mine")
         for (tool, arguments) in [
-            (FlowMCPTools.flowLineSave, #"{"id":"tests-first","enabled":false}"#),
-            (FlowMCPTools.flowLineDelete, #"{"id":"tests-first"}"#),
-            (FlowMCPTools.flowSetSave, #"{"name":"Planning"}"#),
+            (FlowMCPTools.flowFileSave, #"{"path":"rules/tests-first.md","enabled":false}"#),
+            (FlowMCPTools.flowFileDelete, #"{"path":"rules/tests-first.md"}"#),
+            (FlowMCPTools.flowGroupSave, #"{"name":"Planning"}"#),
             (FlowMCPTools.flowSave, #"{"action":"rename","flow":"mine","name":"Careful"}"#),
             (FlowMCPTools.flowSave, #"{"action":"duplicate","flow":"mine","name":"Copy"}"#),
         ] {
@@ -123,6 +122,57 @@ struct ServerFlowToolTests {
             #expect(refused.isError && refused.text == FlowToolAnswers.sharedFlow("Mine"), "\(tool) \(refused.text)")
         }
         #expect(try await Self.proposed(on: server).isEmpty)
+        await server.finish()
+    }
+
+    @Test(
+        "A tool of the release before answers what took its place and changes nothing",
+        arguments: FlowMCPTools.replaced
+    )
+    func replacedTools(old: String, new: String) async throws {
+        let server = try await Self.server(own: "mine")
+        let answer = await server.call(old, #"{"id":"tests-first","enabled":false}"#)
+        #expect(answer.isError && answer.text == FlowMCPTools.replacedBy(new), "\(answer.text)")
+        #expect(try await Self.proposed(on: server).isEmpty)
+        await server.finish()
+    }
+
+    @Test("With the Mac away new hooks are written file by file: a script goes to hooks that wait for the Mac")
+    func filesAfterWaiting() async throws {
+        let server = try await Self.server(own: "mine")
+        let script = #"{"path":"claude/hooks/hi/hi.sh","text":"echo hi"}"#
+        let early = await server.call(FlowMCPTools.flowFileSave, script)
+        #expect(early.isError && early.text.hasPrefix("Save claude/hooks/hi/hook.json first"), "\(early.text)")
+        let group = await server.call(FlowMCPTools.flowGroupSave, #"{"name":"Planning"}"#)
+        #expect(!group.isError, "\(group.text)")
+        let hooks = await server.call(
+            FlowMCPTools.flowFileSave,
+            #"{"path":"claude/hooks/hi/hook.json","name":"Hi","about":"Hi","group":"planning","text":"{\"hooks\":{}}"}"#
+        )
+        #expect(!hooks.isError, "\(hooks.text)")
+        let added = await server.call(FlowMCPTools.flowFileSave, script)
+        #expect(!added.isError, "\(added.text)")
+        #expect(try await Self.proposed(on: server).count == 3)
+        let gone = await server.call(FlowMCPTools.flowFileDelete, #"{"path":"claude/hooks/hi"}"#)
+        #expect(!gone.isError, "\(gone.text)")
+        let late = await server.call(FlowMCPTools.flowFileSave, script)
+        #expect(late.isError, "\(late.text)")
+        await server.finish()
+    }
+
+    @Test("A script whose #! names a program the server lacks is told to the Mac")
+    func missingProgram() async throws {
+        let server = try await ToolServer()
+        let scripts = ["#!/bin/sh\n", "#!/no/such/python3 -I\n", "#!/usr/bin/env -S no-such-node --x\n", "plain\n"]
+        let line = FlowLine(
+            FlowPlace(agent: .claude, kind: .hook, name: "gate"),
+            text: #"{"hooks": {}}"#,
+            files: scripts.enumerated().map { FlowLineFile(path: "\($0)", data: Data($1.utf8)) }
+        )
+        let copy = FlowsCopy(flows: [Flow(slug: "a", name: "A", lines: [line])], awaiting: [], defaultFlow: nil)
+        let missing = try await HostFlows(client: server.client).sync(copy)
+        #expect(missing.map(\.program) == ["/no/such/python3", "no-such-node"])
+        #expect(Set(missing.map(\.line)) == [FlowLineRef(flow: "a", line: line.id)])
         await server.finish()
     }
 

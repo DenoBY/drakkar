@@ -2,7 +2,7 @@ import DrakkarModel
 import DrakkarServices
 import Foundation
 
-/// A change of the flows an agent made at once, `<mark> <agent> created a set · Planning` with Show and Undo.
+/// A change of the flows an agent made at once, `<mark> <agent> created a group · Planning` with Show and Undo.
 ///
 /// What waits for the user is an ``AgentRequestNotice``.
 package struct FlowNotice: Identifiable, Sendable, Hashable {
@@ -55,9 +55,9 @@ enum FlowUndo: Sendable, Hashable {
     case createdFlow(String, lines: [FlowLine])
     /// The name `flow` had and the name the agent gave it.
     case renamedFlow(String, previous: String, written: String)
-    /// Set `id` of `flow`: as it was (`nil` when the agent created it) and as the agent wrote it.
-    /// Undo of a created set ungroups it, so lines moved into it since stay, out of any set.
-    case set(flow: String, id: String, previous: FlowSet?, written: FlowSet)
+    /// Group `id` of `flow`: as it was (`nil` when the agent created it) and as the agent wrote it.
+    /// Undo of a created group ungroups it, so lines moved into it since stay, out of any group.
+    case group(flow: String, id: String, previous: FlowGroup?, written: FlowGroup)
 }
 
 /// A change an agent made through the flow tools: which agent, what Undo restores, and when.
@@ -140,12 +140,12 @@ extension FlowsStore {
             try await deleteFlow(flow)
         case .renamedFlow(let flow, let previous, _):
             try await renameFlow(flow, to: previous)
-        case .set(let flow, let id, let previous, _):
+        case .group(let flow, let id, let previous, _):
             if let previous {
-                // The user's Undo: a set the agent turned off works again with the Allows it had.
-                try await saveSet(previous, in: flow)
-            } else if self.flow(flow)?.set(id) != nil {
-                try await deleteSet(id, in: flow, keepLines: true)
+                // The user's Undo: a group the agent turned off works again with the Allows it had.
+                try await saveGroup(previous, in: flow)
+            } else if self.flow(flow)?.group(id) != nil {
+                try await deleteGroup(id, in: flow, keepLines: true)
             }
         }
     }
@@ -158,9 +158,9 @@ extension FlowsStore {
             guard current.lines == lines else { throw .changedSince(flow: flow, line: nil) }
         case .renamedFlow(let flow, _, let written):
             guard self.flow(flow)?.name == written else { throw .changedSince(flow: flow, line: nil) }
-        case .set(let flow, let id, let previous, let written):
-            let current = self.flow(flow)?.set(id)
-            // A created set already removed leaves nothing to undo.
+        case .group(let flow, let id, let previous, let written):
+            let current = self.flow(flow)?.group(id)
+            // A created group already removed leaves nothing to undo.
             if previous == nil, current == nil { return }
             guard current == written else { throw .changedSince(flow: flow, line: nil) }
         }

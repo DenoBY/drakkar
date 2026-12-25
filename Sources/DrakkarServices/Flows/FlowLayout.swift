@@ -2,50 +2,43 @@ import DrakkarCore
 import DrakkarModel
 import Foundation
 
-/// Where the lines of one flow are on disk: files and skill folders at the root of the flow's
-/// folder, or in the folder of one of its sets.
-///
-/// A set folder is a direct subfolder named by a set of `flow.json`, without a `SKILL.md`. A line's
-/// set is its `set` key, not its folder: reading takes a line wherever it is, and ``move(_:to:in:)``
-/// puts it in the folder of its set.
+/// Where the lines of one flow are on disk (``FlowPlace``).
 struct FlowLayout {
-    /// The file or skill folder of one line.
+    /// The file or folder of one line.
     struct Item: Sendable, Hashable {
-        var id: String
-        /// The set folder it is in, `nil` at the root of the flow's folder.
-        var folder: String?
-        /// A folder with `SKILL.md`, rather than a `<id>.md` file.
-        var isSkillFolder: Bool
-        /// The file or the skill folder.
+        var place: FlowPlace
+        /// The line's file or folder.
+        ///
+        /// It never ends in `/`: with the slash a path names a symlink's target, and a move or a removal would take the
+        /// user's real folder.
         var url: URL
 
-        /// The item `id` would be in `folder` of the flow folder `flowFolder`.
-        ///
-        /// `url` never ends in `/`, a skill folder's neither: with the slash a path names a
-        /// symlink's target, and a move or a removal would take the user's real folder.
-        init(id: String, folder: String?, isSkillFolder: Bool, in flowFolder: URL) {
-            self.id = id
-            self.folder = folder
-            self.isSkillFolder = isSkillFolder
-            let parent = folder.map { flowFolder.appending(path: $0, directoryHint: .isDirectory) } ?? flowFolder
-            let name = isSkillFolder ? id : FlowFile.fileName(of: id)
-            url = parent.appending(path: name, directoryHint: .notDirectory)
+        init(_ place: FlowPlace, in flowFolder: URL) {
+            self.place = place
+            url = flowFolder.appending(path: place.path, directoryHint: .notDirectory)
         }
 
-        /// Its path inside the flow's folder: `plan-gate.md`, `planning/plan`.
-        var path: String {
-            let name = isSkillFolder ? id : FlowFile.fileName(of: id)
-            return folder.map { "\($0)/\(name)" } ?? name
-        }
+        var id: String { place.path }
+        var isFolder: Bool { place.kind.mainFile != nil }
 
-        /// The file holding the line's text: the file itself, or the folder's `SKILL.md`.
+        /// The file holding the line's text.
         var file: URL {
-            isSkillFolder ? url.appending(path: FlowFile.skillFileName, directoryHint: .notDirectory) : url
+            place.kind.mainFile.map { url.appending(path: $0, directoryHint: .notDirectory) } ?? url
         }
 
-        /// That file's path inside the flow's folder.
-        var filePath: String {
-            isSkillFolder ? "\(path)/\(FlowFile.skillFileName)" : path
+        /// The file `path` of its folder.
+        func file(_ path: String) -> URL {
+            url.appending(path: path, directoryHint: .notDirectory)
+        }
+
+        /// Whether a folder on the way to it is a symlink: what is there is the user's own, elsewhere.
+        func isInsideLink(of flowFolder: URL) -> Bool {
+            var folder = flowFolder
+            for part in place.folder.split(separator: "/") {
+                folder = folder.appending(path: String(part), directoryHint: .notDirectory)
+                if FlowLayout.isSymlink(folder) { return true }
+            }
+            return false
         }
     }
 
@@ -57,267 +50,96 @@ struct FlowLayout {
         var isSkipped = false
     }
 
-    /// One item per line id, in reading order: the root first, then the set folders in the order
-    /// of `flow.json`; skill folders before files in each.
+    /// The lines, what every agent shares first, then each agent's; by name in each folder.
     private(set) var items: [Item] = []
     private(set) var problems: [Problem] = []
-    /// Where each line's item is in `items`, by id.
-    private var index: [String: Int] = [:]
-    /// The words no line name may start with.
-    private let reserved: [String]
 
     /// Reads where the lines of the flow folder `folder` are.
     ///
     /// - Parameters:
     ///   - folder: The flow's folder.
-    ///   - sets: The set ids of its `flow.json`, in order.
+    ///   - agents: The agents a flow may have a folder for.
     ///   - reserved: The words no line name may start with (``FlowSlug/isValid(_:reserved:)``).
-    init(folder: URL, sets: [String], reserved: [String]) {
-        self.reserved = reserved
-        var setFolders: [String: URL] = [:]
-        var others: [URL] = []
+    init(folder: URL, agents: [AgentKind], reserved: [String]) {
+        reportUnknown(
+            in: folder,
+            known: FlowPlace.Kind.allCases.filter(\.isShared).map(\.folder) + agents.map(\.rawValue)
+        )
+        for agent in [nil] + agents.map(Optional.some) {
+            if let agent {
+                let own = folder.appending(path: agent.rawValue, directoryHint: .notDirectory)
+                let kinds = FlowPlace.Kind.allCases.map(\.folder)
+                reportUnknown(in: own, known: kinds, under: "\(agent.rawValue)/")
+            }
+            for kind in FlowPlace.Kind.allCases where agent != nil || kind.isShared {
+                add(kind, for: agent, in: folder, reserved: reserved)
+            }
+        }
+    }
+
+    /// Reports the folders of `folder` that are none of `known`: they are never read and never removed.
+    private mutating func reportUnknown(in folder: URL, known: [String], under prefix: String = "") {
         for entry in Self.visibleItems(in: folder) where FilePaths.isFolder(entry) {
             let name = entry.lastPathComponent
-            if Self.isSkillFolder(entry) {
-                // A SKILL.md put into a set's folder hides the set's lines in it; other files of a
-                // skill are no lines of the set.
-                let lines = sets.contains(name) ? Self.lineCount(in: entry, naming: name, reserved: reserved) : 0
-                if lines > 0 {
-                    problems.append(
-                        Problem(
-                            path: "\(name)/\(FlowFile.skillFileName)",
-                            message: "this \(FlowFile.skillFileName) makes \(name)/ a skill, so the "
-                                + "\(Self.count(lines)) of the set \(name) in it \(lines == 1 ? "is" : "are") not read",
-                            isSkipped: true
-                        )
-                    )
+            guard !known.contains(name) else { continue }
+            let message = "Drakkar does not know this folder, so nothing in it is read"
+            problems.append(Problem(path: prefix + name, message: message, isSkipped: true))
+        }
+    }
+
+    private mutating func add(_ kind: FlowPlace.Kind, for agent: AgentKind?, in flowFolder: URL, reserved: [String]) {
+        let folder = FlowPlace.folder(of: kind, for: agent)
+        for entry in Self.visibleItems(in: flowFolder.appending(path: folder, directoryHint: .notDirectory)) {
+            let entryName = entry.lastPathComponent
+            var name = entryName
+            if let mainFile = kind.mainFile {
+                guard FilePaths.isFolder(entry) else { continue }
+                guard Self.exists(entry.appending(path: mainFile, directoryHint: .notDirectory)) else {
+                    let message = "the folder has no \(mainFile), so nothing in it is read"
+                    problems.append(Problem(path: "\(folder)/\(entryName)", message: message, isSkipped: true))
+                    continue
                 }
-            } else if sets.contains(name) {
-                setFolders[name] = entry
             } else {
-                others.append(entry)
+                guard !FilePaths.isFolder(entry),
+                    let place = FlowPlace.parse("\(folder)/\(entryName)", agents: agent.map { [$0] } ?? [])?.place
+                else { continue }
+                name = place.name
             }
-        }
-        add(in: folder, set: nil, flowFolder: folder)
-        for other in others {
-            problems.append(Self.unknownFolder(other, sets: sets, reserved: reserved))
-        }
-        for set in sets {
-            guard let setFolder = setFolders[set] else { continue }
-            add(in: setFolder, set: set, flowFolder: folder)
-        }
-    }
-
-    /// The problem of a folder at the root that is neither a skill folder nor a set's.
-    private static func unknownFolder(_ folder: URL, sets: [String], reserved: [String]) -> Problem {
-        let name = folder.lastPathComponent
-        let lines = lineCount(in: folder, reserved: reserved)
-        let message: String
-        if let set = sets.first(where: { $0.lowercased() == name.lowercased() }) {
-            // On a case-insensitive disk Planning/ is where planning/ would be; it is not read.
-            message =
-                "the folder is named unlike the set \(set) in \(FlowFile.manifestName), so nothing in it is read; "
-                + "rename it to \(set)"
-        } else if lines > 0 {
-            message =
-                "the folder is not a set in \(FlowFile.manifestName), so its \(count(lines)) "
-                + "\(lines == 1 ? "is" : "are") not read; \(lines == 1 ? "it is" : "they are") still on disk — "
-                + "add the set back or move \(lines == 1 ? "it" : "them") out"
-        } else {
-            message =
-                "the folder has no \(FlowFile.skillFileName) and is not a set in \(FlowFile.manifestName), "
-                + "so nothing in it is read"
-        }
-        return Problem(path: name, message: message, isSkipped: true)
-    }
-
-    /// How many lines `folder` holds: files and skill folders with kebab-case names whose header
-    /// reads as a line, never `SKILL.md`; with `set`, only those naming it.
-    ///
-    /// A note or a reference file that is no line is not counted, so no issue says one is hidden.
-    private static func lineCount(in folder: URL, naming set: String? = nil, reserved: [String]) -> Int {
-        visibleItems(in: folder).count { entry in
-            let id: String
-            let file: URL
-            if FilePaths.isFolder(entry) {
-                guard isSkillFolder(entry) else { return false }
-                id = entry.lastPathComponent
-                file = entry.appending(path: FlowFile.skillFileName, directoryHint: .notDirectory)
-            } else {
-                guard entry.pathExtension == FlowFile.lineExtension else { return false }
-                id = entry.deletingPathExtension().lastPathComponent
-                file = entry
+            guard FlowSlug.isValid(name, reserved: reserved) else {
+                let suggestion = FlowPlace(
+                    agent: agent,
+                    kind: kind,
+                    name: FlowSlug.make(from: name, reserved: reserved)
+                )
+                let better = suggestion.path.dropFirst(folder.count + 1)
+                problems.append(
+                    Problem(
+                        path: "\(folder)/\(entryName)",
+                        message: "the name is not kebab-case; rename it to \(better)"
+                    )
+                )
+                continue
             }
-            guard FlowSlug.isValid(id, reserved: reserved), let data = try? Data(contentsOf: file),
-                let line = try? FlowFile.parseLine(data, id: id, reserved: reserved)
-            else { return false }
-            return set.map { line.set == $0 } ?? true
+            items.append(Item(FlowPlace(agent: agent, kind: kind, name: name), in: flowFolder))
         }
-    }
-
-    /// `1 line`, `2 lines`.
-    private static func count(_ lines: Int) -> String {
-        plural(lines, "line")
     }
 
     /// The item of line `id`.
     func item(_ id: String) -> Item? {
-        index[id].map { items[$0] }
+        items.first { $0.id == id }
     }
 
-    /// Adds the lines of `folder`, the flow's root or the folder of `set`.
-    private mutating func add(in folder: URL, set: String?, flowFolder: URL) {
-        let entries = Self.visibleItems(in: folder)
-        let prefix = set.map { "\($0)/" } ?? ""
-        for entry in entries where FilePaths.isFolder(entry) {
-            let name = entry.lastPathComponent
-            guard Self.isSkillFolder(entry) else {
-                // At the root these are the set folders and the unknown ones, reported by the caller.
-                if set != nil {
-                    problems.append(
-                        Problem(
-                            path: prefix + name,
-                            message: "the folder has no \(FlowFile.skillFileName), so nothing in it is read",
-                            isSkipped: true
-                        )
-                    )
-                }
-                continue
-            }
-            guard FlowSlug.isValid(name, reserved: reserved) else {
-                problems.append(
-                    Problem(
-                        path: prefix + name,
-                        message:
-                            "the folder name is not kebab-case; rename it to \(FlowSlug.make(from: name, reserved: reserved))"
-                    )
-                )
-                continue
-            }
-            place(Item(id: name, folder: set, isSkillFolder: true, in: flowFolder))
-        }
-        for entry in entries where !FilePaths.isFolder(entry) && entry.pathExtension == FlowFile.lineExtension {
-            let id = entry.deletingPathExtension().lastPathComponent
-            guard FlowSlug.isValid(id, reserved: reserved) else {
-                let suggestion = FlowFile.fileName(of: FlowSlug.make(from: id, reserved: reserved))
-                problems.append(
-                    Problem(
-                        path: prefix + entry.lastPathComponent,
-                        message: "the file name is not kebab-case; rename it to \(suggestion)"
-                    )
-                )
-                continue
-            }
-            place(Item(id: id, folder: set, isSkillFolder: false, in: flowFolder))
-        }
-    }
+    // MARK: - Files
 
-    /// Adds `item`, or reports it when an item read before has its id: ids are unique in the flow.
-    private mutating func place(_ item: Item) {
-        guard let first = self.item(item.id) else {
-            index[item.id] = items.count
-            items.append(item)
-            return
-        }
-        let holder = first.isSkillFolder ? "the folder \(first.path)/" : "the file \(first.path)"
-        problems.append(Problem(path: item.filePath, message: "\(holder) holds this line too; remove one"))
-    }
-
-    // MARK: - Moving
-
-    /// Why a line was not moved.
-    struct MoveError: Error, Sendable, Hashable {
-        var reason: String
-    }
-
-    /// Moves `item` into `folder` of the flow folder `flowFolder` (`nil` for its root) with one
-    /// `rename`, so the line is never in two places or none; the set folder it leaves is removed
-    /// once empty.
-    ///
-    /// A symlink stays where it is, and so does a line in or for a set folder that is a symlink: a
-    /// relative link would point elsewhere from another folder, and a linked set folder (kept in
-    /// dotfiles) is the user's to arrange.
-    /// ``moveProblem(_:to:in:)`` says what else keeps a line where it is.
-    ///
-    /// - Returns: The item where it is now.
-    /// - Throws: `MoveError` when it cannot move; it is then where it was.
-    static func move(_ item: Item, to folder: String?, in flowFolder: URL) throws(MoveError) -> Item {
-        guard item.folder != folder else { return item }
-        if let reason = moveProblem(item, to: folder, in: flowFolder) {
-            throw MoveError(reason: reason)
-        }
-        let moved = Item(id: item.id, folder: folder, isSkillFolder: item.isSkillFolder, in: flowFolder)
-        let source = PathKey.plain(item.url)
-        let from = item.url.deletingLastPathComponent()
-        let parent = moved.url.deletingLastPathComponent()
-        let created = !FileManager.default.fileExists(atPath: PathKey.plain(parent))
-        do {
-            try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
-        } catch {
-            throw MoveError(reason: ErrorText.of(error))
-        }
-        guard renamex_np(source, PathKey.plain(moved.url), UInt32(RENAME_EXCL)) == 0 else {
-            let reason = String(cString: strerror(errno))
-            if created { removeIfEmpty(parent) }
-            throw MoveError(reason: reason)
-        }
-        if item.folder != nil {
-            removeIfEmpty(from)
-        }
-        return moved
-    }
-
-    /// Why `item` cannot move into `folder` of the flow folder `flowFolder` (`nil` for its root),
-    /// `nil` when it can: `planning/plan is a symlink`.
-    ///
-    /// It refuses a symlink, a move into or out of a symlinked set folder, a destination that is a
-    /// skill folder (whatever a caller read before, a line never lands inside a skill), and a name
-    /// already taken there, in any case, as a case-insensitive disk sees it.
-    static func moveProblem(_ item: Item, to folder: String?, in flowFolder: URL) -> String? {
-        guard item.folder != folder else { return nil }
-        guard !isSymlink(item.url) else { return "\(item.path) is a symlink" }
-        let moved = Item(id: item.id, folder: folder, isSkillFolder: item.isSkillFolder, in: flowFolder)
-        let from = item.url.deletingLastPathComponent()
-        let parent = moved.url.deletingLastPathComponent()
-        let root = flowFolder.standardizedFileURL
-        for set in [from, parent] where set.standardizedFileURL != root && isSymlink(set) {
-            return "\(item.path) is in or for a symlinked folder, \(set.lastPathComponent)/"
-        }
-        if parent.standardizedFileURL != root, isSkillFolder(parent) {
-            return "\(parent.lastPathComponent)/ is a skill folder"
-        }
-        let name = moved.url.lastPathComponent.lowercased()
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: PathKey.plain(parent))) ?? []
-        if let taken = names.first(where: { $0.lowercased() == name }) {
-            return "\(moved.folder.map { "\($0)/" } ?? "")\(taken) is already there"
-        }
-        return nil
+    /// Whether something is at `url`, a symlink that leads nowhere too.
+    static func exists(_ url: URL) -> Bool {
+        FileManager.default.fileExists(atPath: PathKey.plain(url)) || isSymlink(url)
     }
 
     /// Whether `url` itself is a symlink, not following it.
     static func isSymlink(_ url: URL) -> Bool {
         let type = (try? FileManager.default.attributesOfItem(atPath: PathKey.plain(url)))?[.type] as? FileAttributeType
         return type == .typeSymbolicLink
-    }
-
-    /// Removes `folder` when nothing is left in it but Finder's `.DS_Store`; never a symlink.
-    static func removeIfEmpty(_ folder: URL) {
-        let path = PathKey.plain(folder)
-        guard !isSymlink(folder), let names = try? FileManager.default.contentsOfDirectory(atPath: path),
-            names.allSatisfy({ $0 == ".DS_Store" })
-        else { return }
-        try? FileManager.default.removeItem(atPath: path)
-    }
-
-    // MARK: - Files
-
-    /// Whether `url` is a folder with a `SKILL.md`, following symlinks.
-    static func isSkillFolder(_ url: URL) -> Bool {
-        FilePaths.isFolder(url)
-            && FileManager.default.fileExists(
-                atPath: url.appending(path: FlowFile.skillFileName, directoryHint: .notDirectory)
-                    .path(percentEncoded: false)
-            )
     }
 
     /// The items of `folder` but hidden ones, by name.

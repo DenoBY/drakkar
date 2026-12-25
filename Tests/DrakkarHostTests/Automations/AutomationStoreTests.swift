@@ -62,7 +62,7 @@ private struct Fixture {
         let bin = temp.url.appending(path: "Trash", directoryHint: .isDirectory)
         return FileAutomationStore(
             places: places,
-            loading: ClaudeLoadCommands(),
+            loading: ClaudeFlowDialect(),
             hashing: { SHA256Digest.Hasher() },
             watcher: watcher,
             fold: { $0.lowercased() },

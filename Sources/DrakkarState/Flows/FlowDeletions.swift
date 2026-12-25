@@ -6,14 +6,12 @@ import Observation
 /// A deletion on Settings › Flows, offered with Undo for ``FlowDeletions/undoWindow``.
 package struct FlowDeletion: Identifiable, Sendable, Hashable {
     package enum Action: Sendable, Hashable {
-        /// A line, a whole skill among them.
+        /// A line with every file of it.
         case line(FlowRemovedLine)
-        /// A set deleted with its lines left in the flow.
-        case set(FlowRemovedSet)
-        /// A file of a skill folder moved to the Trash.
+        /// A group deleted with its lines left in the flow.
+        case group(FlowRemovedGroup)
+        /// A file of a line's folder moved to the Trash.
         case file(FlowTrashedFile)
-        /// A plugin line; the plugin's copy stays while the Undo works.
-        case plugin(FlowPluginRemoval)
     }
 
     /// Tells two deletions of the same thing apart, such as a line deleted, brought back and deleted again.
@@ -29,9 +27,8 @@ package struct FlowDeletion: Identifiable, Sendable, Hashable {
     package var flow: String {
         switch action {
         case .line(let line): line.flow
-        case .set(let set): set.flow
+        case .group(let group): group.flow
         case .file(let file): file.flow
-        case .plugin(let removal): removal.line.flow
         }
     }
 }
@@ -47,9 +44,7 @@ package protocol FlowDeletionsDelegate: AnyObject {
 /// The deletions made on Settings › Flows whose Undo still works, each for ``undoWindow`` after it was
 /// made, whether Settings stays open or not.
 ///
-/// Each one is posted as a notice in the Settings window, whose Undo calls ``undo(_:)``. A removed
-/// plugin keeps its copy while any Undo of it works; past that, the copy goes when no flow loads it.
-/// One still kept when Drakkar quits loses its copy at the next start (``FlowsStore/start()``).
+/// Each one is posted as a notice in the Settings window, whose Undo calls ``undo(_:)``.
 @Observable
 package final class FlowDeletions {
     /// A deletion whose Undo works until `until`.
@@ -69,8 +64,6 @@ package final class FlowDeletions {
     /// The flows the deletions came from; the store owns this object.
     @ObservationIgnored weak var flows: FlowsStore?
     @ObservationIgnored private var wake: Task<Void, Never>?
-    /// The plugins whose Undo runs now, one entry per Undo: out of ``pending`` but still needing the copy.
-    @ObservationIgnored private var restoring: [String] = []
 
     /// How long the Undo of a deletion works: as long as a notice's actions do in the history.
     package static let undoWindow = Notice.actionWindow
@@ -92,8 +85,8 @@ package final class FlowDeletions {
         reschedule()
     }
 
-    /// Brings deletion `id` back: a line at its place (a skill with its folder) allowed as Revert allows,
-    /// a set with the lines it left, a file from the Trash, a plugin with its record and copy.
+    /// Brings deletion `id` back: a line at its place (with its folder) allowed as Revert allows,
+    /// a group with the lines it left, a file from the Trash.
     ///
     /// The Undo is gone either way; ``delegate`` hears how it went.
     ///
@@ -105,15 +98,10 @@ package final class FlowDeletions {
         guard let index = pending.firstIndex(where: { $0.id == id }), let flows else { return false }
         let deletion = pending.remove(at: index).deletion
         reschedule()
-        let plugin = Self.plugin(of: deletion)
-        if let plugin { restoring.append(plugin) }
         do throws(FlowStoreError) {
             try await restore(deletion, flows: flows)
-            if let plugin { stopRestoring(plugin) }
         } catch {
-            if let plugin { stopRestoring(plugin) }
             Self.log.error("Flow undo failed", error: error)
-            await release(deletion, flows: flows)
             delegate?.undone(deletion, failure: error)
             throw error
         }
@@ -125,54 +113,21 @@ package final class FlowDeletions {
         switch deletion.action {
         case .line(let line):
             try await flows.restoreLine(line)
-        case .set(let set):
-            try await flows.restoreSet(set)
+        case .group(let group):
+            try await flows.restoreGroup(group)
         case .file(let file):
             guard let shown = flows.flow(file.flow)?.line(file.line) else {
                 throw .noSuchLine(flow: file.flow, line: file.line)
             }
-            try await flows.restoreSkillFile(file, of: shown)
-        case .plugin(let removal):
-            try await flows.undoRemoval(removal)
+            try await flows.restoreFile(file, of: shown)
         }
     }
 
     /// Lets go of the deletions whose Undo time is up.
-    func expire() async {
+    func expire() {
         let now = clock.now()
-        let due = pending.filter { $0.until <= now }
-        guard !due.isEmpty else { return }
         pending.removeAll { $0.until <= now }
         reschedule()
-        guard let flows else { return }
-        var released: Set<String?> = []
-        for entry in due {
-            if case .plugin(let removal) = entry.deletion.action, !released.insert(removal.plugin).inserted { continue }
-            await release(entry.deletion, flows: flows)
-        }
-    }
-
-    /// A removed plugin loses its copy when no flow loads it, unless another Undo of the same plugin
-    /// still works or runs now and needs the copy.
-    ///
-    /// Decides when called, not when the deletion expired: ``expire()`` releases one after another,
-    /// and an Undo may start or a deletion come between them.
-    private func release(_ deletion: FlowDeletion, flows: FlowsStore) async {
-        guard case .plugin(let removal) = deletion.action, let slug = removal.plugin else { return }
-        let needed = restoring.contains(slug) || pending.contains { Self.plugin(of: $0.deletion) == slug }
-        guard !needed else { return }
-        await flows.finishRemoval(removal)
-    }
-
-    private func stopRestoring(_ plugin: String) {
-        guard let index = restoring.firstIndex(of: plugin) else { return }
-        restoring.remove(at: index)
-    }
-
-    /// The plugin whose copy the deletion keeps; `nil` for a deletion that keeps none.
-    private static func plugin(of deletion: FlowDeletion) -> String? {
-        guard case .plugin(let removal) = deletion.action else { return nil }
-        return removal.plugin
     }
 
     /// Wakes for the next deadline.
@@ -190,9 +145,7 @@ package final class FlowDeletions {
             }
             // A newer deadline took over meanwhile; its own task wakes for it.
             guard !Task.isCancelled, let self else { return }
-            // Releasing a copy must not run in a task the next reschedule cancels.
-            self.wake = nil
-            await self.expire()
+            self.expire()
         }
     }
 }

@@ -275,7 +275,7 @@ final class RemoteScreensHarness {
         }
         let notice = AgentRequestNotice(
             id: UUID(),
-            subject: .flowLine(FlowLineRef(flow: "checks", line: "npm-test")),
+            subject: .flowLine(FlowLineRef(flow: "checks", line: "claude/hooks/npm-test")),
             agent: .claude,
             title: "claude wants to add a check · npm test",
             place: "claude on dev-1",

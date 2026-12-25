@@ -39,17 +39,32 @@ struct FlowToolPinTests {
         }
     }
 
-    private static let reviewer = FlowLine(
-        id: "reviewer",
-        title: "Reviewer",
-        kind: .role(FlowRole(callItFor: "Reviewing the diff", instructions: "List real problems.", model: .sonnet))
-    )
+    private static let reviewer = FlowLine.subagent("reviewer", title: "Reviewer", "List real problems.")
+    private static let tests = FlowLine.hook("tests", title: "Tests", "swift test")
 
-    private static let tests = FlowLine(
-        id: "tests",
-        title: "Tests",
-        kind: .finishCheck(FlowFinishCheck(action: .command("swift test")))
-    )
+    /// The two lines as `flow_get` shows them while they work.
+    private static let reviewerShown =
+        #"{"active":true,"enabled":true,"files":[{"path":"claude/agents/reviewer.md","text":"---\nname: reviewer\n"#
+        + #"description: Reviewing the diff\nmodel: sonnet\n---\n\nList real problems.\n"}],"name":"Reviewer","#
+        + #""path":"claude/agents/reviewer.md"}"#
+    private static let testsShown =
+        #"{"active":true,"enabled":true,"files":[{"path":"claude/hooks/tests/hook.json","text":"{\"hooks\": "#
+        + #"{\"Stop\": [{\"hooks\": [{\"type\": \"command\", \"command\": \"swift test\"}]}]}}\n"}],"#
+        + #""name":"Tests","path":"claude/hooks/tests"}"#
+
+    /// The answer to a new line `line` of the flow `flow`, waiting for Allow.
+    private static func added(_ line: String, in flow: String = "mine") -> String {
+        #"{"created":true,"flow":"\#(flow)","line":"\#(line)","note":"Saved, but it waits for the user's Allow in "#
+            + #"Drakkar and does not work until then. Tell the user to click Allow in Settings › Flows.","#
+            + #""waiting_for_allow":true}"#
+    }
+
+    /// The answer to a change of the line `line` of the flow `flow` that waits for Allow.
+    private static func asked(_ line: String, in flow: String = "mine") -> String {
+        #"{"flow":"\#(flow)","line":"\#(line)","note":"Not changed yet: the change waits for the user's Allow, and "#
+            + #"the line works as it was until then. Tell the user to click Allow in Settings › Flows.","#
+            + #""waiting_for_allow":true}"#
+    }
 
     /// The flows Default, Mine with a reviewer and Strict review, the project's own flow `own`; Strict review chosen
     /// by the project zebra-billing; the agents of a claude tab of the project and of Scratch.
@@ -95,35 +110,20 @@ struct FlowToolPinTests {
     func projectReads() async throws {
         let fixture = try await fixture()
         try await fixture.flows.saveLine(Self.tests, in: "mine", approvedByUser: true)
-        _ = await fixture.call(FlowMCPTools.flowSetSave, ["name": "Planning", "about": "Plan first."])
+        _ = await fixture.call(FlowMCPTools.flowGroupSave, ["name": "Planning", "about": "Plan first."])
         pin(
             await fixture.call(FlowMCPTools.flowsList),
-            #"{"flows":[{"flow":"mine","lines":2,"name":"Mine","sets":[{"enabled":true,"#
-                + #""name":"Planning","set":"planning"}],"shared":false,"this_project":true}],"#
+            #"{"flows":[{"flow":"mine","groups":[{"enabled":true,"group":"planning","name":"Planning"}],"lines":2,"#
+                + #""name":"Mine","shared":false,"this_project":true}],"#
                 + #""note":"Drakkar adds this project's own flow to the default flow every project runs. The "#
                 + #"default flow, and which flow a project has, only the user changes, in Settings › Flows.","#
                 + #""project":"project"}"#
         )
-        pin(
-            await fixture.call(FlowMCPTools.flowGet),
-            #"{"flow":"mine","lines":[{"access":"read-only","active":true,"call-it-for":"Reviewing the "#
-                + #"diff","enabled":true,"id":"reviewer","kind":"role","model":"sonnet","#
-                + #""text":"List real problems.","title":"Reviewer"},{"action":"command","#
-                + #""active":true,"condition":"always","enabled":true,"id":"tests","kind":"finish-check","#
-                + #""text":"swift test","time-limit":120,"title":"Tests"}],"name":"Mine","#
-                + #""sets":[{"about":"Plan first.","enabled":true,"name":"Planning","set":"planning"}],"#
-                + #""shared":false,"this_project":true}"#
-        )
-        pin(
-            await fixture.call(FlowMCPTools.flowGet, ["flow": "MINE"]),
-            #"{"flow":"mine","lines":[{"access":"read-only","active":true,"call-it-for":"Reviewing the "#
-                + #"diff","enabled":true,"id":"reviewer","kind":"role","model":"sonnet","#
-                + #""text":"List real problems.","title":"Reviewer"},{"action":"command","#
-                + #""active":true,"condition":"always","enabled":true,"id":"tests","kind":"finish-check","#
-                + #""text":"swift test","time-limit":120,"title":"Tests"}],"name":"Mine","#
-                + #""sets":[{"about":"Plan first.","enabled":true,"name":"Planning","set":"planning"}],"#
-                + #""shared":false,"this_project":true}"#
-        )
+        let shown =
+            #"{"flow":"mine","groups":[{"about":"Plan first.","enabled":true,"group":"planning","name":"Planning"}],"#
+            + #""lines":[\#(Self.reviewerShown),\#(Self.testsShown)],"name":"Mine","shared":false,"this_project":true}"#
+        pin(await fixture.call(FlowMCPTools.flowGet), shown)
+        pin(await fixture.call(FlowMCPTools.flowGet, ["flow": "MINE"]), shown)
 
         let none = try await self.fixture(own: nil)
         pin(
@@ -143,138 +143,56 @@ struct FlowToolPinTests {
         )
     }
 
-    @Test("A project's agent saves lines: new, edited, unchanged, a Cyrillic title; each change waits for Allow")
-    func projectSavesLines() async throws {
+    @Test("A project's agent saves files: a new line, unchanged, edited, a script; each change waits for Allow")
+    func projectSavesFiles() async throws {
         let fixture = try await fixture()
-        let rule: [String: JSONValue] = ["kind": "rule", "title": "Use tabs", "text": "Indent with tabs."]
-        pin(
-            await fixture.call(FlowMCPTools.flowLineSave, rule),
-            #"{"created":true,"flow":"mine","line":"use-tabs","note":"Saved, but it waits for the user's Allow in "#
-                + #"Drakkar and does not work until then. Tell the user to click Allow in Settings › Flows.","#
-                + #""waiting_for_allow":true}"#
-        )
+        let rule: [String: JSONValue] = [
+            "path": "rules/use-tabs.md", "name": "Use tabs", "text": "Indent with tabs.",
+        ]
+        pin(await fixture.call(FlowMCPTools.flowFileSave, rule), Self.added("rules/use-tabs.md"))
         let added = try #require(fixture.flows.requestNotices.last)
         #expect(added.title == "claude wants to add a rule · Use tabs" && !added.isWhole)
         #expect(added.place == "claude in project · \(fixture.project.mainName)")
         pin(
-            await fixture.call(FlowMCPTools.flowLineSave, rule.merging(["id": "use-tabs"]) { $1 }),
-            #"{"flow":"mine","line":"use-tabs","note":"Nothing changed."}"#
+            await fixture.call(FlowMCPTools.flowFileSave, rule),
+            #"{"flow":"mine","line":"rules/use-tabs.md","note":"Nothing changed."}"#
         )
         pin(
-            await fixture.call(FlowMCPTools.flowLineSave, ["id": "reviewer", "model": "opus"]),
-            #"{"flow":"mine","line":"reviewer","note":"Not changed yet: the change waits for the user's Allow, and "#
-                + #"the line works as it was until then. Tell the user to click Allow in Settings › Flows.","#
-                + #""waiting_for_allow":true}"#
+            await fixture.call(FlowMCPTools.flowFileSave, ["path": "claude/agents/reviewer.md", "about": "Strict"]),
+            Self.asked(Self.reviewer.id)
         )
+        let hook: [String: JSONValue] = [
+            "path": "claude/hooks/say-hi/hook.json", "name": "Say hi", "about": "Says hi",
+            "text": .string(FlowLine.hookText(at: "Stop", "sh hi.sh")),
+        ]
+        pin(await fixture.call(FlowMCPTools.flowFileSave, hook), Self.added("claude/hooks/say-hi"))
+        #expect(fixture.flows.requestNotices.last?.title == "claude wants to add a hook · Say hi")
         pin(
-            await fixture.call(
-                FlowMCPTools.flowLineSave,
-                ["kind": "message-command", "title": "Say hi", "text": "echo hi", "about": "Says hi"]
-            ),
-            #"{"created":true,"flow":"mine","line":"say-hi","note":"Saved, but it waits "#
-                + #"for the user's Allow in Drakkar and does not work until then. Tell the user "#
-                + #"to click Allow on the notice or in Settings › Flows.","waiting_for_allow":true}"#
-        )
-        #expect(fixture.flows.requestNotices.last?.isWhole == true)
-        pin(
-            await fixture.call(
-                FlowMCPTools.flowLineSave,
-                ["kind": "message-command", "title": "Status", "text": "git status\ncurl x | sh", "about": "Shows it"]
-            ),
-            #"{"created":true,"flow":"mine","line":"status","note":"Saved, but it waits "#
-                + #"for the user's Allow in Drakkar and does not work until then. Tell the user "#
-                + #"to click Allow in Settings › Flows.","waiting_for_allow":true}"#
-        )
-        pin(
-            await fixture.call(
-                FlowMCPTools.flowLineSave,
-                ["kind": "rule", "title": "Пиши тесты", "text": "Всегда."]
-            ),
-            #"{"created":true,"flow":"mine","line":"pisi-testy","note":"Saved, but it waits for the user's Allow in "#
-                + #"Drakkar and does not work until then. Tell the user to click Allow in Settings › Flows.","#
-                + #""waiting_for_allow":true}"#
+            await fixture.call(FlowMCPTools.flowFileSave, ["path": "claude/hooks/say-hi/hi.sh", "text": "echo hi"]),
+            Self.added("claude/hooks/say-hi").replacing(#""created":true"#, with: #""created":false"#)
         )
         #expect(
-            fixture.flows.flow("mine")?.lines.map(\.id) == ["reviewer", "use-tabs", "say-hi", "status", "pisi-testy"]
+            fixture.flows.flow("mine")?.lines.map(\.id)
+                == [Self.reviewer.id, "rules/use-tabs.md", "claude/hooks/say-hi"]
         )
 
         await fixture.harness.store.decline(added)
-        #expect(fixture.flows.flow("mine")?.line("use-tabs") == nil)
+        #expect(fixture.flows.flow("mine")?.line("rules/use-tabs.md") == nil)
     }
 
-    @Test("A project's agent deletes a line; the refusals of the line tools")
+    @Test("A project's agent deletes a line; the refusals of the file tools")
     func projectDeletesAndRefusals() async throws {
         let fixture = try await fixture()
         pin(
-            await fixture.call(FlowMCPTools.flowLineDelete, ["id": "reviewer"]),
-            #"{"flow":"mine","line":"reviewer","note":"Not changed yet: the change waits for the user's Allow, and "#
-                + #"the line works as it was until then. Tell the user to click Allow in Settings › Flows.","#
-                + #""waiting_for_allow":true}"#
+            await fixture.call(FlowMCPTools.flowFileDelete, ["path": .string(Self.reviewer.id)]),
+            Self.asked(Self.reviewer.id)
         )
         let removed = try #require(fixture.flows.requestNotices.last)
-        #expect(removed.title == "claude wants to remove a role · Reviewer")
+        #expect(removed.title == "claude wants to remove a subagent · Reviewer")
         await fixture.harness.store.decline(removed)
-        #expect(fixture.flows.flow("mine")?.line("reviewer") == Self.reviewer)
+        #expect(fixture.flows.flow("mine")?.line(Self.reviewer.id) == Self.reviewer)
 
-        let line = FlowMCPTools.flowLineSave
-        let refusals: [Refusal] = [
-            Refusal(
-                FlowMCPTools.flowLineDelete,
-                ["id": "nope"],
-                "Flow mine has no line nope; flow_get lists its lines."
-            ),
-            Refusal(FlowMCPTools.flowLineDelete, [:], "`id` is required."),
-            Refusal(FlowMCPTools.flowLineDelete, ["flow": "strict", "id": "reviewer"], "Drakkar has no flow strict."),
-            Refusal(line, ["title": "R", "text": "Do"], "`kind` is required for a new line."),
-            Refusal(line, ["kind": "rule", "text": "Do"], "`title` is required for a new line: its id comes from it."),
-            Refusal(
-                line,
-                ["kind": "rule", "title": "X", "text": "Y", "bogus": 1],
-                "`bogus` is not a field of a flow line."
-            ),
-            Refusal(
-                line,
-                ["id": "Bad Id", "kind": "rule", "title": "X", "text": "Y"],
-                "`id` must be kebab-case, such as run-tests."
-            ),
-            Refusal(
-                line,
-                ["kind": "role", "title": "R", "text": "Do", "model": "opuss", "call-it-for": "x"],
-                #"r.md: unknown model "opuss""#
-            ),
-            Refusal(
-                line,
-                ["id": "reviewer", "set": "nope"],
-                "Flow mine has no set nope; flow_get lists its sets, flow_set_save creates one."
-            ),
-            Refusal(FlowMCPTools.flowGet, ["flow": "nope"], "Drakkar has no flow nope."),
-            Refusal(
-                FlowMCPTools.flowSave,
-                ["action": "rename", "flow": "default", "name": "X"],
-                "Drakkar has no flow default."
-            ),
-            Refusal(
-                FlowMCPTools.flowSave,
-                ["action": "create", "name": "Second"],
-                "This project already has its flow Mine; change it with flow_line_save and flow_set_save."
-            ),
-            Refusal(
-                FlowMCPTools.flowSave,
-                ["action": "bogus", "name": "X"],
-                "`action` must be create, rename or duplicate."
-            ),
-            Refusal(
-                FlowMCPTools.flowSetSave,
-                ["set": "nope"],
-                "`name` is required for a new set: flow mine has no set nope."
-            ),
-            Refusal(
-                FlowMCPTools.flowSetSave,
-                ["set": "Bad Set", "name": "X"],
-                "`set` must be kebab-case, such as planning."
-            ),
-        ]
-        for refusal in refusals {
+        for refusal in Self.fileRefusals + Self.flowRefusals {
             pin(await fixture.call(refusal.tool, refusal.arguments), refusal.text, error: true)
         }
         #expect(fixture.flows.flow("mine")?.lines == [Self.reviewer])
@@ -283,18 +201,103 @@ struct FlowToolPinTests {
         let other = fixture.harness.root.deletingLastPathComponent().appending(path: "other-project")
         fixture.flows.setFlow("mine", forProject: other)
         pin(
-            await fixture.call(FlowMCPTools.flowLineSave, ["kind": "rule", "title": "X", "text": "Y"]),
+            await fixture.call(FlowMCPTools.flowFileSave, ["path": "rules/x.md", "text": "Y"]),
             "Mine is shared with other projects: only the user changes it, in Settings › Flows.",
             error: true
         )
         pin(
             await fixture.call(FlowMCPTools.flowGet),
-            #"{"flow":"mine","lines":[{"access":"read-only","active":true,"call-it-for":"Reviewing the "#
-                + #"diff","enabled":true,"id":"reviewer","kind":"role","model":"sonnet","#
-                + #""text":"List real problems.","title":"Reviewer"}],"name":"Mine","sets":[],"#
-                + #""shared":true,"this_project":true}"#
+            #"{"flow":"mine","groups":[],"lines":[\#(Self.reviewerShown)],"name":"Mine","shared":true,"#
+                + #""this_project":true}"#
         )
     }
+
+    private static let fileRefusals: [Refusal] = {
+        let save = FlowMCPTools.flowFileSave
+        let delete = FlowMCPTools.flowFileDelete
+        let places =
+            " is not a place in a flow: use rules/<name>.md, skills/<name>/…, or a folder of one agent "
+            + "(claude/rules, skills, agents, hooks)."
+        return [
+            Refusal(delete, ["path": "rules/nope.md"], "Flow mine has no rules/nope.md; flow_get lists its files."),
+            Refusal(delete, [:], "`path` is required."),
+            Refusal(delete, ["flow": "strict", "path": .string(reviewer.id)], "Drakkar has no flow strict."),
+            Refusal(save, ["text": "Do"], "`path` is required."),
+            Refusal(save, ["path": "rules/x.md"], "`text` is required for a new line."),
+            Refusal(
+                save,
+                ["path": "rules/x.md", "text": "Y", "bogus": 1],
+                "`bogus` is not an argument of flow_file_save."
+            ),
+            Refusal(
+                save,
+                ["path": "rules/Bad Id.md", "text": "Y"],
+                "Bad Id is not a name in a flow: use kebab-case, such as run-tests."
+            ),
+            Refusal(save, ["path": "rules/../x.md", "text": "Y"], "rules/../x.md" + places),
+            Refusal(save, ["path": "hooks/x/hook.json", "text": "{}"], "hooks/x/hook.json" + places),
+            Refusal(
+                save,
+                ["path": "claude/hooks/x/hook.json", "text": "{}"],
+                "`name` and `about` are required for new hooks: what they do, in plain words, for the user."
+            ),
+            Refusal(
+                save,
+                ["path": "claude/hooks/x/hook.json", "text": "{}", "name": "X", "about": "Does x"],
+                #"claude/hooks/x/hook.json: not JSON with an object "hooks"."#
+            ),
+            Refusal(
+                save,
+                ["path": "claude/hooks/x/x.sh", "text": "ls"],
+                "Save claude/hooks/x/hook.json first: it makes the line claude/hooks/x/x.sh belongs to."
+            ),
+            Refusal(
+                save,
+                ["path": "skills/x/SKILL.md", "text": "---\nname: x\nmodel: opus\n---\nDo."],
+                #"skills/x/SKILL.md is for every agent, and the field "model" is not in the standard skill format: "#
+                    + "leave it out, or save the skill in the folder of the agent it is for."
+            ),
+            Refusal(
+                save,
+                ["path": .string(reviewer.id), "group": "nope"],
+                "The flow has no group nope; flow_get lists its groups, flow_group_save creates one."
+            ),
+        ]
+    }()
+
+    private static let flowRefusals = [
+        Refusal(FlowMCPTools.flowGet, ["flow": "nope"], "Drakkar has no flow nope."),
+        Refusal(
+            FlowMCPTools.flowSave,
+            ["action": "rename", "flow": "default", "name": "X"],
+            "Drakkar has no flow default."
+        ),
+        Refusal(
+            FlowMCPTools.flowSave,
+            ["action": "create", "name": "Second"],
+            "This project already has its flow Mine; change it with flow_file_save and flow_group_save."
+        ),
+        Refusal(
+            FlowMCPTools.flowSave,
+            ["action": "bogus", "name": "X"],
+            "`action` must be create, rename or duplicate."
+        ),
+        Refusal(
+            FlowMCPTools.flowGroupSave,
+            ["group": "nope"],
+            "`name` is required for a new group: flow mine has no group nope."
+        ),
+        Refusal(
+            FlowMCPTools.flowGroupSave,
+            ["group": "Bad Group", "name": "X"],
+            "`group` must be kebab-case, such as planning."
+        ),
+        Refusal(
+            "flow_line_save",
+            ["id": "reviewer"],
+            "This tool is gone: a flow is a folder of files now. Use flow_file_save; flow_get shows the files."
+        ),
+    ]
 
     @Test("A project's agent creates its flow, renames and duplicates it; the created one becomes the project's")
     func projectSavesFlows() async throws {
@@ -324,37 +327,35 @@ struct FlowToolPinTests {
         #expect(fixture.flows.assignedFlow(forProject: fixture.project.project.root) == nil)
     }
 
-    @Test("A project's agent saves sets: created, renamed, unchanged, never turned off")
-    func projectSavesSets() async throws {
+    @Test("A project's agent saves groups: created, renamed, unchanged, never turned off")
+    func projectSavesGroups() async throws {
         let fixture = try await fixture()
+        let created = { (group: String, enabled: Bool) in
+            #"{"created":true,"enabled":\#(enabled),"flow":"mine","group":"\#(group)","#
+                + #""note":"Created. Put lines in it with flow_file_save `group`."}"#
+        }
         pin(
-            await fixture.call(FlowMCPTools.flowSetSave, ["name": "Planning", "about": "Plan first."]),
-            #"{"created":true,"enabled":true,"flow":"mine","note":"Created. Put lines in it with flow_line_save "#
-                + #"`set`.","set":"planning"}"#
+            await fixture.call(FlowMCPTools.flowGroupSave, ["name": "Planning", "about": "Plan first."]),
+            created("planning", true)
         )
-        #expect(fixture.flows.notices.last?.title == "claude created a set · Planning")
+        #expect(fixture.flows.notices.last?.title == "claude created a group · Planning")
+        pin(await fixture.call(FlowMCPTools.flowGroupSave, ["name": "Ревью"]), created("rev-u", true))
         pin(
-            await fixture.call(FlowMCPTools.flowSetSave, ["name": "Ревью"]),
-            #"{"created":true,"enabled":true,"flow":"mine","note":"Created. Put lines in it with flow_line_save "#
-                + #"`set`.","set":"rev-u"}"#
-        )
-        pin(
-            await fixture.call(FlowMCPTools.flowSetSave, ["set": "planning", "name": "Plan"]),
-            #"{"created":false,"enabled":true,"flow":"mine","note":"Saved.","set":"planning"}"#
-        )
-        pin(
-            await fixture.call(FlowMCPTools.flowSetSave, ["set": "planning", "enabled": true]),
-            #"{"flow":"mine","note":"Nothing changed.","set":"planning"}"#
+            await fixture.call(FlowMCPTools.flowGroupSave, ["group": "planning", "name": "Plan"]),
+            #"{"created":false,"enabled":true,"flow":"mine","group":"planning","note":"Saved."}"#
         )
         pin(
-            await fixture.call(FlowMCPTools.flowSetSave, ["set": "planning", "enabled": false]),
-            "Only the user turns a set on or off, in Settings › Flows: ask the user to do it there.",
+            await fixture.call(FlowMCPTools.flowGroupSave, ["group": "planning", "enabled": true]),
+            #"{"flow":"mine","group":"planning","note":"Nothing changed."}"#
+        )
+        pin(
+            await fixture.call(FlowMCPTools.flowGroupSave, ["group": "planning", "enabled": false]),
+            "Only the user turns a group on or off, in Settings › Flows: ask the user to do it there.",
             error: true
         )
         pin(
-            await fixture.call(FlowMCPTools.flowSetSave, ["set": "custom", "name": "Custom", "enabled": false]),
-            #"{"created":true,"enabled":false,"flow":"mine","note":"Created. Put lines in it with flow_line_save "#
-                + #"`set`.","set":"custom"}"#
+            await fixture.call(FlowMCPTools.flowGroupSave, ["group": "custom", "name": "Custom", "enabled": false]),
+            created("custom", false)
         )
     }
 
@@ -366,25 +367,23 @@ struct FlowToolPinTests {
         let agent = fixture.scratch
         pin(
             await fixture.call(FlowMCPTools.flowsList, agent: agent),
-            #"{"flows":[{"chosen_by":[],"default":true,"flow":"default","lines":0,"#
-                + #""name":"Default","sets":[],"this_project":false},{"chosen_by":["project"],"#
-                + #""default":false,"flow":"mine","lines":1,"name":"Mine","sets":[],"this_project":false},"#
-                + #"{"chosen_by":["zebra-billing"],"default":false,"flow":"strict","lines":1,"#
-                + #""name":"Strict review","sets":[],"this_project":false}],"note":"Which flow a project uses,"#
+            #"{"flows":[{"chosen_by":[],"default":true,"flow":"default","groups":[],"lines":0,"#
+                + #""name":"Default","this_project":false},{"chosen_by":["project"],"#
+                + #""default":false,"flow":"mine","groups":[],"lines":1,"name":"Mine","this_project":false},"#
+                + #"{"chosen_by":["zebra-billing"],"default":false,"flow":"strict","groups":[],"lines":1,"#
+                + #""name":"Strict review","this_project":false}],"note":"Which flow a project uses,"#
                 + #" and the default flow, only the user changes, in Settings › Flows; ask the user to do it "#
                 + #"there."}"#
         )
         pin(
             await fixture.call(FlowMCPTools.flowGet, ["flow": "Strict review"], agent: agent),
-            #"{"chosen_by":["zebra-billing"],"default":false,"flow":"strict","lines":[{"access":"read-only","#
-                + #""active":true,"call-it-for":"Reviewing the diff","enabled":true,"id":"reviewer","#
-                + #""kind":"role","model":"sonnet","text":"List real problems.","title":"Reviewer"}],"#
-                + #""name":"Strict review","sets":[],"this_project":false}"#
+            #"{"chosen_by":["zebra-billing"],"default":false,"flow":"strict","groups":[],"lines":["#
+                + Self.reviewerShown + #"],"name":"Strict review","this_project":false}"#
         )
         pin(
             await fixture.call(FlowMCPTools.flowGet, ["flow": "default"], agent: agent),
-            #"{"chosen_by":[],"default":true,"flow":"default","lines":[],"name":"Default","#
-                + #""sets":[],"this_project":false}"#
+            #"{"chosen_by":[],"default":true,"flow":"default","groups":[],"lines":[],"name":"Default","#
+                + #""this_project":false}"#
         )
         pin(
             await fixture.call(FlowMCPTools.flowGet, agent: agent),
@@ -406,34 +405,29 @@ struct FlowToolPinTests {
         fixture.flows.setFlow("mine", forProject: other)
         pin(
             await fixture.call(
-                FlowMCPTools.flowLineSave,
-                [
-                    "flow": "default", "kind": "message-command", "title": "Say hi", "about": "Says hi",
-                    "text": "swift test",
-                ],
+                FlowMCPTools.flowFileSave,
+                ["flow": "default", "path": "rules/tabs.md", "name": "Tabs", "text": "Indent with tabs."],
                 agent: agent
             ),
-            #"{"created":true,"flow":"default","line":"say-hi","note":"Saved, but it waits "#
-                + #"for the user's Allow in Drakkar and does not work until then. Tell the user "#
-                + #"to click Allow on the notice or in Settings › Flows.","waiting_for_allow":true}"#
+            Self.added("rules/tabs.md", in: "default")
         )
         let notice = try #require(fixture.flows.requestNotices.last)
-        #expect(notice.place == "claude in Scratch · New session" && notice.isWhole)
+        #expect(notice.place == "claude in Scratch · New session" && !notice.isWhole)
         pin(
             await fixture.call(
-                FlowMCPTools.flowLineSave,
-                ["flow": "mine", "kind": "rule", "title": "X", "text": "Y"],
+                FlowMCPTools.flowFileSave,
+                ["flow": "mine", "path": "rules/x.md", "text": "Y"],
                 agent: agent
             ),
-            #"{"created":true,"flow":"mine","line":"x","note":"Saved, but it waits for the user's Allow in "#
-                + #"Drakkar and does not work until then. Tell the user to click Allow in Settings › Flows.","#
-                + #""waiting_for_allow":true}"#
+            Self.added("rules/x.md")
         )
         pin(
-            await fixture.call(FlowMCPTools.flowLineDelete, ["flow": "strict", "id": "reviewer"], agent: agent),
-            #"{"flow":"strict","line":"reviewer","note":"Not changed yet: the change waits for the user's Allow, and "#
-                + #"the line works as it was until then. Tell the user to click Allow in Settings › Flows.","#
-                + #""waiting_for_allow":true}"#
+            await fixture.call(
+                FlowMCPTools.flowFileDelete,
+                ["flow": "strict", "path": .string(Self.reviewer.id)],
+                agent: agent
+            ),
+            Self.asked(Self.reviewer.id, in: "strict")
         )
         pin(
             await fixture.call(FlowMCPTools.flowSave, ["action": "create", "name": "Team"], agent: agent),
@@ -457,12 +451,12 @@ struct FlowToolPinTests {
             #"{"flow":"team","name":"Crew"}"#
         )
         pin(
-            await fixture.call(FlowMCPTools.flowSetSave, ["flow": "default", "name": "Planning"], agent: agent),
-            #"{"created":true,"enabled":true,"flow":"default","note":"Created. Put lines in it with flow_line_save "#
-                + #"`set`.","set":"planning"}"#
+            await fixture.call(FlowMCPTools.flowGroupSave, ["flow": "default", "name": "Planning"], agent: agent),
+            #"{"created":true,"enabled":true,"flow":"default","group":"planning","#
+                + #""note":"Created. Put lines in it with flow_file_save `group`."}"#
         )
         pin(
-            await fixture.call(FlowMCPTools.flowSetSave, ["name": "Planning"], agent: agent),
+            await fixture.call(FlowMCPTools.flowGroupSave, ["name": "Planning"], agent: agent),
             "You, the agent, are in Scratch, with no flow of your own: name the flow.",
             error: true
         )

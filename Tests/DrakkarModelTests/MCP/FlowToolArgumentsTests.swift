@@ -1,254 +1,207 @@
+import DrakkarModel
 import Foundation
 import Testing
 
-@testable import DrakkarModel
-
 @Suite("Flow tool arguments")
 struct FlowToolArgumentsTests {
-    private static let reviewer = FlowLine(
-        id: "reviewer",
-        title: "Reviewer",
-        kind: .role(FlowRole(callItFor: "Reviewing the diff", instructions: "List real problems.", model: .sonnet))
+    private static let hookText = #"{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "sh check.sh"}]}]}}"#
+    private static let hook = FlowLine(
+        FlowPlace(agent: .claude, kind: .hook, name: "gate"),
+        title: "Gate",
+        about: "Runs the tests",
+        text: hookText,
+        files: [FlowLineFile(path: "check.sh", data: Data("#!/bin/sh\n".utf8))]
+    )
+    private static let flow = Flow(
+        slug: "mine",
+        name: "Mine",
+        lines: [hook, FlowLine(FlowPlace(kind: .rule, name: "tone"), text: "Be brief.")],
+        groups: [FlowGroup(id: "review", name: "Review", enabled: false)]
     )
 
-    private func parsed(_ arguments: [String: JSONValue]) throws -> FlowLineArguments {
-        try FlowLineArguments.parse(arguments).get()
+    private static func answers(requests: [FlowRequest] = [], shared: Set<String> = []) -> FlowToolAnswers {
+        FlowToolAnswers(
+            flows: [flow],
+            defaultFlow: nil,
+            projectFlow: flow,
+            inScratch: false,
+            awaiting: [FlowLineRef(flow: "mine", line: hook.id)],
+            reserved: AgentDefinitions.known.reservedFlowNames,
+            agents: AgentDefinitions.known.flowAgents,
+            loading: AgentDefinitions.known.flowLoadCommands,
+            chosenBy: nil,
+            shared: shared,
+            requests: requests,
+            fold: { $0.lowercased() }
+        )
     }
 
-    private func failure(_ arguments: [String: JSONValue]) -> String? {
-        if case .failure(let error) = FlowLineArguments.parse(arguments) { return error.message }
-        return nil
+    private static func save(_ arguments: [String: JSONValue], requests: [FlowRequest] = []) throws
+        -> (line: FlowLine, existing: FlowLine?)
+    {
+        try answers(requests: requests).line(try FlowFileArguments.parse(arguments).get(), in: flow)
     }
 
-    @Test("Shape errors name the field")
-    func shapeErrors() {
-        #expect(failure(["colour": "red"]) == "`colour` is not a field of a flow line.")
-        #expect(failure(["title": 3]) == "`title` must be a string.")
-        #expect(failure(["enabled": "maybe"]) == "`enabled` must be true or false.")
-        #expect(failure(["time-limit": "soon"]) == "`time-limit` must be whole seconds, 1 to 3600.")
-        #expect(failure(["kind": "plugin"])?.contains("Import") == true)
-        if case .failure(let error) = FlowSaveArguments.parse(["action": "rename", "name": "X"]) {
-            #expect(error.message == "`flow` is required to rename a flow.")
-        } else {
-            Issue.record("rename without a flow parsed")
+    private static func refusal(_ arguments: [String: JSONValue]) -> String {
+        do {
+            _ = try save(arguments)
+            return ""
+        } catch {
+            return (error as? FlowToolArgumentError)?.message ?? "\(error)"
         }
-        #expect((try? FlowSaveArguments.parse(["action": "create", "name": " Docs "]).get())?.name == "Docs")
     }
 
-    @Test("A new line is built and checked as its file would be")
-    func newLine() throws {
-        let check = try parsed([
-            "kind": "tool-check", "title": "Lint", "timing": "after", "tools": "Edit, Write", "action": "command",
-            "text": "swiftlint", "time-limit": 30, "enabled": false, "about": "Lints each edited file",
+    @Test("A new hook is its hook.json, a name and an about; what is said of it goes with the file")
+    func newHook() throws {
+        let (line, existing) = try Self.save([
+            "path": "claude/hooks/status/hook.json", "text": .string(Self.hookText), "name": "Status",
+            "about": "Shows\nthe status", "group": "review",
         ])
-        let line = try check.line(id: "lint", replacing: nil, reserved: reservedFlowNames)
-        #expect(!line.enabled && line.title == "Lint")
-        #expect(
-            line.kind
-                == .toolCheck(
-                    FlowToolCheck(
-                        timing: .after,
-                        tools: "Edit, Write",
-                        action: .command("swiftlint"),
-                        timeLimit: .seconds(30)
-                    )
-                )
-        )
-        #expect(throws: FlowToolArgumentError("`text` is required for a new line.")) {
-            try parsed(["kind": "rule", "title": "Empty"]).line(
-                id: "empty",
-                replacing: nil,
-                reserved: reservedFlowNames
-            )
-        }
-        #expect(throws: FlowToolArgumentError("bad.md: unknown model \"opuss\"")) {
-            try parsed(["kind": "role", "call-it-for": "x", "model": "opuss", "text": "Do"]).line(
-                id: "bad",
-                replacing: nil,
-                reserved: reservedFlowNames
-            )
-        }
+        #expect(existing == nil)
+        #expect(line.id == "claude/hooks/status" && line.text == Self.hookText)
+        #expect(line.title == "Status" && line.about == "Shows the status" && line.group == "review" && line.enabled)
     }
 
-    @Test("An update keeps the fields not given; a new kind starts over; a finish check leaving hand-to drops its role")
-    func update() throws {
-        let opus = try parsed(["id": "reviewer", "model": "opus"]).line(
-            id: "reviewer",
-            replacing: Self.reviewer,
-            reserved: reservedFlowNames
-        )
+    @Test("A file next to it changes only that file; one that starts with #! is made executable")
+    func nextFile() throws {
+        let (line, existing) = try Self.save(["path": "claude/hooks/gate/lib/help.py", "text": "#!/usr/bin/python3\n"])
+        #expect(existing == Self.hook)
+        #expect(line.file("lib/help.py")?.executable == true && line.file("check.sh") == Self.hook.files[0])
+        #expect(line.text == Self.hook.text && line.about == Self.hook.about)
         #expect(
-            opus.kind
-                == .role(FlowRole(callItFor: "Reviewing the diff", instructions: "List real problems.", model: .opus))
+            try Self.save(["path": "claude/hooks/gate/notes.md", "text": "x"]).line.file("notes.md")?.executable
+                == false
         )
-        #expect(opus.title == "Reviewer")
+    }
 
-        let rule = try parsed(["kind": "rule", "text": "Be brief."]).line(
-            id: "reviewer",
-            replacing: Self.reviewer,
-            reserved: reservedFlowNames
-        )
-        #expect(rule.kind == .rule(text: "Be brief.") && rule.title == "Reviewer")
+    @Test("Without text only what is said of the line changes; an empty group takes it out, an empty about clears it")
+    func onlySaid() throws {
+        let grouped = try Self.save(["path": "claude/hooks/gate", "group": "review", "enabled": false]).line
+        #expect(grouped.group == "review" && !grouped.enabled && grouped.text == Self.hook.text)
+        let cleared = try Self.save(["path": "claude/hooks/gate/hook.json", "about": "", "group": ""]).line
+        #expect(cleared.about.isEmpty && cleared.group == nil)
+    }
 
-        let handTo = FlowLine(
-            id: "review",
-            title: "Review",
-            kind: .finishCheck(FlowFinishCheck(action: .handTo(role: "reviewer", message: "Check it.")))
+    @Test("A second change builds on the one that waits")
+    func overWaiting() throws {
+        var changed = Self.hook
+        changed.about = "Waits"
+        let request = FlowRequest(
+            by: AgentChangeAuthor(agent: .claude, place: "", savedAt: .now),
+            FlowLineChange(flow: "mine", line: Self.hook.id, kind: .save(FlowLineEdit(from: Self.hook, to: changed)))
         )
-        let command = try parsed(["action": "command", "text": "swift test", "about": "Runs the tests"])
-            .line(id: "review", replacing: handTo, reserved: reservedFlowNames)
-        #expect(command.kind == .finishCheck(FlowFinishCheck(action: .command("swift test"))))
-        // One that has it already may be renamed.
-        #expect(
-            try parsed(["title": "Look again"]).line(id: "review", replacing: handTo, reserved: reservedFlowNames).title
-                == "Look again"
-        )
+        let (line, _) = try Self.save(["path": "claude/hooks/gate/more.md", "text": "x"], requests: [request])
+        #expect(line.about == "Waits" && line.file("more.md") != nil)
     }
 
     @Test(
-        "A setting no agent has is refused with what to use instead",
-        arguments: [["block": "once"], ["condition": "files-changed"], ["action": "hand-to", "role": "reviewer"]]
+        "A path outside a flow's folders is refused",
+        arguments: [
+            "../rules/a.md", "/etc/passwd", "rules/../../a.md", "claude/hooks/gate/../../../x",
+            "claude/hooks/gate/.env",
+            "claude/commands/a.md", "codex/hooks/a/hook.json", "hooks/a/hook.json", "flow.json", "README.md",
+        ]
     )
-    func retiredSettings(fields: [String: JSONValue]) throws {
-        let check = FlowLine(id: "t", title: "T", kind: .finishCheck(FlowFinishCheck(action: .command("make"))))
-        let arguments = try parsed(fields.merging(["about": "Builds"]) { own, _ in own })
-        #expect {
-            try arguments.line(id: "t", replacing: check, reserved: reservedFlowNames)
-        } throws: {
-            ($0 as? FlowToolArgumentError)?.message.contains("no longer works") == true
+    func badPath(path: String) {
+        #expect(Self.refusal(["path": .string(path), "text": "x"]).contains("is not a place in a flow"))
+        #expect(throws: FlowToolArgumentError.self) { try Self.answers().deletion(of: path, in: Self.flow) }
+    }
+
+    @Test(
+        "What the agent or Drakkar could not read is refused, saying what to do",
+        arguments: [
+            (["path": "rules/My Rule.md", "text": "x"], "kebab-case"),
+            (["path": "claude/agents/claude-x.md", "text": "x"], "kebab-case"),
+            (["path": "rules/new.md"], "`text` is required"),
+            (["path": "claude/hooks/new/run.sh", "text": "x"], "Save claude/hooks/new/hook.json first"),
+            (["path": "claude/hooks/new/hook.json", "text": #"{"hooks": {}}"#], "`name` and `about` are required"),
+            (
+                ["path": "claude/hooks/gate/hook.json", "text": "{oops"],
+                "claude/hooks/gate/hook.json: not JSON with an object"
+            ),
+            (["path": "claude/hooks/gate/none.sh"], "`text` is required for a new file"),
+            (["path": "rules/tone.md", "group": "gone"], "no group gone"),
+            (["path": "rules/tone.md", "title": "x"], "`title` is not an argument"),
+            (["path": "skills/a/SKILL.md", "text": "---\nname: a\nmodel: opus\n---\nx"], "the field \"model\""),
+            (["path": "skills/a/SKILL.md", "text": "---\nname: a\n---\n!`ls`"], "the command !`ls`"),
+        ] as [([String: JSONValue], String)]
+    )
+    func refused(arguments: [String: JSONValue], message: String) {
+        let refusal = Self.refusal(arguments)
+        #expect(refusal.contains(message), "\(refusal)")
+    }
+
+    @Test("The same skill in the agent's own folder may use what only it reads")
+    func ownSkill() throws {
+        let text = "---\nname: a\nmodel: opus\n---\n!`ls`"
+        #expect(try Self.save(["path": "claude/skills/a/SKILL.md", "text": .string(text)]).line.agent == .claude)
+    }
+
+    @Test("Deleting the file that makes a line, or its folder, deletes the line; another file only itself")
+    func deletion() throws {
+        let answers = Self.answers()
+        for path in ["claude/hooks/gate", "claude/hooks/gate/hook.json"] {
+            #expect(try answers.deletion(of: path, in: Self.flow).left == nil)
+        }
+        let left = try #require(try answers.deletion(of: "claude/hooks/gate/check.sh", in: Self.flow).left)
+        #expect(left.files.isEmpty && left.text == Self.hook.text)
+        for gone in ["rules/none.md", "claude/hooks/gate/none"] {
+            #expect(throws: FlowToolArgumentError.self) { try answers.deletion(of: gone, in: Self.flow) }
         }
     }
 
-    @Test("A line's About: written to the file, kept on a new kind (role-done too), \"\" clears it")
-    func lineAbout() throws {
-        let rule = try parsed(["kind": "rule", "text": "Plan.", "about": "Plans first"]).line(
-            id: "plan",
-            replacing: nil,
-            reserved: reservedFlowNames
-        )
-        #expect(rule.about == "Plans first")
-        #expect(FlowFile.serialize(rule).contains("\nabout: Plans first\n"))
-        let skill = try parsed(["kind": "skill", "when": "Before work", "text": "Plan."])
-            .line(id: "plan", replacing: rule, reserved: reservedFlowNames)
-        #expect(skill.about == "Plans first")
-        let done = try parsed(["kind": "role-done", "role": "reviewer", "text": "swift build"])
-            .line(id: "plan", replacing: rule, reserved: reservedFlowNames)
-        #expect(done.about == "Plans first")
-        let cleared = try parsed(["about": ""]).line(id: "plan", replacing: rule, reserved: reservedFlowNames)
-        #expect(cleared.about.isEmpty)
-        #expect(!FlowFile.serialize(cleared).contains("about"))
-    }
-
-    @Test("A line that starts running a command or a check needs `about`; one kept as it was does not")
-    func aboutRequired() throws {
-        let required = FlowToolArgumentError(
-            "`about` is required for a line that runs a command or a check: one line on what it does."
-        )
-        #expect(throws: required) {
-            try parsed(["kind": "message-command", "text": "date"]).line(
-                id: "date",
-                replacing: nil,
-                reserved: reservedFlowNames
-            )
-        }
-        #expect(throws: required) {
-            try parsed(["kind": "message-command", "text": "date", "about": "   "]).line(
-                id: "date",
-                replacing: nil,
-                reserved: reservedFlowNames
-            )
-        }
-        let date = try parsed(["kind": "message-command", "text": "date", "about": "Adds the date"])
-            .line(id: "date", replacing: nil, reserved: reservedFlowNames)
-        #expect(date.about == "Adds the date")
-
-        let rule = FlowLine(id: "plan", title: "Plan", kind: .rule(text: "Plan."))
-        #expect(throws: required) {
-            try parsed(["kind": "message-command", "text": "date"]).line(
-                id: "plan",
-                replacing: rule,
-                reserved: reservedFlowNames
-            )
-        }
-        let reminder = FlowLine(
-            id: "nudge",
-            title: "Nudge",
-            kind: .finishCheck(FlowFinishCheck(action: .reminder("Run the tests.")))
-        )
-        #expect(throws: required) {
-            try parsed(["action": "command", "text": "swift test"]).line(
-                id: "nudge",
-                replacing: reminder,
-                reserved: reservedFlowNames
-            )
-        }
-        let old = FlowLine(id: "date", title: "Date", kind: .messageCommand(FlowCommand(command: "date")))
-        let edited = try parsed(["text": "date -u"]).line(id: "date", replacing: old, reserved: reservedFlowNames)
-        #expect(edited.kind == .messageCommand(FlowCommand(command: "date -u")))
+    @Test("flow_get shows every file with its text and what waits")
+    func get() throws {
+        let answer = Self.answers().get(Self.flow)
+        let line = try #require(answer["lines"]?.arrayValue?.first)
+        #expect(line["path"] == "claude/hooks/gate" && line["waiting_for_allow"] == true && line["active"] == false)
         #expect(
-            try parsed(["kind": "rule", "text": "Be brief."]).line(
-                id: "brief",
-                replacing: nil,
-                reserved: reservedFlowNames
-            ).about.isEmpty
+            line["files"]?.arrayValue?.compactMap { $0["path"]?.stringValue }
+                == ["claude/hooks/gate/hook.json", "claude/hooks/gate/check.sh"]
         )
+        #expect(line["files"]?.arrayValue?.last?["text"] == "#!/bin/sh\n")
+        #expect(answer["groups"]?.arrayValue?.first?["group"] == "review")
     }
 
-    @Test("A line's set: kept on a new kind, dropped for role-done, \"\" takes the line out")
-    func lineSet() throws {
-        var rule = FlowLine(id: "plan", title: "Plan", kind: .rule(text: "Plan."))
-        rule.set = "planning"
-        let skill = try parsed(["kind": "skill", "when": "Before work", "text": "Plan."])
-            .line(id: "plan", replacing: rule, reserved: reservedFlowNames)
-        #expect(skill.set == "planning")
-        let done = try parsed(["kind": "role-done", "role": "reviewer", "text": "swift build", "about": "Builds"])
-            .line(id: "plan", replacing: rule, reserved: reservedFlowNames)
-        #expect(done.set == nil)
-        #expect(try parsed(["set": ""]).line(id: "plan", replacing: rule, reserved: reservedFlowNames).set == nil)
-        #expect(
-            try parsed(["set": "review"]).line(id: "plan", replacing: rule, reserved: reservedFlowNames).set == "review"
-        )
-        let added = try parsed(["kind": "rule", "text": "Plan.", "set": "planning"]).line(
-            id: "new",
-            replacing: nil,
-            reserved: reservedFlowNames
-        )
-        #expect(added.set == "planning")
-    }
-
-    @Test("flow_set_save: a new set needs a name; fields are checked for shape")
-    func setArguments() throws {
-        func failure(_ arguments: [String: JSONValue]) -> String? {
-            if case .failure(let error) = FlowSetArguments.parse(arguments) { return error.message }
-            return nil
+    @Test("Only the user turns a group on or off; an id lines name is taken for a new one")
+    func groups() throws {
+        let answers = Self.answers()
+        let existing = try #require(Self.flow.group("review"))
+        #expect(throws: FlowToolArgumentError(FlowToolAnswers.groupSwitch)) {
+            try answers.group(FlowGroupArguments(group: "review", enabled: true), existing: existing, in: Self.flow)
         }
-        #expect(failure([:])?.contains("`name` is required for a new set") == true)
-        #expect(failure(["set": "x", "colour": "red"]) == "`colour` is not a field of a set.")
-        #expect(failure(["set": "x", "enabled": "maybe"]) == "`enabled` must be true or false.")
-        #expect(failure(["set": 3]) == "`set` must be a string.")
-        let parsed = try FlowSetArguments.parse(["set": " planning ", "about": " Plan. ", "enabled": false]).get()
-        #expect(parsed == FlowSetArguments(set: "planning", about: "Plan.", enabled: false))
+        #expect(
+            try answers.group(FlowGroupArguments(group: "review", name: "R"), existing: existing, in: Self.flow).name
+                == "R"
+        )
+        var named = Self.flow
+        named.lines[1].group = "new"
+        #expect(try answers.group(FlowGroupArguments(name: "New"), existing: nil, in: named).id == "new-2")
+        #expect(throws: FlowToolArgumentError.self) { try FlowGroupArguments.parse(["about": "x"]).get() }
+        #expect(throws: FlowToolArgumentError.self) { try FlowGroupArguments.parse(["set": "x"]).get() }
     }
 
-    @Test("The MCP server accepts the flow tool names")
-    func knownNames() throws {
-        let body = Data(
-            #"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"flow_line_save","arguments":{}}}"#.utf8
-        )
-        guard case .callTool(_, let name, _) = MCPProtocol.step(for: body) else {
-            Issue.record("flow_line_save was not accepted")
-            return
+    @Test("A shared flow only the user changes")
+    func shared() {
+        #expect(throws: FlowToolArgumentError(FlowToolAnswers.sharedFlow("Mine"))) {
+            try Self.answers(shared: ["mine"]).changeable(nil)
         }
-        #expect(name == FlowMCPTools.flowLineSave)
-        #expect(FlowMCPTools.definitions(for: .defaultAgent).map(\.name).count == FlowMCPTools.names.count)
-        let save = FlowMCPTools.definitions(for: .defaultAgent).first { $0.name == FlowMCPTools.flowLineSave }
-        #expect(save?.inputSchema["properties"]?["about"]?["type"]?.stringValue == "string")
-        #expect(save?.description.contains("`about`") == true)
+    }
+
+    @Test("The tools name the agent's own folder, and the ones before them answer what took their place")
+    func definitions() throws {
+        let tools = FlowMCPTools.definitions(for: .claude)
         #expect(
-            FlowMCPTools.definitions(for: .defaultAgent).allSatisfy {
-                $0.name == FlowMCPTools.flowsList || $0.name == FlowMCPTools.flowGet
-                    || $0.description.contains("explicitly asks")
-            }
+            tools.map(\.name) == [
+                "flows_list", "flow_get", "flow_file_save", "flow_file_delete", "flow_save", "flow_group_save",
+            ]
         )
+        let save = try #require(tools.first { $0.name == FlowMCPTools.flowFileSave })
+        #expect(save.description.contains("claude/hooks/<name>/hook.json"))
+        #expect(save.description.contains("${CLAUDE_PLUGIN_ROOT}/hooks/<name>/<file>"))
+        #expect(save.description.contains("waits for the user's Allow"))
+        for (old, new) in FlowMCPTools.replaced {
+            #expect(FlowMCPTools.names.contains(old) && FlowMCPTools.replacedBy(new).contains(new))
+        }
     }
 }

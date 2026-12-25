@@ -164,12 +164,13 @@ struct AppFileSamplesTests {
         #expect(FlowApprovals.read(folder: folder).keys == ["b2"])
         #expect(try Self.text(of: aside) == broken)
 
-        let plugins = temp.url.appending(path: FlowPluginImporter.approvalsName)
-        try FileManager.default.createDirectory(at: plugins, withIntermediateDirectories: false)
-        var unreadable = FlowApprovals.read(folder: folder, name: FlowPluginImporter.approvalsName)
+        let other = try TempFolder()
+        let blocked = other.url.appending(path: FlowApprovals.fileName)
+        try FileManager.default.createDirectory(at: blocked, withIntermediateDirectories: false)
+        var unreadable = FlowApprovals.read(folder: AppSupportFolder(url: other.url))
         #expect(throws: PersistenceError.self) { try unreadable.approve("c3") }
         #expect(throws: PersistenceError.self) { try unreadable.recordChange("c3", by: "claude") }
-        #expect(FilePaths.isFolder(plugins))
+        #expect(FilePaths.isFolder(blocked))
     }
 
     @Test("A broken flow-activity.json is set aside before the activity is written")

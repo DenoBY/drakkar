@@ -1,16 +1,9 @@
 /// What Claude Code runs by itself as it loads a skill, command or agent file: each `` !`command` `` and ` ```! `
 /// block of its text.
-package struct ClaudeLoadCommands: FlowLoadCommands {
-    package init() {}
-
+package enum ClaudeLoadCommands {
     /// Every command a text runs as Claude Code loads it, in order; whatever makes it run something is always listed:
     /// each ` ```! ` block whole, as written, then each `` !`command` `` outside those blocks, or else the first
     /// command ``loadCommand(in:)`` finds.
-    package func loadCommands(in text: String) -> [String] {
-        Self.commands(in: text)
-    }
-
-    /// Every command a text runs, as ``loadCommands(in:)`` lists them.
     package static func commands(in body: String) -> [String] {
         let commands = allCommands(in: body)
         guard commands.isEmpty, let first = loadCommand(in: body) else { return commands }

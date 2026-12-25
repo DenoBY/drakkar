@@ -1,0 +1,21 @@
+{
+  "lines" : [
+    "derzi-osnovnoj-kontekst-cistym",
+    "plan",
+    "plan-mode-cerez-skill-plana",
+    "tol-ko-plan-vo-vrema-planirovania",
+    "snat-otmetku-planirovania-pri-vyhode-iz-sessii",
+    "kommentarii-v-kode",
+    "commit",
+    "bez-lisnih-kommentariev"
+  ],
+  "name" : "Default",
+  "sets" : [
+    {
+      "about" : "Планирование перед нетривиальной работой: мало вопросов, два критика",
+      "enabled" : true,
+      "id" : "planning",
+      "name" : "Планирование"
+    }
+  ]
+}

@@ -54,7 +54,7 @@ package struct AutomationFolderEdits {
             id: UUID(),
             name: automations.newAutomationName,
             schedule: .manual,
-            model: FlowRole.Model.sonnet.rawValue
+            model: AgentModelChoice.sonnet.rawValue
         )
         return try await automations.create(automation, prompt: "What should the agent do on each run?", on: machine)
     }

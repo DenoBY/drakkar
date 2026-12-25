@@ -5,32 +5,28 @@
 #endif
 
 /// The Claude Code plugin Drakkar makes of a flow, and where a machine keeps the plugins of its agents: what the host
-/// that builds them (`FlowPluginBuilder`), the window that names a project's folder before it is linked, and Export
-/// share.
+/// that builds them (`FlowPluginBuilder`) and the window that names a project's folder before it is linked share.
 ///
 /// Layout under the plugins' root, `<data folder>/flow-plugins/claude/`, beside the folders of other agents' plugins:
 ///
 ///     built/<hash>/.claude-plugin/plugin.json      the plugin, always named `drakkar`
-///     built/<hash>/skills/<name>/SKILL.md          skills and "when the task fits" rules
-///     built/<hash>/skills/<name>/<path>            the other files of a skill's folder, as they are
-///     built/<hash>/agents/<role>.md                roles
-///     built/<hash>/hooks, scripts, checks          checks and hooks, when there are any (``ClaudeFlowHooks``)
+///     built/<hash>/skills/<name>/                  a skill's folder as it is in the flow
+///     built/<hash>/agents/<name>.md                a subagent's file as it is
+///     built/<hash>/hooks/<name>/                   a hook's folder as it is
+///     built/<hash>/hooks/hooks.json                the `hooks` of every `hook.json` together
 ///     projects/<key>/drakkar → built/<hash>        one symlink per project
-///     projects/<key>/<plugin> → imported/<plugin>  the imported plugins its flow loads (this Mac's only)
-///     imported/<plugin>@<hash>/                    the plugins imported on this Mac
 ///
 /// A built folder is named by the hash of its files, which are read-only, and never changes: a session gets its real path, not
-/// the project's symlink, and keeps the scripts its hooks call while the flow is changed and built again.
+/// the project's symlink, and keeps the scripts its hooks call while the flow is changed and built again. Claude Code runs
+/// the hooks itself, Drakkar takes no part.
 ///
-/// A session loads exactly one `drakkar` plugin, so skills are `/drakkar:<skill>` and roles `drakkar:<role>` whatever
+/// A session loads exactly one `drakkar` plugin, so skills are `/drakkar:<skill>` and subagents `drakkar:<name>` whatever
 /// the flow is called.
 package enum ClaudeFlowPlugin {
     /// Name of the folder of every agent's plugins in a data folder.
     package static let folderName = "flow-plugins"
     /// Name of every plugin built from a flow, and of the symlink in a project's folder.
     package static let pluginName = "drakkar"
-    /// The tools of a read-only role: reading and searching, no Bash and no edits.
-    package static let readOnlyTools = "Read, Grep, Glob, WebFetch, WebSearch"
     /// The words Claude Code keeps for its own skills and agents, which no name in a plugin starts with.
     package static let reservedNames = ["claude", "anthropic"]
     /// The longest readable part of a project's folder name.
@@ -108,7 +104,7 @@ package enum ClaudeFlowPlugin {
 
     // MARK: - Contents
 
-    /// A file of a built or exported plugin.
+    /// A file of a built plugin.
     package struct PluginFile: Sendable, Hashable {
         package var data: Data
         package var executable: Bool
@@ -119,39 +115,61 @@ package enum ClaudeFlowPlugin {
         }
     }
 
-    /// The files of the plugin of `flow`, by path inside the plugin folder.
+    /// The files of the plugin of `flow`, by path inside the plugin folder: those of its lines that are on and that Claude
+    /// Code loads (``Flow/working(for:)``), byte for byte, and its hooks together.
     ///
-    /// Disabled lines are left out. A skill and a "when the task fits" rule are both skills; when two would share a
-    /// folder, the first in the flow's order wins.
+    /// They are the files the lines' approvals cover, read with the snapshot, never the folder as it is now. Rules reach
+    /// the session through SessionStart.
     ///
-    /// - Parameter flow: The flow to build.
-    /// - Returns: Relative paths and their text, without the files of its hooks and skill folders.
-    package static func files(of flow: Flow) -> [String: String] {
-        var files = [".claude-plugin/plugin.json": manifest(of: flow)]
-        var skills: Set<String> = []
-        for line in flow.lines where line.enabled {
-            switch line.kind {
-            case .skill(let skill):
-                guard skills.insert(skill.name).inserted else { continue }
-                files["skills/\(skill.name)/SKILL.md"] = skillFile(name: skill.name, when: skill.when, body: skill.body)
-            case .ruleWhenFits(let when, let text):
-                guard skills.insert(line.id).inserted else { continue }
-                files["skills/\(line.id)/SKILL.md"] = skillFile(name: line.id, when: when, body: text)
-            case .role(let role):
-                files["agents/\(line.id).md"] = agentFile(name: line.id, role: role)
-            case .rule, .roleDone, .messageCommand, .toolCheck, .finishCheck, .rawHook, .plugin:
-                // Rules reach the session through SessionStart; the rest are hooks.
+    /// - Parameters:
+    ///   - flow: The flow, with the lines that may not run already disabled.
+    ///   - log: Where a hook left out is told.
+    /// - Returns: The files, by path inside the plugin folder.
+    package static func files(of flow: Flow, log: DrakkarLog? = nil) -> [String: PluginFile] {
+        var files = [".claude-plugin/plugin.json": text(manifest(of: flow))]
+        var hooks: [String: JSONValue] = [:]
+        var events: [String: [JSONValue]] = [:]
+        for line in flow.working(for: .claude) where line.kind != .rule {
+            if line.kind == .hook {
+                do throws(FlowFileError) {
+                    let (own, other) = try FlowFile.hooks(in: line.text)
+                    for (event, groups) in own { events[event, default: []] += groups.arrayValue ?? [groups] }
+                    hooks.merge(other) { first, _ in first }
+                } catch {
+                    log?.error("A flow's hook is left out: its hook.json does not read")
+                    continue
+                }
+            }
+            let folder = line.kind.folder
+            guard let main = line.kind.mainFile else {
+                files["\(folder)/\(line.place.mainFileName)"] = text(line.text)
                 continue
             }
+            files["\(folder)/\(line.place.name)/\(main)"] = text(line.text)
+            for file in line.files where FlowLineFile.isSafe(file.path, besides: main) {
+                files["\(folder)/\(line.place.name)/\(file.path)"] = PluginFile(
+                    data: file.data,
+                    executable: file.executable
+                )
+            }
+        }
+        if !events.isEmpty {
+            hooks["description"] = .string("Hooks of the Drakkar flow \u{201C}\(flow.name)\u{201D}.")
+            hooks["hooks"] = .object(events.mapValues(JSONValue.array))
+            files["hooks/hooks.json"] = text(json(.object(hooks)))
         }
         return files
     }
 
-    /// Every file of the plugin Drakkar builds of `flow`, its hooks and skill folders too, by path inside the plugin.
-    package static func allFiles(of flow: Flow, log: DrakkarLog? = nil) -> [String: PluginFile] {
-        files(of: flow).mapValues { PluginFile(data: Data($0.utf8)) }
-            .merging(ClaudeFlowHooks.built.files(of: flow, log: log)) { text, _ in text }
-            .merging(skillFiles(of: flow)) { text, _ in text }
+    private static func text(_ text: String) -> PluginFile {
+        PluginFile(data: Data(text.utf8))
+    }
+
+    private static func json(_ value: JSONValue) -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        // Plain values: encoding cannot fail.
+        return (String(bytes: (try? encoder.encode(value)) ?? Data(), encoding: .utf8) ?? "{}") + "\n"
     }
 
     /// The name of the folder `files` are built into: the start of the SHA-256 of their paths, execute bits and bytes.
@@ -164,91 +182,13 @@ package enum ClaudeFlowPlugin {
         return String(SHA256Digest.hex(of: bytes).prefix(32))
     }
 
-    /// The files next to `SKILL.md` of the skills ``files(of:)`` writes, as they are: `skills/<name>/<path>`.
-    ///
-    /// They are the files the line's approval covers, read with the snapshot, never the folder as it is now; symlinks
-    /// were skipped when the folder was read.
-    package static func skillFiles(of flow: Flow) -> [String: PluginFile] {
-        var files: [String: PluginFile] = [:]
-        var skills: Set<String> = []
-        for line in flow.lines where line.enabled {
-            switch line.kind {
-            case .skill(let skill):
-                guard skills.insert(skill.name).inserted else { continue }
-                for file in skill.files where FlowSkillFile.isSafe(file.path) {
-                    files["skills/\(skill.name)/\(file.path)"] = PluginFile(
-                        data: file.data,
-                        executable: file.executable
-                    )
-                }
-            case .ruleWhenFits:
-                skills.insert(line.id)
-            default:
-                continue
-            }
-        }
-        return files
-    }
-
-    /// `plugin.json`: the fixed name, so a session's skills and roles never change prefix.
-    package static func manifest(of flow: Flow) -> String {
-        let manifest = PluginManifest(
-            name: pluginName,
-            version: "1.0.0",
-            description: "Rules, skills and roles of the Drakkar flow \u{201C}\(flow.name)\u{201D}.",
-            author: .init(name: "Drakkar")
-        )
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        // Only strings: encoding cannot fail.
-        let data = (try? encoder.encode(manifest)) ?? Data()
-        return (String(bytes: data, encoding: .utf8) ?? "{}") + "\n"
-    }
-
-    /// A skill's `SKILL.md`: its name and when to use it in the frontmatter, then its text.
-    package static func skillFile(name: String, when: String, body: String) -> String {
-        frontmatter([("name", name), ("description", yamlString(when))]) + text(body)
-    }
-
-    /// A subagent: "same as main" inherits the model, "read only" allows only the reading tools, and "can edit" sets
-    /// no `tools`, so it gets every tool a subagent may have.
-    package static func agentFile(name: String, role: FlowRole) -> String {
-        let model =
-            switch role.model {
-            case .sameAsMain: "inherit"
-            case .opus: "opus"
-            case .sonnet: "sonnet"
-            case .haiku: "haiku"
-            }
-        var fields = [("name", name), ("description", yamlString(role.callItFor)), ("model", model)]
-        if role.access == .readOnly {
-            fields.append(("tools", readOnlyTools))
-        }
-        return frontmatter(fields) + text(role.instructions)
-    }
-
-    private static func frontmatter(_ fields: [(String, String)]) -> String {
-        "---\n" + fields.map { "\($0.0): \($0.1)\n" }.joined() + "---\n"
-    }
-
-    private static func text(_ body: String) -> String {
-        body.isEmpty ? "" : "\n\(body)\n"
-    }
-
-    /// `value` as one line in YAML double quotes, each line break a space; a JSON string is one.
-    package static func yamlString(_ value: String) -> String {
-        let lines = value.unicodeScalars.split(omittingEmptySubsequences: false) { ScalarSet.newlines.contains($0) }
-        return JSONText.quoted(lines.map { String(String.UnicodeScalarView($0)) }.joined(separator: " "))
-    }
-
-    private struct PluginManifest: Encodable {
-        struct Author: Encodable {
-            let name: String
-        }
-
-        let name: String
-        let version: String
-        let description: String
-        let author: Author
+    /// `plugin.json`: the fixed name, so a session's skills and subagents never change prefix.
+    private static func manifest(of flow: Flow) -> String {
+        json([
+            "name": .string(pluginName),
+            "version": "1.0.0",
+            "description": .string("Skills, subagents and hooks of the Drakkar flow \u{201C}\(flow.name)\u{201D}."),
+            "author": ["name": "Drakkar"],
+        ])
     }
 }

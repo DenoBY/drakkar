@@ -4,21 +4,21 @@
     import Foundation
 #endif
 
-/// The flow tools of Drakkar's MCP server: read and change the flows that set how agents work.
+/// The flow tools of Drakkar's MCP server: read and change the flows that set how agents work, by the files they are.
 ///
 /// The caller is the agent of a Drakkar pane, whichever agent it is; "its" flow is the own flow of that
 /// pane's project, which Drakkar adds to the default flow, the only one an agent of a project reaches
-/// (``FlowToolAnswers``). The wording names no agent, so every agent Drakkar runs can share the tools.
-/// Every changing tool says to use it only when the user asks, so an agent does not rewrite its own
+/// (``FlowToolAnswers``). The wording names no agent but the folder each has, so every agent Drakkar runs can share the
+/// tools. Every changing tool says to use it only when the user asks, so an agent does not rewrite its own
 /// rules on a whim, and every change of a line made here waits for the user's Allow in Drakkar; nothing here
 /// touches git or files outside the flows.
 package enum FlowMCPTools {
     package static let flowsList = "flows_list"
     package static let flowGet = "flow_get"
-    package static let flowLineSave = "flow_line_save"
-    package static let flowLineDelete = "flow_line_delete"
+    package static let flowFileSave = "flow_file_save"
+    package static let flowFileDelete = "flow_file_delete"
     package static let flowSave = "flow_save"
-    package static let flowSetSave = "flow_set_save"
+    package static let flowGroupSave = "flow_group_save"
 
     /// Every flow tool name.
     ///
@@ -26,38 +26,39 @@ package enum FlowMCPTools {
     /// repository must not move a project onto a flow whose commands are already allowed, so only the
     /// user does that, in Settings › Flows. A flow an agent creates is empty, and becomes its
     /// project's own only while the project has none.
-    package static let names: Set<String> = [flowsList, flowGet, flowLineSave, flowLineDelete, flowSave, flowSetSave]
+    package static let names: Set<String> = Set(
+        [flowsList, flowGet, flowFileSave, flowFileDelete, flowSave, flowGroupSave] + replaced.keys
+    )
 
-    /// The keys of a line's file header besides `kind`, `title` and `enabled`, as `flow_line_save`
-    /// takes them.
-    package static let lineFieldKeys = [
-        "when", "name", "call-it-for", "model", "access", "role", "timing", "tools", "action", "condition",
-        "event", "matcher", "time-limit", "block", "set", "about",
+    /// The tools of the release before this one, which only answer what took their place.
+    ///
+    /// Remove them in the next release.
+    package static let replaced = [
+        "flow_line_save": flowFileSave, "flow_line_delete": flowFileDelete, "flow_set_save": flowGroupSave,
     ]
+
+    /// The answer of ``replaced`` tools.
+    package static func replacedBy(_ tool: String) -> String {
+        "This tool is gone: a flow is a folder of files now. Use \(tool); flow_get shows the files."
+    }
 
     private static let onlyWhenAsked =
         " Use only when the user explicitly asks to change how you, the agent, work in this project, or a "
         + "Drakkar flow."
     private static let allowNote =
         " Every change waits for the user's Allow in Drakkar: a new line does not work until then, and a line "
-        + "you change works as it was."
-    private static let setsNote =
-        " A set groups lines that work together; a line in a set works only while the set is on."
-
-    /// A field of a check whose other values no agent has (``FlowRetiredSetting``).
-    private static let alwaysOnly: JSONValue = [
-        "type": "string", "enum": ["always"],
-        "description": "Only for a line flow_get shows with another value, which keeps it from running.",
-    ]
+        + "you change works as it was. A session keeps the hooks, skills and agents it started with."
+    private static let groupsNote =
+        " A group holds lines that work together; a line in a group works only while the group is on."
 
     /// Returns the tool definitions for `tools/list`.
     ///
     /// - Parameters:
-    ///   - agent: The caller's agent, whose tool names the examples use.
+    ///   - agent: The caller's agent, whose folder the examples use.
     ///   - inScratch: Whether the caller is the agent of Scratch: it has no project, so it names the flow.
     /// - Returns: The definitions.
     package static func definitions(for agent: AgentKind, inScratch: Bool = false) -> [MCPTool] {
-        let project = projectDefinitions(dialect: agent.definition?.flowDialect)
+        let project = projectDefinitions(agent)
         guard inScratch else { return project }
         return project.map { tool in
             var tool = tool
@@ -77,9 +78,9 @@ package enum FlowMCPTools {
 
     /// `flows_list` for the agent of Scratch, which reaches every flow.
     private static let scratchList =
-        "List the Drakkar flows: named lists of rules, skills, roles and checks that set how you, the agent, work in "
+        "List the Drakkar flows: folders of rules, skills, subagents and hooks that set how you, the agent, work in "
         + "a project. Shows which flow is the default (run by every project, a project's own flow added to it), the "
-        + "projects that chose each, and each flow's sets. Only the user changes which flow a project has, in "
+        + "projects that chose each, and each flow's groups. Only the user changes which flow a project has, in "
         + "Settings › Flows. In Scratch no flow is this project's."
 
     /// `flow_save` for the agent of Scratch.
@@ -98,63 +99,49 @@ package enum FlowMCPTools {
         return .object(object)
     }
 
-    /// The tools of a check as `dialect` names them, as an example after `tools`; none for an agent without flows.
-    private static func toolsExample(_ dialect: (any FlowDialect)?) -> String {
-        guard let dialect else { return "" }
-        return " such as `\(dialect.fileEditTools)` or `\(dialect.shellTool): git commit*`"
-    }
-
-    private static func projectDefinitions(dialect: (any FlowDialect)?) -> [MCPTool] {
+    private static func projectDefinitions(_ agent: AgentKind) -> [MCPTool] {
         [
             MCPTool(
                 name: flowsList,
-                description: "List this project's own Drakkar flow, with its sets: a named list of rules, skills, "
-                    + "roles and checks that Drakkar adds to the default flow every project runs, to set how you, the "
-                    + "agent, work here. Empty while the project has none; `shared` tells whether other projects "
+                description: "List this project's own Drakkar flow, with its groups: a folder of rules, skills, "
+                    + "subagents and hooks that Drakkar adds to the default flow every project runs, to set how you, "
+                    + "the agent, work here. Empty while the project has none; `shared` tells whether other projects "
                     + "have it too. The default flow, and which flow a project has, only the user changes, in "
                     + "Settings › Flows.",
                 inputSchema: ["type": "object", "properties": [:]]
             ),
             MCPTool(
                 name: flowGet,
-                description: "Show a Drakkar flow with its sets and every line: kind, title, whether it is on "
-                    + "(`enabled`, its own switch), its set, its fields and text, whether it waits for the user's "
-                    + "Allow (`change_waiting_for_allow`: your change of a line that works), and `active`: whether it works now (on, its set on, its role on for role-done, not "
-                    + "waiting for Allow; `not_running_because` tells what to change in a line that can't). Without `flow`, this project's own flow; you, the agent, reach no other."
-                    + setsNote,
+                description:
+                    "Show a Drakkar flow with its groups and every line: its path, name, about, group, whether "
+                    + "it is on (`enabled`, its own switch), its files with their text, whether it waits for the user's "
+                    + "Allow (`change_waiting_for_allow`: your change of a line that works), and `active`: whether it "
+                    + "works in a new session (on, its group on, not waiting for Allow; `off_because` tells why a line "
+                    + "was turned off as its flow became files). Without `flow`, this project's own flow; you, the "
+                    + "agent, reach no other." + groupsNote,
                 inputSchema: [
                     "type": "object",
                     "properties": ["flow": flowProperty],
                 ]
             ),
             MCPTool(
-                name: flowLineSave,
-                description: "Create or update one line of a Drakkar flow. The fields mirror the line's file. "
-                    + "Kinds: rule (always followed; text), rule-when-fits (when; text), skill (when, name; "
-                    + "text = SKILL.md body; a skill is a folder and this edits only its SKILL.md, it can't add "
-                    + "or change the files next to it), role (subagent: call-it-for, model, access; text = instructions), "
-                    + "role-done (role; text = command run when that role finishes), message-command (text = "
-                    + "command run on each user message), tool-check (timing before|after|after-failure, tools"
-                    + toolsExample(dialect) + ", action command|reminder; text), "
-                    + "finish-check (action command|reminder; text), raw-hook (event, matcher; text = hook handler JSON). `set`: the id of a set of the "
-                    + "flow to put the line in, \"\" to take it out; role-done has no set of its own, it is in its "
-                    + "role's set. `about`: one line on what the line does, shown under its name; required "
-                    + "when the line runs a command or a check (role-done, message-command, tool-check, "
-                    + "finish-check, raw-hook), \"\" to clear it. Updating a line changes only the fields given; "
-                    + "a new kind keeps the title, switch, set and about." + setsNote + allowNote + onlyWhenAsked,
-                inputSchema: lineSchema
+                name: flowFileSave,
+                description: fileSaveDescription(agent) + groupsNote + allowNote + onlyWhenAsked,
+                inputSchema: fileSchema(agent)
             ),
             MCPTool(
-                name: flowLineDelete,
-                description: "Delete one line of a Drakkar flow once the user allows it; until then it works."
-                    + onlyWhenAsked,
+                name: flowFileDelete,
+                description: "Delete a line of a Drakkar flow, or one file next to it, once the user allows it; until "
+                    + "then it works. The path of a line, or of the file that holds it (SKILL.md, hook.json), deletes "
+                    + "the whole line." + onlyWhenAsked,
                 inputSchema: [
                     "type": "object",
                     "properties": [
                         "flow": flowProperty,
-                        "id": ["type": "string", "description": "The line's id, as flow_get shows it."],
+                        "path": ["type": "string", "description": "The path in the flow, as flow_get shows it."],
                     ],
-                    "required": ["id"],
+                    "required": ["path"],
+                    "additionalProperties": false,
                 ]
             ),
             MCPTool(
@@ -179,26 +166,27 @@ package enum FlowMCPTools {
                 ]
             ),
             MCPTool(
-                name: flowSetSave,
-                description: "Create or change a set of a Drakkar flow: lines that work together and are turned on "
-                    + "and off together, such as a skill with the checks it needs. A new set is on and empty; put "
-                    + "lines in it with flow_line_save `set`. You can rename a set or change its about; "
-                    + "only the user turns a set on or off, in Settings › Flows." + onlyWhenAsked,
+                name: flowGroupSave,
+                description: "Create or change a group of a Drakkar flow: lines that work together and are turned on "
+                    + "and off together, such as a skill with the hooks it needs. A new group is on and empty; put "
+                    + "lines in it with flow_file_save `group`. You can rename a group or change its about; "
+                    + "only the user turns a group on or off, in Settings › Flows." + onlyWhenAsked,
                 inputSchema: [
                     "type": "object",
                     "properties": [
                         "flow": flowProperty,
-                        "set": [
+                        "group": [
                             "type": "string",
                             "description": .string(
-                                "The set's id, as flow_get shows it. Omit to create a set; its id comes from the name."
+                                "The group's id, as flow_get shows it. Omit to create a group; its id comes from the "
+                                    + "name."
                             ),
                         ],
-                        "name": ["type": "string", "description": "The set's name; required for a new set."],
-                        "about": ["type": "string", "description": "What the set is for, in a sentence or two."],
+                        "name": ["type": "string", "description": "The group's name; required for a new group."],
+                        "about": ["type": "string", "description": "What the group is for, in a sentence or two."],
                         "enabled": [
                             "type": "boolean",
-                            "description": "Whether a new set is on; only the user turns a set on or off later.",
+                            "description": "Whether a new group is on; only the user turns a group on or off later.",
                         ],
                     ],
                     "additionalProperties": false,
@@ -212,47 +200,57 @@ package enum FlowMCPTools {
         "description": "The flow's id or name. Omit for this project's flow.",
     ]
 
-    private static var lineSchema: JSONValue {
-        var properties: [String: JSONValue] = [
-            "flow": flowProperty,
-            "id": [
-                "type": "string",
-                "description":
-                    "The line to update, as flow_get shows it. Omit to add a line; its id comes from the title.",
-            ],
-            "kind": [
-                "type": "string",
-                "enum": [
-                    "rule", "rule-when-fits", "skill", "role", "role-done", "message-command", "tool-check",
-                    "finish-check", "raw-hook",
-                ],
-                "description": "Required for a new line.",
-            ],
-            "title": ["type": "string", "description": "Short name shown in Drakkar, such as `Run swift test`."],
-            "enabled": ["type": "boolean"],
-            "text": ["type": "string", "description": "The text below the line's header; see the kinds."],
-            "model": ["type": "string", "enum": ["same-as-main", "opus", "sonnet", "haiku"]],
-            "access": ["type": "string", "enum": ["read-only", "can-edit"]],
-            "timing": ["type": "string", "enum": ["before", "after", "after-failure"]],
-            "action": ["type": "string", "enum": ["command", "reminder"]],
-            "condition": Self.alwaysOnly,
-            "time-limit": ["type": "integer", "minimum": 1, "maximum": 3600, "description": "Seconds."],
-            "block": Self.alwaysOnly,
-        ]
-        for key in ["when", "name", "call-it-for", "role", "tools", "event", "matcher"] {
-            properties[key] = ["type": "string"]
+    private static func fileSaveDescription(_ agent: AgentKind) -> String {
+        let own = agent.rawValue
+        let scripts = agent.definition?.flowDialect.map {
+            "; put its scripts next to it and call them by `\($0.hookFolder("<name>"))/<file>`"
         }
-        properties["set"] = [
-            "type": "string",
-            "description": "The id of a set of the flow, as flow_get shows it; \"\" for none.",
+        return "Create or change one file of a Drakkar flow, or only a line's name, about or group (then without "
+            + "`text`). Places: `rules/<name>.md` (text every session gets, no header) and `skills/<name>/SKILL.md` (a "
+            + "standard skill) for every agent; `\(own)/hooks/<name>/hook.json`, `\(own)/agents/<name>.md`, "
+            + "`\(own)/skills/<name>/SKILL.md` and `\(own)/rules/<name>.md` for \(agent.productName) only. Hooks and "
+            + "subagents are written in the agent's own format, by its documentation: hook.json is a JSON object with "
+            + "`hooks` as in the agent's settings\(scripts ?? "")"
+            + "; a file that starts with `#!` is made executable. Drakkar "
+            + "translates nothing from one agent to another: what two agents need is two files. Save the file that "
+            + "makes the line first (SKILL.md, hook.json), then the files next to it."
+    }
+
+    private static func fileSchema(_ agent: AgentKind) -> JSONValue {
+        [
+            "type": "object",
+            "properties": [
+                "flow": flowProperty,
+                "path": [
+                    "type": "string",
+                    "description": .string(
+                        "The file's path in the flow, such as `rules/tone.md` or "
+                            + "`\(agent.rawValue)/hooks/test-gate/check.sh`; names are kebab-case."
+                    ),
+                ],
+                "text": [
+                    "type": "string",
+                    "description": "The whole text of the file. Required for a new file; omit to keep it.",
+                ],
+                "name": [
+                    "type": "string",
+                    "description": "The line's name in plain words, shown in Drakkar; required for new hooks.",
+                ],
+                "about": [
+                    "type": "string",
+                    "description": .string(
+                        "One line on what the line does, in plain words, shown under its name; required for new "
+                            + "hooks, \"\" to clear it."
+                    ),
+                ],
+                "group": [
+                    "type": "string",
+                    "description": "The id of a group of the flow, as flow_get shows it; \"\" for none.",
+                ],
+                "enabled": ["type": "boolean", "description": "The line's own switch."],
+            ],
+            "required": ["path"],
+            "additionalProperties": false,
         ]
-        properties["about"] = [
-            "type": "string",
-            "description": .string(
-                "One line on what the line does, shown under its name. Required when the line runs a command "
-                    + "or a check: role-done, message-command, tool-check, finish-check, raw-hook."
-            ),
-        ]
-        return ["type": "object", "properties": .object(properties), "additionalProperties": false]
     }
 }

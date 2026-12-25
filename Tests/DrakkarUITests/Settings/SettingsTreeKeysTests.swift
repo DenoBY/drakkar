@@ -195,26 +195,22 @@ struct SettingsTreeKeysTests {
         slug: "f",
         name: "F",
         lines: [
-            FlowLine(id: "in-set", title: "In set", set: "review", kind: .rule(text: "x")),
-            FlowLine(id: "alone", title: "Alone", kind: .rule(text: "y")),
+            FlowLine(FlowPlace(kind: .rule, name: "in-set"), group: "review", text: "x"),
+            FlowLine(FlowPlace(kind: .rule, name: "alone"), text: "y"),
             FlowLine(
-                id: "triage",
-                title: "triage",
-                kind: .skill(
-                    FlowSkill(
-                        name: "triage",
-                        when: "x",
-                        body: "y",
-                        files: [
-                            FlowSkillFolder.file(path: "scripts/parse.py", data: Data("z\n".utf8), executable: true),
-                            FlowSkillFolder.file(path: "notes.md", data: Data("n\n".utf8), executable: false),
-                        ]
-                    )
-                )
+                FlowPlace(kind: .skill, name: "triage"),
+                text: "y",
+                files: [
+                    FlowLineFile(path: "scripts/parse.py", data: Data("z\n".utf8), executable: true),
+                    FlowLineFile(path: "notes.md", data: Data("n\n".utf8)),
+                ]
             ),
         ],
-        sets: [FlowSet(id: "review", name: "Review")]
+        groups: [FlowGroup(id: "review", name: "Review")]
     )
+    private static let inSet = "rules/in-set.md"
+    private static let alone = "rules/alone.md"
+    private static let triage = "skills/triage"
 
     private func flowState() -> FlowsPageState {
         let state = FlowsPageState(reservedNames: ClaudeFlowDialect().reservedNames, dialect: ClaudeFlowDialect())
@@ -224,7 +220,7 @@ struct SettingsTreeKeysTests {
 
     private func flowRows(_ state: FlowsPageState) -> [FlowTreeRowModel] {
         FlowTreeRowModel.rows(
-            of: FlowsPage.tree(of: Self.flow, dialect: ClaudeFlowDialect()),
+            of: FlowsPage.tree(of: Self.flow),
             isExpanded: { state.isExpanded($0, in: "f") }
         )
     }
@@ -236,33 +232,34 @@ struct SettingsTreeKeysTests {
     @Test("Flows: the keys walk the rows the tree draws, a folder only takes the light")
     func flowWalk() {
         let state = flowState()
-        #expect(flowRows(state).map(\.id) == ["set/review", "line/alone", "line/triage"])
+        #expect(flowRows(state).map(\.id) == ["set/review", "line/rules/alone.md", "line/skills/triage"])
 
         press(.up, in: state)
         #expect(state.selection == .set("review"))
         press(.down, .down, in: state)
-        #expect(state.selection == .line("triage"))
+        #expect(state.selection == .line(Self.triage))
         press(.down, in: state)
-        #expect(state.selection == .line("triage"))
+        #expect(state.selection == .line(Self.triage))
 
         press(.right, in: state)
-        #expect(state.selection == .line("triage"))
+        #expect(state.selection == .line(Self.triage))
         #expect(
             flowRows(state).map(\.id) == [
-                "set/review", "line/alone", "line/triage", "file/triage/SKILL.md", "folder/triage/scripts",
-                "file/triage/scripts/parse.py", "file/triage/notes.md",
+                "set/review", "line/rules/alone.md", "line/skills/triage", "file/skills/triage/SKILL.md",
+                "folder/skills/triage/scripts",
+                "file/skills/triage/scripts/parse.py", "file/skills/triage/notes.md",
             ]
         )
         #expect(flowRows(state).map(\.nesting) == [0, 0, 0, 1, 1, 2, 1])
 
         press(.right, in: state)
-        let main = FlowSelection.file(line: "triage", path: "SKILL.md")
+        let main = FlowSelection.file(line: Self.triage, path: "SKILL.md")
         #expect(state.selection == main)
 
         press(.down, in: state)
         #expect(state.selection == main)
-        #expect(state.folderCursor == "folder/triage/scripts")
-        let tree = FlowsPage.tree(of: Self.flow, dialect: ClaudeFlowDialect())
+        #expect(state.folderCursor == "folder/skills/triage/scripts")
+        let tree = FlowsPage.tree(of: Self.flow)
         let rows = flowRows(state)
         #expect(state.isLit(rows[4].node, in: "f"))
         #expect(!state.isLit(rows[3].node, in: "f"))
@@ -270,29 +267,29 @@ struct SettingsTreeKeysTests {
         #expect(state.rowToDelete(among: tree, in: "f") == nil)
 
         press(.right, in: state)
-        #expect(state.selection == .file(line: "triage", path: "scripts/parse.py"))
+        #expect(state.selection == .file(line: Self.triage, path: "scripts/parse.py"))
         #expect(state.folderCursor == nil)
 
         press(.left, in: state)
-        #expect(state.folderCursor == "folder/triage/scripts")
+        #expect(state.folderCursor == "folder/skills/triage/scripts")
         press(.left, in: state)
-        #expect(!flowRows(state).contains { $0.id == "file/triage/scripts/parse.py" })
-        #expect(state.folderCursor == "folder/triage/scripts")
-        #expect(state.selection == .file(line: "triage", path: "scripts/parse.py"))
+        #expect(!flowRows(state).contains { $0.id == "file/skills/triage/scripts/parse.py" })
+        #expect(state.folderCursor == "folder/skills/triage/scripts")
+        #expect(state.selection == .file(line: Self.triage, path: "scripts/parse.py"))
         press(.left, in: state)
-        #expect(state.selection == .line("triage"))
+        #expect(state.selection == .line(Self.triage))
         #expect(state.folderCursor == nil)
         press(.left, in: state)
         #expect(flowRows(state).count == 3)
         press(.left, in: state)
-        #expect(state.selection == .line("triage"))
+        #expect(state.selection == .line(Self.triage))
     }
 
     @Test("Flows: a row in a set goes back to the set with ←")
     func flowSet() {
         let state = flowState()
         press(.right, .right, in: state)
-        #expect(state.selection == .line("in-set"))
+        #expect(state.selection == .line(Self.inSet))
         press(.left, in: state)
         #expect(state.selection == .set("review"))
     }
@@ -301,42 +298,42 @@ struct SettingsTreeKeysTests {
     func flowEnter() {
         let state = flowState()
         press(.enter, in: state)
-        #expect(flowRows(state).map(\.id).contains("line/in-set"))
+        #expect(flowRows(state).map(\.id).contains("line/rules/in-set.md"))
         press(.enter, in: state)
-        #expect(!flowRows(state).map(\.id).contains("line/in-set"))
+        #expect(!flowRows(state).map(\.id).contains("line/rules/in-set.md"))
 
-        state.select(.line("alone"))
+        state.select(.line(Self.alone))
         let shown = flowRows(state).map(\.id)
         press(.enter, in: state)
         #expect(flowRows(state).map(\.id) == shown)
-        #expect(state.selection == .line("alone"))
+        #expect(state.selection == .line(Self.alone))
 
-        state.select(.line("triage"))
+        state.select(.line(Self.triage))
         press(.enter, in: state)
         press(.right, .down, in: state)
-        #expect(state.folderCursor == "folder/triage/scripts")
+        #expect(state.folderCursor == "folder/skills/triage/scripts")
         press(.enter, in: state)
-        #expect(!flowRows(state).map(\.id).contains("file/triage/scripts/parse.py"))
+        #expect(!flowRows(state).map(\.id).contains("file/skills/triage/scripts/parse.py"))
         press(.enter, in: state)
-        #expect(flowRows(state).map(\.id).contains("file/triage/scripts/parse.py"))
+        #expect(flowRows(state).map(\.id).contains("file/skills/triage/scripts/parse.py"))
 
-        state.select(.file(line: "triage", path: "notes.md"))
+        state.select(.file(line: Self.triage, path: "notes.md"))
         press(.enter, in: state)
-        #expect(state.selection == .file(line: "triage", path: "notes.md"))
-        #expect(flowRows(state).map(\.id).contains("file/triage/notes.md"))
+        #expect(state.selection == .file(line: Self.triage, path: "notes.md"))
+        #expect(flowRows(state).map(\.id).contains("file/skills/triage/notes.md"))
     }
 
     @Test("Flows: a collapsed row lit in place of the file open acts from there")
     func flowStandIn() {
         let state = flowState()
-        state.select(.line("triage"))
+        state.select(.line(Self.triage))
         press(.enter, in: state)
-        state.select(.file(line: "triage", path: "scripts/parse.py"))
+        state.select(.file(line: Self.triage, path: "scripts/parse.py"))
         let folder = flowRows(state)[4].node
         state.toggle(folder, in: "f")
         #expect(state.isLit(folder, in: "f"))
         press(.down, in: state)
-        #expect(state.selection == .file(line: "triage", path: "notes.md"))
+        #expect(state.selection == .file(line: Self.triage, path: "notes.md"))
     }
 
     // MARK: - The keys

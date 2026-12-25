@@ -133,7 +133,7 @@ struct HostAutomationRunnerTests {
                 sessions: [ClaudeAgent.sessionVariables],
                 connections: NoConnections(),
                 processes: InProcessHost.systemPlatform.processes,
-                loading: ClaudeLoadCommands(),
+                loading: ClaudeFlowDialect(),
                 hashing: { SHA256Digest.Hasher() },
                 watcher: nil,
                 trash: { $0 },
