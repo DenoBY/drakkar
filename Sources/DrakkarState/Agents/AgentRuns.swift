@@ -40,7 +40,7 @@ package final class AgentRuns {
     @ObservationIgnored var busyProcessCheckInterval = Duration.seconds(5)
     /// The subscription limits as the agents of each kind last told them: they are the account's, and an agent without
     /// updates of its own, such as the Scratch one, goes by them.
-    var lastLimits: [AgentKind: AgentUsage] = [:]
+    var limits = AccountLimits()
     /// The terminals of this Mac's panes, which tell who may have a pane's secrets.
     @ObservationIgnored package weak var paneTerminals: (any PaneTerminals)?
     /// Tells this Mac's host where the agent of each pane works.

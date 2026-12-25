@@ -66,7 +66,10 @@ struct HostAgentEventsTests {
         let limit = AgentUsage.Limit(percent: 40, resetsAt: Date(timeIntervalSince1970: 4_102_444_800))
         await receive(AgentUsage(model: "Opus", fiveHour: limit), of: agent, in: pane, harness: harness)
         #expect(await eventually { pane.usage?.model == "Opus" })
-        #expect(harness.store.agentRuns.lastLimits.mapValues { $0.fiveHour?.percent } == [agent.kind: 40])
+        for kind in AgentKind.agents {
+            let told = harness.store.agentRuns.limits[kind]?.fiveHour?.percent
+            #expect(told == (kind == agent.kind ? 40 : nil), "\(kind)")
+        }
     }
 
     @Test(

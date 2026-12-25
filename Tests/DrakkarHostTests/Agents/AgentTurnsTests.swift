@@ -233,6 +233,26 @@ struct AgentTurnsTests {
         await client.disconnect()
     }
 
+    @Test(
+        "An idle session that repeats its old share does not hide the account's used up limit",
+        arguments: AgentUnderTest.all
+    )
+    func idleSessionRepeatsOldShare(agent: AgentUnderTest) async throws {
+        let host = InProcessHost(agent: agent)
+        let resetsAt = Date().addingTimeInterval(3600)
+        for (pane, percent) in [("pane-2", 100), ("pane-3", 60)] {
+            let usage = AgentUsage(fiveHour: AgentUsage.Limit(percent: percent, resetsAt: resetsAt))
+            _ = await host.engine.receiveHook(agent.request(usage, pane: pane))
+        }
+        await hook(.prompt("go on"), of: agent, on: host)
+        await hook(.hitLimit, of: agent, on: host)
+        guard case .limit(let known?) = await host.engine.turn(ofAgent: "pane-1")?.status else {
+            Issue.record("The window shows this time; the host tells none")
+            return
+        }
+        #expect(abs(known.timeIntervalSince(resetsAt)) < 1)
+    }
+
     #if DEBUG
         @Test("The limits of one agent's account say nothing of another's")
         func limitsOfEachAgent() async {

@@ -12,7 +12,6 @@ extension AgentRuns {
     ///     left to end on, as the host reads it.
     /// - Returns: When the limit starts over.
     func limitReset(of agent: AgentKind, in pane: PaneModel, at moment: Date) -> Date? {
-        let usage = pane.usage.flatMap { $0.hasLimits ? $0 : nil } ?? lastLimits[agent]
-        return usage?.limitReset(now: moment)
+        limits.limitReset(of: agent, reporting: pane.usage, at: moment)
     }
 }
