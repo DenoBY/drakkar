@@ -14,6 +14,7 @@ protocol FlowToolsEngine: AreaEngine {
     func toolPlace(of agentID: String) -> AgentWorkspace?
     func agentKind(ofPane agentID: String) -> AgentKind?
     var flowsCopy: FlowsCopy? { get }
+    var flowChangesForMac: [FlowProposalChange] { get }
     var foldTitle: @Sendable (String) -> String { get }
     @discardableResult
     func propose(_ change: FlowProposalChange, by agent: AgentKind, agentID: String?) -> FlowProposal
@@ -21,6 +22,7 @@ protocol FlowToolsEngine: AreaEngine {
 
 extension HostEngine: FlowToolsEngine {
     var flowsCopy: FlowsCopy? { flows.copy }
+    var flowChangesForMac: [FlowProposalChange] { flows.changesForMac }
 
     var foldTitle: @Sendable (String) -> String { flows.fold }
 }

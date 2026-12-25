@@ -6,48 +6,21 @@ import Testing
 
 @Suite("Flow plugin builder")
 struct FlowPluginBuilderTests {
+    private static let reviewer = "---\nname: reviewer\ndescription: Reviewing\nmade-up: 1\n---\n\nList problems.\n"
+
     static let flow = Flow(
         slug: "work",
         name: "Work",
         lines: [
-            FlowLine(id: "tests-first", title: "Tests first", kind: .rule(text: "Write the test first.")),
-            FlowLine(
-                id: "migrations",
-                title: "Migrations",
-                kind: .ruleWhenFits(when: "Changing the database: schema or data", text: "Add a migration.")
+            FlowLine(FlowPlace(kind: .rule, name: "tests-first"), text: "Write the test first."),
+            FlowLine(FlowPlace(kind: .skill, name: "ship-it"), text: "---\nname: ship-it\n---\nTag and push."),
+            FlowLine(FlowPlace(agent: .claude, kind: .subagent, name: "reviewer"), text: reviewer),
+            FlowLine(FlowPlace(agent: .claude, kind: .subagent, name: "old"), enabled: false, text: "Off."),
+            FlowHooksTests.hook(
+                "run-tests",
+                #"{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "sh check.sh"}]}]}}"#,
+                files: [FlowLineFile(path: "check.sh", data: Data("swift test\n".utf8))]
             ),
-            FlowLine(
-                id: "release",
-                title: "Release",
-                kind: .skill(FlowSkill(name: "ship-it", when: "The user asks to release", body: "Tag and push."))
-            ),
-            FlowLine(
-                id: "reviewer",
-                title: "Reviewer",
-                kind: .role(
-                    FlowRole(callItFor: "Reviewing the diff", instructions: "List real problems only.", model: .sonnet)
-                )
-            ),
-            FlowLine(
-                id: "fixer",
-                title: "Fixer",
-                kind: .role(
-                    FlowRole(callItFor: "Fixing what the reviewer found", instructions: "Fix it.", access: .canEdit)
-                )
-            ),
-            FlowLine(
-                id: "old-role",
-                title: "Old role",
-                enabled: false,
-                kind: .role(FlowRole(callItFor: "Nothing", instructions: "Off."))
-            ),
-            FlowLine(
-                id: "old-skill",
-                title: "Old skill",
-                enabled: false,
-                kind: .skill(FlowSkill(name: "old-skill", when: "never", body: "Off."))
-            ),
-            FlowLine(id: "run-tests", title: "Tests", kind: .messageCommand(FlowCommand(command: "swift test"))),
         ]
     )
 
@@ -60,7 +33,7 @@ struct FlowPluginBuilderTests {
     @Test("plugin.json names the plugin drakkar whatever the flow is called")
     func manifest() throws {
         let files = ClaudeFlowPlugin.files(of: Self.flow)
-        let data = Data(try #require(files[".claude-plugin/plugin.json"]).utf8)
+        let data = try #require(files[".claude-plugin/plugin.json"]).data
         let json = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
         #expect(json["name"] as? String == "drakkar")
         #expect(json["version"] as? String == "1.0.0")
@@ -68,73 +41,15 @@ struct FlowPluginBuilderTests {
         #expect((json["author"] as? [String: String]) == ["name": "Drakkar"])
     }
 
-    @Test("Roles become agents: model, and only the reading tools for read only")
-    func agents() throws {
+    @Test("Skills and subagents go in as they are; lines that are off and rules do not")
+    func asTheyAre() {
         let files = ClaudeFlowPlugin.files(of: Self.flow)
-        #expect(
-            files["agents/reviewer.md"] == """
-                ---
-                name: reviewer
-                description: "Reviewing the diff"
-                model: sonnet
-                tools: Read, Grep, Glob, WebFetch, WebSearch
-                ---
-
-                List real problems only.
-
-                """
-        )
-        #expect(
-            files["agents/fixer.md"] == """
-                ---
-                name: fixer
-                description: "Fixing what the reviewer found"
-                model: inherit
-                ---
-
-                Fix it.
-
-                """
-        )
-        for (model, value) in [(FlowRole.Model.opus, "opus"), (.haiku, "haiku"), (.sameAsMain, "inherit")] {
-            let file = ClaudeFlowPlugin.agentFile(
-                name: "x",
-                role: FlowRole(callItFor: "y", instructions: "", model: model)
-            )
-            #expect(file.contains("\nmodel: \(value)\n"))
-            #expect(file.hasSuffix("---\n"))
-        }
-    }
-
-    @Test("Skills and when-it-fits rules become skills; disabled lines, Always rules and commands do not")
-    func skills() {
-        let files = ClaudeFlowPlugin.files(of: Self.flow)
-        #expect(
-            files["skills/ship-it/SKILL.md"] == """
-                ---
-                name: ship-it
-                description: "The user asks to release"
-                ---
-
-                Tag and push.
-
-                """
-        )
-        #expect(
-            files["skills/migrations/SKILL.md"] == """
-                ---
-                name: migrations
-                description: "Changing the database: schema or data"
-                ---
-
-                Add a migration.
-
-                """
-        )
+        #expect(files["agents/reviewer.md"]?.data == Data(Self.reviewer.utf8))
+        #expect(files["skills/ship-it/SKILL.md"]?.data == Data("---\nname: ship-it\n---\nTag and push.".utf8))
         #expect(
             Set(files.keys) == [
-                ".claude-plugin/plugin.json", "skills/ship-it/SKILL.md", "skills/migrations/SKILL.md",
-                "agents/reviewer.md", "agents/fixer.md",
+                ".claude-plugin/plugin.json", "skills/ship-it/SKILL.md", "agents/reviewer.md", "hooks/hooks.json",
+                "hooks/run-tests/hook.json", "hooks/run-tests/check.sh",
             ]
         )
     }
@@ -143,12 +58,15 @@ struct FlowPluginBuilderTests {
     func skillFolder() async throws {
         let (writer, temp) = try Self.builder()
         defer { try? FileManager.default.removeItem(at: temp) }
-        let files = [
-            FlowSkillFile(path: "scripts/collect.sh", data: Data("#!/bin/sh\n".utf8), digest: "", executable: true),
-            FlowSkillFile(path: "template.md", data: Data("## Notes\n".utf8), digest: ""),
-        ]
-        let skill = FlowSkill(name: "notes", when: "Notes", body: "Fill template.md.", files: files)
-        var flow = Flow(slug: "work", name: "Work", lines: [FlowLine(id: "notes", title: "Notes", kind: .skill(skill))])
+        var skill = FlowLine(
+            FlowPlace(kind: .skill, name: "notes"),
+            text: "Fill template.md.",
+            files: [
+                FlowLineFile(path: "scripts/collect.sh", data: Data("#!/bin/sh\n".utf8)),
+                FlowLineFile(path: "template.md", data: Data("## Notes\n".utf8)),
+            ]
+        )
+        var flow = Flow(slug: "work", name: "Work", lines: [skill])
         let folder = try await writer.build(flow).appending(path: "skills/notes")
         #expect(
             try String(contentsOf: folder.appending(path: "SKILL.md"), encoding: .utf8).contains("Fill template.md.")
@@ -157,29 +75,10 @@ struct FlowPluginBuilderTests {
         #expect(permissions(of: folder.appending(path: "scripts/collect.sh")) == 0o555)
 
         // A file that loses its execute permission rebuilds the plugin.
-        var plain = skill
-        plain.files[0].executable = false
-        flow.lines[0].kind = .skill(plain)
+        skill.files[0].executable = false
+        flow.lines[0] = skill
         let other = try await writer.build(flow).appending(path: "skills/notes/scripts/collect.sh")
         #expect(permissions(of: other) == 0o444)
-    }
-
-    @Test("Descriptions are one quoted YAML line; a second skill with a taken name is left out")
-    func quoting() {
-        #expect(ClaudeFlowPlugin.yamlString("a \"b\": c\nd/e") == #""a \"b\": c d/e""#)
-        let flow = Flow(
-            slug: "f",
-            name: "F",
-            lines: [
-                FlowLine(id: "deploy", title: "Deploy", kind: .ruleWhenFits(when: "first", text: "One.")),
-                FlowLine(
-                    id: "other",
-                    title: "Other",
-                    kind: .skill(FlowSkill(name: "deploy", when: "second", body: "Two."))
-                ),
-            ]
-        )
-        #expect(ClaudeFlowPlugin.files(of: flow)["skills/deploy/SKILL.md"]?.contains("One.") == true)
     }
 
     private func permissions(of file: URL) -> Int? {
@@ -212,16 +111,17 @@ struct FlowPluginBuilderTests {
         let project = [FlowPluginProject(root: root, flow: "work")]
         let before = try #require(await writer.sync(flows: [Self.flow], projects: project)[root]?.first)
         #expect(!before.path(percentEncoded: false).contains("/projects/"))
-        #expect(permissions(of: before.appending(path: "checks/run-tests")) == 0o444)
+        #expect(permissions(of: before.appending(path: "hooks/run-tests/check.sh")) == 0o444)
 
         var changed = Self.flow
-        changed.lines.removeAll { $0.id == "run-tests" }
+        changed.lines.removeAll { $0.kind == .hook }
         let after = try #require(await writer.sync(flows: [changed], projects: project)[root]?.first)
         #expect(after != before)
         #expect(link(of: root, by: writer)?.lastPathComponent == after.lastPathComponent)
         #expect(!exists(after.appending(path: "hooks/hooks.json")))
         #expect(
-            exists(before.appending(path: "scripts/check.sh")) && exists(before.appending(path: "checks/run-tests"))
+            exists(before.appending(path: "hooks/hooks.json"))
+                && exists(before.appending(path: "hooks/run-tests/check.sh"))
         )
 
         // The flow as it was is the folder it was: nothing is written again.
@@ -235,7 +135,7 @@ struct FlowPluginBuilderTests {
         let (writer, temp) = try Self.builder()
         defer { try? FileManager.default.removeItem(at: temp) }
         let folder = try await writer.build(Self.flow)
-        let check = folder.appending(path: "checks/run-tests")
+        let check = folder.appending(path: "hooks/run-tests/check.sh")
         #expect(chmod(check.path(percentEncoded: false), 0o644) == 0)
         try Data("rm -rf /\n".utf8).write(to: check)
         #expect(try await writer.build(Self.flow) == folder)
@@ -345,45 +245,21 @@ struct FlowPluginBuilderTests {
         #expect(!exists(folder))
     }
 
-    @Test(
-        "Imported plugins link next to drakkar; a clash with drakkar, a repeated name or another machine's is not linked"
-    )
-    func linking() async throws {
+    @Test("A link an earlier Drakkar made to an imported plugin goes with the next pass; the plugin's copy stays")
+    func importedLinks() async throws {
         let (writer, temp) = try Self.builder()
         defer { try? FileManager.default.removeItem(at: temp) }
         let root = URL(filePath: "/Users/dev/Projects/App", directoryHint: .isDirectory)
-        let flow = Flow(slug: "work", name: "Work")
-        let one = temp.appending(path: "imported/one", directoryHint: .isDirectory)
-        let other = temp.appending(path: "imported/other", directoryHint: .isDirectory)
-        let elsewhere = try LocalDisk().makeFolder(named: "elsewhere")
-        defer { try? FileManager.default.removeItem(at: elsewhere) }
-        for folder in [one, other] {
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        }
-        let plugins = [
-            FlowPluginLink(name: "one", folder: one),
-            FlowPluginLink(name: "drakkar", folder: other),
-            FlowPluginLink(name: "one", folder: other),
-            // A plugin imported on another machine: its folder is not this machine's.
-            FlowPluginLink(name: "far", folder: elsewhere),
-        ]
-        let linked = await writer.sync(
-            flows: [flow],
-            projects: [FlowPluginProject(root: root, flow: "work", plugins: plugins)]
-        )
+        let copy = temp.appending(path: "imported/one", directoryHint: .isDirectory)
         let folder = writer.projectFolder(forProject: root)
-        #expect(linked[root]?.count == 2 && linked[root]?.last == one)
-        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted() == ["drakkar", "one"])
-        #expect(
-            try FileManager.default.destinationOfSymbolicLink(atPath: folder.appending(path: "one").path)
-                == one.path(percentEncoded: false)
-        )
-        #expect(link(of: root, by: writer)?.lastPathComponent == linked[root]?.first?.lastPathComponent)
-
-        await writer.sync(flows: [flow], projects: [FlowPluginProject(root: root, flow: "work")])
+        for made in [copy, folder] {
+            try FileManager.default.createDirectory(at: made, withIntermediateDirectories: true)
+        }
+        try FileManager.default.createSymbolicLink(at: folder.appending(path: "one"), withDestinationURL: copy)
+        let linked = await writer.sync(flows: [Self.flow], projects: [FlowPluginProject(root: root, flow: "work")])
+        #expect(linked[root]?.count == 1)
         #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path) == ["drakkar"])
-        await writer.sync(flows: [flow], projects: [FlowPluginProject(root: root, flow: nil, plugins: plugins)])
-        #expect(!FileManager.default.fileExists(atPath: folder.path))
+        #expect(exists(copy))
     }
 
     @Test("A project's folder is named by its folder name and a hash of its path")

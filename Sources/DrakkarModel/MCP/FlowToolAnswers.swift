@@ -25,8 +25,12 @@ package struct FlowToolAnswers: Sendable {
     package var inScratch: Bool
     /// The lines that wait for the user's Allow.
     package var awaiting: Set<FlowLineRef>
-    /// The words no line id or set id may start with.
+    /// The words no name of a line or group may start with.
     package var reserved: [String]
+    /// The agents a flow may have a folder for.
+    package var agents: [AgentKind]
+    /// What the agents run as they load a file.
+    package var loading: any FlowLoadCommands
     /// The names of the projects that chose a flow, by its slug, which only the agent of Scratch is told; `nil` where
     /// they are unknown, which the answers leave out.
     package var chosenBy: [String: [String]]?
@@ -34,7 +38,7 @@ package struct FlowToolAnswers: Sendable {
     package var shared: Set<String>
     /// The agents' changes of lines that work, waiting for the user's Allow, by the line.
     package var requests: [FlowLineRef: FlowRequest]
-    /// A title lowercased and folded to Latin as far as the machine can, for the id of a new line or set
+    /// A title lowercased and folded to Latin as far as the machine can, for the id of a new group
     /// (``FlowSlug/make(fromFolded:taken:fallback:reserved:)``).
     package var fold: @Sendable (String) -> String
 
@@ -45,6 +49,8 @@ package struct FlowToolAnswers: Sendable {
         inScratch: Bool,
         awaiting: Set<FlowLineRef>,
         reserved: [String],
+        agents: [AgentKind],
+        loading: any FlowLoadCommands,
         chosenBy: [String: [String]]?,
         shared: Set<String> = [],
         requests: [FlowRequest] = [],
@@ -56,6 +62,8 @@ package struct FlowToolAnswers: Sendable {
         self.inScratch = inScratch
         self.awaiting = awaiting
         self.reserved = reserved
+        self.agents = agents
+        self.loading = loading
         self.chosenBy = chosenBy
         self.shared = shared
         self.requests = AgentRequests(requests).bySubject
@@ -79,7 +87,7 @@ package struct FlowToolAnswers: Sendable {
 
     /// The refusal of a second flow of a project's own.
     package static func hasOwnFlow(_ name: String) -> String {
-        "This project already has its flow \(name); change it with flow_line_save and flow_set_save."
+        "This project already has its flow \(name); change it with flow_file_save and flow_group_save."
     }
 
     /// The refusal of a change of a flow another project has too.
@@ -87,8 +95,8 @@ package struct FlowToolAnswers: Sendable {
         "\(name) is shared with other projects: only the user changes it, in Settings › Flows."
     }
 
-    package static let setSwitch =
-        "Only the user turns a set on or off, in Settings › Flows: ask the user to do it there."
+    package static let groupSwitch =
+        "Only the user turns a group on or off, in Settings › Flows: ask the user to do it there."
 
     /// The answer about a flow the caller does not reach, naming nothing else.
     package static func noFlow(_ reference: String) -> String {
@@ -128,9 +136,9 @@ package struct FlowToolAnswers: Sendable {
                     "name": .string(flow.name),
                     "this_project": .bool(flow.slug == projectFlow?.slug),
                     "lines": .number(Double(flow.lines.count)),
-                    "sets": .array(
-                        flow.sets.map {
-                            ["set": .string($0.id), "name": .string($0.name), "enabled": .bool($0.enabled)]
+                    "groups": .array(
+                        flow.groups.map {
+                            ["group": .string($0.id), "name": .string($0.name), "enabled": .bool($0.enabled)]
                         }
                     ),
                 ],
@@ -143,62 +151,67 @@ package struct FlowToolAnswers: Sendable {
         return .object(list)
     }
 
-    /// `flow_get`: the flow, its sets and its lines with their fields, which wait for Allow and which work now.
+    /// `flow_get`: the flow, its groups and its lines with their files, which wait for Allow and which work now.
     package func get(_ flow: Flow) -> JSONValue {
         let runnable = FlowsCopy.runnable(flow, awaiting: awaiting)
         let lines: [JSONValue] = flow.lines.map { line in
+            let ref = FlowLineRef(flow: flow.slug, line: line.id)
             var object = Self.fields(of: line)
-            object["id"] = .string(line.id)
-            if let request = requests[FlowLineRef(flow: flow.slug, line: line.id)] {
+            if let request = requests[ref] {
                 object["change_waiting_for_allow"] =
                     request.change.proposed(over: line).map { .object(Self.fields(of: $0)) } ?? "deletion"
             }
-            if awaiting.contains(FlowLineRef(flow: flow.slug, line: line.id)) { object["waiting_for_allow"] = true }
-            if let retired = line.retiredSetting { object["not_running_because"] = .string(Self.reason(for: retired)) }
+            if awaiting.contains(ref) { object["waiting_for_allow"] = true }
+            if let lost = line.lost { object["off_because"] = .string(Self.reason(for: lost)) }
             object["active"] = .bool(runnable.line(line.id)?.enabled == true)
             return .object(object)
         }
-        let sets: [JSONValue] = flow.sets.map { set in
+        let groups: [JSONValue] = flow.groups.map { group in
             [
-                "set": .string(set.id), "name": .string(set.name), "about": .string(set.about),
-                "enabled": .bool(set.enabled),
+                "group": .string(group.id), "name": .string(group.name), "about": .string(group.about),
+                "enabled": .bool(group.enabled),
             ]
         }
         let answer: JSONValue = [
             "flow": .string(flow.slug),
             "name": .string(flow.name),
             "this_project": .bool(flow.slug == projectFlow?.slug),
-            "sets": .array(sets),
+            "groups": .array(groups),
             "lines": .array(lines),
         ]
         return withScope(answer, of: flow)
     }
 
-    /// Why a line with `setting` does not run, and what to save instead.
-    static func reason(for setting: FlowRetiredSetting) -> String {
-        switch setting {
+    /// Why a line came over off from the format before, and what to do.
+    static func reason(for lost: FlowLoss) -> String {
+        switch lost {
         case .filesChanged:
-            "`condition: files-changed` no longer works: agents' hooks have no such check. Use `always`, and have the "
-                + "command itself exit 0 when nothing changed."
+            "It ran only when files changed, which hooks can't tell. Have the script itself exit 0 when nothing changed."
         case .handTo:
-            "`action: hand-to` no longer works: agents' hooks can't hand a reply to a role. Use `reminder` with a text "
-                + "that asks for it."
+            "It handed the reply to a subagent by itself, which hooks can't. Now it reminds the agent to do it."
         case .blockOnce:
-            "`block: once` no longer works: agents' hooks stop you each time a check fails. Use `always`."
+            "It stopped you once for each objection; hooks stop you each time a check fails. Have the script itself "
+                + "remember what it said."
+        case .plugin: "It loaded an imported plugin; the agent installs plugins itself."
+        case .unanswered: "An agent added it and the user had not answered."
+        case .unreadable: "Its file did not read; the text is kept as it was."
         }
     }
 
     private static func fields(of line: FlowLine) -> [String: JSONValue] {
-        var object: [String: JSONValue] = [:]
-        let (header, text) = FlowFile.fields(of: line)
-        for (key, value) in header {
-            switch key {
-            case "enabled": object[key] = .bool(line.enabled)
-            case "time-limit": object[key] = .number(Double(value) ?? 0)
-            default: object[key] = .string(value)
+        var object: [String: JSONValue] = [
+            "path": .string(line.id), "name": .string(line.title), "enabled": .bool(line.enabled),
+        ]
+        if !line.about.isEmpty { object["about"] = .string(line.about) }
+        if let group = line.group { object["group"] = .string(group) }
+        let others: [JSONValue] = line.files.map { file in
+            let path: JSONValue = .string("\(line.id)/\(file.path)")
+            guard let text = String(data: file.data, encoding: .utf8), !file.data.contains(0) else {
+                return ["path": path, "bytes": .number(Double(file.data.count))]
             }
+            return ["path": path, "text": .string(text)]
         }
-        if !text.isEmpty { object["text"] = .string(text) }
+        object["files"] = .array([["path": .string(line.place.mainPath), "text": .string(line.text)]] + others)
         return object
     }
 
@@ -255,77 +268,83 @@ package struct FlowToolAnswers: Sendable {
         if !inScratch, let own = projectFlow { throw FlowToolArgumentError(Self.hasOwnFlow(own.name)) }
     }
 
-    /// What `flow_line_save` asks to write: the line and the one it replaces, as a change waiting for Allow leaves it;
+    /// Where `path` leads in a flow.
+    package func place(_ path: String) throws(FlowToolArgumentError) -> (place: FlowPlace, file: String?) {
+        guard let found = FlowPlace.parse(path, agents: agents) else {
+            let own = agents.map { "\($0.rawValue)/rules, skills, agents, hooks" }.joined(separator: "; ")
+            throw FlowToolArgumentError(
+                "\(path) is not a place in a flow: use rules/<name>.md, skills/<name>/…, or a folder of one agent (\(own))."
+            )
+        }
+        guard FlowSlug.isValid(found.place.name, reserved: reserved) else {
+            throw FlowToolArgumentError(
+                "\(found.place.name) is not a name in a flow: use kebab-case, such as run-tests."
+            )
+        }
+        return found
+    }
+
+    /// What `flow_file_save` asks to write: the line and the one it replaces, as a change waiting for Allow leaves it;
     /// `nil` for a new line.
-    package func line(_ parsed: FlowLineArguments, in flow: Flow) throws(FlowToolArgumentError)
+    package func line(_ parsed: FlowFileArguments, in flow: Flow) throws(FlowToolArgumentError)
         -> (line: FlowLine, existing: FlowLine?)
     {
-        let existing = parsed.id.flatMap(flow.line(_:)).map { line in
-            requests[FlowLineRef(flow: flow.slug, line: line.id)]?.change.proposed(over: line) ?? line
-        }
-        if case .plugin = existing?.kind {
-            // Turning a plugin line on links code into projects; that waits for the user's Allow.
-            throw FlowToolArgumentError(
-                "Plugin lines are changed only by the user, in Settings › Flows: ask the user to do it there."
-            )
-        }
-        let id: String
-        if let given = parsed.id {
-            guard FlowSlug.isValid(given, reserved: reserved) else {
-                throw FlowToolArgumentError("`id` must be kebab-case, such as run-tests.")
-            }
-            id = given
-        } else {
-            guard let title = parsed.fields["title"], !title.trimming(.whitespaces).isEmpty else {
-                throw FlowToolArgumentError("`title` is required for a new line: its id comes from it.")
-            }
-            id = FlowSlug.make(
-                fromFolded: fold(title),
-                taken: Set(flow.lines.map(\.id)),
-                fallback: parsed.fields["kind"] ?? "line",
-                reserved: reserved
-            )
-        }
-        if let set = parsed.fields["set"], !set.isEmpty, flow.set(set) == nil {
-            throw FlowToolArgumentError(
-                "Flow \(flow.slug) has no set \(set); flow_get lists its sets, flow_set_save creates one."
-            )
-        }
-        return (try parsed.line(id: id, replacing: existing, reserved: reserved), existing)
+        let (place, file) = try place(parsed.path)
+        let existing = asked(place.path, in: flow)
+        let line = try parsed.line(at: place, file: file, replacing: existing, groups: flow.groups, loading: loading)
+        return (line, existing)
     }
 
-    /// The line `flow_line_delete` removes.
-    package static func lineToDelete(_ id: String, in flow: Flow) throws(FlowToolArgumentError) -> FlowLine {
-        guard let line = flow.line(id) else {
-            throw FlowToolArgumentError("Flow \(flow.slug) has no line \(id); flow_get lists its lines.")
-        }
-        return line
-    }
-
-    /// The set `parsed` asks for: `existing` changed, or a new set, on unless it says otherwise.
-    package func set(_ parsed: FlowSetArguments, existing: FlowSet?, in flow: Flow) throws(FlowToolArgumentError)
-        -> FlowSet
+    /// What `flow_file_delete` asks: the line at `path`, and what is left of it without the file named; `nil` when the
+    /// whole line goes.
+    package func deletion(of path: String, in flow: Flow) throws(FlowToolArgumentError)
+        -> (line: FlowLine, left: FlowLine?)
     {
-        if let id = parsed.set, !FlowSlug.isValid(id, reserved: reserved) {
-            throw FlowToolArgumentError("`set` must be kebab-case, such as planning.")
+        let (place, file) = try place(path)
+        guard let line = asked(place.path, in: flow) else {
+            throw FlowToolArgumentError("Flow \(flow.slug) has no \(path); flow_get lists its files.")
         }
-        guard var set = existing else {
+        guard let file else { return (line, nil) }
+        guard line.file(file) != nil else {
+            throw FlowToolArgumentError("Flow \(flow.slug) has no \(path); flow_get lists its files.")
+        }
+        var left = line
+        left.files.removeAll { $0.path == file }
+        return (line, left)
+    }
+
+    /// Line `id` of `flow` as a change waiting for Allow leaves it.
+    private func asked(_ id: String, in flow: Flow) -> FlowLine? {
+        flow.line(id).map { line in
+            requests[FlowLineRef(flow: flow.slug, line: id)]?.change.proposed(over: line) ?? line
+        }
+    }
+
+    /// The group `parsed` asks for: `existing` changed, or a new group, on unless it says otherwise.
+    package func group(_ parsed: FlowGroupArguments, existing: FlowGroup?, in flow: Flow) throws(FlowToolArgumentError)
+        -> FlowGroup
+    {
+        if let id = parsed.group, !FlowSlug.isValid(id, reserved: reserved) {
+            throw FlowToolArgumentError("`group` must be kebab-case, such as planning.")
+        }
+        guard var group = existing else {
             guard let name = parsed.name else {
                 throw FlowToolArgumentError(
-                    "`name` is required for a new set: flow \(flow.slug) has no set \(parsed.set ?? "")."
+                    "`name` is required for a new group: flow \(flow.slug) has no group \(parsed.group ?? "")."
                 )
             }
             // Ids lines already name count as taken, so a made-up id does not wake lines up.
-            let taken = Set(flow.sets.map(\.id) + flow.lines.compactMap(\.set))
+            let taken = Set(flow.groups.map(\.id) + flow.lines.compactMap(\.group))
             let id =
-                parsed.set ?? FlowSlug.make(fromFolded: fold(name), taken: taken, fallback: "set", reserved: reserved)
-            return FlowSet(id: id, name: name, about: parsed.about ?? "", enabled: parsed.enabled ?? true)
+                parsed.group
+                ?? FlowSlug.make(fromFolded: fold(name), taken: taken, fallback: "group", reserved: reserved)
+            return FlowGroup(id: id, name: name, about: parsed.about ?? "", enabled: parsed.enabled ?? true)
         }
-        // It starts or stops all the set's lines at once; the user does that, seeing them.
-        if let enabled = parsed.enabled, enabled != set.enabled { throw FlowToolArgumentError(Self.setSwitch) }
-        set.name = parsed.name ?? set.name
-        set.about = parsed.about ?? set.about
-        return set
+        // It starts or stops all the group's lines at once; the user does that, seeing them.
+        if let enabled = parsed.enabled, enabled != group.enabled { throw FlowToolArgumentError(Self.groupSwitch) }
+        group.name = parsed.name ?? group.name
+        group.about = parsed.about ?? group.about
+        return group
     }
 
     /// The answer of a save that changes nothing.

@@ -11,10 +11,6 @@ extension FileFlowStore {
         flowFolder(flow).appending(path: FlowFile.manifestName, directoryHint: .notDirectory)
     }
 
-    func skillFile(in folder: URL) -> URL {
-        folder.appending(path: FlowFile.skillFileName, directoryHint: .notDirectory)
-    }
-
     func key(_ flow: String, _ file: String) -> String {
         "\(flow)/\(file)"
     }
@@ -26,16 +22,18 @@ extension FileFlowStore {
     ///   - data: The bytes.
     ///   - file: Where they go.
     ///   - key: The file's path inside `flows/`, for ``ownWrites``.
-    ///   - makingFolders: `false` writes only into a folder that is there, so a skill folder removed
+    ///   - makingFolders: `false` writes only into a folder that is there, so a line's folder removed
     ///     meanwhile is never made again.
     ///   - exclusive: `true` never replaces a file already there.
+    ///   - mode: The file's mode; `nil` keeps that of the file it replaces.
     /// - Throws: `FlowStoreError.writeFailed`.
     func write(
         _ data: Data,
         to file: URL,
         key: String,
         makingFolders: Bool = true,
-        exclusive: Bool = false
+        exclusive: Bool = false,
+        mode: mode_t? = nil
     ) throws(FlowStoreError) {
         let target = file.resolvingSymlinksInPath()
         do {
@@ -45,7 +43,7 @@ extension FileFlowStore {
                     withIntermediateDirectories: true
                 )
             }
-            try AtomicFile.write(data, to: target, exclusive: exclusive)
+            try AtomicFile.write(data, to: target, mode: mode, exclusive: exclusive)
         } catch {
             throw .writeFailed(path: target.path(percentEncoded: false), reason: ErrorText.of(error))
         }

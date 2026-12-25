@@ -59,7 +59,7 @@ struct FlowTools {
         let answers = Self.flowToolAnswers(
             copy,
             assigned: assigned,
-            reserved: engine.adapters.agents.reservedFlowNames,
+            agents: engine.adapters.agents,
             scratch: scratch,
             fold: engine.foldTitle
         )
@@ -83,11 +83,16 @@ struct FlowTools {
             case FlowMCPTools.flowGet:
                 let flow = try answers.resolve(try FlowToolArguments.flow(arguments))
                 return AgentToolAnswer(text: BacklogToolAnswers.text(of: answers.get(flow)))
-            case FlowMCPTools.flowLineSave: ask = try Self.lineSave(arguments, answers)
-            case FlowMCPTools.flowLineDelete: ask = try Self.lineDelete(arguments, answers)
+            case FlowMCPTools.flowFileSave: ask = try Self.fileSave(arguments, answers, after: engine.flowChangesForMac)
+            case FlowMCPTools.flowFileDelete:
+                ask = try Self.fileDelete(arguments, answers, after: engine.flowChangesForMac)
             case FlowMCPTools.flowSave: ask = try Self.flowSave(arguments, answers)
-            case FlowMCPTools.flowSetSave: ask = try Self.setSave(arguments, answers)
-            default: return AgentToolAnswer(text: DrakkarMCPTools.noTool(params.tool), isError: true)
+            case FlowMCPTools.flowGroupSave: ask = try Self.groupSave(arguments, answers)
+            default:
+                if let replacement = FlowMCPTools.replaced[params.tool] {
+                    return AgentToolAnswer(text: FlowMCPTools.replacedBy(replacement), isError: true)
+                }
+                return AgentToolAnswer(text: DrakkarMCPTools.noTool(params.tool), isError: true)
             }
             return answer(of: ask, params, agent: agent, on: engine)
         } catch {
@@ -124,13 +129,13 @@ struct FlowTools {
     }
 
     /// What the flow tools answer and check by: the engine's copy of the Mac's flows, the project's own flow being the
-    /// one it names, `assigned`, unless that is the default; no name of a line or set starts with a word of `reserved`,
-    /// and `fold` makes the id of a new one. `scratch` names the projects that chose each flow for the agent of
+    /// one it names, `assigned`, unless that is the default; `agents` are those a flow may have a folder for, and `fold`
+    /// makes the id of a new group. `scratch` names the projects that chose each flow for the agent of
     /// Scratch, which reaches every flow; `nil` for an agent of a project.
     private static func flowToolAnswers(
         _ copy: FlowsCopy,
         assigned: String?,
-        reserved: [String],
+        agents: AgentDefinitions,
         scratch: [String: [String]]?,
         fold: @escaping @Sendable (String) -> String
     ) -> FlowToolAnswers {
@@ -140,7 +145,9 @@ struct FlowTools {
             projectFlow: copy.ownFlow(assigned: assigned),
             inScratch: scratch != nil,
             awaiting: Set(copy.awaiting),
-            reserved: reserved,
+            reserved: agents.reservedFlowNames,
+            agents: agents.flowAgents,
+            loading: agents.flowLoadCommands,
             // Only the agent of Scratch hears which projects chose a flow, and only this Mac's has one.
             chosenBy: scratch,
             shared: Set(copy.shared ?? []),
@@ -149,26 +156,54 @@ struct FlowTools {
         )
     }
 
-    private static func lineSave(_ arguments: [String: JSONValue], _ answers: FlowToolAnswers)
-        throws(FlowToolArgumentError) -> FlowAsk
-    {
-        let parsed = try FlowLineArguments.parse(arguments).get()
-        let flow = try answers.changeable(parsed.flow)
+    /// `flow` as the changes that wait for the Mac leave its files and groups.
+    ///
+    /// With the Mac away an agent still writes new hooks file by file: a script goes to hooks only `waiting` has.
+    private static func flow(_ flow: Flow, after waiting: [FlowProposalChange], _ answers: FlowToolAnswers) -> Flow {
+        var flow = flow
+        for change in waiting {
+            switch change {
+            case .saveFile(flow.slug, let file):
+                guard let line = try? answers.line(file, in: flow).line else { continue }
+                flow.put(line)
+            case .deleteFile(flow.slug, let path):
+                guard let (line, left) = try? answers.deletion(of: path, in: flow) else { continue }
+                flow.lines.removeAll { $0.id == line.id }
+                if let left { flow.put(left) }
+            case .saveGroup(flow.slug, let group):
+                flow.put(group)
+            default: continue
+            }
+        }
+        return flow
+    }
+
+    private static func fileSave(
+        _ arguments: [String: JSONValue],
+        _ answers: FlowToolAnswers,
+        after waiting: [FlowProposalChange]
+    ) throws(FlowToolArgumentError) -> FlowAsk {
+        let parsed = try FlowFileArguments.parse(arguments).get()
+        let flow = Self.flow(try answers.changeable(parsed.flow), after: waiting, answers)
         let (line, existing) = try answers.line(parsed, in: flow)
         guard line != existing else { return .unchanged(FlowToolAnswers.unchanged(flow: flow.slug, "line", line.id)) }
         let answer: [String: JSONValue] = [
             "flow": .string(flow.slug), "line": .string(line.id), "created": .bool(existing == nil),
         ]
-        return .change(.saveLine(flow: flow.slug, line: line), answer)
+        return .change(.saveFile(flow: flow.slug, file: parsed), answer)
     }
 
-    private static func lineDelete(_ arguments: [String: JSONValue], _ answers: FlowToolAnswers)
-        throws(FlowToolArgumentError) -> FlowAsk
-    {
-        let flow = try answers.changeable(try FlowToolArguments.flow(arguments))
-        let line = try FlowToolAnswers.lineToDelete(try FlowToolArguments.required("id", in: arguments), in: flow)
+    private static func fileDelete(
+        _ arguments: [String: JSONValue],
+        _ answers: FlowToolAnswers,
+        after waiting: [FlowProposalChange]
+    ) throws(FlowToolArgumentError) -> FlowAsk {
+        let named = try answers.changeable(try FlowToolArguments.flow(arguments))
+        let flow = Self.flow(named, after: waiting, answers)
+        let path = try FlowToolArguments.required("path", in: arguments)
+        let line = try answers.deletion(of: path, in: flow).line
         return .change(
-            .deleteLine(flow: flow.slug, id: line.id),
+            .deleteFile(flow: flow.slug, path: path),
             ["flow": .string(flow.slug), "line": .string(line.id)]
         )
     }
@@ -196,17 +231,19 @@ struct FlowTools {
         }
     }
 
-    private static func setSave(_ arguments: [String: JSONValue], _ answers: FlowToolAnswers)
+    private static func groupSave(_ arguments: [String: JSONValue], _ answers: FlowToolAnswers)
         throws(FlowToolArgumentError) -> FlowAsk
     {
-        let parsed = try FlowSetArguments.parse(arguments).get()
+        let parsed = try FlowGroupArguments.parse(arguments).get()
         let flow = try answers.changeable(parsed.flow)
-        let existing = parsed.set.flatMap(flow.set(_:))
-        let set = try answers.set(parsed, existing: existing, in: flow)
-        guard set != existing else { return .unchanged(FlowToolAnswers.unchanged(flow: flow.slug, "set", set.id)) }
+        let existing = parsed.group.flatMap(flow.group(_:))
+        let group = try answers.group(parsed, existing: existing, in: flow)
+        guard group != existing else {
+            return .unchanged(FlowToolAnswers.unchanged(flow: flow.slug, "group", group.id))
+        }
         let answer: [String: JSONValue] = [
-            "flow": .string(flow.slug), "set": .string(set.id), "created": .bool(existing == nil),
+            "flow": .string(flow.slug), "group": .string(group.id), "created": .bool(existing == nil),
         ]
-        return .change(.saveSet(flow: flow.slug, set: set), answer)
+        return .change(.saveGroup(flow: flow.slug, group: group), answer)
     }
 }

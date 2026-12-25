@@ -72,62 +72,30 @@ extension AppStore: FlowToolApp {}
 
 /// The words of a flow notice.
 enum FlowChangeText {
-    /// `<agent> <verb> a set · <name>`: `<agent> created a set · Planning`, `<agent> renamed a set · Plan`,
-    /// `<agent> turned off a set · Planning`, `<agent> changed a set · Planning`.
-    static func setTitle(_ set: FlowSet, previous: FlowSet?, agent: AgentKind) -> String {
+    /// `<agent> <verb> a group · <name>`: `<agent> created a group · Planning`, `<agent> renamed a group · Plan`,
+    /// `<agent> turned off a group · Planning`, `<agent> changed a group · Planning`.
+    static func groupTitle(_ group: FlowGroup, previous: FlowGroup?, agent: AgentKind) -> String {
         let verb: String
         if let previous {
             var renamed = previous
-            renamed.name = set.name
+            renamed.name = group.name
             var switched = previous
-            switched.enabled = set.enabled
-            verb = renamed == set ? "renamed" : switched == set ? (set.enabled ? "turned on" : "turned off") : "changed"
+            switched.enabled = group.enabled
+            verb =
+                renamed == group
+                ? "renamed" : switched == group ? (group.enabled ? "turned on" : "turned off") : "changed"
         } else {
             verb = "created"
         }
-        return "\(agent.name) \(verb) a set · \(set.name)"
+        return "\(agent.name) \(verb) a group · \(group.name)"
     }
 
-    /// Whether `title` shows all that an Allow of `line` approves, so its notice may offer Allow.
-    ///
-    /// Only a command on each message qualifies: its approval is the command alone, while a check's
-    /// also holds its When, Tools, condition or role, which the title does not show. The command must
-    /// be plain printable ASCII — no line break of any kind, no invisible or bidirectional character —
-    /// and the title short enough never to be cut. Anything else is allowed in Settings › Flows, which
-    /// shows all of it.
-    static func showsAllItRuns(_ line: FlowLine, title: String) -> Bool {
-        guard case .messageCommand(let command) = line.kind else { return false }
-        let text = command.command.trimmingCharacters(in: .whitespaces)
-        return !text.isEmpty && text.unicodeScalars.allSatisfy { (0x20...0x7E).contains($0.value) }
-            && title.count <= noticeTitleLimit
-    }
-
-    /// The longest notice title that offers Allow, in characters.
-    ///
-    /// The title line is 276 pt of 13-point medium text; ASCII command text averages 6.5 pt a
-    /// character, so 42 usually fit. Wide letters (`mmm`, `WWW`) may not: the window measures the
-    /// title too and leaves Allow out of one that would be cut (`NoticeView.titleFits`).
-    static let noticeTitleLimit = 42
-
-    /// The line's title, or its id without one.
+    /// The line's title, or its file's name without one.
     static func name(of line: FlowLine) -> String {
-        line.title.isEmpty ? line.id : line.title
+        line.title.isEmpty ? line.place.name : line.title
     }
 
     static func noun(of line: FlowLine) -> String {
-        switch line.kind {
-        case .rule, .ruleWhenFits: "rule"
-        case .skill: "skill"
-        case .role: "role"
-        case .roleDone, .messageCommand, .toolCheck, .finishCheck: "check"
-        case .rawHook: "hook"
-        case .plugin: "plugin"
-        }
-    }
-
-    /// What a command line runs (`swift test`), else the line's title.
-    static func subject(of line: FlowLine, loading: any FlowLoadCommands) -> String {
-        if case .rawHook = line.kind { return name(of: line) }
-        return line.approvalText(inFlow: "", loading: loading) != nil ? FlowsPage.summary(of: line) : name(of: line)
+        FlowsPage.kindLabel(of: line).lowercased()
     }
 }

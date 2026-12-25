@@ -13,8 +13,10 @@ package struct Frontmatter {
     /// False when a line is not one this reader understands.
     ///
     /// Such a line is neither `key: value` at its start nor inside the block of the key above it:
-    /// `? key`, an indented first line, a line break YAML sees and this reader does not. What YAML
-    /// makes of it is unknown, so a check of what the header runs fails closed.
+    /// `? key`, an indented first line, a line break YAML sees and this reader does not. Neither is a
+    /// header whose ends an agent may see elsewhere: Claude Code takes a byte order mark before the
+    /// first `---`, and ends the header at `---` inside a line. What it makes of such a header is
+    /// unknown, so a check of what the header runs fails closed.
     package private(set) var isPlain = true
     private var values: [String: String] = [:]
     private var lists: [String: [String]] = [:]
@@ -24,9 +26,19 @@ package struct Frontmatter {
         let lines = text.replacing("\r\n", with: "\n").components(separatedBy: "\n")
         guard lines.first?.trimming(.whitespaces) == "---",
             let end = lines.dropFirst().firstIndex(where: { $0.trimming(.whitespaces) == "---" })
-        else { return (Frontmatter(), text.trimming(.whitespacesAndNewlines)) }
+        else {
+            var none = Frontmatter()
+            none.isPlain = !startsWithDashes(text)
+            return (none, text.trimming(.whitespacesAndNewlines))
+        }
         let body = lines[(end + 1)...].joined(separator: "\n").trimming(.whitespacesAndNewlines)
-        return (parse(Array(lines[1..<end])), body)
+        var header = parse(Array(lines[1..<end]))
+        if lines[1..<end].contains(where: { $0.contains("---") }) { header.isPlain = false }
+        return (header, body)
+    }
+
+    private static func startsWithDashes(_ text: String) -> Bool {
+        text.drop { $0 == "\u{FEFF}" || $0.isWhitespace }.hasPrefix("---")
     }
 
     /// `text` with the lines of its header left empty: what is below it keeps its line numbers.

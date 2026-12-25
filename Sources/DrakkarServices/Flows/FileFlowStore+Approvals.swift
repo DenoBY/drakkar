@@ -59,14 +59,12 @@ extension FileFlowStore {
         approvals = updated
     }
 
-    /// Marks each waiting skill or "when the task fits" rule an edit outside Drakkar changed.
+    /// Marks each line that runs something and that an edit outside Drakkar changed, so the page says so.
     ///
-    /// Without the mark the page says it waits because it runs something, as for a line written
-    /// before Drakkar asked Allow for such lines; a waiting command is always "changed outside
-    /// Drakkar" unless an agent wrote it, so it needs no mark.
+    /// A line that waits without a mark only runs something nobody was asked about, as one that came with its flow.
     func markOutsideEdits(to flows: [Flow]) {
         for flow in flows {
-            for line in flow.lines where !line.runsByItself(loading: loading).isEmpty {
+            for line in flow.lines where line.needsApproval(loading: loading) {
                 let approvals = loadedApprovals()
                 guard known[flow.slug]?.line(line.id) != line,
                     let approval = FlowApprovals.key(for: line, inFlow: flow.slug, loading: loading),
@@ -86,10 +84,9 @@ extension FileFlowStore {
     /// for an agent that turns one on through the flow tools: it then waits for Allow, `changed
     /// outside Drakkar`.
     ///
-    /// Turning the line or its set on, taking it out of a set that is off, naming a set that
-    /// `flow.json` gains, turning it on or moving it inside sets that are off, or doing any of that
-    /// to the role of a "when the role finishes" line all count; so does a line or flow that was
-    /// not there.
+    /// Turning the line or its group on, taking it out of a group that is off, naming a group that
+    /// `flow.json` gains, turning it on or moving it inside groups that are off all count; so does a line or flow that
+    /// was not there.
     func withdrawAllowOfOutsideChanges(to flows: [Flow], working: (Flow) -> [FlowLine]) {
         for flow in flows {
             let approved = working(flow).filter { line in

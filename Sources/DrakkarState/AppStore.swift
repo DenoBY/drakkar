@@ -633,8 +633,8 @@ private struct AppStoreParts {
         flows = FlowsStore(
             store: services.flowStore,
             plugins: services.flowPlugins,
-            imports: services.flowImports,
             dialect: services.adapters.flowDialect,
+            agents: services.adapters.agents.flowAgents,
             reservedNames: services.adapters.agents.reservedFlowNames,
             loading: services.adapters.agents.flowLoadCommands
         )

@@ -162,7 +162,8 @@ struct AutomationToolBrokerTests {
     func scratchHasNoWorkspaceTools() async throws {
         let setup = try await setup()
         let scratch = await setup.names(of: setup.scratchAgent)
-        #expect(scratch == FlowMCPTools.names.union(BacklogMCPTools.names).union(AutomationMCPTools.names))
+        let flowTools = FlowMCPTools.names.subtracting(FlowMCPTools.replaced.keys)
+        #expect(scratch == flowTools.union(BacklogMCPTools.names).union(AutomationMCPTools.names))
         #expect(scratch.isDisjoint(with: DrakkarMCPTools.names))
         #expect(scratch.isDisjoint(with: WorkspaceSettingsMCPTools.names))
 

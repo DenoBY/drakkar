@@ -14,8 +14,8 @@ import DrakkarProtocol
 /// A server keeps them in its data folder, 0600, so its checks, plugins, Always rules and agents' tools go on from what
 /// the Mac last sent after the daemon restarts, and no proposal is lost:
 ///
-/// - `flows-copy.json`: `{"version": 1, "copy": FlowsCopy}`;
-/// - `flow-proposals.json`: `{"version": 1, "proposals": [FlowProposal]}`, oldest first;
+/// - `flows-copy.json`: `{"version": 2, "copy": FlowsCopy}`;
+/// - `flow-proposals.json`: `{"version": 2, "proposals": [FlowProposal]}`, oldest first;
 /// - `mac-settings.json`: `{"version": 1, "settings": MacAgentSettings}`.
 ///
 /// A file from a newer Drakkar is neither read nor written over; one that cannot be read is set aside. This Mac's host
@@ -94,14 +94,16 @@ struct FlowsKeeper {
     struct CopyFile: StateFileContent {
         var copy: FlowsCopy
 
+        /// Version 1 held lines of the format before flows were folders of files: the Mac sends its flows as it connects,
+        /// so it is not taken over.
         enum Versions: Int, DataFileVersions {
-            case v1 = 1
+            case v2 = 2
 
             static let kind = DataFileKind.cache
 
             func upgraded(_ file: JSONValue) -> JSONValue? {
                 switch self {
-                case .v1: nil
+                case .v2: nil
                 }
             }
         }
@@ -112,13 +114,33 @@ struct FlowsKeeper {
 
         enum Versions: Int, DataFileVersions {
             case v1 = 1
+            case v2
 
             static let kind = DataFileKind.userData
 
             func upgraded(_ file: JSONValue) -> JSONValue? {
                 switch self {
-                case .v1: nil
+                case .v1: Self.withoutLineChanges(file)
+                case .v2: nil
                 }
+            }
+
+            /// Changes of lines and sets of the format before flows were folders of files say nothing of today's: the Mac
+            /// refuses them, saying why.
+            private static func withoutLineChanges(_ file: JSONValue) -> JSONValue {
+                guard var fields = file.objectValue, let proposals = fields["proposals"]?.arrayValue else {
+                    return file
+                }
+                fields["proposals"] = .array(
+                    proposals.map { proposal in
+                        guard var fields = proposal.objectValue, let change = fields["change"]?.objectValue,
+                            ["saveLine", "deleteLine", "saveSet"].contains(where: { change[$0] != nil })
+                        else { return proposal }
+                        fields["change"] = ["outdated": [:]]
+                        return .object(fields)
+                    }
+                )
+                return .object(fields)
             }
         }
     }

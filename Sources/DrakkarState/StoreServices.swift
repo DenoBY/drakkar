@@ -51,8 +51,6 @@ package struct StoreServices: Sendable {
     package var flowStore: (any FlowStore)?
     /// Where this Mac's host builds the flows' plugins and the projects' plugin folders; `nil` passes no `--plugin-dir`.
     package var flowPlugins: (any FlowPlugins)?
-    /// Imports plugins, agents and skills into flows and exports flows; `nil` offers neither.
-    package var flowImports: (any FlowPluginImports)?
     /// Keeps the projects' backlogs between launches; `nil` keeps them only while Drakkar runs.
     package var backlog: (any BacklogStorage)?
     /// Keeps what Drakkar knows about each project between launches; `nil` keeps it only while Drakkar runs.
@@ -120,7 +118,6 @@ package struct StoreServices: Sendable {
         occupancy: any WorktreeOccupancy,
         flowStore: (any FlowStore)? = nil,
         flowPlugins: (any FlowPlugins)? = nil,
-        flowImports: (any FlowPluginImports)? = nil,
         backlog: (any BacklogStorage)? = nil,
         preferences: (any ProjectPreferencesStorage)? = nil,
         commandLines: any ProcessCommandLines,
@@ -153,7 +150,6 @@ package struct StoreServices: Sendable {
         self.occupancy = occupancy
         self.flowStore = flowStore
         self.flowPlugins = flowPlugins
-        self.flowImports = flowImports
         self.backlog = backlog
         self.preferences = preferences
         self.commandLines = commandLines

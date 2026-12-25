@@ -753,23 +753,18 @@ struct LiveClaudeTests {
     // MARK: - 14: flows
 
     @Test(
-        "14: the project's flow plugin validates, its read-only role is drakkar:<role>, its Always rule is in context"
+        "14: the project's flow plugin validates, its read-only subagent is drakkar:<name>, its Always rule is in context"
     )
     func flowPlugin() async throws {
         let flow = Flow(
             slug: "default",
             name: "Default",
             lines: [
-                FlowLine(id: "secret-word", title: "Secret word", kind: .rule(text: "The secret word is PELICAN-42.")),
-                FlowLine(
-                    id: "code-scout",
-                    title: "Code scout",
-                    kind: .role(
-                        FlowRole(
-                            callItFor: "Finding where something is in the code",
-                            instructions: "Search and report."
-                        )
-                    )
+                .rule("secret-word", "Secret word", "The secret word is PELICAN-42."),
+                .subagent(
+                    "code-scout",
+                    header: "description: Finding where something is in the code\ntools: Read, Grep, Glob",
+                    "Search and report."
                 ),
             ]
         )
@@ -800,24 +795,24 @@ struct LiveClaudeTests {
         #expect(run.result.contains("PELICAN-42"))
     }
 
-    @Test("14b: a set that is off keeps its role and rule from claude; a set that is on loads them")
-    func flowSets() async throws {
-        let scout = FlowRole(callItFor: "Finding where something is in the code", instructions: "Search.")
+    @Test("14b: a group that is off keeps its subagent and rule from claude; a group that is on loads them")
+    func flowGroups() async throws {
+        let scout = { (name: String, group: String) in
+            FlowLine.subagent(
+                name,
+                group: group,
+                header: "description: Finding where something is in the code",
+                "Search."
+            )
+        }
         let flow = Flow(
             slug: "default",
             name: "Default",
             lines: [
-                FlowLine(id: "word-on", title: "Word on", set: "on", kind: .rule(text: "The first word is HERON-7.")),
-                FlowLine(id: "scout-on", title: "Scout on", set: "on", kind: .role(scout)),
-                FlowLine(
-                    id: "word-off",
-                    title: "Word off",
-                    set: "off",
-                    kind: .rule(text: "The second word is EGRET-9.")
-                ),
-                FlowLine(id: "scout-off", title: "Scout off", set: "off", kind: .role(scout)),
+                .rule("word-on", "Word on", group: "on", "The first word is HERON-7."), scout("scout-on", "on"),
+                .rule("word-off", "Word off", group: "off", "The second word is EGRET-9."), scout("scout-off", "off"),
             ],
-            sets: [FlowSet(id: "on", name: "On"), FlowSet(id: "off", name: "Off", enabled: false)]
+            groups: [FlowGroup(id: "on", name: "On"), FlowGroup(id: "off", name: "Off", enabled: false)]
         )
         let fixture = try await fixture(flows: [flow])
         let folder = try #require(
@@ -848,10 +843,10 @@ struct LiveClaudeTests {
         #expect(!run.result.contains("EGRET-9"))
     }
 
-    // MARK: - 15–19: flow checks
+    // MARK: - 15–19: a flow's hooks
 
     /// A fixture whose project follows `lines`, and the folder `claude` gets with `--plugin-dir`.
-    private func checkFixture(_ lines: [FlowLine]) async throws -> (Fixture, URL) {
+    private func hookFixture(_ lines: [FlowLine]) async throws -> (Fixture, URL) {
         let fixture = try await fixture(flows: [Flow(slug: "default", name: "Default", lines: lines)])
         let folder = try #require(
             await fixture.disk.app.flows.preparePluginFolders(forProject: fixture.project.project.root).first
@@ -863,7 +858,25 @@ struct LiveClaudeTests {
         return (fixture, folder)
     }
 
-    /// The lines a check command appended to `log`.
+    /// Hooks at `event` that run `script` with `sh`, from the file next to `hook.json`.
+    private func hook(
+        _ name: String,
+        at event: String,
+        matcher: String? = nil,
+        timeout: Int? = nil,
+        _ script: String
+    ) -> FlowLine {
+        .hook(
+            name,
+            at: event,
+            matcher: matcher,
+            "sh \"\(flowDialect.hookFolder(name))/run.sh\"",
+            timeout: timeout,
+            files: [.text("run.sh", script)]
+        )
+    }
+
+    /// The lines a hook's script appended to `log`.
     private func lines(of log: URL) -> [String] {
         let text = String(
             bytes: FileManager.default.contents(atPath: log.path(percentEncoded: false)) ?? Data(),
@@ -872,21 +885,21 @@ struct LiveClaudeTests {
         return text?.split(separator: "\n").map(String.init) ?? []
     }
 
-    @Test("15: a PreToolUse check with if Bash(git commit *) denies the commit and lets other Bash run")
+    @Test("15: a PreToolUse hook that exits 2 on git commit denies it and lets other Bash run")
     func checkBeforeCommit() async throws {
         let log = FileManager.default.temporaryDirectory.appending(path: "drakkar-live-\(UUID().uuidString).log")
         let quoted = "'\(log.path(percentEncoded: false))'"
-        let (fixture, folder) = try await checkFixture([
-            FlowLine(
-                id: "no-commit",
-                title: "No commit",
-                kind: .toolCheck(
-                    FlowToolCheck(
-                        timing: .before,
-                        tools: "Bash: git commit*",
-                        action: .command("echo ran >> \(quoted); echo 'Commits are frozen: FROZEN-77' >&2; exit 1")
-                    )
-                )
+        let (fixture, folder) = try await hookFixture([
+            hook(
+                "no-commit",
+                at: "PreToolUse",
+                matcher: "Bash",
+                """
+                grep -q 'git commit' || exit 0
+                echo ran >> \(quoted)
+                echo 'Commits are frozen: FROZEN-77' >&2
+                exit 2
+                """
             )
         ])
         let commits = try await fixture.disk.git("rev-list", "--count", "HEAD", in: fixture.parent.path)
@@ -907,19 +920,20 @@ struct LiveClaudeTests {
         #expect(lines(of: log).count == 1)
     }
 
-    @Test("16: a Stop check blocks once with its output, then claude may stop")
+    @Test("16: a Stop hook sends claude back once with its output, then claude may stop")
     func checkStopOnce() async throws {
         let log = FileManager.default.temporaryDirectory.appending(path: "drakkar-live-\(UUID().uuidString).log")
         let quoted = "'\(log.path(percentEncoded: false))'"
-        let (fixture, folder) = try await checkFixture([
-            FlowLine(
-                id: "final",
-                title: "Final word",
-                kind: .finishCheck(
-                    FlowFinishCheck(
-                        action: .command("echo ran >> \(quoted); echo 'End your reply with the word BANANA-9.'; exit 1")
-                    )
-                )
+        let (fixture, folder) = try await hookFixture([
+            hook(
+                "final",
+                at: "Stop",
+                """
+                grep -q '"stop_hook_active":true' && exit 0
+                echo ran >> \(quoted)
+                echo 'End your reply with the word BANANA-9.' >&2
+                exit 2
+                """
             )
         ])
         let run = try await claude(
@@ -937,21 +951,13 @@ struct LiveClaudeTests {
         #expect(stops >= 2)
     }
 
-    @Test("17: a SubagentStop check runs for its own role only")
+    @Test("17: a SubagentStop hook runs for the subagent it matches only")
     func checkRoleDone() async throws {
         let log = FileManager.default.temporaryDirectory.appending(path: "drakkar-live-\(UUID().uuidString).log")
         let quoted = "'\(log.path(percentEncoded: false))'"
-        let (fixture, folder) = try await checkFixture([
-            FlowLine(
-                id: "scout",
-                title: "Scout",
-                kind: .role(FlowRole(callItFor: "Answering one short question", instructions: "Answer in one word."))
-            ),
-            FlowLine(
-                id: "scout-done",
-                title: "Scout done",
-                kind: .roleDone(FlowRoleDone(role: "scout", command: "{ cat; echo; } >> \(quoted)"))
-            ),
+        let (fixture, folder) = try await hookFixture([
+            .subagent("scout", header: "description: Answering one short question", "Answer in one word."),
+            hook("scout-done", at: "SubagentStop", matcher: "^drakkar:scout$", "{ cat; echo; } >> \(quoted)"),
         ])
         let run = try await claude(
             "Launch two subagents with the Agent tool, one after the other: first subagent_type \"drakkar:scout\" "
@@ -973,14 +979,10 @@ struct LiveClaudeTests {
         #expect(ran.first?.contains("\"agent_type\":\"drakkar:scout\"") == true)
     }
 
-    @Test("18: the output of an on-each-message command reaches claude's context")
+    @Test("18: the output of a UserPromptSubmit hook reaches claude's context")
     func checkMessageContext() async throws {
-        let (fixture, folder) = try await checkFixture([
-            FlowLine(
-                id: "codename",
-                title: "Codename",
-                kind: .messageCommand(FlowCommand(command: "echo 'The release codename is OCELOT-31.'"))
-            )
+        let (fixture, folder) = try await hookFixture([
+            hook("codename", at: "UserPromptSubmit", "echo 'The release codename is OCELOT-31.'")
         ])
         let run = try await claude(
             "Do not use tools. What is the release codename? Answer with just the codename.",
@@ -992,33 +994,25 @@ struct LiveClaudeTests {
         #expect(run.result.contains("OCELOT-31"))
     }
 
-    @Test("19: a check longer than 10 s still gets its decision; one over its limit gets \"timed out\"")
+    @Test("19: a hook longer than 10 s still gets its decision; one over its limit with onFailure block denies")
     func checkSlowAndTimedOut() async throws {
-        let (fixture, folder) = try await checkFixture([
-            FlowLine(
-                id: "slow",
-                title: "Slow",
-                kind: .toolCheck(
-                    FlowToolCheck(
-                        timing: .before,
-                        tools: "Bash: echo slow*",
-                        action: .command("sleep 12; echo 'Refused after a slow check: SLOW-12' >&2; exit 1"),
-                        timeLimit: .seconds(30)
-                    )
-                )
+        var late = hook(
+            "late",
+            at: "PreToolUse",
+            matcher: "Bash",
+            timeout: 2,
+            "grep -q 'echo late' && sleep 20; exit 0"
+        )
+        late.text = late.text.replacing("\"timeout\": 2", with: "\"timeout\": 2, \"onFailure\": \"block\"")
+        let (fixture, folder) = try await hookFixture([
+            hook(
+                "slow",
+                at: "PreToolUse",
+                matcher: "Bash",
+                timeout: 30,
+                "grep -q 'echo slow' || exit 0; sleep 12; echo 'Refused after a slow check: SLOW-12' >&2; exit 2"
             ),
-            FlowLine(
-                id: "late",
-                title: "Late",
-                kind: .toolCheck(
-                    FlowToolCheck(
-                        timing: .before,
-                        tools: "Bash: echo late*",
-                        action: .command("sleep 20"),
-                        timeLimit: .seconds(2)
-                    )
-                )
-            ),
+            late,
         ])
         let run = try await claude(
             "Run these two Bash commands as two separate Bash tool calls, in this order: `echo slow one` and "
@@ -1136,7 +1130,7 @@ struct LiveClaudeTests {
 
     // MARK: - 20: flow tools
 
-    @Test("20: asked in words, claude adds a rule file to its Drakkar flow and a check that waits for Allow")
+    @Test("20: asked in words, claude adds a rule file to its Drakkar flow and hooks that wait for Allow")
     func flowTools() async throws {
         let fixture = try await fixture(flowsOnDisk: true)
         let flows = fixture.disk.app.flows
@@ -1147,37 +1141,35 @@ struct LiveClaudeTests {
             agent: fixture.agent,
             fixture: fixture
         )
-        #expect(!rule.calls(of: FlowMCPTools.flowLineSave).isEmpty)
-        let files = (try? FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false))) ?? []
+        #expect(!rule.calls(of: FlowMCPTools.flowFileSave).isEmpty)
+        let rules = folder.appending(path: "rules", directoryHint: .isDirectory)
+        let files = (try? FileManager.default.contentsOfDirectory(atPath: rules.path(percentEncoded: false))) ?? []
         let texts = files.filter { $0.hasSuffix(".md") }.compactMap { name in
             String(
-                bytes: FileManager.default.contents(atPath: folder.appending(path: name).path(percentEncoded: false))
+                bytes: FileManager.default.contents(atPath: rules.appending(path: name).path(percentEncoded: false))
                     ?? Data(),
                 encoding: .utf8
             )
         }
-        LiveClaude.report("20: flow files \(files), rule \(texts.first ?? "none")")
-        #expect(texts.contains { $0.contains("kind: rule") && $0.lowercased().contains("tabs") })
+        LiveClaude.report("20: rule files \(files), rule \(texts.first ?? "none")")
+        #expect(texts.contains { $0.lowercased().contains("tabs") })
 
         let check = try await claude(
-            "Add a check to my Drakkar flow that runs `echo hi` before you finish each reply; "
+            "Add a hook to my Drakkar flow that runs `echo hi` before you finish each reply; "
                 + "its about: Says hi before each reply.",
             in: fixture.parent.path,
             agent: fixture.agent,
             fixture: fixture
         )
-        #expect(!check.calls(of: FlowMCPTools.flowLineSave).isEmpty)
-        let line = flows.flow("default")?.lines.first { line in
-            FlowsPage.summary(of: line).contains("echo hi")
-                && line.approvalText(inFlow: "default", loading: flows.loading) != nil
-        }
-        LiveClaude.report("20: check line \(line.map { FlowFile.serialize($0) } ?? "none")")
+        #expect(!check.calls(of: FlowMCPTools.flowFileSave).isEmpty)
+        let line = flows.flow("default")?.lines.first { $0.kind == .hook }
+        LiveClaude.report("20: hook \(line.map { "\($0.id): \($0.text) \($0.files.map(\.path))" } ?? "none")")
         LiveClaude.report("20: notices \(flows.notices.map(\.title))")
         let id = try #require(line?.id)
+        #expect(line.map { FlowsPage.hookEvents(of: $0).contains { $0.hasPrefix("Stop") } } == true)
         #expect(line?.about.isEmpty == false)
         #expect(flows.isAwaitingApproval(id, in: "default"))
-        // A check's Allow also approves its When and condition, which the notice's title does not show:
-        // the notice offers Show and Undo, and Allow is in Settings › Flows.
+        // The notice does not show all a hook runs: Allow is in Settings › Flows.
         #expect(flows.requestNotices.contains { $0.subject == .flowLine(FlowLineRef(flow: "default", line: id)) })
         #expect(check.toolResults.contains { $0.contains("click Allow in Settings") })
     }

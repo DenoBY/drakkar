@@ -164,7 +164,7 @@ final class DiskWorkspaces {
         automations = hasInbox ? try AutomationsFixture.services(base: base, support: support) : nil
         if flowsOnDisk {
             self.flows = Flows(
-                store: FileFlowStore(folder: support, watcher: FakeWatcher()),
+                store: FileFlowStore(folder: support, watcher: FakeWatcher(), oldFlows: nil),
                 plugins: TestFlowPlugins(in: support.url)
             )
         } else {

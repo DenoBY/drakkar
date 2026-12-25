@@ -7,73 +7,70 @@ import Testing
 @Suite("Why a flow line waits for Allow")
 @MainActor
 struct FlowWaitReasonTests {
-    private static func skill(_ id: String, body: String, executable: Bool = false) -> FlowLine {
-        let file = FlowSkillFile(path: "scripts/collect.sh", data: Data(), digest: "aa", executable: executable)
-        return FlowLine(id: id, title: id, kind: .skill(FlowSkill(name: id, when: "Notes", body: body, files: [file])))
-    }
-
-    @Test("Imported, runs a command, runs a script, changed outside Drakkar, added by an agent")
+    @Test("Runs something nobody was asked about, changed outside Drakkar, added by an agent")
     func labels() async throws {
         let store = FakeFlowStore([Flow(slug: "default", name: "Default")], tracksApprovals: true)
         let harness = Harness(flowStore: store)
         _ = await harness.open()
         let flows = harness.store.flows
-        let imported = Self.skill("imported", body: "Fill it.", executable: true)
-        try await flows.saveLine(imported, in: "default", approvedByUser: false, changedBy: .imported)
-        try await flows.saveLine(Self.skill("found", body: "Log: !`git log`"), in: "default", approvedByUser: false)
-        try await flows.saveLine(
-            Self.skill("edited", body: "!`ls`"),
-            in: "default",
-            approvedByUser: false,
-            changedBy: .outside
-        )
-        try await flows.saveLine(
-            Self.skill("script", body: "Run it.", executable: true),
-            in: "default",
-            approvedByUser: false
-        )
-        let command = FlowLine(id: "tests", title: "Tests", kind: .messageCommand(FlowCommand(command: "swift test")))
-        try await flows.saveLine(command, in: "default", approvedByUser: false)
-        try await flows.saveLine(
-            FlowLine(id: "say", title: "Say", kind: .messageCommand(FlowCommand(command: "echo hi"))),
-            in: "default",
-            approvedByUser: false,
-            changedBy: .agent(.claude)
-        )
+        let found = FlowLine.skill("found", "Log: !`git log`")
+        let edited = FlowLine.skill("edited", "!`ls`")
+        let tests = FlowLine.hook("tests", "swift test")
+        let say = FlowLine.hook("say", "echo hi")
+        try await flows.saveLine(found, in: "default", approvedByUser: false)
+        try await flows.saveLine(edited, in: "default", approvedByUser: false, changedBy: .outside)
+        try await flows.saveLine(tests, in: "default", approvedByUser: false)
+        try await flows.saveLine(say, in: "default", approvedByUser: false, changedBy: .agent(.claude))
 
-        let reasons = ["imported", "found", "script", "edited", "tests", "say"].map {
-            flows.waitReason(of: $0, in: "default")
-        }
-        #expect(reasons == [.imported, .runsCommand, .runsScript, .outside, .outside, .added(.claude)])
-        #expect(FlowsPage.waitingSwitchHelp(.runsCommand) == "Allow it first: it runs a command")
+        #expect([found, edited, tests, say].allSatisfy { flows.isAwaitingApproval($0.id, in: "default") })
+        let reasons = [found, edited, tests, say].map { flows.waitReason(of: $0.id, in: "default") }
+        #expect(reasons == [.runs, .outside, .runs, .added(.claude)])
+        #expect(FlowsPage.waitingSwitchHelp(.runs) == "Allow it first: it runs something")
+        #expect(FlowsPage.waitingSwitchHelp(.outside) == "Allow it first: it was changed outside Drakkar")
         #expect(FlowsPage.waitingSwitchHelp(.added(.claude)) == "Allow it first")
     }
 
-    @Test("A waiting skill shows every executable file and its command, never cut to a few")
-    func runsText() {
-        var line = Self.skill("notes", body: "Run !`git log --oneline -20` first.", executable: true)
-        if case .skill(var skill) = line.kind {
-            skill.files += (1...6).map { FlowSkillFile(path: "ref-\($0).md", data: Data(), digest: "\($0)") }
-            skill.files.append(FlowSkillFile(path: "z/run.sh", data: Data(), digest: "z", executable: true))
-            line.kind = .skill(skill)
-        }
-        #expect(
-            FlowsPage.runsText(of: line, loading: flowDialect)
-                == "Runs: scripts/collect.sh (executable) · z/run.sh (executable) · !`git log --oneline -20`"
-        )
-        #expect(FlowsPage.runsText(of: Self.skill("plain", body: "Read it."), loading: flowDialect) == nil)
+    private func added(_ line: FlowLine) -> [AllowRow] {
+        FlowsPage.allowRows(of: line, loading: flowDialect)
+    }
+
+    @Test("A waiting skill shows every executable file and command, never cut to a few; a subagent what it allows")
+    func whatRuns() {
+        let files =
+            [FlowLineFile.text("scripts/collect.sh", executable: true)]
+            + (1...6).map { FlowLineFile.text("ref-\($0).md") }
+            + [FlowLineFile.text("z/run.sh", executable: true)]
+        let skill = FlowLine.skill("notes", "Run !`git log --oneline -20` first.", files: files)
+        let runs = "Runs: scripts/collect.sh (executable) · z/run.sh (executable) · !`git log --oneline -20`"
+        #expect(added(skill) == [AllowRow(runs, in: .added)])
         // Two commands and a block: every one, the block whole.
         let body = "Log: !`git log -5`, then !`git status`.\n\n```!\nls -la\npwd\n```\nDone."
         #expect(
-            FlowsPage.runsText(of: Self.skill("many", body: body), loading: flowDialect)
-                == "Runs: ```!\nls -la\npwd\n``` · !`git log -5` · !`git status`"
+            added(.skill("many", body))
+                == [AllowRow("Runs: ```!\nls -la\npwd\n``` · !`git log -5` · !`git status`", in: .added)]
         )
+        let subagent = FlowLine.subagent("free", header: "description: x\npermissionMode: bypassPermissions", "Do it.")
+        #expect(added(subagent) == [AllowRow("Runs: permissionMode in its header", in: .added)])
+    }
+
+    @Test("Allow of a hook shows every file whole, so a script it calls and a path out of its folder are seen")
+    func hookFiles() {
+        let gate = FlowLine.hook(
+            "gate",
+            "sh ~/elsewhere.sh",
+            files: [
+                .text("check.sh", "#!/bin/sh\nexit 2\n"), .text("words.txt", "a\n"),
+                FlowLineFile(path: "z.bin", data: Data([0x41, 0])),
+            ]
+        )
+        let rows = added(gate)
+        #expect(rows.allSatisfy { $0.group == .added })
         #expect(
-            FlowsPage.runsText(
-                of: FlowLine(id: "r", title: "R", kind: .ruleWhenFits(when: "w", text: "```!\nls\n```")),
-                loading: flowDialect
-            )
-                == "Runs: ```!\nls\n```"
+            rows.map(\.text).prefix(3) == [
+                "hook.json\n" + gate.text, "check.sh (executable)\n#!/bin/sh\nexit 2\n", "words.txt\na\n",
+            ]
         )
+        #expect(rows.count == 4 && rows[3].text.hasPrefix("z.bin\n2 bytes, not text: "))
+        #expect(rows[0].text.contains("~/elsewhere.sh"))
     }
 }

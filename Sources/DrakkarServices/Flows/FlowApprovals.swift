@@ -23,7 +23,7 @@ package struct FlowApprovals: Sendable {
     private let keptAsIs: VersionedFileError?
     /// Approval keys, see ``key(for:inFlow:loading:)``.
     package private(set) var keys: Set<String>
-    /// Who wrote each text still waiting for Allow, a ``FlowChange/mark`` (an agent, `imported`,
+    /// Who wrote each text still waiting for Allow, a ``FlowChange/mark`` (an agent or
     /// `outside`), by its key.
     ///
     /// It only says who to name on the page; it never approves anything.
@@ -35,13 +35,10 @@ package struct FlowApprovals: Sendable {
     /// one, or a broken one that could not be set aside, is left as it is, and no change of these approvals is
     /// saved over it.
     ///
-    /// - Parameters:
-    ///   - folder: Drakkar's Application Support folder.
-    ///   - name: The file: ``fileName`` for flow lines, another for the imported plugins, whose keys
-    ///     their own store keeps.
+    /// - Parameter folder: Drakkar's Application Support folder.
     /// - Returns: The approvals, empty when the file is missing or does not read.
-    package static func read(folder: AppSupportFolder, name: String = fileName) -> FlowApprovals {
-        let url = folder.file(name)
+    package static func read(folder: AppSupportFolder) -> FlowApprovals {
+        let url = folder.file(fileName)
         let file = file(url)
         let found = file.read()
         var keptAsIs: VersionedFileError?
@@ -59,11 +56,11 @@ package struct FlowApprovals: Sendable {
             if file.setAside() == nil {
                 keptAsIs = .readFailed(reason: "It does not read and could not be set aside.")
             } else {
-                log.error("Broken flow approvals set aside, nothing is approved", error: error, context: name)
+                log.error("Broken flow approvals set aside, nothing is approved", error: error)
             }
         }
         if let keptAsIs {
-            log.error("Flow approvals left as they are, nothing is approved", detail: "\(name): \(keptAsIs.sentence)")
+            log.error("Flow approvals left as they are, nothing is approved", detail: keptAsIs.sentence)
         }
         let stored = found.content
         return FlowApprovals(
@@ -150,24 +147,10 @@ package struct FlowApprovals: Sendable {
     }
 
     static func file(_ url: URL) -> VersionedFile<Stored> {
-        url.lastPathComponent == fileName
-            ? VersionedFile(url: url, versions: LineApprovalsVersions.self)
-            : VersionedFile(url: url, versions: PluginApprovalsVersions.self)
+        VersionedFile(url: url, versions: Versions.self)
     }
 
-    private enum LineApprovalsVersions: Int, DataFileVersions {
-        case v1 = 1
-
-        static let kind = DataFileKind.userData
-
-        func upgraded(_ file: JSONValue) -> JSONValue? {
-            switch self {
-            case .v1: nil
-            }
-        }
-    }
-
-    private enum PluginApprovalsVersions: Int, DataFileVersions {
+    private enum Versions: Int, DataFileVersions {
         case v1 = 1
 
         static let kind = DataFileKind.userData

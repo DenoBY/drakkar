@@ -47,7 +47,7 @@ struct WorkspaceSettingsToolTests {
         let fixture = try await fixture(root: try projectFolder())
         let names = Set(await fixture.tools.tools(forAgent: fixture.agent).map(\.name))
         #expect(names.contains(WorkspaceSettingsMCPTools.saveWorkspaceSettings))
-        #expect(names.isSuperset(of: FlowMCPTools.names) && names.isSuperset(of: DrakkarMCPTools.names))
+        #expect(names.contains(FlowMCPTools.flowFileSave) && names.isSuperset(of: DrakkarMCPTools.names))
     }
 
     @Test("On this Mac the agent's commands wait beside the user's, which run; the copy list applies, with its Undo")

@@ -7,30 +7,21 @@ import Testing
 @Suite("Flows copy")
 struct FlowsCopyTests {
     static let check = FlowLine(
-        id: "no-commit",
-        title: "No commit",
-        kind: .toolCheck(FlowToolCheck(timing: .before, tools: "Bash: git commit*", action: .command("swift test")))
+        FlowPlace(agent: .claude, kind: .hook, name: "no-commit"),
+        text: #"{"hooks": {"PreToolUse": []}}"#
     )
-    static let rule = FlowLine(id: "tests-first", title: "Tests first", kind: .rule(text: "Write the test first."))
-    static let planned = FlowLine(id: "plan", title: "Plan", set: "planning", kind: .rule(text: "Plan first."))
-    static let skill = FlowLine(
-        id: "release",
-        title: "Release",
-        kind: .skill(
-            FlowSkill(
-                name: "release",
-                when: "When releasing",
-                body: "Run the script.",
-                files: [FlowSkillFile(path: "run.sh", data: Data([0, 1, 0xFF]), digest: "d", executable: true)]
-            )
-        )
+    static let rule = FlowLine(FlowPlace(kind: .rule, name: "tests-first"), text: "Write the test first.")
+    static let planned = FlowLine(FlowPlace(kind: .rule, name: "plan"), group: "planning", text: "Plan first.")
+    static let script = FlowLine(
+        FlowPlace(kind: .skill, name: "release"),
+        text: "Run the script.",
+        files: [FlowLineFile(path: "run.sh", data: Data([0, 1, 0xFF]), digest: "d", executable: true)]
     )
     static let work = Flow(
         slug: "work",
         name: "Work",
-        lines: [check, rule, planned, skill],
-        sets: [FlowSet(id: "planning", name: "Planning", enabled: false)],
-        folders: ["plan": "planning"]
+        lines: [check, rule, planned, script],
+        groups: [FlowGroup(id: "planning", name: "Planning", enabled: false)]
     )
     static let first = Flow(slug: Flow.firstSlug, name: Flow.firstName, lines: [rule])
 
@@ -46,30 +37,30 @@ struct FlowsCopyTests {
         #expect(FlowsCopy.empty.flow(assigned: nil) == nil)
     }
 
-    @Test("A line waiting for Allow, or in a set that is off, does not run, and its rule is left out")
+    @Test("A line waiting for Allow, or in a group that is off, does not run, and its rule is left out")
     func runnable() {
         let copy = FlowsCopy(
             flows: [Self.work],
-            awaiting: [FlowLineRef(flow: "work", line: "no-commit")],
+            awaiting: [FlowLineRef(flow: "work", line: Self.check.id)],
             defaultFlow: nil
         )
         let running = copy.running(assigned: "work")
-        #expect(running?.line("no-commit")?.enabled == false)
-        #expect(running?.line("plan")?.enabled == false)
-        #expect(running?.line("tests-first") == Self.rule)
-        let rules = copy.rulesContext(assigned: "work", limit: 10_000)?.text ?? ""
+        #expect(running?.line(Self.check.id)?.enabled == false)
+        #expect(running?.line(Self.planned.id)?.enabled == false)
+        #expect(running?.line(Self.rule.id) == Self.rule)
+        let rules = copy.rulesContext(assigned: "work", agent: .claude, limit: 10_000)?.text ?? ""
         #expect(rules.contains("Write the test first."))
         #expect(!rules.contains("Plan first."))
         // The copy itself keeps every line as the Mac has it.
-        #expect(copy.flow("work")?.line("no-commit")?.enabled == true)
+        #expect(copy.flow("work")?.line(Self.check.id)?.enabled == true)
     }
 
-    static func skill(_ name: String, body: String, id: String? = nil) -> FlowLine {
-        FlowLine(id: id ?? name, title: name, kind: .skill(FlowSkill(name: name, when: "Always", body: body)))
+    static func skill(_ name: String, body: String, agent: AgentKind? = nil) -> FlowLine {
+        FlowLine(FlowPlace(agent: agent, kind: .skill, name: name), text: body)
     }
 
-    static func command(_ id: String, _ text: String) -> FlowLine {
-        FlowLine(id: id, title: id, kind: .messageCommand(FlowCommand(command: text)))
+    static func hook(_ name: String, _ text: String) -> FlowLine {
+        FlowLine(FlowPlace(agent: .claude, kind: .hook, name: name), text: text)
     }
 
     @Test("A project runs the default flow with its own flow added; on the default alone it runs only that")
@@ -78,18 +69,22 @@ struct FlowsCopyTests {
         let own = Flow(
             slug: "backend",
             name: "Backend",
-            lines: [FlowLine(id: "small-commits", title: "Small", kind: .rule(text: "Commit small.")), Self.planned],
-            sets: [FlowSet(id: "planning", name: "Planning", enabled: true)]
+            lines: [FlowLine(FlowPlace(kind: .rule, name: "small-commits"), text: "Commit small."), Self.planned],
+            groups: [FlowGroup(id: "planning", name: "Planning", enabled: true)]
         )
         let copy = FlowsCopy(flows: [base, own], awaiting: [], defaultFlow: nil)
 
         let running = copy.running(assigned: "backend")
         #expect(running?.slug == "backend")
         #expect(running?.name == "Default + Backend")
-        #expect(running?.lines.map(\.id) == ["tests-first", "lint", "small-commits", "plan"])
-        // Out of its set, a line works as its own flow made it.
-        #expect(running?.line("plan")?.enabled == true)
-        #expect(running?.line("plan")?.set == nil)
+        #expect(
+            running?.lines.map(\.id) == [
+                "rules/tests-first.md", "skills/lint", "rules/small-commits.md", "rules/plan.md",
+            ]
+        )
+        // Out of its group, a line works as its own flow made it.
+        #expect(running?.line(Self.planned.id)?.enabled == true)
+        #expect(running?.line(Self.planned.id)?.group == nil)
         #expect(running.map { $0.runnable } == running)
         #expect(copy.ownFlow(assigned: "backend")?.slug == "backend")
 
@@ -100,17 +95,17 @@ struct FlowsCopyTests {
         #expect(FlowsCopy.empty.running(assigned: nil) == nil)
     }
 
-    @Test("Two rules of one id both apply, and the session's rules hold both, Default's first")
+    @Test("Two rules of one name both apply, and the session's rules hold both, Default's first")
     func rulesStack() throws {
         let base = Flow(slug: "default", name: "Default", lines: [Self.rule])
-        let theirs = FlowLine(id: "tests-first", title: "Tests first", kind: .rule(text: "Run the tests first."))
+        let theirs = FlowLine(FlowPlace(kind: .rule, name: "tests-first"), text: "Run the tests first.")
         let copy = FlowsCopy(
             flows: [base, Flow(slug: "backend", name: "Backend", lines: [theirs])],
             awaiting: [],
             defaultFlow: nil
         )
         #expect(copy.running(assigned: "backend")?.lines == [Self.rule, theirs])
-        let text = try #require(copy.rulesContext(assigned: "backend", limit: 10_000)?.text)
+        let text = try #require(copy.rulesContext(assigned: "backend", agent: .claude, limit: 10_000)?.text)
         #expect(text.hasPrefix("Rules of the Drakkar flow \"Default + Backend\" for this project"))
         let first = try #require(text.firstRange(of: "Write the test first."))
         let second = try #require(text.firstRange(of: "Run the tests first."))
@@ -120,8 +115,7 @@ struct FlowsCopyTests {
     @Test("A skill of one name: the project's takes the place of the default's, while it works")
     func sameSkillGoesToTheProject() {
         let base = Flow(slug: "default", name: "Default", lines: [Self.skill("release", body: "Default's.")])
-        // Another id, the same name: both would be skills/release.
-        let theirs = Self.skill("release", body: "The project's.", id: "ship")
+        let theirs = Self.skill("release", body: "The project's.")
         var copy = FlowsCopy(
             flows: [base, Flow(slug: "backend", name: "Backend", lines: [theirs])],
             awaiting: [],
@@ -132,35 +126,37 @@ struct FlowsCopyTests {
         // Waiting for Allow, it reaches no session: the default's stays.
         copy = FlowsCopy(
             flows: copy.flows,
-            awaiting: [FlowLineRef(flow: "backend", line: "ship")],
+            awaiting: [FlowLineRef(flow: "backend", line: theirs.id)],
             defaultFlow: nil
         )
         let running = copy.running(assigned: "backend")
-        #expect(running?.lines.filter(\.enabled).map(\.id) == ["release"])
+        #expect(running?.lines.filter(\.enabled).map(\.text) == ["Default's."])
     }
 
-    @Test("A skill the agent calls by a command's name: the project's \"when the task fits\" rule takes its place")
-    func sameCommandGoesToTheProject() {
-        let base = Flow(slug: "default", name: "Default", lines: [Self.skill("deploy", body: "Deploy.")])
-        let theirs = FlowLine(id: "deploy", title: "Deploy", kind: .ruleWhenFits(when: "Deploying", text: "Ask first."))
-        let role = FlowLine(id: "reviewer", title: "R", kind: .role(FlowRole(callItFor: "Review", instructions: "A")))
-        var ownRole = role
-        ownRole.kind = .role(FlowRole(callItFor: "Review", instructions: "B"))
-        let copy = FlowsCopy(
-            flows: [
-                Flow(slug: "default", name: "Default", lines: base.lines + [role]),
-                Flow(slug: "backend", name: "Backend", lines: [theirs, ownRole]),
-            ],
-            awaiting: [],
-            defaultFlow: nil
-        )
-        #expect(copy.running(assigned: "backend")?.lines == [theirs, ownRole])
+    @Test("One agent's skill of the project takes the place of the default's for that agent only")
+    func ownSkillOfOneAgent() {
+        let shared = Self.skill("deploy", body: "Every agent's.")
+        let own = Self.skill("deploy", body: "Its own.", agent: .claude)
+        func running(base: FlowLine, own: FlowLine) -> Flow? {
+            FlowsCopy(
+                flows: [
+                    Flow(slug: "default", name: "Default", lines: [base]),
+                    Flow(slug: "backend", name: "Backend", lines: [own]),
+                ],
+                awaiting: [],
+                defaultFlow: nil
+            ).running(assigned: "backend")
+        }
+        let theirs = running(base: shared, own: own)
+        #expect(theirs?.working(for: .claude) == [own])
+        #expect(theirs?.working(for: .shell) == [shared])
+        // What the project gives every agent takes the place of what one had.
+        #expect(running(base: own, own: shared)?.lines == [shared])
     }
 
-    @Test("Two checks of one id are one: the project's while it runs, else the default's")
-    func oneID() {
-        let rule = { (text: String) in FlowLine(id: "status", title: "Status", kind: .rule(text: text)) }
-        let base = [Self.command("status", "git status"), rule("Default.")]
+    @Test("Two hooks of one name are one: the project's while it runs, else the default's")
+    func oneName() {
+        let base = [Self.hook("status", "a"), FlowLine(FlowPlace(kind: .rule, name: "status"), text: "Default.")]
         func running(_ own: [FlowLine], awaiting: Set<FlowLineRef> = []) -> [FlowLine] {
             let copy = FlowsCopy(
                 flows: [
@@ -172,39 +168,20 @@ struct FlowsCopyTests {
             )
             return copy.running(assigned: "backend")?.lines.filter(\.enabled) ?? []
         }
-        // A check does not take the place of a rule.
-        let theirs = Self.command("status", "swift build")
+        // A hook does not take the place of a rule.
+        let theirs = Self.hook("status", "b")
         #expect(running([theirs]) == [base[1], theirs])
-        #expect(running([theirs], awaiting: [FlowLineRef(flow: "backend", line: "status")]) == base)
+        #expect(running([theirs], awaiting: [FlowLineRef(flow: "backend", line: theirs.id)]) == base)
         var off = theirs
         off.enabled = false
         #expect(running([off]) == base)
-        var retired = FlowLine(
-            id: "status",
-            title: "Status",
-            kind: .finishCheck(FlowFinishCheck(action: .command("x")))
-        )
-        retired.setBlocking(.once)
-        #expect(running([retired]) == base)
-    }
-
-    @Test("Imported plugins: the project's flow's first, so a name both link goes to the project's")
-    func pluginLinks() {
-        let mine = FlowPluginLink(name: "tools", folder: URL(filePath: "/imported/tools@a"))
-        let theirs = FlowPluginLink(name: "tools", folder: URL(filePath: "/imported/tools@b"))
-        let copy = FlowsCopy(
-            flows: [Flow(slug: "default", name: "Default"), Flow(slug: "backend", name: "Backend")],
-            awaiting: [],
-            defaultFlow: nil,
-            plugins: ["default": [mine], "backend": [theirs]]
-        )
-        #expect(copy.runningPluginLinks(assigned: "backend") == [theirs, mine])
-        #expect(copy.runningPluginLinks(assigned: nil) == [mine])
     }
 
     @Test("The version is the same for the same flows, whatever order the waiting lines come in, and new for others")
     func version() throws {
-        let waiting: Set = [FlowLineRef(flow: "work", line: "no-commit"), FlowLineRef(flow: "work", line: "plan")]
+        let waiting: Set = [
+            FlowLineRef(flow: "work", line: Self.check.id), FlowLineRef(flow: "work", line: Self.planned.id),
+        ]
         let one = FlowsCopy(flows: [Self.first, Self.work], awaiting: waiting, defaultFlow: "work")
         let two = FlowsCopy(flows: [Self.first, Self.work], awaiting: waiting, defaultFlow: "work")
         #expect(one.version == two.version)
@@ -213,68 +190,28 @@ struct FlowsCopyTests {
         #expect(FlowsCopy(flows: [Self.first, Self.work], awaiting: waiting, defaultFlow: nil).version != one.version)
     }
 
-    @Test("A copy goes through JSON whole: every kind of line, sets, folders and a skill's bytes")
+    @Test("A copy goes through JSON whole: every kind of line, groups, requests and a file's bytes")
     func roundTrip() throws {
-        let kinds = [
-            FlowLine(id: "fits", title: "Fits", kind: .ruleWhenFits(when: "When x", text: "Do y.")),
-            FlowLine(
-                id: "reviewer",
-                title: "Reviewer",
-                kind: .role(FlowRole(callItFor: "Reviewing", instructions: "R."))
-            ),
-            FlowLine(id: "built", title: "Built", kind: .roleDone(FlowRoleDone(role: "reviewer", command: "make"))),
-            FlowLine(id: "branch", title: "Branch", kind: .messageCommand(FlowCommand(command: "git branch"))),
-            FlowLine(
-                id: "done",
-                title: "Done",
-                kind: .finishCheck(
-                    FlowFinishCheck(condition: .filesChanged, action: .handTo(role: "reviewer", message: ""))
-                )
-            ),
-            FlowLine(
-                id: "hook",
-                title: "Hook",
-                kind: .rawHook(FlowRawHook(event: "Stop", handler: #"{"type":"command"}"#))
-            ),
-            FlowLine(id: "plugin", title: "Plugin", enabled: false, kind: .plugin(name: "tools")),
-            FlowLine(
-                id: "once",
-                title: "Once",
-                kind: .toolCheck(FlowToolCheck(timing: .before, tools: "Edit", action: .command("x"), blocking: .once))
-            ),
-        ]
         var work = Self.work
-        work.lines += kinds
-        let copy = FlowsCopy(flows: [work], awaiting: [FlowLineRef(flow: "work", line: "plugin")], defaultFlow: "work")
+        var lost = FlowLine(FlowPlace(agent: .claude, kind: .subagent, name: "reviewer"), enabled: false, text: "R.")
+        lost.lost = .handTo
+        work.lines.append(lost)
+        var changed = Self.check
+        changed.about = "Says"
+        let request = FlowRequest(
+            by: AgentChangeAuthor(agent: .claude, place: "app", savedAt: Date(timeIntervalSince1970: 0)),
+            FlowLineChange(flow: "work", line: changed.id, kind: .save(FlowLineEdit(from: Self.check, to: changed)))
+        )
+        let copy = FlowsCopy(
+            flows: [work],
+            awaiting: [FlowLineRef(flow: "work", line: lost.id)],
+            defaultFlow: "work",
+            requests: [request]
+        )
         let decoded = try JSONDecoder().decode(FlowsCopy.self, from: JSONEncoder().encode(copy))
         #expect(decoded == copy)
         #expect(decoded.version == copy.version)
-        // As an event's payload, whose numbers are doubles: a time limit stays what it was.
-        var limited = copy
-        limited.flows[0].lines.append(
-            FlowLine(
-                id: "slow",
-                title: "Slow",
-                kind: .messageCommand(FlowCommand(command: "x", timeLimit: .seconds(3599)))
-            )
-        )
-        #expect(try JSONValue(encoding: limited).decode(FlowsCopy.self) == limited)
-    }
-
-    @Test("A check that always blocks goes without `blocking`, and one written before it reads as always blocking")
-    func blockingOnTheWire() throws {
-        let check = FlowFinishCheck(action: .command("swift test"))
-        let json = try #require(String(bytes: JSONEncoder().encode(check), encoding: .utf8))
-        #expect(!json.contains("blocking"))
-        let older = Data(#"{"condition":"always","action":{"command":{"_0":"swift test"}},"timeLimit":120}"#.utf8)
-        #expect(try JSONDecoder().decode(FlowFinishCheck.self, from: older) == check)
-        let tool = Data(#"{"timing":"before","tools":"Edit","action":{"reminder":{"_0":"x"}},"timeLimit":120}"#.utf8)
-        #expect(try JSONDecoder().decode(FlowToolCheck.self, from: tool).blocking == .always)
-    }
-
-    @Test("A time limit too large for a duration fails the decode instead of trapping")
-    func hugeTimeLimit() {
-        let huge = Data(#"{"condition":"always","action":{"command":{"_0":"swift test"}},"timeLimit":1e300}"#.utf8)
-        #expect(throws: DecodingError.self) { try JSONDecoder().decode(FlowFinishCheck.self, from: huge) }
+        // As an event's payload.
+        #expect(try JSONValue(encoding: copy).decode(FlowsCopy.self) == copy)
     }
 }

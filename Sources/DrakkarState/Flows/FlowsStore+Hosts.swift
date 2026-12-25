@@ -56,8 +56,6 @@ extension FlowsStore {
             flows: flows,
             awaiting: awaitingApproval,
             defaultFlow: app?.settings.defaultFlow,
-            // This Mac's imported plugins: a host links only those it has itself.
-            plugins: Dictionary(flows.map { ($0.slug, pluginLinks(of: $0)) }) { first, _ in first },
             // A server's agents change their project's own flow only while it is not shared, as this Mac's do.
             shared: sharedFlows,
             requests: Array(requests.values)
@@ -126,6 +124,7 @@ extension FlowsStore {
 
     private func stopFollowing(_ host: FlowsHost) {
         guard let followed = hosts.removeValue(forKey: host) else { return }
+        missingPrograms[host] = nil
         for task in followed.following { task.cancel() }
         followed.retry?.cancel()
     }
@@ -150,9 +149,12 @@ extension FlowsStore {
         let copy = copy
         guard followed.sent != copy.version else { return }
         do {
-            try await HostFlows(client: client).sync(copy)
+            let missing = try await HostFlows(client: client).sync(copy)
             // Re-check after await: the host may have been replaced, or connected again meanwhile.
-            if hosts[host]?.client === client { hosts[host]?.took(copy.version, sentOn: followed.connection) }
+            if hosts[host]?.client === client {
+                hosts[host]?.took(copy.version, sentOn: followed.connection)
+                if missingPrograms[host] ?? [] != missing { missingPrograms[host] = missing }
+            }
         } catch {
             Self.hostsLog.info("The flows did not reach a host", error: error)
             // An offline host, or one of another build, gets the flows when it connects again (``follow(_:client:)``);
@@ -171,6 +173,15 @@ extension FlowsStore {
 
     /// How long the store waits to send the flows again to a host that refused them.
     static let retryDelay = Duration.seconds(1)
+
+    /// The programs the scripts of line `id` of `flow` need and a machine lacks: `myserver has no /usr/bin/python3`.
+    package func missingPrograms(of id: String, in flow: String) -> [String] {
+        let ref = FlowLineRef(flow: flow, line: id)
+        return missingPrograms.flatMap { host, missing in
+            let machine = if case .server(let name) = host { name } else { "this Mac" }
+            return missing.filter { $0.line == ref }.map { "\(machine) has no \($0.program)" }
+        }.sorted()
+    }
 
     static let hostsLog = DrakkarLog(.flows)
 }

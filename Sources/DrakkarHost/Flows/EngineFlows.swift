@@ -18,6 +18,8 @@ final class EngineFlows {
     /// The copy of the Mac's flows and settings, and the changes the agents asked for.
     private var kept: FlowsKeeper
     var copy: FlowsCopy? { kept.copy }
+    /// The changes the agents asked for that no client took yet, oldest first.
+    var changesForMac: [FlowProposalChange] { kept.proposals.map(\.change) }
     var macSettings: MacAgentSettings? { kept.macSettings }
     /// Builds the plugins; `nil` for an engine that builds none.
     private let builder: FlowPluginBuilder?
@@ -25,7 +27,7 @@ final class EngineFlows {
     private var roots: [String: URL] = [:]
     /// The last pass, which the next waits for: passes write the same folders.
     private var pass: Task<[String: [URL]], Never>?
-    /// A title lowercased and folded to Latin, for the id of a line or set a flow tool adds (`FlowToolAnswers.fold`).
+    /// A title lowercased and folded to Latin, for the id of a group a flow tool adds (`FlowToolAnswers.fold`).
     let fold: @Sendable (String) -> String
 
     init(kept: FlowsKeeper, builder: FlowPluginBuilder?, fold: @escaping @Sendable (String) -> String) {
@@ -59,7 +61,7 @@ final class EngineFlows {
                     engine.publish(.flowsSynced(version: copy.version), key: "")
                     linkPlugins(of: nil, on: engine)
                 }
-                engine.reply(id, Empty(), on: connection)
+                engine.reply(id, FlowsSyncAnswer(missing: FlowInterpreters.missing(in: copy)), on: connection)
             case RPCMethod.flowsPlugins.name:
                 let params = try RPCCoding.decode(RPCRequest<FlowPluginsParams>.self, from: message).params
                 // swiftlint:disable:next unowned_task - the call's own work
@@ -143,7 +145,7 @@ final class EngineFlows {
         guard let limit = engine.adapters[agent]?.agent.flowDialect?.rulesLimit, kept.copy != nil else { return nil }
         let assigned = await engine.preferences.entry(for: project).flow
         // Re-read after await: a copy sent meanwhile is the one the session starts with.
-        guard let context = kept.copy?.rulesContext(assigned: assigned, limit: limit) else { return nil }
+        guard let context = kept.copy?.rulesContext(assigned: assigned, agent: agent, limit: limit) else { return nil }
         if context.omitted > 0 {
             engine.log.info("Always rules cut to \(limit) characters, \(context.omitted) left out")
         }
@@ -207,11 +209,7 @@ final class EngineFlows {
         // Re-read after await: the copy sent meanwhile is the one built.
         guard let copy = kept.copy else { return [:] }
         let projects = roots.map { key, root in
-            FlowPluginProject(
-                root: root,
-                flow: copy.running(assigned: assigned[key])?.slug,
-                plugins: copy.runningPluginLinks(assigned: assigned[key])
-            )
+            FlowPluginProject(root: root, flow: copy.running(assigned: assigned[key])?.slug)
         }
         // One plugin a flow, as its projects run it: the default flow alone, every other added to it.
         let built = copy.flows.compactMap { copy.running(assigned: $0.slug) }

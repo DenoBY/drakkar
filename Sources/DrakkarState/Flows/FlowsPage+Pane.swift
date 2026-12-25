@@ -3,99 +3,71 @@ import DrakkarModel
 import DrakkarServices
 import Foundation
 
-/// The file a skill, agent or hook of an imported plugin comes from, shown read only.
-package struct FlowPluginEntryFile: Sendable, Hashable {
-    /// Its path inside the plugin's copy: `skills/commits/SKILL.md`.
-    package var path: String
-    /// Its text; `nil` when it can't be shown, as ``unreadable`` says.
-    package var text: String?
-    package var unreadable: UnreadableText?
-}
-
 extension FlowsPage {
     // MARK: - Allow
 
     /// The head of the yellow box of a line waiting for Allow, before what it runs.
-    package static func allowHead(_ reason: FlowWaitReason, dialect: any FlowDialect) -> String {
+    package static func allowHead(_ reason: FlowWaitReason) -> String {
         let then = "It runs only after you allow it:"
         return switch reason {
         case .added: "The agent changed this line. \(then)"
-        case .imported: "This line came from \(dialect.homeFolder) and runs something. \(then)"
-        case .runsCommand, .runsScript: "This line runs something. \(then)"
+        case .runs: "This line runs something. \(then)"
         case .outside: "This line changed outside Drakkar. \(then)"
         }
     }
 
-    /// Everything a waiting line runs, whole, every line of it, as one row in Added: what Allow approves.
+    /// Everything a waiting line runs, whole, in Added: what Allow approves.
     ///
-    /// A skill's executable files and load commands, or the command or hook; never its About.
+    /// Every file of a hook, so a script it calls and a path that leads out of its folder are seen; what a skill or a
+    /// subagent runs by itself; the text of a line that runs nothing.
     package static func allowRows(of line: FlowLine, loading: any FlowLoadCommands) -> [AllowRow] {
-        [AllowRow(runsText(of: line, loading: loading) ?? command(of: line) ?? editorText(of: line), in: .added)]
+        if line.kind == .hook { return documents(of: line).map { AllowRow("\($0.name)\n\($0.text)", in: .added) } }
+        let runs = line.runsByItself(loading: loading)
+        return [AllowRow(runs.isEmpty ? line.text : "Runs: " + runs.joined(separator: " · "), in: .added)]
     }
 
-    /// Everything `request` changes in `line`, by the lines of its file: those that come in Added, those that go in
+    /// Everything `request` changes in `line`, by the lines of its files: those that come in Added, those that go in
     /// Removed; a new line as it waits, and none for a removal.
     package static func requestRows(_ request: FlowRequest, over line: FlowLine, loading: any FlowLoadCommands)
         -> [AllowRow]
     {
         if request.change.isAddition { return allowRows(of: line, loading: loading) }
         guard let proposed = request.change.proposed(over: line) else { return [] }
-        let lines = { (line: FlowLine) in FlowFile.serialize(line).components(separatedBy: "\n") }
-        let (added, removed) = LineDiff.changes(from: lines(line), to: lines(proposed))
-        return [(added, AllowRow.Group.added), (removed, .removed)].compactMap { texts, group in
-            texts.isEmpty ? nil : AllowRow(texts.joined(separator: "\n"), in: group)
+        let old = Dictionary(uniqueKeysWithValues: said(of: line) + documents(of: line).map { ($0.name, $0.text) })
+        let new = Dictionary(
+            uniqueKeysWithValues: said(of: proposed) + documents(of: proposed).map { ($0.name, $0.text) }
+        )
+        var rows: [AllowRow] = []
+        for name in Set(old.keys).union(new.keys).sorted() where old[name] != new[name] {
+            let lines = { (text: String?) in text?.components(separatedBy: "\n") ?? [] }
+            let (added, removed) = LineDiff.changes(from: lines(old[name]), to: lines(new[name]))
+            for (texts, group) in [(added, AllowRow.Group.added), (removed, .removed)] where !texts.isEmpty {
+                let head = name == saidName ? [] : [name]
+                rows.append(AllowRow((head + texts).joined(separator: "\n"), in: group))
+            }
         }
+        return rows
     }
 
-    /// When a waiting line runs and for how long, under ``allowRows(of:loading:)``: `Runs before finishing a
-    /// reply · up to 600 s`; `nil` for a skill or rule, which run as the agent loads them.
-    package static func allowWhen(of line: FlowLine, in flow: Flow, dialect: any FlowDialect) -> String? {
-        switch line.kind {
-        case .rule, .ruleWhenFits, .skill, .role, .plugin: return nil
-        case .roleDone, .messageCommand, .toolCheck, .finishCheck, .rawHook: break
+    /// Sorts before every file: the name of what `flow.json` says of a line.
+    private static let saidName = ""
+
+    /// What `flow.json` says of `line`, a line each.
+    private static func said(of line: FlowLine) -> [(String, String)] {
+        let said = [
+            "name: \(line.title)", line.about.isEmpty ? nil : "about: \(line.about)",
+            line.group.map { "group: \($0)" }, "enabled: \(line.enabled)",
+        ]
+        return [(saidName, said.compactMap(\.self).joined(separator: "\n"))]
+    }
+
+    /// The files of `line` as text, the one with its own text first; one that is no text by its size and digest.
+    private static func documents(of line: FlowLine) -> [(name: String, text: String)] {
+        let others = line.files.map { file -> (name: String, text: String) in
+            let name = file.path + (file.executable ? " (executable)" : "")
+            return (name, editorText(of: file) ?? "\(file.data.count) bytes, not text: \(file.digest)")
         }
-        let runs = "Runs " + when(of: line, in: flow, dialect: dialect)
-        guard let limit = line.timeLimit else { return runs }
-        return runs + " · up to \(limit.components.seconds) s"
-    }
-
-    /// The head of the yellow box of a plugin waiting for Allow, before what it runs.
-    package static func pluginAllowHead(_ plugin: ImportedFlowPlugin) -> String {
-        plugin.loadedFolder == nil
-            ? "It runs something on this Mac. It loads after you allow it:"
-            : "The update changed what it runs. It loads after you allow it:"
-    }
-
-    /// What the yellow box of a plugin waiting for Allow shows it runs, one thing a row.
-    ///
-    /// Such as `PostToolUse · Edit|Write → ./lint.sh` or `bin/lint`. All a plugin loaded for the first time runs, in
-    /// Added; for an update, only what the copy allowed before (`before`) did not run, in Added. All it runs without
-    /// groups when the difference can't be named: nothing is new, as for a script changed in place, or the copy
-    /// before is not read.
-    ///
-    /// - Parameters:
-    ///   - contents: What the plugin waiting holds.
-    ///   - before: What the copy allowed before holds; `nil` until it is read, and for a plugin not loaded before.
-    ///   - isUpdate: Whether a copy was allowed before.
-    /// - Returns: The rows.
-    package static func pluginRuns(
-        _ contents: FlowPluginContents,
-        before: FlowPluginContents?,
-        isUpdate: Bool
-    ) -> [AllowRow] {
-        let all = runLines(of: contents)
-        guard let before else { return all.map { AllowRow($0, in: isUpdate ? nil : .added) } }
-        let old = Set(runLines(of: before))
-        let new = all.filter { !old.contains($0) }
-        return new.isEmpty ? all.map { AllowRow($0) } : new.map { AllowRow($0, in: .added) }
-    }
-
-    private static func runLines(of contents: FlowPluginContents) -> [String] {
-        let hooks = contents.hooks.map { hook in
-            (hook.matcher.isEmpty ? hook.event : "\(hook.event) · \(hook.matcher)") + " → " + hook.handler
-        }
-        let servers = contents.servers.map { "\($0.kind == .mcp ? "MCP" : "LSP") server \($0.name): \($0.launch)" }
-        return hooks + contents.programs + servers + contents.runningFiles
+        return [(line.place.mainFileName, line.text)] + others
     }
 
     // MARK: - History
@@ -118,17 +90,13 @@ extension FlowsPage {
     // MARK: - Lines
 
     /// A copy of `line` for Duplicate: `<title> copy`, with a file name not taken in `flow`, in the
-    /// same set.
+    /// same group.
     package static func duplicate(_ line: FlowLine, in flow: Flow, reserved: [String]) -> FlowLine {
-        let title = line.title.isEmpty ? "" : line.title + " copy"
-        let id = FlowSlug.make(
-            from: title.isEmpty ? line.id + " copy" : title,
-            taken: Set(flow.lines.map(\.id)),
-            fallback: line.id,
-            reserved: reserved
-        )
-        var copy = renamed(line, to: id)
-        copy.title = title
+        var named = line
+        named.title = (line.title.isEmpty ? line.place.name : line.title) + " copy"
+        var copy = Self.named(named, in: flow, reserved: reserved)
+        copy.title = line.title.isEmpty ? "" : named.title
+        copy.lost = line.lost
         return copy
     }
 

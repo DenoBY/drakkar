@@ -18,7 +18,7 @@ struct FlowActivity: Sendable, Hashable {
     struct Lines: Sendable, Hashable, Codable {
         /// Lines that work, by id.
         var active: [String] = []
-        /// Lines that would work if every set were on, as `<line> <set>`, the set empty for none.
+        /// Lines that would work if every group were on, as `<line> <group>`, the group empty for none.
         var armed: [String] = []
     }
 
@@ -31,13 +31,13 @@ struct FlowActivity: Sendable, Hashable {
         for flow in flows {
             lines[flow.slug] = Lines(
                 active: flow.lines.filter(flow.isActive).map(\.id).sorted(),
-                armed: flow.lines.filter(flow.isArmed).map { Self.armed($0, in: flow) }.sorted()
+                armed: flow.lines.filter(\.enabled).map(Self.armed).sorted()
             )
         }
         self.flows = lines
     }
 
-    /// The lines of `flow` that work, or would work with every set on, now but did not then, as
+    /// The lines of `flow` that work, or would work with every group on, now but did not then, as
     /// ``Flow/needsAllowAgain(from:)`` finds them; a flow not known then counts as empty.
     func newlyWorking(in flow: Flow) -> [FlowLine] {
         let before = flows[flow.slug] ?? Lines()
@@ -45,12 +45,12 @@ struct FlowActivity: Sendable, Hashable {
         let armed = Set(before.armed)
         return flow.lines.filter { line in
             if flow.isActive(line) { return !active.contains(line.id) }
-            return flow.isArmed(line) && !armed.contains(Self.armed(line, in: flow))
+            return line.enabled && !armed.contains(Self.armed(line))
         }
     }
 
-    private static func armed(_ line: FlowLine, in flow: Flow) -> String {
-        "\(line.id) \(flow.setOf(line) ?? "")"
+    private static func armed(_ line: FlowLine) -> String {
+        "\(line.id) \(line.group ?? "")"
     }
 
     /// The activity kept in `folder`, `nil` when there is none yet or it cannot be read: then the

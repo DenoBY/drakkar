@@ -3,7 +3,7 @@ import DrakkarLocalFiles
 import DrakkarModel
 import Foundation
 
-/// An earlier text of a line file or of a file of a skill folder, kept in the flow history.
+/// An earlier text of a line or of a file of its folder, kept in the flow history.
 package struct FlowLineVersion: Sendable, Hashable {
     /// The version's name in the history: when the text was replaced, `yyyyMMdd-HHmmss-SSS` in UTC.
     package var stamp: String
@@ -21,23 +21,28 @@ package struct FlowLineVersion: Sendable, Hashable {
 /// A line ``FlowStore/deleteLine(_:in:)`` removed, for its Undo.
 package struct FlowRemovedLine: Sendable, Hashable {
     package var flow: String
-    package var id: String
+    package var place: FlowPlace
     /// The line as it was on disk; `nil` when its file did not read.
     package var line: FlowLine?
+    /// What `flow.json` said of it, `nil` when it did not name it.
+    package var item: FlowManifest.Item?
     /// Its place in the order of `flow.json`.
     package var index: Int
     /// Whether it waited for Allow then.
     package var wasWaiting: Bool
     package var request: FlowRequest?
-    /// The bytes of a line file; `nil` for a skill folder.
+    /// The bytes of a line that is one file; `nil` for a folder.
     package var text: Data?
-    /// The skill folder's name in the line's history, `.files-<stamp>`; `nil` for a line file.
+    /// The folder's name in the line's history, `.files-<stamp>`; `nil` for a line that is one file.
     package var keptFolder: String?
+
+    package var id: String { place.path }
 
     package init(
         flow: String,
-        id: String,
+        place: FlowPlace,
         line: FlowLine?,
+        item: FlowManifest.Item? = nil,
         index: Int,
         wasWaiting: Bool,
         request: FlowRequest? = nil,
@@ -45,8 +50,9 @@ package struct FlowRemovedLine: Sendable, Hashable {
         keptFolder: String? = nil
     ) {
         self.flow = flow
-        self.id = id
+        self.place = place
         self.line = line
+        self.item = item
         self.index = index
         self.wasWaiting = wasWaiting
         self.request = request
@@ -55,42 +61,39 @@ package struct FlowRemovedLine: Sendable, Hashable {
     }
 }
 
-/// A set ``FlowStore/deleteSet(_:in:keepLines:)`` removed, for its Undo.
-package struct FlowRemovedSet: Sendable, Hashable {
-    /// A line of the set as it was.
+/// A group ``FlowStore/deleteGroup(_:in:keepLines:)`` removed, for its Undo.
+package struct FlowRemovedGroup: Sendable, Hashable {
+    /// A line of the group as it was.
     package struct Member: Sendable, Hashable {
         package var id: String
-        /// Its own `set` key: a role's "when the role finishes" line has none and follows its role.
-        package var set: String?
         package var enabled: Bool
 
-        package init(id: String, set: String?, enabled: Bool) {
+        package init(id: String, enabled: Bool) {
             self.id = id
-            self.set = set
             self.enabled = enabled
         }
     }
 
     package var flow: String
-    package var set: FlowSet
-    /// Its place among the sets of `flow.json`.
+    package var group: FlowGroup
+    /// Its place among the groups of `flow.json`.
     package var index: Int
-    /// Its lines; for a set deleted with its lines, none come back.
+    /// Its lines; for a group deleted with its lines, none come back.
     package var members: [Member]
 
-    package init(flow: String, set: FlowSet, index: Int, members: [Member]) {
+    package init(flow: String, group: FlowGroup, index: Int, members: [Member]) {
         self.flow = flow
-        self.set = set
+        self.group = group
         self.index = index
         self.members = members
     }
 }
 
-/// A file of a skill folder moved to the Trash, for its Undo.
+/// A file of a line's folder moved to the Trash, for its Undo.
 package struct FlowTrashedFile: Sendable, Hashable {
     package var flow: String
     package var line: String
-    /// Its path in the skill folder.
+    /// Its path in the line's folder.
     package var path: String
     /// Where the Trash put it.
     package var trashed: URL
@@ -98,7 +101,7 @@ package struct FlowTrashedFile: Sendable, Hashable {
     /// comes back waiting for Allow.
     package var digest: String
     package var executable: Bool
-    /// Whether the skill waited for Allow just before: Undo never allows what it waited on.
+    /// Whether the line waited for Allow just before: Undo never allows what it waited on.
     package var wasWaiting: Bool
 
     package init(
@@ -134,26 +137,22 @@ package protocol FlowStore: Sendable {
     /// iteration ends.
     func snapshots() async -> AsyncStream<FlowSnapshot>
 
-    /// Writes `line` to its file in `flow`, adding it at the end of the flow when it is new.
+    /// Writes the text of `line` and what `flow.json` says of it into `flow`, adding it at the end when it is new.
     ///
-    /// The file, or skill folder, is in the folder of the line's set, the flow's root for none: a
-    /// line whose set changed moves there first, and so do the "when the role finishes" lines of a
-    /// role. The text it replaces goes to the line's history first, with who wrote it. A new skill
-    /// becomes a folder with `SKILL.md` and the skill's ``FlowSkill/files``; saving an existing
-    /// skill writes only its `SKILL.md`, the files next to it stay as they are on disk: the
-    /// skill-file methods below change them, each with its own history.
+    /// The text it replaces goes to the line's history first, with who wrote it. A new line that is a folder gets its
+    /// ``FlowLine/files`` too; saving an existing one leaves the files next to its text as they are on disk: the file
+    /// methods below change them, each with its own history.
     ///
     /// - Parameters:
     ///   - line: The line to save.
     ///   - flow: The flow's slug.
     ///   - approvedByUser: True only for a save the user made in Drakkar's own interface: a line
-    ///     that runs something is then allowed to run as saved. Any other save leaves a changed
-    ///     command waiting for Allow.
-    ///   - author: Who made the save, an agent's tool call or an import, remembered for a text left
+    ///     that runs something is then allowed to run as saved. Any other save leaves a changed one waiting for Allow.
+    ///   - author: Who made the save, an agent's tool call, remembered for a text left
     ///     waiting for Allow so the page can name it; `nil` for the user. Any line of the flow an
-    ///     agent's save makes work or armed (turned on, added back, taken out of a set that is off,
-    ///     turned on or moved inside sets that are off, a role whose "when the role finishes" line
-    ///     then works) waits for Allow again, so turning its set on later does not run it.
+    ///     agent's save makes work or armed (turned on, added back, taken out of a group that is off,
+    ///     turned on or moved inside groups that are off) waits for Allow again, so turning its group on later does not
+    ///     run it.
     /// - Throws: `FlowStoreError`.
     func saveLine(_ line: FlowLine, in flow: String, approvedByUser: Bool, changedBy author: FlowChange?)
         async throws(FlowStoreError)
@@ -184,17 +183,15 @@ package protocol FlowStore: Sendable {
     /// - Throws: `FlowStoreError.changedSince` when another request took its place after it was shown.
     func declineRequest(_ shown: FlowRequest) async throws(FlowStoreError)
 
-    /// Removes the line `id` from `flow`; its last text goes to the history. A skill folder is
-    /// moved whole into the history, its `SKILL.md` also kept there as a version; the versions of
-    /// its other files stay.
+    /// Removes the line `id` from `flow`; its last text goes to the history. A folder is moved whole into the history,
+    /// its text also kept there as a version; the versions of its other files stay.
     ///
     /// - Returns: What ``restoreLine(_:approvedByUser:)`` brings back.
     /// - Throws: `FlowStoreError`.
     @discardableResult
     func deleteLine(_ id: String, in flow: String) async throws(FlowStoreError) -> FlowRemovedLine
 
-    /// Puts a deleted line back at its place in the order of its flow, in the folder of its set; a
-    /// skill comes back as the whole folder kept in the history.
+    /// Puts a deleted line back where it was in its flow; a folder comes back whole from the history.
     ///
     /// - Parameters:
     ///   - removed: What ``deleteLine(_:in:)`` returned.
@@ -205,87 +202,81 @@ package protocol FlowStore: Sendable {
     ///   kept folder is gone.
     func restoreLine(_ removed: FlowRemovedLine, approvedByUser: Bool) async throws(FlowStoreError)
 
-    /// Writes `set` into the `flow.json` of `flow`, adding it at the end when it is new; lines that
-    /// name it and are elsewhere move into its folder.
+    /// Writes `group` into the `flow.json` of `flow`, adding it at the end when it is new.
     ///
     /// - Parameters:
-    ///   - set: The set; its id stays when it is renamed, its name must not be empty.
+    ///   - group: The group; its id stays when it is renamed, its name must not be empty.
     ///   - flow: The flow's slug.
     ///   - author: Who made the change, `nil` for the user. A line an agent's change makes work
     ///     waits for the user's Allow again, even if its text was allowed before.
     /// - Throws: `FlowStoreError`.
-    func saveSet(_ set: FlowSet, in flow: String, changedBy author: FlowChange?) async throws(FlowStoreError)
+    func saveGroup(_ group: FlowGroup, in flow: String, changedBy author: FlowChange?) async throws(FlowStoreError)
 
-    /// Removes set `id` from `flow`, with its lines or leaving them out of any set.
-    ///
-    /// The lines are written first, then `flow.json`. What a set holds is ``Flow/setOf(_:)``, so a
-    /// role's "when the role finishes" lines go with it. Ungrouped lines move to the flow's root, and
-    /// the set's folder is removed once nothing is left in it.
+    /// Removes group `id` from `flow`, with its lines or leaving them out of any group.
     ///
     /// - Parameters:
-    ///   - id: The set.
+    ///   - id: The group.
     ///   - flow: The flow's slug.
-    ///   - keepLines: `true` ungroups: the lines stay, out of any set, and the lines of a set that is
-    ///     off are turned off so nothing starts working. `false` deletes the lines too, each into
-    ///     its history.
-    /// - Returns: What ``restoreSet(_:)`` brings back.
-    /// - Throws: `FlowStoreError`; `noSuchLine` when the set is not in `flow.json`.
+    ///   - keepLines: `true` ungroups: the lines stay, and the lines of a group that is off are turned off so nothing
+    ///     starts working. `false` deletes the lines too, each into its history.
+    /// - Returns: What ``restoreGroup(_:)`` brings back.
+    /// - Throws: `FlowStoreError`; `noSuchLine` when the group is not in `flow.json`.
     @discardableResult
-    func deleteSet(_ id: String, in flow: String, keepLines: Bool) async throws(FlowStoreError) -> FlowRemovedSet
+    func deleteGroup(_ id: String, in flow: String, keepLines: Bool) async throws(FlowStoreError) -> FlowRemovedGroup
 
-    /// Puts a deleted set back at its place in `flow.json`, its lines that are still in the flow
+    /// Puts a deleted group back at its place in `flow.json`, its lines that are still in the flow
     /// back in it, each with the switch it had; no Allow changes.
     ///
-    /// - Throws: `FlowStoreError`; `changedSince` when the flow has a set with its id again.
-    func restoreSet(_ removed: FlowRemovedSet) async throws(FlowStoreError)
+    /// - Throws: `FlowStoreError`; `changedSince` when the flow has a group with its id again.
+    func restoreGroup(_ removed: FlowRemovedGroup) async throws(FlowStoreError)
 
-    /// Writes `data` over the file `path` of the skill folder of `shown`, keeping the bytes it
+    /// Writes `data` over the file `path` of the folder of `shown`, keeping the bytes it
     /// replaces in the file's history.
     ///
-    /// The skill-file methods change only a skill folder that is there, never making it again, and
-    /// approve as the user's save of the line does, but only the skill as shown: they allow what it
+    /// The file methods change only a folder that is there, never making it again, and
+    /// approve as the user's save of the line does, but only the line as shown: they allow what it
     /// runs once changed only when, just before the write, it ran what `shown` runs and did not wait
     /// for Allow; otherwise it waits, changed outside Drakkar.
     ///
     /// - Parameters:
     ///   - path: The file's path in the folder, such as `scripts/collect.sh`.
     ///   - data: Its new bytes.
-    ///   - shown: The skill as the user saw it.
+    ///   - shown: The line as the user saw it.
     ///   - flow: The flow's slug.
-    ///   - approvedByUser: `false` for a version brought back from History: then the skill runs only
-    ///     if that exact skill was allowed before.
-    /// - Throws: `FlowStoreError`; `noSuchLine` when the skill folder is gone, `noSuchFile`.
-    func saveSkillFile(_ path: String, data: Data, of shown: FlowLine, in flow: String, approvedByUser: Bool)
+    ///   - approvedByUser: `false` for a version brought back from History: then the line runs only
+    ///     if exactly that was allowed before.
+    /// - Throws: `FlowStoreError`; `noSuchLine` when the folder is gone, `noSuchFile`.
+    func saveFile(_ path: String, data: Data, of shown: FlowLine, in flow: String, approvedByUser: Bool)
         async throws(FlowStoreError)
 
-    /// Adds the file `path` with `data` to the skill folder of `shown`, not executable; approves as
-    /// ``saveSkillFile(_:data:of:in:approvedByUser:)`` does for the user.
+    /// Adds the file `path` with `data` to the folder of `shown`; approves as
+    /// ``saveFile(_:data:of:in:approvedByUser:)`` does for the user.
     ///
     /// - Throws: `FlowStoreError`; `invalidFilePath`, `fileTaken`, `noSuchLine`.
-    func createSkillFile(_ path: String, data: Data, of shown: FlowLine, in flow: String) async throws(FlowStoreError)
+    func createFile(_ path: String, data: Data, of shown: FlowLine, in flow: String) async throws(FlowStoreError)
 
-    /// Renames the file `path` of the skill folder of `shown` to `newPath`, its history with it;
-    /// approves as ``saveSkillFile(_:data:of:in:approvedByUser:)`` does for the user.
+    /// Renames the file `path` of the folder of `shown` to `newPath`, its history with it;
+    /// approves as ``saveFile(_:data:of:in:approvedByUser:)`` does for the user.
     ///
     /// - Throws: `FlowStoreError`; `invalidFilePath`, `fileTaken`, `noSuchFile`, `noSuchLine`.
-    func renameSkillFile(_ path: String, to newPath: String, of shown: FlowLine, in flow: String)
+    func renameFile(_ path: String, to newPath: String, of shown: FlowLine, in flow: String)
         async throws(FlowStoreError)
 
-    /// Moves the file `path` of the skill folder of `shown` to the Trash; approves as
-    /// ``saveSkillFile(_:data:of:in:approvedByUser:)`` does for the user. Its history stays.
+    /// Moves the file `path` of the folder of `shown` to the Trash; approves as
+    /// ``saveFile(_:data:of:in:approvedByUser:)`` does for the user. Its history stays.
     ///
-    /// - Returns: What ``restoreSkillFile(_:of:)`` brings back.
+    /// - Returns: What ``restoreFile(_:of:)`` brings back.
     /// - Throws: `FlowStoreError`; `writeFailed` when the Trash refuses it, and then nothing is deleted.
-    func deleteSkillFile(_ path: String, of shown: FlowLine, in flow: String) async throws(FlowStoreError)
+    func deleteFile(_ path: String, of shown: FlowLine, in flow: String) async throws(FlowStoreError)
         -> FlowTrashedFile
 
-    /// Moves a file ``deleteSkillFile(_:of:in:)`` put in the Trash back into the skill folder of
-    /// `shown`; approves as ``saveSkillFile(_:data:of:in:approvedByUser:)`` does for the user, unless
+    /// Moves a file ``deleteFile(_:of:in:)`` put in the Trash back into the folder of
+    /// `shown`; approves as ``saveFile(_:data:of:in:approvedByUser:)`` does for the user, unless
     /// the file changed in the Trash.
     ///
     /// - Throws: `FlowStoreError`; `fileTaken`, `noSuchLine`; `changedSince` when the Trash no
     ///   longer holds it as a file.
-    func restoreSkillFile(_ trashed: FlowTrashedFile, of shown: FlowLine) async throws(FlowStoreError)
+    func restoreFile(_ trashed: FlowTrashedFile, of shown: FlowLine) async throws(FlowStoreError)
 
     /// Creates an empty flow.
     ///
@@ -302,7 +293,7 @@ package protocol FlowStore: Sendable {
     /// - Throws: `FlowStoreError`.
     func renameFlow(_ flow: String, to name: String) async throws(FlowStoreError)
 
-    /// Copies `flow` with all its lines under a new name; skills are copied as folders, with their files.
+    /// Copies `flow` with all its lines and their files under a new name.
     ///
     /// - Parameters:
     ///   - flow: The slug of the flow to copy.
@@ -313,8 +304,7 @@ package protocol FlowStore: Sendable {
     func duplicateFlow(_ flow: String, named name: String, avoiding reserved: Set<String>) async throws(FlowStoreError)
         -> String
 
-    /// Removes `flow`; every line file, skill folder's `SKILL.md` and `flow.json` go to the history
-    /// first, broken ones included.
+    /// Removes `flow`; its folder goes to the history whole, the text of every line and `flow.json` also as versions.
     ///
     /// - Throws: `FlowStoreError`.
     func deleteFlow(_ flow: String) async throws(FlowStoreError)
@@ -322,7 +312,7 @@ package protocol FlowStore: Sendable {
     /// Earlier texts of line `id` in `flow`, newest first.
     func history(of id: String, in flow: String) async -> [FlowLineVersion]
 
-    /// Earlier texts of the file `path` of skill `id` in `flow`, newest first; at most
+    /// Earlier texts of the file `path` of line `id` in `flow`, newest first; at most
     /// ``FileFlowStore/historyLimit``, apart from the line's own.
     func history(ofFile path: String, line id: String, in flow: String) async -> [FlowLineVersion]
 }
@@ -354,7 +344,7 @@ package actor FileFlowStore: FlowStore {
     let root: URL
     let history: FlowHistory
     private let watcher: any FileWatcher
-    /// `nil` refuses to delete a file of a skill folder: it goes only to the Trash.
+    /// `nil` refuses to delete a file of a line's folder: it goes only to the Trash.
     let trash: FlowTrash?
     var snapshot: FlowSnapshot?
     /// The flows as this store knows them, by slug: the last read plus its own changes since.
@@ -372,9 +362,13 @@ package actor FileFlowStore: FlowStore {
     var requests: AgentRequests<FlowLineChange>?
     /// What `flow-activity.json` holds, as last written.
     private var activity: FlowActivity?
-    /// The words no flow, line or set name may start with: those the agents reserve in their plugins.
+    /// The agents a flow may have a folder for.
+    let agents: [AgentKind]
+    /// The words no flow, line or group name may start with: those the agents reserve in their plugins.
     let reservedNames: [String]
-    /// What the agents run by themselves as they load a skill's text, which approvals ask Allow for.
+    /// Takes flows of the format before over; `nil` leaves them as they are, reported.
+    let oldFlows: (any OldFlows)?
+    /// What the agents run by themselves as they load a file, which approvals ask Allow for.
     let loading: any FlowLoadCommands
 
     /// Creates a store; nothing is read until the first `load()`.
@@ -382,21 +376,23 @@ package actor FileFlowStore: FlowStore {
     /// - Parameters:
     ///   - folder: Drakkar's Application Support folder; approvals are in its `flow-approvals.json`.
     ///   - watcher: Watches `flows/` for edits made outside Drakkar.
+    ///   - oldFlows: Takes flows of the format before over.
     ///   - now: The clock that names history files; replaced in tests.
-    ///   - trash: Moves a deleted file of a skill folder to the Trash, ``systemTrash`` in the app; a
+    ///   - trash: Moves a deleted file of a line's folder to the Trash, ``systemTrash`` in the app; a
     ///     fake in tests; `nil` refuses to delete one.
-    ///   - reservedNames: The words no flow, line or set name may start with.
-    ///   - loading: What the agents run by themselves as they load a skill's text.
+    ///   - agents: The agents that run flows.
     package init(
         folder: AppSupportFolder,
         watcher: any FileWatcher,
+        oldFlows: (any OldFlows)?,
         now: @escaping @Sendable () -> Date = Date.init,
         trash: FlowTrash? = nil,
-        reservedNames: [String] = AgentDefinitions.known.reservedFlowNames,
-        loading: any FlowLoadCommands = AgentDefinitions.known.flowLoadCommands
+        agents: AgentDefinitions = .known
     ) {
-        self.reservedNames = reservedNames
-        self.loading = loading
+        self.agents = agents.flowAgents
+        reservedNames = agents.reservedFlowNames
+        loading = agents.flowLoadCommands
+        self.oldFlows = oldFlows
         self.folder = folder
         root = folder.url.appending(path: Self.folderName, directoryHint: .isDirectory)
         history = FlowHistory(
@@ -429,11 +425,9 @@ package actor FileFlowStore: FlowStore {
         if let snapshot {
             return snapshot
         }
+        settleLeftFolders()
         createFirstFlowIfNeeded()
-        var (flows, issues) = readFlows()
-        if arrangeFolders(of: flows) {
-            (flows, issues) = readFlows()
-        }
+        let (flows, issues) = readFlows()
         // Lines turned on while Drakkar was not running: what it knew then is in flow-activity.json.
         if let last = FlowActivity.read(folder: folder) {
             activity = last
@@ -526,7 +520,7 @@ package actor FileFlowStore: FlowStore {
         if parts.contains(where: { $0.hasPrefix(".") }) || parts.last?.hasSuffix(".tmp") == true {
             return false
         }
-        // A file inside a skill folder is part of that line: `<flow>/<skill>/scripts/x.sh`.
+        // A file inside a line's folder is part of that line.
         guard parts.count >= 2, !event.flags.contains(.isDirectory) else { return true }
         let path = parts.joined(separator: "/")
         guard let expected = ownWrites[path] else { return true }

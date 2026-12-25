@@ -10,11 +10,8 @@ struct ClaudeFlowDialectTests {
         #expect(try JSONDecoder().decode(JSONValue.self, from: data) == ["systemMessage": "Restart it."])
     }
 
-    @Test("Each moment a line runs at has its hook event")
-    func events() {
-        let events = FlowCheckMoment.allCases.map(ClaudeFlowDialect().event(of:))
-        #expect(
-            events == ["PreToolUse", "PostToolUse", "PostToolUseFailure", "UserPromptSubmit", "Stop", "SubagentStop"]
-        )
+    @Test("The folder of a hook is found wherever the plugin is")
+    func hookFolder() {
+        #expect(ClaudeFlowDialect().hookFolder("gate") == "${CLAUDE_PLUGIN_ROOT}/hooks/gate")
     }
 }
