@@ -176,6 +176,7 @@ extension HostEngine {
             facts.mainProjects = project.rootProjects
         } else {
             facts.parent = WorkspaceTools.instructionsPlace(of: project.parent(of: workspace))
+            facts.reportsToCreator = workspace.createdBy == .agent
             if let group = workspace.group { facts.group = WorkspaceTools.instructionsGroup(group, in: project) }
             let runs = await runLog.load()
             // A workspace of several repositories runs the full setup of each of its projects: there is no one line.
