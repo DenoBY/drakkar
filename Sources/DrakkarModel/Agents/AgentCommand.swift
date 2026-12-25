@@ -21,7 +21,7 @@ package struct AgentCommandRequest: Sendable, Hashable {
     package var addedFolders: [String]
     /// What Drakkar gives the agent.
     package var profile: AgentLaunchProfile
-    /// The project's folder of flow plugins, which only a regular start gets; `nil` for none.
+    /// The folders of the project's flow plugins, which only a regular start gets.
     package var pluginFolders: [String]
     /// The agent's settings with its hooks; those that only report status for a clean start and a session of an
     /// automation.

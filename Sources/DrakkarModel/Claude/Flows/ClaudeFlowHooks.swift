@@ -242,7 +242,8 @@ package struct ClaudeFlowHooks: Sendable {
     /// (`stop_hook_active`), or red tests would hold it without end.
     ///
     /// A command that starts with `#!` is a program and runs by that line: `sh` would read a Python script as shell and
-    /// exit 2, which denies every edit.
+    /// exit 2, which denies every edit. The input and output are files, not pipes: a server the command leaves running
+    /// would hold a pipe open until the hook's time limit.
     private var checkScript: String {
         let hidden = hiddenVariables.isEmpty ? "" : "unset \(hiddenVariables.joined(separator: " "))\n"
         return #"""
@@ -250,12 +251,17 @@ package struct ClaudeFlowHooks: Sendable {
             # Runs a check of this plugin: sh check.sh before|after|finish|message|say|say-at-finish <line>
             mode=$1
             check=$(cd "$(dirname "$0")/../checks" && pwd)/$2
-            input=$(cat)
+            files=$(mktemp -d "${TMPDIR:-/tmp}/flow-check.XXXXXX") || {
+                [ "$mode" = message ] && exit 0
+                echo "The check $2 could not run: no temporary folder." >&2
+                exit 2
+            }
+            trap 'rm -rf "$files"' EXIT
+            trap 'exit 1' HUP INT TERM
+            cat >"$files/in"
             case $mode in
             finish | say-at-finish)
-                case $input in
-                *'"stop_hook_active":true'* | *'"stop_hook_active": true'*) exit 0 ;;
-                esac
+                LC_ALL=C grep -qE '"stop_hook_active"[[:space:]]*:[[:space:]]*true' "$files/in" && exit 0
                 ;;
             esac
             case $mode in
@@ -264,23 +270,21 @@ package struct ClaudeFlowHooks: Sendable {
                 exit
                 ;;
             after)
-                FILE=$(printf '%s' "$input" |
+                # The file of the call itself, not one its response names.
+                FILE=$(LC_ALL=C sed 's/"tool_response".*//' "$files/in" |
                     LC_ALL=C grep -oE '"file_path"[[:space:]]*:[[:space:]]*"([^"\\]|\\.)*"' | head -n 1 |
                     LC_ALL=C sed -E 's/^"file_path"[[:space:]]*:[[:space:]]*"//; s/"$//; s/\\(["\\/])/\1/g')
                 export FILE
                 ;;
             esac
-            \#(hidden)run() {
-                case $(head -c 2 "$check") in
-                '#!') "$check" ;;
-                *) sh "$check" ;;
-                esac
-            }
-            cd "${CLAUDE_PROJECT_DIR:-.}" 2>/dev/null
-            output=$(printf '%s' "$input" 2>/dev/null | run 2>&1)
+            \#(hidden)cd "${CLAUDE_PROJECT_DIR:-.}" 2>/dev/null
+            case $(head -c 2 "$check") in
+            '#!') "$check" <"$files/in" >"$files/out" 2>&1 ;;
+            *) sh "$check" <"$files/in" >"$files/out" 2>&1 ;;
+            esac
             status=$?
-            shown=$(printf '%s' "$output" | tail -c 8192)
-            if [ "$shown" != "$output" ]; then
+            shown=$(tail -c 8192 "$files/out")
+            if [ "$(wc -c <"$files/out")" -gt 8192 ]; then
                 # The cut may fall inside a line or a character: go on from the next line.
                 rest=$(printf '%s\n' "$shown" | tail -n +2)
                 shown=${rest:-$shown}

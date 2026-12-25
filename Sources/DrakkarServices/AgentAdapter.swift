@@ -208,7 +208,7 @@ package struct AgentLaunchPlace: Sendable, Hashable {
     /// The projects a workspace of a folder of several left out, which every start, resumes and forks
     /// included, may read.
     package var additionalDirectories: [URL]
-    /// The project's folder of flow plugins; `nil` for none.
+    /// The folders of the project's flow plugins.
     package var pluginFolders: [URL]
     /// What Drakkar gives the agent.
     package var profile: AgentLaunchProfile

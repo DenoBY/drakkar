@@ -76,13 +76,8 @@ extension FlowsPage {
     /// The words of a field that read the same on every line.
     private static func fixedWords(for field: FlowLineField, dialect: any FlowDialect) -> FlowFieldWords {
         switch field {
-        case .tools, .command, .reminder, .timeLimit:
+        case .role, .tools, .command, .reminder, .timeLimit:
             return FlowFieldWords()
-        case .role:
-            return FlowFieldWords(
-                hint: "Runs on the changed files once per reply; the agent fixes what it finds.",
-                help: "When the agent wants to stop."
-            )
         case .event:
             return FlowFieldWords(hint: "Drakkar’s own events are marked: a hook there would fight Drakkar.")
         case .matcher:

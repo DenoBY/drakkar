@@ -57,7 +57,7 @@ package final class FlowsStore {
     /// Projects asked about this run that may be neither open nor on Welcome, by normalized path.
     @ObservationIgnored private var askedRoots: [String: URL] = [:]
     /// Normalized roots of the projects whose plugin folder points at their flow.
-    @ObservationIgnored private var linkedFolders: [String: [URL]] = [:]
+    @ObservationIgnored private var linkedRoots: Set<String> = []
     /// The hosts that keep a copy of the flows (``followHosts()``).
     @ObservationIgnored var hosts: [FlowsHost: FollowedFlowsHost] = [:]
     /// The proposals of the hosts' agents applied this run, so one a host tells again is not applied twice.
@@ -427,7 +427,8 @@ package final class FlowsStore {
 
     /// The folders of the flow plugins of the project at `root`, ready for the agent to load.
     ///
-    /// Waits until they are built from the project's flow as it is now; the session keeps them while the flow changes.
+    /// This Mac's host builds them on each call, as a server's does on each start: a built folder changed in place since
+    /// its Allow is written anew. The session keeps them while the flow changes.
     ///
     /// - Returns: None without flows, or when they could not be written.
     func preparePluginFolders(forProject root: URL) async -> [URL] {
@@ -435,19 +436,17 @@ package final class FlowsStore {
         await reloadImports()
         // The session's start reads its Always rules from this Mac's host's copy of the flows.
         await sentToThisMac()
-        guard plugins != nil else { return [] }
+        guard isLoaded, plugins != nil, let client = app?.machines.thisMac.client else { return [] }
         let key = PathKey.normalized(root)
-        // Every change of flows or of the mapping starts a sync, so with none running the linked
-        // folders are current.
-        if syncing == nil, let folders = linkedFolders[key] {
+        askedRoots[key] = root
+        do {
+            let folders = try await HostFlows(client: client).plugins(roots: [key])[key] ?? []
+            if folders.isEmpty { linkedRoots.remove(key) } else { linkedRoots.insert(key) }
             return folders
+        } catch {
+            Self.log.error("This Mac's host did not build the plugins of a start", error: error)
+            return []
         }
-        if askedRoots[key] == nil || linkedFolders[key] == nil {
-            askedRoots[key] = root
-            scheduleSync()
-        }
-        await syncing?.value
-        return linkedFolders[key] ?? []
     }
 
     /// The folder of flow plugins of the project at `root` for a shell pane, without waiting.
@@ -456,7 +455,7 @@ package final class FlowsStore {
     func pluginFolder(forProject root: URL) -> URL? {
         guard let plugins, store != nil else { return nil }
         let key = PathKey.normalized(root)
-        if askedRoots[key] == nil || linkedFolders[key] == nil {
+        if askedRoots[key] == nil || !linkedRoots.contains(key) {
             askedRoots[key] = root
             scheduleSync()
         }
@@ -537,10 +536,10 @@ package final class FlowsStore {
             do {
                 let folders = try await HostFlows(client: client).plugins(roots: keys)
                 // Re-check after await: a later change sets `needsSync` and the loop goes again.
-                linkedFolders = folders.filter { !$0.value.isEmpty }
+                linkedRoots = Set(folders.filter { !$0.value.isEmpty }.keys)
             } catch {
                 Self.log.error("This Mac's host did not link the plugins", error: error)
-                linkedFolders = [:]
+                linkedRoots = []
             }
         }
         syncing = nil

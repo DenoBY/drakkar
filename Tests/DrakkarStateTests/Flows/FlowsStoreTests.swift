@@ -608,24 +608,25 @@ struct FlowsStoreTests {
         #expect(read("deploy").contains("Work deploys."))
     }
 
-    @Test("A claude in a linked project starts without asking the host to link it again")
-    func linkedStartsAtOnce() async throws {
-        let log = HostCallLog()
-        let harness = Harness(
-            flowStore: FakeFlowStore(Self.flows),
-            flowPlugins: TestFlowPlugins(),
-            transport: { log.wrap($0) }
-        )
+    @Test("Each start has the host check the built plugin: one changed in place since its Allow is not loaded")
+    func startsWithWhatWasAllowed() async throws {
+        let plugins = TestFlowPlugins()
+        let harness = Harness(flowStore: FakeFlowStore(Self.flows), flowPlugins: plugins)
         let project = await harness.open()
         let first = project.tabState.newTab(.claude).orderedPanes.first
         #expect(await eventually { first?.command != nil })
-        let links = log.sent.filter { $0.method == RPCMethod.flowsPlugins.name }.count
-        #expect(links > 0)
+        let folder = try #require(plugins.builtFolder(of: harness.root))
+        let planted = folder.appending(path: "hooks/hooks.json")
+        try FileManager.default.createDirectory(
+            at: planted.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        try Data("{}".utf8).write(to: planted)
 
         let second = project.tabState.newTab(.claude).orderedPanes.first
         #expect(await eventually { second?.command != nil })
-        #expect(second?.command?.command?.contains("--plugin-dir") == true)
-        #expect(log.sent.filter { $0.method == RPCMethod.flowsPlugins.name }.count == links)
+        #expect(second?.command?.command?.contains("--plugin-dir \(folder.path(percentEncoded: false))") == true)
+        #expect(!FileManager.default.fileExists(atPath: planted.path(percentEncoded: false)))
     }
 
     @Test("With no flow left the project's folder is unlinked and claude starts without --plugin-dir")

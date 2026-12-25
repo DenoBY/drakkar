@@ -396,10 +396,6 @@ extension FlowsPageTests {
         )
         #expect(try caption(.runs, "tests", in: strict) == "If it fails, the agent gets the output and keeps working")
         #expect(try caption(.runs, "status", in: strict) == "What it prints is added to your message for the agent")
-        #expect(
-            try caption(.role, "review", in: strict)
-                == "Runs on the changed files once per reply; the agent fixes what it finds"
-        )
         #expect(try caption(.does, "review", in: strict) == nil)
         #expect(
             try caption(.event, "end-hook", in: flow) == "at session end · the JSON below goes to Claude Code as is"

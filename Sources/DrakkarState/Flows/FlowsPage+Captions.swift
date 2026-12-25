@@ -213,8 +213,6 @@ extension FlowsPage {
         case (.does, .finishCheck(let check)):
             guard case .reminder = check.action else { return nil }
             return .words("The agent gets this text when it wants to stop, once per reply")
-        case (.role, .finishCheck):
-            return .words("Runs on the changed files once per reply; the agent fixes what it finds")
         case (.event, .rawHook(let hook)):
             let parts = [dialect.eventPhrase(hook.event), "the JSON below goes to \(dialect.product) as is"]
                 .compactMap { $0 }
