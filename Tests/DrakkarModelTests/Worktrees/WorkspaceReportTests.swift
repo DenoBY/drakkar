@@ -18,12 +18,42 @@ struct WorkspaceReportTests {
         )
         #expect(silent.text == nil)
         #expect(silent.message(now: Date()) == "Workspace docs finished, with no final message.")
-        let text = try #require(WorkspaceReport.message([done, failed], now: Date()))
+        let text = try #require(WorkspaceReport.message([(done, nil), (failed, nil)], now: Date()))
         #expect(
             text == WorkspaceReport.lead + "\n\nWorkspace cart finished:\nCart added.\n\n"
                 + "Workspace login-form ended in error:\nError: rate_limit"
         )
         #expect(WorkspaceReport.message([], now: Date()) == nil)
+    }
+
+    @Test("A report whose agent has an address says where to reply, the advice once after them all")
+    func replies() {
+        let cart = AgentSessionAddress(name: "cart-3a", tool: "SendMessage")
+        let done = WorkspaceReport(workspace: "cart", outcome: .done, text: "Use v1 or v2?")
+        let failed = WorkspaceReport(workspace: "form", outcome: .error, text: "Error: server_error")
+        #expect(
+            WorkspaceReport.message(
+                [(done, cart), (failed, AgentSessionAddress(name: "form-7c", tool: "SendMessage"))],
+                now: Date()
+            )
+                == WorkspaceReport.lead + "\n\nWorkspace cart finished:\nUse v1 or v2?\n\n"
+                + "To answer or correct it, message \"cart-3a\" with SendMessage.\n\n"
+                + "Workspace form ended in error:\nError: server_error\n\n"
+                + "To answer or correct it, message \"form-7c\" with SendMessage.\n\n"
+                + "Don't reply only to acknowledge. If you don't know what the user wants, ask them."
+        )
+    }
+
+    @Test(
+        "A report no message goes on from says nothing of a reply",
+        arguments: [WorkspaceReport.Outcome.limit, .interrupted, .setupFailed, .deleted]
+    )
+    func noReply(outcome: WorkspaceReport.Outcome) {
+        let report = WorkspaceReport(workspace: "cart", outcome: outcome, text: nil)
+        let address = AgentSessionAddress(name: "cart-3a", tool: "SendMessage")
+        let now = Date()
+        let plain = WorkspaceReport.message([(report, nil)], now: now)
+        #expect(WorkspaceReport.message([(report, address)], now: now) == plain)
     }
 
     @Test("A child at the usage limit says so and when it resets, if known, then its last message")

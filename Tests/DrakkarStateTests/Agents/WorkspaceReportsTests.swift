@@ -184,6 +184,39 @@ struct WorkspaceReportsTests {
         #expect(await eventually { creator.pane.displayStatus == .done })
     }
 
+    @Test("A report names the child's session to reply to, as workspace_status does; one no process runs has none")
+    func replyAddress() async throws {
+        let creator = try await creator()
+        let child = try await child(of: creator)
+        creator.send(.stop)
+        let wait = await creator.waitForReports()
+        let session = try #require(child.pane.sessionID)
+        let running = AgentPresence(pid: 4321, sessionID: session, status: .busy, name: "form-3a")
+        #expect(await creator.harness.list([running]))
+        #expect(await eventually { child.pane.processID == 4321 })
+
+        creator.send(.stop, message: "Use v1 or v2?", to: child.pane)
+        #expect(
+            creator.sent(await wait.value)
+                == report(
+                    "Workspace \(child.name) finished:\nUse v1 or v2?\n\n"
+                        + "To answer or correct it, message \"form-3a\" with SendMessage.\n\n"
+                        + "Don't reply only to acknowledge. If you don't know what the user wants, ask them."
+                )
+        )
+        func status() async -> String {
+            await AgentWorkspaceBroker(app: creator.store).call(
+                tool: DrakkarMCPTools.workspaceStatus,
+                arguments: ["workspace": .string(child.name)],
+                agentID: creator.pane.agentID
+            ).text
+        }
+        #expect(await status().contains(#""session":"form-3a""#))
+
+        #expect(await creator.harness.list([]))
+        #expect(await eventually { await !status().contains(#""session""#) })
+    }
+
     @Test("A child whose cron is due reports its turn at once, holds through each fire, and reports once it is gone")
     func cronChildHolds() async throws {
         let creator = try await creator()

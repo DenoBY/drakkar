@@ -72,11 +72,33 @@ package struct WorkspaceReport: Sendable, Hashable, Codable {
         return heading + ":\n" + text
     }
 
+    /// A reply at the usage limit would run into the same limit, and an interrupted agent is the user's to continue.
+    package var takesReply: Bool {
+        switch outcome {
+        case .done, .waiting, .error: true
+        case .limit, .interrupted, .setupFailed, .deleted: false
+        }
+    }
+
+    static let replyAdvice = "Don't reply only to acknowledge. If you don't know what the user wants, ask them."
+
     /// The text the agent that created the workspaces gets for `reports` at `now`: ``lead``, then each report;
     /// `nil` for none.
-    package static func message(_ reports: [WorkspaceReport], now: Date) -> String? {
+    package static func message(
+        _ reports: [(report: WorkspaceReport, replyTo: AgentSessionAddress?)],
+        now: Date
+    ) -> String? {
         guard !reports.isEmpty else { return nil }
-        return ([lead] + reports.map { $0.message(now: now) }).joined(separator: "\n\n")
+        var parts = [lead]
+        var takesReplies = false
+        for (report, address) in reports {
+            parts.append(report.message(now: now))
+            guard report.takesReply, let address else { continue }
+            takesReplies = true
+            parts.append("To answer or correct it, message \"\(address.name)\" with \(address.tool).")
+        }
+        if takesReplies { parts.append(replyAdvice) }
+        return parts.joined(separator: "\n\n")
     }
 
     private static func shortened(_ text: String) -> String {

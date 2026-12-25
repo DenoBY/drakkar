@@ -49,6 +49,7 @@ struct LiveSessionTests {
         #expect(session.status == .busy)
         #expect(session.kind == .interactive)
         #expect(session.name == "sundial-12")
+        #expect(session.presence.name == "sundial-12")
         #expect(session.entrypoint == "cli")
         let startedAt = try #require(session.startedAt?.timeIntervalSince1970)
         #expect(abs(startedAt - 1_791_830_894.439) < 0.001)

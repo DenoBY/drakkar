@@ -26,6 +26,7 @@ extension ClaudeAgent {
     package var flowDialect: (any FlowDialect)? { ClaudeFlowDialect() }
     package var timings: AgentTimings { .claude }
     package var shellCommand: ShellCommand? { Self.shellCommand }
+    package var sessionMessageTool: String? { "SendMessage" }
 
     package func usage(statusLine body: Data) throws -> AgentUsage {
         try ClaudeStatusLineInput.usage(json: body)

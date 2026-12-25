@@ -37,6 +37,8 @@ package protocol AgentDefinition: Sendable {
     var timings: AgentTimings { get }
     /// The command the agent puts in Drakkar's shells, whose runs report to their pane; `nil` for none.
     var shellCommand: ShellCommand? { get }
+    /// The agent's own tool that messages another running session of it by name; `nil` for none.
+    var sessionMessageTool: String? { get }
 
     /// Reads what the agent's status line posts.
     ///
@@ -79,6 +81,8 @@ extension AgentDefinition {
 
     /// An agent puts no command in shells unless it says so.
     package var shellCommand: ShellCommand? { nil }
+
+    package var sessionMessageTool: String? { nil }
 
     /// An agent with no format of its own prints for people.
     package func readableHeadlessLines(of line: Data, servers: Set<String>) -> [RunOutputLine] {

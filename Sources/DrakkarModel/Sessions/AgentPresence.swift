@@ -24,16 +24,19 @@ package struct AgentPresence: Codable, Sendable, Hashable {
     package var status: Status
     /// When ``status`` last changed; `nil` when the agent does not tell.
     package var statusUpdatedAt: Date?
+    package var name: String?
 
     package init(
         pid: Int32,
         sessionID: String,
         status: Status = .idle,
-        statusUpdatedAt: Date? = nil
+        statusUpdatedAt: Date? = nil,
+        name: String? = nil
     ) {
         self.pid = pid
         self.sessionID = sessionID
         self.status = status
         self.statusUpdatedAt = statusUpdatedAt
+        self.name = name
     }
 }

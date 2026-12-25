@@ -215,7 +215,13 @@ extension LiveSession {
             case .waiting: .waiting
             case .other: .unknown
             }
-        return AgentPresence(pid: pid, sessionID: sessionID, status: status, statusUpdatedAt: statusUpdatedAt)
+        return AgentPresence(
+            pid: pid,
+            sessionID: sessionID,
+            status: status,
+            statusUpdatedAt: statusUpdatedAt,
+            name: name
+        )
     }
 }
 

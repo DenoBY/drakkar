@@ -48,6 +48,10 @@ extension WorkspaceTools {
         ]
         let detail = if let row { row.agentDetail } else { agentDetail(in: workspace, of: project, on: engine) }
         if let detail, !detail.isEmpty { object["agent_detail"] = .string(detail) }
+        let placed = runningAgents(in: workspace, of: project, on: engine).map(\.agentID)
+        if let address = engine.sessionAddress(among: placed, from: agentID) {
+            object["session"] = .string(address.name)
+        }
         object.merge(setupFacts(of: workspace, row: row, shown: shown, on: engine)) { _, setup in setup }
         if let branch = workspace.branch { object["branch"] = .string(branch) }
         if let task = workspace.task { object["task"] = .string(task) }
@@ -200,16 +204,27 @@ extension WorkspaceTools {
     )
         -> [AgentTurn]
     {
+        runningAgents(in: workspace, of: project, on: engine).map(\.turn)
+    }
+
+    private func runningAgents(
+        in workspace: ToolWorkspace,
+        of project: ToolProject,
+        on engine: isolated some WorkspaceToolsEngine
+    )
+        -> [(agentID: String, turn: AgentTurn)]
+    {
         let root = PathKey.normalized(project.root)
-        let placed = engine.places.all().sorted { $0.key < $1.key }.compactMap { agentID, place -> AgentTurn? in
+        let places = engine.places.all().sorted { $0.key < $1.key }
+        let placed: [(agentID: String, turn: AgentTurn)] = places.compactMap { agentID, place in
             let folder = URL(filePath: place.folder, directoryHint: .isDirectory)
             guard PathKey.normalized(place.project) == root,
                 project.workspace(holding: folder).key == workspace.key, let entry = engine.turnEntry(of: agentID),
                 entry.isAgentPane
             else { return nil }
-            return entry.turn
+            return (agentID, entry.turn)
         }
-        return placed.contains { $0.exit == nil } ? placed : []
+        return placed.contains { $0.turn.exit == nil } ? placed : []
     }
 
     /// What git reads of a worktree: its commits outside where it merges, its uncommitted files, whether it is merged.

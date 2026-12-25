@@ -489,6 +489,25 @@ final class EngineTurns {
         }
     }
 
+    func sessionAddress(among agentIDs: [String], from sender: String) -> AgentSessionAddress? {
+        let kind = kind(of: sender)
+        guard let tool = adapters[kind]?.agent.sessionMessageTool else { return nil }
+        let reachable = agentIDs.compactMap { agentID -> (name: String, ended: Date)? in
+            guard agentID != sender, self.kind(of: agentID) == kind, let turn = kept[agentID]?.turn, turn.exit == nil,
+                let session = turn.sessionID, let name = sessionName(of: session)
+            else { return nil }
+            return (name, turn.lastTurnEnd?.date ?? .distantPast)
+        }
+        let lastToEndTurn = reachable.max { $0.ended < $1.ended }
+        return lastToEndTurn.map { AgentSessionAddress(name: $0.name, tool: tool) }
+    }
+
+    private func sessionName(of sessionID: String) -> String? {
+        let processes = (waits.live ?? []).filter { $0.sessionID == sessionID }
+        guard processes.count == 1, let name = processes[0].name, !name.isEmpty else { return nil }
+        return name
+    }
+
     /// Lets the registry's idle stand once no event came within the agent's grace: the registry may tell of the end
     /// of a turn before the agent does.
     private func awaitSettle(of agentID: String, settle: UUID, kind: AgentKind, on engine: isolated some TurnsEngine) {

@@ -27,6 +27,7 @@ protocol WorkEngine: AreaEngine {
     func turnNow() -> Date
     func wakeGrace(of kind: AgentKind) -> Duration
     func followedAgent(of agentID: String) -> AgentKind
+    func sessionAddress(among agentIDs: [String], from sender: String) -> AgentSessionAddress?
     func takeFound(_ fact: AgentTurnFact, of agentID: String)
 
     var waitingStarts: [String: WaitingChild] { get }
@@ -47,6 +48,10 @@ extension HostEngine: WorkEngine {
     func wakeGrace(of kind: AgentKind) -> Duration { turns.wakeGrace(of: kind) }
 
     func followedAgent(of agentID: String) -> AgentKind { turns.kind(of: agentID) }
+
+    func sessionAddress(among agentIDs: [String], from sender: String) -> AgentSessionAddress? {
+        turns.sessionAddress(among: agentIDs, from: sender)
+    }
 
     func takeFound(_ fact: AgentTurnFact, of agentID: String) {
         turns.take(fact, of: agentID, origin: nil, on: self)

@@ -574,7 +574,7 @@ extension EngineWork {
     /// - Returns: The answer, `nil` when there are none.
     private func answerReports(for agentID: String, on engine: isolated some WorkEngine) -> WorkspaceReportsAnswer? {
         let keys = kept.pending(for: agentID, among: engine.openTurns, waking: true)
-        guard let text = kept.message(keys, now: engine.turnNow()) else { return nil }
+        guard let text = message(keys, to: agentID, on: engine) else { return nil }
         let id = UUID()
         kept.mark(keys, .sending(id: id))
         engine.takeFound(.reportsSent(id), of: agentID)
@@ -588,6 +588,14 @@ extension EngineWork {
             // swiftlint:disable:next unowned_task - a hop into the actor
             Task { await engine?.isolated { $0.work.settleReports(id, sent: sent, of: agentID, on: $0) } }
         }
+    }
+
+    private func message(_ keys: [String], to agentID: String, on engine: isolated some WorkEngine) -> String? {
+        var addresses: [String: AgentSessionAddress] = [:]
+        for state in waits.count.children where keys.contains(state.child.key) {
+            addresses[state.child.key] = engine.sessionAddress(among: state.child.agents, from: agentID)
+        }
+        return kept.message(keys, replyTo: addresses, now: engine.turnNow())
     }
 
     /// Settles the answer `id` to the agent `agentID`: its reports are given once it went out, and pending again when
@@ -693,7 +701,7 @@ extension EngineWork {
         if let reason, reason.agentGoesOn {
             let keys = kept.pending(for: agentID, among: engine.openTurns, startingOn: session)
             kept.mark(keys, .delivered)
-            reports = kept.message(keys, now: engine.turnNow())
+            reports = message(keys, to: agentID, on: engine)
         }
         let parts = [group, rules, reports].compactMap(\.self)
         return parts.isEmpty ? nil : parts.joined(separator: "\n\n")

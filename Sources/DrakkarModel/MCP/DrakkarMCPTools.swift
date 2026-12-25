@@ -146,6 +146,7 @@ package enum DrakkarMCPTools {
     private static let agentStatusWords =
         "what Drakkar's sidebar row says of it (agent_status, such as needs you · 2 tabs or No tab open; on a machine "
         + "no Drakkar window shows, the agent's state), what the agent asks or does (agent_detail), "
+        + "the name to message its session by (session), "
 
     /// What `list_workspaces` and `workspace_status` say the words of a workspace's setup are.
     private static let setupWords =

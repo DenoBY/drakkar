@@ -14,6 +14,7 @@ protocol WorkspaceToolsEngine: ToolProjectEngine {
 
     func toolPlace(of agentID: String) -> AgentWorkspace?
     func turnEntry(of agentID: String) -> AgentTurns.Entry?
+    func sessionAddress(among agentIDs: [String], from sender: String) -> AgentSessionAddress?
     func busyStatuses(in folders: Set<String>, besides: String?) -> [AgentStatus]
     func readReport(ofWorkspace path: String, by caller: String) -> WorkspaceReport?
 
