@@ -111,6 +111,7 @@ package struct AgentDefinitions: Sendable {
     /// What any agent runs by itself as it loads a skill's text: a flow is built into each agent's plugin, so a line
     /// waits for Allow when any of them would run something.
     package let flowLoadCommands: any FlowLoadCommands
+
     /// Makes the set; a later definition of the same kind replaces an earlier one.
     ///
     /// - Precondition: `agents` holds the definition of ``AgentKind/defaultAgent``.
