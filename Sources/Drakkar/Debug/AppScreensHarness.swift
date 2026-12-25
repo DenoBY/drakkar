@@ -23,17 +23,18 @@ import Foundation
 /// settings-key-search (the shortcuts filtered by the keys in `DRAKKAR_HARNESS_QUERY`, ⌘K without it),
 /// settings-search (the query in
 /// `DRAKKAR_HARNESS_QUERY`, `font` without it),
-/// settings-flows (Mine, the default);
+/// settings-flows (Mine, the default), -changed (its tests that came over off);
 /// over Strict review: settings-flows-skill (its release-notes skill), -skill-file (its
-/// scripts/collect.sh open), -subagent (Worker), -hook (swift test, waiting for Allow), -lost (the plan check that came
-/// over off), -sets (the Swift set), -set-off (that set off, a line of it selected), -menu (the flow menu), -add (+ Add
-/// with a line of the set selected), -projects
-/// (Projects…), -history (History, no earlier versions), -line-menu, -set-menu, -file-menu (the
-/// right-click menus of the plan check, the Swift set and the collect.sh tab), -undo (after
+/// scripts/collect.sh open), -subagent (Worker), -hook (swift test, waiting for Allow), -request (an agent's change of
+/// swift format), -imported (that flow exported and imported, its swift test open), -lost (the plan check that came
+/// over off), -groups (the Swift group), -group-off (that group off, a line of it selected), -menu (the flow menu), -add
+/// (+ Add with a line of the group selected), -projects
+/// (Projects…), -history (History, no earlier versions), -line-menu, -group-menu, -file-menu (the
+/// right-click menus of the plan check, the Swift group and the collect.sh tab), -undo (after
 /// collect.sh was deleted), -rename-line (the release-notes skill's name typed in, its key hint under it);
 /// settings-connections and its states (``ConnectionsHarnessFixture``);
 /// settings-flows-delete,
-/// -delete-set, -rename (the Flows dialogs over Strict review). A file deleted goes to
+/// -delete-group, -rename (the Flows dialogs over Strict review). A file deleted goes to
 /// a Trash inside the harness's folder.
 /// settings-automations (Morning logs, General; the page's sample automations in
 /// `AutomationsHarnessFixture`), -skill, -skill-file, -file-menu, -data, -run-first, -run-after, -folder, -rename,
@@ -402,9 +403,8 @@ final class AppScreensHarness {
         if state.hasPrefix("settings-flows") {
             await FlowsHarnessFixture.settle(store, projects: projects)
         }
-        if state == "settings-flows-set-off" {
-            await turnSwiftOff()
-        }
+        if state == "settings-flows-group-off" { await turnSwiftOff() }
+        if state == "settings-flows-request" { await askToChangeFormat() }
         if state == "settings-automations-folder" {
             let shop = folder.url.appending(path: "Projects/shop", directoryHint: .isDirectory)
             for name in ["web", "admin"] {
@@ -515,37 +515,63 @@ final class AppScreensHarness {
         center.hold(.welcome)
     }
 
-    /// The Swift set of Strict review off, and its swift format line too.
+    /// The Swift group of Strict review off, and its swift format line too.
     private func turnSwiftOff() async {
         let flows = store.flows
-        guard var set = flows.flow("strict-review")?.group("swift"),
+        guard var group = flows.flow("strict-review")?.group("swift"),
             var format = flows.flow("strict-review")?.line(FlowsHarnessFixture.format)
         else { return }
-        set.enabled = false
+        group.enabled = false
         format.enabled = false
-        try? await flows.saveGroup(set, in: "strict-review")
+        try? await flows.saveGroup(group, in: "strict-review")
         try? await flows.saveLine(format, in: "strict-review", approvedByUser: true)
+    }
+
+    /// An agent's request to change swift format of Strict review.
+    private func askToChangeFormat() async {
+        let flows = store.flows
+        guard let format = flows.flow("strict-review")?.line(FlowsHarnessFixture.format) else { return }
+        var changed = format
+        changed.about = "Formats and lints the edited file"
+        changed.files = FlowsHarnessFixture.lintedFormat
+        let author = AgentChangeAuthor(agent: .claude, place: "drakkar · main", savedAt: .now)
+        let edit = FlowLineEdit(from: format, to: changed)
+        try? await flows.ask(FlowRequest(by: author, .init(flow: "strict-review", line: format.id, kind: .save(edit))))
+    }
+
+    /// Strict review as it comes from another Mac: exported and imported.
+    private func importStrictReview() async {
+        guard let exported = try? await store.flows.exportFlow("strict-review", into: folder.url) else { return }
+        let page = screens.settingsModel.flowsPage
+        await FlowDialogActions(flows: store.flows, state: page, flowsFolder: flowsFolder).importFlow(
+            from: exported.folder,
+            shown: nil
+        ).value
+        page.select(.line(FlowsHarnessFixture.tests))
     }
 
     /// What a state of Settings › Flows selects in Strict review, the file open and the menu shown.
     private struct FlowsShot {
         var selection: FlowSelection
+        /// The file of the line picked in its tabs.
+        var file: String?
         /// A menu by its `SettingsModel.openMenu` id.
         var menu: String?
         /// The row whose right-click menu shows, by its accessibility label.
         var rowMenu: String?
     }
 
-    private static let collect = FlowSelection.file(line: FlowsHarnessFixture.releaseNotes, path: "scripts/collect.sh")
+    private static let collect = "scripts/collect.sh"
 
     private static let flowsShots: [String: FlowsShot] = [
         "settings-flows-skill": FlowsShot(selection: .line(FlowsHarnessFixture.releaseNotes)),
-        "settings-flows-skill-file": FlowsShot(selection: collect),
+        "settings-flows-skill-file": FlowsShot(selection: .line(FlowsHarnessFixture.releaseNotes), file: collect),
         "settings-flows-subagent": FlowsShot(selection: .line(FlowsHarnessFixture.worker)),
         "settings-flows-hook": FlowsShot(selection: .line(FlowsHarnessFixture.tests)),
+        "settings-flows-request": FlowsShot(selection: .line(FlowsHarnessFixture.format)),
         "settings-flows-lost": FlowsShot(selection: .line(FlowsHarnessFixture.planGate)),
-        "settings-flows-sets": FlowsShot(selection: .set("swift")),
-        "settings-flows-set-off": FlowsShot(selection: .line(FlowsHarnessFixture.swiftStyle)),
+        "settings-flows-groups": FlowsShot(selection: .group("swift", in: nil)),
+        "settings-flows-group-off": FlowsShot(selection: .line(FlowsHarnessFixture.swiftStyle)),
         "settings-flows-menu": FlowsShot(selection: .line(FlowsHarnessFixture.releaseNotes), menu: "flows.flow"),
         "settings-flows-add": FlowsShot(selection: .line(FlowsHarnessFixture.swiftStyle), menu: "flows.add"),
         "settings-flows-projects": FlowsShot(
@@ -557,14 +583,22 @@ final class AppScreensHarness {
             selection: .line(FlowsHarnessFixture.planGate),
             rowMenu: "Menu for Plan check before approval"
         ),
-        "settings-flows-set-menu": FlowsShot(selection: .set("swift"), rowMenu: "Menu for Swift"),
+        "settings-flows-group-menu": FlowsShot(selection: .group("swift", in: nil), rowMenu: "Menu for Swift"),
         "settings-flows-file-menu": FlowsShot(
-            selection: collect,
-            rowMenu: "Menu for scripts/collect.sh"
+            selection: .line(FlowsHarnessFixture.releaseNotes),
+            file: collect,
+            rowMenu: "Menu for \(collect)"
         ),
-        "settings-flows-undo": FlowsShot(selection: collect),
+        "settings-flows-undo": FlowsShot(selection: .line(FlowsHarnessFixture.releaseNotes), file: collect),
         "settings-flows-rename-line": FlowsShot(selection: .line(FlowsHarnessFixture.releaseNotes)),
     ]
+
+    private func showMine() {
+        guard let mine = store.flows.flow("mine") else { return }
+        let page = screens.settingsModel.flowsPage
+        page.showFlow(mine, flows: store.flows)
+        if mine.line(FlowsHarnessFixture.comments) != nil { page.select(.line(FlowsHarnessFixture.comments)) }
+    }
 
     /// Settings › Flows in the state named, the flows of ``FlowsHarnessFixture``.
     private func showFlowsSettings() {
@@ -572,16 +606,27 @@ final class AppScreensHarness {
         let page = model.flowsPage
         screens.openSettings(page: "flows")
         guard let shot = Self.flowsShots[state] else {
-            showFlowsDialog()
+            switch state {
+            case "settings-flows": showMine()
+            case "settings-flows-changed": page.show(.line(FlowsHarnessFixture.changedTests), in: "mine")
+            case "settings-flows-imported": Task { await importStrictReview() }
+            default: showFlowsDialog()
+            }
             return
         }
         page.show(shot.selection, in: "strict-review")
+        if let file = shot.file { page.open(file: file) }
         model.openMenu = shot.menu
         if let label = shot.rowMenu { Task { await showRowMenu(label) } }
         if state == "settings-flows-rename-line" { Task { await focusField(showing: "release-notes") } }
         if state == "settings-flows-undo" {
             Task { [store] in
-                try? await page.delete(shot.selection, in: "strict-review", flows: store.flows)
+                try? await page.deleteFile(
+                    Self.collect,
+                    of: FlowsHarnessFixture.releaseNotes,
+                    in: "strict-review",
+                    flows: store.flows
+                )
                 // Held as under the pointer: its Undo notice stays for the picture.
                 store.noticeCenter.hold(.settings)
             }
@@ -642,15 +687,15 @@ final class AppScreensHarness {
 
     /// A Flows dialog over Strict review, for the dialog states.
     private func showFlowsDialog() {
-        let dialogs = ["delete", "delete-set", "rename"].map { "settings-flows-" + $0 }
+        let dialogs = ["delete", "delete-group", "rename"].map { "settings-flows-" + $0 }
         guard dialogs.contains(state) else { return }
         let model = screens.settingsModel
         model.flowsPage.show(.line(FlowsHarnessFixture.releaseNotes), in: "strict-review")
         switch state {
         case "settings-flows-delete":
             model.flowsPage.deletingFlow = "strict-review"
-        case "settings-flows-delete-set":
-            model.flowsPage.deletingSet = FlowSetRef(flow: "strict-review", set: "swift")
+        case "settings-flows-delete-group":
+            model.flowsPage.deletingGroup = FlowGroupRef(flow: "strict-review", group: "swift")
         case "settings-flows-rename":
             model.flowsPage.newName = "Strict review"
             model.flowsPage.renamingFlow = "strict-review"

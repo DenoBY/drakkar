@@ -6,18 +6,18 @@ import Testing
 @Suite("Settings › Flows dialogs")
 @MainActor
 struct FlowsDialogTests {
-    @Test("One dialog at a time: Delete flow, Delete set, Rename")
+    @Test("One dialog at a time: Delete flow, Delete group, Rename")
     func order() {
-        let page = FlowsPageState(reservedNames: flowDialect.reservedNames, dialect: flowDialect)
+        let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
         #expect(page.pendingDialog == nil)
         page.renamingFlow = "work"
-        page.deletingSet = FlowSetRef(flow: "work", set: "planning")
+        page.deletingGroup = FlowGroupRef(flow: "work", group: "planning")
         page.deletingFlow = "old"
 
         #expect(page.pendingDialog == .deleteFlow("old"))
         page.close(.deleteFlow("old"))
-        #expect(page.pendingDialog == .deleteSet(FlowSetRef(flow: "work", set: "planning")))
-        page.close(.deleteSet(FlowSetRef(flow: "work", set: "planning")))
+        #expect(page.pendingDialog == .deleteGroup(FlowGroupRef(flow: "work", group: "planning")))
+        page.close(.deleteGroup(FlowGroupRef(flow: "work", group: "planning")))
         #expect(page.pendingDialog == .rename("work"))
         page.close(.rename("work"))
         #expect(page.pendingDialog == nil)
@@ -25,20 +25,20 @@ struct FlowsDialogTests {
 
     @Test("Closing a dialog leaves one of its kind asked for another flow since")
     func closeOnlyItsOwn() {
-        let page = FlowsPageState(reservedNames: flowDialect.reservedNames, dialect: flowDialect)
-        page.deletingSet = FlowSetRef(flow: "work", set: "planning")
-        page.close(.deleteSet(FlowSetRef(flow: "other", set: "planning")))
-        #expect(page.deletingSet?.flow == "work")
+        let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
+        page.deletingGroup = FlowGroupRef(flow: "work", group: "planning")
+        page.close(.deleteGroup(FlowGroupRef(flow: "other", group: "planning")))
+        #expect(page.deletingGroup?.flow == "work")
         page.close(.rename("work"))
-        #expect(page.pendingDialog == .deleteSet(FlowSetRef(flow: "work", set: "planning")))
+        #expect(page.pendingDialog == .deleteGroup(FlowGroupRef(flow: "work", group: "planning")))
     }
 
-    @Test("Delete set keeps the flow it was asked in when the page shows another flow")
-    func deleteSetKeepsFlow() {
-        let page = FlowsPageState(reservedNames: flowDialect.reservedNames, dialect: flowDialect)
+    @Test("Delete group keeps the flow it was asked in when the page shows another flow")
+    func deleteGroupKeepsFlow() {
+        let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
         page.flow = "work"
-        page.deletingSet = FlowSetRef(flow: "work", set: "planning")
+        page.deletingGroup = FlowGroupRef(flow: "work", group: "planning")
         page.show(flow: "other", line: nil)
-        #expect(page.pendingDialog == .deleteSet(FlowSetRef(flow: "work", set: "planning")))
+        #expect(page.pendingDialog == .deleteGroup(FlowGroupRef(flow: "work", group: "planning")))
     }
 }

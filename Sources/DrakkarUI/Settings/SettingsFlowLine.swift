@@ -3,7 +3,7 @@ import DrakkarModel
 import DrakkarState
 import SwiftUI
 
-/// The right of Settings › Flows: what the tree has selected — a line, a file of it, or a set.
+/// The right of Settings › Flows: what the tree has selected — a line or a group.
 struct FlowPane: View {
     var model: SettingsModel
     var ui: FlowsPageUI
@@ -18,20 +18,13 @@ struct FlowPane: View {
             case .line(let id):
                 if let line = ui.actions.line(id, in: flow) {
                     FlowLinePane(model: model, ui: ui, flow: flow, line: line)
-                        .id(paneID(id))
+                        .id("\(flow.slug)/\(paneID(id))")
                 } else {
                     empty
                 }
-            case .file(let id, _):
-                if let line = ui.actions.line(id, in: flow) {
-                    FlowFilePane(model: model, ui: ui, flow: flow, line: line)
-                        .id(paneID(id))
-                } else {
-                    empty
-                }
-            case .set(let id):
-                if let set = flow.group(id) ?? setDraft(id) {
-                    FlowSetPane(model: model, ui: ui, flow: flow, set: set).id(setPaneID(id))
+            case .group(let id, _):
+                if let group = flow.group(id) ?? groupDraft(id) {
+                    FlowGroupPane(model: model, ui: ui, flow: flow, group: group).id("\(flow.slug)/\(groupPaneID(id))")
                 } else {
                     empty
                 }
@@ -48,14 +41,16 @@ struct FlowPane: View {
         return id
     }
 
-    private func setPaneID(_ id: String) -> String {
-        if let draft = state.setDraft, draft.flow == flow.slug, draft.set.id == id { return "set/" + FlowsPage.draftID }
-        return "set/" + id
+    private func groupPaneID(_ id: String) -> String {
+        if let draft = state.groupDraft, draft.flow == flow.slug, draft.group.id == id {
+            return "group/" + FlowsPage.draftID
+        }
+        return "group/" + id
     }
 
-    private func setDraft(_ id: String) -> FlowGroup? {
-        guard let draft = state.setDraft, draft.flow == flow.slug, draft.set.id == id else { return nil }
-        return draft.set
+    private func groupDraft(_ id: String) -> FlowGroup? {
+        guard let draft = state.groupDraft, draft.flow == flow.slug, draft.group.id == id else { return nil }
+        return draft.group
     }
 
     private var empty: some View {
@@ -76,19 +71,26 @@ struct FlowPane: View {
     }
 }
 
-/// The head of the right side: the icon, the name edited in place, and the About under it.
+/// The head of the right side: the icon, the name edited in place with whose the line is after it, and the About under
+/// them.
 struct FlowPaneHead: View {
     var icon: Icon
     var name: String
     var namePlaceholder: String
     var about = ""
     var aboutPlaceholder = ""
+    var owner: Owner?
     var focusesName = false
     /// Why a name can't be saved, `nil` when it can; `nil` saves every name.
     var nameProblem: ((String) -> String?)?
     var rename: (String) -> Void = { _ in }
     var describe: (String) -> Void = { _ in }
     @Environment(\.settingsFonts) private var fonts
+
+    enum Owner {
+        case everyAgent
+        case agent(AgentKind)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: FlowsSettingsMetrics.aboutTop) {
@@ -102,13 +104,30 @@ struct FlowPaneHead: View {
                     focusRequest: focusesName,
                     keyHints: FlowsSettingsMetrics.renameHints,
                     problem: nameProblem,
-                    accessibilityName: "Name"
+                    accessibilityName: "Name",
+                    fitsText: owner != nil
                 ) { rename($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                if let owner { ownerLabel(owner).padding(.leading, DesignTokens.Space.s2) }
+                Spacer(minLength: 0)
             }
             aboutLine
         }
         .padding(FlowsSettingsMetrics.paneHeadInsets)
+    }
+
+    private func ownerLabel(_ owner: Owner) -> some View {
+        HStack(spacing: DesignTokens.Space.s6) {
+            switch owner {
+            case .everyAgent: Text("every agent")
+            case .agent(let agent):
+                Text.agentMark(agent, font: fonts.nsFont(DesignTokens.Text.row))
+                Text(agent.displayName)
+            }
+        }
+        .font(fonts.field)
+        .foregroundStyle(Theme.Color.textMuted.color)
+        .fixedSize()
+        .alignmentGuide(.fieldCenter) { $0[VerticalAlignment.center] }
     }
 
     private var aboutLine: some View {
@@ -137,11 +156,9 @@ struct FlowAllowBox: View {
     }
 }
 
-/// A row of properties: the label on the left, the control and the muted line under it on the right.
+/// A row of properties: the label on the left, the control on the right.
 struct FlowPropertyRow<Control: View>: View {
     var label: String
-    var caption: FlowCaption?
-    var captionColor = Theme.Color.textMuted
     @ViewBuilder var control: Control
     @Environment(\.settingsFonts) private var fonts
 
@@ -152,19 +169,13 @@ struct FlowPropertyRow<Control: View>: View {
                 .foregroundStyle(Theme.Color.textMuted.color)
                 .padding(.top, SettingsMetrics.labelTop)
                 .frame(width: FlowsSettingsMetrics.labelWidth, alignment: .leading)
-            VStack(alignment: .leading, spacing: DesignTokens.Space.s2) {
-                HStack(spacing: FlowsSettingsMetrics.controlGap) {
-                    control
-                }
-                .frame(minHeight: DesignTokens.Size.control, alignment: .leading)
-                .zIndex(1)
-                if let caption {
-                    FlowCaptionText(caption: caption, color: captionColor)
-                }
+            HStack(spacing: FlowsSettingsMetrics.controlGap) {
+                control
             }
+            .frame(minHeight: DesignTokens.Size.control, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        // As tall as its control and caption: the editor under the properties takes what is left.
+        // As tall as its control: the editor under the properties takes what is left.
         .fixedSize(horizontal: false, vertical: true)
     }
 }
@@ -192,8 +203,8 @@ struct FlowProblemLine: View {
     }
 }
 
-/// A selected line: its head, the Allow box while it waits, its properties, over its text unless it has a
-/// folder, whose text is a file in the tree; History and Delete.
+/// A selected line: its head, the Allow box while it waits, what stands in its way, what its file says key by key, over
+/// the tabs with its files themselves; Ask agent to change…, History and Delete.
 private struct FlowLinePane: View {
     var model: SettingsModel
     var ui: FlowsPageUI
@@ -212,6 +223,7 @@ private struct FlowLinePane: View {
                 namePlaceholder: "Name",
                 about: line.about,
                 aboutPlaceholder: "What it does, in one line",
+                owner: line.agent.map { .agent($0) } ?? .everyAgent,
                 focusesName: ui.renaming == .line(line.id),
                 rename: { title in change { $0.title = title } },
                 describe: { about in change { $0.about = about } }
@@ -219,39 +231,23 @@ private struct FlowLinePane: View {
             .onAppear(perform: takeRename)
             .onChange(of: ui.renaming) { _, _ in takeRename() }
             FlowLineAllowBoxes(ui: ui, flows: flows, flow: flow, line: line)
-            ForEach(warnings, id: \.self) { note in
-                KitWarning(text: AttributedString(note)).padding(FlowsSettingsMetrics.allowMargins)
+            ForEach(notes, id: \.self) { note in
+                KitWarning(text: AttributedString(note.text), actionTitle: actionTitle(of: note)) { act(on: note) }
+                    .padding(FlowsSettingsMetrics.allowMargins)
             }
-            // An open list of the fields hangs over the footer.
-            fields.zIndex(1)
-            footer.zIndex(model.openMenu == FlowMenu.history ? 2 : 0)
-        }
-    }
-
-    private var warnings: [String] {
-        let lost = FlowsPage.lostNote(of: line, dialect: flows.dialect)
-        let missing = flows.missingPrograms(of: line.id, in: flow.slug).map { "A script of it can’t run: \($0)." }
-        return [lost].compactMap(\.self) + missing
-    }
-
-    @ViewBuilder private var fields: some View {
-        if line.isFolder {
-            FlowFieldsPane {
-                FlowLineProperties(model: model, ui: ui, flow: flow, line: line)
-            } note: {
-                FlowProblemLine(model: model, id: line.id)
-            }
-        } else {
             FlowFieldsSplit(height: Bindable(state).fieldsHeight) {
-                FlowLineProperties(model: model, ui: ui, flow: flow, line: line)
+                FlowFileFields(fields: FlowFileField.all(of: line))
             } note: {
                 FlowProblemLine(model: model, id: line.id)
             } part: {
                 VStack(spacing: 0) {
                     Theme.Color.borderDivider.color.frame(height: 1)
+                    FlowFileTabs(ui: ui, flow: flow, line: line)
+                    FlowFileNameRow(model: model, ui: ui, flow: flow, line: line)
                     FlowLineEditor(model: model, ui: ui, flow: flow, line: line)
                 }
             }
+            footer.zIndex(model.openMenu == FlowMenu.history ? 2 : 0)
         }
     }
 
@@ -265,10 +261,34 @@ private struct FlowLinePane: View {
         Task { ui.renaming = nil }
     }
 
+    // MARK: - Notes
+
+    private var notes: [FlowLineNote] {
+        FlowsPage.notes(of: line, inFlow: flow.slug, missing: flows.missingPrograms(of: line.id, in: flow.slug))
+    }
+
+    private func actionTitle(of note: FlowLineNote) -> String? {
+        switch note {
+        // A line that waits for Allow turns on only after it, as its checkbox does.
+        case .lost: line.lost == .plugin || flows.isAwaitingApproval(line.id, in: flow.slug) ? nil : "Turn on"
+        case .leftBehind: "Dismiss"
+        case .cannotRun: nil
+        }
+    }
+
+    private func act(on note: FlowLineNote) {
+        switch note {
+        case .lost: change { $0.enabled = true }
+        case .leftBehind: change { $0.leftBehind = nil }
+        case .cannotRun: break
+        }
+    }
+
     // MARK: - Footer
 
     private var footer: some View {
         FlowFooter {
+            KitButton(title: "Ask agent to change…", isEnabled: isSaved) { ui.askAgent(toChange: line, in: flow) }
             KitButton(title: "History", opensMenu: true, isOpen: model.openMenu == FlowMenu.history, isEnabled: isSaved)
             {
                 toggleHistory()
@@ -280,12 +300,12 @@ private struct FlowLinePane: View {
                 opensUp: true
             ) {
                 SettingsMenu(
-                    items: ui.historyItems(),
+                    items: ui.historyItems,
                     width: FlowsSettingsMetrics.historyWidth,
                     leadingSlot: true
                 ) { id in
                     model.openMenu = nil
-                    ui.restoreVersion(id, of: line.id, in: flow.slug)
+                    ui.restoreVersion(id, of: line, in: flow.slug)
                 }
             }
             Spacer(minLength: 0)
@@ -300,37 +320,7 @@ private struct FlowLinePane: View {
         }
         ui.endEditing()
         model.openMenu = FlowMenu.history
-        ui.actions.loadHistory(of: line.id, in: flow.slug)
-    }
-}
-
-/// A file of a line open in the place of its settings: its editor from the top of the panel, under only the Allow box
-/// while the line waits and why the last change failed; History and Delete stand in the menus of the tree.
-private struct FlowFilePane: View {
-    var model: SettingsModel
-    var ui: FlowsPageUI
-    var flow: Flow
-    var line: FlowLine
-
-    private var flows: FlowsStore { model.app.flows }
-    private var isWaiting: Bool {
-        flows.isAwaitingApproval(line.id, in: flow.slug) || flows.request(about: line.id, in: flow.slug) != nil
-    }
-    private var hasProblem: Bool { model.flowsPage.problem?.line == line.id }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if isWaiting || hasProblem {
-                VStack(alignment: .leading, spacing: 0) {
-                    FlowLineAllowBoxes(ui: ui, flows: flows, flow: flow, line: line)
-                    FlowProblemLine(model: model, id: line.id)
-                }
-                .padding(.top, FlowsSettingsMetrics.paneHeadInsets.top)
-                // The caret line's band has the colour of what stands here: on the first line they would run together.
-                Theme.Color.borderDivider.color.frame(height: 1)
-            }
-            FlowLineEditor(model: model, ui: ui, flow: flow, line: line)
-        }
+        ui.actions.loadHistory(of: line, in: flow.slug)
     }
 }
 
@@ -361,7 +351,7 @@ private struct FlowLineAllowBoxes: View {
     }
 }
 
-/// The editor of the selection: the line's own text, or the file of its folder selected.
+/// The editor of the file that shows: the line's own text, or another file of its folder.
 private struct FlowLineEditor: View {
     var model: SettingsModel
     var ui: FlowsPageUI
@@ -377,7 +367,7 @@ private struct FlowLineEditor: View {
                 if let file = line.file(path) {
                     fileEditor(file, at: address)
                 } else {
-                    // Just gone: the page shows the line's settings next.
+                    // Just gone: the page shows the line's first file next.
                     Theme.Color.surfaceTerminal.color
                 }
             } else {
@@ -437,7 +427,7 @@ private struct FlowLineEditor: View {
         guard state.mayOpenLink(to: path, in: line) else { return }
         ui.endEditing()
         model.openMenu = nil
-        state.select(.file(line: line.id, path: path))
+        state.open(file: path)
     }
 
     /// A file the editor can't show: read only, in the words of the Files editor.

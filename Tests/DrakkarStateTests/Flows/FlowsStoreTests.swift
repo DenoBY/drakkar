@@ -22,6 +22,8 @@ final class FakeFlowStore: FlowStore, Sendable {
     private let trash = Mutex<[URL: FlowLineFile]>([:])
     /// What ``history(ofFile:line:in:)`` answers, by the file's path.
     let fileVersions = Mutex<[String: [FlowLineVersion]]>([:])
+    /// The flows Import finds, by their folder.
+    let folders = Mutex<[URL: Flow]>([:])
 
     /// - Parameters:
     ///   - flows: The flows at start; every line counts as approved.
@@ -254,6 +256,19 @@ final class FakeFlowStore: FlowStore, Sendable {
             state.withLock { $0.requests[ref] = nil }
             replace(state.withLock { $0.flows })
         }
+    }
+
+    func exportFlow(_ flow: String, into folder: URL) async throws(FlowStoreError) -> FlowExport {
+        guard state.withLock({ $0.flow(flow) }) != nil else { throw .noSuchFlow(flow) }
+        return FlowExport(folder: folder.appending(path: flow))
+    }
+
+    func importFlow(from folder: URL, avoiding reserved: Set<String>) async throws(FlowStoreError) -> FlowImport {
+        guard let flow = folders.withLock({ $0[folder] }) else {
+            throw .notImportable(reason: "the folder has no flow.json, so it is not a flow")
+        }
+        replace(state.withLock { $0.flows } + [flow])
+        return FlowImport(slug: flow.slug, leftOut: ["opencode"])
     }
 
     @discardableResult
@@ -659,8 +674,8 @@ struct FlowsStoreTests {
         )
     }
 
-    @Test("A session gets no Always rule of a set that is off, nor of a set the flow does not have")
-    func sessionContextSkipsSetOff() async throws {
+    @Test("A session gets no Always rule of a group that is off, nor of a group the flow does not have")
+    func sessionContextSkipsGroupOff() async throws {
         var flow = Flow(slug: "default", name: "Default", lines: [Self.rule])
         flow.groups = [FlowGroup(id: "planning", name: "Planning", enabled: false)]
         flow.lines.append(.rule("plan-first", "Plan first", group: "planning", "Plan first."))
@@ -713,8 +728,8 @@ struct FlowsStoreTests {
         #expect(flows.isAwaitingApproval(Self.check.id, in: "default"))
     }
 
-    @Test("Undo of a deleted set puts it back with its lines, each switched as it was")
-    func undoSet() async throws {
+    @Test("Undo of a deleted group puts it back with its lines, each switched as it was")
+    func undoGroup() async throws {
         var flow = Flow(slug: "default", name: "Default", lines: [Self.rule])
         flow.groups = [
             FlowGroup(id: "review", name: "Review"), FlowGroup(id: "planning", name: "Planning", enabled: false),

@@ -33,7 +33,7 @@ struct SettingsFlowsPage: View {
                 HStack(spacing: 0) {
                     FlowTreeView(model: model, ui: ui, flow: flow)
                         .frame(width: state.treeWidth)
-                        .zIndex(model.openMenu == FlowMenu.add ? 1 : 0)
+                        .zIndex([FlowMenu.add, FlowMenu.agents].contains(model.openMenu) ? 1 : 0)
                     // A tall Allow box pushes the footer off the bottom, not the name off the top.
                     FlowPane(model: model, ui: ui, flow: flow)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -61,9 +61,6 @@ struct SettingsFlowsPage: View {
         )
         .onAppear(perform: selectFirstIfNone)
         .onChange(of: ui.shownFlow?.slug) { _, _ in selectFirstIfNone() }
-        .onChange(of: ui.shownFlow.map(state.isOpenFileGone) == true, initial: true) { _, isGone in
-            if isGone, let flow = ui.shownFlow { state.closeOpenFileIfGone(in: flow) }
-        }
     }
 
     private var isHeadMenuOpen: Bool {
@@ -92,17 +89,17 @@ struct SettingsFlowsPage: View {
             let row = state.rowToDelete(among: state.tree(of: flow, flows: flows), in: flow.slug)
         else { return }
         // An open menu is about its own row, which a right click on the selected row may leave unlit.
-        if let menu = ui.contextMenu, model.openMenu == contextMenuID(menu.target), menu.selection != row { return }
+        if let menu = ui.contextMenu, model.openMenu == menu.target.menu, menu.target.row != row.key { return }
         ui.delete(row, in: flow.slug)
     }
 
     // MARK: - Menu at the pointer
 
     @ViewBuilder private var contextMenu: some View {
-        if let menu = ui.contextMenu, let flow = ui.shownFlow, model.openMenu == contextMenuID(menu.target) {
+        if let menu = ui.contextMenu, let flow = ui.shownFlow, model.openMenu == menu.target.menu {
             SettingsContextMenuPlacement(point: menu.point) {
                 SettingsMenu(
-                    items: contextItems(of: menu.target, in: flow),
+                    items: Self.contextItems(menu.target, in: flow, agents: flows.sectionAgents(of: flow)),
                     width: contextWidth(menu.target),
                     leadingSlot: true,
                     submenuWidth: FlowsSettingsMetrics.addMenuWidth
@@ -126,45 +123,28 @@ struct SettingsFlowsPage: View {
         return CGSize(width: max(edge, x), height: y)
     }
 
-    private func contextMenuID(_ target: FlowContextMenu.Target) -> String {
-        switch target {
-        case .line: FlowMenu.lineContext
-        case .set: FlowMenu.setContext
-        case .folder: FlowMenu.folderContext
-        case .file: FlowMenu.fileContext
-        case .history: FlowMenu.fileHistory
-        }
-    }
-
     private func contextWidth(_ target: FlowContextMenu.Target) -> CGFloat {
         switch target {
         case .line: FlowsSettingsMetrics.lineMenuWidth
-        case .set: FlowsSettingsMetrics.setMenuWidth
-        case .folder, .file: FlowsSettingsMetrics.fileMenuWidth
-        case .history: FlowsSettingsMetrics.historyWidth
+        case .group: FlowsSettingsMetrics.groupMenuWidth
+        case .file: FlowsSettingsMetrics.fileMenuWidth
         }
-    }
-
-    private func contextItems(of target: FlowContextMenu.Target, in flow: Flow) -> [SettingsMenuItem] {
-        guard case .history(let line, let path) = target else {
-            return Self.contextItems(target, in: flow)
-        }
-        return ui.historyItems(file: FlowsPage.isMainFile(path, of: line) ? nil : path)
     }
 
     /// The items of the menu of `target`: an action is called the same in every menu, with `…` only
     /// where it asks for more.
-    static func contextItems(_ target: FlowContextMenu.Target, in flow: Flow) -> [SettingsMenuItem] {
+    static func contextItems(
+        _ target: FlowContextMenu.Target,
+        in flow: Flow,
+        agents: [AgentKind]
+    ) -> [SettingsMenuItem] {
         switch target {
         case .line(let id):
-            return newFileItems(of: flow.line(id)) + [
-                SettingsMenuItem(
-                    id: "rename",
-                    label: "Rename",
-                    startsSection: flow.line(id)?.isFolder == true,
-                    icon: .pencil
-                ),
+            let line = flow.line(id)
+            return (line?.isFolder == true ? [newFileItem] : []) + [
+                SettingsMenuItem(id: "rename", label: "Rename", startsSection: line?.isFolder == true, icon: .pencil),
                 SettingsMenuItem(id: "duplicate", label: "Duplicate", key: "⌘D", icon: .copy),
+                SettingsMenuItem(id: "group", label: "Group", icon: .folder, submenu: groupItems(of: line, in: flow)),
                 SettingsMenuItem(id: "reveal", label: "Reveal in Finder", icon: .reveal),
                 SettingsMenuItem(
                     id: "delete",
@@ -175,37 +155,23 @@ struct SettingsFlowsPage: View {
                     icon: .trash
                 ),
             ]
-        case .set(let id):
+        case .group(let id):
             let name = flow.group(id)?.name ?? ""
             return [
                 SettingsMenuItem(id: "rename", label: "Rename", icon: .pencil),
                 SettingsMenuItem(
                     id: "add",
-                    label: "Add to \(name.isEmpty ? "the set" : name)",
+                    label: "Add to \(name.isEmpty ? "the group" : name)",
                     icon: .plus,
-                    submenu: FlowAddMenu.items(header: nil, withSet: false).map { item in
+                    submenu: FlowAddMenu.items(agents: agents).map { item in
                         var item = item
-                        item.id = addInSetPrefix + item.id
+                        item.id = addInGroupPrefix + item.id
                         return item
                     }
                 ),
-                SettingsMenuItem(
-                    id: "delete",
-                    label: "Delete set",
-                    note: "lines stay",
-                    isDanger: true,
-                    startsSection: true,
-                    icon: .trash
-                ),
-                SettingsMenuItem(
-                    id: "deleteAll",
-                    label: "Delete set and its lines…",
-                    isDanger: true,
-                    icon: .trash
-                ),
+                SettingsMenuItem(id: "ungroup", label: "Ungroup", note: "lines stay", startsSection: true),
+                SettingsMenuItem(id: "deleteAll", label: "Delete group and its lines…", isDanger: true, icon: .trash),
             ]
-        case .folder:
-            return [newFileItem, SettingsMenuItem(id: "reveal", label: "Reveal in Finder", icon: .reveal)]
         case .file(let line, let path):
             let isMain = FlowsPage.isMainFile(path, of: line)
             let note =
@@ -221,7 +187,6 @@ struct SettingsFlowsPage: View {
                     startsSection: true,
                     icon: .pencil
                 ),
-                SettingsMenuItem(id: "history", label: "History", icon: .history),
                 SettingsMenuItem(id: "reveal", label: "Reveal in Finder", icon: .reveal),
                 SettingsMenuItem(
                     id: "delete",
@@ -233,16 +198,19 @@ struct SettingsFlowsPage: View {
                     icon: .trash
                 ),
             ]
-        case .history:
-            return []
         }
     }
 
     private static let newFileItem = SettingsMenuItem(id: "newFile", label: "New file", icon: .newFile)
+    /// The start of the id of an item of Group in a line's menu; the rest is the group's id, empty for none.
+    private static let groupPrefix = "group:"
+    private static let newGroup = "newGroup"
 
-    /// `New file` for a line with a folder of its own.
-    private static func newFileItems(of line: FlowLine?) -> [SettingsMenuItem] {
-        line?.isFolder == true ? [newFileItem] : []
+    private static func groupItems(of line: FlowLine?, in flow: Flow) -> [SettingsMenuItem] {
+        let current = line?.group.flatMap(flow.group(_:))?.id
+        return [SettingsMenuItem(id: groupPrefix, label: "None", isCurrent: current == nil)]
+            + flow.groups.map { SettingsMenuItem(id: groupPrefix + $0.id, label: $0.name, isCurrent: $0.id == current) }
+            + [SettingsMenuItem(id: newGroup, label: "New group…", startsSection: true, icon: .plus)]
     }
 
     private func pickContext(_ id: String, _ menu: FlowContextMenu, in flow: Flow) {
@@ -250,12 +218,8 @@ struct SettingsFlowsPage: View {
         ui.contextMenu = nil
         switch menu.target {
         case .line(let line): pickLine(id, line, in: flow)
-        case .set(let set): pickSet(id, set, in: flow)
-        case .folder(let line, let path): pickFolder(id, path, of: line, in: flow)
-        case .file(let line, let path) where id == "history":
-            openHistory(ofFile: path, line: line, at: menu.point, in: flow)
+        case .group(let group): pickGroup(id, group, in: flow)
         case .file(let line, let path): pickFile(id, path, of: line, in: flow)
-        case .history(let line, let path): ui.restoreVersion(id, ofFile: path, line: line, in: flow.slug)
         }
     }
 
@@ -268,51 +232,42 @@ struct SettingsFlowsPage: View {
         case "duplicate": ui.actions.duplicate(line, in: flow.slug)
         case "reveal": ui.reveal(.line(line), in: flow)
         case "delete": ui.delete(.line(line), in: flow.slug)
-        default: break
+        case Self.newGroup:
+            state.addGroup(to: flow.slug, moving: line)
+            ui.renaming = state.selection
+        default:
+            guard id.hasPrefix(Self.groupPrefix) else { return }
+            let group = String(id.dropFirst(Self.groupPrefix.count))
+            ui.actions.move(line, toGroup: group.isEmpty ? nil : group, in: flow.slug)
         }
     }
 
-    /// The start of the id of an item of Add to in a set's menu; the rest is the id of the item of + Add.
-    private static let addInSetPrefix = "add:"
+    /// The start of the id of an item of Add to in a group's menu; the rest is the id of the item of + Add.
+    private static let addInGroupPrefix = "add:"
 
-    /// Adds what item `id` of Add to in a set's menu names into that set.
+    /// Adds what item `id` of Add to in a group's menu names into that group.
     ///
     /// - Parameters:
-    ///   - id: The item picked in the set's menu.
-    ///   - set: The set the menu is of.
+    ///   - id: The item picked in the group's menu.
+    ///   - group: The group the menu is of.
     ///   - flow: The slug of the flow.
     ///   - state: The page, which keeps the new line until it is named.
     /// - Returns: The new row, whose name takes the keyboard; `nil` for an item not of Add to.
-    static func addInSet(_ id: String, _ set: String, of flow: String, state: FlowsPageState) -> FlowSelection? {
-        guard id.hasPrefix(addInSetPrefix) else { return nil }
-        return FlowAddMenu.add(String(id.dropFirst(addInSetPrefix.count)), into: set, of: flow, state: state)
+    static func addInGroup(_ id: String, _ group: String, of flow: String, state: FlowsPageState) -> FlowSelection? {
+        guard id.hasPrefix(addInGroupPrefix) else { return nil }
+        return FlowAddMenu.add(String(id.dropFirst(addInGroupPrefix.count)), into: group, of: flow, state: state)
     }
 
-    private func pickSet(_ id: String, _ set: String, in flow: Flow) {
-        if let row = Self.addInSet(id, set, of: flow.slug, state: state) {
+    private func pickGroup(_ id: String, _ group: String, in flow: Flow) {
+        if let row = Self.addInGroup(id, group, of: flow.slug, state: state) {
             ui.renaming = row
             return
         }
         switch id {
-        case "rename": ui.renaming = .set(set)
-        case "delete": ui.delete(.set(set), in: flow.slug)
-        case "deleteAll": state.deletingSet = FlowSetRef(flow: flow.slug, set: set)
-        default: break
-        }
-    }
-
-    /// Opens the earlier versions of a file where its menu stood; the row showed the file as its menu opened.
-    private func openHistory(ofFile path: String, line: String, at point: CGPoint, in flow: Flow) {
-        ui.endEditing()
-        ui.actions.loadHistory(of: line, file: FlowsPage.isMainFile(path, of: line) ? nil : path, in: flow.slug)
-        ui.contextMenu = FlowContextMenu(target: .history(line: line, path: path), point: point)
-        model.openMenu = FlowMenu.fileHistory
-    }
-
-    private func pickFolder(_ id: String, _ path: String, of line: String, in flow: Flow) {
-        switch id {
-        case "newFile": state.startFileNaming(line: line, in: flow.slug, folder: path)
-        case "reveal": ui.reveal(.file(line: line, path: path), in: flow)
+        // The right click selected its row.
+        case "rename": ui.renaming = state.selection
+        case "ungroup": ui.delete(.group(group, in: nil), in: flow.slug)
+        case "deleteAll": state.deletingGroup = FlowGroupRef(flow: flow.slug, group: group)
         default: break
         }
     }
@@ -321,8 +276,8 @@ struct SettingsFlowsPage: View {
         switch id {
         case "newFile": state.startFileNaming(line: line, in: flow.slug, folder: FolderTreeNode.folder(of: path))
         case "rename": state.startFileNaming(line: line, in: flow.slug, path: path)
-        case "reveal": ui.reveal(.file(line: line, path: path), in: flow)
-        case "delete": ui.delete(.file(line: line, path: path), in: flow.slug)
+        case "reveal": ui.reveal(file: path, of: line, in: flow)
+        case "delete": ui.deleteFile(path, of: line, in: flow.slug)
         default: break
         }
     }
@@ -351,8 +306,8 @@ private struct FlowsPageHead: View {
             // The flow select's menus hang over the words under it.
             .zIndex(1)
             Text(
-                "How the agent works in a project: what it always keeps in mind, who it hands work to, what must pass "
-                    + "before it finishes. Each project starts the agent with one flow."
+                "A folder with rules, skills and each agent's own files. Drakkar gives an agent the shared part and its "
+                    + "own."
             )
             .font(fonts.field)
             .foregroundStyle(Theme.Color.textMuted.color)
@@ -456,7 +411,8 @@ private struct FlowsPageHead: View {
             )
         }
         items.append(SettingsMenuItem(id: "new", label: "New flow", startsSection: true, icon: .plus))
-        guard let flow else { return items }
+        let importItem = SettingsMenuItem(id: "import", label: "Import…")
+        guard let flow else { return items + [importItem] }
         items += [
             SettingsMenuItem(id: "head", label: flow.name, startsSection: true, isHeader: true),
             SettingsMenuItem(
@@ -473,12 +429,16 @@ private struct FlowsPageHead: View {
                 isEnabled: !isDefault,
                 icon: .star
             ),
+            SettingsMenuItem(id: "export", label: "Export…", startsSection: true, icon: .upload),
+            importItem,
+            SettingsMenuItem(id: "reveal", label: "Show in Finder", icon: .reveal),
             SettingsMenuItem(
                 id: "delete",
                 label: isDefault ? "Delete" : "Delete…",
                 note: isDefault ? "the default flow" : nil,
                 isEnabled: !isDefault,
                 isDanger: true,
+                startsSection: true,
                 icon: .trash
             ),
         ]
@@ -495,6 +455,7 @@ private struct FlowsPageHead: View {
         }
         switch id {
         case "new": newFlow()
+        case "import": ui.importFlow()
         default: if let flow { act(id, on: flow) }
         }
     }
@@ -515,6 +476,10 @@ private struct FlowsPageHead: View {
             }
         case "default":
             Task { [flows] in await flows.setDefaultFlow(flow.slug) }
+        case "export":
+            ui.exportFlow(flow)
+        case "reveal":
+            if let folder = model.flowsFolder { model.reveal(folder.appending(path: flow.slug)) }
         case "delete":
             state.deletingFlow = flow.slug
         default:
@@ -543,7 +508,7 @@ private struct FlowsPageHead: View {
     // MARK: - Notes
 
     @ViewBuilder private func notes(_ flow: Flow) -> some View {
-        if let note = state.importNote, note.flow == flow.slug {
+        if let note = state.flowNote, note.flow == flow.slug {
             Text(note.text)
                 .font(fonts.small)
                 .foregroundStyle((note.isProblem ? Theme.Color.statusError : Theme.Color.textMuted).color)

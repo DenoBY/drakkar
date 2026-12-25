@@ -19,7 +19,7 @@ package enum LogCategory: String, Sendable, CaseIterable {
     case sessions
     /// The hook server, MCP, the agents' hooks and status lines.
     case hooks
-    /// Flows, their sets, approvals and plugins.
+    /// Flows, their groups, approvals and plugins.
     case flows
     /// Automations, the Inbox, connections and their secrets.
     case automations

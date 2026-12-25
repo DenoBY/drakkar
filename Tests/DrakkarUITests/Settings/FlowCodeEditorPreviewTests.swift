@@ -567,26 +567,26 @@ struct FlowCodeEditorPageTests {
         ]
     )
 
-    private static func blank(_ addition: FlowAddition) -> FlowLine {
-        FlowsPage.blank(addition, agent: .claude, name: "l")
+    private static func blank(_ kind: FlowPlace.Kind) -> FlowLine {
+        FlowsPage.blank(FlowAddition(agent: kind.isShared ? nil : .claude, kind: kind))
     }
 
     @Test(
         "A line's own text has the preview when it reads as prose, its header left off the page",
         arguments: [
-            (FlowAddition.rule, true, false), (.skill, true, true), (.subagent, true, true), (.hook, false, false),
+            (FlowPlace.Kind.rule, true, false), (.skill, true, true), (.subagent, true, true), (.hook, false, false),
         ]
     )
-    func linesByKind(addition: FlowAddition, hasPreview: Bool, hidesHeader: Bool) {
-        let preview = linePreview(Self.blank(addition))
+    func linesByKind(kind: FlowPlace.Kind, hasPreview: Bool, hidesHeader: Bool) {
+        let preview = linePreview(Self.blank(kind))
         #expect((preview != nil) == hasPreview)
         #expect((preview?.hidesHeader ?? false) == hidesHeader)
     }
 
     @Test("A rule and a subagent reach no file: no list, no read; a skill's own text lists its folder")
     func foldersOfLines() async {
-        for addition in [FlowAddition.rule, .subagent] {
-            let preview = linePreview(Self.blank(addition))
+        for kind in [FlowPlace.Kind.rule, .subagent] {
+            let preview = linePreview(Self.blank(kind))
             #expect(preview != nil)
             #expect(preview?.location.files == nil)
             #expect(preview?.read == nil)
@@ -674,8 +674,8 @@ struct FlowCodeEditorPageTests {
 
     @Test("A new line keeps no mode under the id all new lines share, and keeps its editor as it gets its name")
     func draftLine() throws {
-        let state = FlowsPageState(reservedNames: [], dialect: ClaudeFlowDialect())
-        state.add(.rule, to: "f")
+        let state = FlowsPageState(reservedNames: [])
+        state.add(FlowAddition(agent: nil, kind: .rule), to: "f")
         let flow = Flow(slug: "f", name: "F", lines: [])
         let draft = try #require(state.draft)
         let opened = try #require(state.editorAddress(in: flow))
@@ -709,7 +709,7 @@ struct FlowCodeEditorPageTests {
 
     @Test("A link in a Flows skill opens a file of the same skill; not a missing one, nor while a name is typed")
     func flowsLinks() {
-        let state = FlowsPageState(reservedNames: [], dialect: ClaudeFlowDialect())
+        let state = FlowsPageState(reservedNames: [])
         let line = Self.skill
         #expect(state.mayOpenLink(to: "guide.md", in: line))
         #expect(state.mayOpenLink(to: "SKILL.md", in: line))

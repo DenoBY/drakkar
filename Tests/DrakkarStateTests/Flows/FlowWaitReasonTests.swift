@@ -66,11 +66,9 @@ struct FlowWaitReasonTests {
         let rows = added(gate)
         #expect(rows.allSatisfy { $0.group == .added })
         #expect(
-            rows.map(\.text).prefix(3) == [
-                "hook.json\n" + gate.text, "check.sh (executable)\n#!/bin/sh\nexit 2\n", "words.txt\na\n",
-            ]
+            rows.map(\.text).prefix(2) == ["check.sh (executable)\n#!/bin/sh\nexit 2\n", "words.txt\na\n"]
         )
-        #expect(rows.count == 4 && rows[3].text.hasPrefix("z.bin\n2 bytes, not text: "))
-        #expect(rows[0].text.contains("~/elsewhere.sh"))
+        #expect(rows.count == 4 && rows[2].text.hasPrefix("z.bin\n2 bytes, not text: "))
+        #expect(rows[3].text == "hook.json\n" + gate.text && gate.text.contains("~/elsewhere.sh"))
     }
 }

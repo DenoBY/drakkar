@@ -3,7 +3,8 @@ import DrakkarModel
 import DrakkarState
 import SwiftUI
 
-/// The tree of a flow on the left of Settings › Flows: sets with their lines, then the lines in no set; `+ Add ▾` at the bottom; its right edge drags its width.
+/// The tree of a flow on the left of Settings › Flows: what every agent gets, then a section of each agent, its lines
+/// over its groups; `+ Add ▾` at the bottom, beside it which agent's section shows; its right edge drags its width.
 struct FlowTreeView: View {
     var model: SettingsModel
     var ui: FlowsPageUI
@@ -18,15 +19,11 @@ struct FlowTreeView: View {
             ScrollViewReader { scroller in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
-                        ForEach(rows, id: \.id) { row in
-                            Group {
-                                if let naming = row.naming {
-                                    FlowTreeNameRow(model: model, ui: ui, flow: flow, naming: naming, row: row)
-                                } else {
-                                    FlowTreeRow(model: model, ui: ui, flow: flow, row: row)
-                                }
+                        ForEach(sections) { section in
+                            FlowTreeHeader(section: section, isFirst: section.id == sections.first?.id)
+                            ForEach(rows(of: section), id: \.node.id) { row in
+                                FlowTreeRow(model: model, ui: ui, flow: flow, row: row).id(row.node.id)
                             }
-                            .id(row.id)
                         }
                     }
                     .padding(FlowsSettingsMetrics.treeInsets)
@@ -37,9 +34,6 @@ struct FlowTreeView: View {
                     guard let selection else { return }
                     scroller.scrollTo(selection.key)
                 }
-                .onChange(of: state.folderCursor) { _, row in
-                    if let row { scroller.scrollTo(row) }
-                }
                 .onAppear {
                     guard let selection = state.selection else { return }
                     // After the first layout, which has no rows to scroll to yet.
@@ -49,53 +43,26 @@ struct FlowTreeView: View {
             FlowFooter {
                 addButton
                 Spacer(minLength: 0)
+                if agents.count > 1 { filterButton }
             }
         }
         // The divider is drawn under the rows, so + Add's menu, wider than the tree, covers it.
         .background(alignment: .trailing) { Theme.Color.borderDivider.color.frame(width: 1) }
         .background(Theme.Color.surfaceSidebar.color)
         .overlay(alignment: .trailing) {
-            if model.openMenu != FlowMenu.add { grip }
+            if ![FlowMenu.add, FlowMenu.agents].contains(model.openMenu) { grip }
         }
         .treeKeys(isActive: model.openMenu == nil && !model.isDialogShown) { key in
-            state.press(key, among: rows, in: flow.slug)
-        }
-        // The row it stood on went: collapsed under another, or gone from the flow.
-        .onChange(of: isFolderCursorGone, initial: true) { _, isGone in
-            if isGone { state.folderCursor = nil }
+            state.press(key, among: sections.flatMap(rows), in: flow.slug)
         }
     }
 
-    private var isFolderCursorGone: Bool {
-        guard let cursor = state.folderCursor else { return false }
-        return !rows.contains { $0.id == cursor }
-    }
+    private var agents: [AgentKind] { model.app.flows.sectionAgents(of: flow) }
 
-    private var rows: [FlowTreeRowModel] {
-        FlowTreeRowModel.rows(
-            of: state.tree(of: flow, flows: model.app.flows),
-            isExpanded: { state.isExpanded($0, in: flow.slug) },
-            renaming: renaming,
-            newFile: newFile
-        )
-    }
+    private var sections: [FlowTreeSection] { state.tree(of: flow, flows: model.app.flows) }
 
-    /// The name typed for the file of `node`.
-    private func renaming(_ node: FlowTreeNode) -> FlowFileNaming? {
-        guard case .file(let line, let path) = node.item, let naming = state.fileNaming, naming.flow == flow.slug,
-            naming.line == line.id, naming.path == path
-        else { return nil }
-        return naming
-    }
-
-    /// The name typed for a new file right under `node`, a line with a folder, or a folder of it.
-    private func newFile(under node: FlowTreeNode) -> FlowFileNaming? {
-        guard let naming = state.fileNaming, naming.flow == flow.slug, naming.path == nil else { return nil }
-        switch node.item {
-        case .line(let line): return naming.line == line.id && naming.folder.isEmpty ? naming : nil
-        case .folder(let line, let path): return naming.line == line.id && naming.folder == path ? naming : nil
-        default: return nil
-        }
+    private func rows(of section: FlowTreeSection) -> [FlowTreeRowModel] {
+        FlowTreeRowModel.rows(of: section.rows) { state.isExpanded($0, in: flow.slug) }
     }
 
     private var grip: some View {
@@ -136,17 +103,52 @@ struct FlowTreeView: View {
             below: Metrics.dialogButtonHeight,
             opensUp: true
         ) {
-            SettingsMenu(items: addItems, width: FlowsSettingsMetrics.addMenuWidth, leadingSlot: true, pick: add)
+            SettingsMenu(
+                items: FlowAddMenu.items(agents: agents) + [FlowAddMenu.group],
+                width: FlowsSettingsMetrics.addMenuWidth,
+                leadingSlot: true,
+                pick: add
+            )
         }
         .id(SettingsKey.flowLines.rawValue)
     }
 
-    private var addItems: [SettingsMenuItem] {
-        let name = flow.name.isEmpty ? flow.slug : flow.name
-        return FlowAddMenu.items(
-            header: "Add to \(name)",
-            withSet: true
-        )
+    private static let allAgents = "all"
+
+    /// Which agent's section shows beside Shared: together, all that agent gets.
+    private var filterButton: some View {
+        KitButton(
+            title: state.agentFilter?.displayName ?? "All agents",
+            style: .plain,
+            size: .small,
+            opensMenu: true,
+            isOpen: model.openMenu == FlowMenu.agents
+        ) {
+            ui.endEditing()
+            model.openMenu = model.openMenu == FlowMenu.agents ? nil : FlowMenu.agents
+        }
+        .settingsMenu(
+            isOpen: model.openMenu == FlowMenu.agents,
+            alignment: .bottomTrailing,
+            below: DesignTokens.Size.s24,
+            opensUp: true
+        ) {
+            SettingsMenu(items: filterItems, width: FlowsSettingsMetrics.agentsMenuWidth, leadingSlot: true) { id in
+                model.openMenu = nil
+                state.filter(by: agents.first { $0.rawValue == id }, in: flow, flows: model.app.flows)
+            }
+        }
+    }
+
+    private var filterItems: [SettingsMenuItem] {
+        [SettingsMenuItem(id: Self.allAgents, label: "All agents", isCurrent: state.agentFilter == nil)]
+            + agents.map { agent in
+                SettingsMenuItem(
+                    id: agent.rawValue,
+                    label: agent.displayName,
+                    isCurrent: state.agentFilter == agent
+                )
+            }
     }
 
     private func add(_ id: String) {
@@ -156,160 +158,110 @@ struct FlowTreeView: View {
 
     /// Adds what item `id` of + Add names at the top level of a flow, whatever the tree has selected.
     ///
-    /// A set's own menu adds into the set.
+    /// A group's own menu adds into the group.
     ///
     /// - Parameters:
     ///   - id: The item picked.
     ///   - flow: The slug of the flow.
-    ///   - state: The page, which keeps the new line or set until it is named.
+    ///   - state: The page, which keeps the new line or group until it is named.
     /// - Returns: The new row, whose name takes the keyboard; `nil` for an item that adds nothing.
     static func add(_ id: String, to flow: String, state: FlowsPageState) -> FlowSelection? {
         FlowAddMenu.add(id, into: nil, of: flow, state: state)
     }
 }
 
-/// The items of + Add and of Add to in a set's menu, and what picking one of them adds.
+/// The items of + Add and of Add to in a group's menu, and what picking one of them adds.
 enum FlowAddMenu {
-    private static let setItem = "set"
+    static let group = SettingsMenuItem(id: "group", label: "Group", startsSection: true, icon: .folder)
 
-    /// The items of the menu: a line of each kind, then Set.
-    ///
-    /// - Parameters:
-    ///   - header: The caps heading over the items; `nil` for none.
-    ///   - withSet: Whether Set ends the menu; a set's menu leaves it out, as sets hold no sets.
-    /// - Returns: The items, top to bottom.
-    static func items(header: String?, withSet: Bool) -> [SettingsMenuItem] {
-        let head = header.map { [SettingsMenuItem(id: "head", label: $0, isHeader: true)] } ?? []
-        let kinds = FlowAddition.allCases.enumerated().map { index, addition in
-            SettingsMenuItem(id: "\(index)", label: addition.label, icon: FlowIcon.of(addition.kind))
+    /// A line of each kind under the name of the section it goes to: Shared, then each of `agents`.
+    static func items(agents: [AgentKind]) -> [SettingsMenuItem] {
+        ([nil] + agents.map(Optional.some)).enumerated().flatMap { index, agent in
+            let title = FlowsPage.sectionTitle(agent)
+            let head = SettingsMenuItem(id: "head/\(title)", label: title, startsSection: index > 0, isHeader: true)
+            return [head]
+                + FlowAddition.all(of: agent).map { addition in
+                    SettingsMenuItem(id: id(of: addition), label: addition.label, icon: FlowIcon.of(addition.kind))
+                }
         }
-        let set = SettingsMenuItem(id: setItem, label: "Set", startsSection: true, icon: .folder)
-        return head + kinds + (withSet ? [set] : [])
     }
 
-    /// Adds what item `id` of the menu names to a flow: a new line, or a new set at the top level.
+    private static func id(of addition: FlowAddition) -> String {
+        FlowPlace.folder(of: addition.kind, for: addition.agent)
+    }
+
+    /// Adds what item `id` of the menu names to a flow: a new line, or a new group.
     ///
     /// - Parameters:
     ///   - id: The item picked.
-    ///   - set: The set a new line goes into; `nil` for the top level.
+    ///   - group: The group a new line goes into; `nil` for none.
     ///   - flow: The slug of the flow.
-    ///   - state: The page, which keeps the new line or set until it is named.
+    ///   - state: The page, which keeps the new line or group until it is named.
     /// - Returns: The new row, whose name takes the keyboard; `nil` for an item that adds nothing.
-    static func add(_ id: String, into set: String?, of flow: String, state: FlowsPageState) -> FlowSelection? {
-        if id == setItem {
-            state.addSet(to: flow)
-            return .set(FlowsPage.draftID)
+    static func add(_ id: String, into group: String?, of flow: String, state: FlowsPageState) -> FlowSelection? {
+        if id == Self.group.id {
+            state.addGroup(to: flow)
+            return state.selection
         }
-        guard let index = Int(id), FlowAddition.allCases.indices.contains(index) else { return nil }
-        state.add(FlowAddition.allCases[index], to: flow, set: set)
+        let additions = ([nil] + AgentKind.agents.map(Optional.some)).flatMap(FlowAddition.all)
+        guard let addition = additions.first(where: { Self.id(of: $0) == id }) else { return nil }
+        state.add(addition, to: flow, group: group)
         return state.selection
+    }
+}
+
+private struct FlowTreeHeader: View {
+    var section: FlowTreeSection
+    var isFirst: Bool
+    @Environment(\.settingsFonts) private var fonts
+
+    var body: some View {
+        HStack(spacing: DesignTokens.Space.s6) {
+            if let agent = section.agent { Text.agentMark(agent, font: fonts.nsFont(DesignTokens.Text.row)) }
+            Text(section.title.uppercased())
+                .font(fonts.caps)
+                .tracking(DesignTokens.Text.labelCaps.kern)
+                .foregroundStyle(Theme.Color.textMuted.color)
+            Spacer(minLength: DesignTokens.Space.s8)
+            Text(section.folders)
+                .font(fonts.monoSmall)
+                .foregroundStyle(Theme.Color.textMuted.color)
+        }
+        .lineLimit(1)
+        .padding(.leading, FlowsSettingsMetrics.rowLeading)
+        .padding(.trailing, FlowsSettingsMetrics.rowTrailing)
+        .padding(.top, isFirst ? DesignTokens.Space.s2 : DesignTokens.Space.s12)
+        .padding(.bottom, DesignTokens.Space.s4)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
     }
 }
 
 /// A row of the tree with where it stands.
 struct FlowTreeRowModel {
-    enum Place {
-        /// A set or line, `level` steps in.
-        case row
-        /// A file or folder of a line's folder, as the rows of the Files tree.
-        case file
-    }
-
     var node: FlowTreeNode
     var level: Int
-    var place: Place
-    /// How many folders of the line a ``Place/file`` lies in.
-    var depth = 0
-    /// The name typed in the row: of its file, or of a new file under `node`.
-    var naming: FlowFileNaming?
-    /// How many rows it lies under, on whatever place it stands.
-    var nesting = 0
     /// Whether it shows the rows under it.
     var isExpanded = false
 
-    var id: String {
-        if isNewName { return "new/\(node.id)" }
-        return node.id
-    }
-
-    /// True for the field of a new file's name, which `node` only tells the place of.
-    var isNewName: Bool {
-        naming != nil && naming?.path == nil
-    }
-
     /// The row as the keys of the tree see it.
     var keyNode: TreeNode {
-        TreeNode(depth: nesting, isFolder: !node.children.isEmpty, isExpanded: isExpanded)
+        TreeNode(depth: level, isFolder: !node.children.isEmpty, isExpanded: isExpanded)
     }
 
-    /// Collects the rows of a tree.
-    ///
-    /// A type of its own: a local function capturing the closures doesn't build in release.
-    private struct RowWalk {
-        let isExpanded: (FlowTreeNode) -> Bool
-        let renaming: (FlowTreeNode) -> FlowFileNaming?
-        let newFile: (FlowTreeNode) -> FlowFileNaming?
-        var shown: [FlowTreeRowModel] = []
-
-        mutating func add(_ node: FlowTreeNode, nesting: Int, level: Int, place: Place, depth: Int) {
-            let expanded = !node.children.isEmpty && isExpanded(node)
-            shown.append(
-                FlowTreeRowModel(
-                    node: node,
-                    level: level,
-                    place: place,
-                    depth: depth,
-                    naming: renaming(node),
-                    nesting: nesting,
-                    isExpanded: expanded
-                )
-            )
-            guard expanded else { return }
-            let inner = node.isFolder ? depth + 1 : 0
-            let new = newFile(node).map {
-                FlowTreeRowModel(node: node, level: level, place: .file, depth: inner, naming: $0)
-            }
-            if node.isFolder, let new { shown.append(new) }
-            for (index, child) in node.children.enumerated() {
-                switch child.item {
-                case .file, .folder: add(child, nesting: nesting + 1, level: level, place: .file, depth: inner)
-                default: add(child, nesting: nesting + 1, level: level + 1, place: .row, depth: 0)
-                }
-                // After the file with the line's text, the first of its rows.
-                if index == 0, !node.isFolder, let new { shown.append(new) }
-            }
+    /// The rows shown of a section, without the lines of collapsed groups: the one list the tree draws and its keys
+    /// walk.
+    static func rows(of nodes: [FlowTreeNode], isExpanded: (FlowTreeNode) -> Bool) -> [FlowTreeRowModel] {
+        nodes.flatMap { node -> [FlowTreeRowModel] in
+            guard !node.children.isEmpty, isExpanded(node) else { return [FlowTreeRowModel(node: node, level: 0)] }
+            return [FlowTreeRowModel(node: node, level: 0, isExpanded: true)]
+                + node.children.map { FlowTreeRowModel(node: $0, level: 1) }
         }
-    }
-
-    /// The rows shown of a tree, depth first, without the rows of collapsed ones: the one list the tree draws and its
-    /// keys walk.
-    ///
-    /// - Parameters:
-    ///   - tree: The top level of the tree.
-    ///   - isExpanded: Whether a row shows the rows under it.
-    ///   - renaming: The name typed for a row's own file.
-    ///   - newFile: The name typed for a new file right under a row.
-    /// - Returns: The rows, top to bottom.
-    static func rows(
-        of tree: [FlowTreeNode],
-        isExpanded: @escaping (FlowTreeNode) -> Bool,
-        renaming: @escaping (FlowTreeNode) -> FlowFileNaming? = { _ in nil },
-        newFile: @escaping (FlowTreeNode) -> FlowFileNaming? = { _ in nil }
-    ) -> [FlowTreeRowModel] {
-        var walk = RowWalk(isExpanded: isExpanded, renaming: renaming, newFile: newFile)
-        for node in tree {
-            walk.add(node, nesting: 0, level: 0, place: .row, depth: 0)
-        }
-        return walk.shown
     }
 
     /// Where the row's content starts.
     var leading: CGFloat {
-        let base = FlowsSettingsMetrics.rowLeading + FlowsSettingsMetrics.levelStep * CGFloat(level)
-        switch place {
-        case .row: return base
-        case .file: return base + FlowsSettingsMetrics.skillFileIndent + FilesMetrics.treeIndent * CGFloat(depth)
-        }
+        FlowsSettingsMetrics.rowLeading + FlowsSettingsMetrics.levelStep * CGFloat(level)
     }
 }
 
@@ -321,46 +273,20 @@ extension FlowsPageState {
     ///   - rows: The rows the tree draws, top to bottom.
     ///   - flow: The flow they are of.
     func press(_ key: TreeKey, among rows: [FlowTreeRowModel], in flow: String) {
-        let shown = rows.filter { !$0.isNewName }
-        let current = shown.firstIndex { isLit($0.node, in: flow) }
-        switch TreeNavigation.step(key, from: current, in: shown.map(\.keyNode)) {
+        let current = rows.firstIndex { isLit($0.node, in: flow) }
+        switch TreeNavigation.step(key, from: current, in: rows.map(\.keyNode)) {
         case .move(let target):
-            move(to: shown[target].node)
+            select(rows[target].node.selection)
         case .expand(let row), .collapse(let row):
-            toggle(shown[row].node, in: flow)
+            toggle(rows[row].node, in: flow)
         case nil:
             break
         }
     }
 }
 
-/// The name of a file of a line's folder, typed in its row.
-private struct FlowTreeNameRow: View {
-    var model: SettingsModel
-    var ui: FlowsPageUI
-    var flow: Flow
-    var naming: FlowFileNaming
-    var row: FlowTreeRowModel
-
-    private var state: FlowsPageState { model.flowsPage }
-
-    var body: some View {
-        SettingsTreeNameRow(
-            name: Binding(get: { state.fileNaming?.name ?? "" }, set: { state.typeFileName($0) }),
-            isNew: naming.path == nil,
-            problem: naming.problem,
-            leading: row.leading,
-            give: { ui.actions.applyFileName(naming.id, in: flow.slug) },
-            cancel: { state.cancelFileNaming() }
-        )
-        .onDisappear { ui.actions.applyFileName(naming.id, in: flow.slug) }
-        // Opened again, the field takes the focus again.
-        .id(naming.id)
-    }
-}
-
-/// A row of the tree: chevron, checkbox, icon, the name and when it acts under it; a click selects
-/// it, a right click opens its menu.
+/// A row of the tree: chevron, checkbox, icon, the name and what it is under it; a click selects it, a right click
+/// opens its menu.
 private struct FlowTreeRow: View {
     var model: SettingsModel
     var ui: FlowsPageUI
@@ -371,32 +297,25 @@ private struct FlowTreeRow: View {
     private var state: FlowsPageState { model.flowsPage }
     private var node: FlowTreeNode { row.node }
     private var isSelected: Bool { state.isLit(node, in: flow.slug) }
-    /// The path in the line's folder of a file or folder.
-    private var path: String? {
-        switch node.item {
-        case .file(_, let path), .folder(_, let path): path
-        default: nil
-        }
-    }
-    private var label: String { path ?? (node.name.isEmpty ? placeholderName : node.name) }
+    private var name: String { node.name.isEmpty ? "New group" : node.name }
 
     var body: some View {
         HStack(spacing: 0) {
             chevron
                 .frame(width: FlowsSettingsMetrics.chevron)
                 .padding(.trailing, FlowsSettingsMetrics.chevronGap)
-            if let check = node.check {
-                KitCheckbox(check: check, waitingHelp: waitingHelp) {
-                    ui.endEditing()
-                    toggle()
-                }
-                .padding(.trailing, FlowsSettingsMetrics.iconGap)
+            KitCheckbox(check: node.check, waitingHelp: waitingHelp) {
+                ui.endEditing()
+                toggle()
             }
-            icon.padding(.trailing, row.place == .file ? FileIcon.nameGap : FlowsSettingsMetrics.iconGap)
+            .padding(.trailing, FlowsSettingsMetrics.iconGap)
+            SettingsIcon(icon)
+                .icon(size: FlowsSettingsMetrics.icon, color: faded(Theme.Color.textMuted).color)
+                .padding(.trailing, FlowsSettingsMetrics.iconGap)
             words
-            // A set's count stands at the row's right edge, as a folder's in Review: next to the
+            // A group's count stands at the row's right edge, as a folder's in Review: next to the
             // name it read as part of it.
-            if case .set = node.item {
+            if case .group = node.item {
                 Spacer(minLength: DesignTokens.Space.s8)
                 Text("\(node.children.count)")
                     .font(fonts.monoSmall)
@@ -415,100 +334,65 @@ private struct FlowTreeRow: View {
         .onTapGesture { select() }
         .overlay { menuArea }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(path ?? node.name)
+        .accessibilityLabel(name)
         .accessibilityAddTraits(isSelected ? [.isSelected, .isButton] : .isButton)
         .accessibilityAction { select() }
-        .padding(.top, row.place == .file ? FilesMetrics.treeRowSpacing : 0)
     }
 
     private var height: CGFloat {
         switch node.item {
         case .line: FlowsSettingsMetrics.lineRowHeight
-        case .set, .file, .folder: FlowsSettingsMetrics.rowHeight
+        case .group: FlowsSettingsMetrics.rowHeight
         }
     }
 
     @ViewBuilder private var chevron: some View {
         if !node.children.isEmpty {
-            let isExpanded = state.isExpanded(node, in: flow.slug)
-            let icon = isExpanded ? Icon.chevronDown : Icon.chevronRight
             Button {
                 ui.endEditing()
                 state.toggle(node, in: flow.slug)
             } label: {
-                SettingsIcon(icon)
-                    .icon(
-                        size: FlowsSettingsMetrics.chevron,
-                        color: faded(Theme.Color.textMuted).color
-                    )
+                SettingsIcon(row.isExpanded ? .chevronDown : .chevronRight)
+                    .icon(size: FlowsSettingsMetrics.chevron, color: faded(Theme.Color.textMuted).color)
                     .frame(height: height)
                     .contentShape(Rectangle())
             }
             .settingsButtonStyle()
-            .accessibilityLabel(isExpanded ? "Collapse" : "Expand")
+            .accessibilityLabel(row.isExpanded ? "Collapse" : "Expand")
         } else {
             Color.clear.frame(height: 1)
         }
     }
 
-    @ViewBuilder private var icon: some View {
+    private var icon: Icon {
         switch node.item {
-        case .file(_, let path):
-            FlowFileIcon(path: path, isExecutable: node.isExecutable, lineIcon: FilesMetrics.treeIcon)
-        case .folder:
-            SettingsIcon(.folder).icon(
-                size: FilesMetrics.treeIcon,
-                color: faded(Theme.Color.textMuted).color
-            )
-        default:
-            SettingsIcon(rowIcon).icon(
-                size: FlowsSettingsMetrics.icon,
-                color: faded(Theme.Color.textMuted).color
-            )
+        case .group: .folder
+        case .line(let line): FlowIcon.of(line.kind)
         }
     }
 
-    private var rowIcon: Icon {
-        switch node.item {
-        case .set, .folder: .folder
-        case .line(let line): FlowIcon.of(line.kind)
-        case .file: .file
-        }
+    private var isGroup: Bool {
+        if case .group = node.item { true } else { false }
     }
 
     private var words: some View {
         VStack(alignment: .leading, spacing: FlowsSettingsMetrics.nameGap) {
-            Text(node.name.isEmpty ? placeholderName : node.name)
-                .font(fonts.font(isBlock ? DesignTokens.Text.rowStrong : DesignTokens.Text.row))
-                .foregroundStyle(nameColor.color)
+            Text(name)
+                .font(fonts.font(isGroup ? DesignTokens.Text.rowStrong : DesignTokens.Text.row))
+                .foregroundStyle((node.name.isEmpty ? Theme.Color.textFaint : faded(Theme.Color.textBody)).color)
                 .lineLimit(1)
                 .truncationMode(.tail)
-                .help(path ?? "")
-            if !node.when.isEmpty, height == FlowsSettingsMetrics.lineRowHeight {
-                Text(node.when)
+            if !node.detail.isEmpty {
+                Text(node.detail)
                     .font(fonts.font(DesignTokens.Text.caption))
-                    .foregroundStyle(whenColor.color)
+                    .foregroundStyle(detailColor.color)
                     .lineLimit(1)
                     .truncationMode(.tail)
             }
         }
     }
 
-    private var nameColor: RGBA {
-        if node.name.isEmpty { return Theme.Color.textFaint }
-        return faded(row.place == .file && isSelected ? Theme.Color.textPrimary : Theme.Color.textBody)
-    }
-
-    private var isBlock: Bool {
-        if case .set = node.item { true } else { false }
-    }
-
-    private var placeholderName: String {
-        if case .set = node.item { return "New set" }
-        return "Untitled"
-    }
-
-    private var whenColor: RGBA {
+    private var detailColor: RGBA {
         if node.isWaiting { return Theme.Color.statusWaiting }
         return faded(isSelected ? Theme.Color.textBody : Theme.Color.textMuted)
     }
@@ -526,22 +410,16 @@ private struct FlowTreeRow: View {
     private func select() {
         ui.endEditing()
         model.openMenu = nil
-        if node.isFolder {
-            state.toggle(node, in: flow.slug)
-        } else {
-            state.select(node.selection)
-        }
+        state.select(node.selection)
     }
 
     private func toggle() {
         switch node.item {
-        case .set(let set):
-            guard flow.group(set.id) != nil else { return }
-            ui.actions.changeSet(set.id, in: flow.slug) { $0.enabled.toggle() }
+        case .group(let group):
+            guard flow.group(group.id) != nil else { return }
+            ui.actions.changeGroup(group.id, in: flow.slug) { $0.enabled.toggle() }
         case .line(let line):
             ui.actions.change(line.id, in: flow.slug) { $0.enabled.toggle() }
-        case .file, .folder:
-            break
         }
     }
 
@@ -550,9 +428,10 @@ private struct FlowTreeRow: View {
     @ViewBuilder private var menuArea: some View {
         if let target {
             GeometryReader { geometry in
-                FlowRowMenuArea(label: "Menu for \(label)") { point in
+                FlowRowMenuArea(label: "Menu for \(name)") { point in
                     let origin = geometry.frame(in: .named(SettingsFlowsPage.space)).origin
-                    openMenu(target, at: CGPoint(x: origin.x + point.x, y: origin.y + point.y))
+                    state.selectForMenu(node)
+                    ui.openMenu(of: target, at: CGPoint(x: origin.x + point.x, y: origin.y + point.y))
                 }
             }
         }
@@ -560,23 +439,8 @@ private struct FlowTreeRow: View {
 
     private var target: FlowContextMenu.Target? {
         switch node.item {
-        case .set(let set): flow.group(set.id) == nil ? nil : .set(set.id)
+        case .group(let group): flow.group(group.id) == nil ? nil : .group(group.id)
         case .line(let line): flow.line(line.id) == nil ? nil : .line(line.id)
-        case .file(let line, let path): flow.line(line.id) == nil ? nil : .file(line: line.id, path: path)
-        case .folder(let line, let path): .folder(line: line.id, path: path)
-        }
-    }
-
-    private func openMenu(_ target: FlowContextMenu.Target, at point: CGPoint) {
-        ui.endEditing()
-        state.selectForMenu(node)
-        ui.contextMenu = FlowContextMenu(target: target, point: point)
-        switch target {
-        case .line: model.openMenu = FlowMenu.lineContext
-        case .set: model.openMenu = FlowMenu.setContext
-        case .folder: model.openMenu = FlowMenu.folderContext
-        case .file: model.openMenu = FlowMenu.fileContext
-        case .history: break
         }
     }
 }

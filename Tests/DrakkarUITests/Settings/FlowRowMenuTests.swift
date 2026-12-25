@@ -67,93 +67,98 @@ struct FlowRowMenuTests {
         lines: [
             FlowLine(FlowPlace(kind: .rule, name: "rule"), text: "x"),
             FlowLine(FlowPlace(kind: .skill, name: "folder"), text: ""),
-            FlowLine(FlowPlace(agent: .claude, kind: .hook, name: "gate"), text: ""),
+            FlowLine(FlowPlace(agent: .claude, kind: .hook, name: "gate"), group: "swift", text: ""),
             FlowLine(FlowPlace(agent: .claude, kind: .subagent, name: "worker"), text: ""),
         ],
         groups: [FlowGroup(id: "swift", name: "Swift"), FlowGroup(id: "blank", name: "")]
     )
 
+    private func items(_ target: FlowContextMenu.Target) -> [SettingsMenuItem] {
+        SettingsFlowsPage.contextItems(target, in: Self.flow, agents: [.claude])
+    }
+
     private func labels(_ target: FlowContextMenu.Target) -> [String] {
-        SettingsFlowsPage.contextItems(target, in: Self.flow).map(\.label)
+        items(target).map(\.label)
     }
 
     @Test("New file heads the menu of a line with a folder only, under its own divider")
     func newFileOnFolder() {
+        let common = ["Rename", "Duplicate", "Group", "Reveal in Finder", "Delete"]
         for line in [Self.skill, Self.gate] {
-            #expect(labels(.line(line)) == ["New file", "Rename", "Duplicate", "Reveal in Finder", "Delete"])
-            let items = SettingsFlowsPage.contextItems(.line(line), in: Self.flow)
-            #expect(items.map(\.startsSection) == [false, true, false, false, true])
+            #expect(labels(.line(line)) == ["New file"] + common)
+            #expect(items(.line(line)).map(\.startsSection) == [false, true, false, false, false, true])
         }
-        for line in [Self.rule, Self.worker] {
-            #expect(labels(.line(line)) == ["Rename", "Duplicate", "Reveal in Finder", "Delete"])
-        }
+        for line in [Self.rule, Self.worker] { #expect(labels(.line(line)) == common) }
     }
 
     @Test("An action reads the same in every menu; … only where it asks for more")
     func menuLabels() {
-        #expect(
-            labels(.file(line: Self.skill, path: "a.md")) == [
-                "New file", "Rename", "History", "Reveal in Finder", "Delete",
-            ]
-        )
-        #expect(labels(.folder(line: Self.skill, path: "docs")) == ["New file", "Reveal in Finder"])
-        #expect(
-            labels(.set("swift")) == ["Rename", "Add to Swift", "Delete set", "Delete set and its lines…"]
-        )
-        #expect(labels(.set("blank"))[1] == "Add to the set")
+        #expect(labels(.file(line: Self.skill, path: "a.md")) == ["New file", "Rename", "Reveal in Finder", "Delete"])
+        #expect(labels(.group("swift")) == ["Rename", "Add to Swift", "Ungroup", "Delete group and its lines…"])
+        #expect(labels(.group("blank"))[1] == "Add to the group")
+    }
+
+    @Test("Group in a line's menu lists the groups with the line's ticked, and New group…")
+    func groupOfLine() throws {
+        let groups = try #require(items(.line(Self.gate)).first { $0.label == "Group" }?.submenu)
+        #expect(groups.map(\.label) == ["None", "Swift", "", "New group…"])
+        #expect(groups.map(\.isCurrent) == [false, true, false, false])
+        let none = try #require(items(.line(Self.rule)).first { $0.label == "Group" }?.submenu)
+        #expect(none.map(\.isCurrent) == [true, false, false, false])
     }
 
     @Test(
-        "The file with a line's text has History, and no Rename or Delete of its own",
+        "The file with a line's text has no Rename or Delete of its own",
         arguments: [
             ("skills/folder", "SKILL.md", "the skill itself"), ("claude/hooks/gate", "hook.json", "the hook itself"),
         ]
     )
     func mainFile(line: String, path: String, note: String) {
-        let main = SettingsFlowsPage.contextItems(.file(line: line, path: path), in: Self.flow)
-        #expect(main.first { $0.id == "history" }?.isEnabled == true)
-        #expect(main.map(\.startsSection) == [false, true, false, false, true])
+        let main = items(.file(line: line, path: path))
+        #expect(main.map(\.startsSection) == [false, true, false, true])
         for id in ["rename", "delete"] {
             let item = main.first { $0.id == id }
             #expect(item?.isEnabled == false && item?.note == note, "\(id)")
         }
     }
 
-    private func addToSet() throws -> [SettingsMenuItem] {
-        let items = SettingsFlowsPage.contextItems(.set("swift"), in: Self.flow)
-        return try #require(items.first { $0.label == "Add to Swift" }?.submenu)
+    private static let additions = [
+        "SHARED", "Rule", "Skill", "CLAUDE", "Hook", "Subagent", "Skill", "Rule",
+    ]
+
+    private func addToGroup() throws -> [SettingsMenuItem] {
+        try #require(items(.group("swift")).first { $0.label == "Add to Swift" }?.submenu)
     }
 
-    @Test("Add to of a set's menu holds the kinds of + Add but Set, as sets hold no sets")
-    func addToSetItems() throws {
-        let add = FlowAddMenu.items(header: "Add to F", withSet: true)
-        #expect(add.map(\.label) == ["Add to F", "Rule", "Skill", "Subagent", "Hook", "Set"])
-        #expect(try addToSet().map(\.label) == ["Rule", "Skill", "Subagent", "Hook"])
-        #expect(try addToSet().allSatisfy { !$0.isHeader })
+    @Test("+ Add and Add to of a group's menu go by section: what agents share, then what each agent can have")
+    func addItems() throws {
+        for menu in [FlowAddMenu.items(agents: [.claude]), try addToGroup()] {
+            #expect(menu.map { $0.isHeader ? $0.label.uppercased() : $0.label } == Self.additions)
+            #expect(Set(menu.map(\.id)).count == menu.count)
+        }
+        #expect(FlowAddMenu.items(agents: [.claude, .fake]).count(where: \.isHeader) == 3)
     }
 
-    @Test("A line picked in Add to of a set's menu goes into that set, whatever is selected")
-    func addToSetLands() throws {
-        for item in try addToSet() {
-            let state = FlowsPageState(reservedNames: ClaudeFlowDialect().reservedNames, dialect: ClaudeFlowDialect())
+    @Test("A line picked in Add to of a group's menu goes into that group, whatever is selected")
+    func addToGroupLands() throws {
+        for item in try addToGroup() where !item.isHeader {
+            let state = FlowsPageState(reservedNames: [])
             state.select(.line(Self.rule))
-            let row = SettingsFlowsPage.addInSet(item.id, "swift", of: "f", state: state)
+            let row = SettingsFlowsPage.addInGroup(item.id, "swift", of: "f", state: state)
             let draft = try #require(state.draft?.line, "\(item.label)")
             #expect(row == .line(draft.id) && FlowsPage.isDraft(draft.id), "\(item.label)")
             #expect(draft.group == "swift", "\(item.label)")
         }
-        let state = FlowsPageState(reservedNames: [], dialect: ClaudeFlowDialect())
-        #expect(SettingsFlowsPage.addInSet("rename", "swift", of: "f", state: state) == nil)
+        let state = FlowsPageState(reservedNames: [])
+        #expect(SettingsFlowsPage.addInGroup("rename", "swift", of: "f", state: state) == nil)
         #expect(state.draft == nil)
     }
 
-    @Test("A line picked in + Add goes to the top level of the flow, with a set or a line of a set selected")
+    @Test("A line picked in + Add goes into no group, with a group or a line of a group selected")
     func addButtonLands() throws {
-        let items = FlowAddMenu.items(header: "Add to F", withSet: true)
-        for selection in [FlowSelection.set("swift"), .line(Self.rule)] {
-            for item in items where !item.isHeader && item.label != "Set" {
-                let dialect = ClaudeFlowDialect()
-                let state = FlowsPageState(reservedNames: dialect.reservedNames, dialect: dialect)
+        for selection in [FlowSelection.group("swift", in: .claude), .line(Self.rule)] {
+            for item in FlowAddMenu.items(agents: [.claude]) where !item.isHeader {
+                let state = FlowsPageState(reservedNames: [])
                 state.select(selection)
                 let row = FlowTreeView.add(item.id, to: "f", state: state)
                 let draft = try #require(state.draft?.line, "\(item.label)")
@@ -161,11 +166,11 @@ struct FlowRowMenuTests {
                 #expect(FlowsPage.kindLabel(of: draft) == item.label)
             }
         }
-        let state = FlowsPageState(reservedNames: [], dialect: ClaudeFlowDialect())
-        state.select(.set("swift"))
-        let set = items.first { $0.label == "Set" }?.id ?? ""
-        #expect(FlowTreeView.add(set, to: "f", state: state) == .set(FlowsPage.draftID))
-        #expect(state.setDraft?.flow == "f")
+        let state = FlowsPageState(reservedNames: [])
+        state.select(.group("swift", in: .claude))
+        let row = FlowTreeView.add(FlowAddMenu.group.id, to: "f", state: state)
+        #expect(row == .group(FlowsPage.draftID, in: nil))
+        #expect(state.groupDraft?.flow == "f")
     }
 
     @Test("The fields are as tall as they are, or as dragged, keeping the least on both sides of the border")

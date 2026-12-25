@@ -361,6 +361,20 @@ package final class ScratchStore {
         return tab
     }
 
+    /// Brings the window forward on a new session of the agent on this Mac with `text` in its prompt, not sent.
+    package func ask(_ text: String) {
+        let tab = newTab(.agent, on: nil)
+        tab.unsentText = text
+        show(tab)
+    }
+
+    /// The text for the prompt of `tab`, taken once: its agent is up, and the window types it.
+    package func takeUnsentText(of tab: ScratchTab) -> String? {
+        guard let text = tab.unsentText, tab.screen == .running, !tab.isStarting else { return nil }
+        tab.unsentText = nil
+        return text
+    }
+
     /// Continues session `id` of the history in a new tab, in its own folder on its machine; one a tab has open comes
     /// in front instead.
     package func open(session id: String, title: String? = nil) {

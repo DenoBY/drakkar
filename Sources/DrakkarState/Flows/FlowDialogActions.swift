@@ -3,7 +3,7 @@ import Foundation
 
 /// What the dialogs of Settings › Flows do once answered, and the changes of a whole flow.
 ///
-/// Each takes its flow and set from the dialog, never from the page: by the time it is answered the page may show
+/// Each takes its flow and group from the dialog, never from the page: by the time it is answered the page may show
 /// another flow. Each change returns its work, done once it is made; `nil` when nothing starts.
 package struct FlowDialogActions {
     private static let log = DrakkarLog(.flows)
@@ -41,24 +41,64 @@ package struct FlowDialogActions {
         }
     }
 
-    /// Deletes a set and its lines; a failure opens the set and shows why under its fields.
+    /// Deletes a group and its lines; a failure opens the group and shows why under its fields.
     @discardableResult
-    package func deleteSet(_ ref: FlowSetRef) -> Task<Void, Never>? {
-        state.removeSet(ref.set, in: ref.flow)
-        guard flows.flow(ref.flow)?.group(ref.set) != nil else { return nil }
-        let problemID = FlowProblem.setLine(ref.set)
+    package func deleteGroup(_ ref: FlowGroupRef) -> Task<Void, Never>? {
+        let row = state.selection
+        state.removeGroup(ref.group, in: ref.flow)
+        guard flows.flow(ref.flow)?.group(ref.group) != nil else { return nil }
+        let problemID = FlowProblem.groupLine(ref.group)
         return Task { [flows, state, flowsFolder] in
             do {
-                try await flows.deleteGroup(ref.set, in: ref.flow, keepLines: false)
+                try await flows.deleteGroup(ref.group, in: ref.flow, keepLines: false)
                 if state.problem?.line == problemID { state.problem = nil }
             } catch {
-                Self.log.error("Set delete failed", error: error)
-                // Re-check after await: the page may show another flow, with a set of the same id.
+                Self.log.error("Group delete failed", error: error)
+                // Re-check after await: the page may show another flow, with a group of the same id.
                 guard (state.flow ?? flows.defaultFlow?.slug) == ref.flow else { return }
-                if state.openSet != ref.set { state.show(.set(ref.set), in: ref.flow) }
+                state.removedGroups.remove(ref)
+                if state.openGroup != ref.group {
+                    let agent = row?.group == ref.group ? row?.agent : nil
+                    state.show(.group(ref.group, in: agent), in: ref.flow)
+                }
                 state.problem = FlowsPage.problem(error, action: "delete", line: problemID, flowsFolder: flowsFolder)
             }
         }
+    }
+
+    // MARK: - Export and Import
+
+    /// Writes flow `slug` as a folder of its own inside `folder`, then shows it with `reveal`; what stayed out of it is
+    /// told under the page's head.
+    @discardableResult
+    package func exportFlow(_ slug: String, into folder: URL, reveal: @escaping (URL) -> Void) -> Task<Void, Never> {
+        performFlowChange("export", noteIn: slug) { [flows, state] in
+            let exported = try await flows.exportFlow(slug, into: folder)
+            state.flowNote = Self.note(leftOut: exported.leftOut, by: "Exported", of: slug)
+            reveal(exported.folder)
+        }
+    }
+
+    /// Copies the flow in `folder` and shows it; what did not come along is told under the page's head.
+    ///
+    /// - Parameters:
+    ///   - folder: The flow's folder.
+    ///   - shown: The flow that shows, which a failure is told under.
+    /// - Returns: The work, done once the flow is in.
+    @discardableResult
+    package func importFlow(from folder: URL, shown: String?) -> Task<Void, Never> {
+        performFlowChange("import", noteIn: shown) { [flows, state] in
+            let imported = try await flows.importFlow(from: folder)
+            state.forgetRemoved(in: imported.slug)
+            if let flow = flows.flow(imported.slug) { state.showFlow(flow, flows: flows) }
+            state.flowNote = Self.note(leftOut: imported.leftOut, by: "Imported", of: imported.slug)
+        }
+    }
+
+    private static func note(leftOut: [String], by action: String, of slug: String) -> FlowsPageState.FlowNote? {
+        guard !leftOut.isEmpty else { return nil }
+        let text = "\(action) without \(leftOut.joined(separator: ", "))"
+        return .init(flow: slug, text: text, isProblem: false)
     }
 
     /// Runs a change of a whole flow; a failure says why in the note line under the head of flow
@@ -75,11 +115,11 @@ package struct FlowDialogActions {
         Task {
             do {
                 try await work()
-                if let note = state.importNote, note.flow == slug, note.isProblem { state.importNote = nil }
+                if let note = state.flowNote, note.flow == slug, note.isProblem { state.flowNote = nil }
             } catch {
                 Self.log.error("Flow \(action) failed", error: error)
                 guard let slug else { return }
-                state.importNote = .init(
+                state.flowNote = .init(
                     flow: slug,
                     text: FlowsPage.failure(error, action: action),
                     isProblem: true

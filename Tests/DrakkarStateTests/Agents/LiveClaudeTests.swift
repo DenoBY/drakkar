@@ -1166,7 +1166,7 @@ struct LiveClaudeTests {
         LiveClaude.report("20: hook \(line.map { "\($0.id): \($0.text) \($0.files.map(\.path))" } ?? "none")")
         LiveClaude.report("20: notices \(flows.notices.map(\.title))")
         let id = try #require(line?.id)
-        #expect(line.map { FlowsPage.hookEvents(of: $0).contains { $0.hasPrefix("Stop") } } == true)
+        #expect(line.map { FlowsPage.summary(of: $0).hasPrefix("Stop") } == true)
         #expect(line?.about.isEmpty == false)
         #expect(flows.isAwaitingApproval(id, in: "default"))
         // The notice does not show all a hook runs: Allow is in Settings › Flows.

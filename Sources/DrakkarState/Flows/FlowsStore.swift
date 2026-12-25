@@ -131,9 +131,15 @@ package final class FlowsStore {
     package func waitReason(of id: String, in flow: String) -> FlowWaitReason {
         switch changedBy[FlowLineRef(flow: flow, line: id)].flatMap(FlowChange.init(mark:)) {
         case .agent(let agent): return .added(agent)
+        case .imported: return .imported
         case .outside: return .outside
         case nil: return .runs
         }
+    }
+
+    /// The agents Settings › Flows has a section for: those the user can pick, and any whose files `flow` has.
+    package func sectionAgents(of flow: Flow) -> [AgentKind] {
+        agents.filter { agent in AgentKind.offered.contains(agent) || flow.lines.contains { $0.agent == agent } }
     }
 
     // MARK: - Changing
@@ -331,7 +337,7 @@ package final class FlowsStore {
         await reload()
     }
 
-    func ask(_ request: FlowRequest) async throws(FlowStoreError) {
+    package func ask(_ request: FlowRequest) async throws(FlowStoreError) {
         try await files(request.change.flow).ask(request)
         await reload()
     }
@@ -378,6 +384,22 @@ package final class FlowsStore {
         let slug = try await files(flow).duplicateFlow(flow, named: name, avoiding: namedSlugs)
         await reload()
         return slug
+    }
+
+    /// Writes `flow` as a folder of its own inside `folder`.
+    ///
+    /// - Throws: `FlowStoreError`.
+    package func exportFlow(_ flow: String, into folder: URL) async throws(FlowStoreError) -> FlowExport {
+        try await files(flow).exportFlow(flow, into: folder)
+    }
+
+    /// Copies the flow in `folder`, which came from elsewhere; what runs something waits for Allow.
+    ///
+    /// - Throws: `FlowStoreError`.
+    package func importFlow(from folder: URL) async throws(FlowStoreError) -> FlowImport {
+        let imported = try await files(folder.lastPathComponent).importFlow(from: folder, avoiding: namedSlugs)
+        await reload()
+        return imported
     }
 
     /// Deletes `flow`; its files go to the history, and the projects that followed it follow the

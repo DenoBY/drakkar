@@ -188,7 +188,7 @@ package final class SettingsModel {
         self.app = app
         self.actions = actions
         agentProxy = app.agentProxy
-        flowsPage = FlowsPageState(reservedNames: app.flows.reservedNames, dialect: app.flows.dialect)
+        flowsPage = FlowsPageState(reservedNames: app.flows.reservedNames)
         catalog = SettingsCatalog.entries(flows: app.flows.dialect)
         results = catalog
         self.updates = updates
@@ -381,15 +381,23 @@ package final class SettingsModel {
         }
     }
 
-    /// The status bar's path: `lsp.json` on Languages, the `flows/` folder on Flows, the settings
+    private var flowsFooterPath: String {
+        guard let folder = flowsFolder.map({ PathKey.tilde(PathKey.standard($0), home: .homeDirectory) }) else {
+            return ""
+        }
+        let base = folder.hasSuffix("/") ? folder : folder + "/"
+        guard let flow = flowsPage.flow.flatMap(app.flows.flow(_:)) ?? app.flows.defaultFlow else { return base }
+        let file = flowsPage.openLine.flatMap(flow.line(_:))?.place.mainPath ?? ""
+        return "\(base)\(flow.slug)/\(file)"
+    }
+
+    /// The status bar's path: `lsp.json` on Languages, the file of the selected line on Flows, the settings
     /// file elsewhere.
     var footerPath: String {
         let path =
             switch page {
             case .languages: PathKey.tilde(PathKey.plain(languages.userConfigPath), home: .homeDirectory)
-            case .flows:
-                flowsFolder.map { PathKey.tilde(PathKey.standard($0), home: .homeDirectory) }
-                    .map { $0.hasSuffix("/") ? $0 : $0 + "/" } ?? ""
+            case .flows: flowsFooterPath
             case .connections: (settingsPath as NSString).deletingLastPathComponent + "/connections.json"
             case .machines: (settingsPath as NSString).deletingLastPathComponent + "/machines.json"
             case .automations: automationsFooterPath

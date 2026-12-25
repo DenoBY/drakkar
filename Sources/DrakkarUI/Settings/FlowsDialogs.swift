@@ -71,20 +71,20 @@ final class FlowsDialogs {
                     model.flowDialogs.deleteFlow(slug)
                 }
             )
-        case .deleteSet(let ref):
+        case .deleteGroup(let ref):
             let flow = flows.flow(ref.flow)
-            let lines = flow.map { flow in flow.lines.filter { $0.group == ref.set }.count } ?? 0
+            let lines = flow.map { flow in flow.lines.filter { $0.group == ref.group }.count } ?? 0
             present(
                 dialog,
-                title: "Delete the set “\(flow?.group(ref.set)?.name ?? ref.set)” and its lines?",
+                title: "Delete the group “\(flow?.group(ref.group)?.name ?? ref.group)” and its lines?",
                 parts: [
                     Self.text(Self.linesGoing(lines)),
-                    Self.note("Their texts stay in the history. Delete set keeps the lines instead."),
+                    Self.note("Their texts stay in the history. Ungroup keeps the lines instead."),
                 ],
                 hint: [.confirm("delete"), .cancel],
                 requiresCommand: true,
                 action: Action(button: ChromeButton("Delete", style: .destructive)) { [model] _ in
-                    model.flowDialogs.deleteSet(ref)
+                    model.flowDialogs.deleteGroup(ref)
                 }
             )
         case .rename(let slug):
@@ -162,7 +162,7 @@ final class FlowsDialogs {
 
     // MARK: - Parts
 
-    /// The body of Delete set: how many lines go with the set.
+    /// The body of Delete group: how many lines go with it.
     private static func linesGoing(_ count: Int) -> String {
         switch count {
         case 0: "It has no lines."

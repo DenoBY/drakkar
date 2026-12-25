@@ -3,21 +3,24 @@ import DrakkarModel
 import DrakkarServices
 import Foundation
 
-/// A kind of line the page's + Add menu creates, empty and selected, in the menu's order.
-package enum FlowAddition: CaseIterable, Sendable, Hashable {
-    case rule, skill, subagent, hook
+/// What the page's + Add menu creates, empty and selected: a line of a kind, of one agent or shared by all.
+package struct FlowAddition: Sendable, Hashable {
+    package var agent: AgentKind?
+    package var kind: FlowPlace.Kind
+
+    package init(agent: AgentKind?, kind: FlowPlace.Kind) {
+        self.agent = agent
+        self.kind = kind
+    }
+
+    /// What the section of `agent` can get, `nil` for Shared, in the menu's order.
+    package static func all(of agent: AgentKind?) -> [FlowAddition] {
+        let kinds: [FlowPlace.Kind] = agent == nil ? [.rule, .skill] : [.hook, .subagent, .skill, .rule]
+        return kinds.map { FlowAddition(agent: agent, kind: $0) }
+    }
 
     /// The menu item's words, the kind's own name.
     package var label: String { FlowsPage.kindLabel(of: kind) }
-
-    package var kind: FlowPlace.Kind {
-        switch self {
-        case .rule: .rule
-        case .skill: .skill
-        case .subagent: .subagent
-        case .hook: .hook
-        }
-    }
 }
 
 /// Why a line waits for the user's Allow, as the page names it.
@@ -26,6 +29,7 @@ package enum FlowWaitReason: Sendable, Hashable {
     case added(AgentKind)
     /// It runs something nobody was asked about, with no change Drakkar saw.
     case runs
+    case imported
     /// It was changed outside Drakkar.
     case outside
 }
@@ -91,11 +95,11 @@ package enum FlowsPage {
 
     // MARK: - New lines
 
-    /// An empty line of `addition`, as + Add opens it: for every agent what they share, for `agent` the rest.
-    package static func blank(_ addition: FlowAddition, agent: AgentKind, name: String = draftID) -> FlowLine {
-        let place = FlowPlace(agent: addition.kind.isShared ? nil : agent, kind: addition.kind, name: name)
+    package static func blank(_ addition: FlowAddition) -> FlowLine {
+        let name = draftID
+        let place = FlowPlace(agent: addition.agent, kind: addition.kind, name: name)
         let text =
-            switch addition {
+            switch addition.kind {
             case .rule: ""
             case .skill, .subagent: "---\nname: \(name)\ndescription: \n---\n"
             case .hook: "{\n  \"hooks\": {}\n}\n"
@@ -242,10 +246,9 @@ package enum FlowsPage {
         return flow.lines.contains(where: flow.isActive) ? "not used" : "empty"
     }
 
-    /// What the search of Settings finds the lines by besides their kinds: what people learned to call them.
+    /// What the search of Settings finds the lines by besides their kinds.
     package static func lineSearchWords(dialect: any FlowDialect) -> [String] {
-        let agent = dialect.agent.displayName
-        return ["ask \(agent)", "When \(agent) uses a tool", "Before \(agent) says done", "Role", "Check", "Command"]
+        ["ask \(dialect.agent.displayName)", "check", "command"]
     }
 
     /// The tooltip of a waiting line's switch: `Allow it first` for one an agent added, who added it not
@@ -253,7 +256,7 @@ package enum FlowsPage {
     package static func waitingSwitchHelp(_ reason: FlowWaitReason) -> String {
         switch reason {
         case .added: "Allow it first"
-        case .runs: "Allow it first: it runs something"
+        case .runs, .imported: "Allow it first: it runs something"
         case .outside: "Allow it first: it was changed outside Drakkar"
         }
     }

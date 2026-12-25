@@ -6,8 +6,8 @@ import Foundation
 
 /// Sample flows for Settings › Flows, written as files.
 ///
-/// Mine (the default, its swift test waiting for Allow), Strict review with every kind of line, a
-/// Swift set of two lines, a plan check before approving a plan that came over off, its swift test waiting for Allow
+/// Mine (the default: a hook with two matchers, tests that came over off, a planning group), Strict review with every
+/// kind of line, a Swift group of two lines, a plan check before approving a plan that came over off, its swift test waiting for Allow
 /// too, and Fast. Some lines have an About, some do not.
 enum FlowsHarnessFixture {
     static let releaseNotes = "skills/release-notes"
@@ -18,8 +18,17 @@ enum FlowsHarnessFixture {
     static let swiftStyle = "skills/swift"
     static let format = "claude/hooks/format"
 
+    static let comments = "claude/hooks/no-needless-comments"
+    static let changedTests = "claude/hooks/run-the-tests"
+    static let lintedFormat = [
+        file(
+            "format.sh",
+            "#!/bin/sh\nfile=$(jq -r .tool_input.file_path)\nswift format -i \"$file\"\nswiftlint \"$file\" >&2\n"
+        )
+    ]
+
     private static let flows = [
-        Flow(slug: "mine", name: "Mine", lines: [context, plan, workerLine, reviewer, testsLine]),
+        Flow(slug: "mine", name: "Mine", lines: mine, groups: [FlowGroup(id: "planning", name: "Planning")]),
         Flow(
             slug: "strict-review",
             name: "Strict review",
@@ -92,8 +101,13 @@ enum FlowsHarnessFixture {
         Flow(slug: "fast", name: "Fast", lines: [plan]),
     ]
 
+    /// Writes the sample flows; the folder `DRAKKAR_HARNESS_FLOW` names, a real flow's copy, stands in for Mine.
     static func write(into folder: URL) {
         for flow in flows { write(flow, into: folder) }
+        guard let path = ProcessInfo.processInfo.environment["DRAKKAR_HARNESS_FLOW"] else { return }
+        let mine = folder.appending(path: "mine", directoryHint: .isDirectory)
+        try? FileManager.default.removeItem(at: mine)
+        try? FileManager.default.copyItem(at: URL(filePath: path, directoryHint: .isDirectory), to: mine)
     }
 
     static func write(_ flow: Flow, into folder: URL) {
@@ -134,6 +148,112 @@ enum FlowsHarnessFixture {
     }
 
     // MARK: - Lines
+
+    private static let mine = [
+        context,
+        FlowLine(
+            FlowPlace(kind: .rule, name: "code-comments"),
+            title: "Code comments",
+            about: "When a comment is worth writing",
+            text: "Default: write no comments.\nBefore writing one, fix the code instead.\n"
+        ),
+        skill("commit", "Commit", when: "The user asks to commit or calls /commit", "Conventional Commits."),
+        needlessComments, changedTestsLine, reviewer,
+        FlowLine(
+            FlowPlace(agent: .claude, kind: .rule, name: "plan-mode"),
+            title: "Plan mode through the skill",
+            group: "planning",
+            about: "In plan mode the agent loads the Planning skill first",
+            text: "In plan mode, load the skill drakkar:plan first and plan by it.\n"
+        ),
+        planningSkill,
+        hook(
+            "plan-only",
+            "Only the plan",
+            group: "planning",
+            about: "While a plan is being written, edits go only to the plan file",
+            at: "PreToolUse",
+            matcher: "Edit|Write|NotebookEdit",
+            command: #""${CLAUDE_PLUGIN_ROOT}/hooks/plan-only/check.sh""#,
+            files: [file("check.sh", "#!/bin/sh\ninput=$(cat)\n")]
+        ),
+        hook(
+            "plan-clean-up",
+            "Planning clean-up",
+            group: "planning",
+            about: "Removes the planning mark as a session ends",
+            at: "SessionEnd",
+            command: #""${CLAUDE_PLUGIN_ROOT}/hooks/plan-clean-up/clean-up.sh""#,
+            files: [file("clean-up.sh", "#!/bin/sh\nrm -f \"$mark\"\n")]
+        ),
+    ]
+
+    private static let needlessComments = FlowLine(
+        FlowPlace(agent: .claude, kind: .hook, name: "no-needless-comments"),
+        title: "No needless comments",
+        about: "Stops an edit or a commit that adds comments retelling the code",
+        text: """
+            {
+              "hooks": {
+                "PreToolUse": [
+                  {
+                    "matcher": "Edit|Write|MultiEdit",
+                    "hooks": [
+                      {
+                        "type": "command",
+                        "command": "${CLAUDE_PLUGIN_ROOT}/hooks/no-needless-comments/check.py",
+                        "timeout": 30
+                      }
+                    ]
+                  },
+                  {
+                    "matcher": "Bash",
+                    "hooks": [
+                      {
+                        "type": "command",
+                        "if": "Bash(git commit *)",
+                        "command": "${CLAUDE_PLUGIN_ROOT}/hooks/no-needless-comments/check.py",
+                        "timeout": 30
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+
+            """,
+        files: [
+            file(
+                "check.py",
+                "#!/usr/bin/env python3\nimport json, sys\n\ncall = json.load(sys.stdin)\n"
+                    + "found = new_comments(call[\"tool_input\"])\nif found:\n"
+                    + "    print(found, file=sys.stderr)\n    sys.exit(2)\n"
+            )
+        ]
+    )
+    private static let changedTestsLine = hook(
+        "run-the-tests",
+        "Run the tests",
+        enabled: false,
+        about: "The suite passes before the agent says done",
+        at: "Stop",
+        command: "${CLAUDE_PLUGIN_ROOT}/hooks/run-the-tests/check.sh",
+        files: [file("check.sh", "#!/bin/sh\npython3 -m unittest -q >&2 || exit 2\n")],
+        lost: .filesChanged
+    )
+    private static var planningSkill: FlowLine {
+        var line = skill(
+            "plan",
+            "Planning",
+            group: "planning",
+            when: "Only when the user asks for a plan",
+            "Ask with AskUserQuestion. Two critics read the plan.",
+            files: [file("critic-code.md", "Read the plan against the code.\n")]
+        )
+        line.place.agent = .claude
+        line.leftBehind = [".env", "notes (a link)"]
+        return line
+    }
 
     private static let context = FlowLine(
         FlowPlace(kind: .rule, name: "ctx"),

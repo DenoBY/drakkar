@@ -90,6 +90,8 @@ package final class ScratchTab: Identifiable {
     /// The event the user did not see: done, needs you or error; `nil` when there is none.
     package internal(set) var unseenEvent: AgentStatus?
     var startFailure: ScratchStartFailure?
+    /// Text to type in the agent's prompt once it is up, for the user to finish and send; `nil` when there is none.
+    @ObservationIgnored var unsentText: String?
     /// The server the pane runs on, with the client of its host; `nil` for this Mac.
     @ObservationIgnored var server: (host: HostID, client: HostClient)?
     /// True for a tab of the last launch until it first comes in front: nothing starts before.

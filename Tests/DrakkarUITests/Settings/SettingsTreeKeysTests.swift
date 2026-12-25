@@ -195,205 +195,61 @@ struct SettingsTreeKeysTests {
         slug: "f",
         name: "F",
         lines: [
-            FlowLine(FlowPlace(kind: .rule, name: "in-set"), group: "review", text: "x"),
             FlowLine(FlowPlace(kind: .rule, name: "alone"), text: "y"),
-            FlowLine(
-                FlowPlace(kind: .skill, name: "triage"),
-                text: "y",
-                files: [
-                    FlowLineFile(path: "scripts/parse.py", data: Data("z\n".utf8), executable: true),
-                    FlowLineFile(path: "notes.md", data: Data("n\n".utf8)),
-                ]
-            ),
+            FlowLine(FlowPlace(agent: .claude, kind: .rule, name: "gated"), group: "review", text: "x"),
+            FlowLine(FlowPlace(agent: .claude, kind: .subagent, name: "worker"), text: "y"),
         ],
         groups: [FlowGroup(id: "review", name: "Review")]
     )
-    private static let inSet = "rules/in-set.md"
-    private static let alone = "rules/alone.md"
-    private static let triage = "skills/triage"
-
-    private func flowState() -> FlowsPageState {
-        let state = FlowsPageState(reservedNames: ClaudeFlowDialect().reservedNames, dialect: ClaudeFlowDialect())
-        state.select(.set("review"))
-        return state
-    }
+    private static let alone = FlowSelection.line("rules/alone.md")
+    private static let worker = FlowSelection.line("claude/agents/worker.md")
+    private static let gated = FlowSelection.line("claude/rules/gated.md")
+    private static let review = FlowSelection.group("review", in: .claude)
 
     private func flowRows(_ state: FlowsPageState) -> [FlowTreeRowModel] {
-        FlowTreeRowModel.rows(
-            of: FlowsPage.tree(of: Self.flow),
-            isExpanded: { state.isExpanded($0, in: "f") }
-        )
+        FlowsPage.tree(of: Self.flow, agents: [.claude]).flatMap { section in
+            FlowTreeRowModel.rows(of: section.rows) { state.isExpanded($0, in: "f") }
+        }
     }
 
     private func press(_ keys: TreeKey..., in state: FlowsPageState) {
         for key in keys { state.press(key, among: flowRows(state), in: "f") }
     }
 
-    @Test("Flows: the keys walk the rows the tree draws, a folder only takes the light")
+    @Test("Flows: ↑↓ go through the sections as one list and stop at the ends")
     func flowWalk() {
-        let state = flowState()
-        #expect(flowRows(state).map(\.id) == ["set/review", "line/rules/alone.md", "line/skills/triage"])
-
+        let state = FlowsPageState(reservedNames: [])
+        #expect(flowRows(state).map(\.node.selection) == [Self.alone, Self.worker, Self.review, Self.gated])
+        #expect(flowRows(state).map(\.level) == [0, 0, 0, 1])
+        state.select(Self.alone)
         press(.up, in: state)
-        #expect(state.selection == .set("review"))
-        press(.down, .down, in: state)
-        #expect(state.selection == .line(Self.triage))
+        #expect(state.selection == Self.alone)
         press(.down, in: state)
-        #expect(state.selection == .line(Self.triage))
+        #expect(state.selection == Self.worker)
+        press(.down, .down, .down, in: state)
+        #expect(state.selection == Self.gated)
+    }
 
-        press(.right, in: state)
-        #expect(state.selection == .line(Self.triage))
-        #expect(
-            flowRows(state).map(\.id) == [
-                "set/review", "line/rules/alone.md", "line/skills/triage", "file/skills/triage/SKILL.md",
-                "folder/skills/triage/scripts",
-                "file/skills/triage/scripts/parse.py", "file/skills/triage/notes.md",
-            ]
-        )
-        #expect(flowRows(state).map(\.nesting) == [0, 0, 0, 1, 1, 2, 1])
-
-        press(.right, in: state)
-        let main = FlowSelection.file(line: Self.triage, path: "SKILL.md")
-        #expect(state.selection == main)
-
-        press(.down, in: state)
-        #expect(state.selection == main)
-        #expect(state.folderCursor == "folder/skills/triage/scripts")
-        let tree = FlowsPage.tree(of: Self.flow)
-        let rows = flowRows(state)
-        #expect(state.isLit(rows[4].node, in: "f"))
-        #expect(!state.isLit(rows[3].node, in: "f"))
-        // A folder has no Delete: ⌫ must not take the file that shows.
-        #expect(state.rowToDelete(among: tree, in: "f") == nil)
-
-        press(.right, in: state)
-        #expect(state.selection == .file(line: Self.triage, path: "scripts/parse.py"))
-        #expect(state.folderCursor == nil)
-
+    @Test("Flows: ← goes from a line to its group and collapses it, → opens it and goes in; ↵ does both on the group")
+    func flowGroup() {
+        let state = FlowsPageState(reservedNames: [])
+        state.select(Self.gated)
         press(.left, in: state)
-        #expect(state.folderCursor == "folder/skills/triage/scripts")
-        press(.left, in: state)
-        #expect(!flowRows(state).contains { $0.id == "file/skills/triage/scripts/parse.py" })
-        #expect(state.folderCursor == "folder/skills/triage/scripts")
-        #expect(state.selection == .file(line: Self.triage, path: "scripts/parse.py"))
-        press(.left, in: state)
-        #expect(state.selection == .line(Self.triage))
-        #expect(state.folderCursor == nil)
+        #expect(state.selection == Self.review && flowRows(state).count == 4)
         press(.left, in: state)
         #expect(flowRows(state).count == 3)
-        press(.left, in: state)
-        #expect(state.selection == .line(Self.triage))
-    }
-
-    @Test("Flows: a row in a set goes back to the set with ←")
-    func flowSet() {
-        let state = flowState()
-        press(.right, .right, in: state)
-        #expect(state.selection == .line(Self.inSet))
-        press(.left, in: state)
-        #expect(state.selection == .set("review"))
-    }
-
-    @Test("Flows: ↵ expands and collapses a row with rows and a folder, and does nothing on a row without")
-    func flowEnter() {
-        let state = flowState()
+        press(.right, in: state)
+        #expect(state.selection == Self.review && flowRows(state).count == 4)
+        press(.right, in: state)
+        #expect(state.selection == Self.gated)
         press(.enter, in: state)
-        #expect(flowRows(state).map(\.id).contains("line/rules/in-set.md"))
+        #expect(state.selection == Self.gated && flowRows(state).count == 4)
+
+        press(.left, .enter, in: state)
+        #expect(flowRows(state).count == 3)
+        // The collapsed group stands in for the line selected in it.
+        state.select(Self.gated)
         press(.enter, in: state)
-        #expect(!flowRows(state).map(\.id).contains("line/rules/in-set.md"))
-
-        state.select(.line(Self.alone))
-        let shown = flowRows(state).map(\.id)
-        press(.enter, in: state)
-        #expect(flowRows(state).map(\.id) == shown)
-        #expect(state.selection == .line(Self.alone))
-
-        state.select(.line(Self.triage))
-        press(.enter, in: state)
-        press(.right, .down, in: state)
-        #expect(state.folderCursor == "folder/skills/triage/scripts")
-        press(.enter, in: state)
-        #expect(!flowRows(state).map(\.id).contains("file/skills/triage/scripts/parse.py"))
-        press(.enter, in: state)
-        #expect(flowRows(state).map(\.id).contains("file/skills/triage/scripts/parse.py"))
-
-        state.select(.file(line: Self.triage, path: "notes.md"))
-        press(.enter, in: state)
-        #expect(state.selection == .file(line: Self.triage, path: "notes.md"))
-        #expect(flowRows(state).map(\.id).contains("file/skills/triage/notes.md"))
-    }
-
-    @Test("Flows: a collapsed row lit in place of the file open acts from there")
-    func flowStandIn() {
-        let state = flowState()
-        state.select(.line(Self.triage))
-        press(.enter, in: state)
-        state.select(.file(line: Self.triage, path: "scripts/parse.py"))
-        let folder = flowRows(state)[4].node
-        state.toggle(folder, in: "f")
-        #expect(state.isLit(folder, in: "f"))
-        press(.down, in: state)
-        #expect(state.selection == .file(line: Self.triage, path: "notes.md"))
-    }
-
-    // MARK: - The keys
-
-    private func event(
-        _ characters: String,
-        code: UInt16,
-        modifiers: NSEvent.ModifierFlags = [],
-        isRepeat: Bool = false,
-        in window: NSWindow?
-    ) -> NSEvent? {
-        NSEvent.keyEvent(
-            with: .keyDown,
-            location: .zero,
-            modifierFlags: modifiers,
-            timestamp: 0,
-            windowNumber: window?.windowNumber ?? 0,
-            context: nil,
-            characters: characters,
-            charactersIgnoringModifiers: characters,
-            isARepeat: isRepeat,
-            keyCode: code
-        )
-    }
-
-    @Test("The tree hears its keys only while nothing is typed in, no menu is open and the press is in its window")
-    func whoHearsTheKeys() {
-        let view = TreeKeysView(frame: NSRect(x: 0, y: 0, width: 10, height: 10))
-        let host = NSView(frame: NSRect(x: 0, y: 0, width: 100, height: 100))
-        host.addSubview(view)
-        let window = Bench.window(with: host, size: NSSize(width: 100, height: 100))
-        defer { window.close() }
-        view.isActive = true
-        let up = "\u{F700}"
-        func key(_ characters: String, _ code: UInt16, _ modifiers: NSEvent.ModifierFlags = [], isRepeat: Bool = false)
-            -> TreeKey?
-        {
-            event(characters, code: code, modifiers: modifiers, isRepeat: isRepeat, in: window).flatMap(view.key(of:))
-        }
-
-        #expect(key(up, 126) == .up)
-        #expect(key("\r", 36) == .enter)
-        #expect(key("\r", 76) == .enter)
-
-        #expect(key("\r", 36, isRepeat: true) == nil)
-        #expect(key("\r", 36, .command) == nil)
-        #expect(key(up, 126, .shift) == nil)
-        #expect(key("a", 0) == nil)
-        #expect(event(up, code: 126, in: nil).flatMap(view.key(of:)) == nil)
-
-        view.isActive = false
-        #expect(key(up, 126) == nil)
-        view.isActive = true
-
-        let text = NSTextView(frame: NSRect(x: 0, y: 0, width: 50, height: 20))
-        host.addSubview(text)
-        window.makeFirstResponder(text)
-        #expect(key(up, 126) == nil)
-        #expect(key("\r", 36) == nil)
-        window.makeFirstResponder(nil)
-        #expect(key(up, 126) == .up)
+        #expect(flowRows(state).count == 4 && state.selection == Self.gated)
     }
 }

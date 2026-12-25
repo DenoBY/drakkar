@@ -94,6 +94,22 @@ struct ScratchTabsTests {
         #expect(fixture.app.busyPlaces.count == 1)
     }
 
+    @Test("Ask opens a new session in front with its text for the prompt, given once and only when the agent is up")
+    func askTypesOnceTheAgentIsUp() async throws {
+        let fixture = try await fixture()
+        let earlier = try await fixture.newTab(.agent)
+        fixture.scratch.ask("In my flow Default, rules/tone.md: ")
+        let tab = try #require(fixture.scratch.activeTab)
+        #expect(tab !== earlier.tab && fixture.scratch.isShown && fixture.scratch.wantsKeyboard)
+        let pane = try await fixture.started(tab)
+        #expect(fixture.scratch.takeUnsentText(of: tab) == nil)
+        fixture.send(.sessionStart, from: pane)
+        #expect(await eventually { !tab.isStarting })
+        #expect(fixture.scratch.takeUnsentText(of: earlier.tab) == nil)
+        #expect(fixture.scratch.takeUnsentText(of: tab) == "In my flow Default, rules/tone.md: ")
+        #expect(fixture.scratch.takeUnsentText(of: tab) == nil)
+    }
+
     @Test("A session opened again brings its tab forward")
     func sessionOpensOnce() async throws {
         let fixture = try await fixture(saved: saved(["s1", "s2"]))

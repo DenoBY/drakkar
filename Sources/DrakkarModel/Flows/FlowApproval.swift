@@ -53,13 +53,15 @@ extension FlowLine {
 package enum FlowChange: Sendable, Hashable {
     /// An agent's tool call.
     case agent(AgentKind)
+    case imported
     /// An edit outside Drakkar: by hand, by an agent's own file tools, or files changed after the
     /// page showed them.
     case outside
 
-    /// Reads a stored mark: an agent's raw value or `outside`; `nil` for anything else.
+    /// Reads a stored mark: an agent's raw value, `imported` or `outside`; `nil` for anything else.
     package init?(mark: String) {
         switch mark {
+        case "imported": self = .imported
         case "outside": self = .outside
         default:
             guard let agent = AgentKind(rawValue: mark) else { return nil }
@@ -71,6 +73,7 @@ package enum FlowChange: Sendable, Hashable {
     package var mark: String {
         switch self {
         case .agent(let agent): agent.rawValue
+        case .imported: "imported"
         case .outside: "outside"
         }
     }

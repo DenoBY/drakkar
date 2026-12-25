@@ -12,6 +12,8 @@ struct SettingsTreeNameRow: View {
     var leading: CGFloat
     /// The name is a folder's, with the folder's outline before it, not a file's.
     var isFolder = false
+    /// The folder the name is typed from, where the rows around do not show it.
+    var folder = ""
     var give: () -> Void
     var cancel: () -> Void
     @FocusState private var isFocused: Bool
@@ -26,6 +28,9 @@ struct SettingsTreeNameRow: View {
                     .frame(width: FlowsSettingsMetrics.chevron, height: FlowsSettingsMetrics.rowHeight)
                     .padding(.trailing, FlowsSettingsMetrics.chevronGap)
                 icon.padding(.trailing, FileIcon.nameGap)
+                if !folder.isEmpty {
+                    Text(folder + "/").font(fonts.mono).foregroundStyle(Theme.Color.textMuted.color).fixedSize()
+                }
                 field
             }
             VStack(alignment: .leading, spacing: 0) {

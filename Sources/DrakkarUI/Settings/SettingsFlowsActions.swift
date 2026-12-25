@@ -3,32 +3,31 @@ import DrakkarModel
 import DrakkarState
 import Observation
 
-/// A menu opened at the pointer by a right click on the tree.
+/// A menu opened at the pointer by a right click on the tree or on a file's tab.
 struct FlowContextMenu: Equatable {
     enum Target: Equatable {
         case line(String)
-        case set(String)
-        /// A folder of a line's folder.
-        case folder(line: String, path: String)
+        case group(String)
         /// A file of a line's folder, the one with its text among them.
         case file(line: String, path: String)
-        /// The earlier versions of a file of a line's folder, opened from its menu.
-        case history(line: String, path: String)
+
+        /// The ``FlowSelection/key`` of the line it is about; `nil` for a group or a file, which ⌫ leaves to its menu.
+        var row: String? {
+            if case .line(let id) = self { FlowSelection.line(id).key } else { nil }
+        }
+
+        var menu: String {
+            switch self {
+            case .line: FlowMenu.lineContext
+            case .group: FlowMenu.groupContext
+            case .file: FlowMenu.fileContext
+            }
+        }
     }
 
     var target: Target
     /// Where the click was, in the page.
     var point: CGPoint
-
-    /// The row's selection in the tree; `nil` for a folder, which has none, and for a file's versions.
-    var selection: FlowSelection? {
-        switch target {
-        case .line(let id): .line(id)
-        case .set(let id): .set(id)
-        case .file(let line, let path): .file(line: line, path: path)
-        case .folder, .history: nil
-        }
-    }
 }
 
 /// What Settings › Flows keeps besides ``FlowsPageState``: the menu at the pointer, Rename's focus; its writes go
@@ -65,10 +64,9 @@ final class FlowsPageUI {
 
     // MARK: - History
 
-    /// The items of History: of a line's own text or, for a `file`, of that file.
-    func historyItems(file: String? = nil) -> [SettingsMenuItem] {
+    var historyItems: [SettingsMenuItem] {
         let head = SettingsMenuItem(id: "head", label: "Earlier versions", isHeader: true)
-        let entries = file == nil ? state.history : actions.fileHistory
+        let entries = state.history
         let notes = FlowsPage.historyNotes(entries.map(\.changedBy))
         let rows = entries.enumerated().map { index, entry in
             SettingsMenuItem(id: "\(index)", label: Self.dateText(entry.date), note: notes[index], icon: .history)
@@ -84,16 +82,28 @@ final class FlowsPageUI {
         return date.formatted(.dateTime.month(.abbreviated).day().hour().minute())
     }
 
-    /// Restores the version picked in History of the own text of line `line`.
-    func restoreVersion(_ id: String, of line: String, in slug: String) {
+    /// Restores the version picked in History of the file of `line` that shows; what was typed in the editor is saved
+    /// first, as a version of its own.
+    func restoreVersion(_ id: String, of line: FlowLine, in slug: String) {
+        endEditing()
         actions.restoreVersion(id, of: line, in: slug)
     }
 
-    /// Restores the version picked in History of the file `path` of `line`, which shows; what was typed in the
-    /// editor is saved first, as a version of its own.
-    func restoreVersion(_ id: String, ofFile path: String, line: String, in slug: String) {
+    // MARK: - Menu at the pointer
+
+    func openMenu(of target: FlowContextMenu.Target, at point: CGPoint) {
         endEditing()
-        actions.restoreVersion(id, ofFile: path, line: line, in: slug)
+        contextMenu = FlowContextMenu(target: target, point: point)
+        model.openMenu = target.menu
+    }
+
+    // MARK: - Ask
+
+    /// Opens a new session of the agent in the Scratch window with the line named in its prompt: the user says what to
+    /// change and sends it.
+    func askAgent(toChange line: FlowLine, in flow: Flow) {
+        endEditing()
+        model.app.scratch.ask(FlowsPage.question(about: line, in: flow))
     }
 
     // MARK: - Delete
@@ -105,16 +115,50 @@ final class FlowsPageUI {
         actions.delete(selection, in: slug)
     }
 
+    func deleteFile(_ path: String, of line: String, in slug: String) {
+        endEditing()
+        actions.deleteFile(path, of: line, in: slug)
+    }
+
     // MARK: - Around
+
+    func reveal(file path: String, of line: String, in flow: Flow) {
+        guard let folder = model.flowsFolder?.appending(path: flow.slug) else { return }
+        model.reveal(folder.appending(path: line).appending(path: path))
+    }
 
     /// Shows the file or folder of `selection` in Finder.
     func reveal(_ selection: FlowSelection, in flow: Flow) {
         guard let folder = model.flowsFolder?.appending(path: flow.slug) else { return }
         switch selection {
         case .line(let id): model.reveal(folder.appending(path: id))
-        case .file(let id, let path): model.reveal(folder.appending(path: id).appending(path: path))
         // Its lines are in the folders of their kinds; what it is stands in flow.json.
-        case .set: model.reveal(folder.appending(path: FlowFile.manifestName))
+        case .group: model.reveal(folder.appending(path: FlowFile.manifestName))
         }
+    }
+
+    // MARK: - Export and Import
+
+    func exportFlow(_ flow: Flow) {
+        let panel = Self.folderPanel(prompt: "Export", message: "The folder of “\(flow.name)” goes here")
+        panel.canCreateDirectories = true
+        guard panel.runModal() == .OK, let folder = panel.url else { return }
+        model.flowDialogs.exportFlow(flow.slug, into: folder) { NSWorkspace.shared.activateFileViewerSelecting([$0]) }
+    }
+
+    func importFlow() {
+        let panel = Self.folderPanel(prompt: "Import", message: "The folder of a flow, as Export made it")
+        guard panel.runModal() == .OK, let folder = panel.url else { return }
+        model.flowDialogs.importFlow(from: folder, shown: shownFlow?.slug)
+    }
+
+    private static func folderPanel(prompt: String, message: String) -> NSOpenPanel {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.prompt = prompt
+        panel.message = message
+        panel.directoryURL = FinderPaths.panelStart(nil)
+        return panel
     }
 }

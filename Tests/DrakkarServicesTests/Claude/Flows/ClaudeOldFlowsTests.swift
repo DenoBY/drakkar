@@ -199,6 +199,32 @@ struct ClaudeOldFlowsTests {
         #expect(snapshot.issues.contains { $0.message.hasPrefix("no description") })
     }
 
+    @Test("The hidden files and links of a skill's folder stay in the history, and the line names them until dismissed")
+    func leftBehind() async throws {
+        let support = try Support()
+        try support.write(
+            [
+                "flow.json": #"{"lines": ["review"], "name": "W"}"#,
+                "review/SKILL.md": Self.line(["kind: skill", "when: Reviewing"]),
+                "review/.env": "KEY=1", "review/.git/config": "x", "review/.DS_Store": "x", "review/list.md": "list",
+            ],
+            to: "w"
+        )
+        try FileManager.default.createSymbolicLink(
+            atPath: support.flows.appending(path: "w/review/notes").path,
+            withDestinationPath: "/tmp"
+        )
+        let store = support.store()
+        var line = try #require(await store.load().flow("w")?.lines.first)
+        #expect(line.leftBehind == [".env", ".git/", "notes (a link)"])
+        line.title = "Review"
+        try await store.saveLine(line, in: "w", approvedByUser: false)
+        #expect(await support.store().load().flow("w")?.lines.first?.leftBehind?.count == 3)
+        line.leftBehind = nil
+        try await store.saveLine(line, in: "w", approvedByUser: false)
+        #expect(await support.store().load().flow("w")?.lines.first?.leftBehind == nil)
+    }
+
     // MARK: - Safety
 
     @Test(

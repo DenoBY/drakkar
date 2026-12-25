@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarLocalFiles
 import DrakkarModel
 import Foundation
 
@@ -29,6 +30,18 @@ struct FlowLayout {
         /// The file `path` of its folder.
         func file(_ path: String) -> URL {
             url.appending(path: path, directoryHint: .notDirectory)
+        }
+
+        func write(_ line: FlowLine) throws {
+            try FileManager.default.createDirectory(
+                at: url.deletingLastPathComponent(),
+                withIntermediateDirectories: true
+            )
+            if let mainFile = place.kind.mainFile {
+                try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+                try FlowLineFolder.write(line.files, into: url, besides: mainFile)
+            }
+            try AtomicFile.write(Data(line.text.utf8), to: file)
         }
 
         /// Whether a folder on the way to it is a symlink: what is there is the user's own, elsewhere.
