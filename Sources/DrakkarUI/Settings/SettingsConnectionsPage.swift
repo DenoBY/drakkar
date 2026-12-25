@@ -197,11 +197,6 @@ struct SettingsConnectionsPage: View {
                 }
             }
             Spacer(minLength: 0)
-            if !entries.isEmpty, let source = store.importSource {
-                KitButton(title: "Import from \(source)", highlighted: model.isHighlighted(.connectionList)) {
-                    model.openImport()
-                }
-            }
         }
         .padding(FlowsSettingsMetrics.headInsets)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -722,16 +717,12 @@ private struct ConnectionsEmptyPane: View {
     var model: SettingsModel
 
     var body: some View {
-        let source = model.app.connections.importSource
         KitEmptyState(
             icon: SettingsPage.connections.icon,
             title: ConnectionsPage.emptyTitle,
-            message: ConnectionsPage.emptyText(importSource: source),
+            message: ConnectionsPage.emptyText,
             messageWidth: ConnectionsMetrics.emptyTextWidth
         ) {
-            if let source {
-                KitButton(title: "Import from \(source)") { model.openImport() }
-            }
             KitButton(title: "Add connection", style: .primary) { model.openAddConnection() }
         }
     }
@@ -783,23 +774,6 @@ extension SettingsModel {
             point: CGPoint(x: ConnectionsMetrics.listWidth / 2, y: ConnectionsMetrics.rowHeight * 2)
         )
         openMenu = ConnectionMenu.row
-    }
-
-    /// Reads what the agent's settings offer and opens Import.
-    package func openConnectionsImport() {
-        openImport()
-    }
-
-    func openImport() {
-        let state = connectionsPage
-        let store = app.connections
-        Task {
-            do throws(ConnectionConfigError) {
-                state.dialog = .importing(try await store.importOffer(), problem: nil)
-            } catch {
-                state.dialog = .importing(ConnectionImport(), problem: error)
-            }
-        }
     }
 
     /// Delete of a row or a panel: a connection in use asks first, others go at once with Undo.

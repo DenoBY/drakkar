@@ -410,7 +410,7 @@ struct AutomationToolsTab: View {
     }
 
     /// Connections with none yet: a group of the list like the others, its box's place empty as there is nothing to
-    /// turn on, and under it what a connection is with the links to add one.
+    /// turn on, and under it what a connection is with the link to add one.
     private var noConnectionsGroup: some View {
         let font = fonts.font(DesignTokens.Text.hint)
         return VStack(alignment: .leading, spacing: 0) {
@@ -426,16 +426,8 @@ struct AutomationToolsTab: View {
                 Text("None yet: a connection is how the agent reaches logs, chats or a server.")
                     .font(font)
                     .foregroundStyle(Theme.Color.textMuted.color)
-                HStack(spacing: DesignTokens.Space.s4) {
-                    SettingsLink(title: "Add connection…", font: font, hovers: true) { model.openAddConnection() }
-                    if let source = connections.importSource {
-                        Text("·").font(font).foregroundStyle(Theme.Color.textMuted.color)
-                        SettingsLink(title: "Import from \(source)", font: font, hovers: true) {
-                            model.openConnectionsImport()
-                        }
-                    }
-                }
-                .fixedSize()
+                SettingsLink(title: "Add connection…", font: font, hovers: true) { model.openAddConnection() }
+                    .fixedSize()
             }
             .padding(.leading, AutomationsMetrics.toolHintIndent)
             .padding(.top, DesignTokens.Space.s2)

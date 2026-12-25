@@ -19,8 +19,7 @@ struct ConnectionSecretLeakTests {
     private static let typed = "sk_leak_typed_19ab"
     private static let staged = "sk_leak_staged_4e2f"
     private static let sshKey = "sk_leak_sshkey_88d0"
-    private static let imported = "sk_leak_import_3b6a"
-    private static let all = [stored, typed, staged, sshKey, imported]
+    private static let all = [stored, typed, staged, sshKey]
 
     private static let box = Connection(name: "ops.box", kind: .ssh(SSHServer(host: "h", user: "u", key: .stored)))
 
@@ -56,7 +55,6 @@ struct ConnectionSecretLeakTests {
         #expect(fixture.keychain.items.values.contains(Self.typed))
         #expect(fixture.keychain.items.values.contains(Self.staged))
         #expect(fixture.keychain.items.values.contains(Self.sshKey))
-        #expect(fixture.keychain.items.values.contains(Self.imported))
         #expect(refusing.requests.contains { $0.headers["authorization"]?.contains(Self.stored) == true })
         #expect(failing.requests.contains { $0.headers["authorization"]?.contains(Self.stored) == true })
         following.cancel()
@@ -125,15 +123,6 @@ struct ConnectionSecretLeakTests {
         _ = try? await book.stageKey(keyValues, of: box, replacing: box)
         fixture.keychain.failReads(of: nil as String?)
 
-        try await book.importConnection(
-            Connection(name: "IMPORTED", kind: .secret),
-            values: ["IMPORTED": .init(imported)]
-        )
-        _ = try? await book.importConnection(
-            Connection(name: "IMPORTED", kind: .secret),
-            values: ["IMPORTED": .init(imported)]
-        )
-
         _ = try await book.save(Connection(name: "PLAIN", kind: .secret), replacing: nil)
         try await book.allow("PLAIN", shown: Connection(name: "PLAIN", kind: .secret))
         _ = try await book.rename("NEW", to: "NEWER")
@@ -145,7 +134,7 @@ struct ConnectionSecretLeakTests {
         try await book.bind(.folder("ops"), to: ConnectionBinding(projects: [MacBookEngine.root]))
         _ = try await book.delete("NEWER")
         try await book.undoDelete("NEWER")
-        _ = try await book.delete("IMPORTED")
+        _ = try await book.delete("PLAIN")
         _ = try await book.noteCalls(
             ["OWN": ConnectionCallRecord(at: Date(), failure: nil, caller: "a test")],
             madeOn: nil

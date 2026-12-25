@@ -153,9 +153,6 @@ package protocol ConnectionsBookEdits: Sendable {
     /// - Throws: ``ConnectionsBookError`` with why it was refused.
     func allow(_ name: String, shown: Connection?) async throws(ConnectionsBookError)
 
-    /// Adds a server the user chose in Import, its values first.
-    func add(_ imported: ImportedConnection) async throws(ConnectionsBookError)
-
     /// Keeps values of secrets of `connection`, by secret.
     func setValues(_ values: [String: SecretValue], in connection: String) async throws(ConnectionsBookError)
 

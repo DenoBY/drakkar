@@ -103,7 +103,7 @@ extension EngineConnections {
             return .value(kept)
         case .rename, .addFolder, .renameFolder, .deleteFolder, .file, .move:
             return .value(try await relocate(call, edits: edits, origin: origin, on: engine))
-        case .stageAdditions, .stageKey, .commit, .takeBack, .importConnection:
+        case .stageAdditions, .stageKey, .commit, .takeBack:
             return try await answerValues(call, edits: edits, origin: origin, on: engine)
         case .allowRequest, .declineRequest:
             return .value(try await answerRequest(call, edits: edits, origin: origin, on: engine))
@@ -203,7 +203,7 @@ extension EngineConnections {
         return renames
     }
 
-    /// Answers the calls that write values: Import, and the stagings of a form that Keychain keeps only with its save.
+    /// Answers the stagings of a form, whose values Keychain keeps only with its save.
     private func answerValues(
         _ call: ConnectionBookCall,
         edits: any ConnectionsBookEdits,
@@ -231,12 +231,6 @@ extension EngineConnections {
             if let staged = stagings.staged.removeValue(forKey: id) {
                 await takeBack(staged, edits: edits, on: engine)
             }
-        case .importConnection(let connection, let values):
-            await edits.removeLeftValues()
-            try await freeingDeletedNames(on: engine)([connection.name])
-            let secrets = ConnectionSecretSet(values: values.mapValues(\.revealed))
-            try await edits.add(ImportedConnection(connection: connection, secrets: secrets))
-            tellChanged(ConnectionBookChange(origin: origin), on: engine)
         default:
             break
         }

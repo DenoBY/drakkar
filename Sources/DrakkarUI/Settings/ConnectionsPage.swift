@@ -11,11 +11,7 @@ package enum ConnectionsPage {
         + "its Tools, of a project only what is bound to that project. MCP and SSH are called through Drakkar, so "
         + "their keys never reach an agent."
     static let emptyTitle = "No connections yet"
-    /// The empty list's text; it offers Import only where there is something to import from.
-    static func emptyText(importSource: String?) -> String {
-        let intro = "A connection is how the agent reaches logs, chats or a server."
-        return importSource.map { "\(intro) Add one, or take what \($0) already has." } ?? "\(intro) Add one."
-    }
+    static let emptyText = "A connection is how the agent reaches logs, chats or a server."
     /// Under the servers' key rows of an SSH connection.
     static func serverKeysHint(_ connection: String) -> String {
         "Each server reaches \(connection) with a key that lives on it. This Mac's key never leaves this Mac, and a "

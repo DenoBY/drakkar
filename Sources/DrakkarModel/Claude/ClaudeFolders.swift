@@ -18,14 +18,6 @@ package struct ClaudeFolders: Sendable, Hashable {
         root = URL(filePath: ClaudeConfigFolder.path(environment: environment, home: home), directoryHint: .isDirectory)
     }
 
-    /// Returns where Claude Code keeps its own MCP servers: `.claude.json` in `CLAUDE_CONFIG_DIR` when it is set, else
-    /// in the home; nothing is read.
-    package static func userSettingsFile(environment: [String: String], home: URL) -> URL {
-        let folder = ClaudeConfigFolder.configured(environment: environment, home: PathKey.plain(home))
-            .map { URL(filePath: $0, directoryHint: .isDirectory) }
-        return (folder ?? home).appending(path: ".claude.json", directoryHint: .notDirectory)
-    }
-
     package var settingsFile: URL {
         root.appending(path: "settings.json", directoryHint: .notDirectory)
     }

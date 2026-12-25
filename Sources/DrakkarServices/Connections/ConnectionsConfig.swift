@@ -104,7 +104,6 @@ package actor ConnectionsConfig {
     /// True while values move in Keychain for a rename; another one waits in ``waitingToMove``.
     private var isMoving = false
     /// The names ``add(_:)`` writes values under, before the file has them.
-    private var importing: Set<String> = []
     private var waitingToMove: [CheckedContinuation<Void, Never>] = []
     /// The removal of the values no connection names this launch, which ``removeLeftValuesOnce()`` runs.
     private var leftValuesRemoval: Task<Result<Int, ConnectionsConfigError>, Never>?
@@ -609,40 +608,6 @@ package actor ConnectionsConfig {
             }
         }
         if isBack { forgetMoving() }
-    }
-
-    /// Adds what the user chose in Import: values go to Keychain first, so the config never names a lost value.
-    ///
-    /// - Parameter imported: A connection and its values from ``ConnectionImporter``.
-    /// - Throws: `ConnectionsConfigError`; a name taken in the meantime changes nothing.
-    package func add(_ imported: ImportedConnection) async throws(ConnectionsConfigError) {
-        let name = imported.connection.name
-        try checkName(of: imported.connection)
-        guard snapshot().entry(named: name) == nil, !importing.contains(name) else { throw .nameTaken(name) }
-        importing.insert(name)
-        defer { importing.remove(name) }
-        var written: [String] = []
-        do throws(ConnectionsConfigError) {
-            do throws(ConnectionSecretError) {
-                for (secret, value) in imported.secrets.values.sorted(by: { $0.key < $1.key }) {
-                    try await secrets.set(value, for: secret, in: name)
-                    written.append(secret)
-                }
-            } catch {
-                throw .secrets(error)
-            }
-            _ = try saveFromForm(imported.connection, replacing: nil)
-        } catch {
-            // A connection that took the name meanwhile, as an agent's, would get them.
-            for secret in written {
-                do throws(ConnectionSecretError) {
-                    try await secrets.remove(secret, in: name)
-                } catch {
-                    Self.log.error("A value of a connection not imported stayed", error: error)
-                }
-            }
-            throw error
-        }
     }
 
     /// Removes the values of connections neither file names, such as those of a delete whose Undo outlived the app.

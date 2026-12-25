@@ -11,7 +11,7 @@ import Foundation
 /// open, and `-add`, `-addjson`, `-addbad`, `-addsecret`, `-plain`, `-signin`, `-failed`, `-exited` (a stdio server's
 /// test failed with what it printed), `-editfail`, `-jsonbad`, `-changesecret`, `-allow`, `-allowout`, `-addssh`,
 /// `-addsshpaste`, `-trust`, `-ssh`, `-sshok` (its test passed), `-sshchanged`, `-lastcall` (its last call failed,
-/// with the notice), `-rowmenu`, `-rename`, `-renamedup`, `-delused`, `-import`, `-empty`; with the folder primrose,
+/// with the notice), `-rowmenu`, `-rename`, `-renamedup`, `-delused`, `-empty`; with the folder primrose,
 /// `-folder` (its landing waits for Allow), `-folderenv` (its secret's env name), `-foldermove` (a move refused),
 /// `-foldername` (Drakkar's own name typed for a folder), `-folderbound` (primrose bound to the project Primrose, with
 /// its notice), `-folderbind` (the question before it) and `-foldermenu` (the bound folder's menu);
@@ -351,7 +351,7 @@ final class ConnectionsHarnessFixture {
     private static let selections = [
         "failed": "tracker", "changesecret": "tracker", "editfail": "metrics", "jsonbad": "metrics",
         "plain": "TELEGRAM_TOKEN", "ssh": "prod-logs", "sshok": "prod-logs", "sshchanged": "prod-logs",
-        "lastcall": "prod-logs", "allow": "logs", "import": "logs", "exited": "logs",
+        "lastcall": "prod-logs", "allow": "logs", "exited": "logs",
         "delused": "browser", "folder": "primrose.landing", "folderenv": "primrose.API_KEY", "foldermove": "prod",
         "foldername": "prod", "folderbound": "primrose.prod", "folderbind": "primrose.prod",
         "foldermenu": "primrose.prod",
@@ -409,7 +409,6 @@ final class ConnectionsHarnessFixture {
     func present(on model: SettingsModel) {
         switch variant {
         case "rowmenu": model.openConnectionMenu(of: "chats")
-        case "import": model.openConnectionsImport()
         case "foldermenu": model.openConnectionFolderMenu(of: "primrose")
 
         default: model.connectionsPage.dialog = Self.dialogs[variant]

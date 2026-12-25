@@ -16,17 +16,12 @@ struct ClaudeFoldersTests {
         )
     }
 
-    @Test("The folders and files inside follow CLAUDE_CONFIG_DIR, Claude Code's own MCP servers too")
+    @Test("The folders and files inside follow CLAUDE_CONFIG_DIR")
     func insideTheFolder() {
         let custom = ClaudeFolders(environment: ["CLAUDE_CONFIG_DIR": "/Volumes/x/claude"], home: "/Users/dev")
         #expect(custom.projects.path(percentEncoded: false) == "/Volumes/x/claude/projects/")
         #expect(custom.sessions.path(percentEncoded: false) == "/Volumes/x/claude/sessions/")
         #expect(custom.settingsFile.path(percentEncoded: false) == "/Volumes/x/claude/settings.json")
-        let home = URL(filePath: "/Users/dev", directoryHint: .isDirectory)
-        let moved = ClaudeFolders.userSettingsFile(environment: ["CLAUDE_CONFIG_DIR": "~/agents"], home: home)
-        #expect(moved.path(percentEncoded: false) == "/Users/dev/agents/.claude.json")
-        let plain = ClaudeFolders.userSettingsFile(environment: [:], home: home)
-        #expect(plain.path(percentEncoded: false) == "/Users/dev/.claude.json")
     }
 
     @Test("Project folders cover the real path and the path as given")
