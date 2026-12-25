@@ -101,8 +101,13 @@ enum FlowsHarnessFixture {
         Flow(slug: "fast", name: "Fast", lines: [plan]),
     ]
 
+    /// Writes the sample flows; the folder `DRAKKAR_HARNESS_FLOW` names, a real flow's copy, stands in for Mine.
     static func write(into folder: URL) {
         for flow in flows { write(flow, into: folder) }
+        guard let path = ProcessInfo.processInfo.environment["DRAKKAR_HARNESS_FLOW"] else { return }
+        let mine = folder.appending(path: "mine", directoryHint: .isDirectory)
+        try? FileManager.default.removeItem(at: mine)
+        try? FileManager.default.copyItem(at: URL(filePath: path, directoryHint: .isDirectory), to: mine)
     }
 
     static func write(_ flow: Flow, into folder: URL) {

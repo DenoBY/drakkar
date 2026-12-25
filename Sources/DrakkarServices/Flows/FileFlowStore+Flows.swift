@@ -13,7 +13,9 @@ extension FileFlowStore {
     }
 
     func newSlug(for name: String, avoiding reserved: Set<String>) -> String {
-        FlowSlug.make(from: name, taken: takenSlugs().union(reserved), fallback: "flow", reserved: reservedNames)
+        // On a disk that ignores case `My-Flow`, a folder that is no flow, is where `my-flow` would go.
+        let taken = Set(takenSlugs().map { $0.lowercased() })
+        return FlowSlug.make(from: name, taken: taken.union(reserved), fallback: "flow", reserved: reservedNames)
     }
 
     package func renameFlow(_ flow: String, to name: String) throws(FlowStoreError) {
@@ -33,6 +35,7 @@ extension FileFlowStore {
         let approvals = loadedApprovals()
         var manifest = source.manifest
         manifest.name = name
+        for index in manifest.items.indices { manifest.items[index].leftBehind = nil }
         for line in source.lines {
             // Copying keeps exactly what was approved, so the copy runs only what the user allowed;
             // only the user can assign a flow to a project.

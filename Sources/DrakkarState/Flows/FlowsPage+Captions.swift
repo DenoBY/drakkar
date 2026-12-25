@@ -69,7 +69,9 @@ extension FlowsPage {
 
     /// What Ask agent to change… types for the agent, which the user finishes: `In my flow Default, rules/tone.md: `.
     package static func question(about line: FlowLine, in flow: Flow) -> String {
-        "In my flow \(flow.name), \(line.place.mainPath): "
+        // A name from someone else's flow.json: a line break in it would send the prompt.
+        let name = flow.name.components(separatedBy: .controlCharacters.union(.newlines)).joined(separator: " ")
+        return "In my flow \(name), \(line.place.mainPath): "
     }
 
     // MARK: - Editor

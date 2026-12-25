@@ -119,7 +119,11 @@ extension FlowsPageTests {
         await dialogs.importFlow(from: desktop, shown: "default").value
         #expect(state.flowNote?.text == "Couldn’t import: the folder has no flow.json, so it is not a flow")
         store.folders.withLock { $0[desktop] = Self.strictFlow }
+        let context = Self.strictFlow.lines[0]
+        state.remove(context.id, in: Self.strictFlow.slug)
         await dialogs.importFlow(from: desktop, shown: "default").value
+        #expect(state.lineToSave(context, in: Self.strictFlow) == context)
+        #expect(state.mayWrite(FlowEditorAddress(flow: Self.strictFlow.slug, line: context.id)))
         #expect(state.flow == Self.strictFlow.slug && state.selection == .line("rules/ctx.md"))
         #expect(
             state.flowNote == .init(flow: Self.strictFlow.slug, text: "Imported without opencode", isProblem: false)

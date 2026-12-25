@@ -89,6 +89,7 @@ package struct FlowDialogActions {
     package func importFlow(from folder: URL, shown: String?) -> Task<Void, Never> {
         performFlowChange("import", noteIn: shown) { [flows, state] in
             let imported = try await flows.importFlow(from: folder)
+            state.forgetRemoved(in: imported.slug)
             if let flow = flows.flow(imported.slug) { state.showFlow(flow, flows: flows) }
             state.flowNote = Self.note(leftOut: imported.leftOut, by: "Imported", of: imported.slug)
         }

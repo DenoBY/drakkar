@@ -314,6 +314,13 @@ package final class FlowsPageState {
 
     // MARK: - Lines
 
+    /// Lets saves to `flow` through again: a flow imported under the name of a deleted one has the same lines.
+    func forgetRemoved(in flow: String) {
+        removed = removed.filter { $0.flow != flow }
+        removedFiles = removedFiles.filter { $0.flow != flow }
+        removedGroups = removedGroups.filter { $0.flow != flow }
+    }
+
     /// Closes line `id` of `flow` as it is deleted; a new line is dropped, never saved.
     package func remove(_ id: String, in flow: String) {
         select(nil)

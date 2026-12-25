@@ -24,7 +24,9 @@ package struct FlowFileField: Sendable, Hashable {
     static func events(of line: FlowLine) -> [String] {
         guard line.kind == .hook, let events = try? FlowFile.hooks(in: line.text).events else { return [] }
         return inOrder(events, of: line.text).map { event, entries in
-            let matchers = (entries.arrayValue ?? []).compactMap { $0["matcher"]?.stringValue }.filter { !$0.isEmpty }
+            var matchers: [String] = []
+            for matcher in (entries.arrayValue ?? []).compactMap({ $0["matcher"]?.stringValue })
+            where !matcher.isEmpty && !matchers.contains(matcher) { matchers.append(matcher) }
             return matchers.isEmpty ? event : "\(event) · \(matchers.joined(separator: ", "))"
         }
     }
@@ -118,7 +120,7 @@ package struct FlowFileField: Sendable, Hashable {
         var keys: [Key] = []
         for line in lines[1..<end] {
             let startsKey = line.first.map { !$0.isWhitespace && $0 != "-" && $0 != "#" } ?? false
-            if startsKey, let colon = line.firstIndex(of: ":") {
+            if startsKey, let colon = line.firstIndex(of: ":"), read.keys.contains(String(line[..<colon])) {
                 let rest = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
                 keys.append(Key(name: String(line[..<colon]), rest: rest))
             } else if !keys.isEmpty, !line.trimmingCharacters(in: .whitespaces).isEmpty {

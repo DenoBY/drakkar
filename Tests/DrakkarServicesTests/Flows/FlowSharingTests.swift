@@ -130,7 +130,9 @@ struct FlowSharingTests {
 
     @Test(
         "A symlink anywhere in the folder refuses the import, and nothing is written",
-        arguments: ["skills/plan", "skills/plan/SKILL.md", "rules/key.md", "claude", "\(gate)/lib", "flow.json"]
+        arguments: [
+            "skills/plan", "skills/plan/SKILL.md", "rules/key.md", "claude", "\(gate)/lib", "flow.json", ".hidden",
+        ]
     )
     func links(at path: String) async throws {
         let mac = try Mac()
@@ -190,6 +192,24 @@ struct FlowSharingTests {
             imported.leftOut.first == "opencode" && imported.leftOut.last?.hasPrefix("\(Self.gate)/hook.json") == true
         )
         #expect(await store.load().flow("default-2-2")?.lines.map(\.id) == ["rules/tone.md", "skills/plan"])
+    }
+
+    @Test("A folder of the user's that is no flow, its name another case of the flow's, stays as it is")
+    func otherCase() async throws {
+        let mac = try Mac()
+        try mac.write(
+            ["flow.json": #"{"version": 2, "name": "My flow"}"#, "rules/a.md": "theirs"],
+            to: "Downloads/flow"
+        )
+        try mac.temp.write("mine", to: "flows/My-Flow/rules/a.md")
+        try mac.write(["flow.json": #"{"version": 2, "name": "Default"}"#], to: "flows/default")
+        let store = mac.store()
+        let folder = mac.temp.url.appending(path: "Downloads/flow")
+        let imported = try await store.importFlow(from: folder, avoiding: [])
+        #expect(imported.slug == "my-flow-2")
+        #expect(try contents(of: mac.flows.appending(path: "My-Flow")) == ["rules/a.md": "mine"])
+        #expect(await store.load().flow("my-flow-2")?.lines.map(\.text) == ["theirs"])
+        #expect(try await store.createFlow(named: "My flow", avoiding: []) == "my-flow-3")
     }
 
     @Test("An Allow given to a flow deleted since does not run the same hook imported under its name")

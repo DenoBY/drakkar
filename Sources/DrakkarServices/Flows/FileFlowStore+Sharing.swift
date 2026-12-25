@@ -65,6 +65,11 @@ extension FileFlowStore {
         let flow = Flow(slug: slug, manifest: manifest, lines: lines)
         // Before the files are there, so an Allow of a deleted flow of this name never runs them.
         try withdrawAllow(of: flow.lines, in: slug, by: .imported)
+        do {
+            try FileManager.default.createDirectory(at: flowFolder(slug), withIntermediateDirectories: false)
+        } catch {
+            throw .writeFailed(path: PathKey.plain(flowFolder(slug)), reason: ErrorText.of(error))
+        }
         defer { refresh() }
         do throws(FlowStoreError) {
             try writeManifest(manifest, flow: slug)
@@ -107,12 +112,9 @@ extension FileFlowStore {
         var bytes = 0
         while let path = enumerator.nextObject() as? String {
             let type = enumerator.fileAttributes?[.type] as? FileAttributeType
-            if path.split(separator: "/").last?.hasPrefix(".") == true {
-                if type == .typeDirectory { enumerator.skipDescendants() }
-                continue
-            }
+            let isHidden = path.split(separator: "/").last?.hasPrefix(".") == true
             switch type {
-            case .typeDirectory?: break
+            case .typeDirectory?: if isHidden { enumerator.skipDescendants() }
             case .typeRegular?: bytes += (enumerator.fileAttributes?[.size] as? Int) ?? 0
             case .typeSymbolicLink?:
                 throw .notImportable(

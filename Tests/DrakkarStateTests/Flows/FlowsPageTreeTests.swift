@@ -260,12 +260,15 @@ extension FlowsPageTests {
             {"hooks": {"PreToolUse": [
               {"matcher": "Edit|Write", "hooks": [{"type": "command", "command": "check.py", "timeout": 30}]},
               {"matcher": "Bash", "hooks": [
-                {"type": "command", "if": "Bash(git commit *)", "command": "check.py", "timeout": 30}]}]}}
+                {"type": "command", "if": "Bash(git commit *)", "command": "check.py", "timeout": 30}]},
+              {"matcher": "Bash", "hooks": [
+                {"type": "command", "if": "Bash(git -C * commit *)", "command": "check.py", "timeout": 30}]}]}}
             """
         #expect(
             FlowFileField.all(of: hook).dropFirst() == [
                 FlowFileField("event", "PreToolUse"), FlowFileField("matcher", "Edit|Write"),
-                FlowFileField("", "Bash · if Bash(git commit *)"), FlowFileField("type", "command"),
+                FlowFileField("", "Bash · if Bash(git commit *)"),
+                FlowFileField("", "Bash · if Bash(git -C * commit *)"), FlowFileField("type", "command"),
                 FlowFileField("command", "check.py"), FlowFileField("timeout", "30"),
             ]
         )
@@ -329,6 +332,8 @@ extension FlowsPageTests {
             FlowsPage.question(about: hook, in: Self.defaultFlow)
                 == "In my flow Default, claude/hooks/gate/hook.json: "
         )
+        let foreign = Flow(slug: "f", name: "X\nrm -rf\r")
+        #expect(FlowsPage.question(about: hook, in: foreign) == "In my flow X rm -rf , claude/hooks/gate/hook.json: ")
     }
 
     @Test("A file that is no text is read only; only an empty rule needs a hint; hook.json is no prose")

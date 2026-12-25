@@ -18,13 +18,13 @@ struct FlowPane: View {
             case .line(let id):
                 if let line = ui.actions.line(id, in: flow) {
                     FlowLinePane(model: model, ui: ui, flow: flow, line: line)
-                        .id(paneID(id))
+                        .id("\(flow.slug)/\(paneID(id))")
                 } else {
                     empty
                 }
             case .group(let id, _):
                 if let group = flow.group(id) ?? groupDraft(id) {
-                    FlowGroupPane(model: model, ui: ui, flow: flow, group: group).id(groupPaneID(id))
+                    FlowGroupPane(model: model, ui: ui, flow: flow, group: group).id("\(flow.slug)/\(groupPaneID(id))")
                 } else {
                     empty
                 }

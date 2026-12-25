@@ -42,13 +42,16 @@ struct FlowFileTabs: View {
     private var shown: String { ui.state.shownFile(of: line) }
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 0) {
-                ForEach(FlowsPage.files(of: line), id: \.self) { file in
-                    tab(file)
+        ScrollViewReader { scroller in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 0) {
+                    ForEach(FlowsPage.files(of: line), id: \.self) { file in
+                        tab(file).id(file)
+                    }
                 }
+                .padding(.horizontal, DesignTokens.Space.s12)
             }
-            .padding(.horizontal, DesignTokens.Space.s12)
+            .onChange(of: shown) { _, file in scroller.scrollTo(file) }
         }
         .frame(height: FlowsSettingsMetrics.tabsHeight)
         .background(Theme.Color.surfaceTerminal.color)

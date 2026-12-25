@@ -23,7 +23,7 @@ import Foundation
 /// settings-key-search (the shortcuts filtered by the keys in `DRAKKAR_HARNESS_QUERY`, ⌘K without it),
 /// settings-search (the query in
 /// `DRAKKAR_HARNESS_QUERY`, `font` without it),
-/// settings-flows (Mine, the default, its hook with two matchers), -changed (its tests that came over off);
+/// settings-flows (Mine, the default), -changed (its tests that came over off);
 /// over Strict review: settings-flows-skill (its release-notes skill), -skill-file (its
 /// scripts/collect.sh open), -subagent (Worker), -hook (swift test, waiting for Allow), -request (an agent's change of
 /// swift format), -imported (that flow exported and imported, its swift test open), -lost (the plan check that came
@@ -593,6 +593,13 @@ final class AppScreensHarness {
         "settings-flows-rename-line": FlowsShot(selection: .line(FlowsHarnessFixture.releaseNotes)),
     ]
 
+    private func showMine() {
+        guard let mine = store.flows.flow("mine") else { return }
+        let page = screens.settingsModel.flowsPage
+        page.showFlow(mine, flows: store.flows)
+        if mine.line(FlowsHarnessFixture.comments) != nil { page.select(.line(FlowsHarnessFixture.comments)) }
+    }
+
     /// Settings › Flows in the state named, the flows of ``FlowsHarnessFixture``.
     private func showFlowsSettings() {
         let model = screens.settingsModel
@@ -600,7 +607,7 @@ final class AppScreensHarness {
         screens.openSettings(page: "flows")
         guard let shot = Self.flowsShots[state] else {
             switch state {
-            case "settings-flows": page.show(.line(FlowsHarnessFixture.comments), in: "mine")
+            case "settings-flows": showMine()
             case "settings-flows-changed": page.show(.line(FlowsHarnessFixture.changedTests), in: "mine")
             case "settings-flows-imported": Task { await importStrictReview() }
             default: showFlowsDialog()
