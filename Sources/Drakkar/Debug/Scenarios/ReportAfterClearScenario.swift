@@ -19,7 +19,7 @@ enum ReportAfterClearScenario {
             "Scripts/fake-claude.sh",
         ).adding(Scenarios.tabs, Scenarios.newWorkspace),
         summary:
-            "claude creates the workspace cart; the user clears it by accident with /clear, goes on with its "
+            "claude in main creates the workspace cart; the user clears it by accident with /clear, goes on with its "
             + "conversation from Sessions in a second tab and closes the cleared one: cart's report wakes the second "
             + "tab; with that tab closed too cart's next report waits, and ⇧⌘T brings the conversation back and tells "
             + "it"
@@ -29,17 +29,13 @@ enum ReportAfterClearScenario {
         }
         let window = try await s.openProject(repo)
         let project = try s.ui.project(at: repo)
-        let (workspace, creator) = try await MergeToolScenario.claudeInNewWorkspace(
-            window: window,
-            project: project,
-            s: s
-        )
+        let creator = try await MergeSafetyScenario.claudeInMain(window: window, project: project, s: s)
         let clearedTab = try s.found(project.tab(of: creator), "the creator's tab")
         let asked = try s.found(creator.sessionID, "the creator's session")
         try await s.prepare("The user gives claude a task (UserPromptSubmit); its transcript is on disk") {
             WorkspaceWaitScenario.send(.userPromptSubmit, from: creator, s: s)
             let claude = ClaudeFolders(root: s.root.home.appending(path: "claude", directoryHint: .isDirectory))
-            try WorkspaceScenario.writeTranscript(asked, cwd: workspace.path, in: claude)
+            try WorkspaceScenario.writeTranscript(asked, cwd: repo, in: claude)
         }
 
         var child: PaneModel?
@@ -48,7 +44,7 @@ enum ReportAfterClearScenario {
             s.user.type("mcp \(DrakkarMCPTools.createWorkspaces) \(task)\n", in: window)
         } expect: {
             let cart = try s.found(
-                project.workspaces.first { $0 !== workspace && $0.record.createdBy == .agent },
+                project.workspaces.first { $0.record.createdBy == .agent },
                 "the child workspace cart"
             )
             child = try s.found(project.tabs(for: cart).first?.agentPane, "cart's claude")
@@ -112,12 +108,23 @@ enum ReportAfterClearScenario {
             try s.requireTyping(into: resumed, in: window)
         }
 
+        try await s.prepare("The user goes on with the conversation (UserPromptSubmit)") {
+            WorkspaceWaitScenario.send(.userPromptSubmit, from: resumed, s: s)
+        }
         try await s.step("claude's turn ends: its Stop hook waits for cart's report") {
             s.user.type("stop\n", in: window)
         } expect: {
             try s.check(s.app.store.agentRuns.waitsForReports(resumed), "the hook waiting", got: "not waiting")
         }
-        try await s.prepare("cart's claude finishes its task (Stop)") {
+        try await s.prepare("claude ends its turn while cart's claude works (Stop)") {
+            WorkspaceWaitScenario.send(.stop, from: resumed, s: s)
+        }
+        try await s.step("Look at the second tab's row") {
+        } expect: {
+            _ = try s.ui.label("waiting · 1 workspace", in: window)
+        }
+        try await s.prepare("Claude Code takes its time to wake claude; cart's claude finishes its task (Stop)") {
+            await WorkspaceWaitScenario.slowReportWakes(s: s)
             WorkspaceWaitScenario.send(.stop, from: cartAgent, message: "Cart added; 12 tests pass.", s: s)
         }
         try await s.step("Look at the second tab's terminal") {
@@ -129,6 +136,11 @@ enum ReportAfterClearScenario {
                 "the conversation that created cart woken with its report",
                 got: screen
             )
+            try ScenarioCheckFailure.requireEqual(
+                resumed.displayStatus,
+                AgentStatus.waiting(agents: 0, workspaces: 1),
+                "its status before the wake"
+            )
         }
         await s.shot("report-in-second-tab", of: window)
 
@@ -136,14 +148,17 @@ enum ReportAfterClearScenario {
             WorkspaceWaitScenario.send(.userPromptSubmit, from: resumed, s: s)
             WorkspaceWaitScenario.send(.stop, from: resumed, s: s)
         }
+        try await s.step("Look at the second tab") {
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(resumed.displayStatus, AgentStatus.done, "its claude's status")
+        }
         try await s.step("Press ⌘W: the conversation is open nowhere", within: .seconds(30)) {
             try s.user.press("w", .command, in: window)
         } expect: {
             try s.check(!project.openTabs.contains { $0 === secondTab }, "the second tab closed", got: "still open")
         }
         try await s.prepare("The user continues cart, and its claude finishes again (UserPromptSubmit, Stop)") {
-            WorkspaceWaitScenario.send(.userPromptSubmit, from: cartAgent, s: s)
-            WorkspaceWaitScenario.send(.stop, from: cartAgent, message: "Prices fixed too.", s: s)
+            await workAndFinish(cartAgent, saying: "Prices fixed too.", s: s)
         }
         var back: PaneModel?
         try await s.step("Press ⇧⌘T", within: .seconds(30)) {
@@ -166,6 +181,14 @@ enum ReportAfterClearScenario {
                 got: screen
             )
         }
+    }
+
+    @MainActor
+    private static func workAndFinish(_ agent: PaneModel, saying message: String, s: ScenarioContext) async {
+        WorkspaceWaitScenario.send(.userPromptSubmit, from: agent, s: s)
+        // The prompt queues the count that sees the agent at work: a turn over before it is no work to report.
+        for _ in 1...2 { await s.app.launched.thisMac.engine.waitForQueued() }
+        WorkspaceWaitScenario.send(.stop, from: agent, message: message, s: s)
     }
 }
 #endif

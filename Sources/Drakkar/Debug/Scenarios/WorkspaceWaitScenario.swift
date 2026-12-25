@@ -699,7 +699,7 @@ enum WorkspaceWaitScenario {
         "<task-notification>\n<summary>Stop hook feedback</summary>\n</task-notification>"
 
     /// Gives the agents sent reports two minutes to wake with them in this Mac's host: longer than the steps that follow.
-    private static func slowReportWakes(s: ScenarioContext) async {
+    static func slowReportWakes(s: ScenarioContext) async {
         await s.app.launched.thisMac.engine.setReportWakeGrace(.seconds(120))
     }
 

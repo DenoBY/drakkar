@@ -118,7 +118,7 @@ enum MergeSafetyScenario {
     }
 
     /// File › New Claude Tab in main: its claude, in front.
-    private static func claudeInMain(window: NSWindow, project: ProjectStore, s: ScenarioContext) async throws
+    static func claudeInMain(window: NSWindow, project: ProjectStore, s: ScenarioContext) async throws
         -> PaneModel
     {
         let newAgentTab = "New \(AgentKind.defaultAgent.name.capitalized) Tab"
