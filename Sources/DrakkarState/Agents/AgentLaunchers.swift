@@ -10,9 +10,3 @@ struct AgentLaunchers: Sendable {
     /// The secret the agents carry as `DRAKKAR_TOKEN`, and every process they start with them.
     var token: String { endpoint.token }
 }
-
-extension [AgentKind: any AgentLauncher] {
-    func keepingOthers(of earlier: AgentLaunchers?) -> Self {
-        merging(earlier?.byAgent ?? [:]) { own, _ in own }
-    }
-}

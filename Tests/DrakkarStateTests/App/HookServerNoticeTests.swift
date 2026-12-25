@@ -120,7 +120,7 @@ struct HookServerNoticeTests {
             #expect(fake.command == nil && fake.launch.unlaunched != nil)
         }
 
-        @Test("Files that cannot be written again leave that agent its earlier start; the others get the new one")
+        @Test("Files not written for a new proxy leave the agent its earlier start; not written for a new port, none")
         func oneAgentsFilesNotWrittenAgain() async throws {
             let writes = Mutex(0)
             let harness = harness(
@@ -135,10 +135,13 @@ struct HookServerNoticeTests {
             )
             let project = await harness.open()
             _ = await harness.store.hookListening.launcher?.value
-            await harness.store.hookListening.restartListening()
-            #expect(harness.store.hookNotice == nil)
-            #expect(hookURL(of: try await start(.fake, in: project)) == "http://127.0.0.1:5001/hook")
+            harness.store.hookListening.writeAgentFilesAgain()
             #expect(hookURL(of: try await start(.claude, in: project)) == "http://127.0.0.1:5000/hook")
+
+            await harness.store.hookListening.restartListening()
+            #expect(hookURL(of: try await start(.fake, in: project)) == "http://127.0.0.1:5001/hook")
+            let claude = try await start(.claude, in: project)
+            #expect(claude.command == nil && claude.launch.unlaunched != nil)
         }
     #endif
 

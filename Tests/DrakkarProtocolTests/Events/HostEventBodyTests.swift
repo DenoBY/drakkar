@@ -51,7 +51,7 @@ struct HostEventBodyTests {
             topic: .agents,
             body: .agentNotice(.usage(agentID: "pane-1", agent: .claude, Self.usage), source: "/statusline"),
             json:
-                #"{"at":1700000000123,"hostId":"h1","key":"k","kind":"/statusline","payload":{"usage":{"_1":{"context":{"percent":1,"usedTokens":1200,"windowSize":200000},"costUSD":0.25,"model":"Opus 5.5"},"agentID":"pane-1"}},"runId":"11111111-1111-1111-1111-111111111111","seq":7,"topic":"agents"}"#
+                #"{"at":1700000000123,"hostId":"h1","key":"k","kind":"/statusline","payload":{"usage":{"_2":{"context":{"percent":1,"usedTokens":1200,"windowSize":200000},"costUSD":0.25,"model":"Opus 5.5"},"agent":"claude","agentID":"pane-1"}},"runId":"11111111-1111-1111-1111-111111111111","seq":7,"topic":"agents"}"#
         ),
         Sample(
             name: "turn",

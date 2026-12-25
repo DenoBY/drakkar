@@ -106,14 +106,12 @@ package final class HookListening {
     /// - Parameters:
     ///   - services: The hook server and where the hook files go.
     ///   - listeningAgain: Restart listening: a new port and a new token.
-    ///   - earlier: The launchers before a restart: an agent whose files cannot be written keeps its own.
     ///   - proxy: The proxy Drakkar sets for this Mac's agents, read as the files are written.
     /// - Returns: The launchers of new agents; `nil` when the server cannot listen or no agent's hook
     ///   settings can be written.
     static func makeLauncher(
         _ services: StoreServices,
         listeningAgain: Bool = false,
-        earlier: AgentLaunchers? = nil,
         proxy: () -> AgentProxy?
     ) async -> AgentLaunchers? {
         let endpoint: HookEndpoint
@@ -126,7 +124,7 @@ package final class HookListening {
         }
         let written = writeLaunchers(for: endpoint, services, proxy: proxy())
         guard !written.isEmpty else { return nil }
-        return AgentLaunchers(endpoint: endpoint, byAgent: written.keepingOthers(of: earlier))
+        return AgentLaunchers(endpoint: endpoint, byAgent: written)
     }
 
     private static func writeLaunchers(
@@ -227,8 +225,8 @@ package final class HookListening {
         let previous = launcher
         let attempt = Task { [weak self, services] in
             // After the files written before: theirs would replace those of the new port.
-            let earlier = await previous?.value
-            let made = await Self.makeLauncher(services, listeningAgain: true, earlier: earlier) {
+            _ = await previous?.value
+            let made = await Self.makeLauncher(services, listeningAgain: true) {
                 self?.agentProxy?.macProxy
             }
             if let made { self?.agentTokens.insert(made.token) }
@@ -265,7 +263,7 @@ package final class HookListening {
             guard let made = await previous?.value else { return nil }
             // Read after await: the proxy now, a later change waits for this.
             let written = Self.writeLaunchers(for: made.endpoint, services, proxy: self?.agentProxy?.macProxy)
-            return AgentLaunchers(endpoint: made.endpoint, byAgent: written.keepingOthers(of: made))
+            return AgentLaunchers(endpoint: made.endpoint, byAgent: made.byAgent.merging(written) { _, new in new })
         }
     }
 
