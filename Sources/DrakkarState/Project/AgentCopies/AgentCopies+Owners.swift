@@ -24,7 +24,7 @@ extension AgentCopies {
     func nameMaker(ofUnmarked copy: WorkspaceModel) {
         guard case .agent = copy.kind, copy.record.requester == AgentRequester(), let app else { return }
         let key = PathKey.normalized(copy.path)
-        if let session = app.preferencesApp.preferences(for: model.project.root).copySessions[key] {
+        if let session = app.preferencesApp.preferences(for: model.project.root).copySessions?[key] {
             copy.record.requester = AgentRequester(session: session)
         } else if let added = watch.madeAt(of: copy.path),
             let maker = app.subagentsApp.subagentActivity.worktreeAdds.onlyMaker(ofWorktreeAddedAt: added)
@@ -43,17 +43,18 @@ extension AgentCopies {
     }
 
     func forgetMakers(ofCopiesNotIn listed: Set<String>) {
-        guard let app else { return }
-        let kept = app.preferencesApp.preferences(for: model.project.root).copySessions
+        guard let app, let kept = app.preferencesApp.preferences(for: model.project.root).copySessions else { return }
         let present = kept.filter { listed.contains($0.key) }
         guard present.count < kept.count else { return }
-        updatePreferences { $0.copySessions = present }
+        updatePreferences { $0.copySessions = present.isEmpty ? nil : present }
     }
 
     // Kept in the preferences, not in a marker: by a marker Drakkar removes a copy as its own.
     private func name(_ maker: AgentRequester, asMakerOfUnmarked copy: WorkspaceModel) {
         copy.record.requester = maker
-        updatePreferences { $0.copySessions[PathKey.normalized(copy.path)] = maker.session }
+        guard let session = maker.session else { return }
+        let key = PathKey.normalized(copy.path)
+        updatePreferences { $0.copySessions = ($0.copySessions ?? [:]).merging([key: session]) { _, new in new } }
     }
 
     private func updatePreferences(_ change: (inout ProjectPreferences) -> Void) {

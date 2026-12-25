@@ -171,7 +171,7 @@ struct CopyOwnerTests {
         #expect(pane.sessionID == cleared)
         #expect(names(under: fixture.second, fixture) == ["by-hand"])
         let kept = fixture.disk.app.preferences.preferences(for: fixture.project.project.root).copySessions
-        #expect(Array(kept.values) == [cleared])
+        #expect(kept.map { Array($0.values) } == [cleared])
     }
 
     @Test("After a relaunch the copy finds its tab by the session kept, forgotten once the copy is gone")
@@ -180,7 +180,7 @@ struct CopyOwnerTests {
         let path = try await addByHand("earlier", fixture)
         let root = fixture.project.project.root
         var entry = fixture.disk.app.preferences.preferences(for: root)
-        entry.copySessions[PathKey.normalized(path)] = Self.secondSession
+        entry.copySessions = [PathKey.normalized(path): Self.secondSession]
         fixture.disk.app.preferences.remember(entry)
         await fixture.project.refreshGit()
         #expect(names(under: fixture.second, fixture) == ["earlier"])
@@ -194,7 +194,7 @@ struct CopyOwnerTests {
         )
         #expect(removed.succeeded, "\(removed.stderrText)")
         await fixture.project.refreshGit()
-        #expect(fixture.disk.app.preferences.preferences(for: root).copySessions.isEmpty)
+        #expect(fixture.disk.app.preferences.preferences(for: root).copySessions == nil)
     }
 
     @Test("A copy added while no agent's command, or two agents' ones, ran stands above the tabs")
