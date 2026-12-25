@@ -154,6 +154,7 @@ package struct FlowToolAnswers: Sendable {
                     request.change.proposed(over: line).map { .object(Self.fields(of: $0)) } ?? "deletion"
             }
             if awaiting.contains(FlowLineRef(flow: flow.slug, line: line.id)) { object["waiting_for_allow"] = true }
+            if let retired = line.retiredSetting { object["not_running_because"] = .string(Self.reason(for: retired)) }
             object["active"] = .bool(runnable.line(line.id)?.enabled == true)
             return .object(object)
         }
@@ -171,6 +172,20 @@ package struct FlowToolAnswers: Sendable {
             "lines": .array(lines),
         ]
         return withScope(answer, of: flow)
+    }
+
+    /// Why a line with `setting` does not run, and what to save instead.
+    static func reason(for setting: FlowRetiredSetting) -> String {
+        switch setting {
+        case .filesChanged:
+            "`condition: files-changed` no longer works: agents' hooks have no such check. Use `always`, and have the "
+                + "command itself exit 0 when nothing changed."
+        case .handTo:
+            "`action: hand-to` no longer works: agents' hooks can't hand a reply to a role. Use `reminder` with a text "
+                + "that asks for it."
+        case .blockOnce:
+            "`block: once` no longer works: agents' hooks stop you each time a check fails. Use `always`."
+        }
     }
 
     private static func fields(of line: FlowLine) -> [String: JSONValue] {

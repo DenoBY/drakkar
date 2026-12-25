@@ -26,7 +26,6 @@ extension LocalHost {
     ///   - watchesFolders: Whether the engine watches folders, the projects' lists of workspaces among them, with
     ///     FSEvents; without, it reads a list again on each look, and tells the app of no change it did not look for.
     ///   - deleteParts: What the engine's own Deletes remove with and check processes with, such as the app's spies.
-    ///   - flowCommands: Runs the commands of the flows' checks in place of `processes`.
     ///   - flowPlugins: The flow plugins the engine builds, as the app's does; `nil` builds them in a folder of its own.
     ///   - automations: The automations whose files the engine serves, as the app's does; by default none yet.
     ///   - ask: What answers questions about the code of the copies; by default no agent.
@@ -49,7 +48,6 @@ extension LocalHost {
         listInventory: (any WorktreeInventory)? = nil,
         watchesFolders: Bool = true,
         deleteParts: DeleteParts = DeleteParts(),
-        flowCommands: (any ProcessRunner)? = nil,
         flowPlugins: TestFlowPlugins? = nil,
         automations: AutomationRunnerParts = .idle(),
         ask: AskParts = .unanswered,
@@ -85,7 +83,6 @@ extension LocalHost {
                 )
             )
         let seams = HostEngine.TestSeams(
-            flowCommands: flowCommands,
             turnTimings: turnTimings,
             liveSessions: liveSessions,
             listInventory: listInventory,
@@ -264,11 +261,6 @@ final class EngineHookRelay: HookReceiver, Sendable {
     /// the engine do for `/reports`.
     func waitForReports(ofAgent agentID: String) async -> WorkspaceReportsAnswer? {
         await engine.withLock({ $0 })?.waitForReports(ofAgent: agentID)
-    }
-
-    /// Runs the check of the flow line a hook posted to `/flow`, as the app's hook server has the engine do.
-    func flowCheck(_ request: HookRequest) async -> Data? {
-        await engine.withLock({ $0 })?.flowCheckReply(request)
     }
 
     /// Hands the engine what a test played straight into its store in place of an agent's hooks: its turns follow it

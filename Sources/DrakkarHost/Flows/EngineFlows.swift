@@ -24,7 +24,7 @@ final class EngineFlows {
     /// The projects the engine keeps linked, by their normalized path: those laid out on it and those clients named.
     private var roots: [String: URL] = [:]
     /// The last pass, which the next waits for: passes write the same folders.
-    private var pass: Task<Set<String>, Never>?
+    private var pass: Task<[String: [URL]], Never>?
     /// A title lowercased and folded to Latin, for the id of a line or set a flow tool adds (`FlowToolAnswers.fold`).
     let fold: @Sendable (String) -> String
 
@@ -134,7 +134,7 @@ final class EngineFlows {
         "flowProposal:\(id.uuidString.lowercased())"
     }
 
-    // MARK: - Rules and checks
+    // MARK: - Rules
 
     /// The Always rules of `project`, its own flow's added to the default flow's, for a session of `agent` starting
     /// there, from the engine's copy of the flows; `nil` without a copy, when no line runs there, and for an agent that
@@ -150,55 +150,21 @@ final class EngineFlows {
         return context.text
     }
 
-    /// The line `call` asks the check of and where it runs, as the engine has them now: the pane's workspace, what its
-    /// project runs in the copy (``FlowsCopy/running(assigned:)``), the line only while it runs and reads as its hook
-    /// was written.
-    func checkTarget(ofAgent agentID: String?, _ call: FlowCheckCall, on engine: isolated some FlowsEngine) async
-        -> FlowCheckTarget?
-    {
-        guard let agentID, let check = call.check, let place = engine.places.workspace(of: agentID),
-            kept.copy != nil
-        else { return nil }
-        let project = URL(filePath: place.project, directoryHint: .isDirectory)
-        let assigned = await engine.preferences.entry(for: project).flow
-        // Re-read after await: the copy may have changed meanwhile.
-        // Both flows of the project may have a check of one id: the fingerprint tells which the hook was written for.
-        guard
-            let line = kept.copy?.running(assigned: assigned)?.lines.first(where: {
-                $0.id == call.line && $0.enabled && $0.checkFingerprint == check
-            })
-        else { return nil }
-        let folder = URL(filePath: place.folder, directoryHint: .isDirectory)
-        let added = (place.addedFolders ?? []).map { URL(filePath: $0, directoryHint: .isDirectory) }
-        return FlowCheckTarget(line: line, folder: folder, folders: [folder] + added)
-    }
-
     // MARK: - Plugins
 
     // The engine builds every flow of its copy into a plugin and points each project it knows at its flow: on each
-    // copy a client sends (`flows.sync`), each change of a project's preferences, each new address of its hooks, each
-    // project laid out and each `flows.plugins`. Its agents load the folder whatever the Mac does; an agent's start
-    // takes it from `flows.plugins`.
+    // copy a client sends (`flows.sync`), each change of a project's preferences, each
+    // project laid out and each `flows.plugins`. Its agents load the built folders whatever the Mac does; an
+    // agent's start takes them from `flows.plugins`.
 
-    /// Gives the plugins' checks the URL the agents' hooks post to, and rebuilds them.
-    ///
-    /// Returns once rebuilt: an agent started after it gets the plugins of this address.
-    func useHookURL(_ hookURL: String, on engine: isolated some FlowsEngine) async {
-        guard let builder else { return }
-        await builder.useHookURL(hookURL)
-        // Re-read after await: a pass started meanwhile built with the URL before.
-        _ = await linkPlugins(of: nil, on: engine).value
-    }
-
-    /// Links the plugin folders of the projects at `roots`, keeps them linked, and answers each one's folder.
+    /// Links the plugin folders of the projects at `roots`, keeps them linked, and answers the plugins of each.
     func pluginFolders(of roots: [String], on engine: isolated some FlowsEngine) async -> [FlowPluginFolder] {
-        guard let builder else { return roots.map { FlowPluginFolder(root: $0, folder: nil) } }
+        guard builder != nil else { return roots.map { FlowPluginFolder(root: $0, folders: []) } }
         let urls = roots.map { URL(filePath: $0, directoryHint: .isDirectory) }
         let linked = await linkPlugins(of: urls, on: engine).value
         return roots.map { root in
             let key = Self.pluginKey(URL(filePath: root, directoryHint: .isDirectory))
-            let folder = linked.contains(key) ? builder.projectFolder(forProject: Self.pluginRoot(key)) : nil
-            return FlowPluginFolder(root: root, folder: folder?.path(percentEncoded: false))
+            return FlowPluginFolder(root: root, folders: (linked[key] ?? []).map { $0.path(percentEncoded: false) })
         }
     }
 
@@ -212,9 +178,9 @@ final class EngineFlows {
     /// Builds the flows and links the projects at `roots`, every project it keeps linked for `nil`, after the pass
     /// before; the roots named are kept linked from then on.
     ///
-    /// - Returns: The pass, which gives the normalized paths of the projects whose folder points at their flow.
+    /// - Returns: The pass, which gives the plugins of each project linked, by its normalized path.
     @discardableResult
-    func linkPlugins(of roots: [URL]?, on engine: isolated some FlowsEngine) -> Task<Set<String>, Never> {
+    func linkPlugins(of roots: [URL]?, on engine: isolated some FlowsEngine) -> Task<[String: [URL]], Never> {
         let keys = roots.map { $0.map(Self.pluginKey) }
         for key in keys ?? [] where self.roots[key] == nil {
             self.roots[key] = Self.pluginRoot(key)
@@ -231,15 +197,15 @@ final class EngineFlows {
     /// Builds the flows of the engine's copy and points the projects of `keys`, or all it keeps linked, at their flow.
     ///
     /// Without a copy it leaves the folders as they are: they were built from the last copy before the engine started.
-    private func runPluginPass(_ keys: [String]?, on engine: isolated some FlowsEngine) async -> Set<String> {
-        guard let builder, kept.copy != nil else { return [] }
+    private func runPluginPass(_ keys: [String]?, on engine: isolated some FlowsEngine) async -> [String: [URL]] {
+        guard let builder, kept.copy != nil else { return [:] }
         let roots = (keys ?? Array(self.roots.keys)).map { ($0, Self.pluginRoot($0)) }
         var assigned: [String: String] = [:]
         for (key, root) in roots {
             assigned[key] = await engine.preferences.entry(for: root).flow
         }
         // Re-read after await: the copy sent meanwhile is the one built.
-        guard let copy = kept.copy else { return [] }
+        guard let copy = kept.copy else { return [:] }
         let projects = roots.map { key, root in
             FlowPluginProject(
                 root: root,
@@ -250,7 +216,7 @@ final class EngineFlows {
         // One plugin a flow, as its projects run it: the default flow alone, every other added to it.
         let built = copy.flows.compactMap { copy.running(assigned: $0.slug) }
         let linked = await builder.sync(flows: built, projects: projects)
-        return Set(linked.map(Self.pluginKey))
+        return Dictionary(linked.map { (Self.pluginKey($0), $1) }) { first, _ in first }
     }
 
     /// The normalized path of a project's root, links resolved: one project, one folder.

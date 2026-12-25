@@ -102,7 +102,7 @@ package enum NoticeDismissal: Sendable, Hashable {
 
 /// A problem that stays until it is solved: it turns the bell red and is pinned on top of the history.
 package enum NoticeProblem: Sendable, Hashable, Identifiable {
-    /// The hook server lost its port: no statuses, no flow checks; Restart listening solves it.
+    /// The hook server lost its port: no statuses; Restart listening solves it.
     /// `agent` is the agent it speaks of, `nil` when agents of several kinds run.
     case hookServerLost(agent: AgentKind?)
     /// The teardown of a deleted workspace failed at the purge: the entry waits in the trash for Run

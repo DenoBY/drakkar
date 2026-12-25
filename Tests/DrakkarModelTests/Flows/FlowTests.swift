@@ -179,15 +179,26 @@ struct FlowPathTests {
         #expect(FlowLine(id: "x", title: "X", kind: .rule(text: "")).commandBlocking == nil)
     }
 
-    @Test("Block once leaves the check's fingerprint alone: sessions started before keep running the line")
-    func blockOnceKeepsFingerprint() {
-        var line = FlowLine(
-            id: "gate",
-            title: "Gate",
-            kind: .finishCheck(FlowFinishCheck(action: .command("swift test")))
-        )
-        let before = line.checkFingerprint
-        line.setBlocking(.once)
-        #expect(line.checkFingerprint == before)
+    @Test("A setting no agent has keeps the line off, whatever its switch and set say, until it is changed")
+    func retiredSettings() {
+        func check(_ check: FlowFinishCheck) -> FlowLine {
+            FlowLine(id: "gate", title: "Gate", kind: .finishCheck(check))
+        }
+        let retired: [(FlowRetiredSetting, FlowFinishCheck)] = [
+            (.filesChanged, FlowFinishCheck(condition: .filesChanged, action: .command("make"))),
+            (.handTo, FlowFinishCheck(action: .handTo(role: "reviewer", message: ""))),
+            (.blockOnce, FlowFinishCheck(action: .command("make"), blocking: .once)),
+        ]
+        let working = Flow(slug: "a", name: "A", lines: [check(FlowFinishCheck(action: .command("make")))])
+        for (setting, kind) in retired {
+            let flow = Flow(slug: "a", name: "A", lines: [check(kind)])
+            #expect(flow.lines[0].retiredSetting == setting)
+            #expect(!flow.isActive(flow.lines[0]) && !flow.isArmed(flow.lines[0]))
+            #expect(flow.runnable.lines[0].enabled == false)
+            // Changed by someone else than the user, it starts to work: that waits for Allow.
+            #expect(working.needsAllowAgain(from: flow).map(\.id) == ["gate"])
+        }
+        #expect(working.isActive(working.lines[0]))
+        #expect(check(FlowFinishCheck(action: .reminder("x"), blocking: .once)).retiredSetting == nil)
     }
 }

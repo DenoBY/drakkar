@@ -249,7 +249,9 @@ extension FlowsPage {
             item: .line(line),
             selection: .line(line.id),
             name: treeName(of: line),
-            when: isWaiting ? "waits for Allow" : asked ?? when(of: line, in: flow, dialect: dialect),
+            when: isWaiting
+                ? "waits for Allow"
+                : asked ?? (line.retiredSetting == nil ? when(of: line, in: flow, dialect: dialect) : "doesn’t run"),
             isWaiting: isWaiting || asked != nil,
             isOff: !isActive,
             check: isWaiting ? .waiting : !line.enabled ? .off : isActive ? .on : .held,

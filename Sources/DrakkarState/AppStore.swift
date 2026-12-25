@@ -685,7 +685,6 @@ private struct AppStoreParts {
         )
         hookListening = HookListening(
             services: services,
-            flows: flows,
             appSettings: appSettings,
             agentProxy: agentProxy,
             noticeCenter: noticeCenter,

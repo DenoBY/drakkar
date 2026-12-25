@@ -453,10 +453,6 @@ package struct HostGitClient: GitClient, GitDetails {
         )
     }
 
-    package func worktreeTree(in repository: URL) async throws -> String {
-        try await perform(.worktreeTree(repository: repository), as: String.self)
-    }
-
     package func symbolicLinks(_ paths: [String], at revision: String, in repository: URL) async throws -> Set<String> {
         try await perform(
             .symbolicLinks(paths: paths, revision: revision, repository: repository),

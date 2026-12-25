@@ -157,24 +157,35 @@ struct FlowsCopyTests {
         #expect(copy.running(assigned: "backend")?.lines == [theirs, ownRole])
     }
 
-    @Test("Checks of one id stack: each is found by the fingerprint its hook was written with")
-    func checksStack() {
-        let mine = Self.command("status", "git status")
-        let theirs = Self.command("status", "swift build")
-        let copy = FlowsCopy(
-            flows: [
-                Flow(slug: "default", name: "Default", lines: [mine]),
-                Flow(slug: "backend", name: "Backend", lines: [theirs]),
-            ],
-            awaiting: [],
-            defaultFlow: nil
-        )
-        let lines = copy.running(assigned: "backend")?.lines ?? []
-        #expect(lines == [mine, theirs])
-        #expect(mine.checkFingerprint != theirs.checkFingerprint)
-        for line in [mine, theirs] {
-            #expect(lines.filter { $0.id == "status" && $0.checkFingerprint == line.checkFingerprint } == [line])
+    @Test("Two checks of one id are one: the project's while it runs, else the default's")
+    func oneID() {
+        let rule = { (text: String) in FlowLine(id: "status", title: "Status", kind: .rule(text: text)) }
+        let base = [Self.command("status", "git status"), rule("Default.")]
+        func running(_ own: [FlowLine], awaiting: Set<FlowLineRef> = []) -> [FlowLine] {
+            let copy = FlowsCopy(
+                flows: [
+                    Flow(slug: "default", name: "Default", lines: base),
+                    Flow(slug: "backend", name: "Backend", lines: own),
+                ],
+                awaiting: awaiting,
+                defaultFlow: nil
+            )
+            return copy.running(assigned: "backend")?.lines.filter(\.enabled) ?? []
         }
+        // A check does not take the place of a rule.
+        let theirs = Self.command("status", "swift build")
+        #expect(running([theirs]) == [base[1], theirs])
+        #expect(running([theirs], awaiting: [FlowLineRef(flow: "backend", line: "status")]) == base)
+        var off = theirs
+        off.enabled = false
+        #expect(running([off]) == base)
+        var retired = FlowLine(
+            id: "status",
+            title: "Status",
+            kind: .finishCheck(FlowFinishCheck(action: .command("x")))
+        )
+        retired.setBlocking(.once)
+        #expect(running([retired]) == base)
     }
 
     @Test("Imported plugins: the project's flow's first, so a name both link goes to the project's")

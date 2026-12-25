@@ -774,14 +774,13 @@ struct LiveClaudeTests {
             ]
         )
         let fixture = try await fixture(flows: [flow])
-        let plugins = try #require(fixture.disk.flows?.plugins)
         let folder = try #require(
-            await fixture.disk.app.flows.preparePluginFolder(forProject: fixture.project.project.root)
+            await fixture.disk.app.flows.preparePluginFolders(forProject: fixture.project.project.root).first
         )
         let validate = try await SystemProcessRunner(environment: TestEnvironment.inherited).run(
             ProcessRequest(
                 executable: LiveClaude.binary ?? "claude",
-                arguments: ["plugin", "validate", plugins.builtFolder(of: "default").path(percentEncoded: false)],
+                arguments: ["plugin", "validate", folder.path(percentEncoded: false)],
                 timeout: .seconds(60)
             )
         )
@@ -821,14 +820,13 @@ struct LiveClaudeTests {
             sets: [FlowSet(id: "on", name: "On"), FlowSet(id: "off", name: "Off", enabled: false)]
         )
         let fixture = try await fixture(flows: [flow])
-        let plugins = try #require(fixture.disk.flows?.plugins)
         let folder = try #require(
-            await fixture.disk.app.flows.preparePluginFolder(forProject: fixture.project.project.root)
+            await fixture.disk.app.flows.preparePluginFolders(forProject: fixture.project.project.root).first
         )
         let validate = try await SystemProcessRunner(environment: TestEnvironment.inherited).run(
             ProcessRequest(
                 executable: LiveClaude.binary ?? "claude",
-                arguments: ["plugin", "validate", plugins.builtFolder(of: "default").path(percentEncoded: false)],
+                arguments: ["plugin", "validate", folder.path(percentEncoded: false)],
                 timeout: .seconds(60)
             )
         )
@@ -856,9 +854,9 @@ struct LiveClaudeTests {
     private func checkFixture(_ lines: [FlowLine]) async throws -> (Fixture, URL) {
         let fixture = try await fixture(flows: [Flow(slug: "default", name: "Default", lines: lines)])
         let folder = try #require(
-            await fixture.disk.app.flows.preparePluginFolder(forProject: fixture.project.project.root)
+            await fixture.disk.app.flows.preparePluginFolders(forProject: fixture.project.project.root).first
         )
-        let hooks = folder.appending(path: "drakkar/hooks/hooks.json").path(percentEncoded: false)
+        let hooks = folder.appending(path: "hooks/hooks.json").path(percentEncoded: false)
         LiveClaude.report(
             "flow hooks.json: \(String(bytes: FileManager.default.contents(atPath: hooks) ?? Data(), encoding: .utf8) ?? "none")"
         )
@@ -1032,7 +1030,7 @@ struct LiveClaudeTests {
         )
         LiveClaude.report("19: tool results \(run.toolResults.map { $0.prefix(200) })")
         #expect(run.toolResults.contains { $0.contains("SLOW-12") })
-        #expect(run.toolResults.contains { $0.contains("timed out after 2 s") })
+        #expect(run.toolResults.contains { $0.contains("timed out") })
     }
 
     // MARK: - 21: workspace reports

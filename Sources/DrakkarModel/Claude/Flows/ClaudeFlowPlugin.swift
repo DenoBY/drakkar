@@ -10,14 +10,17 @@
 ///
 /// Layout under the plugins' root, `<data folder>/flow-plugins/claude/`, beside the folders of other agents' plugins:
 ///
-///     built/<flow>/.claude-plugin/plugin.json      the plugin, always named `drakkar`
-///     built/<flow>/skills/<name>/SKILL.md          skills and "when the task fits" rules
-///     built/<flow>/skills/<name>/<path>            the other files of a skill's folder, as they are
-///     built/<flow>/agents/<role>.md                roles
-///     built/<flow>/hooks/hooks.json                checks and hooks, when there are any
-///     projects/<key>/drakkar → built/<flow>        one symlink per project
+///     built/<hash>/.claude-plugin/plugin.json      the plugin, always named `drakkar`
+///     built/<hash>/skills/<name>/SKILL.md          skills and "when the task fits" rules
+///     built/<hash>/skills/<name>/<path>            the other files of a skill's folder, as they are
+///     built/<hash>/agents/<role>.md                roles
+///     built/<hash>/hooks, scripts, checks          checks and hooks, when there are any (``ClaudeFlowHooks``)
+///     projects/<key>/drakkar → built/<hash>        one symlink per project
 ///     projects/<key>/<plugin> → imported/<plugin>  the imported plugins its flow loads (this Mac's only)
 ///     imported/<plugin>@<hash>/                    the plugins imported on this Mac
+///
+/// A built folder is named by the hash of its files, which are read-only, and never changes: a session gets its real path, not
+/// the project's symlink, and keeps the scripts its hooks call while the flow is changed and built again.
 ///
 /// A session loads exactly one `drakkar` plugin, so skills are `/drakkar:<skill>` and roles `drakkar:<role>` whatever
 /// the flow is called.
@@ -25,7 +28,7 @@ package enum ClaudeFlowPlugin {
     /// Name of the folder of every agent's plugins in a data folder.
     package static let folderName = "flow-plugins"
     /// Name of every plugin built from a flow, and of the symlink in a project's folder.
-    package static let pluginName = ClaudeFlowChecks.pluginName
+    package static let pluginName = "drakkar"
     /// The tools of a read-only role: reading and searching, no Bash and no edits.
     package static let readOnlyTools = "Read, Grep, Glob, WebFetch, WebSearch"
     /// The words Claude Code keeps for its own skills and agents, which no name in a plugin starts with.
@@ -121,11 +124,9 @@ package enum ClaudeFlowPlugin {
     /// Disabled lines are left out. A skill and a "when the task fits" rule are both skills; when two would share a
     /// folder, the first in the flow's order wins.
     ///
-    /// - Parameters:
-    ///   - flow: The flow to build.
-    ///   - hooks: The text of `hooks/hooks.json`, `nil` to write none.
-    /// - Returns: Relative paths and their text.
-    package static func files(of flow: Flow, hooks: String?) -> [String: String] {
+    /// - Parameter flow: The flow to build.
+    /// - Returns: Relative paths and their text, without the files of its hooks and skill folders.
+    package static func files(of flow: Flow) -> [String: String] {
         var files = [".claude-plugin/plugin.json": manifest(of: flow)]
         var skills: Set<String> = []
         for line in flow.lines where line.enabled {
@@ -143,19 +144,27 @@ package enum ClaudeFlowPlugin {
                 continue
             }
         }
-        if let hooks {
-            files["hooks/hooks.json"] = hooks
-        }
         return files
     }
 
-    /// The files of the plugin of `flow` with the files of its skill folders, by path inside the plugin.
-    package static func allFiles(of flow: Flow, hooks: String?) -> [String: PluginFile] {
-        let text = files(of: flow, hooks: hooks).mapValues { PluginFile(data: Data($0.utf8)) }
-        return text.merging(skillFiles(of: flow)) { text, _ in text }
+    /// Every file of the plugin Drakkar builds of `flow`, its hooks and skill folders too, by path inside the plugin.
+    package static func allFiles(of flow: Flow, log: DrakkarLog? = nil) -> [String: PluginFile] {
+        files(of: flow).mapValues { PluginFile(data: Data($0.utf8)) }
+            .merging(ClaudeFlowHooks.built.files(of: flow, log: log)) { text, _ in text }
+            .merging(skillFiles(of: flow)) { text, _ in text }
     }
 
-    /// The files next to `SKILL.md` of the skills ``files(of:hooks:)`` writes, as they are: `skills/<name>/<path>`.
+    /// The name of the folder `files` are built into: the start of the SHA-256 of their paths, execute bits and bytes.
+    package static func buildName(of files: [String: PluginFile]) -> String {
+        var bytes = Data()
+        for (path, file) in files.sorted(by: { $0.key < $1.key }) {
+            bytes +=
+                Data("\(path.utf8.count):\(path):\(file.executable ? "x" : "-"):\(file.data.count):".utf8) + file.data
+        }
+        return String(SHA256Digest.hex(of: bytes).prefix(32))
+    }
+
+    /// The files next to `SKILL.md` of the skills ``files(of:)`` writes, as they are: `skills/<name>/<path>`.
     ///
     /// They are the files the line's approval covers, read with the snapshot, never the folder as it is now; symlinks
     /// were skipped when the folder was read.

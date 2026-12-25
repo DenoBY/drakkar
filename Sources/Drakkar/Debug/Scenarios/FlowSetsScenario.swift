@@ -13,7 +13,7 @@ import Foundation
 /// skill and delete it with Undo; New file from a skill's menu, whose name stays in the tree with the reason on a taken
 /// one, and from a folder's; a folder collapses with its file still shown; the arrows and ↵ in the tree; an earlier version from a file's History;
 /// the border above a line's text, its height the same for every line until a double click; ⌥⌘P through a rule's
-/// Markdown modes, no switch on a check; Block once of a check writes `block: once` to its file and takes it out;
+/// Markdown modes, no switch on a check; a check with `block: once` says why it does not run until Block once is cleared;
 /// Add to of a set's menu, a submenu without Set, puts a rule into the set, and
 /// the Add button, with the set selected, at the top level; New flow, with no dialog, whose Projects… says a project
 /// adds it to Default.
@@ -93,7 +93,7 @@ enum FlowSetsScenario {
             + "Review, delete the set and Undo; "
             + "a skill's form and its files; edit a file, delete it and Undo; files move, the Allow stays; New file "
             + "with a taken name and in a folder; a folder collapses; the arrows and ↵; a file's History; the border above a line's "
-            + "text; ⌥⌘P through a rule's Markdown modes, no switch on a check; Block once in the check's file; "
+            + "text; ⌥⌘P through a rule's Markdown modes, no switch on a check; Block once cleared from a check that has it; "
             + "Add to of a set's menu adds into the set, "
             + "+ Add at the top level with the set selected; New flow, adding to Default"
     ) { s in
@@ -782,27 +782,32 @@ enum FlowSetsScenario {
         await s.shot("check-no-switch", of: settings)
     }
 
-    /// Block once of a check that runs a command writes `block: once` to the line's file; off, the key is gone.
+    /// A check with `block: once` in its file does not run and says why; clearing Block once takes the key out.
     private static func blockOnce(_ s: ScenarioContext, settings: NSWindow, folder: URL) async throws {
         let file = folder.appending(path: "\(setID)/\(check).md")
-        let key = "block: once"
-        try await s.step("Click Block once") {
-            try s.user.press(try blockOnceBox(in: settings, s: s))
-        } expect: {
-            try ScenarioCheckFailure.requireEqual(try blockOnceBox(in: settings, s: s).value, "on", "Block once")
-            let blocking = try line(check, flows: s.app.store.flows).commandBlocking
-            try ScenarioCheckFailure.requireEqual(blocking, .once, "the blocking of \(checkTitle)")
+        let note = "no “Block once”"
+        try await s.prepare("The file of \(checkTitle) has block: once, as an earlier Drakkar wrote it") {
             let text = try String(contentsOf: file, encoding: .utf8)
-            try s.check(text.contains("\n\(key)\n"), "“\(key)” in \(relative(file))", got: text)
+            try Data(text.replacing("kind: tool-check\n", with: "kind: tool-check\nblock: once\n").utf8).write(to: file)
+        }
+        try await s.step("Look at \(checkTitle)") {
+        } expect: {
+            _ = try blockOnceBox(in: settings, s: s)
+            try s.check(s.ui.showsText(note, in: settings), "why it doesn’t run", got: "no “\(note)”")
+            let flow = try s.found(s.app.store.flows.flow(slug), "the flow \(slug)")
+            let line = try line(check, flows: s.app.store.flows)
+            try s.check(!flow.isActive(line), "\(checkTitle) not running", got: "running")
         }
         await s.shot("block-once", of: settings)
 
-        try await s.step("Click Block once again") {
+        try await s.step("Clear Block once") {
             try s.user.press(try blockOnceBox(in: settings, s: s))
         } expect: {
-            try ScenarioCheckFailure.requireEqual(try blockOnceBox(in: settings, s: s).value, "off", "Block once")
             let text = try String(contentsOf: file, encoding: .utf8)
             try s.check(!text.contains("block:"), "no block in \(relative(file))", got: text)
+            try s.check(!s.ui.showsText(note, in: settings), "the note gone", got: "still there")
+            let left = s.ui.accessibleElements(in: settings).contains { $0.name == "Block once" }
+            try s.check(!left, "no Block once in a check without it", got: "there is one")
         }
     }
 

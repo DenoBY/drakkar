@@ -79,7 +79,7 @@ struct WorkspaceReportsRouteTests {
         await server.stop()
     }
 
-    @Test("A held wait answers once its reports are in, and takes no slot that hooks or flow checks need")
+    @Test("A held wait answers once its reports are in, and takes no slot that hooks or copies need")
     func heldWait() async throws {
         let held = HeldReports()
         let receiver = RecordingHookReceiver(reports: { await held.wait($0) })

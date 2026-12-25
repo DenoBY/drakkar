@@ -27,11 +27,6 @@ final class TestFlowPlugins: FlowPlugins, Sendable {
         if let own { try? FileManager.default.removeItem(at: own) }
     }
 
-    /// The folder the plugin of `flow` is built into.
-    func builtFolder(of flow: String) -> URL {
-        root.appending(path: "built/\(flow)", directoryHint: .isDirectory)
-    }
-
     /// Where the engine builds them, the projects' folders named as the app names them.
     var setup: FlowPluginSetup {
         FlowPluginSetup(root: root, name: ClaudeFlowPlugins.folderName)
@@ -41,21 +36,23 @@ final class TestFlowPlugins: FlowPlugins, Sendable {
         ClaudeFlowPlugin.projectFolder(forProject: root, in: self.root, name: ClaudeFlowPlugins.folderName)
     }
 
-    func useHookEndpoint(_ endpoint: HookEndpoint) async {
-        await engine.withLock { $0 }?.useFlowHookURL(endpoint.address.hookURL)
-    }
-
-    /// The flow the folder of the project at `root` points at, `nil` when it has none.
-    func flow(of root: URL) -> String? {
+    /// The built plugin of the flow the project at `root` follows, `nil` when it has none.
+    func builtFolder(of root: URL) -> URL? {
         let link = projectFolder(forProject: URL(filePath: PathKey.normalized(root), directoryHint: .isDirectory))
             .appending(path: ClaudeFlowPlugin.pluginName).path(percentEncoded: false)
         return (try? FileManager.default.destinationOfSymbolicLink(atPath: link))
-            .map { URL(filePath: $0).lastPathComponent }
+            .map { URL(filePath: $0, directoryHint: .isDirectory) }
     }
 
-    /// The text of the file `path` of the plugin built of `flow`, `nil` when there is none.
-    func file(_ path: String, of flow: String) -> String? {
-        let file = builtFolder(of: flow).appending(path: path).path(percentEncoded: false)
-        return FileManager.default.contents(atPath: file).flatMap { String(bytes: $0, encoding: .utf8) }
+    /// Whether the plugin of the project at `root` is built from the flow named `name`.
+    func isBuilt(from name: String, for root: URL) -> Bool {
+        file(".claude-plugin/plugin.json", of: root)?.contains("\u{201C}\(name)\u{201D}") == true
+    }
+
+    /// The text of the file `path` of the plugin of the project at `root`, `nil` when there is none.
+    func file(_ path: String, of root: URL) -> String? {
+        builtFolder(of: root)
+            .flatMap { FileManager.default.contents(atPath: $0.appending(path: path).path(percentEncoded: false)) }
+            .flatMap { String(bytes: $0, encoding: .utf8) }
     }
 }

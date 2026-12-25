@@ -74,8 +74,8 @@ package struct ClaudeShim: Sendable, Hashable {
     /// the session that runs it. Subcommands such as `mcp` or `--version` accept `--settings` and ignore it.
     /// In a workspace of a folder of several a session also gets the projects it left out with `--add-dir`,
     /// unless the user passes `--add-dir` themselves. Drakkar's MCP server comes with the hooks, next to any
-    /// `--mcp-config` of the user's, and so do the project's flow plugins (`--plugin-dir`, which may be
-    /// given more than once) while their folder exists, and the plain secrets bound to the pane's project in
+    /// `--mcp-config` of the user's, and so do the project's flow plugins (a `--plugin-dir`
+    /// each, with the built folder its link leads to as `claude` starts), and the plain secrets bound to the pane's project in
     /// its environment, as Drakkar's `/env` gives them; a Drakkar that does not answer gives none. A shim given its
     /// `claude` runs that one and looks for no other.
     ///
@@ -164,8 +164,13 @@ package struct ClaudeShim: Sendable, Hashable {
             esac
             set -- \(mcpConfig)--settings \(quote(settingsFile.path(percentEncoded: false))) "$@"
             flow_plugins=${\(shell.flowPlugins)-}
-            if [ -n "$flow_plugins" ] && [ -d "$flow_plugins" ]; then
-              set -- \(ClaudeCommandLine.pluginDirOption) "$flow_plugins" "$@"
+            if [ -n "$flow_plugins" ]; then
+              for plugin in "$flow_plugins"/*; do
+                [ -d "$plugin" ] || continue
+                # The folder the link leads to now: the link moves on when the flow changes, and the session's hooks with it.
+                plugin=$(cd -P "$plugin" && pwd -P) || continue
+                set -- \(ClaudeCommandLine.pluginDirOption) "$plugin" "$@"
+              done
             fi
             if [ -n "$add_dirs" ]; then
               export \(ClaudeCommandLine.additionalDirectoriesClaudeMD)=1

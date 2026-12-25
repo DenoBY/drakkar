@@ -77,10 +77,6 @@ final class FakeGit: GitClient, Sendable {
     /// The folders `status` and `numstat` ran in, in order.
     let statusRuns = Mutex<[URL]>([])
     let numstatRuns = Mutex<[URL]>([])
-    /// The tree `worktreeTree` gives for a folder, by folder name; `tree-0` for one not set.
-    let trees = Mutex<[String: String]>([:])
-    /// How long `worktreeTree` takes; it stops early when cancelled.
-    let treeDelay = Mutex<Duration?>(nil)
     /// Makes the repository check fail, as git does without an accepted Xcode license.
     let failsRepositoryCheck = Mutex(false)
     /// Makes `status` fail, as on a lock held by another process.
@@ -394,10 +390,6 @@ final class FakeGit: GitClient, Sendable {
     func unlockWorktree(at path: URL, in repository: URL) async throws {}
     func repairWorktree(at path: URL, in repository: URL) async throws {}
     func commonDir(in repository: URL) async throws -> URL { repository.appending(path: ".git") }
-    func worktreeTree(in repository: URL) async throws -> String {
-        if let delay = treeDelay.withLock({ $0 }) { try await Task.sleep(for: delay) }
-        return trees.withLock { $0[repository.lastPathComponent] ?? "tree-0" }
-    }
     func renameBranch(_ name: String, to newName: String, in repository: URL) async throws {}
     func branchExists(_ name: String, in repository: URL) async throws -> Bool { false }
     func remoteBranchExists(_ name: String, remote: String, in repository: URL) async throws -> Bool { false }
@@ -1214,7 +1206,6 @@ struct Harness {
     ///   - client: Git to use instead of the fake, such as the real one on `root`.
     ///   - flowStore: The flows; none by default.
     ///   - flowPlugins: The flow plugins this Mac's host builds; none by default, so claude gets no `--plugin-dir`.
-    ///   - flowCommands: Runs the commands of flow checks on this Mac's host.
     ///   - hostPreferences: Keeps the projects' preferences on this Mac's host, as the app does, in place of
     ///     ``preferences``: the host then reads them, such as the flow each project follows.
     ///   - hostRunLog: Keeps the workspaces' last runs on this Mac's host, as the app does, in place of memory: the
@@ -1249,7 +1240,6 @@ struct Harness {
         client: (any GitClient)? = nil,
         flowStore: (any FlowStore)? = nil,
         flowPlugins: TestFlowPlugins? = nil,
-        flowCommands: any ProcessRunner = SystemProcessRunner(environment: TestEnvironment.inherited),
         hostPreferences: Bool = false,
         hostRunLog: Bool = false,
         fileWatcher: any FileWatcher = FakeWatcher(),
@@ -1297,7 +1287,6 @@ struct Harness {
             // The host's lists are the fake repository's too, with the markers its creations wrote.
             listInventory: MarkedInventory(inventory),
             watchesFolders: hostWatchesFolders,
-            flowCommands: flowCommands,
             flowPlugins: flowPlugins,
             automations: hostAutomations,
             ask: ask,

@@ -10,7 +10,7 @@ package struct HookLimits: Sendable, Hashable {
     package var generalConnections: Int
     /// MCP calls answered at once; one more gets 503.
     package var toolCalls: Int
-    /// Flow checks and copies answered at once; one more gets 503.
+    /// Copies answered at once; one more gets 503.
     package var longRequests: Int
     /// Waits for workspace reports held at once; one more gets 503.
     package var reportWaits: Int
@@ -73,7 +73,7 @@ package struct HookLimits: Sendable, Hashable {
 
     package func wait(for request: HookRequest) -> HookAnswerWait {
         switch request.route {
-        case .hook, .statusLine, .env:
+        case .hook, .statusLine, .env, .flow:
             return HookAnswerWait(limit: requestTimeout, endsWithConnection: false)
         case .mcp:
             switch MCPProtocol.calledTool(in: Data(request.body)) {
@@ -84,9 +84,6 @@ package struct HookLimits: Sendable, Hashable {
             case nil:
                 return HookAnswerWait(limit: toolCall, endsWithConnection: true)
             }
-        case .flow:
-            let deadline = request.flow?.deadline ?? .zero
-            return HookAnswerWait(limit: deadline + Self.graceAfterOwnDeadline, endsWithConnection: true)
         case .copy:
             return HookAnswerWait(limit: copy + Self.graceAfterOwnDeadline, endsWithConnection: false)
         case .reports:

@@ -9,7 +9,6 @@ import DrakkarModel
 protocol HookReadingEngine: AreaEngine {
     func takeHook(_ input: HostAgents.Input, of request: HookRequest, receivedAt: Date) -> HookReceipt
     func startContext(of receipt: HookReceipt, _ request: HookRequest) async -> [UInt8]?
-    func flowCheckTarget(ofAgent agentID: String?, _ call: FlowCheckCall) async -> FlowCheckTarget?
 }
 
 extension HostEngine: HookReadingEngine {

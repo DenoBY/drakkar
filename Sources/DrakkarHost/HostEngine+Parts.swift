@@ -17,7 +17,6 @@ extension HostEngine {
         let probes: [AgentKind: any AgentCopyProbe]
         let preferences: PreferencesStore
         let flows: FlowsKeeper
-        let flowChecks: FlowChecks
         let flowPluginBuilder: FlowPluginBuilder?
         let places: AgentPlaces
         let childStarts: EngineChildStarts
@@ -58,12 +57,6 @@ extension HostEngine {
             )
             self.preferences = preferences
             flows = FlowsKeeper(folder: given.role.keepsFlows ? given.storage.folder : nil, log: platform.log)
-            flowChecks = FlowChecks(
-                tree: { try await git.worktreeTree(in: $0) },
-                commands: given.seams.flowCommands ?? platform.processes,
-                log: platform.log,
-                snapshotLimit: FlowLine.snapshotLimit
-            )
             flowPluginBuilder = given.flowPlugins.map { FlowPluginBuilder(setup: $0, platform: platform) }
             let places = AgentPlaces()
             self.places = places

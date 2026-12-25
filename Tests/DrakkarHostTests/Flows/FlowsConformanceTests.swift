@@ -5,7 +5,7 @@ import DrakkarTestSupport
 import Foundation
 import Testing
 
-/// The flows of a host's agents with no client connected: every host checks their lines (`/flow`) and gives their
+/// The flows of a host's agents with no client connected: every host builds their plugins and gives their
 /// Always rules from the last copy of the Mac's flows it was sent, keeps it when it starts again, and keeps an agent's
 /// change of them waiting for the Mac, never applied to its copy.
 extension HostSuites.HostConformanceTests {
@@ -54,20 +54,14 @@ extension HostSuites.HostConformanceTests {
     }
 
     @Test(arguments: HostKind.allCases)
-    func flowCheckWithNoClientRunsTheLastFlowsSent(kind: HostKind) async throws {
+    func aSessionFromBeforeTheUpdateIsToldOnceToRestartAndNothingIsBlocked(kind: HostKind) async throws {
         try await kind.withFreshHost { host, _ in
-            let first = Self.guardLine("first")
-            let second = Self.guardLine("second")
-            let fixture = try await placedWithFlows([Self.copy([first]), Self.copy([second])], on: host)
-            let folder = fixture.repository.lastPathComponent
-
-            let reply = try await postFlowCheck(second, agent: "pane-1", body: Self.bash, to: host)
-            #expect(reply.contains(#""permissionDecision":"deny""#), "\(reply)")
-            #expect(reply.contains("second in \(folder)"), "\(reply)")
-            // The hooks written for the copy before run nothing: the line no longer reads as they were written.
-            #expect(try await postFlowCheck(first, agent: "pane-1", body: Self.bash, to: host).isEmpty)
-            // A pane the host does not know gets nothing.
-            #expect(try await postFlowCheck(second, agent: "pane-nowhere", body: Self.bash, to: host).isEmpty)
+            _ = try await placedWithFlows([Self.copy([Self.guardLine("old")])], on: host)
+            let told = try await postOldFlowCheck(agent: "pane-1", body: Self.bash, to: host)
+            let answer = try JSONDecoder().decode(JSONValue.self, from: Data(told.utf8)).objectValue ?? [:]
+            #expect(Array(answer.keys) == ["systemMessage"])
+            #expect(answer["systemMessage"]?.stringValue?.contains("restart the session to get flow checks") == true)
+            #expect(try await postOldFlowCheck(agent: "pane-1", body: Self.bash, to: host).isEmpty)
         }
     }
 
@@ -90,8 +84,6 @@ extension HostSuites.HostConformanceTests {
     @Test(arguments: HostKind.allCases)
     func pluginWithNoClientIsBuiltFromTheLastFlowsSent(kind: HostKind) async throws {
         try await kind.withFreshHost { host, _ in
-            // This Mac's host learns its hooks' address from the app; a server's daemon gives its own.
-            if let local = host as? InProcessHost { await local.engine.useFlowHookURL("http://127.0.0.1:4711/hook") }
             let skill = { (name: String) in
                 FlowLine(
                     id: name,
@@ -120,21 +112,18 @@ extension HostSuites.HostConformanceTests {
             #expect(await eventually { (try? await host.disk.read(skillFile)) != nil })
             #expect(String(bytes: try await host.disk.read(skillFile), encoding: .utf8)?.contains("Do second.") == true)
             #expect((try? await host.disk.read(folder.appending(path: "drakkar/skills/first/SKILL.md"))) == nil)
-            // Its checks post to this machine's hooks.
-            let hooks =
-                String(
-                    bytes: try await host.disk.read(folder.appending(path: "drakkar/hooks/hooks.json")),
-                    encoding: .utf8
-                ) ?? ""
-            #expect(hooks.contains("127.0.0.1:\(try await hookPort(of: host))/flow?line=guard&"), "\(hooks)")
+            let check = try await host.disk.read(folder.appending(path: "drakkar/checks/guard"))
+            #expect(String(bytes: check, encoding: .utf8)?.contains("second in") == true)
 
-            // An agent's start takes that folder for `--plugin-dir`.
+            // An agent's start takes the built folder itself, not the link, which moves on with the next change.
             let later = self.client(of: host)
             try await later.connect(over: try await host.connect())
             let path = project.path(percentEncoded: false)
-            #expect(
-                try await HostFlows(client: later).plugins(roots: [path]) == [path: folder.path(percentEncoded: false)]
-            )
+            let plugins = try await HostFlows(client: later).plugins(roots: [path])[path] ?? []
+            #expect(plugins.count == 1)
+            let built = try #require(plugins.first)
+            #expect(built.deletingLastPathComponent().lastPathComponent == "built")
+            #expect((try? await host.disk.read(built.appending(path: "skills/second/SKILL.md"))) != nil)
             await later.disconnect()
         }
     }
@@ -157,16 +146,6 @@ extension HostSuites.HostConformanceTests {
         }
     }
 
-    /// The port of the hooks of the host's agents.
-    private func hookPort(of host: any HostUnderTest) async throws -> Int {
-        guard let linux = host as? FreshLinuxHost else { return 4711 }
-        let home = linux.home
-        return try JSONDecoder().decode(
-            HostSuites.HostDaemonTests.Endpoint.self,
-            from: Data(try await home.run("cat \(home.hooksFile)").output.utf8)
-        ).port
-    }
-
     @Test(arguments: HostKind.allCases)
     func agentsChangeOfTheFlowsWaitsForTheMac(kind: HostKind) async throws {
         try await kind.withFreshHost { host, _ in
@@ -187,8 +166,6 @@ extension HostSuites.HostConformanceTests {
             if let local = host as? InProcessHost {
                 waiting = await local.engine.propose(proposal.change, by: .claude, agentID: "pane-1")
             }
-            // Never applied to the host's copy: the line does not run.
-            #expect(try await postFlowCheck(line, agent: "pane-1", body: Self.bash, to: host).isEmpty)
 
             let client = client(of: host)
             try await client.connect(over: try await host.connect())
@@ -269,13 +246,10 @@ extension HostSuites.HostConformanceTests {
         await client.disconnect()
     }
 
-    /// Posts the hook of flow line `line`, as written for it, as the agent on the host's machine does, and returns the
-    /// body of the answer.
-    func postFlowCheck(_ line: FlowLine, agent: String, body: String, to host: any HostUnderTest) async throws
-        -> String
-    {
-        let check = line.checkFingerprint ?? ""
-        let limit = (line.checkBudget ?? FlowLine.defaultTimeLimit).components.seconds
+    /// Posts a flow check as the `http` hooks of plugins built before agents ran the checks themselves do, and returns
+    /// the body of the answer.
+    func postOldFlowCheck(agent: String, body: String, to host: any HostUnderTest) async throws -> String {
+        let path = "/flow?line=guard&check=c0ffee&limit=120"
         switch host {
         case let local as InProcessHost:
             let answer = await local.engine.receiveHook(
@@ -283,8 +257,7 @@ extension HostSuites.HostConformanceTests {
                     route: .flow,
                     agent: .claude,
                     agentID: agent,
-                    body: Array(body.utf8),
-                    flow: FlowCheckCall(uri: "/flow?line=\(line.id)&check=\(check)&limit=\(limit)")
+                    body: Array(body.utf8)
                 )
             )
             #expect(answer.status == 200)
@@ -295,7 +268,6 @@ extension HostSuites.HostConformanceTests {
                 HostSuites.HostDaemonTests.Endpoint.self,
                 from: Data(try await home.run("cat \(home.hooksFile)").output.utf8)
             )
-            let path = "/flow?line=\(line.id)&check=\(check)&limit=\(limit)"
             let headers = "X-Drakkar-Token: \(endpoint.token)\\r\\nX-Drakkar-Agent: \(agent)"
             // curl where the machine has it; bash's /dev/tcp where it has none, the answer's head cut off.
             let reply = try await home.run(

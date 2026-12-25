@@ -1356,8 +1356,13 @@ case $answer in
 esac
 set -- --mcp-config '/Users/someone/Library/Application Support/Drakkar/claude-mcp.json' --settings '/Users/someone/Library/Application Support/Drakkar/claude-hooks.json' "$@"
 flow_plugins=${DRAKKAR_FLOW_PLUGINS-}
-if [ -n "$flow_plugins" ] && [ -d "$flow_plugins" ]; then
-  set -- --plugin-dir "$flow_plugins" "$@"
+if [ -n "$flow_plugins" ]; then
+  for plugin in "$flow_plugins"/*; do
+    [ -d "$plugin" ] || continue
+    # The folder the link leads to now: the link moves on when the flow changes, and the session's hooks with it.
+    plugin=$(cd -P "$plugin" && pwd -P) || continue
+    set -- --plugin-dir "$plugin" "$@"
+  done
 fi
 if [ -n "$add_dirs" ]; then
   export CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1

@@ -4,30 +4,17 @@
     import Foundation
 #endif
 
-/// How Claude Code runs flows: its check calls (``ClaudeFlowChecks``), the commands its skills run as they load, and its
-/// words for Settings › Flows.
+/// How Claude Code runs flows: the commands its skills run as they load, and its words for Settings › Flows.
 package struct ClaudeFlowDialect: FlowDialect {
     package init() {}
 
-    private static let checks = ClaudeFlowChecks()
+    /// Claude Code keeps hook context small, so longer rules are cut.
+    package var rulesLimit: Int { 10_000 }
 
-    package func checkInput(from body: Data) -> FlowCheckInput? {
-        Self.checks.checkInput(from: body)
+    /// `systemMessage` is shown to the user and decides nothing.
+    package func hookNotice(_ text: String) -> Data? {
+        try? JSONEncoder().encode(["systemMessage": text])
     }
-
-    package func reply(_ verdict: FlowVerdict, to input: FlowCheckInput) -> Data? {
-        Self.checks.reply(verdict, to: input)
-    }
-
-    package func toolMatches(_ tool: String?, tools: String) -> Bool {
-        Self.checks.toolMatches(tool, tools: tools)
-    }
-
-    package func handTo(role: String, message: String) -> FlowVerdict {
-        Self.checks.handTo(role: role, message: message)
-    }
-
-    package var rulesLimit: Int { Self.checks.rulesLimit }
 
     package var reservedNames: [String] { Self.reservedNames }
 
@@ -44,14 +31,14 @@ package struct ClaudeFlowDialect: FlowDialect {
     package var pluginKind: String { "Claude plugin" }
     package var pluginManifest: String { ".claude-plugin/plugin.json" }
     package var homeFolder: String { "~/.claude" }
-    package var flowPlugin: String { ClaudeFlowChecks.pluginName }
+    package var flowPlugin: String { ClaudeFlowPlugin.pluginName }
 
     package func qualified(_ name: String, in plugin: String) -> String {
         "\(plugin):\(name)"
     }
 
     package func event(of moment: FlowCheckMoment) -> String {
-        ClaudeFlowChecks.event(of: moment).rawName
+        ClaudeFlowHooks.event(of: moment).rawName
     }
 
     package var sessionStartEvent: String { "SessionStart" }

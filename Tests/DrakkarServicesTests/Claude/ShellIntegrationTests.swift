@@ -239,27 +239,38 @@ struct ShellIntegrationTests {
         #expect(plain["DRAKKAR_FLOW_PLUGINS"] == "")
     }
 
-    @Test("The shim adds the flow plugins after --add-dir and before --mcp-config while the folder exists")
+    @Test("The shim adds the folder each flow plugin's link leads to, after --add-dir and before --mcp-config")
     func flowPlugins() async throws {
         let setup = try ShimSetup(mcpConfig: "/support/mcp.json")
-        let plugins = try setup.temp.folder("flow plugins/projects/app-0a1b2c").path(percentEncoded: false)
+        let folder = try setup.temp.folder("flow plugins/projects/app-0a1b2c")
+        let plugins = folder.path(percentEncoded: false)
+        let built = try setup.temp.folder("flow plugins/built/one")
+        let team = try setup.temp.folder("flow plugins/imported/team@1")
+        let link = folder.appending(path: "drakkar", directoryHint: .notDirectory)
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: built)
+        try FileManager.default.createSymbolicLink(at: folder.appending(path: "team"), withDestinationURL: team)
+        let options = ["--plugin-dir", PathKey.real(team), "--plugin-dir", PathKey.real(built)]
         let linked = try await setup.run(
             ["hi"],
             environment: ["DRAKKAR_FLOW_PLUGINS": plugins, "DRAKKAR_ADD_DIRS": "/l/ws-3/front"]
         )
         #expect(
             linked.arguments == [
-                "--add-dir", "/l/ws-3/front", "--plugin-dir", plugins, "--mcp-config", "/support/mcp.json",
-                "--settings", setup.settingsFile, "hi",
-            ]
+                "--add-dir", "/l/ws-3/front",
+            ] + options + ["--mcp-config", "/support/mcp.json", "--settings", setup.settingsFile, "hi"]
         )
         let mine = try await setup.run(["--plugin-dir", "mine"], environment: ["DRAKKAR_FLOW_PLUGINS": plugins])
         #expect(
-            mine.arguments == [
-                "--plugin-dir", plugins, "--mcp-config", "/support/mcp.json", "--settings", setup.settingsFile,
-                "--plugin-dir", "mine",
+            mine.arguments == options + [
+                "--mcp-config", "/support/mcp.json", "--settings", setup.settingsFile, "--plugin-dir", "mine",
             ]
         )
+        // The next claude gets the folder the link leads to then; the first keeps the one it was given.
+        let rebuilt = try setup.temp.folder("flow plugins/built/two")
+        try FileManager.default.removeItem(at: link)
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: rebuilt)
+        let later = try await setup.run(["hi"], environment: ["DRAKKAR_FLOW_PLUGINS": plugins])
+        #expect(later.arguments.contains(PathKey.real(rebuilt)) && !later.arguments.contains(PathKey.real(built)))
         let missing = try await setup.run(["hi"], environment: ["DRAKKAR_FLOW_PLUGINS": plugins + "-gone"])
         #expect(missing.arguments == ["--mcp-config", "/support/mcp.json", "--settings", setup.settingsFile, "hi"])
         for skipped in [["-p", "hi"], ["--settings", "mine.json"]] {
@@ -267,21 +278,6 @@ struct ShellIntegrationTests {
         }
         let inside = try await setup.run(["hi"], environment: ["DRAKKAR_FLOW_PLUGINS": plugins, "CLAUDECODE": "1"])
         #expect(inside.arguments == ["hi"])
-        #expect(
-            ClaudeShim(file: setup.integration.shim(of: ClaudeAgent.shellCommand)).script(
-                address: setup.endpoint.address,
-                settingsFile: URL(filePath: "/s.json"),
-                fallbacks: []
-            )
-            .contains(
-                """
-                flow_plugins=${DRAKKAR_FLOW_PLUGINS-}
-                if [ -n "$flow_plugins" ] && [ -d "$flow_plugins" ]; then
-                  set -- --plugin-dir "$flow_plugins" "$@"
-                fi
-                """
-            )
-        )
     }
 
     @Test(

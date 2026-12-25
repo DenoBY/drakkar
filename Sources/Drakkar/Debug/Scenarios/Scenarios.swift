@@ -50,6 +50,7 @@ enum Scenarios {
         ("new-tab-place", NewTabPlaceScenario.scenario),
         ("project-switch-focus", ProjectSwitchFocusScenario.scenario),
         ("flow-sets", FlowSetsScenario.scenario),
+        ("flow-sessions", FlowSessionsScenario.scenario),
         ("inbox", InboxScenario.scenario),
         ("connections-settings", ConnectionsSettingsScenario.scenario),
         ("connections-oauth", ConnectionsOAuthScenario.scenario),
@@ -569,6 +570,8 @@ enum FakeClaude {
     static let editAllowed = "Edit allowed."
     /// The start of what `edit <tool> <path>` prints when Drakkar's hook refused the edit; the reason follows.
     static let editRefused = "Edit refused: Drakkar refused this edit:"
+    /// The start of what `edit <tool> <path>` prints when a check of the flow's plugin refused the edit.
+    static let checkRefused = "Edit refused: Drakkar check"
     /// What `stop` prints when Drakkar's `Stop` command hook exits 2, as Claude Code wakes the agent; its
     /// stderr follows.
     static let woken = "Woken: "

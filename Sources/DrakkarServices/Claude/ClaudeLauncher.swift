@@ -77,7 +77,7 @@ package struct ClaudeLauncher: AgentLauncher {
                 session: start.session,
                 addedFolders: place.additionalDirectories.map { $0.path(percentEncoded: false) },
                 profile: place.profile,
-                pluginFolder: place.pluginFolder?.path(percentEncoded: false),
+                pluginFolders: place.pluginFolders.map { $0.path(percentEncoded: false) },
                 settings: settingsFile.path(percentEncoded: false),
                 mcpConfig: mcpConfigFile?.path(percentEncoded: false),
                 agentID: agentID,

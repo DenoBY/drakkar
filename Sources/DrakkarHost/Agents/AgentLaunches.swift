@@ -39,13 +39,13 @@ struct AgentLaunches: Sendable {
                     agent: launched.agent,
                     program: program,
                     files: written,
-                    pluginFolder: nil,
+                    pluginFolders: [],
                     environment: setup.agentEnvironment(),
                     sessionByWorkspaceID: false
                 )
             )
         }
-        var pluginFolder: String?
+        var pluginFolders: [String] = []
         var bound: ConnectionTarget?
         var scratchFolder: String?
         if case .clean = params.profile {
@@ -56,7 +56,7 @@ struct AgentLaunches: Sendable {
                 scratchFolder = scratch.path
             }
         } else if let project = params.placement.workspace?.project {
-            pluginFolder = await engine.flowPluginFolder(ofProject: project)
+            pluginFolders = await engine.flowPluginFolders(ofProject: project)
             bound = .project(project)
         }
         // The plain secrets bound to its project, every one for Scratch, under everything the launch sets itself.
@@ -68,7 +68,7 @@ struct AgentLaunches: Sendable {
                 agent: launched.agent,
                 program: program,
                 files: written,
-                pluginFolder: pluginFolder,
+                pluginFolders: pluginFolders,
                 environment: secrets.filter { !$0.key.hasPrefix("DRAKKAR_") }
                     .merging(setup.agentEnvironment()) { _, setup in setup },
                 sessionByWorkspaceID: Self.liesByWorkspaceID(params, setup: setup)

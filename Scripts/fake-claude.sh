@@ -10,7 +10,8 @@
 #
 # A line `edit <tool> <path>` sends the PreToolUse hook of that file-editing
 # tool to DRAKKAR_HOOK_URL, as claude's hook does, and prints `Edit allowed.`
-# or `Edit refused: <reason>`.
+# or `Edit refused: <reason>`. The PreToolUse hooks of its --plugin-dir folders
+# run after it, each command by sh as claude runs it; exit 2 refuses the edit.
 #
 # A line `start` sends the SessionStart hook to DRAKKAR_HOOK_URL, as claude's
 # hook does when a session starts, and prints `Context: ` and the context
@@ -62,6 +63,7 @@ headless=
 resume=
 mcp_config=
 plugin=
+plugins=
 partial=
 esc=$(printf '\033')
 if [ "${1-}" = auth ] && [ "${2-}" = status ]; then
@@ -77,7 +79,8 @@ for argument in "$@"; do
     [ "$previous" = --settings ] && settings=$argument
     [ "$previous" = --resume ] && resume=$argument
     [ "$previous" = --mcp-config ] && mcp_config=$argument
-    [ "$previous" = --plugin-dir ] && plugin=$argument
+    [ "$previous" = --plugin-dir ] && plugin=$argument && plugins="$plugins$argument
+"
     [ "$argument" = -p ] && headless=1
     [ "$argument" = --include-partial-messages ] && partial=1
     if [ "$argument" = --version ]; then
@@ -163,6 +166,23 @@ if [ -n "$headless" ]; then
     fi
     exit "${FAKE_CLAUDE_STATUS:-0}"
 fi
+# What the plugins' PreToolUse hooks for <tool> say against <body>, empty when none refuses it.
+plugin_refusal() {
+    printf '%s' "$plugins" | while IFS= read -r folder; do
+        hooks="$folder/hooks/hooks.json"
+        index=0
+        while command=$(/usr/bin/plutil -extract "hooks.PreToolUse.$index.hooks.0.command" raw -o - "$hooks" 2>/dev/null); do
+            matcher=$(/usr/bin/plutil -extract "hooks.PreToolUse.$index.matcher" raw -o - "$hooks" 2>/dev/null) || matcher=$1
+            index=$((index + 1))
+            case "|$matcher|" in *"|$1|"*) ;; *) continue ;; esac
+            said=$(printf '%s' "$2" | CLAUDE_PLUGIN_ROOT=$folder CLAUDE_PROJECT_DIR=$PWD /bin/sh -c "$command" 2>&1 >/dev/null)
+            if [ $? -eq 2 ]; then
+                printf '%s\n' "$said"
+                return
+            fi
+        done
+    done
+}
 printf '\033[38;5;173m*\033[0m Fake claude is ready\n> '
 while IFS= read -r line; do
     case $line in
@@ -193,6 +213,7 @@ while IFS= read -r line; do
         reason=$(printf 'X-Drakkar-Token: %s\nX-Drakkar-Agent: %s\n' "${DRAKKAR_TOKEN:-}" "${DRAKKAR_AGENT_ID:-}" |
             /usr/bin/curl -s -X POST -H 'Content-Type: application/json' -H @- --data "$body" "${DRAKKAR_HOOK_URL:-}" |
             /usr/bin/plutil -extract hookSpecificOutput.permissionDecisionReason raw -o - - 2>/dev/null)
+        [ -n "$reason" ] || reason=$(plugin_refusal "$tool" "$body")
         if [ -n "$reason" ]; then
             printf 'Edit refused: %s\n' "$reason"
         else

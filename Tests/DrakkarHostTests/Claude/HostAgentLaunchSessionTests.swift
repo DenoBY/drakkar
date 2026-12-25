@@ -46,7 +46,7 @@ struct HostAgentLaunchSessionTests {
                 agent: ClaudeAgent(),
                 program: URL(filePath: "/home/dev/.drakkar-host/claude/bin/claude"),
                 files: files,
-                pluginFolder: "/plugins",
+                pluginFolders: ["/plugins"],
                 environment: ["CLAUDE_CONFIG_DIR": "/home/dev/.drakkar-host/claude/config"],
                 sessionByWorkspaceID: false,
                 automationSession: launch

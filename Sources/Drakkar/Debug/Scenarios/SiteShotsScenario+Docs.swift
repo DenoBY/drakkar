@@ -1136,7 +1136,6 @@ extension SiteShotsScenario {
             about: "The suite passes before claude says done",
             kind: .finishCheck(
                 FlowFinishCheck(
-                    condition: .filesChanged,
                     action: .command("python3 -m unittest -q"),
                     timeLimit: .seconds(300)
                 )

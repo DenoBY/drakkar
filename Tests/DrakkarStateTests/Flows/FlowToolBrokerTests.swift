@@ -508,19 +508,22 @@ struct FlowToolBrokerTests {
         #expect(try await state(of: "tests", in: fixture) == (false, false))
     }
 
-    @Test("An allowed check a tool turns to block once goes on as it was; turned back to always, nothing waits")
-    func agentBlocksOnce() async throws {
+    @Test("flow_get says why a check with block once does not run; an agent may take it out, not put it in")
+    func blocksOnce() async throws {
         let fixture = try await fixture()
-        try await fixture.flows.saveLine(Self.tests, in: "mine", approvedByUser: true)
+        var once = Self.tests
+        once.setBlocking(.once)
+        try await fixture.flows.saveLine(once, in: "mine", approvedByUser: true)
+        #expect(try await state(of: "tests", in: fixture) == (false, true))
+        let shown = await fixture.call(FlowMCPTools.flowGet).text
+        #expect(shown.contains("not_running_because") && shown.contains("`block: once` no longer works"))
 
-        let once = await fixture.call(FlowMCPTools.flowLineSave, ["id": "tests", "block": "once"])
-        #expect(!once.isError, "\(once.text)")
-        #expect(fixture.flows.flow("mine")?.line("tests") == Self.tests)
-        #expect(!fixture.flows.isAwaitingApproval("tests", in: "mine"))
-        #expect(fixture.flows.request(about: "tests", in: "mine") != nil)
-
-        _ = await fixture.call(FlowMCPTools.flowLineSave, ["id": "tests", "block": "always"])
-        #expect(fixture.flows.requests.isEmpty)
+        let always = await fixture.call(FlowMCPTools.flowLineSave, ["id": "tests", "block": "always"])
+        #expect(!always.isError, "\(always.text)")
+        let (request, line) = try waiting("tests", in: fixture)
+        try await fixture.flows.allow(request, over: line)
+        #expect(try await state(of: "tests", in: fixture) == (true, true))
+        #expect(await fixture.call(FlowMCPTools.flowLineSave, ["id": "tests", "block": "once"]).isError)
     }
 
     private static let tests = FlowLine(

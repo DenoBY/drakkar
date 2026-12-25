@@ -43,7 +43,7 @@ struct ClaudeLauncherTests {
         for start in starts {
             let place = AgentLaunchPlace(
                 directory: directory,
-                pluginFolder: URL(filePath: "/Users/dev/plugins/"),
+                pluginFolders: [URL(filePath: "/Users/dev/plugins/")],
                 profile: .clean(permissionMode: .acceptEdits)
             )
             let arguments = try launcher.launch(start, program: claude, agentID: "p", in: place).arguments
@@ -273,11 +273,12 @@ struct ClaudeLauncherTests {
     }
 
     @Test("Every kind of start passes the project's flow plugins after --add-dir, before --mcp-config")
-    func pluginFolder() throws {
+    func pluginFolders() throws {
         let config = URL(filePath: "/support/claude-mcp.json")
         let plugins = URL(
-            filePath: "/Users/dev/Library/Application Support/Drakkar/flow-plugins/claude/projects/sundial-0a1b2c/"
+            filePath: "/Users/dev/Library/Application Support/Drakkar/flow-plugins/claude/built/0a1b2c/"
         )
+        let team = URL(filePath: "/plugins/team/", directoryHint: .isDirectory)
         let docs = URL(filePath: "/Users/dev/docs/", directoryHint: .isDirectory)
         let launcher = try launcher(mcpConfigFile: config)
         let starts: [AgentStart] = [
@@ -291,20 +292,25 @@ struct ClaudeLauncherTests {
                 start,
                 program: claude,
                 agentID: "p",
-                in: AgentLaunchPlace(directory: directory, additionalDirectories: [docs], pluginFolder: plugins)
+                in: AgentLaunchPlace(
+                    directory: directory,
+                    additionalDirectories: [docs],
+                    pluginFolders: [plugins, team]
+                )
             )
             let arguments = launch.arguments
             let index = try #require(arguments.firstIndex(of: "--add-dir"))
             #expect(
-                Array(arguments[index...].prefix(8)) == [
+                Array(arguments[index...].prefix(10)) == [
                     "--add-dir", "/Users/dev/docs/", "--plugin-dir", plugins.path(percentEncoded: false),
+                    "--plugin-dir", "/plugins/team/",
                     "--mcp-config", "/support/claude-mcp.json", "--settings", settingsFile.path(percentEncoded: false),
                 ]
             )
             // --settings closes the options: only the prompt after `--` may follow it.
             let settings = try #require(arguments.firstIndex(of: "--settings"))
             #expect(arguments[(settings + 2)...].allSatisfy { $0 == "--" || $0 == "go" })
-            #expect(arguments.filter { $0 == "--plugin-dir" }.count == 1)
+            #expect(arguments.filter { $0 == "--plugin-dir" }.count == 2)
             #expect(launch.commandLine.contains("--plugin-dir '/Users/dev/Library/Application Support/"))
         }
         let without = try launcher.launch(

@@ -121,64 +121,6 @@ struct GitClientWorktreeTests {
         #expect(try await git.uniqueCommits(branches: ["topic"], in: repo.url) == 0)
     }
 
-    @Test("The working-copy tree holds a file edited in place as late as the index was written")
-    func worktreeTreeOfRacyEdit() async throws {
-        let repo = try await TempRepository()
-        try repo.write("a.txt", "one\ntwo\n")
-        try await repo.commitAll("init")
-        try await repo.git("config", "core.trustctime", "false")
-        let file = repo.url.appending(path: "a.txt")
-        let filePath = file.path(percentEncoded: false)
-        let index = try await git.gitPath("index", in: repo.url).path(percentEncoded: false)
-        let written = Date(timeIntervalSince1970: (Date.now.timeIntervalSince1970 - 3600).rounded(.down))
-        try repo.write("a.txt", "one\ntwo\nthree\n")
-        try FileManager.default.setAttributes([.modificationDate: written], ofItemAtPath: filePath)
-        try await repo.git("add", "a.txt")
-        let handle = try FileHandle(forWritingTo: file)
-        try handle.write(contentsOf: Data("one\nTWO\nthree\n".utf8))
-        try handle.close()
-        for path in [filePath, index] {
-            try FileManager.default.setAttributes([.modificationDate: written], ofItemAtPath: path)
-        }
-
-        let staged = try await repo.git("write-tree").trimmingCharacters(in: .whitespacesAndNewlines)
-        #expect(try await git.worktreeTree(in: repo.url) != staged)
-    }
-
-    @Test("The working-copy tree changes with any edit or new file, not with ignored ones; the index stays")
-    func worktreeTree() async throws {
-        let repo = try await TempRepository()
-        try repo.write(".gitignore", "build/\n")
-        try repo.write("a.txt", "a")
-        try await repo.commitAll("init")
-        let index = try await git.gitPath("index", in: repo.url)
-        let indexBefore = FileManager.default.contents(atPath: index.path(percentEncoded: false))
-        let objectsBefore = objectFiles(in: repo)
-
-        let clean = try await git.worktreeTree(in: repo.url)
-        #expect(clean.count == 40)
-        #expect(try await git.worktreeTree(in: repo.url) == clean)
-        try repo.write("build/out.o", "x")
-        #expect(try await git.worktreeTree(in: repo.url) == clean)
-
-        try repo.write("new.txt", "n")
-        let added = try await git.worktreeTree(in: repo.url)
-        #expect(added != clean)
-        try repo.write("a.txt", "changed")
-        #expect(try await git.worktreeTree(in: repo.url) != added)
-        #expect(FileManager.default.contents(atPath: index.path(percentEncoded: false)) == indexBefore)
-        #expect(objectFiles(in: repo) == objectsBefore)
-        #expect(try await repo.git("status", "--porcelain").contains("?? new.txt"))
-
-        // A linked worktree has an index of its own.
-        let path = repo.sibling("ws-1")
-        try await git.addWorktree(at: path, newBranch: "ws-1", base: "HEAD", in: repo.url)
-        let linked = try await git.worktreeTree(in: path)
-        try repo.write("b.txt", "b", in: path)
-        #expect(try await git.worktreeTree(in: path) != linked)
-        #expect(objectFiles(in: repo) == objectsBefore)
-    }
-
     /// Every file under `.git/objects`, by relative path.
     private func objectFiles(in repo: TempRepository) -> Set<String> {
         let objects = repo.url.appending(path: ".git/objects").path(percentEncoded: false)

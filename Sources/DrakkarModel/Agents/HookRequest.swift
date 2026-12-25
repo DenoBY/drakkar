@@ -11,9 +11,6 @@ package struct HookRequest: Sendable {
     /// The agent's pane, from `X-Drakkar-Agent`.
     package var agentID: String?
     package var body: [UInt8]
-    /// The line a ``HookRoute/flow`` request asks the check of, from its URL; `nil` for another route, or a request
-    /// that names no line.
-    package var flow: FlowCheckCall?
     package var connection: HookConnectionPorts?
 
     package init(
@@ -21,20 +18,17 @@ package struct HookRequest: Sendable {
         agent: AgentKind,
         agentID: String?,
         body: [UInt8],
-        flow: FlowCheckCall? = nil,
         connection: HookConnectionPorts? = nil
     ) {
         self.route = route
         self.agent = agent
         self.agentID = agentID
         self.body = body
-        self.flow = flow
         self.connection = connection
     }
 
     package init(
         admission: HookAdmission,
-        targetWithQuery target: String,
         body: [UInt8],
         connection: HookConnectionPorts?
     ) {
@@ -43,7 +37,6 @@ package struct HookRequest: Sendable {
             agent: admission.agent,
             agentID: admission.agentID,
             body: body,
-            flow: admission.route == .flow ? FlowCheckCall(uri: target) : nil,
             connection: connection
         )
     }

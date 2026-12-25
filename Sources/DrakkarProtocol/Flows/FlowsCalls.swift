@@ -74,17 +74,19 @@ package struct FlowPluginsParams: Codable, Hashable, Sendable {
     }
 }
 
-/// A project's plugin folder as `flows.plugins` answers it.
+/// A project's flow plugins as `flows.plugins` answers them.
 package struct FlowPluginFolder: Codable, Hashable, Sendable {
     /// The project's root, as the call named it.
     package var root: String
-    /// The folder its agents load the flow's plugins from (`--plugin-dir`); `nil` when it has none: no flows, no flow
-    /// for it, or one that could not be built.
-    package var folder: String?
+    /// The folders of the plugins its agents load, one `--plugin-dir` each.
+    ///
+    /// Real paths, which stay as they are however the flow changes later; none with no flows, no flow for it, or one that
+    /// could not be built.
+    package var folders: [String]
 
-    package init(root: String, folder: String?) {
+    package init(root: String, folders: [String]) {
         self.root = root
-        self.folder = folder
+        self.folders = folders
     }
 }
 
@@ -139,10 +141,14 @@ package struct HostFlows: Sendable {
 
     /// Has the host link the plugin folders of the projects at `roots` to their flows.
     ///
-    /// - Returns: Each root's folder, `nil` for a project with none.
-    package func plugins(roots: [String]) async throws(HostError) -> [String: String?] {
+    /// - Returns: The folders of each root's plugins, none for a project without a flow.
+    package func plugins(roots: [String]) async throws(HostError) -> [String: [URL]] {
         let folders = try await client.call(.flowsPlugins, FlowPluginsParams(roots: roots))
-        return Dictionary(folders.map { ($0.root, $0.folder) }) { first, _ in first }
+        return Dictionary(
+            folders.map { project in
+                (project.root, project.folders.map { URL(filePath: $0, directoryHint: .isDirectory) })
+            }
+        ) { first, _ in first }
     }
 
     /// The proposals that wait, oldest first.

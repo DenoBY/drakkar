@@ -17,10 +17,8 @@ final class RecordingHookReceiver: QueuedHookReceiver, Sendable {
     private let continuation: AsyncStream<AgentEvent>.Continuation
     private let read: Read
     let window: WindowAnswers
-    private let flowChecks: FlowChecks
     private let reports: Reports
     private let limits: HookLimits
-    typealias FlowChecks = @Sendable (HookRequest) async -> Data?
     typealias Reports = @Sendable (_ agentID: String) async -> WorkspaceReportsAnswer?
     let statusLines = Mutex<[Data]>([])
     /// The pane each status line named, in the order of ``statusLines``.
@@ -37,11 +35,10 @@ final class RecordingHookReceiver: QueuedHookReceiver, Sendable {
     convenience init(
         peers: any LoopbackPeers = UnknownLoopbackPeers(),
         limits: HookLimits = .standard,
-        flowChecks: @escaping FlowChecks = { _ in nil },
         reports: @escaping Reports = { _ in nil }
     ) {
         let translator = Mutex(ClaudeHookTranslator())
-        self.init(peers: peers, limits: limits, flowChecks: flowChecks, reports: reports) { body, agentID in
+        self.init(peers: peers, limits: limits, reports: reports) { body, agentID in
             guard var hook = try? ClaudeHookEvent(json: body, agentID: agentID) else { return nil }
             hook.receivedAt = Date()
             return (translator.withLock { $0.translate(hook) }, hook.reply)
@@ -51,13 +48,11 @@ final class RecordingHookReceiver: QueuedHookReceiver, Sendable {
     init(
         peers: any LoopbackPeers = UnknownLoopbackPeers(),
         limits: HookLimits = .standard,
-        flowChecks: @escaping FlowChecks = { _ in nil },
         reports: @escaping Reports = { _ in nil },
         read: @escaping Read
     ) {
         self.read = read
         self.limits = limits
-        self.flowChecks = flowChecks
         self.reports = reports
         window = WindowAnswers(
             environments: ShellEnvironments(callers: HookCallerCheck(peers: peers), log: DrakkarLog.silent)
@@ -92,8 +87,7 @@ final class RecordingHookReceiver: QueuedHookReceiver, Sendable {
         case .env:
             return await window.environments.answer(request)
         case .flow:
-            guard let call = request.flow else { return .badRequest }
-            return HookAnswer(output: await HookWaits.flow(within: call.deadline) { await self.flowChecks(request) })
+            return .empty
         case .copy:
             return HookAnswer(
                 await HookWaits.copy(request.body, within: limits.copy) { await self.fillAgentCopy($0) }

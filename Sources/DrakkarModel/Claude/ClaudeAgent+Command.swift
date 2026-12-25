@@ -3,7 +3,7 @@ extension ClaudeAgent {
     /// in the user's `~/.claude/settings.json`.
     ///
     /// The order is fixed: the session, `--add-dir` for each folder, then the tools (a regular start's
-    /// `--plugin-dir` and `--mcp-config`; a clean start's `--permission-mode` and the MCP config with Drakkar's tools
+    /// `--plugin-dir` for each plugin and `--mcp-config`; a clean start's `--permission-mode` and the MCP config with Drakkar's tools
     /// allowed; a session of an automation's own), then `--settings`, and last `-- <prompt>`.
     package func command(for request: AgentCommandRequest) -> AgentCommand {
         var folders = request.addedFolders
@@ -11,8 +11,8 @@ extension ClaudeAgent {
         var environment: [String: String] = [:]
         switch request.profile {
         case .regular:
-            // One value; it also ends the values of `--add-dir`.
-            if let plugins = request.pluginFolder { tools += [ClaudeCommandLine.pluginDirOption, plugins] }
+            // One value each; they also end the values of `--add-dir`.
+            tools += request.pluginFolders.flatMap { [ClaudeCommandLine.pluginDirOption, $0] }
             // `--mcp-config` takes several values too; `--settings` after it ends the list.
             if let mcp = request.mcpConfig { tools += [ClaudeCommandLine.mcpConfigOption, mcp] }
         case .clean(let mode):

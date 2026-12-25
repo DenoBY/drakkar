@@ -108,6 +108,9 @@ package struct FlowLineArguments: Sendable, Hashable {
         } catch {
             throw FlowToolArgumentError(ErrorText.of(error))
         }
+        if let retired = line.retiredSetting, retired != existing?.retiredSetting {
+            throw FlowToolArgumentError(FlowToolAnswers.reason(for: retired))
+        }
         try Self.requireAbout(of: line, replacing: existing)
         return Self.keepingFiles(of: existing, in: line)
     }

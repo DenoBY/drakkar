@@ -222,7 +222,7 @@ extension CLIGitClient {
     private func snapshot(of paths: Set<String>, in repository: URL) async throws -> OperationCache.Snapshot {
         guard !paths.isEmpty else { return OperationCache.Snapshot(index: [:], workTree: [:]) }
         let index = GitParser.indexEntries(try await git(GitParser.indexEntryArguments, in: repository).stdoutText)
-        let workTree = try await withWorkTreeIndex(in: repository, trackedOnly: true) { environment in
+        let workTree = try await withWorkTreeIndex(in: repository) { environment in
             GitParser.indexEntries(
                 try await git(
                     GitParser.indexEntryArguments,

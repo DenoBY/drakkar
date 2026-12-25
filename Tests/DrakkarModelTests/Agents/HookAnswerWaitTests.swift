@@ -5,9 +5,9 @@ import Testing
 
 @Suite("How long a hook server waits for an answer", .hangGuard)
 struct HookAnswerWaitTests {
-    private func wait(_ route: HookRoute, _ body: String = "{}", flow: FlowCheckCall? = nil) -> HookAnswerWait {
+    private func wait(_ route: HookRoute, _ body: String = "{}") -> HookAnswerWait {
         HookLimits.standard.wait(
-            for: HookRequest(route: route, agent: .claude, agentID: "pane-1", body: Array(body.utf8), flow: flow)
+            for: HookRequest(route: route, agent: .claude, agentID: "pane-1", body: Array(body.utf8))
         )
     }
 
@@ -35,8 +35,6 @@ struct HookAnswerWaitTests {
     }
 
     @Test func waitsWithADeadlineOfTheirOwnOutlastIt() {
-        let check = FlowCheckCall(line: "tests", check: nil, limit: .seconds(60))
-        #expect(wait(.flow, flow: check).limit > check.deadline)
         #expect(wait(.copy).limit > HookLimits.standard.copy)
         #expect(wait(.reports).limit > HookLimits.standard.reportWait)
     }
@@ -60,6 +58,6 @@ struct HookAnswerWaitTests {
 
     @Test func onlyWhatNoOneElseNeedsEndsWithTheConnection() {
         let ending = HookRoute.allCases.filter { wait($0, call("list_workspaces")).endsWithConnection }
-        #expect(Set(ending) == [.flow, .reports])
+        #expect(Set(ending) == [.reports])
     }
 }

@@ -155,7 +155,6 @@ package actor HostEngine {
             agentCopies: folders.agentCopies,
             alwaysWritable: adapters.all.flatMap(\.alwaysWritable) + EditScopeCheck.temporaryFolders,
             moveNotes: machine.moveNotes,
-            flowChecks: folders.flowChecks,
             log: platform.log,
             now: turnTimings.now
         )

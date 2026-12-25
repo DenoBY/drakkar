@@ -81,7 +81,7 @@ extension FlowsPage {
         case .role:
             return FlowFieldWords(
                 hint: "Runs on the changed files once per reply; the agent fixes what it finds.",
-                help: "When the agent wants to stop and files changed."
+                help: "When the agent wants to stop."
             )
         case .event:
             return FlowFieldWords(hint: "Drakkar’s own events are marked: a hook there would fight Drakkar.")

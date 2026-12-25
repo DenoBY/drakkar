@@ -237,8 +237,6 @@ struct GitService: CallService {
             return .value(try await git.ignore(path, isFolder: isFolder, in: file, repository: repository))
         case .commonDir(let repository):
             return .value(try await git.commonDir(in: repository))
-        case .worktreeTree(let repository):
-            return .value(try await git.worktreeTree(in: repository))
         case .symbolicLinks(let paths, let revision, let repository):
             return .streamed(try await git.symbolicLinks(paths, at: revision, in: repository))
         case .mergeStashes(let repository):
