@@ -107,9 +107,8 @@ enum FlowSessionsScenario {
                 let unwrapped = try s.ui.screen(of: pane).replacingOccurrences(of: "\n", with: "")
                 let asked = try s.found(unwrapped.range(of: file, options: .backwards), "\(file) on the screen")
                 let answer = String(unwrapped[asked.upperBound...])
-                let expected = rule == nil ? FakeClaude.editAllowed : FakeClaude.checkRefused
+                let expected = rule.map { FakeClaude.hookRefused + $0 } ?? FakeClaude.editAllowed
                 try s.check(answer.contains(expected), "“\(expected)”", got: s.tail(answer))
-                if let rule { try s.check(answer.contains(rule), "the \(rule)", got: s.tail(answer)) }
             }
             return pane
         }
