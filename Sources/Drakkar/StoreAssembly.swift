@@ -131,7 +131,7 @@ enum StoreAssembly {
             inventory: HostWorktrees(client: client),
             occupancy: HostWorktrees(client: client),
             flowStore: FileFlowStore(folder: folder, watcher: watcher, trash: environment.flowTrash),
-            flowPlugins: ClaudeFlowPlugins(folder: folder) { await hooks.engine.useFlowHookURL($0) },
+            flowPlugins: ClaudeFlowPlugins(folder: folder),
             flowImports: FlowPluginImporter(folder: folder, git: git, claudeHome: environment.claudeFolders.root),
             backlog: HostBacklogStorage(client: client, failed: ThisMacHost.failed),
             preferences: HostProjectPreferences(client: client, failed: ThisMacHost.failed),

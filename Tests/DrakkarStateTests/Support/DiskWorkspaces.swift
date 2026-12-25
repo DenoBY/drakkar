@@ -201,7 +201,6 @@ final class DiskWorkspaces {
                 liveSessions: registry,
                 watchesFolders: hostWatchesFolders,
                 deleteParts: Self.deleteParts(removals, occupancy, leftBehind),
-                flowCommands: self.serviceRunner,
                 flowPlugins: self.flows?.plugins
             )
             : .inProcess(
@@ -210,7 +209,6 @@ final class DiskWorkspaces {
                 liveSessions: registry,
                 watchesFolders: hostWatchesFolders,
                 deleteParts: Self.deleteParts(removals, occupancy, leftBehind),
-                flowCommands: self.serviceRunner,
                 flowPlugins: self.flows?.plugins
             )
         let thisMac =
@@ -398,7 +396,6 @@ final class DiskWorkspaces {
                 turnTimings: turns,
                 liveSessions: registry,
                 deleteParts: Self.deleteParts(removals, occupancy, leftBehind),
-                flowCommands: self.serviceRunner,
                 flowPlugins: self.flows?.plugins
             )
             : .inProcess(
@@ -406,7 +403,6 @@ final class DiskWorkspaces {
                 turnTimings: turns,
                 liveSessions: registry,
                 deleteParts: Self.deleteParts(removals, occupancy, leftBehind),
-                flowCommands: self.serviceRunner,
                 flowPlugins: self.flows?.plugins
             )
         app = AppStore(

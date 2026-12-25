@@ -45,8 +45,8 @@ enum HostAgentLaunch {
         /// The host's Claude Code.
         var program: URL
         var files: AgentLaunchFiles
-        /// The project's folder of flow plugins, `nil` for none.
-        var pluginFolder: String?
+        /// The folders of the project's flow plugins.
+        var pluginFolders: [String]
         /// The environment of the host's Claude Code: its config folder, sign-in, and the host's own proxy when the
         /// client gave none (`ClaudeSetup`).
         var environment: [String: String]
@@ -95,7 +95,7 @@ enum HostAgentLaunch {
                 session: params.session,
                 addedFolders: added,
                 profile: profile,
-                pluginFolder: parts.pluginFolder,
+                pluginFolders: parts.pluginFolders,
                 settings: settings.path(percentEncoded: false),
                 mcpConfig: parts.files.mcpConfig?.path(percentEncoded: false),
                 agentID: params.placement.agentID,

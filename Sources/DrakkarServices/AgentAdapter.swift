@@ -197,8 +197,8 @@ package struct AgentLaunchPlace: Sendable, Hashable {
     /// The projects a workspace of a folder of several left out, which every start, resumes and forks
     /// included, may read.
     package var additionalDirectories: [URL]
-    /// The project's folder of flow plugins; `nil` for none.
-    package var pluginFolder: URL?
+    /// The folders of the project's flow plugins.
+    package var pluginFolders: [URL]
     /// What Drakkar gives the agent.
     package var profile: AgentLaunchProfile
     /// The plain secrets bound to its project, all of them for Scratch, or those turned on for its automation, by
@@ -208,14 +208,14 @@ package struct AgentLaunchPlace: Sendable, Hashable {
     package init(
         directory: URL,
         additionalDirectories: [URL] = [],
-        pluginFolder: URL? = nil,
+        pluginFolders: [URL] = [],
         profile: AgentLaunchProfile = .regular,
         secrets: [String: String] = [:]
     ) {
         self.secrets = secrets
         self.directory = directory
         self.additionalDirectories = additionalDirectories
-        self.pluginFolder = pluginFolder
+        self.pluginFolders = pluginFolders
         self.profile = profile
     }
 }

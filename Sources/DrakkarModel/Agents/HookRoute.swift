@@ -6,7 +6,7 @@ package enum HookRoute: String, Sendable, Hashable, CaseIterable {
     case statusLine = "/statusline"
     /// A message of an agent to Drakkar's MCP server, its tools.
     case mcp = "/mcp"
-    /// A hook of a flow line, which asks the line's check: the hook of a flow plugin, not one of the agent's.
+    /// The check of a flow line, asked by a session that started before agents ran the checks themselves.
     case flow = "/flow"
     /// An agent's copy its `worktree-create` hook made, for the files of its workspace: no hook of the agent.
     case copy = "/copy"
@@ -33,9 +33,9 @@ package enum HookRoute: String, Sendable, Hashable, CaseIterable {
     /// The pool a request on this route holds a slot of once its head is admitted.
     package var pool: HookPool {
         switch self {
-        case .hook, .statusLine, .env: .general
+        case .hook, .statusLine, .env, .flow: .general
         case .mcp: .tools
-        case .flow, .copy: .long
+        case .copy: .long
         case .reports: .reportWaits
         }
     }
@@ -48,7 +48,7 @@ package enum HookPool: Sendable, Hashable, CaseIterable {
     case general
     /// Calls of Drakkar's MCP tools, which creating a workspace or a command over SSH keeps for minutes.
     case tools
-    /// Flow checks and copies into an agent's copy, which take up to minutes.
+    /// Copies into an agent's copy, which take up to minutes.
     case long
     /// Waits for workspace reports, which last hours.
     case reportWaits

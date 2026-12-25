@@ -252,7 +252,7 @@ extension FlowsPageTests {
         #expect(when("status") == "on each message")
         #expect(when("plan-gate") == "before plan approval")
         #expect(when("commit") == "before Bash: git commit")
-        #expect(when("review") == "before finishing · hands to Reviewer")
+        #expect(when("review") == "doesn’t run")
         #expect(when("tests") == "waits for Allow")
         #expect(Self.node("line/tests", in: tree)?.check == .waiting)
         #expect(when("precompact") == "before compaction")
@@ -325,6 +325,22 @@ extension FlowsPageTests {
         #expect(!tree[1].isOff && tree[1].check == .on)
     }
 
+    @Test("A line on with a setting the agent has not is greyed, its tick held, and the note says what to change")
+    func retired() throws {
+        let strict = Self.strictFlow
+        let node = try #require(FlowsPage.tree(of: strict, dialect: flowDialect).first { $0.id == "line/tests" })
+        #expect(node.isOff && node.check == .held && node.when == "doesn’t run")
+        func note(_ id: String) throws -> String? {
+            FlowsPage.retiredNote(of: try #require(strict.line(id)), dialect: flowDialect)
+        }
+        #expect(
+            try note("tests")
+                == "Doesn’t run: Claude has no “When files changed”. Choose Every reply to turn it on."
+        )
+        #expect(try note("review")?.contains("can’t hand a reply to a role") == true)
+        #expect(try note("format") == nil)
+    }
+
     // MARK: - Captions
 
     @Test("Each kind has its label, path and Claude Code's words; each control its muted line")
@@ -380,10 +396,6 @@ extension FlowsPageTests {
         )
         #expect(try caption(.runs, "tests", in: strict) == "If it fails, the agent gets the output and keeps working")
         #expect(try caption(.runs, "status", in: strict) == "What it prints is added to your message for the agent")
-        #expect(
-            try caption(.role, "review", in: strict)
-                == "Runs on the changed files once per reply; the agent fixes what it finds"
-        )
         #expect(try caption(.does, "review", in: strict) == nil)
         #expect(
             try caption(.event, "end-hook", in: flow) == "at session end · the JSON below goes to Claude Code as is"

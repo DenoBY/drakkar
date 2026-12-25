@@ -25,7 +25,7 @@ struct HookReading: Sendable {
     let alwaysWritable: [URL]
     /// The notes of moves that the agents of moved sessions read with their next prompt here.
     let moveNotes: MoveNotes
-    let flowChecks: FlowChecks
+    let flowCheckNotices = RetiredFlowCheckNotices()
     let log: DrakkarLog
     /// When a hook comes (``AgentTurnTimings/now``).
     let now: @Sendable () -> Date
@@ -84,11 +84,13 @@ struct HookReading: Sendable {
         return receipt
     }
 
-    func flowCheckReply(_ request: HookRequest, for engine: some HookReadingEngine) async -> Data? {
-        guard let call = request.flow, let dialect = adapters[request.agent]?.agent.flowDialect else { return nil }
-        return await flowChecks.reply(to: Data(request.body), dialect: dialect) {
-            await engine.flowCheckTarget(ofAgent: request.agentID, call)
-        }
+    /// Answers a flow check of a session that started before agents ran the checks themselves: nothing is blocked, and
+    /// the first one of each pane tells the user what to do.
+    func retiredFlowCheckAnswer(to request: HookRequest) -> HookAnswer {
+        guard let pane = request.agentID, let dialect = adapters[request.agent]?.agent.flowDialect,
+            flowCheckNotices.isFirst(ofPane: pane)
+        else { return .empty }
+        return HookAnswer(output: dialect.hookNotice(RetiredFlowCheckNotices.text))
     }
 
     /// The note of the move a session's agent reads with its first prompt here, the prompt the hook just read told:

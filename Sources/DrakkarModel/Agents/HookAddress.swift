@@ -25,7 +25,7 @@ package enum ShellVariables {
     package static let paneID = "DRAKKAR_PANE_ID"
     /// Folders a shell's `claude` gets with `--add-dir`, one per line.
     package static let addDirs = "DRAKKAR_ADD_DIRS"
-    /// The folder of the flow plugin a shell's `claude` gets with `--plugin-dir`.
+    /// The project's folder with links to the flow plugins a shell's `claude` gets, one `--plugin-dir` each.
     package static let flowPlugins = "DRAKKAR_FLOW_PLUGINS"
     /// The shims a command already went through, so a shim never runs itself.
     package static let visitedShims = "DRAKKAR_SHIMS"

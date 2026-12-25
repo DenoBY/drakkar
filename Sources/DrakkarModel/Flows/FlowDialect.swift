@@ -4,38 +4,15 @@
     import Foundation
 #endif
 
-/// How one agent asks a flow line's check and reads the answer: the shape of its check calls and replies.
-///
-/// A host's runner of checks knows only this, so the agent's adapter on any machine supplies it.
-package protocol FlowCheckDialect: Sendable {
-    /// Reads the body of a check call; `nil` when it is not one or comes at no moment a line runs at.
-    func checkInput(from body: Data) -> FlowCheckInput?
-
-    /// Returns the reply to a check call that says `verdict`.
-    ///
-    /// - Returns: The reply body, `nil` for an empty reply that changes nothing.
-    func reply(_ verdict: FlowVerdict, to input: FlowCheckInput) -> Data?
-
-    /// Whether a call of `tool` is one an around-tools check on `tools` (as the user wrote them) runs for.
-    func toolMatches(_ tool: String?, tools: String) -> Bool
-
-    /// Holds the finish and asks the agent to hand the reply's changes to the role line `role`.
-    ///
-    /// - Parameters:
-    ///   - role: The role line's id.
-    ///   - message: What to ask the role, empty for nothing more.
-    /// - Returns: A block with the request to run the role.
-    func handTo(role: String, message: String) -> FlowVerdict
-
-    /// The longest Always rules block a starting session gets.
-    var rulesLimit: Int { get }
-}
-
-/// How one agent runs flows: the shape of its check calls and replies, what its skills run as they
-/// load, and the words Settings › Flows uses for its events, tools and plugins.
+/// How one agent runs flows: what its skills run as they load, and the words Settings › Flows uses for its events, tools and plugins.
 ///
 /// The agent's adapter supplies it; the flow model and the page know only this.
-package protocol FlowDialect: FlowLoadCommands, FlowCheckDialect {
+package protocol FlowDialect: FlowLoadCommands {
+    /// The longest Always rules block a starting session gets.
+    var rulesLimit: Int { get }
+
+    /// The answer to an `http` hook that shows the user `text` and lets the agent go on.
+    func hookNotice(_ text: String) -> Data?
 
     /// Words the agent keeps for its own skills and agents: no name in its plugins is one or starts with
     /// `<word>-`.

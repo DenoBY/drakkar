@@ -22,7 +22,7 @@ struct ClaudeFlowPluginsTests {
     @Test("A project's folder keeps its path, in any script")
     func samePaths() {
         let support = URL(filePath: "/Users/dev/Library/Application Support/Drakkar/", directoryHint: .isDirectory)
-        let plugins = ClaudeFlowPlugins(folder: AppSupportFolder(url: support)) { _ in }
+        let plugins = ClaudeFlowPlugins(folder: AppSupportFolder(url: support))
         for path in [
             "/Users/dev/Projects/My App", "/Users/dev/Projects/Проект/", "/Users/dev/Projects/Café Crème",
             "/Users/dev/Projects/claude-tools", "/Users/dev/Projects/\(String(repeating: "long-", count: 12))",

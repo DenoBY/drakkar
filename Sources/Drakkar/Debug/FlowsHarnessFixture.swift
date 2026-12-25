@@ -319,7 +319,7 @@ enum FlowsHarnessFixture {
         "finish-check",
         "Run swift test",
         [
-            "about: Keeps claude working until the tests pass", "condition: files-changed", "action: command",
+            "about: Keeps claude working until the tests pass", "action: command",
             "time-limit: 600",
         ],
         "swift test"

@@ -294,7 +294,7 @@ struct FlowStoreTests {
 private let tests = FlowLine(
     id: "tests-pass",
     title: "Tests pass",
-    kind: .finishCheck(FlowFinishCheck(condition: .filesChanged, action: .command("swift test")))
+    kind: .finishCheck(FlowFinishCheck(action: .command("swift test")))
 )
 
 @Suite("Flow store approvals and safety")
@@ -430,7 +430,7 @@ struct FlowStoreApprovalTests {
         let fixture = try Fixture()
         try await fixture.store.saveLine(tests, in: "default", approvedByUser: false, changedBy: .agent(.claude))
         var mine = tests
-        mine.kind = .finishCheck(FlowFinishCheck(condition: .filesChanged, action: .command("swift test --quiet")))
+        mine.kind = .finishCheck(FlowFinishCheck(action: .command("swift test --quiet")))
         try await fixture.store.saveLine(mine, in: "default", approvedByUser: true)
         #expect(await fixture.store.load().awaitingApproval.isEmpty)
 

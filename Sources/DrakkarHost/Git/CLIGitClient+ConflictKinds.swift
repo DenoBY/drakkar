@@ -196,7 +196,7 @@ extension CLIGitClient {
         let paths = entries.map(\.path)
         // Hashed as git would stage them, through a scratch index: a link is read, never followed, so neither
         // a dangling one nor one to a device holds anything up.
-        let staged = try await withWorkTreeIndex(in: repository, trackedOnly: true, paths: paths) { environment in
+        let staged = try await withWorkTreeIndex(in: repository, paths: paths) { environment in
             GitParser.indexEntries(
                 try await git(
                     GitParser.indexEntryArguments + Self.pathspec(paths),

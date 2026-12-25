@@ -425,35 +425,33 @@ package final class FlowsStore {
 
     // MARK: - Agent
 
-    /// The folder of flow plugins of the project at `root`, ready for the agent to load.
+    /// The folders of the flow plugins of the project at `root`, ready for the agent to load.
     ///
-    /// Waits until the folder points at the project's flow.
+    /// This Mac's host builds them on each call, as a server's does on each start: a built folder changed in place since
+    /// its Allow is written anew. The session keeps them while the flow changes.
     ///
-    /// - Returns: `nil` without flows, or when the folder could not be written.
-    func preparePluginFolder(forProject root: URL) async -> URL? {
+    /// - Returns: None without flows, or when they could not be written.
+    func preparePluginFolders(forProject root: URL) async -> [URL] {
         // Nothing watches the copies: one changed in place since its Allow is unlinked before the session loads it.
         await reloadImports()
         // The session's start reads its Always rules from this Mac's host's copy of the flows.
         await sentToThisMac()
-        guard let plugins else { return nil }
+        guard isLoaded, plugins != nil, let client = app?.machines.thisMac.client else { return [] }
         let key = PathKey.normalized(root)
-        let folder = plugins.projectFolder(forProject: Self.folderURL(key))
-        // Every change of flows or of the mapping starts a sync, so with none running a linked
-        // folder is current.
-        if syncing == nil, linkedRoots.contains(key) {
-            return folder
+        askedRoots[key] = root
+        do {
+            let folders = try await HostFlows(client: client).plugins(roots: [key])[key] ?? []
+            if folders.isEmpty { linkedRoots.remove(key) } else { linkedRoots.insert(key) }
+            return folders
+        } catch {
+            Self.log.error("This Mac's host did not build the plugins of a start", error: error)
+            return []
         }
-        if askedRoots[key] == nil || !linkedRoots.contains(key) {
-            askedRoots[key] = root
-            scheduleSync()
-        }
-        await syncing?.value
-        return linkedRoots.contains(key) ? folder : nil
     }
 
     /// The folder of flow plugins of the project at `root` for a shell pane, without waiting.
     ///
-    /// The shim passes it to an agent typed later, once it exists; it is linked in the background.
+    /// The shim passes the plugins it links to an agent typed later; it is linked in the background.
     func pluginFolder(forProject root: URL) -> URL? {
         guard let plugins, store != nil else { return nil }
         let key = PathKey.normalized(root)
@@ -480,13 +478,6 @@ package final class FlowsStore {
             allowed.lines[index].enabled = false
         }
         return allowed
-    }
-
-    /// Has this Mac's host build the checks of every flow against the hook server at `endpoint`, whose port is new on
-    /// every launch; returns once it did.
-    func useHookEndpoint(_ endpoint: HookEndpoint) async {
-        await plugins?.useHookEndpoint(endpoint)
-        scheduleSync()
     }
 
     // MARK: - Start and sync
@@ -545,7 +536,7 @@ package final class FlowsStore {
             do {
                 let folders = try await HostFlows(client: client).plugins(roots: keys)
                 // Re-check after await: a later change sets `needsSync` and the loop goes again.
-                linkedRoots = Set(keys.filter { (folders[$0] ?? nil) != nil })
+                linkedRoots = Set(folders.filter { !$0.value.isEmpty }.keys)
             } catch {
                 Self.log.error("This Mac's host did not link the plugins", error: error)
                 linkedRoots = []

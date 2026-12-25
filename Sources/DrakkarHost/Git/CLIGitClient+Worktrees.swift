@@ -53,19 +53,11 @@ extension CLIGitClient {
         return printed.hasPrefix("/") ? URL(filePath: printed) : repository.appending(path: printed)
     }
 
-    /// How long a snapshot of the working copy may take: `add -A` hashes every changed file.
+    /// How long a snapshot of the working copy may take: `add -u` hashes every changed file.
     static let snapshotTimeout = Duration.seconds(60)
 
-    package func worktreeTree(in repository: URL) async throws -> String {
-        try await withWorkTreeIndex(in: repository, trackedOnly: false) { environment in
-            Self.trimmed(
-                try await git(["write-tree"], in: repository, timeout: Self.snapshotTimeout, environment: environment)
-            )
-        }
-    }
-
-    /// Runs `body` with the environment of a scratch index that holds the working copy as it is now:
-    /// tracked files, and with `trackedOnly` false untracked ones too; ignored ones left out.
+    /// Runs `body` with the environment of a scratch index that holds the tracked files of the working copy as they are
+    /// now.
     ///
     /// With `paths`, only those are read from the work tree, the rest of the index left as it is.
     ///
@@ -73,7 +65,6 @@ extension CLIGitClient {
     /// `index.lock` and `.git/objects` are untouched; both are deleted after `body`.
     func withWorkTreeIndex<Result>(
         in repository: URL,
-        trackedOnly: Bool,
         paths: [String] = [],
         _ body: ([String: String]) async throws -> Result
     ) async throws -> Result {
@@ -105,7 +96,7 @@ extension CLIGitClient {
             "GIT_ALTERNATE_OBJECT_DIRECTORIES": Self.quotedAlternate(objects.path(percentEncoded: false)),
         ]
         try await git(
-            ["add", trackedOnly ? "-u" : "-A"] + Self.pathspec(paths),
+            ["add", "-u"] + Self.pathspec(paths),
             in: repository,
             timeout: Self.snapshotTimeout,
             environment: own

@@ -120,6 +120,17 @@ extension FlowsPage {
         }
     }
 
+    /// Why `line` does not run though it is on, and what to change; `nil` for a line that can run.
+    package static func retiredNote(of line: FlowLine, dialect: any FlowDialect) -> String? {
+        let agent = dialect.agent.displayName
+        return switch line.retiredSetting {
+        case .filesChanged: "Doesn’t run: \(agent) has no “When files changed”. Choose Every reply to turn it on."
+        case .handTo: "Doesn’t run: \(agent) can’t hand a reply to a role by itself. Choose Command or Reminder."
+        case .blockOnce: "Doesn’t run: \(agent) has no “Block once”. Clear it, and each failure stops the agent."
+        case nil: nil
+        }
+    }
+
     /// The property rows the right of the page shows for `line`, in order; none for a plugin.
     package static func paneRows(of line: FlowLine) -> [FlowPaneRow] {
         switch line.kind {
@@ -202,8 +213,6 @@ extension FlowsPage {
         case (.does, .finishCheck(let check)):
             guard case .reminder = check.action else { return nil }
             return .words("The agent gets this text when it wants to stop, once per reply")
-        case (.role, .finishCheck):
-            return .words("Runs on the changed files once per reply; the agent fixes what it finds")
         case (.event, .rawHook(let hook)):
             let parts = [dialect.eventPhrase(hook.event), "the JSON below goes to \(dialect.product) as is"]
                 .compactMap { $0 }

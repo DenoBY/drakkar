@@ -49,7 +49,7 @@ struct NoticeWordsTests {
     func bannerOfTheApp() {
         let lost = notice(.hookServer(.lost(agent: nil)))
         #expect(lost.bannerLines.title == "Drakkar lost touch with agents")
-        #expect(lost.bannerLines.body == "The hook server stopped; statuses and flow checks pause.")
+        #expect(lost.bannerLines.body == "The hook server stopped; statuses pause.")
         #expect(notice(.hookServer(.lost(agent: .claude))).words.title == "Drakkar lost touch with claude")
 
         let welcome = notice(.welcome("shop is gone"))

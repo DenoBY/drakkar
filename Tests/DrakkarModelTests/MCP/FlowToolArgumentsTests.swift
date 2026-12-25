@@ -98,6 +98,25 @@ struct FlowToolArgumentsTests {
         let command = try parsed(["action": "command", "text": "swift test", "about": "Runs the tests"])
             .line(id: "review", replacing: handTo, reserved: reservedFlowNames)
         #expect(command.kind == .finishCheck(FlowFinishCheck(action: .command("swift test"))))
+        // One that has it already may be renamed.
+        #expect(
+            try parsed(["title": "Look again"]).line(id: "review", replacing: handTo, reserved: reservedFlowNames).title
+                == "Look again"
+        )
+    }
+
+    @Test(
+        "A setting no agent has is refused with what to use instead",
+        arguments: [["block": "once"], ["condition": "files-changed"], ["action": "hand-to", "role": "reviewer"]]
+    )
+    func retiredSettings(fields: [String: JSONValue]) throws {
+        let check = FlowLine(id: "t", title: "T", kind: .finishCheck(FlowFinishCheck(action: .command("make"))))
+        let arguments = try parsed(fields.merging(["about": "Builds"]) { own, _ in own })
+        #expect {
+            try arguments.line(id: "t", replacing: check, reserved: reservedFlowNames)
+        } throws: {
+            ($0 as? FlowToolArgumentError)?.message.contains("no longer works") == true
+        }
     }
 
     @Test("A line's About: written to the file, kept on a new kind (role-done too), \"\" clears it")

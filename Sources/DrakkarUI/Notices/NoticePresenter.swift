@@ -56,7 +56,7 @@ package final class NoticePresenter {
             var face = NoticeFace(
                 mark: .dot(.error),
                 title: NoticeContent.hookServer(.lost(agent: agent)).words(from: .app).title,
-                text: "Statuses and flow checks pause."
+                text: "Statuses pause."
             )
             face.tab = "Hook server"
             face.links = [.link(restartListening(closes: false))]

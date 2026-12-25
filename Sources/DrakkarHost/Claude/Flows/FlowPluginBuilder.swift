@@ -44,22 +44,27 @@ package struct FlowPluginSetup: Sendable {
     }
 }
 
-/// Builds each flow into a Claude Code plugin and gives each project a folder that `--plugin-dir` loads, in the layout
+/// Builds each flow into a Claude Code plugin and gives each project a folder with links to its plugins, in the layout
 /// ``ClaudeFlowPlugin`` describes.
 ///
-/// A project's folder never moves: `claude` gets the same `--plugin-dir` for its whole life, a change of flow swaps the
-/// symlink, a change in the flow rebuilds the folder it points at. Both are replaced in one step
-/// (``HostPlatform/exchange(_:_:)``, `rename`), so a starting `claude` never reads half a plugin.
+/// A built folder is named by its contents and never changes, so a `claude` that got its real path keeps the scripts its
+/// hooks call for its whole life: with a path that moves, a rebuild under an open session would leave its hooks a file
+/// that is not there, which denies every edit. A change of the flow builds another folder and swaps the project's symlink
+/// in one `rename`; the shim follows it as `claude` starts.
+///
+/// A folder goes ``keptFor`` after it was last a project's, unless a running program still names it.
 package actor FlowPluginBuilder {
-    private let root: URL
+    /// How long a folder no project links stays: a session may lie open for days, and the machine may not tell which
+    /// programs run.
+    static let keptFor: TimeInterval = 30 * 24 * 60 * 60
+
     private let builtRoot: URL
     private let projectsRoot: URL
     /// The folder of the plugins imported on this machine: only those are linked.
     private let importedRoot: String
+    private let root: URL
     private let name: @Sendable (String) -> String
     private let platform: any HostPlatform
-    /// Where the agents' hooks post; until it is known plugins get no hooks.
-    private var hookURL: String?
 
     /// Creates a builder; nothing is written until a build, a link or a sync.
     package init(setup: FlowPluginSetup, platform: any HostPlatform) {
@@ -71,11 +76,6 @@ package actor FlowPluginBuilder {
         self.platform = platform
     }
 
-    /// Sets where the agents' hooks post, for the builds that follow.
-    package func useHookURL(_ hookURL: String) {
-        self.hookURL = hookURL
-    }
-
     // MARK: - Paths
 
     /// The folder the agent loads the plugins from in the project at `root`.
@@ -83,14 +83,9 @@ package actor FlowPluginBuilder {
         ClaudeFlowPlugin.projectFolder(forProject: root, in: self.root, name: name)
     }
 
-    /// The folder `flow` is built into.
-    nonisolated package func builtFolder(of flow: String) -> URL {
-        builtRoot.appending(path: flow, directoryHint: .isDirectory)
-    }
-
     // MARK: - Writing
 
-    /// Builds every flow, drops the plugins of flows that are gone and points each project at its flow.
+    /// Builds every flow, points each project at its flow and drops the folders nothing uses any more.
     ///
     /// A project whose flow is `nil`, missing or could not be built loses its folder, so nothing passes a folder with
     /// no plugin in it.
@@ -98,36 +93,36 @@ package actor FlowPluginBuilder {
     /// - Parameters:
     ///   - flows: Every flow, the lines that may not run already off.
     ///   - projects: The projects to link.
-    /// - Returns: The roots of the projects whose folder now points at their flow.
+    /// - Returns: The folders of the plugins of each project linked, by its root: the flow's, then the imported ones.
     @discardableResult
-    package func sync(flows: [Flow], projects: [FlowPluginProject]) -> Set<URL> {
-        var built: Set<String> = []
+    package func sync(flows: [Flow], projects: [FlowPluginProject]) -> [URL: [URL]] {
+        markLinked()
+        var built: [String: URL] = [:]
         for flow in flows {
             do {
-                try build(flow)
-                built.insert(flow.slug)
+                built[flow.slug] = try build(flow)
             } catch {
                 platform.log.error("Building the plugin of a flow failed", error: error)
             }
         }
-        removeBuilt(except: Set(flows.map(\.slug)))
-        unlinkGone()
-        var linked: Set<URL> = []
+        let current = Set(built.values.map(\.lastPathComponent))
+        unlinkGone(current: current, except: Set(projects.map { projectFolder(forProject: $0.root).lastPathComponent }))
+        var linked: [URL: [URL]] = [:]
         for project in projects {
-            guard let flow = project.flow, built.contains(flow) else {
+            guard let folder = project.flow.flatMap({ built[$0] }) else {
                 unlink(project.root)
                 continue
             }
             do {
-                try link(project.root, to: flow)
-                linkPlugins(project.plugins, into: project.root)
-                linked.insert(project.root)
+                try link(project.root, to: folder)
+                linked[project.root] = [folder] + linkPlugins(project.plugins, into: project.root)
             } catch {
                 platform.log.error("Linking a project's flow failed", error: error)
                 // A link left behind would point at a flow the project no longer follows.
                 unlink(project.root)
             }
         }
+        removeOld(except: current)
         return linked
     }
 
@@ -139,17 +134,31 @@ package actor FlowPluginBuilder {
         unlink(folder: projectFolder(forProject: root))
     }
 
-    /// Removes the folders of projects whose flow's plugin is gone, the engine knowing them or not, such as those
-    /// linked before the host started again: a folder left behind would hand claude a `drakkar` that leads nowhere.
-    private func unlinkGone() {
-        let root = projectsRoot.path(percentEncoded: false)
-        for key in (try? FileManager.default.contentsOfDirectory(atPath: root)) ?? [] {
-            let folder = projectsRoot.appending(path: key, directoryHint: .isDirectory)
-            let link = folder.appending(path: ClaudeFlowPlugin.pluginName).path(percentEncoded: false)
-            guard let destination = try? FileManager.default.destinationOfSymbolicLink(atPath: link),
-                Self.kind(of: destination) != S_IFDIR
-            else { continue }
-            unlink(folder: folder)
+    /// Removes the folders of projects the engine was not told of, such as those linked before the host started again,
+    /// whose link leads to no plugin as the flows are now: the shim would hand claude lines the user took back since.
+    private func unlinkGone(current: Set<String>, except told: Set<String>) {
+        for (key, folder) in linkedFolders() where !told.contains(key) && !current.contains(folder.lastPathComponent) {
+            unlink(folder: projectsRoot.appending(path: key, directoryHint: .isDirectory))
+        }
+    }
+
+    /// Where the `drakkar` link of each project's folder leads, by the folder's name.
+    private func linkedFolders() -> [String: URL] {
+        let projects = projectsRoot.path(percentEncoded: false)
+        var folders: [String: URL] = [:]
+        for key in (try? FileManager.default.contentsOfDirectory(atPath: projects)) ?? [] {
+            let link = projectsRoot.appending(path: key).appending(path: ClaudeFlowPlugin.pluginName)
+            folders[key] =
+                (try? FileManager.default.destinationOfSymbolicLink(atPath: link.path(percentEncoded: false)))
+                .map { URL(filePath: $0) }
+        }
+        return folders
+    }
+
+    /// Dates the built folders the projects link now, before this pass links others: their time counts from here.
+    private func markLinked() {
+        for folder in Set(linkedFolders().values) {
+            utimes(folder.path(percentEncoded: false), nil)
         }
     }
 
@@ -165,9 +174,12 @@ package actor FlowPluginBuilder {
     ///
     /// A plugin outside this machine's `imported/` is not linked: its folder is another machine's. A plugin named
     /// `drakkar`, or like one before it, is refused: claude would load only one of them.
-    private func linkPlugins(_ plugins: [FlowPluginLink], into root: URL) {
+    ///
+    /// - Returns: The folders linked, in the order of `plugins`.
+    private func linkPlugins(_ plugins: [FlowPluginLink], into root: URL) -> [URL] {
         let folder = projectFolder(forProject: root)
         var kept: Set<String> = [ClaudeFlowPlugin.pluginName]
+        var linked: [URL] = []
         for plugin in plugins {
             let path = PathKey.standard(plugin.folder)
             guard PathKey.isStrictlyInside(path, importedRoot) else { continue }
@@ -179,12 +191,14 @@ package actor FlowPluginBuilder {
             }
             do {
                 try replaceLink(folder.appending(path: plugin.name), with: plugin.folder.path(percentEncoded: false))
+                linked.append(plugin.folder)
             } catch {
                 kept.remove(plugin.name)
                 platform.log.error("Linking an imported plugin failed", error: error)
             }
         }
         removeLinks(in: folder, except: kept)
+        return linked
     }
 
     /// Removes the symlinks in `folder` but those named in `kept`; other files stay.
@@ -199,20 +213,19 @@ package actor FlowPluginBuilder {
         }
     }
 
-    /// Writes the plugin of `flow` into ``builtFolder(of:)``, unless it is there already as it would be.
+    /// Builds the plugin of `flow`, unless its folder is there already with the files it should have.
     ///
-    /// - Returns: The plugin's folder.
+    /// - Returns: The plugin's folder, named by its contents.
     /// - Throws: ``FlowPluginFailure``.
     @discardableResult
     package func build(_ flow: Flow) throws(FlowPluginFailure) -> URL {
-        try Self.checkName(flow.slug)
-        let target = builtFolder(of: flow.slug)
-        let hooks = hookURL.flatMap { FlowHooks.json(for: flow, hookURL: $0, log: platform.log) }
-        let files = ClaudeFlowPlugin.allFiles(of: flow, hooks: hooks)
+        let files = ClaudeFlowPlugin.allFiles(of: flow, log: platform.log)
+        let name = ClaudeFlowPlugin.buildName(of: files)
+        let target = builtRoot.appending(path: name, directoryHint: .isDirectory)
         if Self.read(target) == files {
             return target
         }
-        let staging = builtRoot.appending(path: ".\(flow.slug).\(UUID().uuidString).tmp", directoryHint: .isDirectory)
+        let staging = builtRoot.appending(path: ".\(name).\(UUID().uuidString).tmp", directoryHint: .isDirectory)
         do {
             try Self.write(files, into: staging)
             try replace(target, with: staging)
@@ -223,27 +236,18 @@ package actor FlowPluginBuilder {
         return target
     }
 
-    /// Points the folder of the project at `root` at the built plugin of `flow`.
+    /// Points the folder of the project at `root` at the built plugin in `folder`.
     ///
     /// - Returns: The project's folder.
     /// - Throws: ``FlowPluginFailure``.
     @discardableResult
-    package func link(_ root: URL, to flow: String) throws(FlowPluginFailure) -> URL {
-        try Self.checkName(flow)
-        let folder = projectFolder(forProject: root)
+    package func link(_ root: URL, to folder: URL) throws(FlowPluginFailure) -> URL {
+        let project = projectFolder(forProject: root)
         try replaceLink(
-            folder.appending(path: ClaudeFlowPlugin.pluginName, directoryHint: .notDirectory),
-            with: builtFolder(of: flow).path(percentEncoded: false)
+            project.appending(path: ClaudeFlowPlugin.pluginName, directoryHint: .notDirectory),
+            with: folder.path(percentEncoded: false)
         )
-        return folder
-    }
-
-    /// Refuses a flow whose name is no kebab-case slug: it names a folder of ``builtRoot``, and `..` or a `/` would
-    /// lead out of it.
-    private static func checkName(_ flow: String) throws(FlowPluginFailure) {
-        guard FlowSlug.isValid(flow, reserved: []) else {
-            throw FlowPluginFailure(reason: "\(flow) is no name of a flow")
-        }
+        return project
     }
 
     /// Points the symlink `link` at `destination` in one `rename`, creating its folder when needed.
@@ -269,10 +273,26 @@ package actor FlowPluginBuilder {
         }
     }
 
-    /// Removes built plugins whose flow is gone, and folders a crash left half written.
-    private func removeBuilt(except flows: Set<String>) {
+    /// Removes the built folders no project linked for ``keptFor``, but those of `current` and those a running program
+    /// names, and folders a crash left half written.
+    private func removeOld(except current: Set<String>) {
         let items = (try? FileManager.default.contentsOfDirectory(atPath: builtRoot.path(percentEncoded: false))) ?? []
-        for item in items where !flows.contains(item) {
+        for item in items where item.hasPrefix(".") {
+            try? FileManager.default.removeItem(at: builtRoot.appending(path: item))
+        }
+        let limit = Date().addingTimeInterval(-Self.keptFor)
+        let old = items.filter { item in
+            guard !item.hasPrefix("."), !current.contains(item) else { return false }
+            let path = builtRoot.appending(path: item).path(percentEncoded: false)
+            let lastLinked = (try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date
+            return lastLinked.map { $0 < limit } ?? false
+        }
+        guard !old.isEmpty else { return }
+        let table = platform.processTable
+        let arguments = table.allPIDs().flatMap { table.arguments(of: $0) ?? [] }
+        let folders = Set([builtRoot.path(percentEncoded: false), PathKey.real(builtRoot) + "/"])
+        for item in old
+        where !arguments.contains(where: { argument in folders.contains { argument.contains($0 + item) } }) {
             try? FileManager.default.removeItem(at: builtRoot.appending(path: item))
         }
     }
@@ -307,7 +327,7 @@ package actor FlowPluginBuilder {
         try? FileManager.default.removeItem(at: staging)
     }
 
-    /// Writes `files` under `folder`, executable ones with `rwxr-xr-x`.
+    /// Writes `files` under `folder`, read-only, executable ones with `r-xr-xr-x`.
     ///
     /// - Throws: The file system's error.
     static func write(_ files: [String: ClaudeFlowPlugin.PluginFile], into folder: URL) throws {
@@ -315,7 +335,7 @@ package actor FlowPluginBuilder {
         for (path, file) in files {
             let url = folder.appending(path: path, directoryHint: .notDirectory)
             try manager.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try AtomicFile.write(file.data, to: url, mode: file.executable ? 0o755 : nil)
+            try AtomicFile.write(file.data, to: url, mode: file.executable ? 0o555 : 0o444)
         }
     }
 

@@ -6,7 +6,7 @@ import DrakkarModel
     import Foundation
 #endif
 
-/// How a host runs one agent: reads its hooks and sessions, asks its flows' checks, finds the process behind its
+/// How a host runs one agent: reads its hooks and sessions, finds the process behind its
 /// copies, keeps its own folders writable and writes the files its sessions start with.
 ///
 /// The composition root makes one per agent and hands them to the engine through ``HostAgentAdapters``. What the agent

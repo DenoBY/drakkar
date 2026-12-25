@@ -54,13 +54,13 @@ struct FlowPluginExportTests {
                 id: "tests",
                 title: "Tests",
                 kind: .finishCheck(
-                    FlowFinishCheck(condition: .filesChanged, action: .command("swift test"), timeLimit: .seconds(600))
+                    FlowFinishCheck(action: .command("swift test"), timeLimit: .seconds(600))
                 )
             ),
             FlowLine(
                 id: "review",
                 title: "Review",
-                kind: .finishCheck(FlowFinishCheck(action: .handTo(role: "reviewer", message: "Check \"it\".")))
+                kind: .finishCheck(FlowFinishCheck(action: .reminder("Check \"it\".")))
             ),
             FlowLine(
                 id: "precompact",
@@ -83,7 +83,11 @@ struct FlowPluginExportTests {
             isAllowed: true,
             loadedFolder: nil
         )
-        return FlowPluginExport.files(of: flow, imported: [plugin])
+        return text(FlowPluginExport.allFiles(of: flow, imported: [plugin]))
+    }
+
+    private static func text(_ files: [String: ClaudeFlowPlugin.PluginFile]) -> [String: String] {
+        files.mapValues { String(bytes: $0.data, encoding: .utf8) ?? "" }
     }
 
     private static func hooks(_ event: String) throws -> [[String: Any]] {
@@ -115,19 +119,19 @@ struct FlowPluginExportTests {
         let start = try Self.hooks("SessionStart")
         let command = try #require((start.first?["hooks"] as? [[String: Any]])?.first?["command"] as? String)
         #expect(command == #"cat "${CLAUDE_PLUGIN_ROOT}/rules.md""#)
-        #expect(files["checks/off.sh"] == nil)
+        #expect(files["checks/off"] == nil)
         #expect(files["README.md"]?.contains("team-conventions — git · github.com/acme/claude-conventions") == true)
     }
 
     @Test("Command checks become command hooks with their events, matchers, if and time limits")
     func commandHooks() throws {
         let files = Self.files
-        #expect(files["checks/format.sh"] == "swift format -i \"$FILE\"\n")
-        #expect(files["checks/tests.sh"] == "swift test\n")
+        #expect(files["checks/format"] == "swift format -i \"$FILE\"\n")
+        #expect(files["checks/tests"] == "swift test\n")
         let post = try #require(try Self.hooks("PostToolUse").first)
         #expect(post["matcher"] as? String == "Edit|Write")
         let format = try #require((post["hooks"] as? [[String: Any]])?.first)
-        #expect(format["command"] as? String == #"sh "${CLAUDE_PLUGIN_ROOT}/scripts/check.sh" block format"#)
+        #expect(format["command"] as? String == #"sh "${CLAUDE_PLUGIN_ROOT}/scripts/check.sh" after format"#)
         #expect(format["timeout"] as? Int == 120)
 
         let pre = try #require(try Self.hooks("PreToolUse").first)
@@ -137,16 +141,11 @@ struct FlowPluginExportTests {
         #expect(files["checks/commit.json"]?.contains(#""additionalContext":"Use 'feat:'.""#) == true)
 
         let stop = try Self.hooks("Stop").compactMap { ($0["hooks"] as? [[String: Any]])?.first?["command"] as? String }
-        #expect(stop.contains(#"sh "${CLAUDE_PLUGIN_ROOT}/scripts/check.sh" block tests changed"#))
-        #expect(files["checks/review.json"]?.contains("Run the strict-review:reviewer subagent") == true)
-        let prompts = try Self.hooks("UserPromptSubmit").compactMap {
-            ($0["hooks"] as? [[String: Any]])?.first?["command"] as? String
-        }
-        #expect(prompts.contains(#"sh "${CLAUDE_PLUGIN_ROOT}/scripts/changed.sh" snapshot"#))
+        #expect(stop.contains(#"sh "${CLAUDE_PLUGIN_ROOT}/scripts/check.sh" finish tests"#))
         let done = try #require(try Self.hooks("SubagentStop").first)
         #expect(done["matcher"] as? String == "^strict-review:reviewer$")
         #expect(try Self.hooks("PreCompact").first != nil)
-        #expect(files["scripts/check.sh"] != nil && files["scripts/changed.sh"] != nil)
+        #expect(files["scripts/check.sh"] != nil)
     }
 
     @Test("A set that is off exports its own lines that are on, named after the set, its About as description")
@@ -160,54 +159,25 @@ struct FlowPluginExportTests {
         #expect(flow.part(ofSet: "missing") == nil)
         let part = try #require(flow.part(ofSet: "checking"))
         #expect(part.lines.map(\.id) == ["notes", "tests", "review", "off"])
-        let files = FlowPluginExport.files(of: part, imported: [], label: .set(checking, of: flow))
+        let files = Self.text(FlowPluginExport.allFiles(of: part, imported: [], label: .set(checking, of: flow)))
 
         let manifest = try #require(files[".claude-plugin/plugin.json"])
         #expect(manifest.contains(#""name" : "checking""#))
         #expect(manifest.contains(#""description" : "Checks before finishing.""#))
         #expect(files["skills/notes/SKILL.md"] != nil)
-        #expect(files["checks/tests.sh"] == "swift test\n")
-        #expect(files["checks/review.json"]?.contains("Run the checking:reviewer subagent") == true)
-        for left in ["agents/reviewer.md", "rules.md", "checks/off.sh", "checks/status.sh", "checks/reviewer-done.sh"] {
+        #expect(files["checks/tests"] == "swift test\n")
+        #expect(files["checks/review.json"] != nil)
+        for left in ["agents/reviewer.md", "rules.md", "checks/off", "checks/status", "checks/reviewer-done"] {
             #expect(files[left] == nil, "\(left)")
         }
         let readme = try #require(files["README.md"])
         let origin = "made from the set \u{201C}Checking\u{201D} of the Drakkar flow \u{201C}Strict review\u{201D}"
         #expect(readme.contains(origin))
-        let roles =
-            "not part of this plugin; add each yourself as `agents/<role>.md` in this folder, so it is "
-            + "`checking:<role>`:\n\n- reviewer\n"
-        #expect(readme.contains(roles))
         #expect(!readme.contains("team-conventions"))
 
-        // Without an About the description names the set; the whole flow names no missing role.
+        // Without an About the description names the set.
         let bare = FlowSet(id: "checking", name: "Checking")
         #expect(FlowExportLabel.set(bare, of: flow).description.contains("the set \u{201C}Checking\u{201D}"))
-        #expect(Self.files["README.md"]?.contains("not part of this plugin") == false)
-    }
-
-    @Test("check.sh: a failing command exits 2 with its output; a held Stop is let go")
-    func checkScript() async throws {
-        let temp = try TempFolder()
-        try temp.write(FlowPluginExport.checkScript, to: "scripts/check.sh")
-        try temp.write("echo broken; exit 3\n", to: "checks/fail.sh")
-        let runner = SystemProcessRunner(environment: TestEnvironment.inherited)
-        func run(_ input: String) async throws -> ProcessResult {
-            try await runner.run(
-                ProcessRequest(
-                    executable: "/bin/sh",
-                    arguments: [temp.url.appending(path: "scripts/check.sh").path, "block", "fail"],
-                    environment: ["CLAUDE_PLUGIN_ROOT": temp.url.path(percentEncoded: false)],
-                    input: Data(input.utf8)
-                )
-            )
-        }
-        let failed = try await run(#"{"hook_event_name":"Stop","stop_hook_active":false}"#)
-        #expect(failed.status == 2)
-        #expect(failed.stderrText.contains("Check fail failed with status 3."))
-        #expect(failed.stderrText.contains("broken"))
-        let held = try await run(#"{"hook_event_name":"Stop","stop_hook_active": true}"#)
-        #expect(held.status == 0)
     }
 
     @Test("Export writes a new folder and never over an existing one")

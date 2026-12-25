@@ -599,13 +599,6 @@ package protocol GitClient: Sendable {
     /// it already.
     func ignore(_ path: String, isFolder: Bool, in file: IgnoreFile, repository: URL) async throws -> IgnoreOutcome
 
-    /// Returns the id of a tree of the working copy as it is now: tracked and untracked files,
-    /// ignored ones left out.
-    ///
-    /// Works on a copy of the index and a scratch object store, so the user's index, staging,
-    /// `index.lock` and `.git/objects` are untouched.
-    /// Two calls give the same id exactly when no file changed in between.
-    func worktreeTree(in repository: URL) async throws -> String
     /// Returns the ones of the top-level `paths` that `revision` holds as symbolic links.
     func symbolicLinks(_ paths: [String], at revision: String, in repository: URL) async throws -> Set<String>
     /// Returns the stash entries merges into the main checkout left, newest first.

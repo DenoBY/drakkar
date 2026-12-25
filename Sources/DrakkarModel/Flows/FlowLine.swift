@@ -70,6 +70,15 @@ package struct FlowLine: Sendable, Hashable, Identifiable, Codable {
         }
     }
 
+    /// The setting that keeps the line from running, `nil` for a line that can run.
+    package var retiredSetting: FlowRetiredSetting? {
+        if case .finishCheck(let check) = kind {
+            if case .handTo = check.action { return .handTo }
+            if check.condition == .filesChanged { return .filesChanged }
+        }
+        return commandBlocking == .once ? .blockOnce : nil
+    }
+
     /// Sets how often a check's failing command stops the agent, kept while the check is a reminder; a line that is
     /// not a check stays as it is.
     package mutating func setBlocking(_ blocking: FlowBlocking) {
@@ -85,44 +94,13 @@ package struct FlowLine: Sendable, Hashable, Identifiable, Codable {
         }
     }
 
-    /// How long the snapshot of the working copies for "files changed in this reply" may take, all
-    /// folders together; past it the reply counts as changed.
-    package static let snapshotLimit = Duration.seconds(30)
-
-    /// The longest time a line's check may take: its time limit, plus ``snapshotLimit`` for a check
-    /// on files changed in the reply, which snapshots before its command runs. `nil` for a line that
-    /// does not run at a hook event.
-    package var checkBudget: Duration? {
-        guard let timeLimit else { return nil }
-        if case .finishCheck(let check) = kind, check.condition == .filesChanged {
-            return timeLimit + Self.snapshotLimit
-        }
-        return timeLimit
-    }
-
-    /// Everything the hook of a line that runs at a hook event stands for, `nil` for one that does not.
-    ///
-    /// The line id, the kind, what it runs or says, the tools, timing, condition or role that decide
-    /// when, and its budget, length-prefixed like ``approvalText(inFlow:loading:)``. A session's hooks
-    /// keep the line as it was when the agent started: a check runs only while the line still reads the same,
-    /// in whichever flow it is.
-    package var checkText: String? {
-        let parts: [String]
+    /// What only one line of an agent's session has: the name of ``sessionName``, or the id among the lines that run at a
+    /// hook event, whose files are named by it; `nil` for a line that stacks with another of its id.
+    var sessionSlot: String? {
         switch kind {
-        case .messageCommand(let command):
-            parts = [command.command]
-        case .toolCheck(let check):
-            parts = [check.timing.rawValue, check.tools] + Self.parts(of: check.action)
-        case .finishCheck(let check):
-            parts = [check.condition.rawValue] + Self.parts(of: check.action)
-        case .roleDone(let done):
-            parts = [done.role, done.command]
-        case .rule, .ruleWhenFits, .skill, .role, .rawHook, .plugin:
-            return nil
+        case .roleDone, .messageCommand, .toolCheck, .finishCheck, .rawHook: "hook:\(id)"
+        case .rule, .ruleWhenFits, .skill, .role, .plugin: sessionName
         }
-        guard let budget = checkBudget else { return nil }
-        let fields = [id, FlowFile.kindName(of: kind)] + parts + [String(budget.components.seconds)]
-        return fields.map { "\($0.utf8.count):\($0)" }.joined(separator: "\n")
     }
 
     /// The name the line reaches the agent's session under, `skill:<name>` for a skill or a "when the task fits" rule
@@ -134,21 +112,6 @@ package struct FlowLine: Sendable, Hashable, Identifiable, Codable {
         case .ruleWhenFits: "skill:\(id)"
         case .role: "role:\(id)"
         case .rule, .roleDone, .messageCommand, .toolCheck, .finishCheck, .rawHook, .plugin: nil
-        }
-    }
-
-    private static func parts(of action: FlowCheckAction) -> [String] {
-        switch action {
-        case .command(let command): ["command", command]
-        case .reminder(let text): ["reminder", text]
-        }
-    }
-
-    private static func parts(of action: FlowFinishCheck.Action) -> [String] {
-        switch action {
-        case .command(let command): ["command", command]
-        case .handTo(let role, let message): ["hand-to", role, message]
-        case .reminder(let text): ["reminder", text]
         }
     }
 
@@ -362,6 +325,17 @@ package struct FlowFinishCheck: Sendable, Hashable, Codable {
         self.timeLimit = timeLimit
         self.blocking = blocking
     }
+}
+
+/// A setting Drakkar's own checks had and no agent's hooks have: a line with one does nothing until it is changed, as
+/// running it otherwise would do what the user did not ask for.
+package enum FlowRetiredSetting: Sendable, Hashable, CaseIterable {
+    /// ``FlowFinishCheck/Condition/filesChanged``.
+    case filesChanged
+    /// ``FlowFinishCheck/Action/handTo(role:message:)``.
+    case handTo
+    /// ``FlowBlocking/once``.
+    case blockOnce
 }
 
 /// How often a check's failing command stops the agent.

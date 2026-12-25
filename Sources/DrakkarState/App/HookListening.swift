@@ -65,8 +65,6 @@ package final class HookListening {
     /// True once "… can’t use Drakkar’s tools" was raised in this launch, shown or not.
     @ObservationIgnored private var toolsNoticeShown = false
     private let services: StoreServices
-    /// Rebuilds the flow plugins for the endpoint.
-    private let flows: FlowsStore
     private let appSettings: AppSettings
     /// The proxy of This Mac's agents, which their files carry; `nil` without its services.
     private let agentProxy: AgentProxyStore?
@@ -80,14 +78,12 @@ package final class HookListening {
 
     init(
         services: StoreServices,
-        flows: FlowsStore,
         appSettings: AppSettings,
         agentProxy: AgentProxyStore?,
         noticeCenter: NoticeCenter,
         appWindows: AppWindows
     ) {
         self.services = services
-        self.flows = flows
         self.appSettings = appSettings
         self.agentProxy = agentProxy
         self.noticeCenter = noticeCenter
@@ -98,33 +94,29 @@ package final class HookListening {
     func start() async {
         // Before the launchers: the agent files carry This Mac's proxy.
         await agentProxy?.start(appSettings.settings.agentProxy)
-        launcher = Task { [weak self, services, flows] in
-            let made = await Self.makeLauncher(services, flows: flows) { self?.agentProxy?.macProxy }
+        launcher = Task { [weak self, services] in
+            let made = await Self.makeLauncher(services) { self?.agentProxy?.macProxy }
             if let made { self?.agentTokens.insert(made.token) }
             return made
         }
     }
 
-    /// Starts the hook server, or takes its endpoint, and writes the hook files and flow plugins for it.
+    /// Starts the hook server, or takes its endpoint, and writes the hook files for it.
     ///
     /// - Parameters:
     ///   - services: The hook server and where the hook files go.
-    ///   - flows: Rebuilds the flow plugins for the endpoint.
     ///   - listeningAgain: Restart listening: a new port and a new token.
     ///   - proxy: The proxy Drakkar sets for this Mac's agents, read as the files are written.
     /// - Returns: The launchers of new agents; `nil` when the server cannot listen or an agent's hook
     ///   settings cannot be written.
     static func makeLauncher(
         _ services: StoreServices,
-        flows: FlowsStore,
         listeningAgain: Bool = false,
         proxy: () -> AgentProxy?
     ) async -> AgentLaunchers? {
         do {
             let endpoint =
                 listeningAgain ? try await services.hookServer.listenAgain() : try await services.hookServer.start()
-            // Before the launchers are handed out: an agent started with them waits for this rebuild.
-            await flows.useHookEndpoint(endpoint)
             let proxy = proxy()
             var launchers: [AgentKind: any AgentLauncher] = [:]
             for adapter in services.adapters.all {
@@ -217,10 +209,10 @@ package final class HookListening {
         let panes = agentPanes
         let startedEarlier = panes.contains { $0.kind.isAgent && $0.exit == nil && $0.command != nil }
         let previous = launcher
-        let attempt = Task { [weak self, services, flows] in
+        let attempt = Task { [weak self, services] in
             // After the files written before: theirs would replace those of the new port.
             _ = await previous?.value
-            let made = await Self.makeLauncher(services, flows: flows, listeningAgain: true) {
+            let made = await Self.makeLauncher(services, listeningAgain: true) {
                 self?.agentProxy?.macProxy
             }
             if let made { self?.agentTokens.insert(made.token) }

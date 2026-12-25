@@ -191,9 +191,6 @@ extension HostEngine {
 
     /// What only a test puts in place of an engine's own parts: each is the engine's own unless given.
     package struct TestSeams {
-        /// Runs the commands of the flows' checks in place of the platform's programs, such as a test's script; `nil`
-        /// runs them as the platform runs any program.
-        package var flowCommands: (any ProcessRunner)?
         /// How long nothing has to work before the machine may sleep again.
         package var awakeReleaseDelay: Duration
         /// How long it waits, and how often it checks, for the turns of its agents.
@@ -217,7 +214,6 @@ extension HostEngine {
         package var connectionsCopy: (any ConnectionsBook)?
 
         package init(
-            flowCommands: (any ProcessRunner)? = nil,
             awakeReleaseDelay: Duration = HostEngine.awakeReleaseDelay,
             turnTimings: AgentTurnTimings = AgentTurnTimings(),
             connectionUndoWindow: Duration = RemovedConnection.undoWindow,
@@ -227,7 +223,6 @@ extension HostEngine {
             settingsFiles: (any WorkspaceSettingsReading)? = nil,
             connectionsCopy: (any ConnectionsBook)? = nil
         ) {
-            self.flowCommands = flowCommands
             self.awakeReleaseDelay = awakeReleaseDelay
             self.turnTimings = turnTimings
             self.connectionUndoWindow = connectionUndoWindow

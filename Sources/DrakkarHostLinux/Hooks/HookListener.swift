@@ -196,7 +196,6 @@ private final class HookRequests: ChannelInboundHandler {
     /// A request the gate admitted.
     private struct Reading {
         let admission: HookAdmission
-        let targetWithQuery: String
     }
 
     init(
@@ -245,7 +244,6 @@ private final class HookRequests: ChannelInboundHandler {
             }
             let request = HookRequest(
                 admission: reading.admission,
-                targetWithQuery: reading.targetWithQuery,
                 body: body,
                 connection: HookConnectionPorts(
                     caller: context.remoteAddress?.port.flatMap(UInt16.init(exactly:)),
@@ -284,7 +282,7 @@ private final class HookRequests: ChannelInboundHandler {
                 refuse(.serviceUnavailable, context: context)
                 return nil
             }
-            return Reading(admission: admission, targetWithQuery: head.uri)
+            return Reading(admission: admission)
         }
     }
 

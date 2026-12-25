@@ -6,8 +6,6 @@ import Testing
 
 @Suite("Flow hooks")
 struct FlowHooksTests {
-    static let hookURL = "http://127.0.0.1:4711/hook"
-
     static let flow = Flow(
         slug: "work",
         name: "Work",
@@ -41,13 +39,13 @@ struct FlowHooksTests {
                 id: "tests",
                 title: "Tests",
                 kind: .finishCheck(
-                    FlowFinishCheck(condition: .filesChanged, action: .command("swift test"), timeLimit: .seconds(600))
+                    FlowFinishCheck(action: .command("swift test"), timeLimit: .seconds(600))
                 )
             ),
             FlowLine(
-                id: "review",
-                title: "Review",
-                kind: .finishCheck(FlowFinishCheck(action: .handTo(role: "reviewer", message: "")))
+                id: "changelog",
+                title: "Changelog",
+                kind: .finishCheck(FlowFinishCheck(action: .reminder("Update CHANGELOG.md.")))
             ),
             FlowLine(
                 id: "reviewer-done",
@@ -74,126 +72,115 @@ struct FlowHooksTests {
         ]
     )
 
-    private func hooks(_ flow: Flow) throws -> [String: [[String: Any]]] {
-        let text = try #require(FlowHooks.json(for: flow, hookURL: Self.hookURL))
-        let object = try #require(try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
-        return try #require(object["hooks"] as? [String: [[String: Any]]])
+    private func files(_ flow: Flow = Self.flow) -> [String: ClaudeFlowPlugin.PluginFile] {
+        ClaudeFlowHooks.built.files(of: flow)
     }
 
-    private func handler(_ group: [String: Any]) throws -> [String: Any] {
-        try #require((group["hooks"] as? [[String: Any]])?.first)
+    private func hooksFile() throws -> String {
+        let file = try #require(files()["hooks/hooks.json"])
+        return try #require(String(bytes: file.data, encoding: .utf8))
     }
 
-    /// The fingerprint in the hook URL of line `id` of ``flow``.
-    private func check(_ id: String) throws -> String {
-        try #require(Self.flow.line(id)?.checkFingerprint)
+    private func hooks() throws -> [String: [[String: Any]]] {
+        let object = try JSONSerialization.jsonObject(with: Data(try hooksFile().utf8)) as? [String: Any]
+        return try #require(object?["hooks"] as? [String: [[String: Any]]])
     }
 
-    @Test("A line's fingerprint changes with what it runs, its tools and its time limit, not with its title")
-    func fingerprint() throws {
-        let line = try #require(Self.flow.line("no-commit"))
-        let fingerprint = try #require(line.checkFingerprint)
-        var renamed = line
-        renamed.title = "Another title"
-        #expect(renamed.checkFingerprint == fingerprint)
-        guard case .toolCheck(let check) = line.kind else {
-            Issue.record("expected an around-tools line")
-            return
-        }
-        for changed in [
-            FlowToolCheck(timing: check.timing, tools: "Bash", action: check.action, timeLimit: check.timeLimit),
-            FlowToolCheck(timing: check.timing, tools: check.tools, action: .command("x"), timeLimit: check.timeLimit),
-            FlowToolCheck(timing: .after, tools: check.tools, action: check.action, timeLimit: check.timeLimit),
-            FlowToolCheck(timing: check.timing, tools: check.tools, action: check.action, timeLimit: .seconds(7)),
-        ] {
-            var other = line
-            other.kind = .toolCheck(changed)
-            #expect(other.checkFingerprint != fingerprint)
-        }
-        #expect(FlowLine(id: "r", title: "R", kind: .rule(text: "Be brief.")).checkFingerprint == nil)
+    private func handler(_ group: [String: Any]?) throws -> [String: Any] {
+        try #require((group?["hooks"] as? [[String: Any]])?.first)
     }
 
-    @Test("A tool call matches the line's tool names, a pattern's tool, a regular expression or every tool")
-    func toolMatch() {
-        #expect(ClaudeToolFilters.matches(tool: "Edit", tools: "Edit, Write"))
-        #expect(!ClaudeToolFilters.matches(tool: "Bash", tools: "Edit, Write"))
-        #expect(ClaudeToolFilters.matches(tool: "Bash", tools: "Bash: git commit*"))
-        #expect(!ClaudeToolFilters.matches(tool: "Edit", tools: "Bash: git commit*"))
-        #expect(ClaudeToolFilters.matches(tool: "mcp__drakkar__flow_get", tools: "mcp__drakkar__.*"))
-        #expect(ClaudeToolFilters.matches(tool: "Read", tools: ""))
-        #expect(!ClaudeToolFilters.matches(tool: nil, tools: "Edit"))
+    private func command(_ mode: String, _ line: String) -> String {
+        #"sh "${CLAUDE_PLUGIN_ROOT}/scripts/check.sh" \#(mode) \#(line)"#
     }
 
     @Test("Each line gets its event, matcher, if and timeout; disabled lines and rules none")
     func entries() throws {
-        let hooks = try hooks(Self.flow)
+        let hooks = try hooks()
         #expect(
             Set(hooks.keys) == [
                 "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop", "SubagentStop", "Notification",
             ]
         )
+        #expect(hooks["UserPromptSubmit"]?.count == 1)
+        let branch = try handler(hooks["UserPromptSubmit"]?.first)
+        #expect(branch["type"] as? String == "command")
+        #expect(branch["command"] as? String == command("message", "branch"))
+        #expect(branch["timeout"] as? Int == 5)
 
-        let prompt = try #require(hooks["UserPromptSubmit"])
-        #expect(prompt.count == 2)
-        let branch = try handler(prompt[0])
-        #expect(
-            branch["url"] as? String == "http://127.0.0.1:4711/flow?line=branch&check=\(try check("branch"))&limit=5"
-        )
-        #expect(branch["timeout"] as? Int == 20)
-        // The snapshot for "files changed" goes to the check's own line.
-        // The snapshot's 30 s are part of the budget of a check on changed files.
-        #expect(
-            try handler(prompt[1])["url"] as? String
-                == "http://127.0.0.1:4711/flow?line=tests&check=\(try check("tests"))&limit=630"
-        )
-
-        let before = try #require(hooks["PreToolUse"]?.first)
-        #expect(before["matcher"] as? String == "Bash")
-        let commit = try handler(before)
+        let commit = try handler(hooks["PreToolUse"]?.first)
+        #expect(hooks["PreToolUse"]?.first?["matcher"] as? String == "Bash")
+        #expect(commit["command"] as? String == command("before", "no-commit"))
         #expect(commit["if"] as? String == "Bash(git commit *)")
-        #expect(commit["timeout"] as? Int == 135)
+        #expect(commit["timeout"] as? Int == 120)
 
-        let after = try #require(hooks["PostToolUse"]?.first)
-        #expect(after["matcher"] as? String == "Edit|Write")
-        #expect(try handler(after)["if"] == nil)
+        let lint = try handler(hooks["PostToolUse"]?.first)
+        #expect(hooks["PostToolUse"]?.first?["matcher"] as? String == "Edit|Write")
+        #expect(lint["command"] as? String == command("after", "lint"))
+        #expect(lint["if"] == nil)
 
         let stop = try #require(hooks["Stop"])
-        #expect(stop.count == 2)
         #expect(stop.allSatisfy { $0["matcher"] == nil })
-        #expect(try handler(stop[0])["timeout"] as? Int == 645)
-
-        let done = try #require(hooks["SubagentStop"]?.first)
-        #expect(done["matcher"] as? String == "^drakkar:reviewer$")
-
-        let raw = try #require(hooks["Notification"]?.first)
-        #expect(raw["matcher"] as? String == "idle_prompt")
-        #expect(try handler(raw) as? [String: String] == ["type": "command", "command": "say done"])
-    }
-
-    @Test("Drakkar's hooks carry the headers through allowedEnvVars, never the token itself")
-    func headers() throws {
-        let text = try #require(FlowHooks.json(for: Self.flow, hookURL: Self.hookURL))
-        let hook = try handler(try #require(try hooks(Self.flow)["Stop"]?.first))
-        #expect(hook["type"] as? String == "http")
         #expect(
-            hook["headers"] as? [String: String] == [
-                "X-Drakkar-Token": "${DRAKKAR_TOKEN}", "X-Drakkar-Agent": "${DRAKKAR_AGENT_ID}",
+            try stop.map { try handler($0)["command"] as? String } == [
+                command("finish", "tests"), command("say-at-finish", "changelog"),
             ]
         )
-        #expect(hook["allowedEnvVars"] as? [String] == ["DRAKKAR_TOKEN", "DRAKKAR_AGENT_ID"])
-        #expect(!text.contains("\"t\""))
+        #expect(try handler(stop.first)["timeout"] as? Int == 600)
+
+        #expect(hooks["SubagentStop"]?.first?["matcher"] as? String == "^drakkar:reviewer$")
+        #expect(try handler(hooks["SubagentStop"]?.first)["command"] as? String == command("finish", "reviewer-done"))
+
+        #expect(hooks["Notification"]?.first?["matcher"] as? String == "idle_prompt")
+        #expect(
+            try handler(hooks["Notification"]?.first) as? [String: String] == [
+                "type": "command", "command": "say done",
+            ]
+        )
     }
 
-    @Test("A flow with no line that runs at an event has no hooks file; a broken raw hook is left out")
+    @Test("Only a check around tools blocks when it runs out of time: on a message that would erase the prompt")
+    func onFailure() throws {
+        let hooks = try hooks()
+        let blocking = try hooks.filter { try handler($0.value.first)["onFailure"] as? String == "block" }
+        #expect(Set(blocking.keys) == ["PreToolUse", "PostToolUse"])
+    }
+
+    @Test("No hook asks Drakkar's server, and none names its token")
+    func noServer() throws {
+        let text = try hooksFile()
+        for word in ["http", "127.0.0.1", "TOKEN", "allowedEnvVars"] { #expect(!text.contains(word), "\(word)") }
+    }
+
+    @Test("A command is a file as written, a program executable; only scripts/check.sh is named in a hook")
+    func checkFiles() {
+        var flow = Self.flow
+        flow.lines.append(
+            FlowLine(
+                id: "python",
+                title: "Python",
+                kind: .messageCommand(FlowCommand(command: "#!/usr/bin/python3 -I\nprint(1)"))
+            )
+        )
+        let files = files(flow)
+        #expect(files["checks/lint"]?.data == Data("swiftlint lint \"$FILE\"\n".utf8))
+        #expect(files["checks/lint"]?.executable == false)
+        #expect(files["checks/python"]?.data == Data("#!/usr/bin/python3 -I\nprint(1)\n".utf8))
+        #expect(files["checks/python"]?.executable == true)
+        #expect(files["checks/off"] == nil)
+        #expect(files["checks/changelog"] == nil && files["checks/changelog.json"] != nil)
+    }
+
+    @Test("A flow with no line that runs at an event has no hook files; a broken raw hook is left out")
     func none() {
         let rules = Flow(slug: "a", name: "A", lines: [FlowLine(id: "r", title: "R", kind: .rule(text: "x"))])
-        #expect(FlowHooks.json(for: rules, hookURL: Self.hookURL) == nil)
+        #expect(files(rules).isEmpty)
         let broken = Flow(
             slug: "a",
             name: "A",
             lines: [FlowLine(id: "h", title: "H", kind: .rawHook(FlowRawHook(event: "Stop", handler: "{not json")))]
         )
-        #expect(FlowHooks.json(for: broken, hookURL: Self.hookURL) == nil)
+        #expect(files(broken).isEmpty)
     }
 
     @Test("Tools: names join one matcher, each pattern gets its own if; empty means every tool")
@@ -223,37 +210,12 @@ struct FlowHooksTests {
 
     @Test("hooks.json is laid out as JSONSerialization lays it out: pretty, keys sorted, slashes as they are")
     func layout() throws {
-        let text = try #require(FlowHooks.json(for: Self.flow, hookURL: Self.hookURL))
-        let object = try JSONSerialization.jsonObject(with: Data(text.utf8))
+        let text = try hooksFile()
         let written = try JSONSerialization.data(
-            withJSONObject: object,
+            withJSONObject: try JSONSerialization.jsonObject(with: Data(text.utf8)),
             options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         )
         #expect(text == (String(bytes: written, encoding: .utf8) ?? "") + "\n")
-        #expect(text.contains(#""timeout" : 135"#))
-    }
-
-    @Test("The builder adds hooks.json once the hooks' URL is known, and rebuilds when it changes")
-    func builder() async throws {
-        let folder = try LocalDisk().makeFolder(named: "flow-hooks")
-        defer { try? FileManager.default.removeItem(at: folder) }
-        let builder = FlowPluginBuilder(setup: FlowPluginSetup(root: folder), platform: InProcessHost.systemPlatform)
-        let file = builder.builtFolder(of: "work").appending(path: "hooks/hooks.json").path(percentEncoded: false)
-        try await builder.build(Self.flow)
-        #expect(!FileManager.default.fileExists(atPath: file))
-
-        await builder.useHookURL(Self.hookURL)
-        try await builder.build(Self.flow)
-        #expect(
-            String(bytes: FileManager.default.contents(atPath: file) ?? Data(), encoding: .utf8)?.contains(":4711/flow")
-                == true
-        )
-
-        await builder.useHookURL("http://127.0.0.1:5000/hook")
-        try await builder.build(Self.flow)
-        #expect(
-            String(bytes: FileManager.default.contents(atPath: file) ?? Data(), encoding: .utf8)?.contains(":5000/flow")
-                == true
-        )
+        #expect(text.contains(#""timeout" : 120"#))
     }
 }

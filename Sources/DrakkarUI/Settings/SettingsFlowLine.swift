@@ -257,6 +257,9 @@ private struct FlowLinePane: View {
             .onAppear(perform: takeRename)
             .onChange(of: ui.renaming) { _, _ in takeRename() }
             FlowLineAllowBoxes(ui: ui, flows: flows, flow: flow, line: line)
+            if let note = FlowsPage.retiredNote(of: line, dialect: flows.dialect) {
+                KitWarning(text: AttributedString(note)).padding(FlowsSettingsMetrics.allowMargins)
+            }
             // An open list of the fields hangs over the footer.
             fields.zIndex(1)
             footer.zIndex(model.openMenu == FlowMenu.history ? 2 : 0)

@@ -198,7 +198,7 @@ struct FlowsPageTests {
             Issue.record("not a finish check")
             return
         }
-        #expect(check.condition == .filesChanged)
+        #expect(check.condition == .always)
         #expect(check.action == .command(""))
 
         let flow = Flow(slug: "f", name: "F", lines: [FlowLine(id: "release-notes", title: "", kind: .rule(text: ""))])

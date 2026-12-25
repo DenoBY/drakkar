@@ -127,7 +127,7 @@ extension NoticeContent {
         case .lost(let agent):
             return NoticeWords(
                 "Drakkar lost touch with \(agent?.name ?? "agents")",
-                "The hook server stopped; statuses and flow checks pause."
+                "The hook server stopped; statuses pause."
             )
         case .listeningAgain:
             return NoticeWords(

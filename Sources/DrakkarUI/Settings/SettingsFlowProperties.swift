@@ -143,7 +143,7 @@ struct FlowLineProperties: View {
             }
             .frame(minWidth: FlowsSettingsMetrics.toolsMinWidth)
             .accessibilityLabel("Tools")
-        case .finishCheck(let check):
+        case .finishCheck(let check) where check.condition != .always:
             select(
                 "when",
                 options: [
@@ -238,14 +238,11 @@ struct FlowLineProperties: View {
         }
     }
 
-    /// `Block once`, a group of its own after the time limit, while the check runs a command that can stop the agent.
+    /// `Block once`, only to clear it in a line that has it (``FlowRetiredSetting/blockOnce``).
     @ViewBuilder private var blockOnce: some View {
-        if let blocking = line.commandBlocking {
-            let isOn = blocking == .once
-            let toggle = { change { $0.setBlocking(isOn ? .always : .once) } }
-            KitCheckbox(isOn: isOn, title: "Block once", toggle: toggle)
+        if line.commandBlocking == .once {
+            KitCheckbox(isOn: true, title: "Block once") { change { $0.setBlocking(.always) } }
                 .padding(.leading, DesignTokens.Space.s8)
-                .help("Stops the agent once; the same objections again let it through")
         }
     }
 
@@ -329,27 +326,14 @@ struct FlowLineProperties: View {
             KitSegmented(
                 options: [
                     SettingsSegment(id: "command", label: "Command"),
-                    SettingsSegment(
-                        id: "handTo",
-                        label: "Hand to a role",
-                        isEnabled: !roles.isEmpty,
-                        hint: roles.isEmpty ? "Add a role first" : nil
-                    ),
                     SettingsSegment(id: "reminder", label: "Reminder"),
                 ],
                 selected: selected
-            ) { [roles] id in
+            ) { id in
                 change { line in
                     guard case .finishCheck(var edited) = line.kind else { return }
                     let text = FlowsPage.editorText(of: line)
-                    switch id {
-                    case "command": edited.action = .command(text)
-                    case "reminder": edited.action = .reminder(text)
-                    default:
-                        guard let role = roles.first?.id else { return }
-                        if case .handTo = edited.action { return }
-                        edited.action = .handTo(role: role, message: text)
-                    }
+                    edited.action = id == "command" ? .command(text) : .reminder(text)
                     line.kind = .finishCheck(edited)
                 }
             }

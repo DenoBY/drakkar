@@ -247,7 +247,7 @@ package enum FlowsPage {
             // Its role is the one it goes under, which the page sets.
             case .roleDone: .roleDone(FlowRoleDone(role: "", command: "", timeLimit: .seconds(300)))
             case .finishCheck:
-                .finishCheck(FlowFinishCheck(condition: .filesChanged, action: .command(""), timeLimit: .seconds(300)))
+                .finishCheck(FlowFinishCheck(action: .command(""), timeLimit: .seconds(300)))
             case .toolCheck:
                 .toolCheck(
                     FlowToolCheck(timing: .after, tools: tools, action: .command(""), timeLimit: .seconds(60))

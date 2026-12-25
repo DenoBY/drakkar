@@ -8,7 +8,7 @@ struct ClaudeFlowToolsTests {
         #expect(
             save.description.contains(
                 "tool-check (timing before|after|after-failure, tools such as `Edit, Write` or `Bash: git commit*`, "
-                    + "action command|reminder, block; text), "
+                    + "action command|reminder; text), "
             )
         )
     }

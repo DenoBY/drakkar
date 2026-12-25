@@ -195,7 +195,6 @@ private enum Example {
             setup: FlowPluginSetup(root: ClaudeFlowPlugin.root(in: try temp.folder(name))),
             platform: DarwinPlatform(processes: SystemProcessRunner())
         )
-        await builder.useHookURL("http://127.0.0.1:49152/hook")
         return LayoutFixture.tree(try await builder.build(flow))
     }
 }

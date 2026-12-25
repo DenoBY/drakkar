@@ -44,6 +44,12 @@ package enum FlowMCPTools {
     private static let setsNote =
         " A set groups lines that work together; a line in a set works only while the set is on."
 
+    /// A field of a check whose other values no agent has (``FlowRetiredSetting``).
+    private static let alwaysOnly: JSONValue = [
+        "type": "string", "enum": ["always"],
+        "description": "Only for a line flow_get shows with another value, which keeps it from running.",
+    ]
+
     /// Returns the tool definitions for `tools/list`.
     ///
     /// - Parameters:
@@ -114,7 +120,7 @@ package enum FlowMCPTools {
                 description: "Show a Drakkar flow with its sets and every line: kind, title, whether it is on "
                     + "(`enabled`, its own switch), its set, its fields and text, whether it waits for the user's "
                     + "Allow (`change_waiting_for_allow`: your change of a line that works), and `active`: whether it works now (on, its set on, its role on for role-done, not "
-                    + "waiting for Allow). Without `flow`, this project's own flow; you, the agent, reach no other."
+                    + "waiting for Allow; `not_running_because` tells what to change in a line that can't). Without `flow`, this project's own flow; you, the agent, reach no other."
                     + setsNote,
                 inputSchema: [
                     "type": "object",
@@ -129,9 +135,8 @@ package enum FlowMCPTools {
                     + "or change the files next to it), role (subagent: call-it-for, model, access; text = instructions), "
                     + "role-done (role; text = command run when that role finishes), message-command (text = "
                     + "command run on each user message), tool-check (timing before|after|after-failure, tools"
-                    + toolsExample(dialect) + ", action command|reminder, block; text), "
-                    + "finish-check (condition always|files-changed, action command|reminder|hand-to, role for "
-                    + "hand-to, block; text), raw-hook (event, matcher; text = hook handler JSON). `set`: the id of a set of the "
+                    + toolsExample(dialect) + ", action command|reminder; text), "
+                    + "finish-check (action command|reminder; text), raw-hook (event, matcher; text = hook handler JSON). `set`: the id of a set of the "
                     + "flow to put the line in, \"\" to take it out; role-done has no set of its own, it is in its "
                     + "role's set. `about`: one line on what the line does, shown under its name; required "
                     + "when the line runs a command or a check (role-done, message-command, tool-check, "
@@ -229,17 +234,10 @@ package enum FlowMCPTools {
             "model": ["type": "string", "enum": ["same-as-main", "opus", "sonnet", "haiku"]],
             "access": ["type": "string", "enum": ["read-only", "can-edit"]],
             "timing": ["type": "string", "enum": ["before", "after", "after-failure"]],
-            "action": ["type": "string", "enum": ["command", "reminder", "hand-to"]],
-            "condition": ["type": "string", "enum": ["always", "files-changed"]],
+            "action": ["type": "string", "enum": ["command", "reminder"]],
+            "condition": Self.alwaysOnly,
             "time-limit": ["type": "integer", "minimum": 1, "maximum": 3600, "description": "Seconds."],
-            "block": [
-                "type": "string",
-                "enum": ["always", "once"],
-                "description": .string(
-                    "How often a failing command of a tool-check or finish-check stops you, the agent: `once` "
-                        + "lets the same objections through when you try again. Default always."
-                ),
-            ],
+            "block": Self.alwaysOnly,
         ]
         for key in ["when", "name", "call-it-for", "role", "tools", "event", "matcher"] {
             properties[key] = ["type": "string"]

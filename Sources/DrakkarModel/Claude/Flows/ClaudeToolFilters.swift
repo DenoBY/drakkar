@@ -18,25 +18,6 @@ package enum ClaudeToolFilters {
         }
     }
 
-    /// Whether a call of `tool` is one the hooks of `tools` fire for, by tool name only: the pattern of
-    /// `Tool: pattern` is Claude Code's to match.
-    ///
-    /// A name with characters other than letters, digits and `_` is a regular expression, as in a
-    /// `matcher`; `*` is every tool.
-    package static func matches(tool: String?, tools: String) -> Bool {
-        filters(tools).contains { filter in
-            guard let matcher = filter.matcher else { return true }
-            guard let tool else { return false }
-            return matcher.split(separator: "|").map(String.init).contains { name in
-                if name == "*" { return true }
-                if name.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "_" }) { return name == tool }
-                // A name that is no regular expression matches no tool.
-                guard let expression = try? Regex(name) else { return false }
-                return tool.contains(expression)
-            }
-        }
-    }
-
     /// Turns the tools of an around-tools check into hook filters.
     ///
     /// Items are separated by commas. A plain name (`Edit`, `mcp__drakkar__list_workspaces`; `|` also

@@ -236,8 +236,6 @@ package actor HostDaemon: HostDaemonControl {
                 log.error("The agents' settings file cannot be written", error: error)
             }
         }
-        // The flows' plugins name the hook port too: rebuilt for it before a client meets the daemon.
-        if let hooks { await engine.useFlowHookURL(hooks.endpoint.hookURL) }
         // The daemon given way to ends a moment after the handover: until then its version still runs.
         let previousEnded = await previous?.ended(within: Self.previousEndWait) ?? true
         let folder = folder

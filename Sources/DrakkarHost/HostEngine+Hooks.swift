@@ -30,7 +30,7 @@ extension HostEngine {
                 $0.settle?(false)
             }
         case .flow:
-            return .now { await self.flowCheckAnswer(request) }
+            return .now { self.hooks.retiredFlowCheckAnswer(to: request) }
         case .mcp:
             return .now { await self.mcpAnswer(request) }
         case .env:

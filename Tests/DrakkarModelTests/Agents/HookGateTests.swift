@@ -28,7 +28,7 @@ struct HookGateTests {
 
     @Test func everyRouteIsAdmittedWithItsPool() throws {
         let pools: [HookRoute: HookPool] = [
-            .hook: .general, .statusLine: .general, .env: .general, .mcp: .tools, .flow: .long, .copy: .long,
+            .hook: .general, .statusLine: .general, .env: .general, .mcp: .tools, .flow: .general, .copy: .long,
             .reports: .reportWaits,
         ]
         #expect(Set(pools.keys) == Set(HookRoute.allCases))
@@ -128,17 +128,6 @@ struct HookGateTests {
         #expect(token != HookGate.makeToken())
         #expect(!HookGate.isToken(String(token.dropLast())))
         #expect(!HookGate.isToken(token.uppercased()))
-    }
-
-    @Test func aFlowCallReadsItsLineCheckAndClampedLimit() throws {
-        let call = try #require(FlowCheckCall(uri: "/flow?flow=old&line=tests&check=c0ffee&limit=0"))
-        #expect(call == FlowCheckCall(line: "tests", check: "c0ffee", limit: .seconds(1)))
-        #expect(call.deadline == .seconds(1) + FlowCheckCall.margin)
-        let longest = FlowLine.maxTimeLimit + FlowLine.snapshotLimit
-        #expect(FlowCheckCall(uri: "/flow?line=l&limit=999999999")?.limit == longest)
-        #expect(FlowCheckCall(uri: "/flow?line=l")?.deadline == FlowLine.defaultTimeLimit + FlowCheckCall.margin)
-        #expect(FlowCheckCall(uri: "/flow?line=&check=c") == nil)
-        #expect(FlowCheckCall(uri: "/flow") == nil)
     }
 
     @Test func tokensMatchOnlyWhenEveryByteMatches() {

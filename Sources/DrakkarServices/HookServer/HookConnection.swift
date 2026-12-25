@@ -125,7 +125,6 @@ final class HookConnection: Sendable {
         isReadWhole.withLock { $0 = true }
         let hook = HookRequest(
             admission: admission,
-            targetWithQuery: request.head.path,
             body: [UInt8](request.body),
             connection: HookConnectionPorts(
                 caller: Self.port(of: connection.endpoint),

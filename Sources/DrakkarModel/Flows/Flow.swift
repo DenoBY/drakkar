@@ -107,10 +107,11 @@ package struct Flow: Sendable, Hashable, Identifiable, Codable {
 
     /// Whether `line` does anything: it is on, and so is its set when it has one.
     ///
+    /// A line with a setting no agent has does nothing (``FlowLine/retiredSetting``).
     /// A line naming a set the flow does not have does nothing: a broken or edited `flow.json` never
     /// turns on what was off. A "when the role finishes" line works only while its role does.
     package func isActive(_ line: FlowLine) -> Bool {
-        guard line.enabled else { return false }
+        guard line.enabled, line.retiredSetting == nil else { return false }
         if case .roleDone(let done) = line.kind {
             guard let role = role(of: done) else { return false }
             return isActive(role)
@@ -144,7 +145,7 @@ package struct Flow: Sendable, Hashable, Identifiable, Codable {
     /// Whether `line` would work if every set were on: it is on, and for a "when the role
     /// finishes" line so is its role.
     package func isArmed(_ line: FlowLine) -> Bool {
-        guard line.enabled else { return false }
+        guard line.enabled, line.retiredSetting == nil else { return false }
         if case .roleDone(let done) = line.kind {
             return role(of: done)?.enabled == true
         }
@@ -259,15 +260,15 @@ package struct FlowSnapshot: Sendable, Hashable {
 extension Flow {
     /// This flow, the default one, with `own`, a project's own flow, added after it: what an agent runs in the project.
     ///
-    /// Both flows' lines apply, rules, checks and hooks of each stacking. Only lines that reach the agent's session
-    /// under the same name clash (``FlowLine/sessionName``), a skill or a role: there the project's line, while it
-    /// works, takes the place of this flow's. The lines come out of their sets, each working as its own flow made it.
+    /// Both flows' lines apply, rules, checks and hooks of each stacking. Only two lines of one name clash, two skills,
+    /// two roles or two that run at a hook event (``FlowLine/sessionSlot``): there the project's line, while it works,
+    /// takes the place of this flow's. The lines come out of their sets, each working as its own flow made it.
     ///
     /// - Parameter own: The project's flow; both flows' lines that may not run should be off already (``runnable``).
     /// - Returns: The flow, named `<this> + <own>`, with `own`'s slug.
     package func adding(_ own: Flow) -> Flow {
-        let taken = Set(own.lines.filter(\.enabled).compactMap(\.sessionName))
-        let kept = lines.filter { line in line.sessionName.map { !taken.contains($0) } ?? true }
+        let taken = Set(own.lines.filter(\.enabled).compactMap(\.sessionSlot))
+        let kept = lines.filter { line in line.sessionSlot.map { !taken.contains($0) } ?? true }
         let stacked = (kept + own.lines).map { line in
             var free = line
             free.set = nil
