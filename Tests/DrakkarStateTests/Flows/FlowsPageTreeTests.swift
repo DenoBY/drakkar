@@ -205,17 +205,18 @@ extension FlowsPageTests {
 
     @Test("A line that came over off says what it lost while it is off; turned on, it is a line as any other")
     func lost() throws {
+        func note(of line: FlowLine) -> String? { FlowsPage.lostNote(of: line, dialect: ClaudeFlowDialect()) }
         var line = FlowLine.hook("tests", title: "Tests", "swift test")
-        #expect(FlowsPage.lostNote(of: line, dialect: ClaudeFlowDialect()) == nil)
+        #expect(note(of: line) == nil)
         line.lost = .filesChanged
-        #expect(FlowsPage.lostNote(of: line, dialect: ClaudeFlowDialect()) == nil)
+        #expect(note(of: line) == nil)
         line.enabled = false
-        #expect(FlowsPage.lostNote(of: line, dialect: ClaudeFlowDialect())?.hasPrefix("Turned off: it ran only when files changed") == true)
+        #expect(note(of: line)?.hasPrefix("Turned off: it ran only when files changed") == true)
         line.lost = nil
-        #expect(FlowsPage.lostNote(of: line, dialect: ClaudeFlowDialect()) == nil)
+        #expect(note(of: line) == nil)
         for loss in FlowLoss.allCases {
             line.lost = loss
-            #expect(FlowsPage.lostNote(of: line, dialect: ClaudeFlowDialect())?.hasPrefix("Turned off: ") == true)
+            #expect(note(of: line)?.hasPrefix("Turned off: ") == true)
         }
         let node = try #require(FlowsPage.tree(of: Flow(slug: "f", name: "F", lines: [line])).first)
         #expect(node.isOff && node.check == .off)
