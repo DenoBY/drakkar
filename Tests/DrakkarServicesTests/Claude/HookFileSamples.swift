@@ -740,7 +740,7 @@ mark() {
     if [ -n "$session" ]; then
       printf '  "sessionID" : %s,\n' "$(json "$session")"
     fi
-    printf '  "version" : 1\n'
+    printf '  "version" : 2\n'
     printf '}\n'
   } >"$gitdir/drakkar.json.tmp" && mv -f "$gitdir/drakkar.json.tmp" "$gitdir/drakkar.json"
 }
