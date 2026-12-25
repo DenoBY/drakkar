@@ -600,8 +600,7 @@ final class WorkspaceCreations {
                     folder: workspace.path,
                     branch: workspace.branch,
                     createdBy: .agent,
-                    pane: creation.requester,
-                    session: creation.session
+                    requester: AgentRequester(pane: creation.requester, session: creation.session)
                 )
             )
             // It holds its creator until its agent starts, or its setup fails.

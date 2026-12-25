@@ -43,7 +43,9 @@ package actor WorktreeMarkers {
         }
         let old = marker
         transform(&marker)
-        if marker != old { try Self.write(marker, to: file) }
+        guard marker != old else { return marker }
+        marker.version = DrakkarWorktreeMarker.currentVersion
+        try Self.write(marker, to: file)
         return marker
     }
 

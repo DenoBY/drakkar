@@ -11,8 +11,8 @@ import Foundation
 /// A claude that ends its turn while a workspace it created still works waits for it.
 ///
 /// After `create_workspaces` its row says `waiting · 1 workspace` with a blue ring, and no notice comes;
-/// its `Stop` hook waits in the background for the child's report. A `/clear` of the creator moves the
-/// child's marker onto its new session, and the creator still waits. Once the child's claude is done, the
+/// its `Stop` hook waits in the background for the child's report. A `/clear` of the creator notes its new session
+/// in the child's marker as the stand-in, and the creator still waits. Once the child's claude is done, the
 /// creator's hook wakes it with the child's last message: it takes the report up as working, with no ring
 /// until that turn ends. The user's own prompt to the waiting creator ends with Finished though it still waits.
 /// Closing the waiting creator's tab asks with the close dialog, which names the workspace
@@ -56,7 +56,7 @@ enum WorkspaceWaitScenario {
         summary:
             "claude in a workspace calls create_workspaces for cart and ends its turn while cart's claude works: "
             + "its Stop hook waits for cart's report, its row says waiting · 1 workspace, no notice; the creator's "
-            + "/clear moves cart's marker onto its new session and it still says waiting · 1 workspace, its hook "
+            + "/clear notes its new session in cart's marker and it still says waiting · 1 workspace, its hook "
             + "still waiting; cart's claude finishes — its hook wakes the creator with Workspace cart finished and "
             + "cart's last message, the wake turns it working with no ring, and the end of that turn is done with a "
             + "ring; next turn the user's question to the waiting creator is answered with Finished while it still "
@@ -153,6 +153,7 @@ enum WorkspaceWaitScenario {
         }
         await s.shot("waiting-workspace", of: window)
 
+        let asked = creator.sessionID
         let cleared = UUID().uuidString.lowercased()
         try await s.prepare("The user clears the creator's context with /clear (SessionEnd, SessionStart)") {
             send(.sessionEnd, from: creator, reason: "clear", s: s)
@@ -163,8 +164,12 @@ enum WorkspaceWaitScenario {
             let gitDir = try await s.disk.git(["rev-parse", "--path-format=absolute", "--git-dir"], in: cart.path)
             let gitFolder = URL(filePath: gitDir, directoryHint: .isDirectory)
             let marker = WorktreeMarkers.read(gitdir: gitFolder, log: .silent)
-            try ScenarioCheckFailure.requireEqual(marker?.sessionID, cleared, "the session in cart's marker")
-            try ScenarioCheckFailure.requireEqual(marker?.paneID, creator.agentID, "the pane in cart's marker")
+            try ScenarioCheckFailure.requireEqual(marker?.sessionID, asked, "the session that asked in cart's marker")
+            try ScenarioCheckFailure.requireEqual(
+                marker?.standIn,
+                AgentSeat(pane: creator.agentID, session: cleared),
+                "its stand-in in cart's marker"
+            )
             try s.check(
                 s.app.store.agentRuns.waitsForReports(creator),
                 "the creator's hook still waiting",
@@ -703,7 +708,7 @@ enum WorkspaceWaitScenario {
     /// message, prompt, running background agents and shells (commands by id), the tool and the task its call started
     /// Claude Code gives.
     @MainActor
-    private static func send(
+    static func send(
         _ name: ClaudeHookEvent.Name,
         from pane: PaneModel,
         subagent: String? = nil,

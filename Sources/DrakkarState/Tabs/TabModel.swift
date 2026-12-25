@@ -229,7 +229,7 @@ struct WorkspaceOrigin: Equatable {
             parentBranch: marker.parentBranch,
             task: marker.task,
             createdBy: marker.createdBy,
-            requester: AgentRequester(pane: marker.paneID, session: marker.sessionID)
+            requester: marker.requester
         )
     }
 }

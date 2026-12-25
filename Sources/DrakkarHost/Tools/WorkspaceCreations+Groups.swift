@@ -336,8 +336,7 @@ extension WorkspaceCreations {
                     project: project.root,
                     folder: folder,
                     createdBy: .agent,
-                    pane: creation.requester,
-                    session: creation.session,
+                    requester: AgentRequester(pane: creation.requester, session: creation.session),
                     isGroup: true
                 )
             )

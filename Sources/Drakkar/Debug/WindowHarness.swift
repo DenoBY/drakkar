@@ -2181,7 +2181,7 @@ private actor DemoWorktrees: WorktreeManager {
 
     func renameMarkerBranch(_ old: String, to branch: String, of worktree: URL) async throws {}
 
-    func setRequester(paneID: String, sessionID: String, of worktree: URL) async throws {}
+    func setStandIn(_ standIn: AgentSeat?, of worktree: URL) async throws {}
 
     func create(
         _ options: WorkspaceOptions,

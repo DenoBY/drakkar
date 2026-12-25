@@ -543,8 +543,7 @@ struct WorkspaceService: CallService {
                             folder: workspace.path,
                             branch: workspace.branch,
                             createdBy: options.createdBy,
-                            pane: options.paneID,
-                            session: options.sessionID
+                            requester: AgentRequester(pane: options.paneID, session: options.sessionID)
                         )
                         made.add(workspace.path, as: creation)
                         job.keep(.event(event))
@@ -640,8 +639,7 @@ struct WorkspaceService: CallService {
                             project: options.root,
                             folder: folder,
                             createdBy: options.createdBy,
-                            pane: options.paneID,
-                            session: options.sessionID,
+                            requester: AgentRequester(pane: options.paneID, session: options.sessionID),
                             isGroup: true
                         )
                         made.add(folder, as: creation)

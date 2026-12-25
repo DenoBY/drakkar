@@ -223,6 +223,8 @@ package final class PaneModel: Identifiable {
     /// Identifier sent back by the agent's hooks.
     package var agentID: String { id.uuidString.lowercased() }
 
+    var openAgent: OpenAgent { OpenAgent(pane: agentID, session: sessionID, hasExited: exit != nil) }
+
     /// Status for dots and rollups: an agent whose terminal was refused is an error, a starting one
     /// counts as working, one whose turn is over waits for the workspaces it created that still work.
     ///

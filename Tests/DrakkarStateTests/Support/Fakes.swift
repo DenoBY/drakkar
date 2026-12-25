@@ -503,11 +503,10 @@ final class FakeWorktrees: WorktreeManager, Sendable {
 
     func renameMarkerBranch(_ old: String, to branch: String, of worktree: URL) async throws {}
 
-    /// The pane and the session each `setRequester` call wrote, by worktree.
-    let requesters = Mutex<[URL: (paneID: String, sessionID: String)]>([:])
+    let standIns = Mutex<[URL: AgentSeat]>([:])
 
-    func setRequester(paneID: String, sessionID: String, of worktree: URL) async throws {
-        requesters.withLock { $0[worktree] = (paneID, sessionID) }
+    func setStandIn(_ standIn: AgentSeat?, of worktree: URL) async throws {
+        standIns.withLock { $0[worktree] = standIn }
     }
 
     /// The worktrees each `assignPorts` call was asked about, in order.
@@ -737,14 +736,13 @@ final class MarkedInventory: WorktreeInventory, Sendable {
         let removed = base.worktrees.removed.withLock { $0 }
         listed.entries.removeAll { removed.contains($0.worktree.path.standardizedFileURL) }
         let made = base.worktrees.createdOptions.withLock { $0 }
-        let requesters = base.worktrees.requesters.withLock { $0 }
+        let standIns = base.worktrees.standIns.withLock { $0 }
         for index in listed.entries.indices
         where [.workspace, .inRepositoryWorkspace].contains(listed.entries[index].kind) {
             let worktree = listed.entries[index].worktree
             let name = worktree.path.lastPathComponent
             guard let options = made.last(where: { ($0.name ?? "ws-1") == name }) else { continue }
-            let requester = requesters.first { $0.key.standardizedFileURL == worktree.path.standardizedFileURL }?.value
-            listed.entries[index].marker = DrakkarWorktreeMarker(
+            var marker = DrakkarWorktreeMarker(
                 id: UUID(),
                 projectRoot: repository.path(percentEncoded: false),
                 name: name,
@@ -752,9 +750,12 @@ final class MarkedInventory: WorktreeInventory, Sendable {
                 base: options.base,
                 task: options.task,
                 createdBy: options.createdBy,
-                sessionID: requester?.sessionID ?? options.sessionID,
-                paneID: requester?.paneID ?? options.paneID
+                sessionID: options.sessionID,
+                paneID: options.paneID
             )
+            marker.standIn =
+                standIns.first { $0.key.standardizedFileURL == worktree.path.standardizedFileURL }?.value
+            listed.entries[index].marker = marker
         }
         return listed
     }

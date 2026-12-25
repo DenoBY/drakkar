@@ -95,11 +95,11 @@ extension ProjectStore {
         return backlogPlace(of: task)?.pane(id: paneID, session: sessionID)
     }
 
-    /// The pane `id`, else the one on `session`: a pane restored on launch comes back under a new id.
     func pane(id: UUID?, session: String?) -> PaneModel? {
-        if let id, let pane = tabs.lazy.compactMap({ $0.panes[id] }).first { return pane }
-        guard let session else { return nil }
-        return tabs.lazy.flatMap(\.panes.values).first { $0.sessionID == session }
+        let panes = tabs.flatMap(\.orderedPanes)
+        let worked = AgentRequester(pane: id?.uuidString.lowercased(), session: session)
+        let holder = worked.holder(among: panes.map(\.openAgent))
+        return panes.first { $0.agentID == holder }
     }
 
     /// Shows the workspace a task is worked on in, in the Workspaces mode (Go to workspace), in the place of its

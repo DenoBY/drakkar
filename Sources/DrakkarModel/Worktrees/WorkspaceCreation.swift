@@ -448,8 +448,7 @@ package struct GroupCreationError: Error, Sendable, Hashable, Codable {
 package enum MarkerChange: Sendable, Hashable, Codable {
     /// The branch, when the marker still names `from`.
     case branch(from: String, to: String)
-    /// The agent that waits for the workspace and gets its report.
-    case requester(paneID: String, sessionID: String)
+    case standIn(AgentSeat?)
     /// The workspace of several repositories the worktree is a project of, `nil` for none.
     case group(UUID?)
     /// The worktree came back from the trash.
@@ -460,9 +459,8 @@ package enum MarkerChange: Sendable, Hashable, Codable {
         switch self {
         case .branch(let from, let to):
             if marker.branch == from { marker.branch = to }
-        case .requester(let paneID, let sessionID):
-            marker.paneID = paneID
-            marker.sessionID = sessionID
+        case .standIn(let seat):
+            marker.standIn = seat
         case .group(let id):
             marker.groupID = id
         case .cameBackFromTrash:

@@ -41,6 +41,9 @@ extension ProjectWorktrees {
             model.record.groupID = group.id
             model.update(branch: group.branch)
             if model.record.ports == nil, let ports = memberPorts(of: group) { model.record.update(ports: ports) }
+            if model.record.requester == AgentRequester(), let requester = memberRequester(of: group) {
+                model.record.requester = requester
+            }
             syncMerged(model)
             if present[key] == false {
                 guard !self.model.tabs(for: model).isEmpty else { continue }
@@ -89,11 +92,14 @@ extension ProjectWorktrees {
 
     /// The workspace's block of ports as the projects' markers keep it, `nil` until a member store read one.
     private func memberPorts(of group: WorkspaceGroup) -> PortBlock? {
-        for member in groups.members {
-            for model in member.model.workspaces where model.record.groupID == group.id {
-                if let ports = model.record.ports { return ports }
-            }
-        }
-        return nil
+        memberRecords(of: group).lazy.compactMap(\.ports).first
+    }
+
+    private func memberRequester(of group: WorkspaceGroup) -> AgentRequester? {
+        memberRecords(of: group).map(\.requester).first { $0 != AgentRequester() }
+    }
+
+    private func memberRecords(of group: WorkspaceGroup) -> [WorkspaceRecord] {
+        groups.members.flatMap(\.model.workspaces).map(\.record).filter { $0.groupID == group.id }
     }
 }

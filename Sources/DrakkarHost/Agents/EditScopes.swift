@@ -35,9 +35,7 @@ final class EditScopes: Sendable {
         var folder: URL
         var branch: String?
         var createdBy: WorkspaceCreator
-        /// The pane id and the session of the agent that asked for it.
-        var pane: String?
-        var session: String?
+        var requester = AgentRequester()
         /// True for a workspace of several repositories, whose folder `project` is: no project's list has it, the
         /// host's groups do once a client puts it there.
         var isGroup = false

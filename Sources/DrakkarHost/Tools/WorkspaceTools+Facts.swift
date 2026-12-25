@@ -48,8 +48,10 @@ extension WorkspaceTools {
         ]
         let detail = if let row { row.agentDetail } else { agentDetail(in: workspace, of: project, on: engine) }
         if let detail, !detail.isEmpty { object["agent_detail"] = .string(detail) }
-        let placed = runningAgents(in: workspace, of: project, on: engine).map(\.agentID)
-        if let address = engine.sessionAddress(among: placed, from: agentID) {
+        if let address = engine.sessionAddress(
+            among: agentsToMessage(in: workspace, of: project, from: agentID, on: engine),
+            from: agentID
+        ) {
             object["session"] = .string(address.name)
         }
         object.merge(setupFacts(of: workspace, row: row, shown: shown, on: engine)) { _, setup in setup }
@@ -205,6 +207,20 @@ extension WorkspaceTools {
         -> [AgentTurn]
     {
         runningAgents(in: workspace, of: project, on: engine).map(\.turn)
+    }
+
+    private func agentsToMessage(
+        in workspace: ToolWorkspace,
+        of project: ToolProject,
+        from sender: String,
+        on engine: isolated some WorkspaceToolsEngine
+    ) -> [String] {
+        let placed = runningAgents(in: workspace, of: project, on: engine).map(\.agentID)
+        guard let place = engine.toolPlace(of: sender) else { return placed }
+        let own = project.workspace(holding: URL(filePath: place.folder, directoryHint: .isDirectory))
+        guard own.createdBy == .agent, !own.isMain, project.parent(of: own).key == workspace.key else { return placed }
+        let creator = engine.creator(ofWorkspace: own.key)
+        return placed.filter { $0 == creator }
     }
 
     private func runningAgents(

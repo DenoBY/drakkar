@@ -4,7 +4,7 @@ import Testing
 
 @testable import DrakkarHost
 
-/// The host reads and writes `drakkar.json` and `drakkar-folder.json` byte for byte as the app did from the same file.
+/// The host reads the `drakkar.json` of version 1 and writes this version's, and `drakkar-folder.json`, byte for byte.
 @Suite("Marker samples")
 struct MarkerSampleTests {
     /// Each change of a marker the host makes, as the samples name it.
@@ -13,7 +13,7 @@ struct MarkerSampleTests {
             "branch",
             [.branch(from: "ws-1", to: "feature/renamed"), .branch(from: "feature/login", to: "feature/renamed")]
         ),
-        ("requester", [.requester(paneID: "pane-new", sessionID: "sess-new")]),
+        ("standIn", [.standIn(AgentSeat(pane: "pane-new", session: "sess-new"))]),
         ("group", [.group(nil)]),
         ("cameBack", [.cameBackFromTrash]),
     ]
@@ -27,7 +27,7 @@ struct MarkerSampleTests {
         return file
     }
 
-    @Test("Each change of each marker the app wrote, the hook's and plutil's too, writes what the app wrote")
+    @Test("Each change of each marker of version 1, the hook's and plutil's too, loses nothing and writes this version")
     func changed() async throws {
         let markers = WorktreeMarkers(log: DrakkarLog.silent)
         for (name, original) in MarkerSamples.originals {

@@ -201,9 +201,9 @@ struct WorkspaceCreateToolTests {
 
         try await server.engine.maker.changeMarker(
             of: URL(filePath: started.workspace.folder, directoryHint: .isDirectory),
-            .requester(paneID: "pane-new", sessionID: "sess-new")
+            .standIn(AgentSeat(pane: "pane-new", session: "sess-new"))
         )
-        #expect(await marker()?.paneID == "pane-new")
+        #expect(await marker()?.standIn?.pane == "pane-new")
         await server.finish()
     }
 

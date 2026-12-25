@@ -159,9 +159,10 @@ struct WorktreeManagerTests {
         #expect(own.parent == nil && own.createdBy == .user)
         #expect(own.paneID == nil && own.sessionID == nil)
 
-        try await manager.setRequester(paneID: "pane-2", sessionID: "session-2", of: child.workspace.path)
+        try await manager.setStandIn(AgentSeat(pane: "pane-2", session: "session-2"), of: child.workspace.path)
         let moved = try #require(try await manager.markers.read(in: child.workspace.path))
-        #expect(moved.paneID == "pane-2" && moved.sessionID == "session-2")
+        #expect(moved.standIn == AgentSeat(pane: "pane-2", session: "session-2"))
+        #expect(moved.paneID == "pane-1" && moved.sessionID == "session-1")
         #expect(moved.task == "Split the parser" && moved.id == marker.id)
     }
 
@@ -175,14 +176,14 @@ struct WorktreeManagerTests {
             let (old, renamed) = (branch, "ws-1-\(round)")
             try await withThrowingTaskGroup(of: Void.self) { group in
                 group.addTask {
-                    try await manager.setRequester(paneID: "pane-\(round)", sessionID: "session-\(round)", of: path)
+                    try await manager.setStandIn(AgentSeat(pane: "pane-\(round)"), of: path)
                 }
                 group.addTask { try await manager.renameMarkerBranch(old, to: renamed, of: path) }
                 try await group.waitForAll()
             }
             branch = renamed
             let marker = try #require(try await manager.markers.read(in: path))
-            #expect(marker.paneID == "pane-\(round)" && marker.sessionID == "session-\(round)")
+            #expect(marker.standIn == AgentSeat(pane: "pane-\(round)"))
             #expect(marker.branch == renamed)
         }
     }

@@ -41,8 +41,7 @@ struct WorkspaceWorkTests {
             key: "/repo/ws-1",
             folder: "/workspaces/ws-1",
             name: "ws-1",
-            pane: "creator",
-            session: "s1",
+            requester: AgentRequester(pane: "creator", session: "s1"),
             isPreparing: preparing,
             setupFailure: setupFailure,
             agents: agents
@@ -178,7 +177,7 @@ struct WorkspaceWorkTests {
     func holderAndGoneChild() {
         var work = WorkspaceWork()
         var relaunched = child()
-        relaunched.pane = "old-pane"
+        relaunched.requester.pane = "old-pane"
         _ = count(&work, relaunched, ["creator": creator, "child": working], at: 2)
         let done = turn([.turnEnded(lastMessage: "Done.", work: nil)], session: "s2", from: 3)
         _ = count(&work, relaunched, ["creator": creator, "child": done], at: 4)
@@ -191,6 +190,21 @@ struct WorkspaceWorkTests {
         work.mark(kept, .delivered)
         _ = work.takeReports(of: WorkspaceWork.Count(), turns: [:], now: now.addingTimeInterval(6))
         #expect(work.reports.isEmpty)
+    }
+
+    @Test("A report nobody was there for goes to the conversation that asked once it is resumed, not to its stand-in")
+    func reportWaitsForTheConversation() {
+        var work = WorkspaceWork()
+        var cleared = child()
+        cleared.requester.standIn = AgentSeat(pane: "creator", session: "empty")
+        let done = turn([.turnEnded(lastMessage: "Done.", work: nil)], session: "s2", from: 3)
+        _ = count(&work, cleared, ["child": working], at: 2)
+        let (free, _) = count(&work, cleared, ["child": done], at: 4)
+        #expect(free.agents.isEmpty)
+        let standIn = turn([.promptSubmitted(by: .user, title: nil)], session: "empty")
+        #expect(work.pending(for: "creator", among: ["creator": standIn]) == ["/repo/ws-1"])
+        #expect(work.pending(for: "resumed", among: ["creator": standIn], startingOn: "s1") == ["/repo/ws-1"])
+        #expect(work.pending(for: "creator", among: ["creator": standIn, "resumed": creator]).isEmpty)
     }
 
     @Test("A busy child one count misses while its folder still holds it keeps its work and reports its end")

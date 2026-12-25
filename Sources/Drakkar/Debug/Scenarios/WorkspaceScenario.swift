@@ -681,7 +681,7 @@ enum WorkspaceScenario {
 
     /// Writes the transcript of `session` as Claude Code does, a prompt and its answer, where sessions
     /// that ran in `cwd` go.
-    private static func writeTranscript(_ session: String, cwd: URL, in claude: ClaudeFolders) throws {
+    static func writeTranscript(_ session: String, cwd: URL, in claude: ClaudeFolders) throws {
         let path = PathKey.plain(cwd)
         let folder = claude.projects.appending(path: ProjectFolderName.encode(path), directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

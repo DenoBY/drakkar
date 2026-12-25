@@ -10,9 +10,8 @@ import DrakkarModel
 /// the agent that created them (``ChildHolds``), and the reports of their work to it.
 ///
 /// A child holds the agent its marker names while it is being created, its setup runs or waits for "Run this setup?",
-/// or an agent placed in it is busy, waiting for its own children included. The agent is the pane with the marker's
-/// pane id, else the one on its session: after a relaunch the pane has a new id and the resumed session the old one.
-/// Children the user made hold nobody.
+/// or an agent placed in it is busy, waiting for its own children included. The agent is the one
+/// ``AgentRequester/holder(among:)`` finds. Children the user made hold nobody.
 ///
 /// A child that holds no more makes its report: done, waiting for its agent's background work, in error, at the usage
 /// limit, interrupted, or its setup failed. Reports are kept until the agent gets them: its end of turn waits for them
@@ -26,9 +25,7 @@ struct WorkspaceWork {
         var folder: String
         /// Its name as Drakkar's tools give it.
         var name: String
-        /// The pane id and the session of the agent that asked for it, from its marker or its creation.
-        var pane: String?
-        var session: String?
+        var requester: AgentRequester
         /// True while it is created, its setup runs or waits for "Run this setup?".
         var isPreparing: Bool
         /// The end of its setup's output when its setup failed, `nil` otherwise.
@@ -58,9 +55,7 @@ struct WorkspaceWork {
     /// The last report of a child, kept until its next one.
     struct Report {
         var report: WorkspaceReport
-        /// The agent that asked for the child.
-        var pane: String?
-        var session: String?
+        var requester: AgentRequester
         /// When its work ended or paused.
         var date: Date
         var delivery = Delivery.pending
@@ -81,8 +76,7 @@ struct WorkspaceWork {
         var folder: String
         /// Its name and the agent that asked for it, as the last count had them: for its report once it is gone.
         var name = ""
-        var pane: String?
-        var session: String?
+        var requester = AgentRequester()
         /// When its work began.
         var since: Date
         /// The end of its agent's last turn that was reported while its background work went on.
@@ -136,28 +130,6 @@ struct WorkspaceWork {
         return count
     }
 
-    /// The agent of `turns` that asked for a child: the pane with its pane id, else the one on its session.
-    ///
-    /// - Parameters:
-    ///   - pane: The pane id the child's marker names.
-    ///   - session: The session the child's marker names.
-    ///   - turns: The open agent panes.
-    ///   - starting: A pane starting on a session its turn may not show yet, with that session.
-    /// - Returns: The agent's pane id, `nil` when no open pane is that agent.
-    static func holder(
-        pane: String?,
-        session: String?,
-        among turns: [String: AgentTurn],
-        starting: (agentID: String, session: String)? = nil
-    ) -> String? {
-        if let pane, turns[pane] != nil { return pane }
-        guard let session else { return nil }
-        if let starting, starting.session == session { return starting.agentID }
-        // Two panes on one session, such as a resume of a session another pane still runs: the engine knows no order
-        // of tabs, so the lowest id decides, the same each count.
-        return turns.filter { $0.value.sessionID == session }.keys.min()
-    }
-
     /// Counts what holds each agent, as ``count(_:turns:)`` does for one count.
     private struct Counter {
         let turns: [String: AgentTurn]
@@ -170,8 +142,9 @@ struct WorkspaceWork {
 
         init(children: [Child], turns: [String: AgentTurn]) {
             self.turns = turns
+            let open = turns.openAgents
             for child in children {
-                guard let holder = WorkspaceWork.holder(pane: child.pane, session: child.session, among: turns)
+                guard let holder = child.requester.holder(among: open)
                 else { continue }
                 byHolder[holder, default: []].append(child)
             }
@@ -267,18 +240,15 @@ struct WorkspaceWork {
             let child = state.child
             let agents = child.agents.map { turns[$0] ?? AgentTurn() }
             present.insert(child.key)
-            // Its marker follows its agent's session, as `/clear` or a relaunch moves it, and the user may rename it: so
-            // does its report.
-            reports[child.key]?.pane = child.pane
-            reports[child.key]?.session = child.session
+            reports[child.key]?.requester = child.requester
             reports[child.key]?.report.workspace = child.name
             if state.isBusy {
                 var busy = busy[child.key] ?? BusyChild(folder: child.folder, since: now)
-                (busy.name, busy.pane, busy.session) = (child.name, child.pane, child.session)
+                (busy.name, busy.requester) = (child.name, child.requester)
                 if agents.contains(where: { !$0.isStarting && $0.ownStatus.isBusy }) { busy.worked = true }
                 let paused = busy.reported != nil
                 if let report = Self.interimReport(of: child, agents: agents, busy: &busy) {
-                    var entry = Report(report: report, pane: child.pane, session: child.session, date: now)
+                    var entry = Report(report: report, requester: child.requester, date: now)
                     // One pause of this work wakes its agent: the next ones only update its text.
                     if paused, let delivery = reports[child.key]?.delivery { entry.delivery = delivery }
                     reports[child.key] = entry
@@ -292,12 +262,12 @@ struct WorkspaceWork {
                 if !agents.isEmpty { self.busy[child.key] = busy }
                 continue
             }
-            reports[child.key] = Report(report: report, pane: child.pane, session: child.session, date: now)
+            reports[child.key] = Report(report: report, requester: child.requester, date: now)
             if report.outcome == .error, !agents.isEmpty { failed.insert(child.key) }
         }
         for (key, gone) in busy where deleted.contains(key) && !present.contains(key) {
             let report = WorkspaceReport(workspace: gone.name, outcome: .deleted, text: nil)
-            reports[key] = Report(report: report, pane: gone.pane, session: gone.session, date: now)
+            reports[key] = Report(report: report, requester: gone.requester, date: now)
         }
         busy = busy.filter { present.contains($0.key) }
         keepReports(present: present)
@@ -390,12 +360,15 @@ struct WorkspaceWork {
         startingOn session: String? = nil,
         waking: Bool = false
     ) -> [String] {
-        let starting = session.map { (agentID: agentID, session: $0) }
+        var open = turns.openAgents
+        if let session {
+            open = open.filter { $0.seat.pane != agentID } + [OpenAgent(pane: agentID, session: session)]
+        }
         let promptedAt = turns[agentID]?.hold.userPromptedAt
         return reports.filter { _, entry in
             entry.delivery == .pending
                 && (!waking || entry.report.outcome != .limit || promptedAt.map { $0 > entry.date } == true)
-                && Self.holder(pane: entry.pane, session: entry.session, among: turns, starting: starting) == agentID
+                && entry.requester.holder(among: open) == agentID
         }
         .sorted { $0.value.date < $1.value.date }.map(\.key)
     }
@@ -416,5 +389,11 @@ struct WorkspaceWork {
     func message(_ keys: [String], replyTo addresses: [String: AgentSessionAddress] = [:], now: Date) -> String? {
         let told = keys.compactMap { key in reports[key].map { (report: $0.report, replyTo: addresses[key]) } }
         return WorkspaceReport.message(told, now: now)
+    }
+}
+
+extension [String: AgentTurn] {
+    var openAgents: [OpenAgent] {
+        map { OpenAgent(pane: $0.key, session: $0.value.sessionID, hasExited: $0.value.exit != nil) }
     }
 }
