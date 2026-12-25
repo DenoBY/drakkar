@@ -113,7 +113,7 @@ package final class AppNotices {
 
 extension AppNotices {
     /// Tells the user that the agent of `pane` needs them, finished or failed, as its host told, unless they look at
-    /// it: in its tab, Scratch or the Inbox.
+    /// it: in its tab, Scratch or the Inbox, with a key or the mouse used within ``NoticeCenter/userIsAwayAfter``.
     ///
     /// The category's settings say where: the window, a macOS banner while Drakkar is in the background, or
     /// only the history.
@@ -136,7 +136,9 @@ extension AppNotices {
         tab: TabModel,
         pane: PaneModel
     ) -> UUID? {
-        guard !pane.isQuietAfterRestore, !appWindows.isVisible(tab, in: project) else { return nil }
+        guard !pane.isQuietAfterRestore, !appWindows.isVisible(tab, in: project) || noticeCenter.userIsAway else {
+            return nil
+        }
         notifiedPanes[tab.id.uuidString] = pane.id
         return post(
             kind,
@@ -148,7 +150,9 @@ extension AppNotices {
     }
 
     private func notifyScratch(_ kind: AgentStateNotice.Kind, pane: PaneModel) -> UUID? {
-        guard !pane.isQuietAfterRestore, let tab = scratch.tab(of: pane), !scratch.isVisible(tab) else { return nil }
+        guard !pane.isQuietAfterRestore, let tab = scratch.tab(of: pane),
+            !scratch.isVisible(tab) || noticeCenter.userIsAway
+        else { return nil }
         return post(
             kind,
             of: pane,

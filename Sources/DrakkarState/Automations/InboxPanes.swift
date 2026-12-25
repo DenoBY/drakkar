@@ -327,7 +327,7 @@ package final class InboxPanes: InboxSessions {
         let inSight =
             app.windowsOfInbox.isActive && app.inbox.isScreenOpen && app.inbox.selectedID == id
             && !app.inbox.selection.isSeveral && showsTerminal(ofItem: id)
-        guard !inSight else { return nil }
+        guard !inSight || app.noticeCenter.userIsAway else { return nil }
         let tone: NoticeMessage.Tone =
             switch kind {
             case .needsYou: .waiting

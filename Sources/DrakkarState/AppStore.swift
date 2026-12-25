@@ -97,14 +97,21 @@ package final class AppStore {
     ///   - services: The services the stores call.
     ///   - thisMac: This Mac's host, which only ``machines`` connects to.
     ///   - screenHold: Keeps this Mac's screen on; `nil` leaves ``screenAwake`` off.
+    ///   - sinceLastInput: How long ago the user last touched a key or the mouse.
     ///   - commandShortcut: The shortcut a keymap gives a command a text names.
     package init(
         services: StoreServices,
         thisMac: LocalHost,
         screenHold: (any SleepHold)? = nil,
+        sinceLastInput: @escaping @Sendable () -> Duration = { .zero },
         commandShortcut: @escaping CommandShortcut
     ) {
-        let parts = AppStoreParts(services: services, thisMac: thisMac, commandShortcut: commandShortcut)
+        let parts = AppStoreParts(
+            services: services,
+            thisMac: thisMac,
+            noticeCenter: NoticeCenter(sinceLastInput: sinceLastInput),
+            commandShortcut: commandShortcut
+        )
         let services = parts.services
         self.services = services
         machines = parts.machines
@@ -607,7 +614,12 @@ private struct AppStoreParts {
     let placeRemovals: PlaceRemovals
     let workspaceGroups: AppWorkspaceGroups
 
-    init(services: StoreServices, thisMac: LocalHost, commandShortcut: @escaping CommandShortcut) {
+    init(
+        services: StoreServices,
+        thisMac: LocalHost,
+        noticeCenter: NoticeCenter,
+        commandShortcut: @escaping CommandShortcut
+    ) {
         var services = services
         services.thisMacId = thisMac.hostId
         self.services = services
@@ -617,7 +629,6 @@ private struct AppStoreParts {
         self.activities = activities
         setupActivities = SetupActivities(activities: activities, machines: machines)
         thisMacAwake = ThisMacAwake(client: machines.thisMac.client)
-        let noticeCenter = NoticeCenter()
         self.noticeCenter = noticeCenter
         flows = FlowsStore(
             store: services.flowStore,

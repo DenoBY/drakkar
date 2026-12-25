@@ -66,6 +66,7 @@ enum StoreAssembly {
                 services: services,
                 thisMac: host,
                 screenHold: PowerAssertionHold(keeping: .screen, log: { DrakkarLog(.system).error($0) }),
+                sinceLastInput: environment.sinceLastInput,
                 commandShortcut: Keymap.keys(ofNamed:in:)
             ),
             host: host,

@@ -1203,6 +1203,7 @@ struct Harness {
     let clock = TaskClock()
     /// The instant this Mac's host checks shells for servers by: the real one until a test sets it.
     let probeClock = ProbeClock()
+    let userInput = FakeUserInput()
     /// This Mac's host, which other clients can connect to too.
     let thisMac: LocalHost
     let root: URL
@@ -1358,7 +1359,12 @@ struct Harness {
         services.machineCache = servers?.cache
         services.connectionsSource = connectionsSource
         services.agentProxy = agentProxy
-        store = AppStore(services: services, thisMac: thisMac, commandShortcut: { _, _ in nil })
+        store = AppStore(
+            services: services,
+            thisMac: thisMac,
+            sinceLastInput: { [userInput] in userInput.sinceLast },
+            commandShortcut: { _, _ in nil }
+        )
         store.playHooks(into: hooks)
         store.now = { clock.date }
         // The tests tick the automations by hand and count what a tick does: under load a test outlasts the
@@ -1445,23 +1451,6 @@ nonisolated final class TaskClock: Sendable {
     @discardableResult
     func stop() -> TaskClock {
         date = Date()
-        return self
-    }
-}
-
-/// The instant this Mac's host checks shells for servers by: the real one until a test sets it.
-nonisolated final class ProbeClock: Sendable {
-    private let pinned = Mutex<ContinuousClock.Instant?>(nil)
-
-    var now: ContinuousClock.Instant {
-        get { pinned.withLock { $0 } ?? .now }
-        set { pinned.withLock { $0 = newValue } }
-    }
-
-    /// Stops the clock at the real instant, for the test to move on.
-    @discardableResult
-    func stop() -> ProbeClock {
-        now = .now
         return self
     }
 }

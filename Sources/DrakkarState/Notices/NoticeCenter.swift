@@ -26,6 +26,8 @@ package final class NoticeCenter {
     ///
     /// In the background notices go to macOS instead of the stacks.
     @ObservationIgnored package var isAppActive = true
+    package static let userIsAwayAfter = Duration.seconds(120)
+    @ObservationIgnored private let sinceLastInput: @Sendable () -> Duration
     /// The app state that knows the unsolved problems and what actions still act on, and gets the sounds, the banners
     /// and the notices the user answered.
     @ObservationIgnored package weak var domain: (any NoticeDomain)?
@@ -59,8 +61,9 @@ package final class NoticeCenter {
     package static let bellPause = Duration.seconds(1)
 
     /// Creates a center whose timers go by `clock`.
-    package init(clock: NoticeClock = .continuous) {
+    package init(clock: NoticeClock = .continuous, sinceLastInput: @escaping @Sendable () -> Duration = { .zero }) {
         self.clock = clock
+        self.sinceLastInput = sinceLastInput
     }
 
     // MARK: - Reading
@@ -120,6 +123,10 @@ package final class NoticeCenter {
     package func actionTimeLeft(_ notice: Notice) -> Duration? {
         guard notice.leftAt != nil, actionsLive(notice), let until = notice.actionsUntil else { return nil }
         return until - clock.now()
+    }
+
+    var userIsAway: Bool {
+        sinceLastInput() >= Self.userIsAwayAfter
     }
 
     // MARK: - Posting
