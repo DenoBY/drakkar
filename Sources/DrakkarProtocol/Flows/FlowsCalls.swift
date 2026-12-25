@@ -41,18 +41,20 @@ package struct FlowProposal: Codable, Hashable, Sendable, Identifiable {
 
 /// What a ``FlowProposal`` changes, as the flow tools change the Mac's flows.
 package enum FlowProposalChange: Codable, Hashable, Sendable {
-    /// Writes `line` into the flow `flow`, adding it when it is new.
-    case saveLine(flow: String, line: FlowLine)
-    /// Removes line `id` from the flow `flow`.
-    case deleteLine(flow: String, id: String)
-    /// Writes `set` into the flow `flow`, adding it when it is new.
-    case saveSet(flow: String, set: FlowSet)
+    /// Writes a file of a line into the flow `flow`, or what it says of the line; the line is new when it lacks it.
+    case saveFile(flow: String, file: FlowFileArguments)
+    /// Removes the line at `path` from the flow `flow`, or the file of its folder `path` names.
+    case deleteFile(flow: String, path: String)
+    /// Writes `group` into the flow `flow`, adding it when it is new.
+    case saveGroup(flow: String, group: FlowGroup)
     /// Creates an empty flow named `name`.
     case createFlow(name: String)
     /// Renames the flow `flow`.
     case renameFlow(flow: String, name: String)
     /// Copies the flow `flow` with its lines under the name `name`.
     case duplicateFlow(flow: String, name: String)
+    /// A change of a line kept from a Drakkar whose flows were not folders of files yet: the Mac refuses it.
+    case outdated
 }
 
 /// The params of `flows.proposals.take`: the proposals a client of the Mac took.
@@ -103,10 +105,31 @@ package struct FlowsTopicSnapshot: Codable, Hashable, Sendable {
     }
 }
 
-extension RPCMethod where Params == FlowsCopy, Result == Empty {
+extension RPCMethod where Params == FlowsCopy, Result == FlowsSyncAnswer {
     /// Gives the host the Mac's flows in place of the copy it keeps: its checks, plugins and Always rules come from
     /// them, with or without the Mac.
     package static var flowsSync: Self { Self("flows.sync", changesState: true) }
+}
+
+/// The answer of `flows.sync`: the lines that name a program the host's machine lacks.
+package struct FlowsSyncAnswer: Codable, Hashable, Sendable {
+    package var missing: [FlowMissingProgram]
+
+    package init(missing: [FlowMissingProgram] = []) {
+        self.missing = missing
+    }
+}
+
+/// A script of a line that a machine cannot run: the program its `#!` names is not there.
+package struct FlowMissingProgram: Codable, Hashable, Sendable {
+    package var line: FlowLineRef
+    /// The program as the script names it: `/usr/bin/python3`, `node`.
+    package var program: String
+
+    package init(line: FlowLineRef, program: String) {
+        self.line = line
+        self.program = program
+    }
 }
 
 extension RPCMethod where Params == Empty, Result == [FlowProposal] {
@@ -135,8 +158,11 @@ package struct HostFlows: Sendable {
     }
 
     /// Gives the host `copy` in place of the one it keeps.
-    package func sync(_ copy: FlowsCopy) async throws(HostError) {
-        _ = try await client.call(.flowsSync, copy)
+    ///
+    /// - Returns: The lines whose scripts the host's machine cannot run.
+    @discardableResult
+    package func sync(_ copy: FlowsCopy) async throws(HostError) -> [FlowMissingProgram] {
+        try await client.call(.flowsSync, copy).missing
     }
 
     /// Has the host link the plugin folders of the projects at `roots` to their flows.

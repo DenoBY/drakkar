@@ -2,25 +2,16 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// Sizes of the Flows dialogs: cards 480 wide, Allow 560; what a plugin runs in a mono block,
-/// `padding: 8px 10px`.
+/// Sizes of the Flows dialogs: cards 480 wide.
 private enum FlowsDialogMetrics {
     static let width = Scale.length(480)
-    static let allowWidth = Scale.length(560)
-    static let runsInsets = NSEdgeInsets(
-        top: DesignTokens.Space.s8,
-        left: DesignTokens.Space.s10,
-        bottom: DesignTokens.Space.s8,
-        right: DesignTokens.Space.s10
-    )
 }
 
 /// Shows the dialogs of Settings › Flows over the Settings window, one at a time, as
 /// ``FlowsPageState/pendingDialog`` names them.
 ///
 /// A dialog belongs to the window, not to the page: it stays up while the window is closed or
-/// minimised and is there when it opens again; a dialog asked for meanwhile, such as the Allow
-/// question after a clone, comes once the one shown is answered.
+/// minimised and is there when it opens again; a dialog asked for meanwhile comes once the one shown is answered.
 final class FlowsDialogs {
     private struct Shown {
         var dialog: FlowsDialog
@@ -65,7 +56,6 @@ final class FlowsDialogs {
     private func show(_ dialog: FlowsDialog) {
         let state = model.flowsPage
         let flows = model.app.flows
-        let dialect = flows.dialect
         switch dialog {
         case .deleteFlow(let slug):
             present(
@@ -83,10 +73,10 @@ final class FlowsDialogs {
             )
         case .deleteSet(let ref):
             let flow = flows.flow(ref.flow)
-            let lines = flow.map { flow in flow.lines.filter { flow.setOf($0) == ref.set }.count } ?? 0
+            let lines = flow.map { flow in flow.lines.filter { $0.group == ref.set }.count } ?? 0
             present(
                 dialog,
-                title: "Delete the set “\(flow?.set(ref.set)?.name ?? ref.set)” and its lines?",
+                title: "Delete the set “\(flow?.group(ref.set)?.name ?? ref.set)” and its lines?",
                 parts: [
                     Self.text(Self.linesGoing(lines)),
                     Self.note("Their texts stay in the history. Delete set keeps the lines instead."),
@@ -109,37 +99,6 @@ final class FlowsDialogs {
                     model.flowsPage.newName = text
                     model.flowDialogs.renameFlow(slug)
                 }
-            )
-        case .gitImport(let slug):
-            let field = DialogTextField(text: state.gitSource, placeholder: "URL or owner/repo")
-            present(
-                dialog,
-                title: "Import a \(dialect.pluginKind) from git",
-                parts: [
-                    field,
-                    Self.note(
-                        "A repository with \(dialect.pluginManifest) at the top. Update pulls it again later."
-                    ),
-                ],
-                field: field,
-                hint: [.confirm("import"), .cancel],
-                action: Action(button: ChromeButton("Import", style: .primary)) { [model] text in
-                    model.flowsPage.gitSource = text
-                    model.flowDialogs.importFromGit(into: slug)
-                }
-            )
-        case .allow(let question):
-            // Allow only by its button: Return must not let a plugin run on this Mac.
-            present(
-                dialog,
-                title: question.title,
-                width: FlowsDialogMetrics.allowWidth,
-                parts: [RunsBlock(question.runs), Self.note(question.note(dialect: dialect))],
-                hint: [.cancel],
-                action: Action(button: ChromeButton("Allow", style: .primary), onReturn: false) { [model] _ in
-                    model.flowDialogs.answer(question, allowing: true)
-                },
-                onCancel: { [model] in model.flowDialogs.answer(question, allowing: false) }
             )
         }
     }
@@ -218,46 +177,5 @@ final class FlowsDialogs {
 
     private static func note(_ text: String) -> TextLabel {
         TextLabel(text, style: DesignTokens.Text.small, color: Theme.Color.textMuted).wraps()
-    }
-}
-
-/// What a plugin runs, a line each, in a mono block.
-private final class RunsBlock: Surface, DialogBody {
-    private let label: TextLabel
-
-    init(_ text: String) {
-        label = TextLabel(
-            text,
-            font: DesignTokens.Text.monoLabel.nsFont,
-            color: Theme.Color.textPrimary
-        )
-        .wraps()
-        super.init(
-            background: Theme.Color.surfaceTerminal,
-            border: Theme.Color.borderDivider,
-            cornerRadius: DesignTokens.Radius.sm
-        )
-        addSubview(label)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) is not supported")
-    }
-
-    private var insets: NSEdgeInsets { FlowsDialogMetrics.runsInsets }
-
-    func height(forWidth width: CGFloat) -> CGFloat {
-        label.fittingHeight(width: width - insets.left - insets.right) + insets.top + insets.bottom
-    }
-
-    override func layout() {
-        super.layout()
-        label.frame = NSRect(
-            x: insets.left,
-            y: insets.top,
-            width: bounds.width - insets.left - insets.right,
-            height: bounds.height - insets.top - insets.bottom
-        )
     }
 }

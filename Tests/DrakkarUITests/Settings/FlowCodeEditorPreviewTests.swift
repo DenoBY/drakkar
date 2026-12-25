@@ -551,82 +551,66 @@ private struct FlowCodeEditorNoServers: LanguageServerScanning {
 @MainActor
 @Suite("Which files of the Settings pages get the Markdown preview")
 struct FlowCodeEditorPageTests {
-    private static let address = FlowEditorAddress(flow: "f", line: "l")
+    private static let address = FlowEditorAddress(flow: "f", line: "rules/l.md")
 
     private func linePreview(_ line: FlowLine, at address: FlowEditorAddress = Self.address) -> FlowCodePreview? {
         FlowCodePreview.line(line, at: address, modes: SettingsEditorModes(), cycleKeys: nil) { _ in }
     }
 
-    private static let skill = FlowSkill(
-        name: "tips",
-        when: "",
-        body: "",
+    private static let skill = FlowLine(
+        FlowPlace(kind: .skill, name: "tips"),
+        text: "---\nname: tips\ndescription: Tips\n---\n\n# Tips\n",
         files: [
-            FlowSkillFile(path: "guide.md", data: Data("# Guide".utf8), digest: ""),
-            FlowSkillFile(path: "my pic.png", data: Data("picture".utf8), digest: ""),
-            FlowSkillFile(path: "run.sh", data: Data("echo".utf8), digest: "", executable: true),
+            FlowLineFile(path: "guide.md", data: Data("# Guide".utf8)),
+            FlowLineFile(path: "my pic.png", data: Data("picture".utf8)),
+            FlowLineFile(path: "run.sh", data: Data("echo".utf8), executable: true),
         ]
     )
+
+    private static func blank(_ addition: FlowAddition) -> FlowLine {
+        FlowsPage.blank(addition, agent: .claude, name: "l")
+    }
 
     @Test(
-        "A line's own text has the preview when it reads as prose",
+        "A line's own text has the preview when it reads as prose, its header left off the page",
         arguments: [
-            (FlowAddition.rule, true), (.ruleWhenFits, true), (.skill, true), (.role, true), (.roleDone, false),
-            (.toolCheck, false), (.finishCheck, false), (.messageCommand, false), (.rawHook, false),
+            (FlowAddition.rule, true, false), (.skill, true, true), (.subagent, true, true), (.hook, false, false),
         ]
     )
-    func linesByKind(addition: FlowAddition, hasPreview: Bool) {
-        #expect((linePreview(FlowsPage.blank(addition, id: "l", dialect: ClaudeFlowDialect())) != nil) == hasPreview)
+    func linesByKind(addition: FlowAddition, hasPreview: Bool, hidesHeader: Bool) {
+        let preview = linePreview(Self.blank(addition))
+        #expect((preview != nil) == hasPreview)
+        #expect((preview?.hidesHeader ?? false) == hidesHeader)
     }
 
-    @Test("A role's command, a plugin's line and a check's reminder have no preview, though the reminder is Markdown")
-    func otherLines() {
-        let done = FlowLine(id: "l", title: "", kind: .roleDone(FlowRoleDone(role: "r", command: "x")))
-        let plugin = FlowLine(id: "l", title: "", kind: .plugin(name: "p"))
-        let reminder = FlowLine(
-            id: "l",
-            title: "",
-            kind: .toolCheck(
-                FlowToolCheck(timing: .after, tools: "Edit", action: .reminder("# Remember"), timeLimit: .seconds(60))
-            )
-        )
-        for line in [done, plugin, reminder] { #expect(linePreview(line) == nil) }
-    }
-
-    @Test("A rule and a role reach no file: no list, no read; a skill's own text lists its folder")
+    @Test("A rule and a subagent reach no file: no list, no read; a skill's own text lists its folder")
     func foldersOfLines() async {
-        let rule = linePreview(FlowsPage.blank(.rule, id: "l", dialect: ClaudeFlowDialect()))
-        #expect(rule?.location.files == nil)
-        #expect(rule?.read == nil)
-        let role = linePreview(FlowsPage.blank(.role, id: "l", dialect: ClaudeFlowDialect()))
-        #expect(role?.location.files == nil)
-        #expect(role?.read == nil)
-
-        let skill = linePreview(FlowLine(id: "l", title: "", kind: .skill(Self.skill)))
+        for addition in [FlowAddition.rule, .subagent] {
+            let preview = linePreview(Self.blank(addition))
+            #expect(preview != nil)
+            #expect(preview?.location.files == nil)
+            #expect(preview?.read == nil)
+        }
+        let skill = linePreview(Self.skill)
         #expect(skill?.location.path == "SKILL.md")
         #expect(skill?.location.files == ["SKILL.md", "guide.md", "my pic.png", "run.sh"])
-
-        let oneFile = FlowSkill(name: "old", when: "", body: "", isFolder: false)
-        let kept = linePreview(FlowLine(id: "l", title: "", kind: .skill(oneFile)))
-        #expect(kept != nil)
-        #expect(kept?.location.files == nil)
-        #expect(kept?.read == nil)
     }
 
     @Test(
-        "A file of a skill or an automation has the preview when it is Markdown",
+        "A file of a line or an automation has the preview when it is Markdown",
         arguments: [("guide.md", true), ("NOTES.MARKDOWN", true), ("run.sh", false), ("config.json", false)]
     )
     func filesByName(path: String, hasPreview: Bool) {
         let modes = SettingsEditorModes()
-        let ofSkill = FlowCodePreview.skillFile(
+        let ofLine = FlowCodePreview.lineFile(
             path,
             of: Self.skill,
             at: Self.address,
             modes: modes,
             cycleKeys: nil
         ) { _ in }
-        #expect((ofSkill != nil) == hasPreview)
+        #expect((ofLine != nil) == hasPreview)
+        #expect(ofLine?.hidesHeader != true)
         let ofAutomation = FlowCodePreview.automationFile(
             path,
             key: "k",
@@ -637,19 +621,11 @@ struct FlowCodeEditorPageTests {
             openFile: { _ in }
         )
         #expect((ofAutomation != nil) == hasPreview)
-        let ofPlugin = FlowCodePreview.pluginFile(
-            path,
-            plugin: "p",
-            isWaitingForAllow: false,
-            modes: modes,
-            cycleKeys: nil
-        )
-        #expect((ofPlugin != nil) == hasPreview)
     }
 
-    @Test("A skill's file reads its own folder only, the name decoded")
-    func skillFileReads() async throws {
-        let preview = FlowCodePreview.skillFile(
+    @Test("A line's file reads its own folder only, the name decoded")
+    func lineFileReads() async throws {
+        let preview = FlowCodePreview.lineFile(
             "guide.md",
             of: Self.skill,
             at: Self.address,
@@ -684,56 +660,16 @@ struct FlowCodeEditorPageTests {
         #expect(asked == ["skills/x/my pic.png"])
     }
 
-    @Test("A plugin's Markdown opens in Preview without its header, read only, reading nothing")
-    func plugin() async throws {
-        let modes = SettingsEditorModes()
-        let preview = try #require(
-            FlowCodePreview.pluginFile(
-                "skills/tips/SKILL.md",
-                plugin: "line",
-                isWaitingForAllow: false,
-                modes: modes,
-                cycleKeys: nil
-            )
-        )
-        #expect(preview.read == nil)
-        #expect(preview.location.files == nil)
-        let rig = try FlowCodeEditorRig(
-            text: "---\nname: tips\n---\n\n# Tips\n\n[other](other.md) and [web](https://example.com)",
-            preview: preview,
-            isEditable: false
-        )
-        defer { rig.window.close() }
-        #expect(rig.modeSwitch?.mode == .preview)
-        _ = try await rig.pageReady()
-        #expect(await eventually { (try? await rig.pageText())?.contains("Tips") == true })
-        let text = try await rig.pageText()
-        #expect(!text.contains("name: tips"))
-        let html = try await rig.pageHTML()
-        #expect(!html.contains("other.md"))
-        #expect(html.contains("https://example.com"))
-
-        // Text is a pick away, with the header as the file has it.
-        try rig.pick(.editor)
-        #expect(rig.text.string.hasPrefix("---\nname: tips"))
-        #expect(modes.mode(of: FlowsPageState.editorModeKey(plugin: "line", path: "skills/tips/SKILL.md")) == .editor)
-    }
-
-    @Test("A plugin waiting for Allow opens as text whatever was picked, and Preview stays a pick away")
-    func pluginWaiting() throws {
-        let modes = SettingsEditorModes()
-        let path = "skills/tips/SKILL.md"
-        modes.remember(.preview, of: FlowsPageState.editorModeKey(plugin: "line", path: path))
-        let preview = try #require(
-            FlowCodePreview.pluginFile(path, plugin: "line", isWaitingForAllow: true, modes: modes, cycleKeys: nil)
-        )
-        let rig = try FlowCodeEditorRig(text: "---\nname: tips\n---\n\n# Tips", preview: preview, isEditable: false)
+    @Test("A skill opens as its text, header and all; its page leaves the header off")
+    func skillHeader() async throws {
+        let rig = try FlowCodeEditorRig(text: Self.skill.text, preview: linePreview(Self.skill))
         defer { rig.window.close() }
         #expect(rig.modeSwitch?.mode == .editor)
-        #expect(!rig.scroll.isHidden)
-        #expect(rig.page == nil)
+        #expect(rig.text.string.hasPrefix("---\nname: tips"))
         try rig.pick(.preview)
-        #expect(rig.page?.isHidden == false)
+        _ = try await rig.pageReady()
+        #expect(await eventually { (try? await rig.pageText())?.contains("Tips") == true })
+        #expect(try await !rig.pageText().contains("name: tips"))
     }
 
     @Test("A new line keeps no mode under the id all new lines share, and keeps its editor as it gets its name")
@@ -743,7 +679,7 @@ struct FlowCodeEditorPageTests {
         let flow = Flow(slug: "f", name: "F", lines: [])
         let draft = try #require(state.draft)
         let opened = try #require(state.editorAddress(in: flow))
-        #expect(opened.line == FlowsPage.draftID)
+        #expect(FlowsPage.isDraft(opened.line))
         #expect(FlowsPageState.editorModeKey(opened) == nil)
 
         let modes = SettingsEditorModes()
@@ -761,27 +697,27 @@ struct FlowCodeEditorPageTests {
         var named = draft.line
         named.title = "Named"
         let saved = try #require(state.lineToSave(named, in: flow))
-        #expect(saved.id != FlowsPage.draftID)
+        #expect(!FlowsPage.isDraft(saved.id))
         let after = FlowEditorAddress(flow: "f", line: saved.id)
         #expect(state.editorID(of: after) == id)
         #expect(FlowsPageState.editorModeKey(after) != nil)
 
         // Any other line goes by its address.
-        let other = FlowEditorAddress(flow: "f", line: "other")
+        let other = FlowEditorAddress(flow: "f", line: "rules/other.md")
         #expect(state.editorID(of: other) == other)
     }
 
     @Test("A link in a Flows skill opens a file of the same skill; not a missing one, nor while a name is typed")
     func flowsLinks() {
         let state = FlowsPageState(reservedNames: [], dialect: ClaudeFlowDialect())
-        let line = FlowLine(id: "l", title: "", kind: .skill(Self.skill))
+        let line = Self.skill
         #expect(state.mayOpenLink(to: "guide.md", in: line))
         #expect(state.mayOpenLink(to: "SKILL.md", in: line))
         #expect(!state.mayOpenLink(to: "gone.md", in: line))
         #expect(!state.mayOpenLink(to: "../other/SKILL.md", in: line))
-        #expect(!state.mayOpenLink(to: "guide.md", in: FlowsPage.blank(.rule, id: "l", dialect: ClaudeFlowDialect())))
+        #expect(!state.mayOpenLink(to: "guide.md", in: Self.blank(.rule)))
 
-        state.startFileNaming(line: "l", in: "f")
+        state.startFileNaming(line: line.id, in: "f")
         #expect(!state.mayOpenLink(to: "guide.md", in: line))
     }
 

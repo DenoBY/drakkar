@@ -33,14 +33,8 @@ extension FileFlowStore {
         let approvals = loadedApprovals()
         var manifest = source.manifest
         manifest.name = name
-        // A skill named like a set takes that folder first, as in the source, so the set's lines
-        // stay at the root rather than inside the skill.
-        let namedLikeSet = source.lines.filter { line in
-            guard case .skill = line.kind else { return false }
-            return line.set == nil && source.set(line.id) != nil
-        }
-        for line in namedLikeSet + source.lines.filter({ !namedLikeSet.contains($0) }) {
-            // Copying keeps the exact approved texts, so the copy runs only what the user allowed;
+        for line in source.lines {
+            // Copying keeps exactly what was approved, so the copy runs only what the user allowed;
             // only the user can assign a flow to a project.
             if approvals.isApproved(line, inFlow: flow, loading: loading),
                 let approval = FlowApprovals.key(for: line, inFlow: slug, loading: loading)
@@ -51,29 +45,10 @@ extension FileFlowStore {
                 let change = FlowLineChange(flow: slug, line: line.id, kind: .add(line))
                 try changeRequests { $0.put(FlowRequest(by: source.author, change)) }
             }
-            let text = Data(FlowFile.serialize(line).utf8)
-            let folder = targetFolder(of: line, in: slug, as: source, manifest: manifest)
-            if case .skill(let skill) = line.kind {
-                // The copy is a new skill, so a folder, with the files the approval covers.
-                let item = FlowLayout.Item(id: line.id, folder: folder, isSkillFolder: true, in: flowFolder(slug))
-                try writeSkillFiles(skill.files, into: item, flow: slug, by: .user)
-                try write(text, to: item.file, key: key(slug, item.filePath))
-            } else {
-                let item = FlowLayout.Item(id: line.id, folder: folder, isSkillFolder: false, in: flowFolder(slug))
-                try write(text, to: item.file, key: key(slug, item.filePath))
-            }
-            history.noteAuthor(of: text, by: .user, in: history.folder(flow: slug, line: line.id))
+            try writeNew(line, in: slug, by: .user)
         }
         try writeManifest(manifest, flow: slug)
-        // Skills of the copy are folders, as it reads them back.
-        let copied = source.lines.map { line in
-            guard case .skill(var skill) = line.kind else { return line }
-            skill.isFolder = true
-            var copy = line
-            copy.kind = .skill(skill)
-            return copy
-        }
-        known[slug] = Flow(slug: slug, manifest: manifest, lines: copied)
+        known[slug] = Flow(slug: slug, manifest: manifest, lines: source.lines)
         refresh()
         return slug
     }
@@ -84,30 +59,16 @@ extension FileFlowStore {
         if let manifest = try? Data(contentsOf: manifestFile(flow)) {
             try history.keep(manifest, flow: flow, entry: FlowFile.manifestName, fileExtension: "json")
         }
-        // Every file that can be restored, also the ones that never parsed or are not in the order,
-        // at the root and in every other folder: the sets' and those flow.json does not name.
-        let others = visibleItems(in: folder).filter { FilePaths.isFolder($0) && !FlowLayout.isSkillFolder($0) }
         // Also when a step fails part way: the snapshot shows what is left.
         defer { refresh() }
-        for place in [folder] + others {
-            try keepVersionsInHistory(in: place, flow: flow)
+        // Every text that can be restored, also those that never parsed or are not in the order.
+        for item in FlowLayout(folder: folder, agents: agents, reserved: reservedNames).items {
+            guard let old = try? Data(contentsOf: item.file) else { continue }
+            try history.keep(old, flow: flow, entry: item.id)
         }
         try history.keepFlowFolder(folder, flow: flow)
         try changeRequests { $0.drop { $0.change.flow == flow } }
         known[flow] = nil
-    }
-
-    /// Keeps the text of every line file of `folder` and the `SKILL.md` of every skill folder in it
-    /// as a version in the history of `flow`, by id; nothing is moved.
-    private func keepVersionsInHistory(in folder: URL, flow: String) throws(FlowStoreError) {
-        for file in visibleItems(in: folder) where file.pathExtension == FlowFile.lineExtension {
-            guard !FilePaths.isFolder(file), let old = try? Data(contentsOf: file) else { continue }
-            try history.keep(old, flow: flow, entry: file.deletingPathExtension().lastPathComponent)
-        }
-        for skill in visibleItems(in: folder) where FlowLayout.isSkillFolder(skill) {
-            guard let old = try? Data(contentsOf: skillFile(in: skill)) else { continue }
-            try history.keep(old, flow: flow, entry: skill.lastPathComponent)
-        }
     }
 
     func existingFlow(_ slug: String) throws(FlowStoreError) -> Flow {

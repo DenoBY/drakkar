@@ -59,22 +59,6 @@ struct SettingsFlowsPage: View {
             }
             .hidden()
         )
-        .sheet(
-            isPresented: Binding(
-                get: { state.homeItems != nil },
-                set: { if !$0 { state.homeItems = nil } }
-            )
-        ) {
-            AgentHomeSheet(
-                flowName: ui.shownFlow?.name ?? "",
-                homeFolder: flows.dialect.homeFolder,
-                items: state.homeItems ?? [],
-                picked: Bindable(state).homePicked,
-                add: { FlowsPageHead.addPickedHomeItems(model: model, flow: ui.shownFlow) },
-                cancel: { state.homeItems = nil }
-            )
-            .environment(\.settingsFonts, fonts)
-        }
         .onAppear(perform: selectFirstIfNone)
         .onChange(of: ui.shownFlow?.slug) { _, _ in selectFirstIfNone() }
         .onChange(of: ui.shownFlow.map(state.isOpenFileGone) == true, initial: true) { _, isGone in
@@ -83,7 +67,7 @@ struct SettingsFlowsPage: View {
     }
 
     private var isHeadMenuOpen: Bool {
-        [FlowMenu.flow, FlowMenu.imports, FlowMenu.projects].contains(model.openMenu)
+        [FlowMenu.flow, FlowMenu.projects].contains(model.openMenu)
     }
 
     /// A flow shown with nothing selected selects its first row.
@@ -162,26 +146,22 @@ struct SettingsFlowsPage: View {
     }
 
     private func contextItems(of target: FlowContextMenu.Target, in flow: Flow) -> [SettingsMenuItem] {
-        guard case .history(_, let path) = target else {
-            return Self.contextItems(target, in: flow, dialect: flows.dialect)
+        guard case .history(let line, let path) = target else {
+            return Self.contextItems(target, in: flow)
         }
-        return ui.historyItems(file: path == FlowFile.skillFileName ? nil : path)
+        return ui.historyItems(file: FlowsPage.isMainFile(path, of: line) ? nil : path)
     }
 
     /// The items of the menu of `target`: an action is called the same in every menu, with `…` only
     /// where it asks for more.
-    static func contextItems(
-        _ target: FlowContextMenu.Target,
-        in flow: Flow,
-        dialect: any FlowDialect
-    ) -> [SettingsMenuItem] {
+    static func contextItems(_ target: FlowContextMenu.Target, in flow: Flow) -> [SettingsMenuItem] {
         switch target {
         case .line(let id):
             return newFileItems(of: flow.line(id)) + [
                 SettingsMenuItem(
                     id: "rename",
                     label: "Rename",
-                    startsSection: flow.line(id)?.isSkillFolder == true,
+                    startsSection: flow.line(id)?.isFolder == true,
                     icon: .pencil
                 ),
                 SettingsMenuItem(id: "duplicate", label: "Duplicate", key: "⌘D", icon: .copy),
@@ -196,23 +176,18 @@ struct SettingsFlowsPage: View {
                 ),
             ]
         case .set(let id):
-            let name = flow.set(id)?.name ?? ""
+            let name = flow.group(id)?.name ?? ""
             return [
                 SettingsMenuItem(id: "rename", label: "Rename", icon: .pencil),
                 SettingsMenuItem(
                     id: "add",
                     label: "Add to \(name.isEmpty ? "the set" : name)",
                     icon: .plus,
-                    submenu: FlowAddMenu.items(header: nil, product: dialect.product, withSet: false).map { item in
+                    submenu: FlowAddMenu.items(header: nil, withSet: false).map { item in
                         var item = item
                         item.id = addInSetPrefix + item.id
                         return item
                     }
-                ),
-                SettingsMenuItem(
-                    id: "export",
-                    label: "Export as \(dialect.pluginKind)…",
-                    icon: .upload
                 ),
                 SettingsMenuItem(
                     id: "delete",
@@ -231,9 +206,11 @@ struct SettingsFlowsPage: View {
             ]
         case .folder:
             return [newFileItem, SettingsMenuItem(id: "reveal", label: "Reveal in Finder", icon: .reveal)]
-        case .file(_, let path):
-            let isMain = path == FlowFile.skillFileName
-            let note = isMain ? "the skill itself" : nil
+        case .file(let line, let path):
+            let isMain = FlowsPage.isMainFile(path, of: line)
+            let note =
+                isMain
+                ? "the \(flow.line(line).map { FlowsPage.kindLabel(of: $0).lowercased() } ?? "line") itself" : nil
             return [
                 newFileItem,
                 SettingsMenuItem(
@@ -263,9 +240,9 @@ struct SettingsFlowsPage: View {
 
     private static let newFileItem = SettingsMenuItem(id: "newFile", label: "New file", icon: .newFile)
 
-    /// `New file` for a skill folder, the only line with files of its own.
+    /// `New file` for a line with a folder of its own.
     private static func newFileItems(of line: FlowLine?) -> [SettingsMenuItem] {
-        line?.isSkillFolder == true ? [newFileItem] : []
+        line?.isFolder == true ? [newFileItem] : []
     }
 
     private func pickContext(_ id: String, _ menu: FlowContextMenu, in flow: Flow) {
@@ -318,7 +295,6 @@ struct SettingsFlowsPage: View {
         }
         switch id {
         case "rename": ui.renaming = .set(set)
-        case "export": FlowsPageHead.exportSet(set, model: model, flow: flow)
         case "delete": ui.delete(.set(set), in: flow.slug)
         case "deleteAll": state.deletingSet = FlowSetRef(flow: flow.slug, set: set)
         default: break
@@ -328,7 +304,7 @@ struct SettingsFlowsPage: View {
     /// Opens the earlier versions of a file where its menu stood; the row showed the file as its menu opened.
     private func openHistory(ofFile path: String, line: String, at point: CGPoint, in flow: Flow) {
         ui.endEditing()
-        ui.actions.loadHistory(of: line, file: path == FlowFile.skillFileName ? nil : path, in: flow.slug)
+        ui.actions.loadHistory(of: line, file: FlowsPage.isMainFile(path, of: line) ? nil : path, in: flow.slug)
         ui.contextMenu = FlowContextMenu(target: .history(line: line, path: path), point: point)
         model.openMenu = FlowMenu.fileHistory
     }
@@ -353,7 +329,7 @@ struct SettingsFlowsPage: View {
 }
 
 /// The page's head: `Flows` with the flow select and its menu, what the page is for, then notes
-/// about the flow: an import or export, broken files.
+/// about the flow: a change that failed, broken files.
 private struct FlowsPageHead: View {
     var model: SettingsModel
     var ui: FlowsPageUI
@@ -362,7 +338,6 @@ private struct FlowsPageHead: View {
 
     private var flows: FlowsStore { model.app.flows }
     private var state: FlowsPageState { model.flowsPage }
-    private static let log = DrakkarLog(.flows)
 
     var body: some View {
         VStack(alignment: .leading, spacing: DesignTokens.Space.s4) {
@@ -415,9 +390,6 @@ private struct FlowsPageHead: View {
                 leadingSlot: true,
                 pick: pickFlowItem
             )
-        }
-        .settingsMenu(isOpen: isOpen(FlowMenu.imports), alignment: .topTrailing, below: DesignTokens.Size.control) {
-            SettingsMenu(items: importItems, width: FlowsSettingsMetrics.importMenuWidth, pick: importFrom)
         }
         .settingsMenu(isOpen: isOpen(FlowMenu.projects), alignment: .topTrailing, below: DesignTokens.Size.control) {
             if let flow {
@@ -484,14 +456,6 @@ private struct FlowsPageHead: View {
             )
         }
         items.append(SettingsMenuItem(id: "new", label: "New flow", startsSection: true, icon: .plus))
-        items.append(
-            SettingsMenuItem(
-                id: "import",
-                label: "Import…",
-                note: "plugin, \(flows.dialect.homeFolder)",
-                icon: .update
-            )
-        )
         guard let flow else { return items }
         items += [
             SettingsMenuItem(id: "head", label: flow.name, startsSection: true, isHeader: true),
@@ -509,7 +473,6 @@ private struct FlowsPageHead: View {
                 isEnabled: !isDefault,
                 icon: .star
             ),
-            SettingsMenuItem(id: "export", label: "Export as \(flows.dialect.pluginKind)…", icon: .upload),
             SettingsMenuItem(
                 id: "delete",
                 label: isDefault ? "Delete" : "Delete…",
@@ -532,7 +495,6 @@ private struct FlowsPageHead: View {
         }
         switch id {
         case "new": newFlow()
-        case "import": model.openMenu = FlowMenu.imports
         default: if let flow { act(id, on: flow) }
         }
     }
@@ -553,8 +515,6 @@ private struct FlowsPageHead: View {
             }
         case "default":
             Task { [flows] in await flows.setDefaultFlow(flow.slug) }
-        case "export":
-            exportFlow(flow)
         case "delete":
             state.deletingFlow = flow.slug
         default:
@@ -602,154 +562,6 @@ private struct FlowsPageHead: View {
                 }
             }
             .font(fonts.small)
-        }
-    }
-
-    // MARK: - Import and Export
-
-    private var importItems: [SettingsMenuItem] {
-        let dialect = flows.dialect
-        return [
-            SettingsMenuItem(
-                id: "folder",
-                label: "\(dialect.pluginKind) from a folder…",
-                note: "Added to this flow as it is; its lines are read only here.",
-                noteBelow: true
-            ),
-            SettingsMenuItem(
-                id: "git",
-                label: "\(dialect.pluginKind) from git…",
-                note: "A repository URL or owner/repo; Update pulls it again.",
-                noteBelow: true
-            ),
-            SettingsMenuItem(
-                id: "home",
-                label: "Agents and skills from \(dialect.homeFolder)…",
-                note: "Pick which become roles and skills here; the originals stay.",
-                noteBelow: true
-            ),
-        ]
-    }
-
-    private func importFrom(_ id: String) {
-        model.openMenu = nil
-        state.importNote = nil
-        guard let flow else { return }
-        let slug = flow.slug
-        switch id {
-        case "folder":
-            let panel = NSOpenPanel()
-            panel.canChooseDirectories = true
-            panel.canChooseFiles = false
-            panel.allowsMultipleSelection = false
-            panel.directoryURL = FinderPaths.panelStart(nil)
-            panel.prompt = "Import"
-            panel.message = "A \(flows.dialect.pluginKind): a folder with \(flows.dialect.pluginManifest)"
-            guard panel.runModal() == .OK, let folder = panel.url else { return }
-            model.flowDialogs.stagePlugin(in: slug) { [flows] in try await flows.stagePlugin(folder: folder) }
-        case "git":
-            state.gitSource = ""
-            state.gitImportFlow = slug
-        case "home":
-            Task { [state, flows] in
-                let items = await flows.homeItems()
-                guard !items.isEmpty else {
-                    state.importNote = .init(
-                        flow: slug,
-                        text: "Nothing in \(flows.dialect.homeFolder)/agents, skills or commands.",
-                        isProblem: false
-                    )
-                    return
-                }
-                state.homePicked = []
-                state.homeItems = items
-            }
-        default:
-            break
-        }
-    }
-
-    /// Copies the picked agents and skills of the agent's home folder into `flow`.
-    static func addPickedHomeItems(model: SettingsModel, flow: Flow?) {
-        let state = model.flowsPage
-        let picked = (state.homeItems ?? []).filter { state.homePicked.contains($0.id) }
-        state.homeItems = nil
-        guard !picked.isEmpty, let slug = flow?.slug else { return }
-        Task { [flows = model.app.flows] in
-            do {
-                try await flows.add(picked, to: slug)
-                state.importNote = .init(
-                    flow: slug,
-                    text: "Added \(picked.count) from \(flows.dialect.homeFolder); the originals stay as they are.",
-                    isProblem: false
-                )
-            } catch {
-                log.error("Flow import failed", error: error)
-                state.importNote = .init(
-                    flow: slug,
-                    text: FlowsPage.importProblem(error, action: "add", dialect: flows.dialect),
-                    isProblem: true
-                )
-            }
-        }
-    }
-
-    private func exportFlow(_ flow: Flow) {
-        let panel = NSSavePanel()
-        panel.nameFieldStringValue = flow.slug
-        panel.canCreateDirectories = true
-        panel.directoryURL = FinderPaths.panelStart(nil)
-        panel.prompt = "Export"
-        panel.message = "A \(flows.dialect.pluginKind) folder that works without Drakkar"
-        guard panel.runModal() == .OK, let folder = panel.url else { return }
-        let slug = flow.slug
-        Task { [state, flows] in
-            do {
-                try await flows.export(slug, to: folder)
-                state.importNote = .init(
-                    flow: slug,
-                    text: "Exported to \(folder.path(percentEncoded: false)).",
-                    isProblem: false
-                )
-            } catch {
-                Self.log.error("Flow export failed", error: error)
-                state.importNote = .init(
-                    flow: slug,
-                    text: FlowsPage.importProblem(error, action: "export", dialect: flows.dialect),
-                    isProblem: true
-                )
-            }
-        }
-    }
-
-    /// Export as plugin… of set `id`: its lines that are on and allowed, in a folder the user picks.
-    static func exportSet(_ id: String, model: SettingsModel, flow: Flow) {
-        guard let set = flow.set(id) else { return }
-        let panel = NSSavePanel()
-        panel.nameFieldStringValue = set.id
-        panel.canCreateDirectories = true
-        panel.directoryURL = FinderPaths.panelStart(nil)
-        panel.prompt = "Export"
-        panel.message = "“\(set.name)” as a \(model.app.flows.dialect.pluginKind) folder that works without Drakkar"
-        guard panel.runModal() == .OK, let folder = panel.url else { return }
-        let slug = flow.slug
-        let state = model.flowsPage
-        Task { [flows = model.app.flows] in
-            do {
-                try await flows.export(set: set.id, in: slug, to: folder)
-                state.importNote = .init(
-                    flow: slug,
-                    text: "Exported \(set.name) to \(folder.path(percentEncoded: false)).",
-                    isProblem: false
-                )
-            } catch {
-                log.error("Set export failed", error: error)
-                state.importNote = .init(
-                    flow: slug,
-                    text: FlowsPage.importProblem(error, action: "export", dialect: flows.dialect),
-                    isProblem: true
-                )
-            }
         }
     }
 }

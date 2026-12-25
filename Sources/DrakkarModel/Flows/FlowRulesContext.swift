@@ -16,22 +16,24 @@ package struct FlowRulesContext: Sendable, Hashable {
     /// Characters of rules left out to keep within the limit; 0 when nothing was cut.
     package var omitted: Int
 
-    /// Builds the block of the enabled `rule` lines of `flow`, in the flow's order, ending with
-    /// ``toolsLine``; a flow with enabled lines but no rule gets ``toolsLine`` alone, a flow with no
-    /// enabled line gets `nil`: the agent then works as it does without Drakkar.
+    /// Builds the block of the enabled rules of `flow` for `agent`, in the flow's order, ending with ``toolsLine``; a
+    /// flow with lines on for it but no rule gets ``toolsLine`` alone, a flow with none gets `nil`: the agent then works
+    /// as it does without Drakkar.
     ///
     /// - Parameters:
     ///   - flow: The project's flow.
+    ///   - agent: The agent whose session starts.
     ///   - limit: The longest text the agent takes (`FlowDialect.rulesLimit`); rules past it are cut
     ///     at a line break with a note saying so.
-    package init?(flow: Flow, limit: Int) {
-        guard flow.lines.contains(where: \.enabled) else { return nil }
-        let rules: [String] = flow.lines.compactMap { line in
-            guard line.enabled, case .rule(let text) = line.kind else { return nil }
-            let body = text.trimming(.whitespacesAndNewlines)
+    package init?(flow: Flow, agent: AgentKind, limit: Int) {
+        let lines = flow.working(for: agent)
+        guard !lines.isEmpty else { return nil }
+        let rules: [String] = lines.compactMap { line in
+            guard line.kind == .rule else { return nil }
+            let body = line.text.trimming(.whitespacesAndNewlines)
             guard !body.isEmpty else { return nil }
             let title = line.title.trimming(.whitespacesAndNewlines)
-            return "## \(title.isEmpty ? line.id : title)\n\(body)"
+            return "## \(title.isEmpty ? line.place.name : title)\n\(body)"
         }
         let ending = "\n\n" + Self.toolsLine
         guard !rules.isEmpty else {

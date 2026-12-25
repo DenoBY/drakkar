@@ -579,8 +579,8 @@ struct AutomationGeneralFields: View {
     private static let agentDefaultModel = ""
 
     private var modelOptions: [SettingsOption] {
-        var options = [FlowRole.Model.opus, .sonnet, .haiku].map {
-            SettingsOption(id: $0.rawValue, label: FlowsPage.modelName($0))
+        var options = [AgentModelChoice.opus, .sonnet, .haiku].map {
+            SettingsOption(id: $0.rawValue, label: $0.label)
         }
         if let model = automation.model {
             if !options.contains(where: { $0.id == model }) { options.append(SettingsOption(id: model, label: model)) }

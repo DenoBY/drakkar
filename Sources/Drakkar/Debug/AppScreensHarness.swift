@@ -24,19 +24,16 @@ import Foundation
 /// settings-search (the query in
 /// `DRAKKAR_HARNESS_QUERY`, `font` without it),
 /// settings-flows (Mine, the default);
-/// over Strict review: settings-flows-skill (its release-notes skill, SKILL.md open), -skill-file (its
-/// scripts/collect.sh open), -role (Worker), -command (Worker's "when it finishes"), -finish (the
-/// Reviewer's check before finishing), -check (swift test, waiting for Allow), -check-tool (the plan
-/// check before approval), -when (that check's When menu), -hook (PreCompact; -event: its Event menu), -sets (the Swift set),
-/// -set-off (that set off, a line of it selected), -plugin (team-conventions), -plugin-allow (its update
-/// waiting for Allow, expanded), -plugin-item (its commits skill), -unread (its copy with a broken
-/// `plugin.json`), -menu (the flow menu), -add (+ Add with a line of the set selected), -projects
+/// over Strict review: settings-flows-skill (its release-notes skill), -skill-file (its
+/// scripts/collect.sh open), -subagent (Worker), -hook (swift test, waiting for Allow), -lost (the plan check that came
+/// over off), -sets (the Swift set), -set-off (that set off, a line of it selected), -menu (the flow menu), -add (+ Add
+/// with a line of the set selected), -projects
 /// (Projects…), -history (History, no earlier versions), -line-menu, -set-menu, -file-menu (the
 /// right-click menus of the plan check, the Swift set and the collect.sh tab), -undo (after
 /// collect.sh was deleted), -rename-line (the release-notes skill's name typed in, its key hint under it);
 /// settings-connections and its states (``ConnectionsHarnessFixture``);
 /// settings-flows-delete,
-/// -delete-set, -rename, -git, -allow (the Flows dialogs over Strict review). A file deleted goes to
+/// -delete-set, -rename (the Flows dialogs over Strict review). A file deleted goes to
 /// a Trash inside the harness's folder.
 /// settings-automations (Morning logs, General; the page's sample automations in
 /// `AutomationsHarnessFixture`), -skill, -skill-file, -file-menu, -data, -run-first, -run-after, -folder, -rename,
@@ -169,9 +166,9 @@ final class AppScreensHarness {
                 flowStore: FileFlowStore(
                     folder: folder,
                     watcher: watcher,
+                    oldFlows: ClaudeOldFlows(),
                     trash: FileFlowStore.trash(into: url.appending(path: "Trash", directoryHint: .isDirectory))
                 ),
-                flowImports: FlowPluginImporter(folder: folder, git: git, claudeHome: homes.claude.root),
                 preferences: HostProjectPreferences(client: thisMac.client),
                 commandLines: DarwinProcessTable(),
                 leftBehind: HostWorktrees(client: thisMac.client),
@@ -211,14 +208,6 @@ final class AppScreensHarness {
 
     private var flowsFolder: URL { folder.file(FileFlowStore.folderName) }
 
-    private var pluginCopy: FlowsHarnessFixture.PluginCopy {
-        switch state {
-        case "settings-flows-unread": .broken
-        case "settings-flows-plugin-allow": .updated
-        default: .allowed
-        }
-    }
-
     func shown() -> Self {
         writeFixture()
         Task { await build() }
@@ -240,7 +229,7 @@ final class AppScreensHarness {
                         : #"{"onStart":"welcome",\#(size)}"#).utf8
         )
         if state.hasPrefix("settings-flows") {
-            FlowsHarnessFixture.write(into: flowsFolder, plugin: pluginCopy)
+            FlowsHarnessFixture.write(into: flowsFolder)
         }
         manager.createFile(atPath: folder.file("settings.json").path(percentEncoded: false), contents: settings)
         guard !state.hasPrefix("firstrun") else { return }
@@ -411,13 +400,10 @@ final class AppScreensHarness {
             }
         }
         if state.hasPrefix("settings-flows") {
-            await FlowsHarnessFixture.settle(store, projects: projects, plugin: pluginCopy)
+            await FlowsHarnessFixture.settle(store, projects: projects)
         }
         if state == "settings-flows-set-off" {
             await turnSwiftOff()
-        }
-        if state == "settings-flows-event" {
-            await hookAnEventShownWithoutScrolling()
         }
         if state == "settings-automations-folder" {
             let shop = folder.url.appending(path: "Projects/shop", directoryHint: .isDirectory)
@@ -498,21 +484,21 @@ final class AppScreensHarness {
     /// revert and no Undo.
     private func showFlowNotices(in window: NSWindow?) {
         let source = NoticeSource(projectName: "drakkar", tabTitle: "fix-reattach", agent: .claude)
-        func request(_ line: String, _ title: String, isWhole: Bool = false) -> AgentRequestNotice {
+        func request(_ line: String, _ title: String) -> AgentRequestNotice {
             AgentRequestNotice(
                 id: UUID(),
                 subject: .flowLine(FlowLineRef(flow: "strict-review", line: line)),
                 agent: .claude,
                 title: title,
                 place: "claude in drakkar · fix-reattach",
-                isWhole: isWhole
+                isWhole: false
             )
         }
-        var problem = request("lint", "Couldn’t allow: it changed since it was shown")
+        var problem = request("claude/hooks/lint", "Couldn’t allow: it changed since it was shown")
         problem.isProblem = true
         let notices = [
-            request("tests", "claude wants to add a check · swift test", isWhole: true),
-            request("reviewer", "claude wants to change a role · Reviewer"),
+            request(FlowsHarnessFixture.tests, "claude wants to add a hook · Run swift test"),
+            request("claude/agents/reviewer.md", "claude wants to change a subagent · Reviewer"),
             problem,
         ]
         showHeld(notices.map { .agentRequest($0) }, from: source)
@@ -529,25 +515,15 @@ final class AppScreensHarness {
         center.hold(.welcome)
     }
 
-    private func hookAnEventShownWithoutScrolling() async {
-        let flows = store.flows
-        guard var line = flows.flow("strict-review")?.line("precompact"), case .rawHook(var hook) = line.kind else {
-            return
-        }
-        hook.event = "PreToolUse"
-        line.kind = .rawHook(hook)
-        try? await flows.saveLine(line, in: "strict-review", approvedByUser: true)
-    }
-
     /// The Swift set of Strict review off, and its swift format line too.
     private func turnSwiftOff() async {
         let flows = store.flows
-        guard var set = flows.flow("strict-review")?.set("swift"),
-            var format = flows.flow("strict-review")?.line("format")
+        guard var set = flows.flow("strict-review")?.group("swift"),
+            var format = flows.flow("strict-review")?.line(FlowsHarnessFixture.format)
         else { return }
         set.enabled = false
         format.enabled = false
-        try? await flows.saveSet(set, in: "strict-review")
+        try? await flows.saveGroup(set, in: "strict-review")
         try? await flows.saveLine(format, in: "strict-review", approvedByUser: true)
     }
 
@@ -560,38 +536,34 @@ final class AppScreensHarness {
         var rowMenu: String?
     }
 
+    private static let collect = FlowSelection.file(line: FlowsHarnessFixture.releaseNotes, path: "scripts/collect.sh")
+
     private static let flowsShots: [String: FlowsShot] = [
-        "settings-flows-skill": FlowsShot(selection: .line("release-notes")),
-        "settings-flows-skill-file": FlowsShot(selection: .file(line: "release-notes", path: "scripts/collect.sh")),
-        "settings-flows-role": FlowsShot(selection: .line("worker")),
-        "settings-flows-command": FlowsShot(selection: .line("worker-done")),
-        "settings-flows-finish": FlowsShot(selection: .line("review")),
-        "settings-flows-check": FlowsShot(selection: .line("tests")),
-        "settings-flows-check-tool": FlowsShot(selection: .line("plan-gate")),
-        "settings-flows-when": FlowsShot(selection: .line("plan-gate"), menu: "flows.select.when"),
-        "settings-flows-hook": FlowsShot(selection: .line("precompact")),
-        "settings-flows-event": FlowsShot(selection: .line("precompact"), menu: "flows.select.event"),
+        "settings-flows-skill": FlowsShot(selection: .line(FlowsHarnessFixture.releaseNotes)),
+        "settings-flows-skill-file": FlowsShot(selection: collect),
+        "settings-flows-subagent": FlowsShot(selection: .line(FlowsHarnessFixture.worker)),
+        "settings-flows-hook": FlowsShot(selection: .line(FlowsHarnessFixture.tests)),
+        "settings-flows-lost": FlowsShot(selection: .line(FlowsHarnessFixture.planGate)),
         "settings-flows-sets": FlowsShot(selection: .set("swift")),
-        "settings-flows-set-off": FlowsShot(selection: .line("swift")),
-        "settings-flows-plugin": FlowsShot(selection: .plugin("team")),
-        "settings-flows-plugin-allow": FlowsShot(selection: .plugin("team")),
-        "settings-flows-plugin-item": FlowsShot(selection: .pluginItem(plugin: "team", item: "skill:commits")),
-        "settings-flows-unread": FlowsShot(selection: .plugin("team")),
-        "settings-flows-menu": FlowsShot(selection: .line("release-notes"), menu: "flows.flow"),
-        "settings-flows-add": FlowsShot(selection: .line("swift"), menu: "flows.add"),
-        "settings-flows-projects": FlowsShot(selection: .line("release-notes"), menu: "flows.projects"),
-        "settings-flows-history": FlowsShot(selection: .line("release-notes"), menu: "flows.history"),
+        "settings-flows-set-off": FlowsShot(selection: .line(FlowsHarnessFixture.swiftStyle)),
+        "settings-flows-menu": FlowsShot(selection: .line(FlowsHarnessFixture.releaseNotes), menu: "flows.flow"),
+        "settings-flows-add": FlowsShot(selection: .line(FlowsHarnessFixture.swiftStyle), menu: "flows.add"),
+        "settings-flows-projects": FlowsShot(
+            selection: .line(FlowsHarnessFixture.releaseNotes),
+            menu: "flows.projects"
+        ),
+        "settings-flows-history": FlowsShot(selection: .line(FlowsHarnessFixture.releaseNotes), menu: "flows.history"),
         "settings-flows-line-menu": FlowsShot(
-            selection: .line("plan-gate"),
+            selection: .line(FlowsHarnessFixture.planGate),
             rowMenu: "Menu for Plan check before approval"
         ),
         "settings-flows-set-menu": FlowsShot(selection: .set("swift"), rowMenu: "Menu for Swift"),
         "settings-flows-file-menu": FlowsShot(
-            selection: .file(line: "release-notes", path: "scripts/collect.sh"),
+            selection: collect,
             rowMenu: "Menu for scripts/collect.sh"
         ),
-        "settings-flows-undo": FlowsShot(selection: .file(line: "release-notes", path: "scripts/collect.sh")),
-        "settings-flows-rename-line": FlowsShot(selection: .line("release-notes")),
+        "settings-flows-undo": FlowsShot(selection: collect),
+        "settings-flows-rename-line": FlowsShot(selection: .line(FlowsHarnessFixture.releaseNotes)),
     ]
 
     /// Settings › Flows in the state named, the flows of ``FlowsHarnessFixture``.
@@ -602,10 +574,6 @@ final class AppScreensHarness {
         guard let shot = Self.flowsShots[state] else {
             showFlowsDialog()
             return
-        }
-        if state == "settings-flows-plugin-allow" {
-            // Shown from one of its entries, the plugin stays expanded once it is selected.
-            page.show(.pluginItem(plugin: "team", item: "skill:commits"), in: "strict-review")
         }
         page.show(shot.selection, in: "strict-review")
         model.openMenu = shot.menu
@@ -674,10 +642,10 @@ final class AppScreensHarness {
 
     /// A Flows dialog over Strict review, for the dialog states.
     private func showFlowsDialog() {
-        let dialogs = ["delete", "delete-set", "rename", "git", "allow"].map { "settings-flows-" + $0 }
+        let dialogs = ["delete", "delete-set", "rename"].map { "settings-flows-" + $0 }
         guard dialogs.contains(state) else { return }
         let model = screens.settingsModel
-        model.flowsPage.show(.line("release-notes"), in: "strict-review")
+        model.flowsPage.show(.line(FlowsHarnessFixture.releaseNotes), in: "strict-review")
         switch state {
         case "settings-flows-delete":
             model.flowsPage.deletingFlow = "strict-review"
@@ -686,18 +654,6 @@ final class AppScreensHarness {
         case "settings-flows-rename":
             model.flowsPage.newName = "Strict review"
             model.flowsPage.renamingFlow = "strict-review"
-        case "settings-flows-git":
-            model.flowsPage.gitImportFlow = "strict-review"
-        case "settings-flows-allow":
-            // The plugin copy is read once the flows are up.
-            Task { @MainActor in
-                try? await Task.sleep(for: .seconds(1))
-                let flows = self.store.flows
-                guard let flow = flows.flow("strict-review"),
-                    let plugin = flows.pluginStatuses(of: flow)["team"]?.plugin
-                else { return }
-                model.flowsPage.ask(FlowPluginQuestion(flow: flow.slug, plugin: plugin))
-            }
         default:
             break
         }

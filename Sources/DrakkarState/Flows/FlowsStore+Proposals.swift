@@ -51,7 +51,7 @@ extension FlowsStore {
     /// refusals, and shown as a notice.
     ///
     /// Every change of a line waits for the user's answer (``AgentRequest``). Only what changes nothing an agent does is
-    /// made at once, with Undo: a flow or set created empty, copied for no project, or renamed.
+    /// made at once, with Undo: a flow or group created empty, copied for no project, or renamed.
     ///
     /// - Returns: What it did, which the agent's answer tells.
     /// - Throws: `FlowProposalRefusal` when the flow tools or the flows refuse it now.
@@ -60,15 +60,17 @@ extension FlowsStore {
         async throws(FlowProposalRefusal) -> AppliedFlowChange
     {
         switch change {
-        case .saveLine(let slug, let line):
+        case .saveFile(let slug, let file):
             try check(slug, in: scope)
-            return try await saveLine(line, in: slug, by: author)
-        case .deleteLine(let slug, let id):
+            return try await save(file, in: slug, by: author)
+        case .deleteFile(let slug, let path):
             try check(slug, in: scope)
-            return try await deleteLine(id, in: slug, by: author)
-        case .saveSet(let slug, let set):
+            return try await delete(path, in: slug, by: author)
+        case .saveGroup(let slug, let group):
             try check(slug, in: scope)
-            return try await saveSet(set, in: slug, by: author)
+            return try await saveGroup(group, in: slug, by: author)
+        case .outdated:
+            throw FlowProposalRefusal("it was made for the format of an older Drakkar, so the agent has to ask again")
         case .createFlow(let name):
             if case .project(_, let own?) = scope {
                 let answer = FlowToolAnswers.hasOwnFlow(flow(own)?.name ?? own)
@@ -89,20 +91,65 @@ extension FlowsStore {
         try scope.check(slug, named: flow(slug)?.name ?? slug, shared: sharedFlows)
     }
 
-    private func saveLine(_ proposed: FlowLine, in slug: String, by author: FlowChangeAuthor)
+    /// What the flow tools check by, over the flows as they are now.
+    private var toolChecks: FlowToolAnswers {
+        FlowToolAnswers(
+            flows: flows,
+            defaultFlow: defaultFlow,
+            projectFlow: nil,
+            inScratch: true,
+            awaiting: awaitingApproval,
+            reserved: reservedNames,
+            agents: agents,
+            loading: loading,
+            chosenBy: nil,
+            requests: Array(requests.values),
+            fold: { $0 }
+        )
+    }
+
+    private func save(_ file: FlowFileArguments, in slug: String, by author: FlowChangeAuthor)
         async throws(FlowProposalRefusal) -> AppliedFlowChange
     {
-        let line = try Self.read(proposed, reserved: reservedNames)
-        let existing = try flow(named: slug).line(line.id)
-        try Self.check(line, replacing: existing)
+        let flow = try flow(named: slug)
+        let line = try refusing { () throws(FlowToolArgumentError) in try toolChecks.line(file, in: flow).line }
+        guard let existing = flow.line(line.id) else {
+            let change = FlowLineChange(flow: slug, line: line.id, kind: .add(line))
+            try await ask(change, over: line, author)
+            return .answered(FlowToolAnswers.lineAdded(flow: slug, line: line.id, created: true))
+        }
+        return try await ask(for: line, inPlaceOf: existing, in: slug, by: author)
+    }
+
+    private func delete(_ path: String, in slug: String, by author: FlowChangeAuthor)
+        async throws(FlowProposalRefusal) -> AppliedFlowChange
+    {
+        let flow = try flow(named: slug)
+        let (line, left) = try refusing { () throws(FlowToolArgumentError) in
+            try toolChecks.deletion(of: path, in: flow)
+        }
+        guard let existing = flow.line(line.id) else {
+            throw FlowProposalRefusal("no line \(path)", failure: .noSuchLine(flow: slug, line: path))
+        }
+        if let left { return try await ask(for: left, inPlaceOf: existing, in: slug, by: author) }
+        if let pending = request(about: line.id, in: slug), pending.change.isAddition {
+            try await perform { () throws(FlowStoreError) in try await decline(pending) }
+            return .answered(FlowToolAnswers.lineDeleted(flow: slug, line: line.id))
+        }
+        try await ask(FlowLineChange(flow: slug, line: line.id, kind: .delete), over: existing, author)
+        return .answered(FlowToolAnswers.lineAsked(flow: slug, line: line.id))
+    }
+
+    /// Asks for `line` in place of `existing`: a line the user has not allowed yet is asked for anew, whole; one that is
+    /// as it was asks for nothing, and what waited for it goes.
+    private func ask(for line: FlowLine, inPlaceOf existing: FlowLine, in slug: String, by author: FlowChangeAuthor)
+        async throws(FlowProposalRefusal) -> AppliedFlowChange
+    {
         let pending = request(about: line.id, in: slug)
-        guard let existing, pending?.change.isAddition != true else {
+        if pending?.change.isAddition == true {
             guard line != existing else { return .answered(FlowToolAnswers.unchanged(flow: slug, "line", line.id)) }
-            let isWhole = try await ask(FlowLineChange(flow: slug, line: line.id, kind: .add(line)), over: line, author)
-            let created = existing == nil
-            return .answered(
-                FlowToolAnswers.lineAdded(flow: slug, line: line.id, created: created, allowOnNotice: isWhole)
-            )
+            try await ask(FlowLineChange(flow: slug, line: line.id, kind: .add(line)), over: line, author)
+            return .answered(FlowToolAnswers.lineAdded(flow: slug, line: line.id, created: false))
         }
         guard line != existing else {
             if let pending {
@@ -110,38 +157,32 @@ extension FlowsStore {
             }
             return .answered(FlowToolAnswers.unchanged(flow: slug, "line", line.id))
         }
-        try await ask(.saving(line, in: slug), over: existing, author)
+        let edit = FlowLineEdit(from: existing, to: line)
+        try await ask(FlowLineChange(flow: slug, line: line.id, kind: .save(edit)), over: existing, author)
         return .answered(FlowToolAnswers.lineAsked(flow: slug, line: line.id))
     }
 
-    private func deleteLine(_ id: String, in slug: String, by author: FlowChangeAuthor)
-        async throws(FlowProposalRefusal) -> AppliedFlowChange
+    /// Runs a check of the flow tools, what it refuses told to the agent in its words.
+    private func refusing<Result>(_ check: () throws(FlowToolArgumentError) -> Result) throws(FlowProposalRefusal)
+        -> Result
     {
-        guard let line = try flow(named: slug).line(id) else {
-            throw FlowProposalRefusal("no line \(id)", failure: .noSuchLine(flow: slug, line: id))
+        do {
+            return try check()
+        } catch {
+            throw FlowProposalRefusal("the flow tools refuse it", answer: error.message)
         }
-        if let pending = request(about: id, in: slug), pending.change.isAddition {
-            try await perform { () throws(FlowStoreError) in try await decline(pending) }
-            return .answered(FlowToolAnswers.lineDeleted(flow: slug, line: id))
-        }
-        try await ask(FlowLineChange(flow: slug, line: id, kind: .delete), over: line, author)
-        return .answered(FlowToolAnswers.lineAsked(flow: slug, line: id))
     }
 
     /// Keeps `change` of `line` for the user's answer and shows it, unless the same change waits already.
-    ///
-    /// - Returns: Whether the notice offers Allow.
-    @discardableResult
     private func ask(_ change: FlowLineChange, over line: FlowLine, _ author: FlowChangeAuthor)
-        async throws(FlowProposalRefusal) -> Bool
+        async throws(FlowProposalRefusal)
     {
         let shown = change.proposed(over: line) ?? line
         let title = requestText(change, over: line).title(
             by: author.agent,
-            of: FlowChangeText.subject(of: shown, loading: loading)
+            of: FlowChangeText.name(of: shown)
         )
-        let isWhole = change.isAddition && FlowChangeText.showsAllItRuns(shown, title: title)
-        guard request(about: change.line, in: change.flow)?.change != change else { return isWhole }
+        guard request(about: change.line, in: change.flow)?.change != change else { return }
         let machine: String? = if case .server(let name) = author.host { name } else { nil }
         let origin = app?.requestOrigin(of: author.agent, agentID: author.agentID, machine: machine)
         let request = FlowRequest(
@@ -149,14 +190,14 @@ extension FlowsStore {
             change
         )
         try await perform { () throws(FlowStoreError) in try await ask(request) }
-        guard let app, let origin else { return isWhole }
+        guard let app, let origin else { return }
         let notice = AgentRequestNotice(
             id: request.id,
             subject: .flowLine(change.subject),
             agent: author.agent,
             title: title,
             place: origin.words(of: author.agent),
-            isWhole: isWhole,
+            isWhole: false,
             machine: origin.machine
         )
         app.noticeCenter.post(
@@ -165,23 +206,22 @@ extension FlowsStore {
             from: origin.source,
             in: origin.window
         )
-        return isWhole
     }
 
-    private func saveSet(_ set: FlowSet, in slug: String, by author: FlowChangeAuthor)
+    private func saveGroup(_ group: FlowGroup, in slug: String, by author: FlowChangeAuthor)
         async throws(FlowProposalRefusal) -> AppliedFlowChange
     {
         let flow = try flow(named: slug)
-        let existing = flow.set(set.id)
-        try Self.check(set, replacing: existing, in: flow)
-        guard set != existing else { return .answered(FlowToolAnswers.unchanged(flow: slug, "set", set.id)) }
+        let existing = flow.group(group.id)
+        try Self.check(group, replacing: existing, in: flow)
+        guard group != existing else { return .answered(FlowToolAnswers.unchanged(flow: slug, "group", group.id)) }
         try await perform { () throws(FlowStoreError) in
-            try await saveSet(set, in: slug, changedBy: .agent(author.agent))
+            try await saveGroup(group, in: slug, changedBy: .agent(author.agent))
         }
-        let undo = remember(.set(flow: slug, id: set.id, previous: existing, written: set), by: author.agent)
-        let title = FlowChangeText.setTitle(set, previous: existing, agent: author.agent)
+        let undo = remember(.group(flow: slug, id: group.id, previous: existing, written: group), by: author.agent)
+        let title = FlowChangeText.groupTitle(group, previous: existing, agent: author.agent)
         notify(title, by: author, flow: slug, undo: undo)
-        return .answered(FlowToolAnswers.setSaved(flow: slug, set: set, created: existing == nil))
+        return .answered(FlowToolAnswers.groupSaved(flow: slug, group: group, created: existing == nil))
     }
 
     /// Creates the flow `name`, a copy of the flow `source` when there is one; a new flow of an agent of a project
@@ -285,30 +325,17 @@ extension FlowsStore {
         }
     }
 
-    /// Refuses a line the flow tools would not write: a plugin line, which only the user imports.
-    private static func check(_ line: FlowLine, replacing existing: FlowLine?) throws(FlowProposalRefusal) {
-        if case .plugin = line.kind { throw FlowProposalRefusal("a plugin line") }
-        if case .plugin = existing?.kind { throw FlowProposalRefusal("a plugin line") }
-    }
-
-    /// The line as its own file reads back, the checks of a line written by hand passed, as the flow tools write it.
-    private static func read(_ line: FlowLine, reserved: [String]) throws(FlowProposalRefusal) -> FlowLine {
-        do {
-            return try FlowFile.parseLine(FlowFile.serialize(line), id: line.id, reserved: reserved)
-        } catch {
-            throw FlowProposalRefusal("a line that is not one of a flow's files: \(ErrorText.of(error))")
-        }
-    }
-
-    /// Refuses a set the flow tools would not write: one turned on or off, which only the user does, and a new set
+    /// Refuses a group the flow tools would not write: one turned on or off, which only the user does, and a new group
     /// with an id lines already name, which would wake them.
-    private static func check(_ set: FlowSet, replacing existing: FlowSet?, in flow: Flow) throws(FlowProposalRefusal) {
+    private static func check(_ group: FlowGroup, replacing existing: FlowGroup?, in flow: Flow)
+        throws(FlowProposalRefusal)
+    {
         if let existing {
-            if set.enabled != existing.enabled {
-                throw FlowProposalRefusal("a set turned on or off", answer: FlowToolAnswers.setSwitch)
+            if group.enabled != existing.enabled {
+                throw FlowProposalRefusal("a group turned on or off", answer: FlowToolAnswers.groupSwitch)
             }
-        } else if flow.lines.contains(where: { $0.set == set.id }) {
-            throw FlowProposalRefusal("a new set lines already name")
+        } else if flow.lines.contains(where: { $0.group == group.id }) {
+            throw FlowProposalRefusal("a new group lines already name")
         }
     }
 
@@ -378,7 +405,7 @@ struct FlowChangeAuthor {
 
 /// What an agent's change of the flows did, which its answer tells.
 enum AppliedFlowChange {
-    /// A line or set saved, a line removed, or nothing changed as the flow is that way already: the answer.
+    /// A line or group saved, a line removed, or nothing changed as the flow is that way already: the answer.
     case answered(JSONValue)
     /// The flow `slug` made or renamed by `action`, named `name` as the flows keep it.
     case flow(FlowSaveArguments.Action, slug: String, name: String)

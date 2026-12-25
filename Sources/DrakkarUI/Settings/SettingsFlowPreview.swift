@@ -55,14 +55,14 @@ struct FlowCodePreview {
 extension FlowCodePreview {
     /// The preview of a line's own text; `nil` for a line that has none.
     ///
-    /// A rule's and a role's text has no folder: no file or picture is reached from it.
+    /// A rule's and a subagent's text has no folder: no file or picture is reached from it.
     ///
     /// - Parameters:
     ///   - line: The line.
     ///   - address: Where its editor writes, which keeps its mode.
     ///   - modes: The page's modes.
     ///   - cycleKeys: The shortcut that cycles the modes.
-    ///   - openFile: Opens a file of a skill's folder by its path in the folder.
+    ///   - openFile: Opens a file of the line's folder by its path in it.
     /// - Returns: The preview.
     static func line(
         _ line: FlowLine,
@@ -73,25 +73,25 @@ extension FlowCodePreview {
     ) -> FlowCodePreview? {
         guard FlowsPage.hasMarkdownPreview(line) else { return nil }
         var preview = FlowCodePreview(modes: modes, key: FlowsPageState.editorModeKey(address), cycleKeys: cycleKeys)
-        if case .skill(let skill) = line.kind, skill.isFolder {
-            preview.openIn(skill, at: FlowFile.skillFileName, openFile: openFile)
-        }
+        // The rule has no header; the others' tells the agent when to use them, which the page would run together.
+        preview.hidesHeader = line.kind != .rule
+        if line.isFolder { preview.openIn(line, at: line.place.mainFileName, openFile: openFile) }
         return preview
     }
 
-    /// The preview of a file of a skill's folder; `nil` for one that is not Markdown.
+    /// The preview of a file of a line's folder; `nil` for one that is not Markdown.
     ///
     /// - Parameters:
     ///   - path: The file's path in the folder.
-    ///   - skill: The skill.
+    ///   - line: The line.
     ///   - address: Where its editor writes, which keeps its mode.
     ///   - modes: The page's modes.
     ///   - cycleKeys: The shortcut that cycles the modes.
     ///   - openFile: Opens a file of the folder by its path in it.
     /// - Returns: The preview.
-    static func skillFile(  // swiftlint:disable:this function_parameter_count
+    static func lineFile(  // swiftlint:disable:this function_parameter_count
         _ path: String,
-        of skill: FlowSkill,
+        of line: FlowLine,
         at address: FlowEditorAddress,
         modes: SettingsEditorModes,
         cycleKeys: String?,
@@ -99,45 +99,14 @@ extension FlowCodePreview {
     ) -> FlowCodePreview? {
         guard MarkdownFile.isMarkdown(path) else { return nil }
         var preview = FlowCodePreview(modes: modes, key: FlowsPageState.editorModeKey(address), cycleKeys: cycleKeys)
-        preview.openIn(skill, at: path, openFile: openFile)
+        preview.openIn(line, at: path, openFile: openFile)
         return preview
     }
 
-    private mutating func openIn(_ skill: FlowSkill, at path: String, openFile: @escaping (String) -> Void) {
-        location = MarkdownLocation(path: path, files: [FlowFile.skillFileName] + skill.files.map(\.path))
-        read = Self.reading { file in skill.files.first { $0.path == file }?.data }
+    private mutating func openIn(_ line: FlowLine, at path: String, openFile: @escaping (String) -> Void) {
+        location = MarkdownLocation(path: path, files: [line.place.mainFileName] + line.files.map(\.path))
+        read = Self.reading { file in line.file(file)?.data }
         self.openFile = openFile
-    }
-
-    /// The preview of a file of an imported plugin; `nil` for one that is not Markdown.
-    ///
-    /// The file is someone else's: its folder is not read and no link leads into it. It opens in Preview, its
-    /// header left off; while an update of the plugin waits for Allow it opens as text, whatever was picked: the
-    /// page shows neither hidden comments nor the header.
-    ///
-    /// - Parameters:
-    ///   - path: The file's path in the plugin's copy.
-    ///   - plugin: The plugin's line.
-    ///   - isWaitingForAllow: Whether an update of it waits.
-    ///   - modes: The page's modes.
-    ///   - cycleKeys: The shortcut that cycles the modes.
-    /// - Returns: The preview.
-    static func pluginFile(
-        _ path: String,
-        plugin: String,
-        isWaitingForAllow: Bool,
-        modes: SettingsEditorModes,
-        cycleKeys: String?
-    ) -> FlowCodePreview? {
-        guard MarkdownFile.isMarkdown(path) else { return nil }
-        return FlowCodePreview(
-            modes: modes,
-            key: FlowsPageState.editorModeKey(plugin: plugin, path: path),
-            defaultMode: isWaitingForAllow ? .editor : .preview,
-            ignoresPickedMode: isWaitingForAllow,
-            cycleKeys: cycleKeys,
-            hidesHeader: true
-        )
     }
 
     /// The preview of a file of an automation or of its skill; `nil` for one that is not Markdown.

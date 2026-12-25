@@ -5,97 +5,45 @@
 #endif
 
 extension FlowLine {
-    /// Whether the line runs something on this Mac and so needs the user's Allow before Drakkar runs it.
+    /// Whether the line runs something on this Mac and so needs the user's Allow before an agent gets it.
     ///
-    /// Commands (on each message, when a role finishes, around tools, before finishing) and raw hooks
-    /// run. So does a skill (or a "when the task fits" rule, which the agent loads as a skill) whose
-    /// text runs a command as it loads, as `loading` reads it, or whose folder holds an executable
-    /// file. Other rules and skills, roles, reminders and plugin references do not.
-    ///
-    /// - Parameter loading: What the agents run as they load a skill's text.
-    /// - Returns: Whether the line waits for Allow until the user gives it.
+    /// Hooks run. So does a skill or a subagent whose file runs or allows something by itself, as `loading` reads it, or
+    /// a skill whose folder holds an executable file. Rules and other skills and subagents do not.
     package func needsApproval(loading: any FlowLoadCommands) -> Bool {
-        approvalParts(loading: loading) != nil
+        switch kind {
+        case .hook: true
+        case .skill, .subagent: !runsByItself(loading: loading).isEmpty
+        case .rule: false
+        }
     }
 
     /// The exact text the user approves for this line in `flow`, `nil` when it runs nothing.
     ///
-    /// It covers the flow, the line id, the kind and everything that decides what runs and when: a
-    /// changed command, hook or trigger gives a different text and needs Allow again, and so does a check turned to
-    /// block once, which lets the agent past it; back to always, it is the text allowed before. The title, `enabled`
-    /// and time limit are not part of it. Fields are length-prefixed, so text moved from
-    /// one field to the next does not give the same result.
+    /// It covers the flow, the line's place and every file of it by path, execute bit and content: whatever a command
+    /// calls next to it is part of what was allowed, without reading the command. The title, About, group and switch
+    /// are not part of it. Fields are length-prefixed, so text moved from one to the next does not give the same result.
     ///
     /// - Parameters:
     ///   - flow: The slug of the flow the line belongs to.
-    ///   - loading: What the agents run as they load a skill's text; it decides only whether a skill
-    ///     or a "when the task fits" rule runs anything, and is never part of the text.
+    ///   - loading: What the agents run as they load a file; it decides only whether the line runs anything, and is never
+    ///     part of the text.
     /// - Returns: The text an approval is keyed by.
     package func approvalText(inFlow flow: String, loading: any FlowLoadCommands) -> String? {
-        guard let parts = approvalParts(loading: loading) else { return nil }
-        return ([flow, id, FlowFile.kindName(of: kind)] + parts).map { "\($0.utf8.count):\($0)" }.joined(
-            separator: "\n"
-        )
+        guard needsApproval(loading: loading) else { return nil }
+        let files = files.flatMap { [$0.path, $0.executable ? "executable" : "", $0.digest] }
+        return ([flow, id, text] + files).map { "\($0.utf8.count):\($0)" }.joined(separator: "\n")
     }
 
-    // The fields that decide what the line runs and when, `nil` when it runs nothing; one case per
-    // kind keeps what each approval covers side by side.
-    // swiftlint:disable:next cyclomatic_complexity
-    private func approvalParts(loading: any FlowLoadCommands) -> [String]? {
-        switch kind {
-        case .rule, .role, .plugin:
-            return nil
-        case .ruleWhenFits(let when, let text):
-            guard !loading.loadCommands(in: text).isEmpty else { return nil }
-            return [when, text]
-        case .skill(let skill):
-            guard skill.runsSomething(loading: loading) else { return nil }
-            // Every file of the folder by path, permission and content: any change asks again.
-            let files = skill.files.flatMap { [$0.path, $0.executable ? "executable" : "", $0.digest] }
-            return [skill.name, skill.when, skill.body] + files
-        case .roleDone(let done):
-            return [done.role, done.command]
-        case .messageCommand(let command):
-            return [command.command]
-        case .toolCheck(let check):
-            guard case .command(let command) = check.action else { return nil }
-            return [check.timing.rawValue, check.tools, command] + Self.approvalParts(of: check.blocking)
-        case .finishCheck(let check):
-            guard case .command(let command) = check.action else { return nil }
-            return [check.condition.rawValue, command] + Self.approvalParts(of: check.blocking)
-        case .rawHook(let hook):
-            return [hook.event, hook.matcher, hook.handler]
-        }
-    }
-
-    private static func approvalParts(of blocking: FlowBlocking) -> [String] {
-        blocking == .once ? ["block-once"] : []
-    }
-}
-
-extension FlowLine {
-    /// What a skill or a "when the task fits" rule runs by itself, for the line waiting for Allow.
+    /// What a skill or a subagent runs by itself, for the line waiting for Allow.
     ///
-    /// Every executable file of the folder, then every command its text runs as it loads, as
-    /// `loading` lists them. Empty for other kinds, whose command is their own field.
+    /// Every executable file of its folder, then what its own file runs or allows, as `loading` lists it. Empty for a
+    /// rule, and for hooks, which run as a whole.
     package func runsByItself(loading: any FlowLoadCommands) -> [String] {
         switch kind {
-        case .skill(let skill):
-            return skill.files.filter(\.executable).map { "\($0.path) (executable)" }
-                + loading.loadCommands(in: skill.body)
-        case .ruleWhenFits(_, let text):
-            return loading.loadCommands(in: text)
-        default:
-            return []
-        }
-    }
-
-    /// Whether the line runs a command as the agent loads it, not only a script next to it.
-    package func runsLoadCommand(loading: any FlowLoadCommands) -> Bool {
-        switch kind {
-        case .skill(let skill): !loading.loadCommands(in: skill.body).isEmpty
-        case .ruleWhenFits(_, let text): !loading.loadCommands(in: text).isEmpty
-        default: false
+        case .skill, .subagent:
+            files.filter(\.executable).map { "\($0.path) (executable)" } + loading.runs(inFile: text)
+        case .rule, .hook:
+            []
         }
     }
 }
@@ -105,16 +53,13 @@ extension FlowLine {
 package enum FlowChange: Sendable, Hashable {
     /// An agent's tool call.
     case agent(AgentKind)
-    /// The user added it from the agent's home folder; the sheet did not show what it runs.
-    case imported
     /// An edit outside Drakkar: by hand, by an agent's own file tools, or files changed after the
     /// page showed them.
     case outside
 
-    /// Reads a stored mark: an agent's raw value, `imported` or `outside`; `nil` for anything else.
+    /// Reads a stored mark: an agent's raw value or `outside`; `nil` for anything else.
     package init?(mark: String) {
         switch mark {
-        case "imported": self = .imported
         case "outside": self = .outside
         default:
             guard let agent = AgentKind(rawValue: mark) else { return nil }
@@ -126,7 +71,6 @@ package enum FlowChange: Sendable, Hashable {
     package var mark: String {
         switch self {
         case .agent(let agent): agent.rawValue
-        case .imported: "imported"
         case .outside: "outside"
         }
     }
@@ -163,7 +107,7 @@ package enum FlowVersionAuthor: Sendable, Hashable {
     }
 }
 
-/// A line of a flow, by the flow's slug and the line's id.
+/// A line of a flow, by the flow's slug and the line's path in it.
 package struct FlowLineRef: Sendable, Hashable, Codable {
     package var flow: String
     package var line: String

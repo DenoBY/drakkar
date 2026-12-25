@@ -28,8 +28,7 @@ package protocol AgentDefinition: Sendable {
     var profile: AgentProfile { get }
     /// The variables the agent's sessions set, which Drakkar drops from what it inherits.
     var sessionVariables: SessionVariables { get }
-    /// How the agent runs flows: its check calls and replies, and its words for Settings › Flows; `nil` for an agent
-    /// that runs no flows.
+    /// How the agent loads flows; `nil` for an agent that runs no flows.
     var flowDialect: (any FlowDialect)? { get }
     /// What the agent runs by itself as it loads a skill's text, which approvals ask Allow for.
     var flowLoadCommands: any FlowLoadCommands { get }
@@ -111,12 +110,15 @@ package struct AgentDefinitions: Sendable {
     package let sessionVariables: [SessionVariables]
     /// The commands the agents put in Drakkar's shells, whose runs report to their pane.
     package let shellCommands: [ShellCommand]
+    /// The agents that run flows, each with a folder of its own in one.
+    package let flowAgents: [AgentKind]
     /// The words every agent reserves for the skills and agents of its plugins, which no flow name may start with: a
     /// flow is built into each agent's plugin.
     package let reservedFlowNames: [String]
     /// What any agent runs by itself as it loads a skill's text: a flow is built into each agent's plugin, so a line
     /// waits for Allow when any of them would run something.
     package let flowLoadCommands: any FlowLoadCommands
+
     /// Makes the set; a later definition of the same kind replaces an earlier one.
     ///
     /// - Precondition: `agents` holds the definition of ``AgentKind/defaultAgent``.
@@ -132,6 +134,7 @@ package struct AgentDefinitions: Sendable {
         registry = AgentRegistry(all.map(\.profile))
         sessionVariables = all.map(\.sessionVariables)
         shellCommands = all.compactMap(\.shellCommand)
+        flowAgents = all.filter { $0.flowDialect != nil }.map(\.kind)
         reservedFlowNames = all.flatMap { $0.flowDialect?.reservedNames ?? [] }.filter { seen.insert($0).inserted }
         flowLoadCommands = AnyAgentLoadCommands(all.map(\.flowLoadCommands))
     }

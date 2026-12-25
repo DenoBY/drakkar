@@ -9,27 +9,24 @@ import Testing
 /// Always rules from the last copy of the Mac's flows it was sent, keeps it when it starts again, and keeps an agent's
 /// change of them waiting for the Mac, never applied to its copy.
 extension HostSuites.HostConformanceTests {
-    /// A check before each Bash call that blocks with `word` and the folder it ran in; no single quote, as a shell
-    /// line of the tests quotes it.
+    /// A hook before each Bash call that blocks with `word` and the folder it ran in.
     private static func guardLine(_ word: String) -> FlowLine {
         FlowLine(
-            id: "guard",
-            title: "Guard",
-            kind: .toolCheck(
-                FlowToolCheck(
-                    timing: .before,
-                    tools: "Bash",
-                    action: .command(#"printf "\#(word) in %s" "$(basename "$PWD")"; exit 1"#)
+            FlowPlace(agent: .claude, kind: .hook, name: "guard"),
+            text: """
+                {"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [
+                  {"type": "command", "command": "sh \\"${CLAUDE_PLUGIN_ROOT}/hooks/guard/check.sh\\""}]}]}}
+                """,
+            files: [
+                FlowLineFile(
+                    path: "check.sh",
+                    data: Data("#!/bin/sh\nprintf '\(word) in %s' \"$(basename \"$PWD\")\" >&2\nexit 2\n".utf8)
                 )
-            )
+            ]
         )
     }
 
-    private static let rule = FlowLine(
-        id: "tests-first",
-        title: "Tests first",
-        kind: .rule(text: "Write the test first.")
-    )
+    private static let rule = FlowLine(FlowPlace(kind: .rule, name: "tests-first"), text: "Write the test first.")
 
     /// The Mac's flows with `lines` in its `Default`.
     private static func copy(_ lines: [FlowLine]) -> FlowsCopy {
@@ -85,11 +82,7 @@ extension HostSuites.HostConformanceTests {
     func pluginWithNoClientIsBuiltFromTheLastFlowsSent(kind: HostKind) async throws {
         try await kind.withFreshHost { host, _ in
             let skill = { (name: String) in
-                FlowLine(
-                    id: name,
-                    title: name,
-                    kind: .skill(FlowSkill(name: name, when: "Always", body: "Do \(name)."))
-                )
+                FlowLine(FlowPlace(kind: .skill, name: name), text: "Do \(name).")
             }
             let client = client(of: host)
             try await client.connect(over: try await host.connect())
@@ -112,7 +105,7 @@ extension HostSuites.HostConformanceTests {
             #expect(await eventually { (try? await host.disk.read(skillFile)) != nil })
             #expect(String(bytes: try await host.disk.read(skillFile), encoding: .utf8)?.contains("Do second.") == true)
             #expect((try? await host.disk.read(folder.appending(path: "drakkar/skills/first/SKILL.md"))) == nil)
-            let check = try await host.disk.read(folder.appending(path: "drakkar/checks/guard"))
+            let check = try await host.disk.read(folder.appending(path: "drakkar/hooks/guard/check.sh"))
             #expect(String(bytes: check, encoding: .utf8)?.contains("second in") == true)
 
             // An agent's start takes the built folder itself, not the link, which moves on with the next change.
@@ -155,7 +148,10 @@ extension HostSuites.HostConformanceTests {
                 agentID: "pane-1",
                 workspace: nil,
                 at: Timestamp(Date()),
-                change: .saveLine(flow: "default", line: line)
+                change: .saveFile(
+                    flow: "default",
+                    file: FlowFileArguments(path: line.place.mainPath, text: line.text)
+                )
             )
             // An agent asks with no client connected; the daemon's is kept on its disk here, as its flow tools keep it.
             if let linux = host as? FreshLinuxHost {
@@ -205,19 +201,21 @@ extension HostSuites.HostConformanceTests {
                 agent: "pane-1",
                 to: host
             )
-            #expect(listed.contains(#""name":"flow_line_save""#), "\(listed)")
+            #expect(listed.contains(#""name":"flow_file_save""#), "\(listed)")
             let flow = try await call(FlowMCPTools.flowGet, "{}")
-            #expect(flow.text.contains(#""id":"tests-first""#), "\(flow.text)")
+            #expect(flow.text.contains(#""path":"rules/tests-first.md""#), "\(flow.text)")
             #expect(flow.text.contains(#""this_project":true"#), "\(flow.text)")
 
-            let saved = try await call(FlowMCPTools.flowLineSave, #"{"id":"tests-first","enabled":false}"#)
+            let saved = try await call(FlowMCPTools.flowFileSave, #"{"path":"rules/tests-first.md","enabled":false}"#)
             #expect(!saved.isError, "\(saved.text)")
             let answer = try JSONDecoder().decode(JSONValue.self, from: Data(saved.text.utf8))
             #expect(answer["note"]?.stringValue == FlowToolAnswers.waitsForMac)
             #expect(answer["waiting_for_mac"] == true)
-            let refused = try await call(FlowMCPTools.flowLineSave, #"{"id":"tests-first","set":"nope"}"#)
+            let refused = try await call(FlowMCPTools.flowFileSave, #"{"path":"rules/tests-first.md","group":"nope"}"#)
             #expect(refused.isError)
-            #expect(refused.text == "Flow own has no set nope; flow_get lists its sets, flow_set_save creates one.")
+            #expect(
+                refused.text == "The flow has no group nope; flow_get lists its groups, flow_group_save creates one."
+            )
             let hidden = try await call(FlowMCPTools.flowGet, #"{"flow":"default"}"#)
             #expect(hidden.isError && hidden.text == FlowToolAnswers.noFlow("default"), "\(hidden.text)")
             // The copy stays as the Mac sent it until the Mac takes the change.
@@ -225,10 +223,9 @@ extension HostSuites.HostConformanceTests {
 
             let client = client(of: host)
             try await client.connect(over: try await host.connect())
-            var off = Self.rule
-            off.enabled = false
+            let off = FlowFileArguments(path: Self.rule.id, enabled: false)
             let proposed = try await HostFlows(client: client).proposals().map(\.change)
-            #expect(proposed == [.saveLine(flow: "own", line: off)])
+            #expect(proposed == [.saveFile(flow: "own", file: off)])
             await client.disconnect()
         }
     }
@@ -291,7 +288,7 @@ extension FreshLinuxHost {
     /// Keeps `proposals` in the host's data folder before its daemon starts, as one keeps those its agents made.
     func keepProposals(_ proposals: [FlowProposal]) async throws {
         struct File: Encodable {
-            var version = 1
+            var version = 2
             var proposals: [FlowProposal]
         }
         let json = String(bytes: try JSONEncoder().encode(File(proposals: proposals)), encoding: .utf8) ?? ""

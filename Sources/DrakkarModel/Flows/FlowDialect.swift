@@ -4,10 +4,14 @@
     import Foundation
 #endif
 
-/// How one agent runs flows: what its skills run as they load, and the words Settings › Flows uses for its events, tools and plugins.
+/// How one agent loads a flow: what its files run as they load, what its session takes, and the names it keeps.
 ///
-/// The agent's adapter supplies it; the flow model and the page know only this.
+/// The agent's adapter supplies it; the flow model and the page know only this, and no list of its events, tools or
+/// keys: those grow without Drakkar.
 package protocol FlowDialect: FlowLoadCommands {
+    /// The agent that speaks this dialect.
+    var agent: AgentKind { get }
+
     /// The longest Always rules block a starting session gets.
     var rulesLimit: Int { get }
 
@@ -18,41 +22,6 @@ package protocol FlowDialect: FlowLoadCommands {
     /// `<word>-`.
     var reservedNames: [String] { get }
 
-    /// The agent that speaks this dialect.
-    var agent: AgentKind { get }
-    /// The agent's program as people know it, such as the name of its CLI product.
-    var product: String { get }
-    /// What its plugins are called in menus.
-    var pluginKind: String { get }
-    /// Where a plugin keeps its manifest, inside the plugin's folder.
-    var pluginManifest: String { get }
-    /// The user's folder of the agent's own agents and skills, as shown.
-    var homeFolder: String { get }
-    /// The name of the plugin a flow is built into.
-    var flowPlugin: String { get }
-
-    /// The full name of a skill or agent `name` of `plugin`, as the agent calls it.
-    func qualified(_ name: String, in plugin: String) -> String
-
-    /// The agent's event for `moment`.
-    func event(of moment: FlowCheckMoment) -> String
-    /// The event a session starts with, where Always rules go.
-    var sessionStartEvent: String { get }
-    /// Every event an other-hook line can run at, in the order the menu lists them.
-    var hookEvents: [String] { get }
-    /// Events Drakkar hooks itself to run workspaces; another hook there would fight it.
-    var ownEvents: Set<String> { get }
-    /// An event in plain words, such as `at session end`; `nil` for one without.
-    func eventPhrase(_ event: String) -> String?
-
-    /// What the agent does with `tool` in plain words, `nil` for a tool without.
-    func toolWord(_ tool: String) -> String?
-    /// The tools that edit files, as a check's tools name them: what a new check before tool runs for.
-    var fileEditTools: String { get }
-    /// The tool that runs a shell command: its pattern is a command.
-    var shellTool: String { get }
-    /// The tool the agent calls to have its plan approved.
-    var planApprovalTool: String { get }
-    /// `Tool: pattern` or `Tool(pattern)` split in two; `nil` for a plain tool name.
-    func splitToolPattern(_ text: String) -> (tool: String, pattern: String)?
+    /// How a command of a hook names the folder of the hook `name`, wherever the agent loads the flow from.
+    func hookFolder(_ name: String) -> String
 }

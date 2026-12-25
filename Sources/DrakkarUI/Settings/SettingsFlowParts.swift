@@ -9,10 +9,10 @@ import SwiftUI
 /// The head `padding: 16px 28px 14px` with a 250-point flow select; the tree 220–460 wide
 /// (`padding: 6px 8px`), rows 26 tall and lines 38 (`gap: 1px` between name and when), each level
 /// 16 further in after 6, a 10-point chevron slot and 6 after it, a 14-point checkbox and icon, 8
-/// after each; a role's finish lines 38 in, a plugin's entries 60; 42-point
+/// after each; 42-point
 /// footers (`padding: 0 16px`) with the kit's buttons; the right side's
 /// head `padding: 14px 20px 10px`, a 74-point label column with `gap: 8px 12px`, `padding: 2px 20px
-/// 14px`; the 32-point tab over a plugin's file (`padding: 0 12px`, `gap: 6px`, a 2-point accent line);
+/// 14px`;
 /// the Allow box `margin: 0 20px 12px`.
 enum FlowsSettingsMetrics {
     static let headInsets = EdgeInsets(
@@ -39,20 +39,10 @@ enum FlowsSettingsMetrics {
     static let checkbox = Metrics.checkboxSize
     static let icon: CGFloat = 14
     static let iconGap: CGFloat = DesignTokens.Space.s8
-    /// A role's finish line: its checkbox under the role's icon.
-    static let roleChildIndent: CGFloat = levelStep + checkbox + iconGap
-    /// An entry of a plugin: its icon under the plugin's name.
-    static let fileIndent: CGFloat = roleChildIndent + icon + iconGap
-    /// A file or folder of a skill: its chevron's place two levels in from the skill, so the rows of a skill line up
+    /// A file or folder of a line: its chevron's place two levels in from the line, so the rows of a line line up
     /// with those of the Files tree.
     static let skillFileIndent: CGFloat = levelStep * 2
     static let nameGap = Scale.length(1)
-    static let tagInsets = EdgeInsets(
-        top: 0,
-        leading: DesignTokens.Space.s5,
-        bottom: 0,
-        trailing: DesignTokens.Space.s5
-    )
     static let grip: CGFloat = 7
     static let footerHeight = Scale.length(42)
     static let footerPadding: CGFloat = DesignTokens.Space.s16
@@ -84,13 +74,8 @@ enum FlowsSettingsMetrics {
         trailing: DesignTokens.Space.s20
     )
     static let controlGap: CGFloat = DesignTokens.Space.s8
-    static let whenWidth = Scale.length(150)
-    static let timingWidth = Scale.length(136)
-    static let selectWidth = Scale.length(170)
     static let setWidth = Scale.length(190)
     static let choiceListWidth = Scale.length(300)
-    static let toolsMinWidth = Scale.length(120)
-    static let limitWidth = Scale.length(56)
     static let boxInsets = EdgeInsets(
         top: DesignTokens.Space.s4,
         leading: Scale.length(9),
@@ -108,7 +93,6 @@ enum FlowsSettingsMetrics {
         trailing: DesignTokens.Space.s20
     )
     static let flowMenuWidth = Scale.length(300)
-    static let importMenuWidth = Scale.length(330)
     static let projectsWidth = Scale.length(320)
     static let addMenuWidth = Scale.length(268)
     static let lineMenuWidth = Scale.length(220)
@@ -122,7 +106,6 @@ enum FlowsSettingsMetrics {
 /// The menus of Settings › Flows by their ``SettingsModel/openMenu`` id.
 enum FlowMenu {
     static let flow = "flows.flow"
-    static let imports = "flows.import"
     static let projects = "flows.projects"
     static let add = "flows.add"
     static let history = "flows.history"
@@ -136,32 +119,13 @@ enum FlowMenu {
 }
 
 enum FlowIcon {
-    static func of(_ line: FlowLine) -> Icon {
-        switch line.kind {
+    static func of(_ kind: FlowPlace.Kind) -> Icon {
+        switch kind {
         case .rule: .textLines
-        case .ruleWhenFits: .textSearch
         case .skill: .book
-        case .role: .person
-        case .roleDone: .circleCheck
-        case .messageCommand: .terminal
-        case .toolCheck: .shieldCheck
-        case .finishCheck: .flag
-        case .rawHook: .plug
-        case .plugin: .box
-        }
-    }
-
-    static func of(_ entry: FlowPluginEntry) -> Icon {
-        switch entry.kind {
-        case .skill: .book
-        case .role: .person
+        case .subagent: .person
         case .hook: .plug
         }
-    }
-
-    /// The icon + Add shows for a kind of line.
-    static func of(_ addition: FlowAddition) -> Icon {
-        of(FlowsPage.empty(addition, id: "icon"))
     }
 }
 
@@ -178,7 +142,7 @@ extension KitCheckbox {
     }
 }
 
-/// A red text action of a footer: Delete, Delete set, Remove.
+/// A red text action of a footer: Delete, Delete set.
 struct FlowDeleteButton: View {
     var title: String
     var action: () -> Void
@@ -353,7 +317,7 @@ struct FlowInlineField: View {
     }
 }
 
-/// A short text that may take two lines, such as Loads when: a box two lines tall at most until
+/// A short text that may take two lines, such as a skill's description: a box two lines tall at most until
 /// typed in; it saves as it loses focus and as it goes; Esc puts back what it had.
 struct FlowTextBox: View {
     var value: String

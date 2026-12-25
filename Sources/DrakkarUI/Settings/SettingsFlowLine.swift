@@ -3,8 +3,7 @@ import DrakkarModel
 import DrakkarState
 import SwiftUI
 
-/// The right of Settings › Flows: what the tree has selected — a line, a set, a plugin or one of its
-/// entries.
+/// The right of Settings › Flows: what the tree has selected — a line, a file of it, or a set.
 struct FlowPane: View {
     var model: SettingsModel
     var ui: FlowsPageUI
@@ -31,25 +30,8 @@ struct FlowPane: View {
                     empty
                 }
             case .set(let id):
-                if let set = flow.set(id) ?? setDraft(id) {
+                if let set = flow.group(id) ?? setDraft(id) {
                     FlowSetPane(model: model, ui: ui, flow: flow, set: set).id(setPaneID(id))
-                } else {
-                    empty
-                }
-            case .plugin(let id):
-                if let line = flow.line(id) {
-                    FlowPluginPane(model: model, ui: ui, flow: flow, line: line)
-                } else {
-                    empty
-                }
-            case .pluginItem(let plugin, let item):
-                if let line = flow.line(plugin), let status = model.app.flows.pluginStatuses(of: flow)[plugin],
-                    let entry = status.plugin.flatMap({
-                        FlowsPage.pluginEntries($0.contents, dialect: model.app.flows.dialect).first { $0.id == item }
-                    })
-                {
-                    FlowPluginItemPane(model: model, flow: flow, line: line, plugin: status.plugin, entry: entry)
-                        .id("\(plugin)/\(item)")
                 } else {
                     empty
                 }
@@ -71,17 +53,17 @@ struct FlowPane: View {
         return "set/" + id
     }
 
-    private func setDraft(_ id: String) -> FlowSet? {
+    private func setDraft(_ id: String) -> FlowGroup? {
         guard let draft = state.setDraft, draft.flow == flow.slug, draft.set.id == id else { return nil }
         return draft.set
     }
 
     private var empty: some View {
         VStack(alignment: .leading) {
-            if flow.lines.isEmpty, flow.sets.isEmpty {
+            if flow.lines.isEmpty, flow.groups.isEmpty {
                 Text(
                     "Nothing here yet: the agent works as it does without Drakkar. "
-                        + "Ask it to change the flow, or use + Add or Import."
+                        + "Ask it to change the flow, or use + Add."
                 )
                 .font(fonts.field)
                 .foregroundStyle(Theme.Color.textMuted.color)
@@ -101,8 +83,6 @@ struct FlowPaneHead: View {
     var namePlaceholder: String
     var about = ""
     var aboutPlaceholder = ""
-    /// Read only, as a plugin's: no fields.
-    var isReadOnly = false
     var focusesName = false
     /// Why a name can't be saved, `nil` when it can; `nil` saves every name.
     var nameProblem: ((String) -> String?)?
@@ -114,62 +94,44 @@ struct FlowPaneHead: View {
         VStack(alignment: .leading, spacing: FlowsSettingsMetrics.aboutTop) {
             HStack(alignment: .fieldCenter, spacing: DesignTokens.Space.s8) {
                 SettingsIcon(icon).icon(size: FlowsSettingsMetrics.kindIcon, color: Theme.Color.textMuted.color)
-                if isReadOnly {
-                    Text(name)
-                        .font(fonts.title)
-                        .foregroundStyle(Theme.Color.textPrimary.color)
-                        .lineLimit(1)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                } else {
-                    FlowInlineField(
-                        value: name,
-                        placeholder: namePlaceholder,
-                        font: fonts.nsFont(DesignTokens.Text.title),
-                        color: Theme.Color.textPrimary,
-                        focusRequest: focusesName,
-                        keyHints: FlowsSettingsMetrics.renameHints,
-                        problem: nameProblem,
-                        accessibilityName: "Name"
-                    ) { rename($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
+                FlowInlineField(
+                    value: name,
+                    placeholder: namePlaceholder,
+                    font: fonts.nsFont(DesignTokens.Text.title),
+                    color: Theme.Color.textPrimary,
+                    focusRequest: focusesName,
+                    keyHints: FlowsSettingsMetrics.renameHints,
+                    problem: nameProblem,
+                    accessibilityName: "Name"
+                ) { rename($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             aboutLine
         }
         .padding(FlowsSettingsMetrics.paneHeadInsets)
     }
 
-    @ViewBuilder private var aboutLine: some View {
-        if isReadOnly {
-            Text(about)
-                .font(fonts.field)
-                .foregroundStyle(Theme.Color.textMuted.color)
-                .lineLimit(2)
-                .fixedSize(horizontal: false, vertical: true)
-        } else {
-            FlowInlineField(
-                value: about,
-                placeholder: aboutPlaceholder,
-                font: fonts.nsFont(DesignTokens.Text.row),
-                color: Theme.Color.textMuted,
-                lines: 2
-            ) { describe($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
-            .accessibilityLabel("About")
-        }
+    private var aboutLine: some View {
+        FlowInlineField(
+            value: about,
+            placeholder: aboutPlaceholder,
+            font: fonts.nsFont(DesignTokens.Text.row),
+            color: Theme.Color.textMuted,
+            lines: 2
+        ) { describe($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
+        .accessibilityLabel("About")
     }
 }
 
-/// The yellow box of a flow item waiting for Allow: what changed, what it runs in its groups, when, and Allow.
+/// The yellow box of a flow item waiting for Allow: what changed, what it runs in its groups, and Allow.
 struct FlowAllowBox: View {
     var head: String
     var rows: [AllowRow]
-    var when: String?
     var allow: () -> Void
 
     var body: some View {
         SettingsAllowBox(head: head, allow: allow) {
             AllowBoxScrollingRows(rows: rows)
-            if let when { AllowBoxCaption(text: when) }
         }
         .padding(FlowsSettingsMetrics.allowMargins)
     }
@@ -230,7 +192,7 @@ struct FlowProblemLine: View {
     }
 }
 
-/// A selected line: its head, the Allow box while it waits, its properties, over its text unless it is a skill with a
+/// A selected line: its head, the Allow box while it waits, its properties, over its text unless it has a
 /// folder, whose text is a file in the tree; History and Delete.
 private struct FlowLinePane: View {
     var model: SettingsModel
@@ -245,7 +207,7 @@ private struct FlowLinePane: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             FlowPaneHead(
-                icon: FlowIcon.of(line),
+                icon: FlowIcon.of(line.kind),
                 name: line.title,
                 namePlaceholder: "Name",
                 about: line.about,
@@ -257,7 +219,7 @@ private struct FlowLinePane: View {
             .onAppear(perform: takeRename)
             .onChange(of: ui.renaming) { _, _ in takeRename() }
             FlowLineAllowBoxes(ui: ui, flows: flows, flow: flow, line: line)
-            if let note = FlowsPage.retiredNote(of: line, dialect: flows.dialect) {
+            ForEach(warnings, id: \.self) { note in
                 KitWarning(text: AttributedString(note)).padding(FlowsSettingsMetrics.allowMargins)
             }
             // An open list of the fields hangs over the footer.
@@ -266,8 +228,14 @@ private struct FlowLinePane: View {
         }
     }
 
+    private var warnings: [String] {
+        let lost = FlowsPage.lostNote(of: line, dialect: flows.dialect)
+        let missing = flows.missingPrograms(of: line.id, in: flow.slug).map { "A script of it can’t run: \($0)." }
+        return [lost].compactMap(\.self) + missing
+    }
+
     @ViewBuilder private var fields: some View {
-        if line.isSkillFolder {
+        if line.isFolder {
             FlowFieldsPane {
                 FlowLineProperties(model: model, ui: ui, flow: flow, line: line)
             } note: {
@@ -336,8 +304,8 @@ private struct FlowLinePane: View {
     }
 }
 
-/// A file of a skill open in the place of its settings: its editor from the top of the panel, under only the Allow box
-/// while the skill waits and why the last change failed; History and Delete stand in the menus of the tree.
+/// A file of a line open in the place of its settings: its editor from the top of the panel, under only the Allow box
+/// while the line waits and why the last change failed; History and Delete stand in the menus of the tree.
 private struct FlowFilePane: View {
     var model: SettingsModel
     var ui: FlowsPageUI
@@ -376,9 +344,8 @@ private struct FlowLineAllowBoxes: View {
         let request = flows.request(about: line.id, in: flow.slug)
         if request?.change.isAddition != true, flows.isAwaitingApproval(line.id, in: flow.slug) {
             FlowAllowBox(
-                head: FlowsPage.allowHead(flows.waitReason(of: line.id, in: flow.slug), dialect: flows.dialect),
-                rows: FlowsPage.allowRows(of: line, loading: flows.loading),
-                when: FlowsPage.allowWhen(of: line, in: flow, dialect: flows.dialect)
+                head: FlowsPage.allowHead(flows.waitReason(of: line.id, in: flow.slug)),
+                rows: FlowsPage.allowRows(of: line, loading: flows.loading)
             ) { ui.actions.allow(line, in: flow.slug) }
         }
         if let request {
@@ -386,7 +353,6 @@ private struct FlowLineAllowBoxes: View {
                 text: flows.requestText(request.change, over: line),
                 author: request.author,
                 rows: FlowsPage.requestRows(request, over: line, loading: flows.loading),
-                note: request.change.isAddition ? FlowsPage.allowWhen(of: line, in: flow, dialect: flows.dialect) : nil,
                 decline: { ui.actions.decline(request) },
                 allow: { ui.actions.allow(request, over: line) }
             )
@@ -395,7 +361,7 @@ private struct FlowLineAllowBoxes: View {
     }
 }
 
-/// The editor of the selection: the line's own text, or the skill's file selected.
+/// The editor of the selection: the line's own text, or the file of its folder selected.
 private struct FlowLineEditor: View {
     var model: SettingsModel
     var ui: FlowsPageUI
@@ -408,10 +374,10 @@ private struct FlowLineEditor: View {
     var body: some View {
         if let address = state.editorAddress(in: flow) {
             if let path = address.file {
-                if case .skill(let skill) = line.kind, let file = skill.files.first(where: { $0.path == path }) {
-                    fileEditor(file, of: skill, at: address)
+                if let file = line.file(path) {
+                    fileEditor(file, at: address)
                 } else {
-                    // Just gone: the page shows the skill's settings next.
+                    // Just gone: the page shows the line's settings next.
                     Theme.Color.surfaceTerminal.color
                 }
             } else {
@@ -422,20 +388,16 @@ private struct FlowLineEditor: View {
         }
     }
 
-    @ViewBuilder private func fileEditor(
-        _ file: FlowSkillFile,
-        of skill: FlowSkill,
-        at address: FlowEditorAddress
-    ) -> some View {
+    @ViewBuilder private func fileEditor(_ file: FlowLineFile, at address: FlowEditorAddress) -> some View {
         if let text = FlowsPage.editorText(of: file) {
             FlowCodeEditor(
                 text: text,
                 language: SyntaxLanguage.forPath(file.path),
                 isEditable: true,
                 placeholder: "",
-                preview: FlowCodePreview.skillFile(
+                preview: FlowCodePreview.lineFile(
                     file.path,
-                    of: skill,
+                    of: line,
                     at: address,
                     modes: state.editorModes,
                     cycleKeys: cycleKeys,
@@ -457,8 +419,8 @@ private struct FlowLineEditor: View {
             openFile: openLinkedFile
         )
         return FlowCodeEditor(
-            text: FlowsPage.editorText(of: line),
-            language: language,
+            text: line.text,
+            language: SyntaxLanguage.forPath(line.place.mainFileName),
             isEditable: true,
             placeholder: FlowsPage.placeholder(of: line),
             preview: preview
@@ -479,7 +441,7 @@ private struct FlowLineEditor: View {
     }
 
     /// A file the editor can't show: read only, in the words of the Files editor.
-    private func unreadable(_ file: FlowSkillFile) -> some View {
+    private func unreadable(_ file: FlowLineFile) -> some View {
         let name = file.path.split(separator: "/").last.map(String.init) ?? file.path
         let why = FlowsPage.unreadable(file.data) ?? .binary
         return Text(why.sentence(name: name, use: "show") + " · read only")
@@ -487,18 +449,5 @@ private struct FlowLineEditor: View {
             .foregroundStyle(Theme.Color.textMuted.color)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Theme.Color.surfaceTerminal.color)
-    }
-
-    private var language: SyntaxLanguage? {
-        switch line.kind {
-        case .roleDone, .messageCommand: return SyntaxLanguage.forPath("command.sh")
-        case .toolCheck(let check):
-            if case .command = check.action { return SyntaxLanguage.forPath("command.sh") }
-        case .finishCheck(let check):
-            if case .command = check.action { return SyntaxLanguage.forPath("command.sh") }
-        case .rawHook: return SyntaxLanguage.forPath("hook.json")
-        case .rule, .ruleWhenFits, .skill, .role, .plugin: break
-        }
-        return SyntaxLanguage.forPath(FlowFile.skillFileName)
     }
 }

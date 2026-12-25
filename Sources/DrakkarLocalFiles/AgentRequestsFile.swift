@@ -13,11 +13,18 @@ package struct AgentRequestsFile<Change: AgentRequestChange>: Sendable {
     package let url: URL
     private let log: DrakkarLog
     private let isPrivate: Bool
+    private let versions: any DataFileVersions.Type
 
-    package init(url: URL, log: DrakkarLog, isPrivate: Bool = false) {
+    /// - Parameters:
+    ///   - url: The file.
+    ///   - log: Where a file that does not read is told.
+    ///   - isPrivate: Whether only the user may read it.
+    ///   - versions: The versions of the file, `nil` for a kind of request that has had only one.
+    package init(url: URL, log: DrakkarLog, isPrivate: Bool = false, versions: (any DataFileVersions.Type)? = nil) {
         self.url = url
         self.log = log
         self.isPrivate = isPrivate
+        self.versions = versions ?? AgentRequestsVersions.self
     }
 
     package func read() -> AgentRequests<Change> {
@@ -45,7 +52,11 @@ package struct AgentRequestsFile<Change: AgentRequestChange>: Sendable {
     }
 
     package var file: VersionedFile<Stored> {
-        VersionedFile(url: url, versions: AgentRequestsVersions.self, mode: isPrivate ? 0o600 : nil)
+        file(versions)
+    }
+
+    private func file<Versions: DataFileVersions>(_ versions: Versions.Type) -> VersionedFile<Stored> {
+        VersionedFile(url: url, versions: versions, mode: isPrivate ? 0o600 : nil)
     }
 
     package struct Stored: Codable, Sendable {

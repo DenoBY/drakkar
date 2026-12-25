@@ -44,7 +44,7 @@ extension AutomationRunnerParts {
             sessions: [],
             connections: NoAutomationConnections(),
             processes: NoProgramRunner(),
-            loading: ClaudeLoadCommands(),
+            loading: ClaudeFlowDialect(),
             hashing: { SHA256Digest.Hasher() },
             watcher: NoFolderWatcher(),
             trash: { _ in throw CocoaError(.featureUnsupported) },

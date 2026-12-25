@@ -178,7 +178,7 @@ struct WorkspaceWorkToldTests {
             guard sent[index].method == RPCMethod.flowsSync.name,
                 let copy = try? sent[index].params.decode(FlowsCopy.self)
             else { return false }
-            return copy.flows.contains { copy.rulesContext(assigned: $0.slug, limit: 10_000) != nil }
+            return copy.flows.contains { copy.rulesContext(assigned: $0.slug, agent: .claude, limit: 10_000) != nil }
         }
     }
 

@@ -10,14 +10,11 @@ extension FlowToolAnswers {
     ///   - flow: The flow's slug.
     ///   - line: The line's id.
     ///   - created: Whether the line is new.
-    ///   - allowOnNotice: Whether the notice of the change offers Allow too.
     /// - Returns: The answer.
-    package static func lineAdded(flow: String, line: String, created: Bool, allowOnNotice: Bool)
-        -> JSONValue
-    {
+    package static func lineAdded(flow: String, line: String, created: Bool) -> JSONValue {
         let note =
             "Saved, but it waits for the user's Allow in Drakkar and does not work until then. "
-            + "Tell the user to click Allow \(allowOnNotice ? "on the notice or " : "")in Settings › Flows."
+            + "Tell the user to click Allow in Settings › Flows."
         return [
             "flow": .string(flow),
             "line": .string(line),
@@ -34,7 +31,7 @@ extension FlowToolAnswers {
         ]
     }
 
-    /// `flow_line_delete`: the line `line` of the flow `flow` removed.
+    /// `flow_file_delete`: the line `line` of the flow `flow` removed.
     package static func lineDeleted(flow: String, line: String) -> JSONValue {
         ["flow": .string(flow), "deleted": .string(line)]
     }
@@ -55,14 +52,14 @@ extension FlowToolAnswers {
         return .object(answer)
     }
 
-    /// `flow_set_save`: the set `set` of the flow `flow` saved, `created` when it is new.
-    package static func setSaved(flow: String, set: FlowSet, created: Bool) -> JSONValue {
+    /// `flow_group_save`: the group `group` of the flow `flow` saved, `created` when it is new.
+    package static func groupSaved(flow: String, group: FlowGroup, created: Bool) -> JSONValue {
         [
             "flow": .string(flow),
-            "set": .string(set.id),
+            "group": .string(group.id),
             "created": .bool(created),
-            "enabled": .bool(set.enabled),
-            "note": .string(created ? "Created. Put lines in it with flow_line_save `set`." : "Saved."),
+            "enabled": .bool(group.enabled),
+            "note": .string(created ? "Created. Put lines in it with flow_file_save `group`." : "Saved."),
         ]
     }
 
@@ -73,14 +70,14 @@ extension FlowToolAnswers {
         "Drakkar did not change the flows: \(reason)."
     }
 
-    /// A line or set the change names that the flow lacks now.
+    /// A line or group the change names that the flow lacks now.
     package static func noLine(flow: String, line: String) -> String {
         "Flow \(flow) has no line \(line)."
     }
 
-    /// An id of a line or set that is no kebab-case.
+    /// A name of a line or group that is no kebab-case.
     package static func invalidLineID(_ id: String) -> String {
-        "\(id) is not a valid line id: use kebab-case."
+        "\(id) is not a valid name in a flow: use kebab-case."
     }
 
     /// A flow's name that is empty.
@@ -101,19 +98,19 @@ extension FlowToolAnswers {
         "Flow \(flow) changed meanwhile; read it again with flow_get."
     }
 
-    /// A path a file of a skill cannot have.
+    /// A path a file of a line cannot have.
     package static func invalidFilePath(_ path: String) -> String {
-        "\(path) cannot be a file of a skill."
+        "\(path) cannot be a file of a line."
     }
 
-    /// A path a skill has already.
+    /// A path a line has already.
     package static func fileTaken(_ path: String) -> String {
-        "The skill already has \(path)."
+        "The line already has \(path)."
     }
 
-    /// A file a skill lacks.
+    /// A file a line lacks.
     package static func noSuchFile(line: String, path: String) -> String {
-        "Skill \(line) has no file \(path)."
+        "\(line) has no file \(path)."
     }
 }
 
@@ -128,7 +125,6 @@ extension FlowStoreError {
         case .brokenManifest(let flow): FlowToolAnswers.brokenManifest(flow: flow)
         case .writeFailed(let path, let reason): FlowToolAnswers.writeFailed(path: path, reason: reason)
         case .changedSince(let flow, _): FlowToolAnswers.changedSince(flow: flow)
-        // The flow tools never change the files of a skill folder.
         case .invalidFilePath(let path): FlowToolAnswers.invalidFilePath(path)
         case .fileTaken(let path): FlowToolAnswers.fileTaken(path)
         case .noSuchFile(_, let line, let path): FlowToolAnswers.noSuchFile(line: line, path: path)

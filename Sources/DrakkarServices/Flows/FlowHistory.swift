@@ -2,12 +2,14 @@ import DrakkarLocalFiles
 import DrakkarModel
 import Foundation
 
-/// The flow history folder: earlier texts of line files, of files of skill folders and of
-/// `flow.json`, with who wrote each, and removed skill folders and flows.
+/// The flow history folder: earlier texts of lines, of the files of their folders and of `flow.json`, with who wrote
+/// each, and removed folders of lines and flows.
 struct FlowHistory: Sendable {
+    private static let log = DrakkarLog(.flows)
+
     /// Versions kept per line.
     static let versionLimit = 20
-    /// Removed skill folders kept per line; each holds every file of the skill, so fewer than versions.
+    /// Removed folders kept per line; each holds every file of the line, so fewer than versions.
     private static let keptFolderLimit = 5
     private static let fileVersionsName = ".versions"
 
@@ -31,7 +33,7 @@ struct FlowHistory: Sendable {
         }
     }
 
-    /// Moves the history of the file `old` of skill `line` to `new`, unless `new` has one already.
+    /// Moves the history of the file `old` of `line` to `new`, unless `new` has one already.
     func moveFileHistory(of line: String, in flow: String, from old: String, to new: String) {
         let source = fileFolder(flow: flow, line: line, path: old)
         let target = fileFolder(flow: flow, line: line, path: new)
@@ -41,21 +43,23 @@ struct FlowHistory: Sendable {
         try? FileManager.default.moveItem(atPath: PathKey.plain(source), toPath: PathKey.plain(target))
     }
 
+    /// The history folder of line `line`: its path with `/` written `%2F`, one folder a line.
     func folder(flow: String, line: String) -> URL {
-        root.appending(path: flow, directoryHint: .isDirectory).appending(
-            path: line,
-            directoryHint: .isDirectory
-        )
+        root.appending(path: flow, directoryHint: .isDirectory)
+            .appending(path: Self.oneName(line), directoryHint: .isDirectory)
     }
 
-    /// The history folder of the file `path` of skill `line`.
+    /// The history folder of the file `path` of `line`.
     ///
-    /// It is `<line>/.versions/<path>` with `/` written `%2F`: hidden, so it is no version of
-    /// `SKILL.md`, and not `.files-`, so removing kept skill folders never takes it.
+    /// It is `<line>/.versions/<path>`, the path as one name: hidden, so it is no version of the line's text, and not
+    /// `.files-`, so removing kept folders never takes it.
     func fileFolder(flow: String, line: String, path: String) -> URL {
-        let name = path.replacingOccurrences(of: "%", with: "%25").replacingOccurrences(of: "/", with: "%2F")
-        return folder(flow: flow, line: line).appending(path: Self.fileVersionsName, directoryHint: .isDirectory)
-            .appending(path: name, directoryHint: .isDirectory)
+        folder(flow: flow, line: line).appending(path: Self.fileVersionsName, directoryHint: .isDirectory)
+            .appending(path: Self.oneName(path), directoryHint: .isDirectory)
+    }
+
+    private static func oneName(_ path: String) -> String {
+        path.replacingOccurrences(of: "%", with: "%25").replacingOccurrences(of: "/", with: "%2F")
     }
 
     /// Saves `text` as the newest version of `entry` (a line id, or `flow.json`) and drops versions
@@ -64,7 +68,7 @@ struct FlowHistory: Sendable {
         _ text: Data,
         flow: String,
         entry: String,
-        fileExtension: String = FlowFile.lineExtension
+        fileExtension: String = "md"
     ) throws(FlowStoreError) {
         try keepVersion(text, in: folder(flow: flow, line: entry), fileExtension: fileExtension)
     }
@@ -108,7 +112,7 @@ struct FlowHistory: Sendable {
         authors.write(in: folder)
     }
 
-    /// Moves a removed skill folder into the history of `entry`, as `.files-<stamp>`: hidden, so it
+    /// Moves the folder of a removed line into the history of `entry`, as `.files-<stamp>`: hidden, so it
     /// is neither a version nor counted against the limit, but its scripts and other files stay.
     ///
     /// A symlinked folder moves as the link: the user's real folder stays where it is.
@@ -140,8 +144,8 @@ struct FlowHistory: Sendable {
         return kept.lastPathComponent
     }
 
-    /// Moves the folder of a deleted flow into its history whole, as `.folder-<stamp>`, symlinks as
-    /// links: deleting a flow never loses a user's file.
+    /// Moves the folder of a deleted flow, or of one taken over from the format before, into its history whole, as
+    /// `.folder-<stamp>`, symlinks as links: neither loses a user's file.
     func keepFlowFolder(_ folder: URL, flow: String) throws(FlowStoreError) {
         let history = root.appending(path: flow, directoryHint: .isDirectory)
         var date = now()
@@ -156,6 +160,58 @@ struct FlowHistory: Sendable {
         } catch {
             throw .writeFailed(path: folder.path(percentEncoded: false), reason: ErrorText.of(error))
         }
+    }
+
+    /// Gives line `line` of today's format the versions its old line `old` had, `translate` making each text the files it
+    /// is now; a version it has already stays, so doing it twice changes nothing.
+    func takeOver(
+        _ old: String,
+        as line: String,
+        in flow: String,
+        _ translate: (String) -> (text: String, files: [FlowLineFile])?
+    ) {
+        let source = folder(flow: flow, line: old)
+        let target = folder(flow: flow, line: line)
+        let authors = FlowVersionAuthors.read(in: source)
+        var last: [String: Data] = [:]
+        for file in files(in: source) {
+            guard let data = try? Data(contentsOf: file), let text = String(data: data, encoding: .utf8),
+                let now = translate(text)
+            else { continue }
+            let stamp = Self.stamp(of: file)
+            var versions = [(target, "\(stamp).md", Data(now.text.utf8))]
+            versions += now.files.map { (fileFolder(flow: flow, line: line, path: $0.path), stamp, $0.data) }
+            for (folder, name, data) in versions where last[folder.path] != data {
+                last[folder.path] = data
+                copy(data, by: authors.versions[stamp], named: name, stamp, into: folder)
+            }
+        }
+        // A skill's other files had versions of their own, as they are.
+        let own = source.appending(path: Self.fileVersionsName, directoryHint: .isDirectory)
+        for folder in FlowLayout.visibleItems(in: own) {
+            let copy = target.appending(path: Self.fileVersionsName).appending(path: folder.lastPathComponent)
+            guard !FlowLayout.exists(copy) else { continue }
+            try? FileManager.default.createDirectory(
+                at: copy.deletingLastPathComponent(),
+                withIntermediateDirectories: true
+            )
+            try? FileManager.default.copyItem(atPath: PathKey.plain(folder), toPath: PathKey.plain(copy))
+        }
+    }
+
+    private func copy(_ data: Data, by author: String?, named name: String, _ stamp: String, into folder: URL) {
+        let file = folder.appending(path: name, directoryHint: .notDirectory)
+        guard !FlowLayout.exists(file) else { return }
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try AtomicFile.write(data, to: file)
+        } catch {
+            return Self.log.error("An earlier version of a line was not taken over", error: error)
+        }
+        guard let author else { return }
+        var authors = FlowVersionAuthors.read(in: folder)
+        authors.versions[stamp] = author
+        authors.write(in: folder)
     }
 
     /// History files of one line or `flow.json`, oldest first.

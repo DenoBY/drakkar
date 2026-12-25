@@ -36,9 +36,9 @@ extension FlowsPageTests {
         let (flows, state) = await Self.page()
         let actions = FlowsPageActions(flows: flows, state: state) { nil }
 
-        await actions.change("keep-clean", in: "default") { $0.title = "Keep it clean" }.value
-        #expect(await eventually { flows.flow("default")?.line("keep-clean")?.title == "Keep it clean" })
-        await actions.change("keep-clean", in: "default") { $0.title = "Keep it clean" }.value
+        await actions.change(Self.keepClean, in: "default") { $0.title = "Keep it clean" }.value
+        #expect(await eventually { flows.flow("default")?.line(Self.keepClean)?.title == "Keep it clean" })
+        await actions.change(Self.keepClean, in: "default") { $0.title = "Keep it clean" }.value
         await actions.change("missing", in: "default") { $0.title = "Nothing" }.value
         #expect(state.problem == nil)
     }
@@ -47,17 +47,13 @@ extension FlowsPageTests {
     func failedWrite() async {
         let (flows, state) = await Self.page(FakeFlowStore([Self.defaultFlow], tracksApprovals: true))
         let actions = FlowsPageActions(flows: flows, state: state) { nil }
-        let shown = FlowLine(
-            id: "end-hook",
-            title: "Clear the planning mark",
-            set: "planning",
-            kind: .rawHook(FlowRawHook(event: "SessionEnd", handler: #"{ "type": "command", "command": "ls" }"#))
-        )
+        var shown = Self.endHook
+        shown.text = FlowLine.hookText(at: "SessionEnd", "ls")
 
         await actions.allow(shown, in: "default").value
-        #expect(state.problem?.line == "end-hook")
-        state.problem = FlowProblem(line: "keep-clean", text: "Couldn’t save")
-        await actions.change("keep-clean", in: "default") { $0.title = "Keep it clean" }.value
+        #expect(state.problem?.line == Self.endHook.id)
+        state.problem = FlowProblem(line: Self.keepClean, text: "Couldn’t save")
+        await actions.change(Self.keepClean, in: "default") { $0.title = "Keep it clean" }.value
         #expect(state.problem == nil)
     }
 
@@ -69,16 +65,27 @@ extension FlowsPageTests {
         }
         let (flows, state) = await Self.page(store)
         let actions = FlowsPageActions(flows: flows, state: state) { nil }
-        state.show(.file(line: "plan", path: "critic-code.md"), in: "default")
+        state.show(.file(line: Self.plan, path: "critic-code.md"), in: "default")
 
-        let late = actions.loadHistory(of: "plan", file: "critic-code.md", in: "default")
-        state.select(.line("keep-clean"))
+        let late = actions.loadHistory(of: Self.plan, file: "critic-code.md", in: "default")
+        state.select(.line(Self.keepClean))
         await late.value
         #expect(actions.fileHistory.isEmpty)
 
-        state.show(.file(line: "plan", path: "critic-code.md"), in: "default")
-        await actions.loadHistory(of: "plan", file: "critic-code.md", in: "default").value
+        state.show(.file(line: Self.plan, path: "critic-code.md"), in: "default")
+        await actions.loadHistory(of: Self.plan, file: "critic-code.md", in: "default").value
         #expect(actions.fileHistory.map(\.text) == ["# Old"])
+    }
+
+    @Test("An earlier text of a line comes back in its own file, the rest as it is, never allowed by it")
+    func restoresText() async throws {
+        let (flows, state) = await Self.page(FakeFlowStore([Self.defaultFlow], tracksApprovals: true))
+        let actions = FlowsPageActions(flows: flows, state: state) { nil }
+        let text = FlowLine.hookText(at: "SessionEnd", "ls")
+        await actions.restore(text, of: Self.endHook.id, in: "default").value
+        let line = try #require(flows.flow("default")?.line(Self.endHook.id))
+        #expect(line.text == text && line.title == Self.endHook.title && line.group == "planning")
+        #expect(flows.isAwaitingApproval(Self.endHook.id, in: "default"))
     }
 
     @Test("Rename flow takes the name typed; an empty or unchanged one, or Delete of the default flow, starts nothing")
@@ -127,21 +134,6 @@ extension FlowsPageTests {
         #expect(state.importNote == nil)
     }
 
-    @Test("Import from git says it is getting the source, then why it failed; nothing typed starts nothing")
-    func importFromGit() async {
-        let (flows, state) = await Self.page()
-        let dialogs = FlowDialogActions(flows: flows, state: state, flowsFolder: nil)
-
-        state.gitSource = " "
-        #expect(dialogs.importFromGit(into: "default") == nil)
-
-        state.gitSource = "https://example.com/plugin.git"
-        let task = dialogs.importFromGit(into: "default")
-        #expect(state.importNote?.text == "Getting https://example.com/plugin.git…")
-        await task?.value
-        #expect(state.importNote?.isProblem == true)
-    }
-
     @Test("Delete of a set that is gone only takes it off the page")
     func deleteMissingSet() async {
         let (flows, state) = await Self.page()
@@ -149,7 +141,7 @@ extension FlowsPageTests {
 
         #expect(dialogs.deleteSet(FlowSetRef(flow: "default", set: "missing")) == nil)
         await dialogs.deleteSet(FlowSetRef(flow: "default", set: "planning"))?.value
-        #expect(await eventually { flows.flow("default")?.set("planning") == nil })
+        #expect(await eventually { flows.flow("default")?.group("planning") == nil })
         #expect(state.problem == nil)
     }
 }

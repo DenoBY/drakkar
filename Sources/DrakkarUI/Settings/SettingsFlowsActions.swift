@@ -8,11 +8,11 @@ struct FlowContextMenu: Equatable {
     enum Target: Equatable {
         case line(String)
         case set(String)
-        /// A folder of a skill folder.
+        /// A folder of a line's folder.
         case folder(line: String, path: String)
-        /// A file of a skill folder, `SKILL.md` among them.
+        /// A file of a line's folder, the one with its text among them.
         case file(line: String, path: String)
-        /// The earlier versions of a file of a skill folder, opened from its menu.
+        /// The earlier versions of a file of a line's folder, opened from its menu.
         case history(line: String, path: String)
     }
 
@@ -68,29 +68,10 @@ final class FlowsPageUI {
     /// The items of History: of a line's own text or, for a `file`, of that file.
     func historyItems(file: String? = nil) -> [SettingsMenuItem] {
         let head = SettingsMenuItem(id: "head", label: "Earlier versions", isHeader: true)
-        let rows: [SettingsMenuItem]
-        if file != nil {
-            let fileHistory = actions.fileHistory
-            let notes = FlowsPage.historyNotes(fileHistory.map(\.changedBy))
-            rows = fileHistory.enumerated().map { index, entry in
-                SettingsMenuItem(
-                    id: "\(index)",
-                    label: Self.dateText(entry.date),
-                    note: notes[index],
-                    icon: .history
-                )
-            }
-        } else {
-            let notes = FlowsPage.historyNotes(state.history.map(\.changedBy))
-            rows = state.history.enumerated().map { index, entry in
-                SettingsMenuItem(
-                    id: "\(index)",
-                    label: Self.dateText(entry.date),
-                    note: entry.line == nil ? "no longer reads" : notes[index],
-                    isEnabled: entry.line != nil,
-                    icon: .history
-                )
-            }
+        let entries = file == nil ? state.history : actions.fileHistory
+        let notes = FlowsPage.historyNotes(entries.map(\.changedBy))
+        let rows = entries.enumerated().map { index, entry in
+            SettingsMenuItem(id: "\(index)", label: Self.dateText(entry.date), note: notes[index], icon: .history)
         }
         guard !rows.isEmpty else {
             return [head, SettingsMenuItem(id: "none", label: "No earlier versions", isEnabled: false)]
@@ -108,7 +89,7 @@ final class FlowsPageUI {
         actions.restoreVersion(id, of: line, in: slug)
     }
 
-    /// Restores the version picked in History of the file `path` of skill `line`, which shows; what was typed in the
+    /// Restores the version picked in History of the file `path` of `line`, which shows; what was typed in the
     /// editor is saved first, as a version of its own.
     func restoreVersion(_ id: String, ofFile path: String, line: String, in slug: String) {
         endEditing()
@@ -130,16 +111,10 @@ final class FlowsPageUI {
     func reveal(_ selection: FlowSelection, in flow: Flow) {
         guard let folder = model.flowsFolder?.appending(path: flow.slug) else { return }
         switch selection {
-        case .line(let id):
-            guard let line = flow.line(id) else { return }
-            model.reveal(folder.appending(path: flow.itemPath(of: line)))
-        case .file(let id, let path):
-            guard let line = flow.line(id) else { return }
-            model.reveal(folder.appending(path: flow.itemPath(of: line)).appending(path: path))
-        case .set(let id):
-            model.reveal(folder.appending(path: id))
-        case .plugin, .pluginItem:
-            break
+        case .line(let id): model.reveal(folder.appending(path: id))
+        case .file(let id, let path): model.reveal(folder.appending(path: id).appending(path: path))
+        // Its lines are in the folders of their kinds; what it is stands in flow.json.
+        case .set: model.reveal(folder.appending(path: FlowFile.manifestName))
         }
     }
 }

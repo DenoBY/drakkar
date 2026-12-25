@@ -13,182 +13,154 @@ package struct FlowToolArgumentError: Error, Sendable, Hashable {
     }
 }
 
-/// The arguments of `flow_line_save`, checked for shape; the line itself is checked by
-/// ``FlowFile`` when it is built.
-package struct FlowLineArguments: Sendable, Hashable {
+/// The arguments of `flow_file_save`: one file of a line, and what `flow.json` says of the line.
+package struct FlowFileArguments: Sendable, Hashable, Codable {
     /// The flow by id or name; `nil` for the caller's project flow.
     package var flow: String?
-    /// The line to update; `nil` adds a line.
-    package var id: String?
-    /// Header values as the line's file spells them: `kind`, `title`, `enabled` and the kind's keys.
-    package var fields: [String: String]
-    /// The text below the header; `nil` keeps the line's.
+    /// The path in the flow of a line or of a file of its folder.
+    package var path: String
+    /// The file's whole text; `nil` keeps it.
     package var text: String?
+    package var name: String?
+    package var about: String?
+    /// The group to put the line in; empty for none.
+    package var group: String?
+    package var enabled: Bool?
 
-    package init(flow: String? = nil, id: String? = nil, fields: [String: String] = [:], text: String? = nil) {
+    package init(
+        flow: String? = nil,
+        path: String,
+        text: String? = nil,
+        name: String? = nil,
+        about: String? = nil,
+        group: String? = nil,
+        enabled: Bool? = nil
+    ) {
         self.flow = flow
-        self.id = id
-        self.fields = fields
+        self.path = path
         self.text = text
+        self.name = name
+        self.about = about
+        self.group = group
+        self.enabled = enabled
     }
 
-    /// Reads the arguments of a `flow_line_save` call.
-    ///
-    /// - Parameter arguments: The call's `arguments` as the agent sent them.
-    /// - Returns: The arguments, or what is wrong with them.
-    package static func parse(_ arguments: [String: JSONValue]) -> Result<FlowLineArguments, FlowToolArgumentError> {
-        let known = Set(["flow", "id", "kind", "title", "enabled", "text"] + FlowMCPTools.lineFieldKeys)
+    /// Reads the arguments of a `flow_file_save` call.
+    package static func parse(_ arguments: [String: JSONValue]) -> Result<FlowFileArguments, FlowToolArgumentError> {
+        let known: Set = ["flow", "path", "text", "name", "about", "group", "enabled"]
         if let unknown = arguments.keys.sorted().first(where: { !known.contains($0) }) {
-            return .failure(FlowToolArgumentError("`\(unknown)` is not a field of a flow line."))
+            return .failure(FlowToolArgumentError("`\(unknown)` is not an argument of flow_file_save."))
         }
-        var parsed = FlowLineArguments()
-        do {
-            try parsed.readStrings(arguments)
+        do throws(FlowToolArgumentError) {
+            var parsed = FlowFileArguments(path: try FlowToolArguments.required("path", in: arguments))
+            parsed.flow = try FlowToolArguments.flow(arguments)
+            parsed.text = try FlowToolArguments.string("text", in: arguments)
+            parsed.name = try FlowToolArguments.string("name", in: arguments).flatMap(FlowToolArguments.trimmed)
+            parsed.about = try FlowToolArguments.string("about", in: arguments).map(FlowToolArguments.oneLine)
+            parsed.group = try FlowToolArguments.string("group", in: arguments)?.trimming(.whitespaces)
+            parsed.enabled = try FlowToolArguments.flag("enabled", in: arguments)
+            return .success(parsed)
         } catch {
             return .failure(error)
         }
-        if let value = arguments["enabled"], !value.isNull {
-            guard let enabled = value.boolValue ?? Self.bool(value.stringValue) else {
-                return .failure(FlowToolArgumentError("`enabled` must be true or false."))
-            }
-            parsed.fields["enabled"] = enabled ? "true" : "false"
-        }
-        if let value = arguments["time-limit"], !value.isNull {
-            guard let seconds = value.intValue ?? value.stringValue.flatMap({ Int($0) }) else {
-                return .failure(FlowToolArgumentError("`time-limit` must be whole seconds, 1 to 3600."))
-            }
-            parsed.fields["time-limit"] = String(seconds)
-        }
-        if parsed.fields["kind"] == "plugin" {
-            return .failure(FlowToolArgumentError("Plugin lines come from Import in Settings › Flows, not from tools."))
-        }
-        return .success(parsed)
     }
 
-    /// The line these arguments make, checked as a line file is.
-    ///
-    /// Updating `existing` keeps the fields not given; a new kind starts from its title, switch, set
-    /// and About only (a "when the role finishes" line has no set of its own); a `set` of `""` takes
-    /// the line out of its set, an `about` of `""` clears it.
+    /// The line these arguments make of `existing`, checked as Drakkar and the agent would read it.
     ///
     /// - Parameters:
-    ///   - id: The line's id.
-    ///   - existing: The line with that id now, `nil` for a new line.
-    ///   - reserved: The words no name in the line may start with (``FlowSlug/isValid(_:reserved:)``).
+    ///   - place: Where ``path`` leads.
+    ///   - file: The file of the line's folder it names; `nil` for the file with the line's text.
+    ///   - existing: The line there now, `nil` for a new one.
+    ///   - groups: The groups of the flow.
+    ///   - loading: What the agents run as they load a file.
     /// - Returns: The line.
-    /// - Throws: `FlowToolArgumentError`: a new line without a kind or text, a line that starts
-    ///   running a command or a check (new, a new kind or a new `action`) without `about`, or the
-    ///   file's problem, such as `reviewer.md: unknown model "opuss"`.
+    /// - Throws: `FlowToolArgumentError`, in one sentence for the agent.
     package func line(
-        id: String,
+        at place: FlowPlace,
+        file: String?,
         replacing existing: FlowLine?,
-        reserved: [String]
+        groups: [FlowGroup],
+        loading: any FlowLoadCommands
     ) throws(FlowToolArgumentError) -> FlowLine {
-        var (header, body) = try start(from: existing)
-        // A finish check that stops handing work to a role drops the role, as the file allows no role then.
-        if let action = fields["action"], action != "hand-to", fields["role"] == nil {
-            header.removeAll { $0.0 == "role" }
-        }
-        for key in ["kind", "title", "enabled"] + FlowMCPTools.lineFieldKeys {
-            guard let value = fields[key] else { continue }
-            if key == "set" || key == "about", value.isEmpty {
-                header.removeAll { $0.0 == key }
-                continue
+        var line = if let existing { existing } else { try start(at: place, file: file) }
+        line.title = name.map(FlowToolArguments.oneLine) ?? line.title
+        line.about = about ?? line.about
+        line.enabled = enabled ?? line.enabled
+        if let group {
+            guard group.isEmpty || groups.contains(where: { $0.id == group }) else {
+                throw FlowToolArgumentError(
+                    "The flow has no group \(group); flow_get lists its groups, flow_group_save creates one."
+                )
             }
-            if let index = header.firstIndex(where: { $0.0 == key }) {
-                header[index].1 = value
+            line.group = group.isEmpty ? nil : group
+        }
+        if let text {
+            if let file {
+                let executable = line.file(file)?.executable ?? false
+                line.put(FlowLineFile(path: file, data: Data(text.utf8), executable: executable))
             } else {
-                header.append((key, value))
+                line.text = text
+                try Self.check(line, loading: loading)
             }
+        } else if let file, line.file(file) == nil {
+            throw FlowToolArgumentError("`text` is required for a new file.")
         }
-        if let text { body = text }
-        let line: FlowLine
-        do {
-            line = try FlowFile.parseLine(FlowFile.text(header: header, body: body), id: id, reserved: reserved)
-        } catch {
-            throw FlowToolArgumentError(ErrorText.of(error))
-        }
-        if let retired = line.retiredSetting, retired != existing?.retiredSetting {
-            throw FlowToolArgumentError(FlowToolAnswers.reason(for: retired))
-        }
-        try Self.requireAbout(of: line, replacing: existing)
-        return Self.keepingFiles(of: existing, in: line)
+        return line
     }
 
-    /// The kinds of lines that run a command or a check.
-    private static let kindsNeedingAbout: Set = [
-        "role-done", "message-command", "tool-check", "finish-check", "raw-hook",
+    /// The new line whose text these arguments bring.
+    private func start(at place: FlowPlace, file: String?) throws(FlowToolArgumentError) -> FlowLine {
+        guard file == nil else {
+            throw FlowToolArgumentError("Save \(place.mainPath) first: it makes the line \(path) belongs to.")
+        }
+        guard let text, !text.trimming(.whitespacesAndNewlines).isEmpty else {
+            throw FlowToolArgumentError("`text` is required for a new line.")
+        }
+        // The user reads these in the list, not the commands.
+        if place.kind == .hook, name == nil || about?.isEmpty != false {
+            throw FlowToolArgumentError(
+                "`name` and `about` are required for new hooks: what they do, in plain words, for the user."
+            )
+        }
+        return FlowLine(place, text: text)
+    }
+
+    private static func check(_ line: FlowLine, loading: any FlowLoadCommands) throws(FlowToolArgumentError) {
+        switch line.kind {
+        case .hook:
+            do {
+                _ = try FlowFile.hooks(in: line.text)
+            } catch {
+                throw FlowToolArgumentError("\(line.place.mainPath): \(error.message).")
+            }
+        case .skill:
+            guard line.agent == nil else { return }
+            if let field = SharedSkill.agentsOwn(in: line.text, loading: loading) {
+                throw FlowToolArgumentError(
+                    "\(line.place.mainPath) is for every agent, and \(field) is not in the standard skill format: "
+                        + "leave it out, or save the skill in the folder of the agent it is for."
+                )
+            }
+        case .rule, .subagent:
+            break
+        }
+    }
+}
+
+/// The skill format every agent reads.
+package enum SharedSkill {
+    private static let fields: Set<String> = [
+        "name", "description", "license", "compatibility", "metadata", "allowed-tools",
     ]
 
-    /// Checks that a line which starts running a command or a check says what it does.
-    ///
-    /// The user reads its About, not its command, in the list. A line kept as it was may stay
-    /// without one.
-    private static func requireAbout(of line: FlowLine, replacing existing: FlowLine?) throws(FlowToolArgumentError) {
-        let kind = FlowFile.kindName(of: line.kind)
-        guard kindsNeedingAbout.contains(kind), line.about.trimming(.whitespaces).isEmpty else { return }
-        if let existing, FlowFile.kindName(of: existing.kind) == kind, action(of: existing) == action(of: line) {
-            return
+    /// What of the `SKILL.md` text `text` only one agent reads, such as `the field "model"`; `nil` for a standard skill.
+    package static func agentsOwn(in text: String, loading: any FlowLoadCommands) -> String? {
+        let header = Frontmatter.split(text).0
+        if let field = header.keys.first(where: { !fields.contains($0) }) {
+            return "the field \"\(field)\""
         }
-        throw FlowToolArgumentError(
-            "`about` is required for a line that runs a command or a check: one line on what it does."
-        )
-    }
-
-    /// The `action` header value of `line`, `nil` for a kind without one.
-    private static func action(of line: FlowLine) -> String? {
-        FlowFile.fields(of: line).header.first { $0.0 == "action" }?.1
-    }
-
-    /// The header and text an update of `existing` starts from; a new line starts empty.
-    private func start(from existing: FlowLine?) throws(FlowToolArgumentError) -> ([(String, String)], String) {
-        guard let existing else {
-            guard fields["kind"] != nil else {
-                throw FlowToolArgumentError("`kind` is required for a new line.")
-            }
-            guard let text, !text.trimming(.whitespacesAndNewlines).isEmpty else {
-                throw FlowToolArgumentError("`text` is required for a new line.")
-            }
-            return ([], "")
-        }
-        let (pairs, text) = FlowFile.fields(of: existing)
-        guard let kind = fields["kind"], kind != pairs.first?.1 else { return (pairs, text) }
-        // A "when the role finishes" line is in its role's set, so it has no set of its own.
-        let kept = kind == "role-done" ? ["title", "enabled", "about"] : ["title", "enabled", "set", "about"]
-        return (pairs.filter { kept.contains($0.0) }, "")
-    }
-
-    /// `line` with the folder files of the skill `existing`: only SKILL.md changes, the files next to
-    /// it stay as they are on disk.
-    private static func keepingFiles(of existing: FlowLine?, in line: FlowLine) -> FlowLine {
-        guard case .skill(var skill) = line.kind, case .skill(let old) = existing?.kind else { return line }
-        skill.files = old.files
-        skill.isFolder = old.isFolder
-        var kept = line
-        kept.kind = .skill(skill)
-        return kept
-    }
-
-    /// Reads every argument that is a string: `flow`, `id`, `text` and the header values.
-    private mutating func readStrings(_ arguments: [String: JSONValue]) throws(FlowToolArgumentError) {
-        for key in ["flow", "id", "kind", "title", "text"] + FlowMCPTools.lineFieldKeys where key != "time-limit" {
-            guard let value = arguments[key], !value.isNull else { continue }
-            guard let string = value.stringValue else { throw FlowToolArgumentError("`\(key)` must be a string.") }
-            switch key {
-            case "flow": flow = FlowToolArguments.trimmed(string)
-            case "id": id = FlowToolArguments.trimmed(string)
-            case "text": text = string
-            default: fields[key] = string
-            }
-        }
-    }
-
-    static func bool(_ text: String?) -> Bool? {
-        switch text?.lowercased() {
-        case "true": true
-        case "false": false
-        default: nil
-        }
+        if !header.isPlain { return "a header that is not plain `key: value` lines between two `---`" }
+        return loading.loadCommands(in: text).first.map { "the command \($0)" }
     }
 }
 
@@ -225,66 +197,50 @@ package struct FlowSaveArguments: Sendable, Hashable {
     }
 }
 
-/// The arguments of `flow_set_save`.
-package struct FlowSetArguments: Sendable, Hashable {
+/// The arguments of `flow_group_save`.
+package struct FlowGroupArguments: Sendable, Hashable {
     /// The flow by id or name; `nil` for the caller's project flow.
     package var flow: String?
-    /// The set to change; `nil` creates one.
-    package var set: String?
+    /// The group to change; `nil` creates one.
+    package var group: String?
     package var name: String?
     package var about: String?
     package var enabled: Bool?
 
     package init(
         flow: String? = nil,
-        set: String? = nil,
+        group: String? = nil,
         name: String? = nil,
         about: String? = nil,
         enabled: Bool? = nil
     ) {
         self.flow = flow
-        self.set = set
+        self.group = group
         self.name = name
         self.about = about
         self.enabled = enabled
     }
 
-    /// Reads the arguments of a `flow_set_save` call.
-    package static func parse(_ arguments: [String: JSONValue]) -> Result<FlowSetArguments, FlowToolArgumentError> {
-        let known: Set = ["flow", "set", "name", "about", "enabled"]
+    /// Reads the arguments of a `flow_group_save` call.
+    package static func parse(_ arguments: [String: JSONValue]) -> Result<FlowGroupArguments, FlowToolArgumentError> {
+        let known: Set = ["flow", "group", "name", "about", "enabled"]
         if let unknown = arguments.keys.sorted().first(where: { !known.contains($0) }) {
-            return .failure(FlowToolArgumentError("`\(unknown)` is not a field of a set."))
+            return .failure(FlowToolArgumentError("`\(unknown)` is not a field of a group."))
         }
-        var parsed = FlowSetArguments()
-        do {
-            parsed.flow = try string("flow", in: arguments).flatMap(FlowToolArguments.trimmed)
-            parsed.set = try string("set", in: arguments).flatMap(FlowToolArguments.trimmed)
-            parsed.name = try string("name", in: arguments).flatMap(FlowToolArguments.trimmed)
-            parsed.about = try string("about", in: arguments)?.trimming(.whitespacesAndNewlines)
+        var parsed = FlowGroupArguments()
+        do throws(FlowToolArgumentError) {
+            parsed.flow = try FlowToolArguments.flow(arguments)
+            parsed.group = try FlowToolArguments.string("group", in: arguments).flatMap(FlowToolArguments.trimmed)
+            parsed.name = try FlowToolArguments.string("name", in: arguments).flatMap(FlowToolArguments.trimmed)
+            parsed.about = try FlowToolArguments.string("about", in: arguments)?.trimming(.whitespacesAndNewlines)
+            parsed.enabled = try FlowToolArguments.flag("enabled", in: arguments)
         } catch {
             return .failure(error)
         }
-        if let value = arguments["enabled"], !value.isNull {
-            guard let enabled = value.boolValue ?? FlowLineArguments.bool(value.stringValue) else {
-                return .failure(FlowToolArgumentError("`enabled` must be true or false."))
-            }
-            parsed.enabled = enabled
-        }
-        if parsed.set == nil, parsed.name == nil {
-            return .failure(FlowToolArgumentError("`name` is required for a new set; give `set` to change one."))
+        if parsed.group == nil, parsed.name == nil {
+            return .failure(FlowToolArgumentError("`name` is required for a new group; give `group` to change one."))
         }
         return .success(parsed)
-    }
-}
-
-extension FlowSetArguments {
-    /// The string argument `key`, `nil` when it is absent or null.
-    private static func string(_ key: String, in arguments: [String: JSONValue]) throws(FlowToolArgumentError)
-        -> String?
-    {
-        guard let value = arguments[key], !value.isNull else { return nil }
-        guard let string = value.stringValue else { throw FlowToolArgumentError("`\(key)` must be a string.") }
-        return string
     }
 }
 
@@ -294,9 +250,29 @@ package enum FlowToolArguments {
     ///
     /// - Throws: `FlowToolArgumentError` when it is not a string.
     package static func flow(_ arguments: [String: JSONValue]) throws(FlowToolArgumentError) -> String? {
-        guard let value = arguments["flow"], !value.isNull else { return nil }
-        guard let string = value.stringValue else { throw FlowToolArgumentError("`flow` must be a string.") }
-        return trimmed(string)
+        try string("flow", in: arguments).flatMap(trimmed)
+    }
+
+    /// The string argument `key`, `nil` when it is absent or null.
+    static func string(_ key: String, in arguments: [String: JSONValue]) throws(FlowToolArgumentError) -> String? {
+        guard let value = arguments[key], !value.isNull else { return nil }
+        guard let string = value.stringValue else { throw FlowToolArgumentError("`\(key)` must be a string.") }
+        return string
+    }
+
+    /// The flag argument `key`, `nil` when it is absent or null.
+    static func flag(_ key: String, in arguments: [String: JSONValue]) throws(FlowToolArgumentError) -> Bool? {
+        guard let value = arguments[key], !value.isNull else { return nil }
+        switch value.boolValue.map({ $0 ? "true" : "false" }) ?? value.stringValue?.lowercased() {
+        case "true": return true
+        case "false": return false
+        default: throw FlowToolArgumentError("`\(key)` must be true or false.")
+        }
+    }
+
+    /// `text` on one line, as the page shows it.
+    static func oneLine(_ text: String) -> String {
+        Frontmatter.oneLine(text)
     }
 
     /// A required string argument.

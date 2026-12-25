@@ -30,10 +30,8 @@ package final class FlowsStore {
     /// Bumped when a project's flow changes: the mapping lives in the app's project preferences,
     /// which are not observed, so readers of it observe this instead.
     private var mappingRevision = 0
-    /// Plugins imported into flows, by folder name.
-    package internal(set) var importedPlugins: [ImportedFlowPlugin] = []
-    /// Plugins imported on this Mac whose copy can't be read, so their lines say why.
-    package internal(set) var unreadablePlugins: [UnreadableFlowPlugin] = []
+    /// The programs scripts of lines need that a machine lacks, by the machine's host.
+    var missingPrograms: [FlowsHost: [FlowMissingProgram]] = [:]
     /// The changes agents made through the flow tools that Undo can revert, oldest first, each for
     /// ``undoWindow``.
     @ObservationIgnored var agentChanges: [AgentFlowChange] = []
@@ -41,16 +39,16 @@ package final class FlowsStore {
     @ObservationIgnored package let deletions = FlowDeletions()
 
     @ObservationIgnored weak var app: (any FlowsApp)?
-    /// How the default agent runs flows: the words the page uses where no agent is known, and the name of
-    /// the flow's own plugin.
+    /// How the default agent loads flows, whose own folder the page adds subagents and hooks to.
     @ObservationIgnored package let dialect: any FlowDialect
+    /// The agents a flow may have a folder for.
+    @ObservationIgnored let agents: [AgentKind]
     /// The words no flow name may start with: those every agent reserves in its plugins.
     @ObservationIgnored package let reservedNames: [String]
     /// What every agent runs by itself as it loads a skill's text, which approvals ask Allow for.
     @ObservationIgnored package let loading: any FlowLoadCommands
     @ObservationIgnored private let store: (any FlowStore)?
     @ObservationIgnored private let plugins: (any FlowPlugins)?
-    @ObservationIgnored let imports: (any FlowPluginImports)?
     @ObservationIgnored private var listening: Task<Void, Never>?
     @ObservationIgnored var syncing: Task<Void, Never>?
     @ObservationIgnored private var needsSync = false
@@ -70,25 +68,25 @@ package final class FlowsStore {
     /// - Parameters:
     ///   - store: The flows on disk; `nil` leaves the store empty and every change refused.
     ///   - plugins: Where this Mac's host builds the plugins; `nil` gives projects no plugin folder.
-    ///   - imports: Imported plugins, the agent's home folder and Export; `nil` offers none.
     ///   - dialect: How the default agent runs flows.
+    ///   - agents: The agents a flow may have a folder for; `nil` takes that of `dialect`.
     ///   - reservedNames: The words no flow name may start with; `nil` takes those of `dialect`.
     ///   - loading: What every agent runs by itself as it loads a skill's text; `nil` takes what
     ///     `dialect` reads.
     init(
         store: (any FlowStore)?,
         plugins: (any FlowPlugins)?,
-        imports: (any FlowPluginImports)? = nil,
         dialect: any FlowDialect,
+        agents: [AgentKind]? = nil,
         reservedNames: [String]? = nil,
         loading: (any FlowLoadCommands)? = nil
     ) {
         self.dialect = dialect
+        self.agents = agents ?? [dialect.agent]
         self.reservedNames = reservedNames ?? dialect.reservedNames
         self.loading = loading ?? dialect
         self.store = store
         self.plugins = plugins
-        self.imports = imports
         deletions.flows = self
     }
 
@@ -129,19 +127,12 @@ package final class FlowsStore {
 
     /// Why line `id` of `flow` waits for Allow, as the page words it.
     ///
-    /// Without a remembered change, a skill or "when the task fits" rule waits because it runs a
-    /// command, or only a script (a line written before Drakkar asked Allow for those, or Drakkar not
-    /// running when it was edited); any other line was changed outside Drakkar.
+    /// Without a remembered change it only runs something nobody was asked about, as one that came with its flow.
     package func waitReason(of id: String, in flow: String) -> FlowWaitReason {
         switch changedBy[FlowLineRef(flow: flow, line: id)].flatMap(FlowChange.init(mark:)) {
         case .agent(let agent): return .added(agent)
-        case .imported: return .imported
         case .outside: return .outside
-        case nil:
-            guard let line = self.flow(flow)?.line(id), !line.runsByItself(loading: loading).isEmpty else {
-                return .outside
-            }
-            return line.runsLoadCommand(loading: loading) ? .runsCommand : .runsScript
+        case nil: return .runs
         }
     }
 
@@ -174,7 +165,7 @@ package final class FlowsStore {
     ///   - flow: The flow's slug.
     ///   - approvedByUser: True only for a save made in Drakkar's own interface: a line that runs
     ///     something may then run as saved; any other save leaves a changed command waiting for Allow.
-    ///   - author: An agent's tool call or an import, named while the line waits for Allow.
+    ///   - author: An agent's tool call, named while the line waits for Allow.
     /// - Throws: `FlowStoreError`.
     package func saveLine(
         _ line: FlowLine,
@@ -217,115 +208,115 @@ package final class FlowsStore {
         await reload()
     }
 
-    /// Writes `set` into `flow`, adding it at the end when it is new.
+    /// Writes `group` into `flow`, adding it at the end when it is new.
     ///
     /// - Parameters:
-    ///   - set: The set; its id stays when it is renamed.
+    ///   - group: The group; its id stays when it is renamed.
     ///   - flow: The flow's slug.
     ///   - author: An agent's tool call; `nil` for the user. A line an agent's change makes work waits
     ///     for the user's Allow again.
     /// - Throws: `FlowStoreError`.
-    package func saveSet(_ set: FlowSet, in flow: String, changedBy author: FlowChange? = nil)
+    package func saveGroup(_ group: FlowGroup, in flow: String, changedBy author: FlowChange? = nil)
         async throws(FlowStoreError)
     {
-        try await files(flow).saveSet(set, in: flow, changedBy: author)
+        try await files(flow).saveGroup(group, in: flow, changedBy: author)
         await reload()
     }
 
-    /// Removes set `id` from `flow`, with its lines or, for `keepLines`, leaving them out of any set
-    /// (the lines of a set that is off are turned off).
+    /// Removes group `id` from `flow`, with its lines or, for `keepLines`, leaving them out of any group
+    /// (the lines of a group that is off are turned off).
     ///
-    /// - Returns: What ``restoreSet(_:)`` brings back.
+    /// - Returns: What ``restoreGroup(_:)`` brings back.
     /// - Throws: `FlowStoreError`.
     @discardableResult
-    package func deleteSet(_ id: String, in flow: String, keepLines: Bool) async throws(FlowStoreError)
-        -> FlowRemovedSet
+    package func deleteGroup(_ id: String, in flow: String, keepLines: Bool) async throws(FlowStoreError)
+        -> FlowRemovedGroup
     {
-        let removed = try await files(flow).deleteSet(id, in: flow, keepLines: keepLines)
+        let removed = try await files(flow).deleteGroup(id, in: flow, keepLines: keepLines)
         await reload()
         return removed
     }
 
-    /// The user's Undo of a deleted set: it comes back at its place with the lines it left, each
+    /// The user's Undo of a deleted group: it comes back at its place with the lines it left, each
     /// switched as it was.
     ///
-    /// - Throws: `FlowStoreError`; `changedSince` when the flow has a set with its id again.
-    package func restoreSet(_ removed: FlowRemovedSet) async throws(FlowStoreError) {
-        try await files(removed.flow).restoreSet(removed)
+    /// - Throws: `FlowStoreError`; `changedSince` when the flow has a group with its id again.
+    package func restoreGroup(_ removed: FlowRemovedGroup) async throws(FlowStoreError) {
+        try await files(removed.flow).restoreGroup(removed)
         await reload()
     }
 
-    // MARK: - Skill files
+    // MARK: - Files of a line's folder
 
-    /// Writes `data` over the file `path` of skill `shown`, the user's save in the page.
+    /// Writes `data` over the file `path` of `shown`, the user's save in the page.
     ///
-    /// Allows what the skill then runs only if, just before, it ran what `shown` runs and did not
+    /// Allows what the line then runs only if, just before, it ran what `shown` runs and did not
     /// wait for Allow; otherwise it waits, changed outside Drakkar.
     ///
     /// - Parameters:
-    ///   - path: The file's path in the skill folder.
+    ///   - path: The file's path in the line's folder.
     ///   - data: Its new bytes.
-    ///   - shown: The skill as the page showed it.
+    ///   - shown: The line as the page showed it.
     ///   - flow: The flow's slug.
     ///   - approvedByUser: `false` for a version brought back from History, which runs only if that
-    ///     exact skill was allowed before.
-    /// - Throws: `FlowStoreError`; `noSuchLine` when the skill folder is gone.
-    package func saveSkillFile(
+    ///     exact line was allowed before.
+    /// - Throws: `FlowStoreError`; `noSuchLine` when the folder is gone.
+    package func saveFile(
         _ path: String,
         data: Data,
         of shown: FlowLine,
         in flow: String,
         approvedByUser: Bool = true
     ) async throws(FlowStoreError) {
-        try await files(flow).saveSkillFile(path, data: data, of: shown, in: flow, approvedByUser: approvedByUser)
+        try await files(flow).saveFile(path, data: data, of: shown, in: flow, approvedByUser: approvedByUser)
         await reload()
     }
 
-    /// Adds the file `path` to skill `shown`, allowed as ``saveSkillFile(_:data:of:in:approvedByUser:)`` allows.
+    /// Adds the file `path` to `shown`, allowed as ``saveFile(_:data:of:in:approvedByUser:)`` allows.
     ///
     /// - Throws: `FlowStoreError`; `invalidFilePath`, `fileTaken`.
-    package func createSkillFile(_ path: String, data: Data = Data(), of shown: FlowLine, in flow: String)
+    package func createFile(_ path: String, data: Data = Data(), of shown: FlowLine, in flow: String)
         async throws(FlowStoreError)
     {
-        try await files(flow).createSkillFile(path, data: data, of: shown, in: flow)
+        try await files(flow).createFile(path, data: data, of: shown, in: flow)
         await reload()
     }
 
-    /// Renames the file `path` of skill `shown`, allowed as ``saveSkillFile(_:data:of:in:approvedByUser:)`` allows.
+    /// Renames the file `path` of `shown`, allowed as ``saveFile(_:data:of:in:approvedByUser:)`` allows.
     ///
     /// - Throws: `FlowStoreError`; `invalidFilePath`, `fileTaken`.
-    package func renameSkillFile(_ path: String, to newPath: String, of shown: FlowLine, in flow: String)
+    package func renameFile(_ path: String, to newPath: String, of shown: FlowLine, in flow: String)
         async throws(FlowStoreError)
     {
-        try await files(flow).renameSkillFile(path, to: newPath, of: shown, in: flow)
+        try await files(flow).renameFile(path, to: newPath, of: shown, in: flow)
         await reload()
     }
 
-    /// Moves the file `path` of skill `shown` to the Trash, allowed as
-    /// ``saveSkillFile(_:data:of:in:approvedByUser:)`` allows.
+    /// Moves the file `path` of `shown` to the Trash, allowed as
+    /// ``saveFile(_:data:of:in:approvedByUser:)`` allows.
     ///
-    /// - Returns: What ``restoreSkillFile(_:of:)`` brings back.
+    /// - Returns: What ``restoreFile(_:of:)`` brings back.
     /// - Throws: `FlowStoreError`; `writeFailed` when the Trash refuses it.
     @discardableResult
-    package func deleteSkillFile(_ path: String, of shown: FlowLine, in flow: String) async throws(FlowStoreError)
+    package func deleteFile(_ path: String, of shown: FlowLine, in flow: String) async throws(FlowStoreError)
         -> FlowTrashedFile
     {
-        let trashed = try await files(flow).deleteSkillFile(path, of: shown, in: flow)
+        let trashed = try await files(flow).deleteFile(path, of: shown, in: flow)
         await reload()
         return trashed
     }
 
-    /// The user's Undo of a deleted file: it comes back from the Trash into skill `shown`.
+    /// The user's Undo of a deleted file: it comes back from the Trash into `shown`.
     ///
     /// - Throws: `FlowStoreError`; `fileTaken`, `changedSince` when the Trash no longer holds it.
-    package func restoreSkillFile(_ trashed: FlowTrashedFile, of shown: FlowLine) async throws(FlowStoreError) {
-        try await files(trashed.flow).restoreSkillFile(trashed, of: shown)
+    package func restoreFile(_ trashed: FlowTrashedFile, of shown: FlowLine) async throws(FlowStoreError) {
+        try await files(trashed.flow).restoreFile(trashed, of: shown)
         await reload()
     }
 
-    /// Earlier versions of the file `path` of skill `id` in `flow`, newest first.
-    package func history(ofFile path: String, line id: String, in flow: String) async -> [FlowFileHistoryEntry] {
-        (await store?.history(ofFile: path, line: id, in: flow) ?? []).map(FlowsPage.fileEntry)
+    /// Earlier versions of the file `path` of line `id` in `flow`, newest first.
+    package func history(ofFile path: String, line id: String, in flow: String) async -> [FlowHistoryEntry] {
+        (await store?.history(ofFile: path, line: id, in: flow) ?? []).map(FlowsPage.entry)
     }
 
     /// Allows line `id` of `flow` to run, the user's Allow, if it still runs what `shown` runs.
@@ -403,7 +394,7 @@ package final class FlowsStore {
 
     /// Earlier versions of line `id` in `flow`, newest first; none without a flow store.
     package func history(of id: String, in flow: String) async -> [FlowHistoryEntry] {
-        (await store?.history(of: id, in: flow) ?? []).map { FlowsPage.entry($0, id: id, reserved: reservedNames) }
+        (await store?.history(of: id, in: flow) ?? []).map(FlowsPage.entry)
     }
 
     /// Slugs Settings and projects name: a new flow never takes one, so what a project follows
@@ -432,8 +423,6 @@ package final class FlowsStore {
     ///
     /// - Returns: None without flows, or when they could not be written.
     func preparePluginFolders(forProject root: URL) async -> [URL] {
-        // Nothing watches the copies: one changed in place since its Allow is unlinked before the session loads it.
-        await reloadImports()
         // The session's start reads its Always rules from this Mac's host's copy of the flows.
         await sentToThisMac()
         guard isLoaded, plugins != nil, let client = app?.machines.thisMac.client else { return [] }
@@ -465,19 +454,9 @@ package final class FlowsStore {
     // MARK: - Runnable
 
     /// `flow` with every line that does not run now turned off: lines waiting for Allow, and lines
-    /// that do nothing (``Flow/runnable``), such as those of a set that is off or the "when the role
-    /// finishes" line of a role that is off or waiting.
+    /// that do nothing (``Flow/runnable``), such as those of a group that is off.
     func runnable(_ flow: Flow) -> Flow {
         FlowsCopy.runnable(flow, awaiting: awaitingApproval)
-    }
-
-    /// `flow` with its lines waiting for the user's Allow turned off.
-    func withoutWaiting(_ flow: Flow) -> Flow {
-        var allowed = flow
-        for index in allowed.lines.indices where isAwaitingApproval(allowed.lines[index].id, in: flow.slug) {
-            allowed.lines[index].enabled = false
-        }
-        return allowed
     }
 
     // MARK: - Start and sync
@@ -486,12 +465,6 @@ package final class FlowsStore {
     func start() async {
         guard let store, listening == nil else { return }
         apply(await store.load())
-        if let imports {
-            let read = await imports.imported()
-            importedPlugins = read.readable
-            unreadablePlugins = read.unreadable
-            await removeUnusedImports()
-        }
         isLoaded = true
         followHosts()
         scheduleSync()
@@ -524,8 +497,6 @@ package final class FlowsStore {
     private func runSyncs() async {
         while needsSync {
             needsSync = false
-            // Only copies as they are on disk now are linked.
-            _ = await rereadImports()
             // The hosts read which flow each project follows from the projects' preferences they keep.
             await app?.services.preferences?.flush()
             await sendToHosts()

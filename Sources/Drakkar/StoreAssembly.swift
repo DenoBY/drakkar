@@ -130,9 +130,13 @@ enum StoreAssembly {
             shellIntegration: integrationReady ? integration : nil,
             inventory: HostWorktrees(client: client),
             occupancy: HostWorktrees(client: client),
-            flowStore: FileFlowStore(folder: folder, watcher: watcher, trash: environment.flowTrash),
+            flowStore: FileFlowStore(
+                folder: folder,
+                watcher: watcher,
+                oldFlows: ClaudeOldFlows(),
+                trash: environment.flowTrash
+            ),
             flowPlugins: ClaudeFlowPlugins(folder: folder),
-            flowImports: FlowPluginImporter(folder: folder, git: git, claudeHome: environment.claudeFolders.root),
             backlog: HostBacklogStorage(client: client, failed: ThisMacHost.failed),
             preferences: HostProjectPreferences(client: client, failed: ThisMacHost.failed),
             commandLines: DarwinProcessTable(),

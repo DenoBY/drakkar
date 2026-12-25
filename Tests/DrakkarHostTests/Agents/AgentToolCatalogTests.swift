@@ -15,8 +15,8 @@ struct AgentToolCatalogTests {
     /// The tools every project's agent has, in their one order, before the automation and connection tools.
     private static let projectTools = [
         "create_workspaces", "list_workspaces", "workspace_status", "workspace_info", "merge_workspace",
-        "delete_workspace", "add_workspace_project", "flows_list", "flow_get", "flow_line_save", "flow_line_delete",
-        "flow_save", "flow_set_save", "save_workspace_settings", "workspace_settings", "run_workspace_setup",
+        "delete_workspace", "add_workspace_project", "flows_list", "flow_get", "flow_file_save", "flow_file_delete",
+        "flow_save", "flow_group_save", "save_workspace_settings", "workspace_settings", "run_workspace_setup",
         "try_workspace_setup", "workspace_setup_guide", "backlog_list", "backlog_get", "backlog_add", "backlog_update",
         "backlog_delete",
     ]
@@ -130,7 +130,7 @@ struct AgentToolCatalogTests {
             )
         }
         let projectTools = [
-            "flows_list", "flow_get", "flow_line_save", "flow_line_delete", "flow_save", "flow_set_save",
+            "flows_list", "flow_get", "flow_file_save", "flow_file_delete", "flow_save", "flow_group_save",
             "backlog_list",
             "backlog_get", "backlog_add", "backlog_update", "backlog_delete",
         ]

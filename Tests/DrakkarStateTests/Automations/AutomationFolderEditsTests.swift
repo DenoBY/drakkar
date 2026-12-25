@@ -27,7 +27,7 @@ struct AutomationFolderEditsTests {
 
         let entry = try await Self.edits(fixture).create(on: nil)
         #expect(entry.automation?.schedule == .manual)
-        #expect(entry.automation?.model == FlowRole.Model.sonnet.rawValue)
+        #expect(entry.automation?.model == AgentModelChoice.sonnet.rawValue)
         #expect(await Self.text("PROMPT.md", in: entry.slug, of: fixture) == "What should the agent do on each run?")
     }
 

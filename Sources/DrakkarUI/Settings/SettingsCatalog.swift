@@ -217,8 +217,8 @@ enum SettingsKey: String, CaseIterable {
                 nil,
                 "Flow",
                 words: [
-                    "New flow", "Import", "Duplicate", "Rename", "Set as default", "default flow", "Delete flow",
-                    "workflow", "how the agent works", "git", "marketplace",
+                    "New flow", "Duplicate", "Rename", "Set as default", "default flow", "Delete flow",
+                    "workflow", "how the agent works",
                 ]
             )
         case .flowProjects:
@@ -236,9 +236,8 @@ enum SettingsKey: String, CaseIterable {
                 "Add",
                 words: FlowAddition.allCases.map(\.label) + [
                     "Set", "rule", "skill", "role", "subagent", "agent", "model", "command", "check", "tests", "review",
-                    "hook", "event", "matcher", "plugin", "History", "Allow", "When it finishes", "checkbox", "Undo",
-                    "Rename", "Duplicate", "Reveal in Finder", "file", "tab", "Time limit", "Call it for", "Access",
-                    "Loads when", "Fits when", "At session start", "When you send a message", "Other hooks",
+                    "hook", "hooks.json", "event", "matcher", "History", "Allow", "checkbox", "Undo", "Rename",
+                    "Duplicate", "Reveal in Finder", "file",
                 ]
             )
         case .connectionList:
@@ -380,15 +379,11 @@ enum SettingsKey: String, CaseIterable {
 
 /// Every searchable row, page by page, in the words the pages show.
 enum SettingsCatalog {
-    /// Every row; the Flows rows also take the words of `dialect`, the default agent's.
+    /// Every row; the rows of flow lines also take the words of `dialect`, the default agent's.
     static func entries(flows dialect: any FlowDialect) -> [SettingsEntry] {
         SettingsKey.allCases.map { key in
             var entry = key.entry
-            switch key {
-            case .flowList: entry.words += FlowsPage.listSearchWords(dialect: dialect)
-            case .flowLines: entry.words += FlowsPage.lineSearchWords(dialect: dialect)
-            default: break
-            }
+            if key == .flowLines { entry.words += FlowsPage.lineSearchWords(dialect: dialect) }
             return entry
         } + fixedEntries
     }

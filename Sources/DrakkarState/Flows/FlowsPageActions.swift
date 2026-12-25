@@ -24,14 +24,14 @@ package final class FlowSaveQueue {
     }
 }
 
-/// What the controls of Settings › Flows do to the flow shown: its lines, sets and the files of its skills, written
+/// What the controls of Settings › Flows do to the flow shown: its lines, sets and the files of its lines, written
 /// one after another; a failure shows why on the right.
 ///
 /// Each write returns its work, done once it is written.
 @Observable
 package final class FlowsPageActions {
-    /// Earlier versions of a file of a skill, for History.
-    package private(set) var fileHistory: [FlowFileHistoryEntry] = []
+    /// Earlier versions of a file of a line's folder, for History.
+    package private(set) var fileHistory: [FlowHistoryEntry] = []
 
     @ObservationIgnored package let flows: FlowsStore
     @ObservationIgnored package let state: FlowsPageState
@@ -55,7 +55,7 @@ package final class FlowsPageActions {
     /// Line `id` of `flow` as it is now: the flow's, or the new line while it is not saved.
     package func line(_ id: String, in flow: Flow) -> FlowLine? {
         if let line = flow.line(id) { return line }
-        guard let draft = state.draft, draft.flow == flow.slug, id == FlowsPage.draftID || draft.line.id == id
+        guard let draft = state.draft, draft.flow == flow.slug, FlowsPage.isDraft(id) || draft.line.id == id
         else { return nil }
         return flow.line(draft.line.id) ?? draft.line
     }
@@ -63,7 +63,7 @@ package final class FlowsPageActions {
     /// Saves `edit` of line `id` of flow `slug`, applied to the line as it is when its turn comes.
     ///
     /// Only a change of what the line runs allows it to run: a line waiting for Allow stays waiting
-    /// when its name, switch, time limit or trigger changes; see `FlowsPage.approves`.
+    /// when its name, group or switch changes; see `FlowsPage.approves`.
     @discardableResult
     package func change(
         _ id: String,
@@ -127,7 +127,7 @@ package final class FlowsPageActions {
     @discardableResult
     package func duplicate(_ id: String, in slug: String) -> Task<Void, Never> {
         saves.run { [self] in
-            guard let flow = flows.flow(slug), let original = flow.line(id), !original.isPluginLine else { return }
+            guard let flow = flows.flow(slug), let original = flow.line(id) else { return }
             let copy = FlowsPage.duplicate(original, in: flow, reserved: flows.reservedNames)
             let approves = !flows.isAwaitingApproval(id, in: slug)
             let adder = flows.request(about: id, in: slug).flatMap { $0.change.isAddition ? $0.author : nil }
@@ -142,15 +142,14 @@ package final class FlowsPageActions {
         }
     }
 
-    /// Brings back an earlier version of line `line` from History, never allowing it: it runs only
-    /// if that exact text was allowed before.
+    /// Brings back an earlier text of line `line` from History, never allowing it: it runs only
+    /// if exactly that was allowed before.
     @discardableResult
-    package func restore(_ version: FlowLine, of line: String, in slug: String) -> Task<Void, Never> {
+    package func restore(_ text: String, of line: String, in slug: String) -> Task<Void, Never> {
         saves.run { [self] in
-            guard let flow = flows.flow(slug), flow.line(line) != nil else { return }
-            var old = version
-            old.id = line
-            await perform("save", line: line) { [flows] in
+            guard var old = flows.flow(slug)?.line(line) else { return }
+            old.text = text
+            await perform("save", line: line) { [flows, old] in
                 try await flows.saveLine(old, in: slug, approvedByUser: false)
             }
         }
@@ -176,9 +175,9 @@ package final class FlowsPageActions {
     }
 
     /// The line's own text as the version picked in History had it, by its place in the list.
-    package func version(_ id: String) -> FlowLine? {
+    package func version(_ id: String) -> String? {
         guard let index = Int(id), state.history.indices.contains(index) else { return nil }
-        return state.history[index].line
+        return state.history[index].text
     }
 
     /// Restores the version picked in History of the own text of line `line`.
@@ -186,9 +185,9 @@ package final class FlowsPageActions {
         if let old = version(id) { restore(old, of: line, in: slug) }
     }
 
-    /// Restores the version picked in History of the file `path` of skill `line`, which shows.
+    /// Restores the version picked in History of the file `path` of `line`, which shows.
     package func restoreVersion(_ id: String, ofFile path: String, line: String, in slug: String) {
-        guard path != FlowFile.skillFileName else {
+        guard !FlowsPage.isMainFile(path, of: line) else {
             // Taken first: showing the file drops what History read.
             guard let old = version(id) else { return }
             state.showFile(path, of: line)
@@ -225,22 +224,22 @@ package final class FlowsPageActions {
     package func changeSet(
         _ id: String,
         in slug: String,
-        _ edit: @escaping (inout FlowSet) -> Void
+        _ edit: @escaping (inout FlowGroup) -> Void
     ) -> Task<Void, Never> {
         saves.run { [self] in
             guard let flow = flows.flow(slug) else { return }
             let draft = state.setDraft.flatMap {
                 $0.flow == slug && ($0.set.id == id || id == FlowsPage.draftID) ? $0.set : nil
             }
-            guard let current = flow.set(id) ?? draft.flatMap({ flow.set($0.id) ?? $0 }) else { return }
+            guard let current = flow.group(id) ?? draft.flatMap({ flow.group($0.id) ?? $0 }) else { return }
             var next = current
             edit(&next)
             guard next != current, let save = state.setToSave(next, in: flow) else { return }
             let moving = save.moving.flatMap(flow.line)
             await perform("save", line: FlowProblem.setLine(save.set.id)) { [flows] in
-                try await flows.saveSet(save.set, in: slug)
+                try await flows.saveGroup(save.set, in: slug)
                 if var line = moving {
-                    line.set = save.set.id
+                    line.group = save.set.id
                     try await flows.saveLine(line, in: slug, approvedByUser: false)
                 }
             }
@@ -260,36 +259,6 @@ package final class FlowsPageActions {
         }
     }
 
-    // MARK: - Plugins
-
-    /// Allows the plugin the page shows; one with a link out of its copy is copied again and asked about.
-    @discardableResult
-    package func allowPlugin(_ plugin: ImportedFlowPlugin, line: String, in slug: String) -> Task<Void, Never>? {
-        guard plugin.contents == plugin.contents.withoutLinkNotes else {
-            let dialogs = FlowDialogActions(flows: flows, state: state, flowsFolder: flowsFolder())
-            return dialogs.allowPlugin(plugin, in: slug)
-        }
-        return Task { [self] in
-            await perform("allow", line: line) { [flows] in try await flows.allowPlugin(plugin) }
-        }
-    }
-
-    /// Pulls a git plugin again.
-    @discardableResult
-    package func updatePlugin(_ slug: String, line id: String) -> Task<Void, Never> {
-        Task { [self] in
-            do {
-                try await flows.updatePlugin(slug)
-                if state.problem?.line == id { state.problem = nil }
-            } catch {
-                state.problem = FlowProblem(
-                    line: id,
-                    text: "Couldn’t update: " + FlowsPage.importProblem(error, action: "update", dialect: flows.dialect)
-                )
-            }
-        }
-    }
-
     /// Runs a change of line `id` (or `set/<id>`); a failure shows why on the right.
     private func perform(_ action: String, line id: String, _ work: @escaping () async throws -> Void) async {
         do {
@@ -299,20 +268,6 @@ package final class FlowsPageActions {
             Self.log.error("Flow \(action) failed", error: error)
             state.problem = FlowsPage.problem(error, action: action, line: id, flowsFolder: flowsFolder())
         }
-    }
-}
-
-extension FlowLine {
-    /// Whether the line loads an imported plugin.
-    package var isPluginLine: Bool {
-        if case .plugin = kind { return true }
-        return false
-    }
-
-    /// Whether the line is a skill with a folder for its files.
-    package var isSkillFolder: Bool {
-        if case .skill(let skill) = kind { return skill.isFolder }
-        return false
     }
 }
 
