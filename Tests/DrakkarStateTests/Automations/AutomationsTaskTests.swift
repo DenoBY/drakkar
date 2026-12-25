@@ -321,13 +321,14 @@ struct AutomationsTaskTests {
         let project = await fixture.harness.open()
         try fixture.askForTask("Forged", run: UUID())
         await fixture.inbox.takeRequests()
+        #expect(await eventually { fixture.requests.pending().isEmpty })
         #expect(fixture.inbox.items.isEmpty)
-        #expect(fixture.requests.pending().isEmpty)
 
         let (entry, run) = try await fixture.taskAutomation()
         try fixture.changeFromOutside(entry)
         try fixture.askForTask("After the change", run: run.id)
         await fixture.inbox.takeRequests()
+        #expect(await eventually { !fixture.inbox.items.isEmpty })
         #expect(project.workspaces.isEmpty)
         guard case .failure(let reason, _, _)? = fixture.inbox.items.first?.kind else {
             Issue.record("Expected a failure")
