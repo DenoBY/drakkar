@@ -330,9 +330,6 @@ private struct BoardSessions: SessionStore {
         case at(ContinuousClock.Instant)
         case never
     }
-    let renameNote = "Claude Code shows it too (/rename)"
-
-    func copyFolders(inProject root: URL) -> [URL] { [] }
     /// The sample conversation, moved into `root`.
     let items: [TranscriptItem]
 
@@ -554,9 +551,9 @@ private struct BoardSessions: SessionStore {
         }
     }
 
-    func transcript(at file: URL) async throws(SessionStoreError) -> [TranscriptItem] { items }
+    func transcript(at file: URL, of agent: AgentKind) async throws(SessionStoreError) -> [TranscriptItem] { items }
 
-    func followTranscript(at file: URL) -> AsyncThrowingStream<[TranscriptItem], any Error> {
+    func followTranscript(at file: URL, of agent: AgentKind) -> AsyncThrowingStream<[TranscriptItem], any Error> {
         let items = items
         guard readsTranscripts else { return AsyncThrowingStream { _ in } }
         return AsyncThrowingStream { $0.yield(items) }

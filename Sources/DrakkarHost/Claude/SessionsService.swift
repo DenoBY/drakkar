@@ -8,13 +8,13 @@ import Synchronization
     import Foundation
 #endif
 
-/// The `sessions.*` group: the agent's sessions on the host's own disk, through its adapter's ``AgentSessions``.
+/// The `sessions.*` group: the sessions of the host's agents on its own disk (``MachineSessions``).
 ///
 /// A live stream sends only the latest state: what changes while the client has a window unconfirmed gives way
 /// to what comes after it.
 struct SessionsService: CallService {
     let sessions: any SessionStore
-    /// The folders the agent worked in, newest first.
+    /// The folders the agents worked in, newest first.
     let projects: @Sendable (_ worktreesRoot: URL?) async -> [AgentProject]
     let watches: Watches
     /// What the live streams follow the disk with; `nil` on a machine that cannot, which refuses them.
@@ -33,10 +33,10 @@ struct SessionsService: CallService {
         switch request {
         case .list(let scope):
             return .streamed(await sessions.sessions(in: scope))
-        case .transcript(let file):
+        case .transcript(let file, let agent):
             return .streamed(
                 try await Self.answering {
-                    try await sessions.transcript(at: file)
+                    try await sessions.transcript(at: file, of: agent)
                 }
             )
         case .live:
@@ -128,8 +128,8 @@ struct SessionsService: CallService {
             return await live(id) { stream in
                 await Self.forwardLatest(updates, to: stream, state: ()) { _, summaries in [summaries] }
             }
-        case .follow(let file, let id):
-            let follow = sessions.followTranscript(at: file)
+        case .follow(let file, let agent, let id):
+            let follow = sessions.followTranscript(at: file, of: agent)
             return await live(id) { stream in
                 await Self.forward(follow, of: file, to: stream)
             }

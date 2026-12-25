@@ -32,8 +32,6 @@ struct UsageLimitStatusTests {
     private func working(_ harness: Harness, in project: ProjectStore, tab: TabModel) async throws -> PaneModel {
         let pane = try #require(tab.agentPane)
         #expect(await eventually { pane.command != nil })
-        // Hooks of another session would not reach the pane.
-        _ = try #require(pane.sessionID)
         play(.sessionStarted(reason: .startup, title: nil), harness, pane)
         prompt(harness, pane)
         return pane

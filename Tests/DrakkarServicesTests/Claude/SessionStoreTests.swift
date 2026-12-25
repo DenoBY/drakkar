@@ -373,11 +373,11 @@ struct SessionStoreTests {
                 Lines.assistant("a1", parent: "u1", "Hi", cwd: fixture.rootPath),
             ]
         )
-        let items = try await fixture.store().transcript(at: file)
+        let items = try await fixture.store().transcript(at: file, of: .claude)
         #expect(items.count == 2)
         #expect(items.last == .answer(markdown: "Hi"))
         await #expect(throws: SessionStoreError.self) {
-            try await fixture.store().transcript(at: fixture.root.appending(path: "missing.jsonl"))
+            try await fixture.store().transcript(at: fixture.root.appending(path: "missing.jsonl"), of: .claude)
         }
     }
 
@@ -387,7 +387,7 @@ struct SessionStoreTests {
         let first = Lines.user("u1", "Hello", cwd: fixture.rootPath) + "\n"
         let file = try fixture.temp.write(first, to: "claude/projects/x/s.jsonl")
         let store = fixture.store()
-        var updates = store.followTranscript(at: file).makeAsyncIterator()
+        var updates = store.followTranscript(at: file, of: .claude).makeAsyncIterator()
 
         #expect(try await updates.next()?.count == 1)
         // The existing part is given before the follow starts: an append sent sooner would reach no stream.

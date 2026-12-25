@@ -374,7 +374,7 @@ extension WorkspaceSetups {
     /// The agent a setup of `workspace` waits for: its last one.
     static func nextAgent(of workspace: WorkspaceModel?) -> AgentKind {
         // swiftlint:disable:next default_agent_fallback - no tab ran in it yet, or it is gone
-        workspace?.lastAgent ?? .defaultAgent
+        workspace?.lastRan ?? .defaultAgent
     }
 
     /// Runs the setup again in a workspace already marked as running it (``markRunning(at:)``), as

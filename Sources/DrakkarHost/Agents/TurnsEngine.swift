@@ -6,6 +6,7 @@ protocol TurnsEngine: AreaEngine {
 
     func publish(_ body: HostEventBody, key: String)
     func agentGone(_ key: String)
+    nonisolated func queueLive(_ notice: AgentNotice)
     nonisolated func queueTake(_ fact: AgentTurnFact, of agentID: String)
     nonisolated func queuePromptLapse(of agentID: String, launch: Int)
 

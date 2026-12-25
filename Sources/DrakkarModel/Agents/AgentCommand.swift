@@ -14,7 +14,7 @@ package enum AgentLaunchProfile: Sendable, Hashable {
 /// One start of an agent in a pane, as this Mac's launcher and a server's host both ask its command of the agent.
 package struct AgentCommandRequest: Sendable, Hashable {
     /// The session it starts, resumes or forks, with the prompt it sends.
-    package var session: AgentSessionStart
+    package var session: AgentStart
     /// The folders it may read besides its own, which a clean start does not take.
     ///
     /// The projects a workspace of a folder of several left out, or the project a session of an automation reads.
@@ -37,7 +37,7 @@ package struct AgentCommandRequest: Sendable, Hashable {
     package var token: String
 
     package init(
-        session: AgentSessionStart,
+        session: AgentStart,
         addedFolders: [String],
         profile: AgentLaunchProfile,
         pluginFolders: [String],

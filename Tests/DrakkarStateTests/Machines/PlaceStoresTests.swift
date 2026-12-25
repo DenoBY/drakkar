@@ -297,7 +297,7 @@ struct PlaceStoresTests {
         let agentTab = place.tabState.addTab(
             in: place.workspaces[0].path,
             kind: .defaultAgent,
-            start: .new(sessionID: UUID())
+            start: .new()
         )
         let agent = try #require(agentTab.orderedPanes.first)
         #expect(await eventually { agent.status == .error })

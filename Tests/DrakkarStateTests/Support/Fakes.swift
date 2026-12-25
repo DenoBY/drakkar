@@ -922,12 +922,6 @@ final class FakeSessions: SessionStore, Sendable {
     /// What the registry lists.
     let live = Mutex<[AgentPresence]>([])
 
-    let renameNote = "The agent shows it too"
-
-    func copyFolders(inProject root: URL) -> [URL] {
-        [root.appending(path: ".agent/worktrees", directoryHint: .isDirectory)]
-    }
-
     /// What every list of sessions gives.
     let summaries = Mutex<[SessionSummary]>([])
 
@@ -955,8 +949,8 @@ final class FakeSessions: SessionStore, Sendable {
         for listener in listeners.withLock({ $0 }) { listener.yield(list) }
     }
 
-    func transcript(at file: URL) async throws(SessionStoreError) -> [TranscriptItem] { [] }
-    func followTranscript(at file: URL) -> AsyncThrowingStream<[TranscriptItem], any Error> {
+    func transcript(at file: URL, of agent: AgentKind) async throws(SessionStoreError) -> [TranscriptItem] { [] }
+    func followTranscript(at file: URL, of agent: AgentKind) -> AsyncThrowingStream<[TranscriptItem], any Error> {
         AsyncThrowingStream { _ in }
     }
     /// How many times the registry was read.

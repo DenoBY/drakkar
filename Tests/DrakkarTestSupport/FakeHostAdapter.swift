@@ -7,18 +7,30 @@
     package struct FakeHostAdapter: HostAgentAdapter {
         package let agent: any AgentDefinition = FakeAgent()
         package let setup: (any HostAgentSetup)?
+        private let live: AsyncStream<AgentLiveNews>?
+        private let summaries: [SessionSummary]
 
-        package init(setup: (any HostAgentSetup)? = nil) {
+        package init(
+            setup: (any HostAgentSetup)? = nil,
+            live: AsyncStream<AgentLiveNews>? = nil,
+            summaries: [SessionSummary] = []
+        ) {
             self.setup = setup
+            self.live = live
+            self.summaries = summaries
         }
+
+        package func liveSource(over sessions: AgentSessions) -> AsyncStream<AgentLiveNews>? { live }
 
         package var hookReader: any AgentHookReader.Type { FakeHookReader.self }
         package var alwaysWritable: [URL] { [] }
 
         package func copyProbe(on platform: any HostPlatform) -> any AgentCopyProbe { NoCopies() }
 
-        package func sessions(on machine: AgentSessionsMachine) -> AgentSessions {
-            AgentSessions(store: NoSessions(), projects: { _ in [] }, mover: NothingToMove())
+        package func sessions(on machine: AgentSessionsMachine) -> AgentSessions { listedSessions }
+
+        package var listedSessions: AgentSessions {
+            AgentSessions(store: ListedSessions(summaries: summaries), projects: { _ in [] }, mover: NothingToMove())
         }
 
         package func flowPluginRoot(in folder: URL) -> URL {
@@ -107,16 +119,16 @@
         func copyBase(gitdir: URL) -> String? { nil }
     }
 
-    private struct NoSessions: SessionStore {
-        let renameNote = ""
-
-        func copyFolders(inProject root: URL) -> [URL] { [] }
-        func sessions(in scope: SessionScope) async -> [SessionSummary] { [] }
-        func sessionUpdates(in scope: SessionScope) -> AsyncStream<[SessionSummary]> { AsyncStream { $0.yield([]) } }
-        func transcript(at file: URL) async throws(SessionStoreError) -> [TranscriptItem] {
+    private struct ListedSessions: SessionStore {
+        let summaries: [SessionSummary]
+        func sessions(in scope: SessionScope) async -> [SessionSummary] { summaries }
+        func sessionUpdates(in scope: SessionScope) -> AsyncStream<[SessionSummary]> {
+            AsyncStream { $0.yield(summaries) }
+        }
+        func transcript(at file: URL, of agent: AgentKind) async throws(SessionStoreError) -> [TranscriptItem] {
             throw Self.nothing(at: file)
         }
-        func followTranscript(at file: URL) -> AsyncThrowingStream<[TranscriptItem], any Error> {
+        func followTranscript(at file: URL, of agent: AgentKind) -> AsyncThrowingStream<[TranscriptItem], any Error> {
             AsyncThrowingStream { $0.finish(throwing: Self.nothing(at: file)) }
         }
         func liveSessions() async -> [AgentPresence] { [] }
@@ -124,7 +136,7 @@
         func rename(_ session: SessionSummary, to title: String) async throws(SessionStoreError) {
             throw Self.nothing(at: session.transcript)
         }
-        func hasTranscript(ofSession sessionID: String) async -> Bool? { false }
+        func hasTranscript(ofSession sessionID: String) async -> Bool? { summaries.contains { $0.id == sessionID } }
 
         private static func nothing(at file: URL) -> SessionStoreError {
             .readFailed(path: file.path(percentEncoded: false), reason: "Fake Agent keeps no transcripts")

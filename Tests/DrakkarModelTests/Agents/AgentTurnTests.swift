@@ -58,6 +58,28 @@ struct AgentTurnTests {
         #expect(turn.sessionID == "s1")
     }
 
+    @Test("An agent that picks its session itself has none until its first event; a late one of the past is dropped")
+    func sessionToldByTheAgent() {
+        var turn = applied([event(.promptSubmitted(by: .user, title: nil))])
+        turn.launch(withPrompt: false, session: nil)
+        #expect(turn.sessionID == nil)
+        #expect(!turn.owns(event(.turnEnded(lastMessage: "Late.", work: nil))))
+        #expect(!turn.owns(event(.sessionEnded(reason: .exit))))
+        let first = event(.sessionStarted(reason: .startup, title: nil), session: "s2", at: 1)
+        #expect(turn.owns(first))
+        turn = applied([first], to: turn)
+        #expect(turn.sessionID == "s2")
+        #expect(!turn.owns(event(.working(activity: nil), session: "s1", at: 2)))
+    }
+
+    @Test("The conversation that left a pane may be resumed there")
+    func pastSessionResumed() {
+        var turn = applied([event(.promptSubmitted(by: .user, title: nil))])
+        turn.leaveShell()
+        #expect(!turn.owns(event(.working(activity: nil))))
+        #expect(turn.owns(event(.sessionStarted(reason: .resume, title: nil))))
+    }
+
     @Test("The registry's idle after a working event takes over only when it is newer than that event")
     func registryAdopt() {
         var turn = applied([event(.promptSubmitted(by: .user, title: nil), at: 5)])

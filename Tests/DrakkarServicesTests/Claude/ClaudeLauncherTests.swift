@@ -11,8 +11,8 @@ struct ClaudeLauncherTests {
     private let claude = URL(filePath: "/Users/dev/.local/bin/claude")
     private let directory = URL(filePath: "/Users/dev/Projects/sundial/", directoryHint: .isDirectory)
     private let settingsFile = URL(filePath: "/Users/dev/Library/Application Support/Drakkar/claude-hooks.json")
-    private let sessionID = UUID(uuidString: "5F0C2A8E-1B7D-4C3E-9A61-0D2F4E8B7C11") ?? UUID()
-    private let forkID = UUID(uuidString: "0A1B2C3D-4E5F-4061-8293-A4B5C6D7E8F9") ?? UUID()
+    private let sessionID = "5f0c2a8e-1b7d-4c3e-9a61-0d2f4e8b7c11"
+    private let forkID = "0a1b2c3d-4e5f-4061-8293-a4b5c6d7e8f9"
 
     private func launcher(environment: [String: String] = [:], mcpConfigFile: URL? = nil) throws -> ClaudeLauncher {
         let url = try #require(URL(string: "http://127.0.0.1:50000/hook"))
@@ -132,7 +132,7 @@ struct ClaudeLauncherTests {
         #expect(launch.environment[DrakkarEnvironment.token] == "t0k")
 
         let regular = try launcher.launch(
-            .new(sessionID: UUID()),
+            .new(),
             program: claude,
             agentID: "p",
             in: AgentLaunchPlace(directory: directory)
@@ -163,7 +163,7 @@ struct ClaudeLauncherTests {
             AgentLaunchPlace(directory: directory, profile: .clean(permissionMode: .manual)),
         ]
         for place in places {
-            let launch = try launcher.launch(.new(sessionID: UUID()), program: claude, agentID: "p", in: place)
+            let launch = try launcher.launch(.new(), program: claude, agentID: "p", in: place)
             for name in ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"] {
                 #expect(launch.environment[name] == nil)
             }
@@ -422,6 +422,20 @@ struct ClaudeLauncherTests {
         )
     }
 
+    #if DEBUG
+        @Test("In a folder two agents worked in, an agent goes on with its own session, not the other's newer one")
+        func latestResumableOfTheAgent() {
+            var newer = summary("other", cwd: "/Users/dev/Projects/sundial", updated: 300)
+            newer.agent = .fake
+            let sessions = [summary("own", cwd: "/Users/dev/Projects/sundial", updated: 200), newer]
+            let latest = { (agent: AgentKind?) in
+                AgentSession.latestResumable(in: directory, sessions: sessions, live: [], open: [], of: agent)
+            }
+            #expect(latest(.claude) == AgentSession(agent: .claude, id: "own"))
+            #expect(latest(nil) == AgentSession(agent: .fake, id: "other"))
+        }
+    #endif
+
     @Test("Continue resumes the newest session of the folder that runs nowhere")
     func latestResumable() {
         let sessions = [
@@ -433,10 +447,10 @@ struct ClaudeLauncherTests {
             summary("elsewhere", cwd: "/Users/dev/Projects/other", updated: 900),
         ]
         let live = [AgentPresence(pid: 10, sessionID: "live")]
-        let start = AgentStart.latestResumable(in: directory, sessions: sessions, live: live, open: ["open"])
-        #expect(start == .resume(sessionID: "newer"))
+        let start = AgentSession.latestResumable(in: directory, sessions: sessions, live: live, open: ["open"])
+        #expect(start == AgentSession(agent: .claude, id: "newer"))
         #expect(
-            AgentStart.latestResumable(
+            AgentSession.latestResumable(
                 in: directory,
                 sessions: Array(sessions.prefix(4)),
                 live: live,

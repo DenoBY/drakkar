@@ -162,16 +162,17 @@ package final class PanePrograms {
     }
 
     /// The newest session in `directory` that runs nowhere, to continue it.
-    func latestSession(in directory: URL) async -> AgentStart? {
+    func latestSession(in directory: URL, of agent: AgentKind? = nil) async -> AgentSession? {
         let sessions = await services.sessions.sessions(in: [directory])
         let live = await services.sessions.liveSessions()
         let open = Set(model.tabs.flatMap(\.orderedPanes).compactMap(\.sessionID))
-        return AgentStart.latestResumable(
+        return AgentSession.latestResumable(
             in: directory,
             sessions: sessions,
             live: live,
             open: open,
-            asked: delegate?.askedSessionIDs ?? []
+            asked: delegate?.askedSessionIDs ?? [],
+            of: agent
         )
     }
 
@@ -270,7 +271,7 @@ package final class PanePrograms {
             } else if pane.hasTranscript, let session = pane.sessionID {
                 .resume(sessionID: session)
             } else {
-                .new(sessionID: UUID())
+                .new()
             }
         launch(pane, start: start)
     }

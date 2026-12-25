@@ -163,13 +163,13 @@ package actor HostEngine {
             retireWait: RetireWait(duration: given.retireWait, after: seams.deleteParts.afterRetireWait),
             mergeStops: machine.mergeStops
         )
-        sessionIndex = machine.sessions.store
+        sessionIndex = machine.sessions
         turns = EngineTurns(
             adapters: adapters,
             places: folders.places,
             timings: turnTimings,
             serverProbe: platform.serverProbe,
-            liveSessionUpdates: machine.liveSessionUpdates
+            liveSources: machine.liveSources
         )
         runLog = machine.runLog
         tools = serving.tools
@@ -705,7 +705,7 @@ package actor HostEngine {
 
     private func cancelFollowUps() {
         background.cancelFollowing()
-        turns.stopFollowingRegistry()
+        turns.stopFollowingLiveSources()
     }
 
     /// Closes the clients' connections and waits for what ran on them, the live streams of language servers and

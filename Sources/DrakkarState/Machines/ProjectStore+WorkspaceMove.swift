@@ -179,12 +179,12 @@ extension ProjectStore {
                     continue
                 }
                 pane.isStarting = true
-                panePrograms.launch(pane, start: session.map { .resume(sessionID: $0) } ?? .new(sessionID: UUID()))
+                panePrograms.launch(pane, start: session.map { .resume(sessionID: $0) } ?? .new())
             }
             if index == 0 { tabState.activate(tab) }
         }
         if let last = moved.last, let workspace = workspace(at: path), !workspace.isMain {
-            workspace.lastAgent = last.kind
+            workspace.lastRan = last.kind
             workspace.markStopped(nil)
         }
         app?.scheduleSave()
@@ -271,6 +271,6 @@ extension ProjectStore {
 
     /// The session an agent pane's conversation goes on with: only one with a transcript.
     private static func movedSession(of pane: PaneModel) -> String? {
-        pane.kind.isAgent && pane.hasTranscript ? pane.sessionID : nil
+        pane.resumableSession?.id
     }
 }

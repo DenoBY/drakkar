@@ -97,31 +97,8 @@ extension AgentLocator {
     package func version(of program: URL) async -> String? { nil }
 }
 
-/// How an agent starts in a pane; every start names its session, so the pane knows it from the start.
-///
-/// There is no "continue the latest session" start: an agent would pick a session by itself, possibly
-/// one that is live in another pane. `latestResumable(in:sessions:live:open:)` picks one instead.
-package enum AgentStart: Sendable, Hashable {
-    /// A new session with an id Drakkar chose.
-    case new(sessionID: UUID)
-    /// A new session that starts with `prompt` already sent.
-    case request(sessionID: UUID, prompt: String)
-    /// The session `sessionID`, continued under the same id.
-    case resume(sessionID: String)
-    /// A copy of `sessionID` under the new id `newSessionID`; the original stays as it was.
-    case fork(sessionID: String, newSessionID: UUID)
-
-    /// The start as a host is asked for it, new ids in lowercase as the agent writes them.
-    package var session: AgentSessionStart {
-        switch self {
-        case .new(let id): .new(sessionID: id.uuidString.lowercased())
-        case .request(let id, let prompt): .request(sessionID: id.uuidString.lowercased(), prompt: prompt)
-        case .resume(let id): .resume(sessionID: id)
-        case .fork(let id, let newID): .fork(sessionID: id, newSessionID: newID.uuidString.lowercased())
-        }
-    }
-
-    /// Resumes the most recent session that ran in `directory` and runs nowhere now.
+extension AgentSession {
+    /// The most recent session that ran in `directory` and runs nowhere now.
     ///
     /// - Parameters:
     ///   - directory: Working directory of the pane.
@@ -129,23 +106,25 @@ package enum AgentStart: Sendable, Hashable {
     ///   - live: Running processes from `SessionStore.liveSessions()`.
     ///   - open: Session ids of Drakkar's own panes, running or not.
     ///   - asked: Session ids of the conversations about the code, which are no copy's agent.
-    /// - Returns: `.resume` of that session, `nil` when there is none. Headless sessions are skipped.
+    ///   - agent: The agent whose session it is, `nil` for any.
+    /// - Returns: The session, `nil` when there is none. Headless sessions are skipped.
     package static func latestResumable(
         in directory: URL,
         sessions: [SessionSummary],
         live: [AgentPresence],
         open: Set<String>,
-        asked: Set<String> = []
-    ) -> AgentStart? {
+        asked: Set<String> = [],
+        of agent: AgentKind? = nil
+    ) -> AgentSession? {
         let paths = Set([PathKey.plain(directory), PathKey.real(directory)])
         let busy = open.union(live.map(\.sessionID)).union(asked)
         let candidates = sessions.filter { session in
-            !session.isHeadless && !busy.contains(session.id)
+            !session.isHeadless && !busy.contains(session.id) && (agent == nil || session.agent == agent)
                 && !paths.isDisjoint(with: [
                     PathKey.plain(session.cwd), PathKey.real(session.cwd),
                 ])
         }
-        return candidates.max { $0.updatedAt < $1.updatedAt }.map { .resume(sessionID: $0.id) }
+        return candidates.max { $0.updatedAt < $1.updatedAt }.map { AgentSession(agent: $0.agent, id: $0.id) }
     }
 }
 
@@ -156,8 +135,7 @@ package struct AgentLaunch: Sendable, Hashable {
     /// Variables to set on top of the app's environment.
     package var environment: [String: String]
     package var workingDirectory: URL
-    /// Session id the pane runs.
-    package var sessionID: String
+    package var sessionID: String?
 
     /// The command line for a terminal surface, every word quoted for the shell.
     package var commandLine: String {

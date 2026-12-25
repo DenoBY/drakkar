@@ -18,25 +18,35 @@ extension EngineTurns {
     ) -> HookReceipt {
         let reading = agents.read(input, agentID: request.agentID, at: receivedAt)
         if let log = reading.log { engine.log.info(log.message, detail: log.detail) }
-        for notice in reading.notices {
-            var before: AgentStatus?
-            switch notice {
-            case .event(let event):
-                engine.followWork(of: event)
-                before = followTurn(of: event, on: engine)
-            case .usage(let agentID, let agent, let usage):
-                kept.noteUsage(usage, by: agent, of: agentID, now: timings.now())
-            case .turn:
-                break
-            }
-            engine.publish(.agentNotice(notice, source: request.route.rawValue), key: Self.key(of: notice))
-            // After the event: a client's pane has taken it when its notice comes.
-            if case .event(let event) = notice { engine.notify(of: event, from: before) }
-        }
+        for notice in reading.notices { tell(notice, source: request.route.rawValue, on: engine) }
         let events = reading.notices.compactMap { notice -> AgentEvent? in
             if case .event(let event) = notice { event } else { nil }
         }
         return HookReceipt(answer: reading.answer, events: events, reply: reading.reply)
+    }
+
+    func takeLive(_ notice: AgentNotice, on engine: isolated some TurnsEngine) {
+        if case .turn(let agentID, let fact, _) = notice {
+            take(fact, of: agentID, origin: nil, on: engine)
+            return
+        }
+        for changed in agents.take(notice, at: timings.now()) { tell(changed, source: "live", on: engine) }
+    }
+
+    private func tell(_ notice: AgentNotice, source: String, on engine: isolated some TurnsEngine) {
+        var before: AgentStatus?
+        switch notice {
+        case .event(let event):
+            engine.followWork(of: event)
+            before = followTurn(of: event, on: engine)
+        case .usage(let agentID, let agent, let usage):
+            kept.noteUsage(usage, by: agent, of: agentID, now: timings.now())
+        case .turn:
+            break
+        }
+        engine.publish(.agentNotice(notice, source: source), key: Self.key(of: notice))
+        // After the event: a client's pane has taken it when its notice comes.
+        if case .event(let event) = notice { engine.notify(of: event, from: before) }
     }
 
     /// The key of an `agents` event: the agent's pane, else its session.
@@ -54,7 +64,8 @@ extension EngineTurns {
             engine.followWork(of: event)
             // The client has the event, not its notice.
             engine.notify(of: event, from: followTurn(of: event, on: engine))
-        case .usage(let agentID, let agent, let usage): kept.noteUsage(usage, by: agent, of: agentID, now: timings.now())
+        case .usage(let agentID, let agent, let usage):
+            kept.noteUsage(usage, by: agent, of: agentID, now: timings.now())
         case .turn: break
         }
     }

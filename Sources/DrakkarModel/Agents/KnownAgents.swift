@@ -36,6 +36,8 @@ extension AgentKind {
     /// The user's own instruction files of the agent in words; `nil` for a shell.
     package var instructionFiles: String? { definition?.instructionFiles }
 
+    package func newSessionID() -> String? { definition?.newSessionID() }
+
     /// Returns whether the program keeps the variable `name` for itself; a shell keeps none.
     package func ownsVariable(_ name: String) -> Bool {
         definition?.ownsVariable(name) ?? false

@@ -88,8 +88,6 @@ package final class PaneModel: Identifiable {
     /// True while an agent the user typed in the pane's shell reports to Drakkar: the pane
     /// shows an agent, but its process is still the shell.
     package internal(set) var isInShell = false
-    /// The last session typed in the shell that ended; its late events must not bring it back.
-    @ObservationIgnored var endedShellSession: String?
     /// True once the session has a transcript: a restart resumes it instead of starting anew.
     var hasTranscript = false
     /// Set on an agent restored at launch until it first reports work: what a resumed session
@@ -297,7 +295,7 @@ package final class PaneModel: Identifiable {
     /// a resume or a compaction, or after it ended the pane's session for a fork of it (`/branch`).
     ///
     /// Another session can carry the pane's id, such as a background copy the agent forked: its events
-    /// must not move the pane's status or session. A pane with no session yet takes any.
+    /// must not move the pane's status or session.
     func owns(_ event: AgentEvent) -> Bool {
         turn.owns(event)
     }
@@ -305,11 +303,11 @@ package final class PaneModel: Identifiable {
     /// Lets an event of an agent typed in the shell turn the pane into an agent pane until the session
     /// ends.
     ///
-    /// - Returns: False when the event must not be applied: a shell pane got the end or a late
-    ///   event of a session that is over, or the agent in the shell just ended.
+    /// - Returns: False when the event must not be applied: a shell pane got the end of a session, or the agent in the
+    ///   shell just ended.
     func admit(_ event: AgentEvent) -> Bool {
         if kind == .shell {
-            guard !event.endsSession, event.sessionID != endedShellSession else { return false }
+            guard !event.endsSession else { return false }
             kind = event.agent
             isInShell = true
             status = .idle
@@ -320,9 +318,20 @@ package final class PaneModel: Identifiable {
         guard isInShell, case .sessionEnded(let reason) = event.kind, !reason.agentGoesOn else {
             return true
         }
-        endedShellSession = event.sessionID
         leaveShell()
         return false
+    }
+
+    var resumableSession: AgentSession? {
+        guard kind.isAgent, hasTranscript, let sessionID else { return nil }
+        return AgentSession(agent: kind, id: sessionID)
+    }
+
+    func begin(_ start: AgentStart) {
+        turn.launch(withPrompt: start.prompt != nil, session: start.runningSession)
+        launch.awaitSession(of: start)
+        if case .resume = start { hasTranscript = true }
+        if !start.goesOnConversation { names.forget() }
     }
 
     /// The agent's process ended.
@@ -335,7 +344,6 @@ package final class PaneModel: Identifiable {
     /// The agent typed in the shell is gone: the pane is a plain shell again.
     func leaveShell() {
         guard isInShell else { return }
-        endedShellSession = sessionID
         isInShell = false
         kind = .shell
         turn.leaveShell()

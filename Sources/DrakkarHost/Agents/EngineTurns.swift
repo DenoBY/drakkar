@@ -45,6 +45,8 @@ package struct AgentTurnTimings: Sendable {
     }
 }
 
+typealias AgentLiveSources = [(kind: AgentKind, open: @Sendable () -> AsyncStream<AgentLiveNews>?)]
+
 /// The waits and checks under way for the agents' turns, by pane.
 struct AgentTurnWaits {
     /// Panes whose shells are checked for servers.
@@ -53,11 +55,10 @@ struct AgentTurnWaits {
     var deadlines: Set<String> = []
     /// The watch of the end of each pane's usage limit; a newer limit's watch takes over.
     var limits: [String: UUID] = [:]
-    /// Follows the agents' session registry, once a turn is known.
-    var registry: Task<Void, Never>?
-    /// The registry's last listing, for a pane that stops starting after it: a listing read while it started told it
-    /// nothing, and the registry may not change again.
-    var live: [AgentPresence]?
+    var liveSources: [Task<Void, Never>]?
+    /// The last listing of each agent's processes, for a pane that stops starting after it: a listing read while it
+    /// started told it nothing, and the agent's registry may not change again.
+    var live: [AgentKind: [AgentPresence]] = [:]
 }
 
 /// The turns of a machine's agents.
@@ -80,8 +81,7 @@ final class EngineTurns {
     let places: AgentPlaces
     /// Tells which background shells of an agent serve, `nil` on a machine that cannot.
     private let serverProbe: (any ServerProbe)?
-    /// What the agents' session registry tells of their processes, each time it changes.
-    private let liveSessionUpdates: @Sendable () -> AsyncStream<[AgentPresence]>
+    private let liveSources: AgentLiveSources
     /// The panes of the agents of Scratch this host launched, each with the folder it started in: no project, every
     /// connection this host keeps.
     private(set) var scratchFolders: [String: String] = [:]
@@ -95,18 +95,18 @@ final class EngineTurns {
         places: AgentPlaces,
         timings: AgentTurnTimings,
         serverProbe: (any ServerProbe)?,
-        liveSessionUpdates: @escaping @Sendable () -> AsyncStream<[AgentPresence]>
+        liveSources: AgentLiveSources
     ) {
         agents = HostAgents(adapters: adapters)
         self.adapters = adapters
         self.places = places
         self.timings = timings
         self.serverProbe = serverProbe
-        self.liveSessionUpdates = liveSessionUpdates
+        self.liveSources = liveSources
     }
 
     deinit {
-        waits.registry?.cancel()
+        waits.liveSources?.forEach { $0.cancel() }
     }
 
     subscript(agentID: String) -> AgentTurns.Entry? { kept[agentID] }
@@ -134,8 +134,8 @@ final class EngineTurns {
         scratchFolders.removeValue(forKey: agentID)
     }
 
-    func stopFollowingRegistry() {
-        waits.registry?.cancel()
+    func stopFollowingLiveSources() {
+        waits.liveSources?.forEach { $0.cancel() }
     }
 
     /// Applies an agent's event to its pane's turn and starts the waits it calls for.
@@ -282,11 +282,13 @@ final class EngineTurns {
         startsSession: Bool,
         on engine: isolated some TurnsEngine
     ) {
-        followRegistry(on: engine)
+        followLiveSources(on: engine)
         guard let entry = kept[agentID] else { return }
         let (before, after) = change
         // Its launch may have come after its first hook, and the registry was read while it started.
-        if before.isStarting, !after.isStarting, let live = waits.live { adoptRegistry(live, of: agentID, on: engine) }
+        if before.isStarting, !after.isStarting, let live = waits.live[entry.kind] {
+            adopt(live, by: entry.kind, of: agentID, on: engine)
+        }
         if after.status == .waiting(agents: 0), before.status != after.status {
             awaitWake(of: agentID, since: after.hookStatusDate, kind: entry.kind, on: engine)
         }
@@ -456,26 +458,37 @@ final class EngineTurns {
         return turn.background.shellsToProbe(at: timings.instant(), within: timings.serverBindWindow)
     }
 
-    // MARK: - Registry
+    // MARK: - Live sources
 
-    /// Follows the agents' session registry from the first turn the engine knows.
-    private func followRegistry(on engine: isolated some TurnsEngine) {
-        guard waits.registry == nil else { return }
-        let updates = liveSessionUpdates()
-        waits.registry = Task { [weak engine] in
-            for await live in updates {
-                await engine?.isolated { $0.turns.adoptRegistry(live, on: $0) }
+    private func followLiveSources(on engine: isolated some TurnsEngine) {
+        guard waits.liveSources == nil else { return }
+        waits.liveSources = liveSources.compactMap { kind, open in
+            open().map { news in
+                Task { [weak engine] in
+                    for await news in news {
+                        switch news {
+                        case .running(let live):
+                            await engine?.isolated {
+                                $0.turns.waits.live[kind] = live
+                                $0.turns.adopt(live, by: kind, on: $0)
+                            }
+                        case .notice(let notice): engine?.queueLive(notice)
+                        }
+                    }
+                }
             }
         }
     }
 
-    /// Takes what the registry tells of each pane's session, or of the pane `only` alone.
-    ///
     /// A session two processes run tells nothing.
-    private func adoptRegistry(_ live: [AgentPresence], of only: String? = nil, on engine: isolated some TurnsEngine) {
-        if only == nil { waits.live = live }
+    private func adopt(
+        _ live: [AgentPresence],
+        by kind: AgentKind,
+        of only: String? = nil,
+        on engine: isolated some TurnsEngine
+    ) {
         let bySession = Dictionary(grouping: live, by: \.sessionID)
-        for (agentID, entry) in kept.entries where only == nil || agentID == only {
+        for (agentID, entry) in kept.entries where entry.kind == kind && (only == nil || agentID == only) {
             guard let session = entry.turn.sessionID, let found = bySession[session], found.count == 1 else { continue }
             let presence = found[0]
             // A starting pane may share its session with an agent outside Drakkar for a moment.
@@ -494,7 +507,7 @@ final class EngineTurns {
         guard let tool = adapters[kind]?.agent.sessionMessageTool else { return nil }
         let reachable = agentIDs.compactMap { agentID -> (name: String, ended: Date)? in
             guard agentID != sender, self.kind(of: agentID) == kind, let turn = kept[agentID]?.turn, turn.exit == nil,
-                let session = turn.sessionID, let name = sessionName(of: session)
+                let session = turn.sessionID, let name = sessionName(of: session, by: kind)
             else { return nil }
             return (name, turn.lastTurnEnd?.date ?? .distantPast)
         }
@@ -502,8 +515,8 @@ final class EngineTurns {
         return lastToEndTurn.map { AgentSessionAddress(name: $0.name, tool: tool) }
     }
 
-    private func sessionName(of sessionID: String) -> String? {
-        let processes = (waits.live ?? []).filter { $0.sessionID == sessionID }
+    private func sessionName(of sessionID: String, by kind: AgentKind) -> String? {
+        let processes = (waits.live[kind] ?? []).filter { $0.sessionID == sessionID }
         guard processes.count == 1, let name = processes[0].name, !name.isEmpty else { return nil }
         return name
     }

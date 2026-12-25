@@ -87,8 +87,7 @@ struct SessionListViewBenchmarks {
         select: { _ in },
         open: { _ in },
         toggleFavourite: { _ in },
-        mainName: { "main" },
-        renameNote: { "" }
+        mainName: { "main" }
     )
 
     /// Writes `count` two-message sessions of the project's root to the sandbox's `projects` folder.

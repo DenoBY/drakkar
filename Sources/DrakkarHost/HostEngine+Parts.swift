@@ -103,9 +103,10 @@ extension HostEngine {
         let indexes: LanguageServerIndexes?
         let maker: DiskWorkspaceMaker
         let moveNotes: MoveNotes
-        let sessions: AgentSessions
+        let sessions: MachineSessions
+        let sessionMover: any AgentSessionMoving
         let mover: WorkspaceMover
-        let liveSessionUpdates: @Sendable () -> AsyncStream<[AgentPresence]>
+        let liveSources: AgentLiveSources
         /// The facts the clients told of their panes' turns.
         let toldTurns: AsyncStream<ToldTurnFact>
         let turnTold: AsyncStream<ToldTurnFact>.Continuation
@@ -149,26 +150,36 @@ extension HostEngine {
             )
             moveNotes = moves.notes
             let moveGates = MoveGates()
-            let sessions = given.adapters.defaultAgent.sessions(
-                on: AgentSessionsMachine(
-                    platform: platform,
-                    cache: storage.folder.map { AgentSessionsCache(folder: $0, build: given.identity.build) },
-                    byWorkspaceID: given.role.indexesSessionsByWorkspace,
-                    moves: moves,
-                    gates: moveGates
-                )
+            let sessionsMachine = AgentSessionsMachine(
+                platform: platform,
+                cache: storage.folder.map { AgentSessionsCache(folder: $0, build: given.identity.build) },
+                byWorkspaceID: given.role.indexesSessionsByWorkspace,
+                moves: moves,
+                gates: moveGates
             )
-            self.sessions = sessions
+            let movingAgent = given.adapters.defaultAgent
+            let movingSessions = movingAgent.sessions(on: sessionsMachine)
+            let byAgent = given.adapters.all.map { adapter in
+                let isMoving = adapter.kind == movingAgent.kind
+                return (adapter: adapter, sessions: isMoving ? movingSessions : adapter.sessions(on: sessionsMachine))
+            }
+            sessions = MachineSessions(byAgent.map { (kind: $0.adapter.kind, sessions: $0.sessions) })
+            sessionMover = movingSessions.mover
             mover = WorkspaceMover(
                 maker: maker,
                 platform: platform,
                 folders: moves,
-                sessions: sessions.mover,
+                sessions: movingSessions.mover,
                 gates: moveGates,
                 home: PathKey.plain(given.home)
             )
-            let sessionStore = sessions.store
-            liveSessionUpdates = given.seams.liveSessions ?? { sessionStore.liveSessionUpdates() }
+            let toldByTest = given.seams.liveSessions
+            liveSources = byAgent.map { agent in
+                guard let toldByTest, agent.adapter.kind == movingAgent.kind else {
+                    return (agent.adapter.kind, { agent.adapter.liveSource(over: agent.sessions) })
+                }
+                return (agent.adapter.kind, { AgentLiveNews.running(toldByTest()) })
+            }
             (toldTurns, turnTold) = AsyncStream.makeStream(of: ToldTurnFact.self)
             (toldWork, workTold) = AsyncStream.makeStream(of: ToldWork.self)
             workSource = WorkspaceWorkSource()
@@ -308,11 +319,11 @@ extension HostEngine {
                 await (try? agents())?.countWorkNow()
             },
             SessionsService(
-                sessions: sessions.store,
-                projects: sessions.projects,
+                sessions: sessions,
+                projects: { await sessions.projects(worktreesRoot: $0) },
                 watches: Watches(),
                 watcher: platform.watcher,
-                mover: sessions.mover
+                mover: machine.sessionMover
             ),
             WorkspaceService(
                 settings: serving.workspaceSettings,
@@ -329,7 +340,7 @@ extension HostEngine {
                 mergeStops: machine.mergeStops,
                 background: given.background
             ),
-            MoveService(mover: machine.mover, sessions: sessions.mover),
+            MoveService(mover: machine.mover, sessions: machine.sessionMover),
             HostCheckService(platform: platform, started: Date()),
             PlaceService(keeper: serving.placeKeeper),
         ]

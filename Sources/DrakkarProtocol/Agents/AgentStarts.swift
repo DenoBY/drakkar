@@ -45,8 +45,8 @@ package struct HostStartedAgent: Codable, Hashable, Sendable, Identifiable {
     package var workspace: AgentWorkspace
     /// The terminal session it runs in, which the client attaches to.
     package var session: TerminalSessionID
-    /// The agent's own session, which a restart resumes.
-    package var sessionID: String
+    /// The agent's own session, which a restart resumes; `nil` for an agent that tells it only once it runs.
+    package var sessionID: String?
     /// The pane of the agent that created the workspace: the workspaces it created are told together.
     package var requester: String?
 
@@ -57,7 +57,7 @@ package struct HostStartedAgent: Codable, Hashable, Sendable, Identifiable {
         agent: AgentKind,
         workspace: AgentWorkspace,
         session: TerminalSessionID,
-        sessionID: String,
+        sessionID: String?,
         requester: String?
     ) {
         self.agentID = agentID

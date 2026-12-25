@@ -53,7 +53,7 @@ extension AgentUnderTest {
         ) throws(AgentLaunchError) -> AgentLaunch {
             let command = FakeAgent().command(
                 for: AgentCommandRequest(
-                    session: start.session,
+                    session: start,
                     addedFolders: [],
                     profile: place.profile,
                     pluginFolders: [],
@@ -69,7 +69,7 @@ extension AgentUnderTest {
                 arguments: command.arguments,
                 environment: command.environment,
                 workingDirectory: place.directory,
-                sessionID: start.session.runningSession
+                sessionID: start.runningSession
             )
         }
     }

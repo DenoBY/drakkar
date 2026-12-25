@@ -99,7 +99,10 @@ struct SessionsOverHostTests {
         let listed = await fixture.store.sessions(in: fixture.scope)
         #expect(listed.count == 2)
         #expect(listed == (await fixture.direct.sessions(in: fixture.scope)))
-        #expect(try await fixture.store.transcript(at: file) == (try await fixture.direct.transcript(at: file)))
+        #expect(
+            try await fixture.store.transcript(at: file, of: .claude)
+                == (try await fixture.direct.transcript(at: file, of: .claude))
+        )
         #expect(await fixture.store.liveSessions() == (await fixture.direct.liveSessions()))
         #expect(await fixture.store.liveSessions().first?.status == .busy)
         #expect(await fixture.store.hasTranscript(ofSession: "11111111-1111-1111-1111-111111111111") == true)
@@ -108,7 +111,7 @@ struct SessionsOverHostTests {
         #expect(titled == SessionTitle(text: "Make the sundial tell the hour", source: .firstPrompt))
         #expect(await fixture.store.title(ofSession: "33333333-3333-3333-3333-333333333333", in: fixture.root) == nil)
         await #expect(throws: SessionStoreError.self) {
-            try await fixture.store.transcript(at: fixture.root.appending(path: "missing.jsonl"))
+            try await fixture.store.transcript(at: fixture.root.appending(path: "missing.jsonl"), of: .claude)
         }
     }
 
@@ -140,8 +143,8 @@ struct SessionsOverHostTests {
         let rootPath = fixture.path(fixture.root)
         let first = Lines.user("u1", "Hello", cwd: rootPath) + "\n"
         let file = try fixture.temp.write(first, to: "claude/projects/x/s.jsonl")
-        var updates = fixture.store.followTranscript(at: file).makeAsyncIterator()
-        #expect(try await updates.next() == (try await fixture.direct.transcript(at: file)))
+        var updates = fixture.store.followTranscript(at: file, of: .claude).makeAsyncIterator()
+        #expect(try await updates.next() == (try await fixture.direct.transcript(at: file, of: .claude)))
 
         #expect(await eventually { fixture.hostWatcher.follows.count == 1 })
         let reply = Lines.assistant("a1", parent: "u1", "Hi", cwd: rootPath) + "\n"
@@ -152,7 +155,7 @@ struct SessionsOverHostTests {
         fixture.hostWatcher.send(.truncated)
         #expect(try await updates.next()?.isEmpty == true)
 
-        var missing = fixture.store.followTranscript(at: fixture.root.appending(path: "missing.jsonl"))
+        var missing = fixture.store.followTranscript(at: fixture.root.appending(path: "missing.jsonl"), of: .claude)
             .makeAsyncIterator()
         await #expect(throws: SessionStoreError.self) { _ = try await missing.next() }
     }
@@ -167,9 +170,9 @@ struct SessionsOverHostTests {
             Lines.assistant("a\($0)", parent: $0 == 0 ? "u" : "a\($0 - 1)", "\($0) \(text)", cwd: rootPath)
         }
         let file = try fixture.temp.write(lines.joined(separator: "\n") + "\n", to: "claude/projects/x/long.jsonl")
-        let direct = try await fixture.direct.transcript(at: file)
+        let direct = try await fixture.direct.transcript(at: file, of: .claude)
         #expect(TranscriptLine.lines(from: [], to: direct).count > 1)
-        var updates = fixture.store.followTranscript(at: file).makeAsyncIterator()
+        var updates = fixture.store.followTranscript(at: file, of: .claude).makeAsyncIterator()
         #expect(try await updates.next() == direct)
     }
 
@@ -179,9 +182,9 @@ struct SessionsOverHostTests {
         let rootPath = fixture.path(fixture.root)
         let first = Lines.user("u1", "Hello", cwd: rootPath) + "\n"
         let file = try fixture.temp.write(first, to: "claude/projects/x/s.jsonl")
-        var updates = fixture.store.followTranscript(at: file).makeAsyncIterator()
+        var updates = fixture.store.followTranscript(at: file, of: .claude).makeAsyncIterator()
         var live = fixture.store.liveSessionUpdates().makeAsyncIterator()
-        let whole = try await fixture.direct.transcript(at: file)
+        let whole = try await fixture.direct.transcript(at: file, of: .claude)
         #expect(try await updates.next() == whole)
         #expect(await live.next() == (await fixture.direct.liveSessions()))
 
@@ -197,7 +200,7 @@ struct SessionsOverHostTests {
         let rootPath = fixture.path(fixture.root)
         let file = try fixture.transcript("s", in: fixture.root, lines: [Lines.user("u1", "Hello", cwd: rootPath)])
         do {
-            var transcript = fixture.store.followTranscript(at: file).makeAsyncIterator()
+            var transcript = fixture.store.followTranscript(at: file, of: .claude).makeAsyncIterator()
             var updates = fixture.store.sessionUpdates(in: fixture.scope).makeAsyncIterator()
             _ = try await transcript.next()
             _ = await updates.next()

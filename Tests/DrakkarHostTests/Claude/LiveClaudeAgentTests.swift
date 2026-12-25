@@ -104,7 +104,8 @@ struct LiveClaudeAgentTests {
         print("live: transcript under the workspace's name: \(file.trimmingCharacters(in: .whitespacesAndNewlines))")
         let sessions = HostSessionStore(client: client)
         let transcript = try await sessions.transcript(
-            at: URL(filePath: "/home/dev/.claude/projects/drakkar-live-ws/\(session).jsonl")
+            at: URL(filePath: "/home/dev/.claude/projects/drakkar-live-ws/\(session).jsonl"),
+            of: .claude
         )
         print("live: transcript items \(transcript.count)")
         #expect(!transcript.isEmpty)

@@ -71,6 +71,11 @@ package protocol AgentDefinition: Sendable {
     /// - Parameter request: The session, folders, profile, files and hook address of the start.
     /// - Returns: The arguments after the program and the variables the start sets.
     func command(for request: AgentCommandRequest) -> AgentCommand
+    /// The id for a new conversation, which its start names; `nil` for an agent that picks one itself and tells it with
+    /// its first event.
+    func newSessionID() -> String?
+    /// Where else a renamed session's title shows, under the rename field; `nil` for an agent that shows none.
+    var sessionRenameNote: String? { get }
 }
 
 extension AgentDefinition {
@@ -83,6 +88,8 @@ extension AgentDefinition {
     package var shellCommand: ShellCommand? { nil }
 
     package var sessionMessageTool: String? { nil }
+
+    package var sessionRenameNote: String? { nil }
 
     /// An agent with no format of its own prints for people.
     package func readableHeadlessLines(of line: Data, servers: Set<String>) -> [RunOutputLine] {

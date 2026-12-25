@@ -214,8 +214,8 @@ extension ProjectTabs {
             return
         }
         if !workspace.isMain, let agent = tab.agentPane {
-            workspace.lastAgent = agent.kind
-            workspace.lastSessionID = agent.hasTranscript ? agent.sessionID : nil
+            workspace.lastRan = agent.kind
+            workspace.lastSession = agent.resumableSession
             if busy && answer == .stop { workspace.markStopped(agent.kind) }
         }
         if canReopen, workspace.isMain || workspace.isWorkspace, let layout = tab.savedLayout {
@@ -291,7 +291,7 @@ extension ProjectTabs {
         delegate?.forgetDeferredDelete(of: pane.agentID)
         if !tab.remove(pane.id) {
             if !workspace(of: tab).isMain, pane.kind.isAgent {
-                workspace(of: tab).lastSessionID = pane.hasTranscript ? pane.sessionID : nil
+                workspace(of: tab).lastSession = pane.resumableSession
             }
             removeTab(tab)
         }
@@ -336,7 +336,7 @@ extension ProjectTabs {
             programs.launch(pane, start: state.sessionID.map { .resume(sessionID: $0) })
         }
         if !copy.isMain, let agent = tab.agentPane {
-            copy.lastAgent = agent.kind
+            copy.lastRan = agent.kind
             copy.markStopped(nil)
         }
         activate(tab)

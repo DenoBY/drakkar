@@ -74,7 +74,7 @@ package struct ClaudeLauncher: AgentLauncher {
     ) -> AgentLaunch {
         let command = agent.command(
             for: AgentCommandRequest(
-                session: start.session,
+                session: start,
                 addedFolders: place.additionalDirectories.map { $0.path(percentEncoded: false) },
                 profile: place.profile,
                 pluginFolders: place.pluginFolders.map { $0.path(percentEncoded: false) },
@@ -111,7 +111,7 @@ package struct ClaudeLauncher: AgentLauncher {
                 : unset.flatMap { ["-u", $0] } + [program.path(percentEncoded: false)] + command.arguments,
             environment: environment,
             workingDirectory: place.directory,
-            sessionID: start.session.runningSession
+            sessionID: start.runningSession
         )
     }
 }

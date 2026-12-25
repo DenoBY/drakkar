@@ -56,15 +56,10 @@ extension AgentRuns {
     /// Starts the agent of `pane`: a new session when `start` is `nil`, a fork of a session that runs
     /// elsewhere.
     func launchAgent(in pane: PaneModel, start: AgentStart?) {
-        if case .request = start { pane.turn.launch(withPrompt: true) } else { pane.turn.launch(withPrompt: false) }
-        if case .resume(let session) = start {
-            pane.hasTranscript = true
-            // Known before the await below, so a second resume of it started meanwhile sees this one.
-            pane.sessionID = session
-        }
-        if start?.goesOnConversation != true { pane.names.forget() }
+        let start = (start ?? .new()).givingID(pane.kind.newSessionID())
+        // Its session is known before the await below, so a second resume of it started meanwhile sees this one.
+        pane.begin(start)
         agentStarts(in: pane)
-        let start = start ?? .new(sessionID: UUID())
         Task { [weak self] in
             guard let self else { return }
             let start = await forkingRunningSession(start, of: pane)
@@ -86,14 +81,18 @@ extension AgentRuns {
         // The agent of a pane Drakkar just closed may still be on its way out.
         let elsewhere = live.contains { $0.sessionID == session && stoppedAgents[$0.pid] != session }
         guard inPane || elsewhere else { return start }
-        let fork = UUID()
-        // As for any fork: the new session has a transcript once the agent reports it. The new id is
-        // the pane's at once, so a resume of the same session started meanwhile does not fork too.
+        let fork = AgentStart.fork(sessionID: session).givingID(pane.kind.newSessionID())
+        // As for any fork: the new session has a transcript once the agent reports it. The pane leaves the old one at
+        // once, so a resume of it started meanwhile does not fork too.
         pane.hasTranscript = false
-        pane.sessionID = fork.uuidString.lowercased()
-        // The agent starts on the new session, so no event tells of the change.
-        followSession(of: pane, from: session)
-        return .fork(sessionID: session, newSessionID: fork)
+        pane.sessionID = fork.runningSession
+        if fork.runningSession == nil {
+            pane.launch.awaitedSession = .goingOn(from: session)
+        } else {
+            // The agent starts on the new session, so no event tells of the change.
+            followSession(of: pane, from: session)
+        }
+        return fork
     }
 
     /// The registry once the processes of `session` whose panes Drakkar closed are gone from it, or once
@@ -233,8 +232,6 @@ extension AgentRuns {
                 return
             }
             pane.launch.unlaunched = nil
-            // Known before the await below, as the start's own session.
-            pane.sessionID = launch.sessionID
             pane.launch.agentMissing = nil
             await openTerminal(of: launch, in: pane, start: start, environment: startPlace.environment)
         }
@@ -348,15 +345,5 @@ extension TerminalSize {
     init(grid: TerminalGrid?) {
         let clamp = { (cells: Int) in UInt16(clamping: max(cells, 1)) }
         self.init(cols: grid.map { clamp($0.columns) } ?? 80, rows: grid.map { clamp($0.rows) } ?? 24)
-    }
-}
-
-extension AgentStart {
-    /// True for a start that goes on with a conversation the pane had: a resume or a fork of its session.
-    var goesOnConversation: Bool {
-        switch self {
-        case .resume, .fork: true
-        case .new, .request: false
-        }
     }
 }

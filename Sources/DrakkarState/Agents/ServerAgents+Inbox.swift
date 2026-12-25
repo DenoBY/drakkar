@@ -18,9 +18,7 @@ extension ServerAgents {
     ///   - host: The server.
     ///   - client: The client of its host.
     func launchInboxServerAgent(in pane: PaneModel, item: UUID, session: String, on host: HostID, client: HostClient) {
-        pane.turn.launch(withPrompt: false)
-        pane.hasTranscript = true
-        pane.sessionID = session
+        pane.begin(.resume(sessionID: session))
         runs?.agentStarts(in: pane)
         let attempt = UUID()
         pane.launch.attempt = attempt

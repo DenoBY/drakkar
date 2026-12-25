@@ -110,7 +110,8 @@ struct LiveAgentRunTests {
         print("live: screen ends \(tail.debugDescription)")
         #expect(statuses.contains(.working) && statuses.contains(.done))
         let transcript = try await HostSessionStore(client: client).transcript(
-            at: URL(filePath: "\(home)/.drakkar-host/claude/config/projects/-tmp-drakkar-live-run/\(session).jsonl")
+            at: URL(filePath: "\(home)/.drakkar-host/claude/config/projects/-tmp-drakkar-live-run/\(session).jsonl"),
+            of: .claude
         )
         let tools = transcript.map { String(describing: $0) }.filter { $0.contains("workspace_info") }
         print("live: transcript items \(transcript.count), naming workspace_info \(tools.count)")
@@ -504,7 +505,8 @@ struct LiveAgentRunTests {
         let transcript = try await HostSessionStore(client: client).transcript(
             at: URL(
                 filePath: "\(home)/.drakkar-host/claude/config/projects/-tmp-drakkar-live-settings/\(session).jsonl"
-            )
+            ),
+            of: .claude
         )
         let items = transcript.map { String(describing: $0) }
         // The tool's answer: the file's setup, not yet allowed by the user.

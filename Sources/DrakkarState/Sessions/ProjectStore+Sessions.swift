@@ -19,14 +19,16 @@ extension ProjectStore {
     }
 
     /// The folders that hold the project's copies: its folder under the workspace root and the root's
-    /// `links` folder, the in-repository workspaces folder, and the folders where the agent makes its
+    /// `links` folder, the in-repository workspaces folder, and the folders where the agents make their
     /// own copies in the main checkout, which belong to the project.
     var copyFolders: [URL] {
         var folders = workspacesFolders
         if let root = watch.worktreeLayout?.root {
             folders.insert(root.appending(path: "links", directoryHint: .isDirectory), at: 1)
         }
-        folders += services.sessions.copyFolders(inProject: project.root)
+        folders += services.agents.copyFolders.map {
+            project.root.appending(path: $0, directoryHint: .isDirectory)
+        }
         return folders
     }
 
@@ -84,7 +86,7 @@ extension ProjectStore {
         let start: AgentStart =
             switch reopen {
             case .continuing: .resume(sessionID: session.id)
-            case .fork: .fork(sessionID: session.id, newSessionID: UUID())
+            case .fork: .fork(sessionID: session.id)
             }
         // The agent finds a session by the folder it was started in, so the pane starts there;
         // the copy's own folder only when that one is gone, or its machine cannot tell.
@@ -120,7 +122,7 @@ extension ProjectStore {
             panePrograms.launch(pane, start: start)
             tabState.activate(tab)
         } else {
-            copy.lastAgent = agent
+            copy.lastRan = agent
             copy.markStopped(nil)
             openAgentTab(agent, in: copy.path, directory: directory, start: start)
         }

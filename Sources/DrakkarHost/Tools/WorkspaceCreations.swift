@@ -824,7 +824,7 @@ final class WorkspaceCreations {
     func startAgent(_ start: ChildStart, on engine: isolated some CreationsEngine) async {
         let folder = start.workspace.path.path(percentEncoded: false)
         let agentID = UUID().uuidString.lowercased()
-        let sessionID = UUID().uuidString.lowercased()
+        let sessionID = start.agent.newSessionID()
         let placement = AgentPlacement(
             agentID: agentID,
             workspace: AgentWorkspace(
@@ -880,7 +880,7 @@ final class WorkspaceCreations {
     private func queueLaunch(
         of agentID: String,
         agent: AgentKind,
-        session: String,
+        session: String?,
         on engine: isolated some CreationsEngine
     ) async {
         let told = AgentTurnParams(agentID: agentID, fact: .launched(withPrompt: true, session: session))

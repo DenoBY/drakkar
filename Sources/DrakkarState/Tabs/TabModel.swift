@@ -327,9 +327,9 @@ package final class WorkspaceModel: Identifiable {
     /// Review reads its changes again when it moves: a new file, a commit or an edit that leaves the
     /// line counts as they were changes nothing else it could watch.
     package internal(set) var gitRevision = 0
-    /// What ran in the workspace's last tab, to start it again on click.
-    var lastAgent: AgentKind?
-    var lastSessionID: String?
+    /// What ran in the workspace's last tab, a shell too, to start it again on click.
+    var lastRan: AgentKind?
+    var lastSession: AgentSession?
 
     init(path: URL, isMain: Bool, branch: String?, folderName: String, kind: WorktreeKind? = nil) {
         self.path = path

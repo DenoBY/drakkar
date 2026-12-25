@@ -92,10 +92,6 @@ package actor ClaudeSessions: SessionStore {
 
     // MARK: - Index
 
-    package nonisolated func copyFolders(inProject root: URL) -> [URL] {
-        ClaudeSessionFacts.copyFolders(inProject: root)
-    }
-
     package func sessions(in scope: SessionScope) async -> [SessionSummary] {
         var summaries: [SessionSummary] = []
         var stale: [(FileStamp, SessionIndexEntry?)] = []
@@ -579,14 +575,18 @@ package actor ClaudeSessions: SessionStore {
     // MARK: - Transcripts
 
     @concurrent
-    package nonisolated func transcript(at file: URL) async throws(SessionStoreError) -> [TranscriptItem] {
+    package nonisolated func transcript(at file: URL, of agent: AgentKind) async throws(SessionStoreError)
+        -> [TranscriptItem]
+    {
         var parser = TranscriptParser()
         _ = try Self.feed(&parser, from: file)
         parser.finish()
         return parser.items()
     }
 
-    package nonisolated func followTranscript(at file: URL) -> AsyncThrowingStream<[TranscriptItem], any Error> {
+    package nonisolated func followTranscript(at file: URL, of agent: AgentKind) -> AsyncThrowingStream<
+        [TranscriptItem], any Error
+    > {
         let follower = follower
         return AsyncThrowingStream(bufferingPolicy: .bufferingNewest(1)) { continuation in
             let follow = Task {
@@ -758,8 +758,6 @@ package actor ClaudeSessions: SessionStore {
     private static let startSlack: TimeInterval = 1.5
 
     // MARK: - Rename
-
-    package nonisolated var renameNote: String { ClaudeSessionFacts.renameNote }
 
     package nonisolated func rename(_ session: SessionSummary, to title: String) async throws(SessionStoreError) {
         guard let record = CustomTitleRecord.line(title: title, sessionID: session.id) else { throw .emptyTitle }

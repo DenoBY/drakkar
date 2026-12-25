@@ -21,10 +21,6 @@ final class ListedSessions: SessionStore, Sendable {
     /// Runs inside the next rename, before it returns, as other work would while the file is written.
     let duringRename = Mutex<(@MainActor @Sendable () async -> Void)?>(nil)
 
-    let renameNote = "The agent shows it too"
-
-    func copyFolders(inProject root: URL) -> [URL] { [] }
-
     func sessions(in scope: SessionScope) async -> [SessionSummary] { summaries.withLock { $0 } }
 
     func sessionUpdates(in scope: SessionScope) -> AsyncStream<[SessionSummary]> {
@@ -45,9 +41,11 @@ final class ListedSessions: SessionStore, Sendable {
         for listener in listeners.withLock({ $0 }) { listener.yield(list) }
     }
 
-    func transcript(at file: URL) async throws(SessionStoreError) -> [TranscriptItem] { items.withLock { $0 } }
+    func transcript(at file: URL, of agent: AgentKind) async throws(SessionStoreError) -> [TranscriptItem] {
+        items.withLock { $0 }
+    }
 
-    func followTranscript(at file: URL) -> AsyncThrowingStream<[TranscriptItem], any Error> {
+    func followTranscript(at file: URL, of agent: AgentKind) -> AsyncThrowingStream<[TranscriptItem], any Error> {
         let current = items.withLock { $0 }
         return AsyncThrowingStream { $0.yield(current) }
     }

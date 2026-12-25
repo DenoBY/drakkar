@@ -28,7 +28,7 @@ struct CopyFoldersTests {
         let harness = Harness(repository: FakeRepository())
         let project = await harness.open()
         let legacy = harness.root.appending(path: ".worktrees", directoryHint: .isDirectory)
-        let agents = harness.root.appending(path: ".agent/worktrees", directoryHint: .isDirectory)
+        let agents = harness.root.appending(path: ".claude/worktrees", directoryHint: .isDirectory)
         #expect(project.sessionScope.workspacesFolders == [legacy, agents])
 
         let root = URL(filePath: "/tmp/drakkar-worktrees", directoryHint: .isDirectory)

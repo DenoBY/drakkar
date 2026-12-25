@@ -57,6 +57,21 @@ extension AgentRuns {
     }
 }
 
+extension AgentRuns {
+    func tellFirstSession(of pane: PaneModel) {
+        guard let session = pane.sessionID else { return }
+        if scratch.tab(of: pane) != nil {
+            scratch.followSession(of: pane)
+            return
+        }
+        guard inboxPanes.item(of: pane) == nil else { return }
+        for project in appWindows.projects {
+            project.recordWorkspaceEvent(.sessionMoved(pane: pane.id, from: nil, to: session))
+        }
+        inbox.noteAgentStatusChanged()
+    }
+}
+
 extension ProjectStore {
     func followRequesterSession(of workspace: WorkspaceModel) {
         let named = workspace.record.requester

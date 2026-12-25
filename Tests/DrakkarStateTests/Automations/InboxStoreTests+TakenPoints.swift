@@ -212,8 +212,7 @@ extension InboxStoreTests {
         #expect(tab.customTitle == "Fix the 500")
         let pane = try #require(tab.agentPane)
         #expect(taken.paneID == pane.id)
-        // The agent is not started yet: only the point knows its session.
-        #expect(pane.sessionID == nil)
+        #expect(pane.command == nil)
         let session = try #require(taken.sessionID)
         #expect(session == session.lowercased())
         await fixture.inbox.writesEnded()
@@ -380,7 +379,7 @@ extension InboxStoreTests {
         let tab = try #require(agent.tab)
         let other = PaneModel(kind: .claude, directory: agent.project.main.path)
         tab.insert(other, at: .left, of: agent.pane.id)
-        agent.project.panePrograms.launch(other, start: .new(sessionID: UUID()))
+        agent.project.panePrograms.launch(other, start: .new())
         #expect(await eventually { other.command != nil })
         #expect(tab.agentPane === other)
         agent.send(.sessionStart, to: other, session: other.hookSession, source: "startup")

@@ -69,7 +69,7 @@ extension PointAgent {
         let tab = try #require(self.tab)
         let other = PaneModel(kind: .claude, directory: pane.directory)
         tab.insert(other, at: .left, of: pane.id)
-        project.panePrograms.launch(other, start: .new(sessionID: UUID()))
+        project.panePrograms.launch(other, start: .new())
         #expect(await eventually { other.command != nil })
         tab.focusedPaneID = other.id
         #expect(tab.agentPane === other)

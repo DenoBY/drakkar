@@ -2389,10 +2389,6 @@ private final class DemoWorkspaceFiles: WorkspaceFileTools {
 }
 
 private struct DemoSessions: SessionStore {
-    let renameNote = "Claude Code shows it too (/rename)"
-
-    func copyFolders(inProject root: URL) -> [URL] { [] }
-
     func sessions(in scope: SessionScope) async -> [SessionSummary] { [] }
 
     func sessionUpdates(in scope: SessionScope) -> AsyncStream<[SessionSummary]> {
@@ -2418,8 +2414,8 @@ private struct DemoSessions: SessionStore {
         }
     }
 
-    func transcript(at file: URL) async throws(SessionStoreError) -> [TranscriptItem] { [] }
-    func followTranscript(at file: URL) -> AsyncThrowingStream<[TranscriptItem], any Error> {
+    func transcript(at file: URL, of agent: AgentKind) async throws(SessionStoreError) -> [TranscriptItem] { [] }
+    func followTranscript(at file: URL, of agent: AgentKind) -> AsyncThrowingStream<[TranscriptItem], any Error> {
         AsyncThrowingStream { _ in }
     }
     func liveSessions() async -> [AgentPresence] { [] }

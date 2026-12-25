@@ -202,11 +202,10 @@ struct RowMenuEndToEndTests {
         let workspace = try await workspaceWithoutTabs(in: project, disk: disk)
         try disk.transcript("last", in: workspace.path, branch: workspace.branch, hoursAgo: 3)
         try disk.transcript("newer", in: workspace.path, branch: workspace.branch, hoursAgo: 1)
-        workspace.lastSessionID = "last"
+        workspace.lastSession = AgentSession(agent: .claude, id: "last")
 
         let session = try #require(await project.tabState.sessionToResume(in: workspace))
-        #expect(session == "last")
-        #expect(project.tabState.agentToResume(in: workspace) == .claude)
+        #expect(session == AgentSession(agent: .claude, id: "last"))
         project.tabState.resume(session, in: workspace)
         let claude = try #require(project.tabState.tab(for: workspace)?.agentPane)
         #expect(project.activeTab === project.tabState.tab(for: workspace))
@@ -223,9 +222,9 @@ struct RowMenuEndToEndTests {
         try disk.transcript("older", in: workspace.path, branch: workspace.branch, hoursAgo: 3)
         try disk.transcript("newest", in: workspace.path, branch: workspace.branch, hoursAgo: 1)
         try disk.transcript("elsewhere", in: repo, branch: "main", hoursAgo: 0.5)
-        #expect(workspace.lastSessionID == nil)
+        #expect(workspace.lastSession == nil)
 
-        #expect(await project.tabState.sessionToResume(in: workspace) == "newest")
+        #expect(await project.tabState.sessionToResume(in: workspace)?.id == "newest")
     }
 
     @Test("A workspace without past sessions, and the main checkout, offer no Resume")

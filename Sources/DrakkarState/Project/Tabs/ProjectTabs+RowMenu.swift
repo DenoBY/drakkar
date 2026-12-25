@@ -25,27 +25,26 @@ extension ProjectTabs {
 
     /// Opens a new shell or agent in the folder of `workspace` (the row menu's New … tab), this place shown.
     package func openNewTab(_ kind: AgentKind, in workspace: WorkspaceModel) {
-        openTab(kind, start: kind.isAgent ? .new(sessionID: UUID()) : nil, in: workspace)
+        openTab(kind, start: kind.isAgent ? .new() : nil, in: workspace)
     }
 
     /// The past session the row menu of `workspace` offers to resume: the one its last tab ran, else the newest
     /// one of its folder that runs nowhere; `nil` for the main checkout, whose menu offers none.
-    package func sessionToResume(in workspace: WorkspaceModel) async -> String? {
+    package func sessionToResume(in workspace: WorkspaceModel) async -> AgentSession? {
         guard !workspace.isMain else { return nil }
-        if let session = workspace.lastSessionID { return session }
-        guard case .resume(let session) = await programs.latestSession(in: workspace.path) else { return nil }
-        return session
+        if let session = workspace.lastSession { return session }
+        return await programs.latestSession(in: workspace.path)
     }
 
-    /// The agent the row menu's Resume item of `workspace` names and starts.
     package func agentToResume(in workspace: WorkspaceModel) -> AgentKind {
+        let ran = workspace.lastRan.flatMap { $0.isAgent ? $0 : nil }
         // swiftlint:disable:next default_agent_fallback - no agent ran in it yet
-        workspace.lastAgent.flatMap { $0.isAgent ? $0 : nil } ?? .defaultAgent
+        return ran ?? workspace.lastSession?.agent ?? .defaultAgent
     }
 
-    /// Opens the agent of `workspace` on its past session `sessionID` (the row menu's Resume item), this place shown.
-    package func resume(_ sessionID: String, in workspace: WorkspaceModel) {
-        openTab(agentToResume(in: workspace), start: .resume(sessionID: sessionID), in: workspace)
+    /// Opens the past `session` of `workspace` (the row menu's Resume item), this place shown.
+    package func resume(_ session: AgentSession, in workspace: WorkspaceModel) {
+        openTab(session.agent, start: .resume(sessionID: session.id), in: workspace)
     }
 
     /// Opens `kind` on `start` in the folder of `workspace`, this place shown.
@@ -89,7 +88,7 @@ package final class RowClicks {
     package func click(
         _ workspace: WorkspaceModel,
         of project: ProjectStore,
-        openMenu: @escaping (String?) -> Void
+        openMenu: @escaping (AgentSession?) -> Void
     ) -> Task<Void, Never>? {
         cancel()
         guard project.tabState.clickRow(workspace) == .opensMenu else { return nil }

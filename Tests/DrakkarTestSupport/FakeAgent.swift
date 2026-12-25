@@ -40,6 +40,8 @@
             )
         }
 
+        package func newSessionID() -> String? { nil }
+
         package func ownsVariable(_ name: String) -> Bool { name.hasPrefix("FAKE_") }
 
         package func command(for request: AgentCommandRequest) -> AgentCommand {
