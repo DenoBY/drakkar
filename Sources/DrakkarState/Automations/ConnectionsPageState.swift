@@ -124,8 +124,6 @@ package enum ConnectionsDialog: Sendable, Hashable {
     case trust(connection: String)
     /// Delete of a connection automations use.
     case delete(connection: String, used: [String])
-    /// Import, with what the agent's settings offer or why they can't be read.
-    case importing(ConnectionImport, problem: ConnectionConfigError?)
     /// The question before a folder or a connection is bound anew while automations of other projects use it.
     case bind(ConnectionBindQuestion)
     /// The question before a connection moves into a folder bound to a project while automations of others use it.

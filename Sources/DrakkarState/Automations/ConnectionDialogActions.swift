@@ -195,7 +195,7 @@ package final class ConnectionDialogActions {
         }
     }
 
-    // MARK: - Set secret, the host's key, Import
+    // MARK: - Set secret, the host's key
 
     /// Set secret or Change secret: keeps `value` of `secret` of `connection`; why it failed shows in its panel.
     package func setValue(_ value: String, of secret: String, in connection: String) async {
@@ -215,24 +215,6 @@ package final class ConnectionDialogActions {
         } catch {
             state.changeProblems[connection] = ErrorText.of(error)
         }
-    }
-
-    /// Import of the connections picked; why one failed shows in its panel, and the first added is selected.
-    ///
-    /// - Returns: What the notice tells.
-    package func importConnections(_ picked: [ImportedConnection]) async -> Note {
-        var added: [String] = []
-        for connection in picked {
-            do throws(AutomationActionError) {
-                try await store.add(connection)
-                added.append(connection.connection.name)
-            } catch {
-                Self.log.error("Import failed", error: error)
-                state.changeProblems[connection.connection.name] = ErrorText.of(error)
-            }
-        }
-        if let first = added.first { state.select(first) }
-        return Note(title: "Imported \(added.count)", detail: Self.noticeOfTools)
     }
 }
 

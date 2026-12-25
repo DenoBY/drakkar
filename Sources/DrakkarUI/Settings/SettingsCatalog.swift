@@ -247,7 +247,7 @@ enum SettingsKey: String, CaseIterable {
                 nil,
                 "Connections",
                 words: [
-                    "Add connection", "MCP server", "SSH", "Secret", "Keychain", "Import from", "mcpServers", "JSON",
+                    "Add connection", "MCP server", "SSH", "Secret", "Keychain", "mcpServers", "JSON",
                     "config", "Change secret", "Test connection", "Allow", "tools", "fingerprint", "token", "key",
                 ]
             )

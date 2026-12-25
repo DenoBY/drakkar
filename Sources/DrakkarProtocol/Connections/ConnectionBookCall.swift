@@ -54,8 +54,6 @@ package enum ConnectionBookCall: Codable, Hashable, Sendable {
     case commit(staging: UUID)
     /// Undoes what a staging wrote: the form was closed.
     case takeBack(staging: UUID)
-    /// Adds a server from another program's settings with its values.
-    case importConnection(connection: Connection, values: [String: SecretValue])
     /// Notes calls in the Mac's journal of calls: `[String: ConnectionCallRecord]`, what it holds after each it took.
     case noteCalls(calls: [String: ConnectionCallRecord], machine: String?)
 
@@ -82,7 +80,6 @@ package enum ConnectionBookCall: Codable, Hashable, Sendable {
         case .stageKey: "connectionBook.stage.key"
         case .commit: "connectionBook.stage.commit"
         case .takeBack: "connectionBook.stage.takeBack"
-        case .importConnection: "connectionBook.import"
         case .noteCalls: "connectionBook.calls.note"
         }
     }
@@ -247,11 +244,6 @@ package struct HostConnectionBook: Sendable {
     /// Undoes what `staging` wrote.
     package func takeBack(_ staging: ConnectionStaging) async throws(HostError) {
         _ = try await call(.takeBack(staging: staging.id), as: Empty.self)
-    }
-
-    /// Adds a server from another program's settings with its values.
-    package func importConnection(_ connection: Connection, values: [String: SecretValue]) async throws(HostError) {
-        _ = try await call(.importConnection(connection: connection, values: values), as: Empty.self)
     }
 
     /// Notes calls in the Mac's journal of calls.

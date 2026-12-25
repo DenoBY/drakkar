@@ -237,16 +237,6 @@ package final class MemoryConnectionsBook: ConnectionsBook, ConnectionsBookEdits
         }
     }
 
-    package func add(_ imported: ImportedConnection) async throws(ConnectionsBookError) {
-        _ = try await save(imported.connection, replacing: nil)
-        let name = imported.connection.name
-        state.withLock { state in
-            for secret in imported.secrets.values.keys {
-                state.values.insert(SecretKey(connection: name, name: secret))
-            }
-        }
-    }
-
     package func setValues(_ values: [String: SecretValue], in connection: String) async throws(ConnectionsBookError) {
         state.withLock { state in
             for secret in values.keys { state.values.insert(SecretKey(connection: connection, name: secret)) }

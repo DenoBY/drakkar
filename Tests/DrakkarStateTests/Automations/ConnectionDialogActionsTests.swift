@@ -134,21 +134,6 @@ struct ConnectionDialogActionsTests {
         #expect(bare.values["API_KEY"] == nil)
     }
 
-    @Test("Import adds what was picked, selects the first added, and the notice counts them")
-    func importPicked() async throws {
-        let fixture = try await Self.started()
-        let state = ConnectionsPageState()
-        let actions = Self.actions(fixture, state: state)
-        let picked = try ["TRACKER_KEY", "DEPLOY_TOKEN"].map { name in
-            ImportedConnection(connection: try Connection.secret(name: name), secrets: ConnectionSecretSet(values: [:]))
-        }
-
-        let note = await actions.importConnections(picked)
-        #expect(note.title == "Imported 2")
-        #expect(state.selected == "TRACKER_KEY")
-        #expect(fixture.connections.entry(named: "DEPLOY_TOKEN") != nil)
-    }
-
     @Test("A press while the first one runs does nothing; a refusal lets the action be pressed again, a success not")
     func submit() async throws {
         let submit = DialogSubmit()

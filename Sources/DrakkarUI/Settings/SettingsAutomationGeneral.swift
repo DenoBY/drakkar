@@ -369,6 +369,11 @@ struct AutomationGeneralFields: View {
         return false
     }
 
+    private var showsRunsWithDrakkarClosed: Bool {
+        let whereToRunSaysIt = model.automationMachines?.showsWhere == true
+        return !whereToRunSaysIt && !isManual && entry.isEnabled && model.app.automations.mode == .always
+    }
+
     /// What the schedule does; while `Off` nothing runs by it, so no next run is promised.
     private var whenHint: String? {
         if isManual { return "Runs only with Run now." }
@@ -472,6 +477,9 @@ struct AutomationGeneralFields: View {
                 AutomationHint(text: cronProblem, color: Theme.Color.statusError)
             } else {
                 if let whenHint { AutomationHint(text: whenHint) }
+                if showsRunsWithDrakkarClosed {
+                    AutomationHint(text: "Also runs while Drakkar is closed. Needs the Mac on and you logged in.")
+                }
             }
         }
     }

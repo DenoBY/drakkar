@@ -16,7 +16,7 @@ import Foundation
 /// the panel that doesn't parse stays there and the last valid config works;
 /// Secret and SSH forms; a secret renamed in its card keeps its value; the eye of Change secret shows the typed value
 /// and hides it, the keyboard staying in the field;
-/// deleting a connection in use asks, and Undo brings it back; Import copies what the agent has;
+/// deleting a connection in use asks, and Undo brings it back;
 /// a folder made from Add takes a kebab-case name, a connection from its row's menu into its name and collapses, a
 /// taken or Drakkar's own name stays with the reason; a drag onto a folder's header files a row at its end, Esc cancels
 /// a drag, a folder finds no place among the rows outside folders and dragged above another stays there; a connection
@@ -81,7 +81,6 @@ enum ConnectionsSettingsScenario {
             "Sources/DrakkarState/Automations/ConnectionsStore+Automations.swift",
             "Sources/DrakkarState/Automations/ConnectionsStore+Bindings.swift",
             "Sources/DrakkarState/Automations/ConnectionsStore+Folders.swift",
-            "Sources/DrakkarState/Automations/ConnectionsStore+Import.swift",
             "Sources/DrakkarState/Automations/ConnectionsStore+Values.swift",
             "Sources/DrakkarState/Automations/ConnectionCallLog.swift",
             "Sources/DrakkarState/Automations/ConnectionListings.swift",
@@ -103,7 +102,7 @@ enum ConnectionsSettingsScenario {
             + "its value; invalid JSON gives the reason; a change "
             + "from outside waits for Allow, read-only; the config's wrapped rows all in sight; Secret, renamed with its "
             + "value, the eye of Change "
-            + "secret, SSH, delete in use with Undo, Import; a new "
+            + "secret, SSH, delete in use with Undo; a new "
             + "folder's name takes the keyboard from Search settings; Add connection… of a folder's menu adds into it; folders in "
             + "names, dragging rows and folders, clashes refused, a secret's env name; a folder bound to an open project "
             + "from Bound to… of its menu, asking first while automations of none use it, its chip, the panel's line and "
@@ -131,7 +130,6 @@ enum ConnectionsSettingsScenario {
         try await renameInPlace(s, settings: settings, connections: connections)
         try await trustHost(s, settings: settings, connections: connections)
         try await deleteUsed(s, settings: settings, connections: connections, live: live)
-        try await importFromAgent(s, settings: settings, connections: connections, live: live)
         try await folders(s, settings: settings, connections: connections, live: live)
         try await bindFolder(s, settings: settings, connections: connections, live: live)
         try await boundToFilter(s, settings: settings, connections: connections)
@@ -886,52 +884,6 @@ enum ConnectionsSettingsScenario {
         }
     }
 
-    // MARK: - Import
-
-    private static func importFromAgent(
-        _ s: ScenarioContext,
-        settings: NSWindow,
-        connections: ConnectionsStore,
-        live: URL
-    ) async throws {
-        let source = s.root.url.appending(path: "home/.claude.json", directoryHint: .notDirectory)
-        let original = """
-            {
-              "mcpServers": {
-                "tracker": { "url": "\(refusingURL)" },
-                "notes": { "url": "\(refusingURL)", "headers": { "Authorization": "imported-value" } }
-              }
-            }
-            """
-        try await s.prepare("Write what the agent has in its settings") {
-            try original.write(to: source, atomically: true, encoding: .utf8)
-            try s.check(
-                connections.importPlace == "~/.claude.json",
-                "the scenario's own file",
-                got: "\(connections.importPlace ?? "")"
-            )
-        }
-        try await s.step("Click Import from Claude") {
-            try s.user.press(try s.ui.accessibleButton("Import from Claude", in: settings))
-        } expect: {
-            _ = try s.ui.requireDialog("Import from Claude", in: settings)
-            _ = try s.ui.button("Import 1", in: settings)
-            try s.check(!s.ui.labels("already added", in: settings).isEmpty, "tracker already added", got: "not said")
-        }
-        await s.shot("import", of: settings)
-        try await s.step("Click Import 1") {
-            try s.user.press(try s.ui.button("Import 1", in: settings))
-        } expect: {
-            try s.check(connections.entry(named: "notes") != nil, "notes added", got: "not added")
-            let file = try String(contentsOf: live, encoding: .utf8)
-            try s.check(!file.contains("imported-value"), "the value moved out of the config", got: file)
-            let hasValue = try await connections.hasValue("AUTHORIZATION", in: "notes")
-            try s.check(hasValue, "the value in Keychain", got: "none")
-            let settingsFile = try String(contentsOf: source, encoding: .utf8)
-            try s.check(settingsFile == original, "the agent's own settings as they were", got: settingsFile)
-        }
-    }
-
     // MARK: - Folders
 
     /// New folder from Add: the name typed in the list, kept kebab-case, a taken one or Drakkar's own refused with the
@@ -1186,6 +1138,8 @@ enum ConnectionsSettingsScenario {
         } expect: {
             let words = "Everything in it, including connections added later, goes to agents of \(name) and Scratch"
             try s.check(s.ui.showsText(startingWith: words, in: settings), "the folder's plain words", got: "not said")
+            let holds = "2 SSH, 1 MCP, 1 secret"
+            try s.check(s.ui.showsText(holds, in: settings), "“\(holds)”", got: "not said")
         }
         await s.shot("folder-pane-bound", of: settings)
         try await s.step("Look at prod in the list") {

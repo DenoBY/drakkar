@@ -375,15 +375,6 @@ struct ConnectionBookCallTests {
         await fixture.client.disconnect()
     }
 
-    @Test("Import adds the server with its values")
-    func importConnection() async throws {
-        let fixture = try await MacBookEngine()
-        try await fixture.book.importConnection(Self.tracker, values: ["TOKEN": SecretValue("t")])
-        #expect(await fixture.config.snapshot().entry(named: "tracker")?.allowed == Self.tracker)
-        #expect(fixture.value("TOKEN", in: "tracker") == "t")
-        await fixture.client.disconnect()
-    }
-
     @Test("Calls of a server are noted after its name unless older; the Mac's own as they come")
     func noteCalls() async throws {
         let fixture = try await MacBookEngine()

@@ -15,9 +15,9 @@ package struct ConnectionProposalError: Error, Sendable, Hashable {
 
 /// Reads the arguments of `connection_save`: what an agent proposes, with no secret's value in it.
 ///
-/// Nothing tells a token from a setting for certain, so `env` and `headers` take only `${NAME}`, as Import moves
-/// everything else out of them, and `args` and the URL are refused where they read as holding a secret. What gets past
-/// this is still only a proposal: the yellow block shows it all before anything runs.
+/// Nothing tells a token from a setting for certain, so `env` and `headers` take only `${NAME}`, and `args` and
+/// the URL are refused where they read as holding a secret. What gets past this is still only a proposal: the yellow
+/// block shows it all before anything runs.
 package enum ConnectionProposal {
     private static let keys: Set<String> = ["name", "kind", "server", "host", "port", "user", "key_file"]
     private static let setTheValue =

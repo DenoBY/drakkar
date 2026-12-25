@@ -29,8 +29,6 @@ package final class ConnectionsStore {
 
     @ObservationIgnored weak var app: (any ConnectionsApp)?
     @ObservationIgnored let services: AutomationServices?
-    @ObservationIgnored let adapters: AgentAdapterSet
-    @ObservationIgnored let environment: [String: String]
     @ObservationIgnored private var following: Task<Void, Never>?
     /// When the Undo of each deleted connection whose Undo works ends, by name, as the engine told.
     @ObservationIgnored private var deleting: [String: Date] = [:]
@@ -44,10 +42,8 @@ package final class ConnectionsStore {
     static let log = DrakkarLog(.automations)
 
     /// Creates the store; nothing is read until ``start()``.
-    init(services: AutomationServices?, adapters: AgentAdapterSet, environment: [String: String]) {
+    init(services: AutomationServices?) {
         self.services = services
-        self.adapters = adapters
-        self.environment = environment
         signIns = ConnectionSignInsStore(services: services)
         listings = ConnectionListings(services: services)
         callLog = ConnectionCallLog(services: services, signIns: signIns)

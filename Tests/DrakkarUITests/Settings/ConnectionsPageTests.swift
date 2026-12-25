@@ -145,12 +145,13 @@ struct ConnectionsPageTests {
         )
         #expect(
             ConnectionBindingWords.call(key: nil, names: ["Primrose"])
-                == "Agents of Primrose and Scratch call it through Drakkar with connection_call."
+                == "Agents of Primrose and Scratch call it through Drakkar with connection_call. An automation of Primrose "
+                + "or of no project calls it when it is on in its Tools."
         )
         #expect(
             ConnectionBindingWords.folder(names: []).line
-                == "Not bound: its connections go to Scratch's agents, to the projects each is bound to itself, and to "
-                + "the automations of those projects or of no project that turn them on."
+                == "Not bound: goes to Scratch and to the projects each connection is bound to. Automations of those "
+                + "projects or of no project get what they turn on."
         )
         let folder = ConnectionBindingWords.folder(names: ["Primrose"])
         let everything = "Everything in it, including connections added later, goes to agents of Primrose and Scratch:"
@@ -160,7 +161,6 @@ struct ConnectionsPageTests {
                 == "A connection in it can add projects of its own; to keep one from Primrose, move it out of the "
                 + "folder."
         )
-        #expect(ConnectionsPage.description.contains("bound to, and to Scratch;"))
         let signIn = ConnectionBindingWords.folder(names: ["Primrose"], keptFromScratch: ["ANTHROPIC_API_KEY"])
         #expect(signIn.line == folder.line)
         #expect(
@@ -171,13 +171,24 @@ struct ConnectionsPageTests {
         #expect(ConnectionBindingWords.folder(names: [], keptFromScratch: ["A_KEY"]).quiet != nil)
     }
 
+    @Test("What a folder holds is counted by kind: SSH, MCP, secrets; kinds with none and an empty folder say nothing")
+    func folderHolds() {
+        let ssh = ConnectionKind.ssh(SSHServer(host: "example.com", user: "deploy", key: .file("~/.ssh/id_ed25519")))
+        let http = ConnectionKind.mcpHTTP(MCPHTTPServer(url: "https://example.com/mcp"))
+        let stdio = ConnectionKind.mcpStdio(MCPStdioServer(command: "npx"))
+        #expect(ConnectionsPage.countsByKind([.secret, ssh, http, ssh, stdio, ssh, ssh]) == "4 SSH, 2 MCP, 1 secret")
+        #expect(ConnectionsPage.countsByKind([.secret, .secret]) == "2 secrets")
+        #expect(ConnectionsPage.countsByKind([]) == nil)
+    }
+
     @Test("Bound to all projects, the words say every project and that later ones get it; a secret, that they read it")
     func everyProjectWords() {
         let every = [ConnectionsStore.everyProject]
         #expect(
             ConnectionBindingWords.call(key: nil, names: every)
                 == "Agents of every project and Scratch call it through Drakkar with connection_call. Projects added "
-                + "later get it too."
+                + "later get it too. An automation of every project or of no project calls it when it is on in its "
+                + "Tools."
         )
         let secret = ConnectionBindingWords.secret(env: "NPM_TOKEN", names: every).line
         #expect(secret.hasPrefix("Agents of every project and Scratch start with $NPM_TOKEN in their environment and"))

@@ -6,16 +6,29 @@ import Foundation
 /// The words of Settings › Connections, worked out from what the store knows.
 package enum ConnectionsPage {
     static let description =
-        "What agents and scripts can reach: MCP servers as JSON config, SSH servers and plain secrets. Each one goes to "
-        + "the agents of the projects it or its folder is bound to, and to Scratch; an automation gets what is on in "
-        + "its Tools, of a project only what is bound to that project. MCP and SSH are called through Drakkar, so "
-        + "their keys never reach an agent."
+        "MCP servers, SSH servers and secrets for your agents. MCP and SSH keys never reach them."
     static let emptyTitle = "No connections yet"
-    /// The empty list's text; it offers Import only where there is something to import from.
-    static func emptyText(importSource: String?) -> String {
-        let intro = "A connection is how the agent reaches logs, chats or a server."
-        return importSource.map { "\(intro) Add one, or take what \($0) already has." } ?? "\(intro) Add one."
+    static let emptyText = "A connection is how the agent reaches logs, chats or a server."
+
+    package static func countsByKind(_ kinds: [ConnectionKind]) -> String? {
+        var ssh = 0
+        var mcp = 0
+        var secrets = 0
+        for kind in kinds {
+            switch kind {
+            case .ssh: ssh += 1
+            case .mcpStdio, .mcpHTTP: mcp += 1
+            case .secret: secrets += 1
+            }
+        }
+        let parts = [
+            ssh > 0 ? "\(ssh) SSH" : nil,
+            mcp > 0 ? "\(mcp) MCP" : nil,
+            secrets > 0 ? plural(secrets, "secret") : nil,
+        ].compactMap(\.self)
+        return parts.isEmpty ? nil : parts.joined(separator: ", ")
     }
+
     /// Under the servers' key rows of an SSH connection.
     static func serverKeysHint(_ connection: String) -> String {
         "Each server reaches \(connection) with a key that lives on it. This Mac's key never leaves this Mac, and a "

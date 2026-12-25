@@ -96,7 +96,8 @@ package enum ConnectionBindingWords {
             return "Not bound: only \(scratch)'s agents and automations of no project that turn it on call it, through "
                 + "Drakkar with \(tool)\(end)"
         }
-        return "\(agents(names + [scratch])) call it through Drakkar with \(tool)\(end)\(laterProjects(names))"
+        return "\(agents(names + [scratch])) call it through Drakkar with \(tool)\(end)\(laterProjects(names)) An "
+            + "automation of \(ConnectionsStore.sentence(names)) or of no project calls it when it is on in its Tools."
     }
 
     /// The programs that keep `variables` for themselves, such as `Claude Code`.
@@ -125,8 +126,8 @@ package enum ConnectionBindingWords {
                 + "\(owners(of: keptFromScratch)) signs in, works or connects."
         guard !names.isEmpty else {
             return (
-                "Not bound: its connections go to \(scratch)'s agents, to the projects each is bound to itself, and "
-                    + "to the automations of those projects or of no project that turn them on.",
+                "Not bound: goes to \(scratch) and to the projects each connection is bound to. Automations of those "
+                    + "projects or of no project get what they turn on.",
                 notScratch
             )
         }
@@ -184,7 +185,7 @@ struct ConnectionBoundRow: View {
     }
 
     var body: some View {
-        HStack(spacing: DesignTokens.Space.s8) {
+        ConnectionRowBox {
             Text("Bound to")
                 .font(fonts.field)
                 .foregroundStyle(Theme.Color.textMuted.color)
@@ -195,10 +196,6 @@ struct ConnectionBoundRow: View {
                 .accessibilityLabel("Change Bound to")
                 .background(MenuAnchor(box: anchor))
         }
-        .frame(minHeight: ConnectionsMetrics.secretRowHeight)
-        .padding(.horizontal, ConnectionsMetrics.sideInset)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(alignment: .top) { Theme.Color.borderDivider.color.frame(height: 1) }
     }
 
     @ViewBuilder private var value: some View {
@@ -362,12 +359,10 @@ struct ConnectionFolderPane: View {
                             .font(fonts.field)
                             .foregroundStyle(Theme.Color.textMuted.color)
                             .frame(width: ConnectionsMetrics.secretValueWidth, alignment: .leading)
-                        Text(holds)
-                            .font(fonts.mono)
-                            .foregroundStyle(
-                                holds == "Nothing yet" ? Theme.Color.textMuted.color : Theme.Color.textBody.color
-                            )
-                            .lineLimit(3)
+                        Text(holds ?? "Nothing yet")
+                            .font(fonts.field)
+                            .foregroundStyle((holds == nil ? Theme.Color.textMuted : Theme.Color.textBody).color)
+                            .lineLimit(1)
                     }
                     let words = ConnectionBindingWords.folder(
                         names: store.sentenceNames(of: store.snapshot.bindings.folder(folder)),
@@ -395,14 +390,9 @@ struct ConnectionFolderPane: View {
         }
     }
 
-    /// `landing (SSH), DB_PASSWORD (secret)`.
-    private var holds: String {
+    private var holds: String? {
         let members = store.snapshot.folders.first { $0.name == folder }?.connections ?? []
-        let words = members.compactMap { name -> String? in
-            guard let connection = store.entry(named: name)?.shown else { return nil }
-            return "\(connection.shortName) (\(connection.kind))"
-        }
-        return words.isEmpty ? "Nothing yet" : words.joined(separator: ", ")
+        return ConnectionsPage.countsByKind(members.compactMap { store.entry(named: $0)?.shown?.kind })
     }
 }
 
