@@ -47,7 +47,6 @@ enum ConnectionDialogMetrics {
     /// In the red box: between the reason and what to do, and over the button under them.
     static let fixGap: CGFloat = DesignTokens.Space.s2
     static let actionGap: CGFloat = DesignTokens.Space.s6
-    static let listTop: CGFloat = DesignTokens.Space.s10
     static let listRowHeight: CGFloat = DesignTokens.Size.s30
     static let fingerprintTop: CGFloat = DesignTokens.Space.s10
     static let bottom: CGFloat = DesignTokens.Space.s4

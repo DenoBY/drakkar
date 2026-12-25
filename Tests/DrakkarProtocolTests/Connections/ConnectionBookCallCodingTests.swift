@@ -42,7 +42,6 @@ struct ConnectionBookCallCodingTests {
             .allowRequest(shown: Self.shown, users: [ConnectionUser(name: "Nightly", projectPath: "/p")]):
                 "connectionBook.request.allow",
             .declineRequest(shown: Self.shown): "connectionBook.request.decline",
-            .importConnection(connection: Self.tracker, values: ["TOKEN": value]): "connectionBook.import",
             .noteCalls(
                 calls: ["box": ConnectionCallRecord(at: Date(timeIntervalSince1970: 7), failure: .keyNotAccepted)],
                 machine: "HardBox"

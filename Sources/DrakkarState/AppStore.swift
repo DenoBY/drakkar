@@ -644,11 +644,7 @@ private struct AppStoreParts {
             watcher: services.fileWatcher,
             createFolder: services.createFolder
         )
-        connections = ConnectionsStore(
-            services: services.automations,
-            adapters: services.adapters,
-            environment: services.environment
-        )
+        connections = ConnectionsStore(services: services.automations)
         inbox = InboxStore(
             services: services.automations,
             watcher: services.fileWatcher,

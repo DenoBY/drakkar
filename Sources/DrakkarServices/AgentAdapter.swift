@@ -39,14 +39,6 @@ package protocol AgentAdapter: Sendable {
     /// - Returns: The files for ``AgentLaunchProfile/automationSession(tools:files:model:)``.
     /// - Throws: ``AgentHeadlessRefusal``.
     func writeSessionFiles(_ session: AgentSessionRequest) async throws(AgentHeadlessRefusal) -> AgentSessionFiles
-
-    /// Returns the file where the agent keeps the MCP servers the user set up for it, for Import.
-    ///
-    /// - Parameters:
-    ///   - environment: The environment the agent runs with.
-    ///   - home: The user's home folder.
-    /// - Returns: The path, which may not exist; `nil` for an agent with no such file.
-    func connectionsFile(environment: [String: String], home: URL) -> URL?
 }
 
 extension AgentAdapter {
@@ -62,9 +54,6 @@ extension AgentAdapter {
             description: InboxResumeRefusal.noAdapter(agent: kind.name).sentence
         )
     }
-
-    /// An agent that keeps no servers of the user's has nothing to import.
-    package func connectionsFile(environment: [String: String], home: URL) -> URL? { nil }
 }
 
 /// The agent adapters of a launch, by kind.

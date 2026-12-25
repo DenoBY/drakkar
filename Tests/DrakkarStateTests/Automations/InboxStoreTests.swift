@@ -1058,25 +1058,6 @@ struct AutomationsConnectionsTests {
         store.stop()
     }
 
-    @Test("Import reads the file the agent's adapter names under the given home, and leaves it as it was")
-    func importThroughAdapter() async throws {
-        let fixture = try AutomationsFixture()
-        await fixture.app.start(launchDirectory: nil)
-        let file = fixture.base.appending(path: ".claude.json")
-        let text = #"{"mcpServers": {"github": {"command": "/bin/echo", "env": {"TOKEN": "abc"}}}}"#
-        try Data(text.utf8).write(to: file)
-
-        #expect(fixture.connections.importSource != nil)
-        let offer = try await fixture.connections.importOffer()
-        #expect(offer.connections.map(\.connection.name) == ["github"])
-        #expect(try String(contentsOf: file, encoding: .utf8) == text)
-
-        try await fixture.connections.add(try #require(offer.connections.first))
-        #expect(fixture.connections.entry(named: "github")?.change == nil)
-        #expect(try await fixture.keychain.accounts().count == 1)
-        fixture.connections.stop()
-    }
-
     @Test("A save tests nothing; the user's test says running, then what the server did")
     func check() async throws {
         let fixture = try AutomationsFixture()

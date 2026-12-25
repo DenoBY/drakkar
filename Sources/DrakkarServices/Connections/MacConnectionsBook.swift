@@ -205,12 +205,6 @@ package struct MacConnectionsBook: ConnectionsBook, ConnectionsBookEdits {
         }
     }
 
-    package func add(_ imported: ImportedConnection) async throws(ConnectionsBookError) {
-        try await Self.refusing { () async throws(ConnectionsConfigError) in
-            try await config.add(imported)
-        }
-    }
-
     package func setValues(_ values: [String: SecretValue], in connection: String) async throws(ConnectionsBookError) {
         do throws(ConnectionSecretError) {
             for (secret, value) in values.sorted(by: { $0.key < $1.key }) {

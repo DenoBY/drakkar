@@ -43,6 +43,15 @@ struct NotificationsPage: View {
                     .zIndex(model.openMenu == Self.soundMenu(category) ? 1 : 0)
                 divider
             }
+            Text(
+                "macOS banners show only while Drakkar is in the background. The sound plays both in the window and "
+                    + "with a banner. The bell in the title bar keeps everything until you quit."
+            )
+            .font(fonts.small)
+            .foregroundStyle(Theme.Color.textMuted.color)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: SettingsMetrics.hintWidth, alignment: .leading)
+            .padding(.top, DesignTokens.Space.s8)
         }
         .frame(maxWidth: NoticeTableMetrics.width, alignment: .leading)
     }

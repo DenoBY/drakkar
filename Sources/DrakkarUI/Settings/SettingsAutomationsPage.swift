@@ -347,7 +347,7 @@ private struct AutomationsPageHead: View {
                     .font(fonts.title)
                     .foregroundStyle(Theme.Color.textPrimary.color)
                     .padding(.vertical, AutomationsMetrics.titleLinePadding)
-                Text(lead)
+                Text("Prompts that run on a schedule and leave the result in the Inbox.")
                     .font(fonts.small)
                     .lineSpacing(AutomationsMetrics.leadLineGap)
                     .padding(.vertical, AutomationsMetrics.leadLineGap / 2)
@@ -373,19 +373,6 @@ private struct AutomationsPageHead: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         // Under the head's content: the select's menu hangs over it.
         .background(alignment: .bottom) { Theme.Color.borderDivider.color.frame(height: 1) }
-    }
-
-    private var lead: String {
-        if model.automationMachines?.showsWhere == true {
-            return "A prompt and its skills that run on a schedule and leave the result in the Inbox. Each one is a "
-                + "folder on the machine where it runs. On this Mac it runs while Drakkar is closed and needs the Mac "
-                + "on and you logged in; on a server it runs while this Mac is off."
-        }
-        let always =
-            automations.mode == .always
-            ? " Also runs while Drakkar is closed. Needs this Mac on and you logged in." : ""
-        return "A prompt and its skills that run on a schedule and leave the result in the Inbox. "
-            + "Each one is a folder you can open or copy.\(always)"
     }
 
     private var turnedOff: some View {

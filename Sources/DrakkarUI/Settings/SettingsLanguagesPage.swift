@@ -40,6 +40,9 @@ struct LanguagesPage: View {
                 Spacer(minLength: 0)
                 SettingsLink(title: "Open lsp.json") { model.openUserConfig() }
             }
+            Text("Drakkar looks on your login shell PATH, then in the Homebrew, npm, cargo and go folders.")
+                .font(fonts.small)
+                .foregroundStyle(Theme.Color.textMuted.color)
             list
         }
         .onAppear { store.check() }
