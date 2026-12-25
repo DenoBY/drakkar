@@ -455,6 +455,7 @@ struct AgentWorkspaceToolsTests {
             )
         )
         #expect(!instructions.contains("Connections of this project"), "no connections, no section")
+        #expect(!instructions.contains(WorkspaceToolInstructions.reportLine), "the user made this workspace")
     }
 
     @Test("A child's instructions and workspace_info name it and its parent by name, never by a ws-N")
@@ -470,6 +471,7 @@ struct AgentWorkspaceToolsTests {
                 "Its parent is workspace login-redirect on branch feature/login-redirect; merges go there."
             )
         )
+        #expect(instructions.contains(WorkspaceToolInstructions.reportLine))
         #expect(!fixture.project.withoutFolders(instructions).contains("ws-"), "\(instructions)")
 
         let result = await call(fixture, DrakkarMCPTools.workspaceInfo, agent: agent)
