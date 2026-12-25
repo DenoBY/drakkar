@@ -81,6 +81,7 @@ package struct WorkspaceToolInstructions: Sendable, Hashable {
     package var failedSetups: [String] = []
     /// The project's full setup the user allowed; `nil` in the main checkout or without one.
     package var fullSetup: FullSetup?
+    package var reportsToCreator = false
     /// The projects of a folder of several repositories, each at its main checkout, told in its main checkout; `nil`
     /// elsewhere.
     package var mainProjects: [Project]?
@@ -147,6 +148,7 @@ package struct WorkspaceToolInstructions: Sendable, Hashable {
                 "Drakkar carries the synced files (such as \(presetExamples)) back into the parent when the "
                     + "workspace is merged: do not copy them over by hand or ask the user to."
             )
+            if reportsToCreator { lines.append(Self.reportLine) }
         }
         if let ports {
             lines.append("Its ports are \(ports.label): PORT=\(ports.base), DRAKKAR_PORT_BASE and DRAKKAR_PORT_COUNT.")
@@ -172,6 +174,11 @@ package struct WorkspaceToolInstructions: Sendable, Hashable {
         lines.append(Self.workspacesLine)
         return lines.joined(separator: "\n")
     }
+
+    /// The line that keeps an agent from reporting twice: its message tool tells it to answer a message with a message.
+    package static let reportLine =
+        "Another agent created this workspace; you may message each other while you work. When you end your turn, "
+        + "Drakkar brings it your final message by itself: do not send the same with a message tool."
 
     /// The line on the workspaces the agent creates; the reports that wake it say themselves what follows them.
     package static let workspacesLine =
