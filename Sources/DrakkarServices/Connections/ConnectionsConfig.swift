@@ -1139,7 +1139,9 @@ package actor ConnectionsConfig {
     static func renamesFile(_ file: URL) -> VersionedFile<[ConnectionRename]> {
         VersionedFile(url: file, versions: MovingVersions.self, stamp: .implied, mode: 0o600)
     }
+}
 
+extension ConnectionsConfig {
     private static func problem(with error: PersistenceError) -> ConnectionConfigError {
         let fix = "The last allowed config keeps working until it is fixed."
         switch error {
@@ -1164,9 +1166,7 @@ package actor ConnectionsConfig {
             return "the text does not parse"
         }
     }
-}
 
-extension ConnectionsConfig {
     /// 2 from when a connection's name holds its folder.
     private enum LiveVersions: Int, DataFileVersions {
         case v2 = 2
