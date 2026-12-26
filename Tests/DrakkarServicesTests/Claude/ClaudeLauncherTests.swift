@@ -147,7 +147,7 @@ struct ClaudeLauncherTests {
     }
 
     @Test("Drakkar's proxy goes only into the settings files the adapter writes, never into a start's environment")
-    func drakkarsProxy() throws {
+    func drakkarsProxy() async throws {
         let proxy = AgentProxy(address: "http://p.example:3128", user: "u", password: "s", bypass: "corp")
         let written = Mutex<[[String: String]]>([])
         let clean = URL(filePath: "/Users/dev/claude-hooks-clean.json")
@@ -168,7 +168,7 @@ struct ClaudeLauncherTests {
             AgentLaunchPlace(directory: directory, profile: .clean(permissionMode: .manual)),
         ]
         for place in places {
-            let launch = try launcher.launch(.new(), program: claude, agentID: "p", in: place)
+            let launch = try await launcher.launch(.new(), program: claude, agentID: "p", in: place)
             for name in ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"] {
                 #expect(launch.environment[name] == nil)
             }

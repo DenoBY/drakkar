@@ -20,7 +20,7 @@ enum CodexAutomationsScenario {
     static let scenario = Scenario(
         block: .workspaces,
         covers: ScenarioPaths(
-            "Sources/DrakkarModel/Codex/CodexAutomationFiles.swift",
+            "Sources/DrakkarModel/Codex/CodexContinuation.swift",
             "Sources/DrakkarModel/Codex/Headless/",
             "Sources/DrakkarHost/Codex/Headless/",
             "Sources/DrakkarHost/Automations/AutomationRunSteps.swift",

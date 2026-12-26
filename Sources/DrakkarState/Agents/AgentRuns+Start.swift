@@ -188,7 +188,7 @@ extension AgentRuns {
     ///   - pane: The pane.
     ///   - start: What it runs.
     ///   - prepare: Work the start waits for; false when the pane is gone.
-    ///   - place: Where it runs, read after every wait; `nil` when the pane is gone by then.
+    ///   - place: Where it runs, read after the waits; `nil` when the pane is gone by then.
     private func startAgent(
         in pane: PaneModel,
         start: AgentStart,
@@ -221,15 +221,21 @@ extension AgentRuns {
             pane.command = nil
             statusChanged(of: agent, from: before)
         case .ready(let found):
-            guard let launcher = launchers.byAgent[pane.kind] else {
+            guard let launcher = launchers.byAgent[pane.kind],
+                let launch = try? await launcher.launch(
+                    start,
+                    program: found.program,
+                    agentID: pane.agentID,
+                    in: startPlace.place
+                )
+            else {
                 cannotLaunchAgent(in: pane, start: start)
                 return
             }
-            let launch: AgentLaunch
-            do {
-                launch = try launcher.launch(start, program: found.program, agentID: pane.agentID, in: startPlace.place)
-            } catch {
-                cannotLaunchAgent(in: pane, start: start)
+            // Re-check after await: the pane may have been closed meanwhile, or the launchers replaced.
+            guard runningAgent(pane.agentID) != nil else { return }
+            if let current = hookListening.launcher, current != source {
+                await startAgent(in: pane, start: start, prepare: prepare, place: place)
                 return
             }
             pane.launch.unlaunched = nil

@@ -108,6 +108,14 @@ struct CodexHeadlessRunnerTests {
             )
         }
 
+        func linkWorktree(_ worktree: String, to git: String) throws {
+            let root = PathKey.plain(temp.url)
+            try temp.write("gitdir: \(root)/\(git)\n", to: "\(worktree)/.git")
+            try temp.write("\(root)/\(worktree)/.git\n", to: "\(git)/gitdir")
+            try temp.write("ref: refs/heads/main\n", to: "\(git)/../../HEAD")
+            _ = try temp.folder("\(git)/../../objects")
+        }
+
         func recorded(_ name: String) throws -> String {
             try String(contentsOf: record.appending(path: name), encoding: .utf8)
         }
@@ -247,9 +255,7 @@ struct CodexHeadlessRunnerTests {
         for path in [".gitconfig", ".config/git/ignore", ".config/git/credentials"] {
             try fixture.temp.write("x", to: path)
         }
-        let common = try fixture.temp.folder("main/.git/worktrees/one")
-        try fixture.temp.write("../..\n", to: "main/.git/worktrees/one/commondir")
-        try fixture.temp.write("gitdir: \(PathKey.plain(common))\n", to: "project/.git")
+        try fixture.linkWorktree("project", to: "main/.git/worktrees/one")
         var request = fixture.automation(tools: [.shell], adding: ["PATH": PathKey.plain(tools)])
         request.project = fixture.temp.url.appending(path: "project", directoryHint: .isDirectory)
         _ = try await Self.events(fixture.runner.runHeadless(request))
@@ -265,6 +271,122 @@ struct CodexHeadlessRunnerTests {
         for path in ["tools/node/var", "credentials", "\"\(root)\"", "secrets\"="] {
             #expect(!arguments.contains(path), "\(path)")
         }
+    }
+
+    @Test("A question reads its copy, the repositories of the copy and the user's skills, and writes nothing")
+    func questionReads() async throws {
+        let fixture = try Fixture()
+        for path in ["elsewhere/two", "notes"] { _ = try fixture.temp.folder(path) }
+        _ = try fixture.temp.folder(".agents/skills/shared")
+        _ = try fixture.temp.folder(".codex/skills/own")
+        for (link, target) in ["two": "elsewhere/two", "home": "", "notes": "notes"] {
+            try FileManager.default.createSymbolicLink(
+                at: fixture.temp.url.appending(path: ".codex/skills/\(link)"),
+                withDestinationURL: fixture.temp.url.appending(path: target)
+            )
+        }
+        try fixture.temp.write("---\n---\n", to: "elsewhere/two/SKILL.md")
+        try fixture.linkWorktree("place/api", to: "main/.git/worktrees/api")
+        _ = try await Self.events(fixture.runner.ask(fixture.question()))
+        let arguments = try fixture.recorded("args")
+        let root = PathKey.real(fixture.temp.url)
+        for path in ["place", "fake", "main/.git", ".codex/skills", "elsewhere/two", ".agents/skills"] {
+            #expect(arguments.contains("\"\(root)/\(path)\"=\"read\""), "\(path)")
+        }
+        #expect(arguments.contains(#"":minimal"="read""#) && !arguments.contains(":root"))
+        #expect(arguments.contains("\"\(root)/.codex/auth.json\"=\"deny\"") && !arguments.contains("\"\(root)\""))
+        #expect(!arguments.contains("=\"write\"") && arguments.contains("network={enabled=false}"))
+        #expect(!arguments.contains("\"\(root)/notes\""))
+    }
+
+    @Test("What a copy says of its repository opens nothing that repository does not confirm")
+    func forgedRepositories() async throws {
+        let fixture = try Fixture()
+        let root = PathKey.real(fixture.temp.url)
+        try fixture.temp.write("key", to: "secret/worktrees/x/key")
+        try fixture.temp.write("gitdir: \(root)/secret/worktrees/x\n", to: "place/named/.git")
+        try fixture.temp.write("gitdir: \(root)/place/fake/worktrees/y\n", to: "place/common/.git")
+        try fixture.temp.write("\(root)/place/common/.git\n", to: "place/fake/worktrees/y/gitdir")
+        try fixture.temp.write("\(root)/secret\n", to: "place/fake/worktrees/y/commondir")
+        try fixture.linkWorktree("other", to: "theirs/.git/worktrees/other")
+        try FileManager.default.createSymbolicLink(
+            at: fixture.folder.appending(path: "linked"),
+            withDestinationURL: fixture.temp.url.appending(path: "other")
+        )
+        _ = try fixture.temp.folder("place/borrowed")
+        try FileManager.default.createSymbolicLink(
+            at: fixture.folder.appending(path: "borrowed/.git"),
+            withDestinationURL: fixture.temp.url.appending(path: "other/.git")
+        )
+        _ = try await Self.events(fixture.runner.ask(fixture.question()))
+        let arguments = try fixture.recorded("args")
+        for path in ["secret", "theirs", "other"] { #expect(!arguments.contains("\"\(root)/\(path)"), "\(path)") }
+        #expect(!arguments.contains("\"\(root)/place/fake"))
+    }
+
+    @Test("A copy in a folder named worktrees does not pass for a repository's own", arguments: ["copy", "."])
+    func copyAmongWorktrees(asked: String) async throws {
+        let fixture = try Fixture()
+        try fixture.temp.write("x/.git\n", to: "worktrees/copy/gitdir")
+        try fixture.temp.write("gitdir: ..\n", to: "worktrees/copy/x/.git")
+        try fixture.temp.write("../y/.git\n", to: "worktrees/evil/gitdir")
+        try fixture.temp.write("gitdir: ../evil\n", to: "worktrees/y/.git")
+        var question = fixture.question()
+        question.copy = fixture.temp.url.appending(path: "worktrees/\(asked)").standardizedFileURL
+        _ = try await Self.events(fixture.runner.ask(question))
+        #expect(!(try fixture.recorded("args")).contains("\"\(PathKey.real(fixture.temp.url))\"="))
+    }
+
+    @Test(
+        "A tab gets the frame of a question while Codex keeps it with the session, whoever left it there",
+        arguments: [
+            ([profiled("turn_context", "drakkar")], true),
+            (
+                [
+                    profiled("turn_context", "drakkar"),
+                    #"{"type":"response_item","payload":{"output":"turn_context"}}"#,
+                ], true
+            ),
+            ([profiled("thread_settings_applied", nil), profiled("thread_settings_applied", "drakkar")], true),
+            ([profiled("turn_context", "drakkar"), profiled("thread_settings_applied", nil)], false),
+            ([profiled("turn_context", ":workspace")], false),
+            ([profiled("thread_settings_applied", "drakkar"), profiled("turn_context", nil)], true),
+            ([#"{"type":"session_meta","payload":{"cwd":"/x"}}"#], false),
+        ]
+    )
+    func questionInTab(lines: [String], isFramed: Bool) async throws {
+        let fixture = try Fixture()
+        let id = Self.questionSession
+        try fixture.temp.write(
+            lines.joined(separator: "\n") + "\n",
+            to: ".codex/sessions/2026/12/26/rollout-2026-12-26T10-00-00-\(id).jsonl"
+        )
+        let sessions = CodexSessionFiles(
+            codex: { [environment = fixture.environment] _ in
+                CodexProgram(executable: fixture.program, environment: environment)
+            },
+            processes: TestProcesses()
+        )
+        let flow = try fixture.temp.folder("flow")
+        let found = await sessions.question(id, about: fixture.folder, besides: [flow], program: fixture.program)
+        #expect((found != nil) == isFramed)
+        guard let found else { return }
+        let options = found.options.joined(separator: "\n")
+        #expect(found.program == PathKey.real(fixture.program))
+        #expect(options.contains("permissions={drakkar={") && options.contains(#"approval_policy="on-request""#))
+        #expect(options.contains("\"\(PathKey.real(flow))\"=\"read\"") && !options.contains("=\"write\""))
+        #expect(!options.contains("mcp_servers") && !options.contains("features."))
+        #expect(!options.contains("shell_environment_policy"))
+    }
+
+    private static let questionSession = "01a2b15d-0663-7171-9758-3be6cbe5f27d"
+
+    private static func profiled(_ kind: String, _ profile: String?) -> String {
+        let active = profile.map { #","active_permission_profile":{"id":"\#($0)"}"# } ?? ""
+        let settings = #""approval_policy":"never"\#(active)"#
+        return kind == "turn_context"
+            ? #"{"type":"turn_context","payload":{\#(settings)}}"#
+            : #"{"type":"event_msg","payload":{"type":"\#(kind)","thread_id":"\#(questionSession)","thread_settings":{\#(settings)}}}"#
     }
 
     @Test("A project that holds Drakkar's own data starts nothing")
@@ -303,7 +425,7 @@ struct CodexHeadlessRunnerTests {
         config: String?,
         tools: [AgentHeadlessTool],
         reachesNetwork: Bool = false
-    ) async throws -> CodexAutomationFiles {
+    ) async throws -> CodexContinuation {
         let environment = fixture.environment.merging(config.map { ["FAKE_CODEX_CONFIG": $0] } ?? [:]) { $1 }
         let sessions = CodexSessionFiles(
             codex: { [program = fixture.program] _ in CodexProgram(executable: program, environment: environment) },

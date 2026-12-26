@@ -1,7 +1,17 @@
 /// The sandbox alone holds a run, on every start: a resumed session restores none of it.
 package struct CodexRunFrame: Sendable, Hashable {
-    private static let profile = "drakkar"
+    /// A session keeps the name of its profile, and Codex opens it only where a profile of that name is.
+    package static let profile = "drakkar"
     private static let hooks = "hooks"
+    #if canImport(Darwin)
+        /// Codex opens them to every command of a profile with `:minimal`, for writing too (`seatbelt_scratch.rs`).
+        private static let sharedTemporary = [
+            // swiftlint:disable:next path_private - the sandbox takes real paths
+            "/private/tmp", "/private/var/tmp",
+        ]
+    #else
+        private static let sharedTemporary: [String] = []
+    #endif
     /// Codex's own ways past the frame, or into a run nobody watches.
     private static let featuresOff = [
         "apps", "plugins", "goals", "browser_use", "computer_use", "image_generation", "daemon_auto_start",
@@ -33,25 +43,25 @@ package struct CodexRunFrame: Sendable, Hashable {
 
     /// The options of the server of a tab that goes on with a session of a run: the same frame, but out of it the agent
     /// may ask the user.
-    ///
-    /// The session opens only with a profile of the name it was saved with. Drakkar's own hooks tell of the tab.
     package var sessionOptions: [String] {
         access + CodexConfig.option("approval_policy", CodexConfig.text("on-request"))
             // Codex may let a subagent of its own answer otherwise.
             + CodexConfig.option("approvals_reviewer", CodexConfig.text("user"))
-            + Self.commands(without: hiddenVariables) + Self.features(hooks: true)
     }
 
     package var options: [String] {
         access + CodexConfig.option("approval_policy", CodexConfig.text("never"))
-            + Self.apart(hiddenVariables: hiddenVariables, runsHooks: commandCheck != nil)
-            + (commandCheck ?? [])
+            + ["--ignore-user-config", "--ignore-rules"] + Self.commands(without: hiddenVariables)
+            + Self.features(hooks: commandCheck != nil) + (commandCheck ?? [])
     }
 
     private var access: [String] {
-        let access =
-            [(":minimal", "read")] + readable.map { ($0, "read") } + writable.map { ($0, "write") }
-            + hidden.map { ($0, "deny") }
+        // Codex refuses a table with the same path twice.
+        var named: Set<String> = []
+        let opened = (writable.map { ($0, "write") } + readable.map { ($0, "read") })
+            .filter { named.insert($0.0).inserted }
+        let closed = hidden + Self.sharedTemporary.filter { !named.contains($0) }
+        let access = [(":minimal", "read")] + opened + closed.map { ($0, "deny") }
         let files = access.map { "\(CodexConfig.text($0.0))=\(CodexConfig.text($0.1))" }.joined(separator: ",")
         return CodexConfig.option(
             "permissions",
@@ -60,27 +70,14 @@ package struct CodexRunFrame: Sendable, Hashable {
             + CodexConfig.option("default_permissions", CodexConfig.text(Self.profile))
     }
 
-    /// The options of a run whose commands only read this machine, for a session a terminal may go on with.
-    ///
-    /// The session keeps its permissions: a terminal could not open one with a profile of its own, and in one that never
-    /// asks it could not change a file. `codex exec` itself refuses whatever would be asked.
-    package static func readOnly(hiddenVariables: [String]) -> [String] {
-        CodexPermissionMode.manual.serverOptions + ["--approvals-reviewer", "user"]
-            + apart(hiddenVariables: hiddenVariables, runsHooks: false)
-    }
-
-    private static func apart(hiddenVariables: [String], runsHooks: Bool) -> [String] {
-        ["--ignore-user-config", "--ignore-rules"] + commands(without: hiddenVariables) + features(hooks: runsHooks)
-    }
-
-    private static func commands(without hiddenVariables: [String]) -> [String] {
+    static func commands(without hiddenVariables: [String]) -> [String] {
         CodexConfig.option(
             "shell_environment_policy",
             "{exclude=\(CodexConfig.list(hiddenVariables.sorted()))}"
         )
     }
 
-    private static func features(hooks runsHooks: Bool) -> [String] {
+    static func features(hooks runsHooks: Bool) -> [String] {
         CodexConfig.option("features.\(hooks)", "\(runsHooks)")
             + featuresOff.flatMap { CodexConfig.option("features.\($0)", "false") }
     }

@@ -58,7 +58,7 @@ struct CodexAgentTests {
         "A session of an automation starts with what its adapter wrote, and with nothing of a flow or a folder's skills"
     )
     func automationSession() throws {
-        let own = CodexAutomationFiles(
+        let own = CodexContinuation(
             program: "/codex",
             options: ["-c", "a=1"],
             environment: ["TMPDIR": "/run/tmp", "DRAKKAR_TOKEN": "x"]

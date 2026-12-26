@@ -21,8 +21,8 @@ package enum AskSession: Codable, Sendable, Hashable {
 
 /// One question to an agent about the code of a copy, in a run without a terminal that only reads.
 ///
-/// The agent starts in ``copy`` and may read it and the transcripts of the agents' past sessions there; it writes
-/// nowhere, and its commands run only to read git.
+/// The agent starts in ``copy`` and may read it, and the transcripts of its past sessions there when it keeps them apart
+/// from those of other folders; it writes nowhere.
 package struct AgentAskRequest: Sendable, Hashable {
     /// The copy the question is about: the working directory.
     package var copy: URL

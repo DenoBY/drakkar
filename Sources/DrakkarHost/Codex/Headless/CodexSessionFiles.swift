@@ -6,8 +6,8 @@ import DrakkarModel
     import Foundation
 #endif
 
-/// Writes what a tab needs to go on with a session of an automation: the servers of its run and the frame that keeps
-/// its commands to what the run could do.
+/// What a tab needs to go on with a session of a run without a terminal: the frame that keeps its commands to what the
+/// run could do, and the servers of an automation.
 package struct CodexSessionFiles: Sendable {
     private let codex: @Sendable (_ configuredPath: String?) async -> CodexProgram?
     private let processes: any ProcessRunner
@@ -20,7 +20,7 @@ package struct CodexSessionFiles: Sendable {
         self.processes = processes
     }
 
-    package func write(_ session: AgentSessionRequest) async throws(AgentHeadlessRefusal) -> CodexAutomationFiles {
+    package func write(_ session: AgentSessionRequest) async throws(AgentHeadlessRefusal) -> CodexContinuation {
         guard let codex = await codex(session.configuredProgram) else {
             throw AgentHeadlessRefusal(cause: .programNotFound, description: "Codex was not found on this Mac.")
         }
@@ -48,7 +48,7 @@ package struct CodexSessionFiles: Sendable {
         let servers = files.servers.reduce(into: [String: CodexRunServer]()) { named, server in
             named[Self.free(server.key, among: taken)] = server.value
         }
-        return CodexAutomationFiles(
+        return CodexContinuation(
             program: installed.program,
             options: try CodexHeadlessCommand.sessionOptions(
                 for: session,
@@ -58,6 +58,27 @@ package struct CodexSessionFiles: Sendable {
             ),
             environment: files.variables.merging(CodexHeadlessRunner.noPagers) { own, _ in own }
         )
+    }
+
+    @concurrent
+    package func question(
+        _ session: String,
+        about copy: URL,
+        besides folders: [URL],
+        program: URL
+    ) async -> CodexContinuation? {
+        guard let codex = await codex(program.path(percentEncoded: false)),
+            CodexHeadlessRunner.folders(of: codex.environment).lastPermissionProfile(ofSession: session)
+                == CodexRunFrame.profile
+        else { return nil }
+        let installed = CodexInstallation(program: codex.executable.path(percentEncoded: false))
+        let frame = CodexRunFrame.question(
+            about: PathKey.real(copy),
+            besides: folders.map(PathKey.real(_:)),
+            by: installed,
+            environment: codex.environment
+        )
+        return CodexContinuation(program: installed.program, options: frame.sessionOptions, environment: [:])
     }
 
     /// Codex adds the settings of the user's server of the same name to Drakkar's.
