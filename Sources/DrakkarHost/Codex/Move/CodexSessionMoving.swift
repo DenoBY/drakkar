@@ -45,8 +45,10 @@ struct CodexSessionMoving: AgentSessionMoving {
             var found = threads.map { MovedSession(id: $0.id, name: $0.name) }
             for thread in threads {
                 for archived in [false, true] {
-                    let answer = try await server.ask(.subagents(of: thread.id, archived: archived))
-                    found += (answer["data"]?.arrayValue ?? []).compactMap { $0["id"]?.stringValue }
+                    let subagents = try await server.rows(ofAllPages: { cursor in
+                        .subagents(of: thread.id, archived: archived, after: cursor)
+                    })
+                    found += subagents.compactMap { $0["id"]?.stringValue }
                         .map { MovedSession(id: $0, isSubagent: true) }
                 }
             }
@@ -233,13 +235,14 @@ struct CodexSessionMoving: AgentSessionMoving {
 }
 
 extension CodexQuestion {
-    fileprivate static func subagents(of id: String, archived: Bool) -> CodexQuestion {
+    fileprivate static func subagents(of id: String, archived: Bool, after cursor: String?) -> CodexQuestion {
         CodexQuestion(
             method: "thread/list",
             parameters: [
                 "ancestorThreadId": .string(id),
                 "archived": .bool(archived),
-                "limit": 1000,
+                "cursor": cursor.map(JSONValue.string) ?? .null,
+                "limit": 100,
                 "modelProviders": [],
                 "sourceKinds": ["subAgentThreadSpawn"],
             ]

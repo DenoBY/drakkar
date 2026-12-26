@@ -414,7 +414,7 @@ class Server:
             kept = sorted((thread for thread in kept if thread["source"] in kinds),
                           key=lambda thread: -thread["updatedAt"])
             start = int(params.get("cursor") or 0)
-            end = start + (params.get("limit") or 25)
+            end = start + min(params.get("limit") or 25, 100)
             return {"data": kept[start:end], "nextCursor": str(end) if end < len(kept) else None}
         if method == "thread/name/set":
             thread = self.threads.get(params["threadId"]) or self.kept(params["threadId"])

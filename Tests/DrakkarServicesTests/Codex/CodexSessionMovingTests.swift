@@ -41,6 +41,17 @@ struct CodexSessionMovingTests {
         #expect(mac.trashed.count == 2)
     }
 
+    @Test("Every subagent goes, also past the hundred Codex lists at once")
+    func manySubagents() async throws {
+        try mac.add("a")
+        let subagents = (1...101).map { "b\($0)" }
+        for subagent in subagents { try mac.add(subagent, parent: "a") }
+        let move = UUID()
+        try await send(from: mac, to: server, as: move)
+
+        #expect(subagents.allSatisfy(server.exists))
+    }
+
     @Test("A session Codex does not open there is taken back with the ones before it")
     func refused() async throws {
         try mac.add("a")
