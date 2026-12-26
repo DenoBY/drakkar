@@ -93,14 +93,16 @@ struct CodexSessionMoving: AgentSessionMoving {
         )
     }
 
-    /// Codex removes its own files, so the trash gets copies of them.
+    /// Codex removes its own files, so the trash gets copies of them, once they are gone.
     func remove(_ sessions: [String], files: [URL], with disposal: SessionDisposal) async throws {
-        for file in files where WorkspaceMover.exists(file) {
-            let copy = disposal.scratch.appending(path: file.lastPathComponent, directoryHint: .notDirectory)
+        let copies = files.filter(WorkspaceMover.exists).map { file in
+            (file: file, copy: disposal.scratch.appending(path: file.lastPathComponent, directoryHint: .notDirectory))
+        }
+        for (file, copy) in copies {
             try? FileManager.default.removeItem(at: copy)
             try FileManager.default.copyItem(at: file, to: copy)
-            try disposal.dispose(copy)
         }
+        defer { for (_, copy) in copies { try? FileManager.default.removeItem(at: copy) } }
         let server = server()
         // One that others go on from is not deleted before them.
         var left = sessions
@@ -108,8 +110,15 @@ struct CodexSessionMoving: AgentSessionMoving {
         repeat {
             before = left.count
             for session in left { _ = try? await server.ask(.delete(session)) }
-            left = remaining(left, in: folders)
+            left = remaining(left)
         } while !left.isEmpty && left.count < before
+        for (file, copy) in copies where !WorkspaceMover.exists(file) {
+            do {
+                try disposal.dispose(copy)
+            } catch {
+                log?.error("The trash did not take a copy of a session that moved", error: error)
+            }
+        }
         for session in left where !putAside(among: [session]).contains(session) {
             do throws(CodexQuestionError) {
                 _ = try await server.ask(.archive(session))
@@ -119,7 +128,7 @@ struct CodexSessionMoving: AgentSessionMoving {
         }
     }
 
-    private func remaining(_ sessions: [String], in folders: CodexFolders) -> [String] {
+    private func remaining(_ sessions: [String]) -> [String] {
         let rollouts = CodexRolloutIndex(folders)
         return sessions.filter { !rollouts.files(ofSession: $0).isEmpty }
     }

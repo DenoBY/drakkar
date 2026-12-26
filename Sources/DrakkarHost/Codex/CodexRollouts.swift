@@ -44,13 +44,17 @@ extension CodexFolders {
 
     /// What the session goes on with: its permissions among them.
     func lastSettings(ofSession id: String) -> JSONValue? {
-        guard let file = rollout(ofSession: id),
-            var rest = try? Data(contentsOf: file, options: .mappedIfSafe)[...]
+        CodexRolloutIndex([sessions]).files(ofSession: id).reversed().lazy
+            .compactMap { Self.lastSettings(ofSession: id, in: $0) }.first
+    }
+
+    private static func lastSettings(ofSession id: String, in file: URL) -> JSONValue? {
+        guard var rest = try? Data(contentsOf: file, options: .mappedIfSafe)[...]
         else { return nil }
         var lastTurn: JSONValue?
         while !rest.isEmpty {
             let start = rest.lastIndex(of: UInt8(ascii: "\n")).map { $0 + 1 } ?? rest.startIndex
-            if let item = Self.settingsItem(in: rest[start...]), let payload = item["payload"] {
+            if let item = settingsItem(in: rest[start...]), let payload = item["payload"] {
                 // As Codex picks them: a running turn may write down permissions already changed.
                 if payload["thread_id"]?.stringValue == id { return payload["thread_settings"] }
                 if lastTurn == nil, item["type"]?.stringValue == "turn_context" { lastTurn = payload }

@@ -391,7 +391,10 @@ struct SessionMover: Sendable {
                 WorkspaceMover.exists(URL(filePath: path))
                     && (try? MoveSnapshot.fileEntry(URL(filePath: path), sha256: platform.sha256)) != entry
             }
-            let now = try agent(part.agent).filesNow(ofSessionsIn: part.files.keys.map { URL(filePath: $0) })
+            var files = part.files.keys.map { URL(filePath: $0) }
+            // A release cut short removed some sessions already, or put them aside.
+            if record.role == .source { files.removeAll { !WorkspaceMover.exists($0) } }
+            let now = try agent(part.agent).filesNow(ofSessionsIn: files)
             return changed.keys + now.map { $0.path(percentEncoded: false) }.filter { part.files[$0] == nil }
         }
         .sorted()

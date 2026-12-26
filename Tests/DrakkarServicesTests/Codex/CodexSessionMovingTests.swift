@@ -3,6 +3,7 @@ import DrakkarModel
 import DrakkarProtocol
 import DrakkarTestSupport
 import Foundation
+import Synchronization
 import Testing
 
 @testable import DrakkarHost
@@ -139,6 +140,40 @@ struct CodexSessionMovingTests {
         #expect(left?.contains { ($0 as? String)?.hasSuffix((path as NSString).lastPathComponent) == true } == false)
     }
 
+    @Test("A cleanup that failed is done by the next, one copy of each session in the trash")
+    func cleanupAgain() async throws {
+        for name in ["a", "b", "c"] { try mac.add(name) }
+        try mac.add("d", in: URL(filePath: "/other"), forkOf: "a")
+        let move = UUID()
+        _ = try await send(from: mac, to: server, as: move)
+        mac.isCodexGone.withLock { $0 = true }
+        await #expect(throws: MoveRefusal.self) { try await mac.mover.release(move) }
+        #expect(mac.trashed.isEmpty)
+        mac.isCodexGone.withLock { $0 = false }
+        try mac.putAside("a")
+        try await mac.mover.release(move)
+        #expect(mac.isPutAside("a") && !mac.exists("b") && !mac.exists("c"))
+        #expect(mac.trashed.count == 2)
+    }
+
+    @Test("The permissions of a session are those it had last, also after it went back to an earlier turn")
+    func lastSettings() throws {
+        let day = try mac.folder.folder("codex/sessions/2026/12/26")
+        let id = Machine.id("a")
+        func settings(_ profile: String) -> String {
+            #"{"payload":{"type":"thread_settings_applied","thread_id":"\#(id)","thread_settings":"#
+                + #"{"active_permission_profile":{"id":"\#(profile)"}}}}"# + "\n"
+        }
+        let first = day.appending(path: "rollout-2026-12-26T09-00-00-\(id).jsonl")
+        let second = day.appending(path: "rollout-2026-12-26T10-00-00-\(id)_\(Machine.id("f")).jsonl")
+        let folders = CodexFolders(root: mac.home)
+        try Data(settings(":workspace").utf8).write(to: first)
+        try Data("{}\n".utf8).write(to: second)
+        #expect(folders.lastPermissionProfile(ofSession: id) == ":workspace")
+        try Data(settings(":read-only").utf8).write(to: second)
+        #expect(folders.lastPermissionProfile(ofSession: id) == ":read-only")
+    }
+
     @Test("What a session said there before the move is taken back stays")
     func grownAndGoneOn() async throws {
         try mac.add("a")
@@ -206,10 +241,19 @@ struct CodexSessionMovingTests {
     }
 }
 
+private final class ProtectedFlag: Sendable {
+    private let value = Mutex(false)
+
+    func withLock<Result: Sendable>(_ body: (inout Bool) -> Result) -> Result {
+        value.withLock { value in body(&value) }
+    }
+}
+
 private struct Machine {
     let folder: TempFolder
     let moves: MoveFolders
     let mover: SessionMover
+    let isCodexGone: ProtectedFlag
     private let program: CodexProgram
     private let trash: URL
 
@@ -232,9 +276,11 @@ private struct Machine {
             environment: ProcessInfo.processInfo.environment.merging(["CODEX_HOME": PathKey.plain(home)]) { $1 }
         )
         self.program = program
+        let isCodexGone = ProtectedFlag()
+        self.isCodexGone = isCodexGone
         let codex = CodexSessionMoving(
             folders: CodexFolders(root: home),
-            program: { program },
+            program: { isCodexGone.withLock { $0 } ? nil : program },
             processes: SystemProcessRunner(),
             log: nil
         )
@@ -269,6 +315,12 @@ private struct Machine {
 
     func archived(_ name: String) -> Data? {
         try? Data(contentsOf: home.appending(path: "archived_sessions/\(Self.fileName(name))"))
+    }
+
+    func putAside(_ name: String) throws {
+        let folder = home.appending(path: "archived_sessions", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try FileManager.default.moveItem(at: file(name), to: folder.appending(path: Self.fileName(name)))
     }
 
     func isPutAside(_ name: String) -> Bool { archived(name) != nil }
