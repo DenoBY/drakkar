@@ -1,0 +1,29 @@
+{
+  "started" : [
+    {
+      "agent" : "claude",
+      "agentID" : "agent-1",
+      "requester" : "agent-0",
+      "session" : "term-1",
+      "sessionID" : "sess-1",
+      "workspace" : {
+        "folder" : "/Users/me/code/shop-ws-1",
+        "project" : "/Users/me/code/shop"
+      }
+    },
+    {
+      "agent" : "codex",
+      "agentID" : "agent-2",
+      "requester" : "agent-0",
+      "session" : "term-2",
+      "workspace" : {
+        "folder" : "/Users/me/code/shop-ws-1",
+        "project" : "/Users/me/code/shop"
+      }
+    }
+  ],
+  "version" : 1,
+  "waiting" : [
+
+  ]
+}

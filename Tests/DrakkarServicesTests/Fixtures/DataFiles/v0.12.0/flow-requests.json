@@ -1,0 +1,82 @@
+{
+  "requests" : [
+    {
+      "author" : {
+        "agent" : "claude",
+        "place" : "shop · main",
+        "saved_at" : 819892800
+      },
+      "change" : {
+        "flow" : "default",
+        "kind" : {
+          "save" : {
+            "_0" : {
+              "files" : [
+
+              ],
+              "removed" : [
+
+              ],
+              "text" : "Indent with 4 spaces.\n"
+            }
+          }
+        },
+        "line" : "rules/use-tabs.md"
+      },
+      "id" : "0B6F1C2A-3D4E-4F50-8A61-000000000001"
+    },
+    {
+      "author" : {
+        "agent" : "codex",
+        "place" : "shop · main",
+        "saved_at" : 819892800
+      },
+      "change" : {
+        "flow" : "default",
+        "kind" : {
+          "add" : {
+            "_0" : {
+              "about" : "",
+              "enabled" : true,
+              "files" : [
+                {
+                  "data" : "IyEvYmluL3NoCm1ha2UgdGVzdAo=",
+                  "digest" : "8642159fe12cc8f48527586990b16a4f748482d126b064ff87efbd98e348dd8f",
+                  "executable" : true,
+                  "path" : "scripts/run.sh"
+                }
+              ],
+              "place" : {
+                "agent" : "codex",
+                "kind" : "skill",
+                "name" : "tests"
+              },
+              "text" : "---\nname: tests\ndescription: \"Before a commit\"\n---\n\nRun scripts/run.sh.\n",
+              "title" : "Tests"
+            }
+          }
+        },
+        "line" : "codex/skills/tests"
+      },
+      "id" : "0B6F1C2A-3D4E-4F50-8A61-000000000002"
+    },
+    {
+      "author" : {
+        "agent" : "codex",
+        "place" : "shop · main",
+        "saved_at" : 819892800
+      },
+      "change" : {
+        "flow" : "default",
+        "kind" : {
+          "delete" : {
+
+          }
+        },
+        "line" : "rules/old.md"
+      },
+      "id" : "0B6F1C2A-3D4E-4F50-8A61-000000000003"
+    }
+  ],
+  "version" : 2
+}
