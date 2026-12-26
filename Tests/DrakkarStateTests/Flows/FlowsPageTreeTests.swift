@@ -163,7 +163,7 @@ extension FlowsPageTests {
         let flows = FlowsStore(
             store: FakeFlowStore([flow, Self.strictFlow]),
             plugins: nil,
-            dialect: flowDialect,
+            definitions: .known,
             agents: [.claude, .fake]
         )
         await flows.start()
@@ -404,7 +404,7 @@ extension FlowsPageTests {
 
     @Test("A new line shows in the tree where it goes and keeps its row selected once its first save names it")
     func newLineInTree() async throws {
-        let flows = FlowsStore(store: FakeFlowStore([Self.defaultFlow]), plugins: nil, dialect: flowDialect)
+        let flows = FlowsStore(store: FakeFlowStore([Self.defaultFlow]), plugins: nil, definitions: .known)
         await flows.start()
         let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
         let addition = FlowAddition(agent: .claude, kind: .rule)
@@ -433,7 +433,7 @@ extension FlowsPageTests {
 
     @Test("Delete selects the first line; Undo brings the line back at its place and selects it in sight")
     func deleteAndUndoLine() async throws {
-        let flows = FlowsStore(store: FakeFlowStore([Self.defaultFlow]), plugins: nil, dialect: flowDialect)
+        let flows = FlowsStore(store: FakeFlowStore([Self.defaultFlow]), plugins: nil, definitions: .known)
         await flows.start()
         let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
         page.select(.line(Self.onlyPlan))
@@ -461,7 +461,7 @@ extension FlowsPageTests {
         let flows = FlowsStore(
             store: FakeFlowStore([Self.defaultFlow, Self.strictFlow]),
             plugins: nil,
-            dialect: flowDialect
+            definitions: .known
         )
         await flows.start()
         let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
@@ -486,7 +486,7 @@ extension FlowsPageTests {
 
     @Test("Delete of the open file shows the line's own and drops its late saves; Undo brings it back and opens it")
     func deleteAndUndoFile() async throws {
-        let flows = FlowsStore(store: FakeFlowStore([Self.defaultFlow]), plugins: nil, dialect: flowDialect)
+        let flows = FlowsStore(store: FakeFlowStore([Self.defaultFlow]), plugins: nil, definitions: .known)
         await flows.start()
         let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
         page.select(.line(Self.plan))
@@ -514,7 +514,7 @@ extension FlowsPageTests {
 
     @Test("Ungroup leaves its lines and selects the first; Undo puts the group back with them and selects it")
     func ungroupAndUndo() async throws {
-        let flows = FlowsStore(store: FakeFlowStore([Self.defaultFlow]), plugins: nil, dialect: flowDialect)
+        let flows = FlowsStore(store: FakeFlowStore([Self.defaultFlow]), plugins: nil, definitions: .known)
         await flows.start()
         let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
         page.select(Self.planning)
@@ -540,7 +540,7 @@ extension FlowsPageTests {
     @Test("An editor writes where it opened; a save to a line or file deleted, renamed or gone since is dropped")
     func editorSaves() async throws {
         let store = FakeFlowStore([Self.defaultFlow])
-        let flows = FlowsStore(store: store, plugins: nil, dialect: flowDialect)
+        let flows = FlowsStore(store: store, plugins: nil, definitions: .known)
         await flows.start()
         let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
         page.select(.line(Self.keepClean))

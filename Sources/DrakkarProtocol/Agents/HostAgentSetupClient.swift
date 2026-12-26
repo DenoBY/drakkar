@@ -24,41 +24,41 @@ package struct HostAgentSetupClient: Sendable {
     }
 
     /// The versions installed.
-    package func status() async throws(HostError) -> ClaudeSetupStatus {
-        try await call(.status, as: ClaudeSetupStatus.self)
+    package func status() async throws(HostError) -> AgentSetupStatus {
+        try await call(.status, as: AgentSetupStatus.self)
     }
 
     /// Installs `version`, the newest released when `nil`; ends with `.installed` or `.failed`, or without either
     /// when the connection drops.
-    package func install(_ version: ClaudeVersion?) -> AsyncStream<ClaudeInstallLine> {
+    package func install(_ version: AgentVersion?) -> AsyncStream<AgentInstallLine> {
         let id = UUID()
         return lines(of: .install(version: version, id: id), stop: .stop(id: id))
     }
 
     /// The instructions the host has from the client, path → SHA-256.
-    package func instructions() async throws(HostError) -> ClaudeInstructionsList {
-        try await call(.instructionsList, as: ClaudeInstructionsList.self)
+    package func instructions() async throws(HostError) -> AgentInstructionsList {
+        try await call(.instructionsList, as: AgentInstructionsList.self)
     }
 
     /// Makes the host's instructions `files`; those the host lacks the bytes of come back in `missing`.
-    package func syncInstructions(_ files: [ClaudeInstructionFile]) async throws(HostError)
-        -> ClaudeInstructionsSyncResult
+    package func syncInstructions(_ files: [AgentInstructionFile]) async throws(HostError)
+        -> AgentInstructionsSyncResult
     {
-        try await call(.instructionsSync(files: files), as: ClaudeInstructionsSyncResult.self)
+        try await call(.instructionsSync(files: files), as: AgentInstructionsSyncResult.self)
     }
 
     /// Takes the Mac's `settings.json` into the host's agent; returns what stayed on the Mac.
-    package func syncSettings(_ settings: JSONValue) async throws(HostError) -> ClaudeSettingsSyncResult {
-        try await call(.settingsSync(settings: settings), as: ClaudeSettingsSyncResult.self)
+    package func syncSettings(_ settings: JSONValue) async throws(HostError) -> AgentSettingsSyncResult {
+        try await call(.settingsSync(settings: settings), as: AgentSettingsSyncResult.self)
     }
 
     /// How the host's agent is signed in.
-    package func authStatus() async throws(HostError) -> ClaudeAuthStatus {
-        try await call(.authStatus, as: ClaudeAuthStatus.self)
+    package func authStatus() async throws(HostError) -> AgentAuthStatus {
+        try await call(.authStatus, as: AgentAuthStatus.self)
     }
 
     /// Starts a sign-in with an account: its id, for ``submit(_:to:)``, and its lines.
-    package func login() -> (id: UUID, lines: AsyncStream<ClaudeLoginLine>) {
+    package func login() -> (id: UUID, lines: AsyncStream<AgentLoginLine>) {
         let id = UUID()
         return (id, lines(of: .authLogin(id: id), stop: .stop(id: id)))
     }
@@ -69,7 +69,7 @@ package struct HostAgentSetupClient: Sendable {
     }
 
     /// Signs the agents in with a token or an API key.
-    package func setToken(_ kind: ClaudeTokenKind, _ value: String) async throws(HostError) {
+    package func setToken(_ kind: AgentTokenKind, _ value: String) async throws(HostError) {
         _ = try await call(.authSetToken(kind: kind, value: value), as: Empty.self)
     }
 

@@ -65,14 +65,14 @@ package actor ClaudeConfigSync {
 
     /// Makes the instructions the client's `files`.
     ///
-    /// - Throws: `ClaudeSetupFailure.diskFailed` when the list of what was sent cannot be kept, or does not read and
+    /// - Throws: `AgentSetupFailure.diskFailed` when the list of what was sent cannot be kept, or does not read and
     ///   is not broken; a file that could not be written is missing in the result, and sent again.
-    package func syncInstructions(_ files: [ClaudeInstructionFile]) throws(ClaudeSetupFailure)
-        -> ClaudeInstructionsSyncResult
+    package func syncInstructions(_ files: [AgentInstructionFile]) throws(AgentSetupFailure)
+        -> AgentInstructionsSyncResult
     {
         let before = try Self.contentToChange(instructionsList) ?? [:]
         var after: [String: String] = [:]
-        var result = ClaudeInstructionsSyncResult(written: 0, removed: 0, missing: [], refused: [])
+        var result = AgentInstructionsSyncResult(written: 0, removed: 0, missing: [], refused: [])
         for file in files {
             guard ClaudeInstructions.holds(file.path) else {
                 result.refused.append(file.path)
@@ -118,7 +118,7 @@ package actor ClaudeConfigSync {
     ///   - file: The file, its path one of the instructions'.
     ///   - listed: The hash the host listed for its path the last time.
     /// - Returns: What became of it.
-    private func take(_ file: ClaudeInstructionFile, listed: String?) -> Taken {
+    private func take(_ file: AgentInstructionFile, listed: String?) -> Taken {
         let target = folders.config.appending(path: file.path, directoryHint: .notDirectory)
         guard let content = file.content else {
             // Without content: the host keeps its bytes only while they are the ones the client means.
@@ -138,15 +138,15 @@ package actor ClaudeConfigSync {
     ///
     /// - Parameter mac: The Mac's file, a JSON object.
     /// - Returns: What was taken and what was skipped.
-    /// - Throws: `ClaudeSetupFailure.diskFailed` when the file cannot be written; `claudeFailed` when the agents'
+    /// - Throws: `AgentSetupFailure.diskFailed` when the file cannot be written; `programFailed` when the agents'
     ///   file is not a JSON object, which is left as it is.
-    package func syncSettings(_ mac: JSONValue) throws(ClaudeSetupFailure) -> ClaudeSettingsSyncResult {
+    package func syncSettings(_ mac: JSONValue) throws(AgentSetupFailure) -> AgentSettingsSyncResult {
         let carried = ClaudeSettingsTransfer.carried(from: mac.objectValue ?? [:])
         let server: [String: JSONValue]
         do {
             server = try settings()
         } catch {
-            throw .claudeFailed("The settings.json of the agents does not read as JSON.")
+            throw .programFailed("The settings.json of the agents does not read as JSON.")
         }
         let before = Set(try Self.contentToChange(carriedSettings) ?? [])
         let merged = ClaudeSettingsTransfer.merged(server, carrying: carried.settings, carriedBefore: before)
@@ -156,11 +156,11 @@ package actor ClaudeConfigSync {
         } catch {
             throw .diskFailed(ErrorText.of(error))
         }
-        return ClaudeSettingsSyncResult(skipped: carried.skipped)
+        return AgentSettingsSyncResult(skipped: carried.skipped)
     }
 
     /// What `file` holds before a sync replaces it, a broken one set aside (``VersionedFile/contentToChange()``).
-    private static func contentToChange<Content>(_ file: VersionedFile<Content>) throws(ClaudeSetupFailure)
+    private static func contentToChange<Content>(_ file: VersionedFile<Content>) throws(AgentSetupFailure)
         -> Content?
     {
         do throws(VersionedFileError) {

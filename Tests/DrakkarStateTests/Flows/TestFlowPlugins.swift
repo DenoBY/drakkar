@@ -9,8 +9,7 @@ import Synchronization
 final class TestFlowPlugins: FlowPlugins, Sendable {
     /// The folder they are in, `nil` for one the caller keeps.
     private let own: URL?
-    /// The plugins' root.
-    let root: URL
+    private let data: URL
     /// The engine that builds them.
     let engine = Mutex<HostEngine?>(nil)
 
@@ -20,7 +19,7 @@ final class TestFlowPlugins: FlowPlugins, Sendable {
             folder == nil
             ? FileManager.default.temporaryDirectory
                 .appending(path: "drakkar-plugins-\(UUID().uuidString)", directoryHint: .isDirectory) : nil
-        root = ClaudeFlowPlugin.root(in: folder ?? own ?? FileManager.default.temporaryDirectory)
+        data = folder ?? own ?? FileManager.default.temporaryDirectory
     }
 
     deinit {
@@ -29,17 +28,21 @@ final class TestFlowPlugins: FlowPlugins, Sendable {
 
     /// Where the engine builds them, the projects' folders named as the app names them.
     var setup: FlowPluginSetup {
-        FlowPluginSetup(root: root, name: ClaudeFlowPlugins.folderName)
+        FlowPluginSetup(folder: data, name: MacFlowPlugins.folderName)
     }
 
-    nonisolated func projectFolder(forProject root: URL) -> URL {
-        ClaudeFlowPlugin.projectFolder(forProject: root, in: self.root, name: ClaudeFlowPlugins.folderName)
+    nonisolated func projectFolder(forProject root: URL, of agent: AgentKind = .claude) -> URL {
+        FlowPluginLayout.projectFolder(
+            forProject: root,
+            in: FlowPluginLayout.root(of: agent, in: data),
+            name: MacFlowPlugins.folderName
+        )
     }
 
     /// The built plugin of the flow the project at `root` follows, `nil` when it has none.
     func builtFolder(of root: URL) -> URL? {
         let link = projectFolder(forProject: URL(filePath: PathKey.normalized(root), directoryHint: .isDirectory))
-            .appending(path: ClaudeFlowPlugin.pluginName).path(percentEncoded: false)
+            .appending(path: FlowPluginLayout.pluginName).path(percentEncoded: false)
         return (try? FileManager.default.destinationOfSymbolicLink(atPath: link))
             .map { URL(filePath: $0, directoryHint: .isDirectory) }
     }

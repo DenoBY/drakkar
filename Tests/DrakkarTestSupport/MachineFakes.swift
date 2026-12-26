@@ -66,7 +66,7 @@ extension AskParts {
 
 extension FlowPluginSetup {
     package static var ofItsOwn: FlowPluginSetup {
-        FlowPluginSetup(root: ClaudeFlowPlugin.root(in: EngineFolders.fresh()))
+        FlowPluginSetup(folder: EngineFolders.fresh())
     }
 }
 

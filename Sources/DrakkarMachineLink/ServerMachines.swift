@@ -56,7 +56,7 @@ package struct ServerKit {
     /// Shows each update of a server's host while it runs.
     package private(set) weak var activities: ActivityCenter?
     /// The version of this Mac's Claude Code, which Settings › Machines compares a server's with; `nil` unknown.
-    package let macClaudeVersion: () async -> ClaudeVersion?
+    package let macClaudeVersion: () async -> AgentVersion?
     /// The origins of the projects with a place on the server of the host id, whose access its git is checked for.
     package let placedOrigins: (HostID) async -> [String]
     /// This Mac's time zone, which servers' schedules read their times of day in.
@@ -79,7 +79,7 @@ package struct ServerKit {
         tellBellRow: @escaping (MachineBell.Row) -> UUID?,
         withdrawBellRow: @escaping (UUID) -> Void,
         activities: ActivityCenter?,
-        macClaudeVersion: @escaping () async -> ClaudeVersion?,
+        macClaudeVersion: @escaping () async -> AgentVersion?,
         placedOrigins: @escaping (HostID) async -> [String],
         timeZone: @escaping () -> TimeZone = { .autoupdatingCurrent }
     ) {
@@ -134,9 +134,9 @@ package final class ServerMachines {
     private let hostUpdates: HostUpdateBanners
     let git = ServerGitAccess()
     /// The version of Claude Code each server is being brought up to, by name.
-    var claudeUpdates: [String: ClaudeVersion] = [:]
+    var claudeUpdates: [String: AgentVersion] = [:]
     /// The version each server was last brought up to this run, by name: a failed update is not tried again for it.
-    var claudeUpdatesTried: [String: ClaudeVersion] = [:]
+    var claudeUpdatesTried: [String: AgentVersion] = [:]
     private var zoneChanges: (any NSObjectProtocol)?
     private let away: AwayGathering
     /// Connect a server while its card is up.
@@ -662,7 +662,7 @@ package final class ServerMachines {
 
     /// What the reads of a server that came online found, `nil` for each that failed.
     private struct HostTold {
-        var claude: ClaudeAuthStatus?
+        var claude: AgentAuthStatus?
         var check: HostCheck?
         var standing: HostNoticeList.Listing?
 
@@ -767,7 +767,7 @@ package final class ServerMachines {
     }
 
     /// Takes the server's Claude sign-in as its host read it.
-    func updateClaude(_ name: String, _ claude: ClaudeAuthStatus?) {
+    func updateClaude(_ name: String, _ claude: AgentAuthStatus?) {
         var known = concerns[name] ?? MachineConcerns()
         known.claude = claude
         concerns[name] = known

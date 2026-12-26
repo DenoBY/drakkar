@@ -18,28 +18,27 @@ enum MacAutomationParts {
     ///   - settings: The user's settings, read afresh.
     ///   - proxyKeychain: The passwords of the proxies, for This Mac's that a run's agent starts with; nobody may be
     ///     at the Mac, so it never asks.
-    ///   - headlessClaude: How a run finds its claude.
+    ///   - agents: The agents the runs start.
     /// - Returns: The parts, for the engine's `automations`.
-    static func make(  // swiftlint:disable:this function_parameter_count - each caller picks how its runs find claude
+    static func make(  // swiftlint:disable:this function_parameter_count - each caller picks its agents
         folder: AppSupportFolder,
         connections: ConnectionsConfig,
         trash: @escaping AutomationTrash,
         banners: @escaping @Sendable (AutomationBanner) async -> Void,
         settings: @escaping @Sendable () async -> Settings,
         proxyKeychain: any KeychainStore = SystemKeychain.proxies(interaction: .refused),
-        headlessClaude: HeadlessClaude
+        agents: [AgentKind: any BackgroundAgentParts]
     ) -> AutomationRunnerParts {
         let processes = SystemProcessRunner()
         let environment = ProcessInfo.processInfo.environment
         let program = BackgroundCommands.program
         return AutomationRunnerParts(
             folder: folder.url,
-            agents: [
-                .claude: headlessClaude.runner(
-                    processes,
-                    proxy: { await MacAgentProxy.proxy(settings: settings(), keychain: proxyKeychain) }
-                )
-            ],
+            agents: agents.mapValues { parts in
+                parts.headlessRunner(processes) {
+                    await MacAgentProxy.proxy(settings: settings(), keychain: proxyKeychain)
+                }
+            },
             sessions: AgentDefinitions.known.sessionVariables,
             connections: MacAutomationConnections(folder: folder, connections: connections, program: program),
             processes: processes,

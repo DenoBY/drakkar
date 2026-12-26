@@ -16,7 +16,7 @@ nonisolated struct ScenarioRoot: Sendable {
 
     let url: URL
 
-    /// The scenario's home folder, ``LaunchEnvironment/scenario(root:fakeClaude:)`` sets it.
+    /// The scenario's home folder, ``LaunchEnvironment/scenario(root:standIns:)`` sets it.
     var home: URL { url.appending(path: "home", directoryHint: .isDirectory) }
     var repos: URL { url.appending(path: "repos", directoryHint: .isDirectory) }
     var gitConfig: URL { url.appending(path: "gitconfig", directoryHint: .notDirectory) }

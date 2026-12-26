@@ -18,8 +18,7 @@ struct ClaudeLauncherTests {
         let url = try #require(URL(string: "http://127.0.0.1:50000/hook"))
         return ClaudeLauncher(
             endpoint: HookEndpoint(url: url, token: "t0k"),
-            settingsFile: settingsFile,
-            mcpConfigFile: mcpConfigFile,
+            files: ClaudeLaunchFiles(settings: settingsFile, mcpConfig: mcpConfigFile),
             environment: environment
         )
     }
@@ -30,9 +29,11 @@ struct ClaudeLauncherTests {
         let url = try #require(URL(string: "http://127.0.0.1:50000/hook"))
         let launcher = ClaudeLauncher(
             endpoint: HookEndpoint(url: url, token: "t0k"),
-            settingsFile: settingsFile,
-            mcpConfigFile: URL(filePath: "/Users/dev/claude-mcp.json"),
-            cleanSettingsFile: clean,
+            files: ClaudeLaunchFiles(
+                settings: settingsFile,
+                mcpConfig: URL(filePath: "/Users/dev/claude-mcp.json"),
+                cleanSettings: clean
+            ),
             environment: [:]
         )
         let starts: [AgentStart] = [
@@ -43,8 +44,8 @@ struct ClaudeLauncherTests {
         for start in starts {
             let place = AgentLaunchPlace(
                 directory: directory,
-                pluginFolders: [URL(filePath: "/Users/dev/plugins/")],
-                profile: .clean(permissionMode: .acceptEdits)
+                flowFolders: [URL(filePath: "/Users/dev/plugins/")],
+                profile: .clean(permissionMode: ClaudePermissionMode.acceptEdits.id)
             )
             let arguments = try launcher.launch(start, program: claude, agentID: "p", in: place).arguments
             #expect(!arguments.contains("--plugin-dir"))
@@ -64,15 +65,17 @@ struct ClaudeLauncherTests {
         let url = try #require(URL(string: "http://127.0.0.1:50000/hook"))
         let launcher = ClaudeLauncher(
             endpoint: HookEndpoint(url: url, token: "t0k"),
-            settingsFile: settingsFile,
-            mcpConfigFile: URL(filePath: "/Users/dev/claude-mcp.json"),
-            cleanSettingsFile: clean,
+            files: ClaudeLaunchFiles(
+                settings: settingsFile,
+                mcpConfig: URL(filePath: "/Users/dev/claude-mcp.json"),
+                cleanSettings: clean
+            ),
             environment: [
                 "GITHUB_TOKEN": "secret", "ANTHROPIC_API_KEY": "sign-in", "PATH": "/bin", "DRAKKAR_TOKEN": "t",
             ]
         )
         let project = URL(filePath: "/Users/dev/Projects/sundial", directoryHint: .isDirectory)
-        let files = AgentSessionFiles(
+        let files = ClaudeAutomationFiles(
             mcpConfig: URL(filePath: "/Users/dev/session/mcp.json"),
             plugin: URL(filePath: "/Users/dev/session/automation", directoryHint: .isDirectory)
         )
@@ -81,7 +84,7 @@ struct ClaudeLauncherTests {
             additionalDirectories: [project],
             profile: .automationSession(
                 tools: [.shell, .mcp(server: "drakkar", tool: "inbox_report")],
-                files: files,
+                files: AgentOwnValue(files),
                 model: "haiku"
             )
         )
@@ -108,20 +111,22 @@ struct ClaudeLauncherTests {
 
     @Test("A session of an automation gets the proxy of the user's Claude settings, its exceptions with loopback")
     func automationSessionProxy() throws {
-        let files = AgentSessionFiles(
+        let files = ClaudeAutomationFiles(
             mcpConfig: URL(filePath: "/Users/dev/session/mcp.json"),
             plugin: nil,
             environment: ["HTTPS_PROXY": "http://settings:1", "NO_PROXY": "corp.example"]
         )
         let place = AgentLaunchPlace(
             directory: directory,
-            profile: .automationSession(tools: [], files: files, model: nil)
+            profile: .automationSession(tools: [], files: AgentOwnValue(files), model: nil)
         )
         let url = try #require(URL(string: "http://127.0.0.1:50000/hook"))
         let launcher = ClaudeLauncher(
             endpoint: HookEndpoint(url: url, token: "t0k"),
-            settingsFile: settingsFile,
-            cleanSettingsFile: URL(filePath: "/Users/dev/claude-hooks-clean.json"),
+            files: ClaudeLaunchFiles(
+                settings: settingsFile,
+                cleanSettings: URL(filePath: "/Users/dev/claude-hooks-clean.json")
+            ),
             environment: ["NO_PROXY": "pane.example", "no_proxy": "lower.example"]
         )
         let launch = try launcher.launch(.resume(sessionID: "abc"), program: claude, agentID: "p", in: place)
@@ -150,7 +155,7 @@ struct ClaudeLauncherTests {
             locator: LoginShellClaudeLocator(runner: FakeProcessRunner()),
             writeHookFiles: { [settingsFile] _, env in
                 written.withLock { $0.append(env) }
-                return HookFiles(settings: settingsFile, cleanSettings: clean)
+                return ClaudeLaunchFiles(settings: settingsFile, cleanSettings: clean)
             },
             userSettings: { _ in ["HTTPS_PROXY": "http://own:1", "NO_PROXY": "settings.example"] }
         )
@@ -184,20 +189,22 @@ struct ClaudeLauncherTests {
 
     @Test("A session of an automation has the run's own tools: Bash once for its commands, and no rule for them")
     func automationSessionTools() throws {
-        let files = AgentSessionFiles(mcpConfig: URL(filePath: "/Users/dev/session/mcp.json"), plugin: nil)
+        let files = ClaudeAutomationFiles(mcpConfig: URL(filePath: "/Users/dev/session/mcp.json"), plugin: nil)
         let place = AgentLaunchPlace(
             directory: directory,
             profile: .automationSession(
                 tools: [.command("git log"), .command("git show"), .webSearch, .webFetch, .subagents],
-                files: files,
+                files: AgentOwnValue(files),
                 model: nil
             )
         )
         let url = try #require(URL(string: "http://127.0.0.1:50000/hook"))
         let launcher = ClaudeLauncher(
             endpoint: HookEndpoint(url: url, token: "t0k"),
-            settingsFile: settingsFile,
-            cleanSettingsFile: URL(filePath: "/Users/dev/claude-hooks-clean.json"),
+            files: ClaudeLaunchFiles(
+                settings: settingsFile,
+                cleanSettings: URL(filePath: "/Users/dev/claude-hooks-clean.json")
+            ),
             environment: [:]
         )
         let arguments = try launcher.launch(.resume(sessionID: "abc"), program: claude, agentID: "p", in: place)
@@ -213,17 +220,16 @@ struct ClaudeLauncherTests {
         let url = try #require(URL(string: "http://127.0.0.1:50000/hook"))
         let launcher = ClaudeLauncher(
             endpoint: HookEndpoint(url: url, token: "t0k"),
-            settingsFile: settingsFile,
-            cleanSettingsFile: URL(filePath: "/clean.json"),
+            files: ClaudeLaunchFiles(settings: settingsFile, cleanSettings: URL(filePath: "/clean.json")),
             environment: [:]
         )
-        let expected: [(AgentPermissionMode, String)] = [
+        let expected: [(ClaudePermissionMode, String)] = [
             (.manual, "default"), (.acceptEdits, "acceptEdits"), (.auto, "auto"), (.dontAsk, "dontAsk"),
             (.plan, "plan"), (.bypassPermissions, "bypassPermissions"),
         ]
-        #expect(expected.count == AgentPermissionMode.allCases.count)
+        #expect(expected.count == ClaudePermissionMode.allCases.count)
         for (mode, value) in expected {
-            let place = AgentLaunchPlace(directory: directory, profile: .clean(permissionMode: mode))
+            let place = AgentLaunchPlace(directory: directory, profile: .clean(permissionMode: mode.id))
             let arguments = try launcher.launch(.new(sessionID: sessionID), program: claude, agentID: "p", in: place)
                 .arguments
             let index = try #require(arguments.firstIndex(of: "--permission-mode"))
@@ -235,7 +241,7 @@ struct ClaudeLauncherTests {
     func cleanStartWithoutItsFile() throws {
         let launcher = try launcher()
         let clean = AgentLaunchPlace(directory: directory, profile: .clean(permissionMode: .manual))
-        #expect(throws: AgentLaunchError.cleanSettingsMissing) {
+        #expect(throws: AgentLaunchError.filesMissing) {
             try launcher.launch(.new(sessionID: sessionID), program: claude, agentID: "p", in: clean)
         }
         let regular = AgentLaunchPlace(directory: directory)
@@ -295,7 +301,7 @@ struct ClaudeLauncherTests {
                 in: AgentLaunchPlace(
                     directory: directory,
                     additionalDirectories: [docs],
-                    pluginFolders: [plugins, team]
+                    flowFolders: [plugins, team]
                 )
             )
             let arguments = launch.arguments
@@ -499,7 +505,7 @@ struct ClaudeLauncherTests {
     func sessionModel() async throws {
         let adapter = ClaudeAdapter(
             locator: LoginShellClaudeLocator(runner: FakeProcessRunner()),
-            writeHookFiles: { [settingsFile] _, _ in HookFiles(settings: settingsFile) }
+            writeHookFiles: { [settingsFile] _, _ in ClaudeLaunchFiles(settings: settingsFile) }
         )
         let session = AgentSessionRequest(
             folder: directory,

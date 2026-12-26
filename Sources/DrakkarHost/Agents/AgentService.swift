@@ -56,6 +56,8 @@ struct AgentService: CallService {
             // Placed and started before the program runs: its first hook comes after both.
             if let placement = params.placement {
                 places.place(placement)
+                await (try engine())
+                    .followLiveSource(at: params.liveSourceAddress, ofPane: placement.agentID, kind: params.agent)
                 let launched = AgentTurnFact.launched(withPrompt: params.withPrompt ?? false, session: params.sessionID)
                 await queue(AgentTurnParams(agentID: placement.agentID, fact: launched), of: params.agent, call)
             }
@@ -63,15 +65,17 @@ struct AgentService: CallService {
         case RPCMethod.agentRun.name:
             let params = try call.params(AgentRunParams.self)
             try Self.check(params)
-            let terminal = try await (try engine()).agentTerminal(for: params)
+            let launch = try await (try engine()).agentTerminal(for: params)
             let placement = params.placement
             places.place(placement)
+            await (try engine())
+                .followLiveSource(at: launch.liveSourceAddress, ofPane: placement.agentID, kind: params.agent)
             let launched = AgentTurnFact.launched(
                 withPrompt: params.session.prompt != nil,
                 session: params.session.runningSession
             )
             await queue(AgentTurnParams(agentID: placement.agentID, fact: launched), of: params.agent, call)
-            return .value(try await terminals.open(terminal))
+            return .value(try await terminals.open(launch.terminal))
         case RPCMethod.agentPlace.name:
             places.place(try call.params(AgentPlacement.self))
             await queue(.placed)

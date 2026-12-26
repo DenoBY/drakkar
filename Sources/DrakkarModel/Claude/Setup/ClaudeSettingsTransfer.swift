@@ -68,7 +68,7 @@ package enum ClaudeSettingsTransfer {
         /// The keys and values that go.
         package var settings: [String: JSONValue]
         /// What stays on the Mac, in the order of the keys.
-        package var skipped: [ClaudeSettingsSkip]
+        package var skipped: [AgentSettingsSkip]
     }
 
     /// Sorts the Mac's settings into what goes to a server and what stays.
@@ -77,12 +77,12 @@ package enum ClaudeSettingsTransfer {
     /// - Returns: The keys that go and the ones skipped, each with why.
     package static func carried(from mac: [String: JSONValue]) -> Carried {
         var settings: [String: JSONValue] = [:]
-        var skipped: [ClaudeSettingsSkip] = []
+        var skipped: [AgentSettingsSkip] = []
         for key in mac.keys.sorted() {
             guard let value = mac[key] else { continue }
             guard carriedKeys.contains(key) else {
-                let reason: ClaudeSettingsSkip.Reason = macBoundKeys.contains(key) ? .macProgram : .macOnly
-                skipped.append(ClaudeSettingsSkip(key: key, reason: reason))
+                let reason: AgentSettingsSkip.Reason = macBoundKeys.contains(key) ? .macProgram : .macOnly
+                skipped.append(AgentSettingsSkip(key: key, reason: reason))
                 continue
             }
             switch (key, value) {
@@ -92,7 +92,7 @@ package enum ClaudeSettingsTransfer {
                 settings[key] = .object(carried(permissions: permissions, skipping: &skipped))
             default:
                 if namesMacPath(value) {
-                    skipped.append(ClaudeSettingsSkip(key: key, reason: .macPath))
+                    skipped.append(AgentSettingsSkip(key: key, reason: .macPath))
                 } else {
                     settings[key] = value
                 }
@@ -105,17 +105,17 @@ package enum ClaudeSettingsTransfer {
     /// proxy's stays without a word, as Settings › Proxy says what each server gets.
     private static func carried(
         env variables: [String: JSONValue],
-        skipping skipped: inout [ClaudeSettingsSkip]
+        skipping skipped: inout [AgentSettingsSkip]
     ) -> [String: JSONValue] {
         var kept: [String: JSONValue] = [:]
         for name in variables.keys.sorted() {
             guard let variable = variables[name], !proxyVariables.contains(name) else { continue }
             if machineVariables.contains(name) || ClaudeHeadlessEnvironment.isSignIn(name) {
-                skipped.append(ClaudeSettingsSkip(key: "env.\(name)", reason: .signIn))
+                skipped.append(AgentSettingsSkip(key: "env.\(name)", reason: .signIn))
             } else if SecretVariableName.matches(name) {
-                skipped.append(ClaudeSettingsSkip(key: "env.\(name)", reason: .secret))
+                skipped.append(AgentSettingsSkip(key: "env.\(name)", reason: .secret))
             } else if namesMacPath(variable) {
-                skipped.append(ClaudeSettingsSkip(key: "env.\(name)", reason: .macPath))
+                skipped.append(AgentSettingsSkip(key: "env.\(name)", reason: .macPath))
             } else {
                 kept[name] = variable
             }
@@ -127,7 +127,7 @@ package enum ClaudeSettingsTransfer {
     /// that names none.
     private static func carried(
         permissions: [String: JSONValue],
-        skipping skipped: inout [ClaudeSettingsSkip]
+        skipping skipped: inout [AgentSettingsSkip]
     ) -> [String: JSONValue] {
         var kept: [String: JSONValue] = [:]
         for name in permissions.keys.sorted() {
@@ -135,11 +135,11 @@ package enum ClaudeSettingsTransfer {
             if permissionLists.contains(name), case .array(let items) = entry {
                 let left = items.filter { !namesMacPath($0) }
                 if left.count < items.count {
-                    skipped.append(ClaudeSettingsSkip(key: "permissions.\(name)", reason: .macPath))
+                    skipped.append(AgentSettingsSkip(key: "permissions.\(name)", reason: .macPath))
                 }
                 kept[name] = .array(left)
             } else if namesMacPath(entry) {
-                skipped.append(ClaudeSettingsSkip(key: "permissions.\(name)", reason: .macPath))
+                skipped.append(AgentSettingsSkip(key: "permissions.\(name)", reason: .macPath))
             } else {
                 kept[name] = entry
             }
@@ -175,32 +175,5 @@ package enum ClaudeSettingsTransfer {
         case .object(let members): members.values.contains(where: namesMacPath)
         case .null, .bool, .number: false
         }
-    }
-}
-
-/// A part of the Mac's `settings.json` that does not go to a server.
-package struct ClaudeSettingsSkip: Codable, Hashable, Sendable {
-    /// Why it stays.
-    package enum Reason: String, Codable, Hashable, Sendable {
-        /// It runs a program of the Mac or names plugins installed there.
-        case macProgram
-        /// Its value names a path of the Mac.
-        case macPath
-        /// It signs in, chooses the provider or names Claude Code's folders, which each machine has its own.
-        case signIn
-        /// A variable of `env` whose name marks it as holding a secret.
-        case secret
-        /// It shapes the Mac's own Claude Code, such as its interface, notifications or updates, not how the agent
-        /// works.
-        case macOnly
-    }
-
-    /// The key, `env.<name>` or `permissions.<name>` for a part of those.
-    package var key: String
-    package var reason: Reason
-
-    package init(key: String, reason: Reason) {
-        self.key = key
-        self.reason = reason
     }
 }

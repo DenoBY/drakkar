@@ -11,11 +11,11 @@ struct FlowHooksTests {
         FlowLine(FlowPlace(agent: .claude, kind: .hook, name: name), text: text, files: files)
     }
 
-    private static func files(_ lines: [FlowLine]) -> [String: ClaudeFlowPlugin.PluginFile] {
+    private static func files(_ lines: [FlowLine]) -> [String: FlowPluginFile] {
         ClaudeFlowPlugin.files(of: Flow(slug: "work", name: "Work", lines: lines))
     }
 
-    private static func hooks(_ files: [String: ClaudeFlowPlugin.PluginFile]) throws -> JSONValue {
+    private static func hooks(_ files: [String: FlowPluginFile]) throws -> JSONValue {
         try JSONDecoder().decode(JSONValue.self, from: try #require(files["hooks/hooks.json"]).data)
     }
 

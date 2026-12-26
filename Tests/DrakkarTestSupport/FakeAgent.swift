@@ -40,11 +40,23 @@
             )
         }
 
+        package var permissionModes: [AgentPermissionMode] {
+            [
+                AgentPermissionMode(id: .manual, label: "Manual", explanation: "Asks first."),
+                AgentPermissionMode(id: Self.free, label: "Free", explanation: "Never asks.", isUnsafe: true),
+            ]
+        }
+        package static let free = AgentPermissionMode.Name(rawValue: "free")
+        package var models: [AgentModel] { [AgentModel(id: "fake-1", label: "Fake 1")] }
+        package var newAutomationModel: String? { nil }
+        package var proxyProbe: AgentProxyProbe { AgentProxyProbe(host: "fake.example") }
+
         package func newSessionID() -> String? { nil }
 
         package func ownsVariable(_ name: String) -> Bool { name.hasPrefix("FAKE_") }
 
-        package func command(for request: AgentCommandRequest) -> AgentCommand {
+        package func command(for request: AgentCommandRequest) throws(AgentLaunchError) -> AgentCommand {
+            guard let files = request.files.read(as: FakeLaunchFiles.self) else { throw .filesMissing }
             let session: [String] =
                 switch request.session {
                 case .new, .request: []
@@ -52,13 +64,24 @@
                 case .fork(let id, _): ["--copy", id]
                 }
             return AgentCommand(
-                arguments: ["--hooks", request.settings] + session + (request.session.prompt.map { ["--", $0] } ?? []),
+                arguments: ["--hooks", files.hooks] + session + (request.session.prompt.map { ["--", $0] } ?? []),
                 environment: [
                     DrakkarEnvironment.agentID: request.agentID,
                     DrakkarEnvironment.token: request.token,
                     DrakkarEnvironment.hookURL: request.hookURL,
-                ]
+                ],
+                liveSourceAddress: files.socket
             )
+        }
+    }
+
+    package struct FakeLaunchFiles: Sendable, Hashable {
+        package var hooks: String
+        package var socket: String?
+
+        package init(hooks: String, socket: String? = nil) {
+            self.hooks = hooks
+            self.socket = socket
         }
     }
 

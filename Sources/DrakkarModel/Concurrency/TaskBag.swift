@@ -24,14 +24,13 @@ package final class TaskBag: Sendable {
     /// Starts `body`, which follows a stream or waits out a time: ``cancelFollowing()`` cancels it, and once that
     /// came, it does not start.
     ///
-    /// - Returns: Whether it started.
+    /// - Returns: Its task, for a caller that ends it sooner; `nil` when it did not start.
     @discardableResult
-    package func follow(_ body: @escaping @Sendable () async -> Void) -> Bool {
+    package func follow(_ body: @escaping @Sendable () async -> Void) -> Task<Void, Never>? {
         // Under the lock: a task that ends at once leaves only after it was kept.
         state.withLock { state in
-            guard !state.isStopped else { return false }
-            _ = keep(body, follows: true, in: &state)
-            return true
+            guard !state.isStopped else { return nil }
+            return keep(body, follows: true, in: &state)
         }
     }
 

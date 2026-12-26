@@ -15,8 +15,7 @@ enum StoreAssembly {
         let store: AppStore
         let host: LocalHost
         let hooks: EngineHooks
-        /// The claude this Mac's agents start.
-        let claude: ThisMacClaude
+        let agents: [AgentKind: any AgentParts]
         /// The terminals of the sessions on servers in panes.
         let serverTerminals: AttachedTerminals
     }
@@ -41,16 +40,17 @@ enum StoreAssembly {
                 await MacAgentProxy.proxy(settings: settingsStore.load(), keychain: proxyKeychain)
             }
         )
+        let agents = AgentAssembly.app(environment)
         let (host, hooks) = ThisMacEngine.launch(
             environment: environment,
             settingsStore: settingsStore,
             keepAwake: keepAwake,
-            connections: connections
+            connections: connections,
+            agents: agents
         )
-        let claude = ThisMacClaude(environment: environment)
         var services = services(
             environment: environment,
-            claude: claude,
+            agents: agents,
             settings: settingsStore,
             sounds: sounds,
             appState: appState,
@@ -71,7 +71,7 @@ enum StoreAssembly {
             ),
             host: host,
             hooks: hooks,
-            claude: claude,
+            agents: agents,
             serverTerminals: serverTerminals
         )
     }
@@ -80,7 +80,7 @@ enum StoreAssembly {
 
     private static func services(  // swiftlint:disable:this function_parameter_count - parts made once in launch
         environment: LaunchEnvironment,
-        claude thisMacClaude: ThisMacClaude,
+        agents: [AgentKind: any AgentParts],
         settings: FileSettingsStore,
         sounds: NotificationSoundPlayer,
         appState: FileAppStateStore,
@@ -90,7 +90,7 @@ enum StoreAssembly {
         let (client, hooks) = thisMac
         let git = HostGitClient(client: client)
         let folder = environment.folder
-        let runner = thisMacClaude.runner
+        let runner = SystemProcessRunner()
         let watcher = SystemFileWatcher(folders: FSEventsWatcher())
         let integration = ShellIntegration(folder: folder)
         let integrationReady = installed(integration)
@@ -98,7 +98,7 @@ enum StoreAssembly {
         let playSound: @Sendable (NotificationSound) -> Void = { sound in
             Task { @MainActor in play(sound) }
         }
-        let adapters = adapters(claude: thisMacClaude, environment: environment, integration: integration)
+        let adapters = AgentAdapterSet(agents.values.map { $0.adapter(shim: integration) })
         let automations = self.automations(
             thisMac: client,
             environment: environment,
@@ -124,7 +124,7 @@ enum StoreAssembly {
             folderWatcher: HostFolderWatcher(client: client),
             files: ThisMacHost.fileProbe(of: client),
             agentFiles: HostAgentFiles(client: client),
-            environment: thisMacClaude.agentEnvironment,
+            environment: ProcessInfo.processInfo.environment,
             playSound: playSound,
             // Without its .zshenv, a zsh pointed at the folder would skip the user's rc files.
             shellIntegration: integrationReady ? integration : nil,
@@ -133,10 +133,10 @@ enum StoreAssembly {
             flowStore: FileFlowStore(
                 folder: folder,
                 watcher: watcher,
-                oldFlows: ClaudeOldFlows(),
+                oldFlows: agents.values.lazy.compactMap(\.oldFlows).first,
                 trash: environment.flowTrash
             ),
-            flowPlugins: ClaudeFlowPlugins(folder: folder),
+            flowPlugins: MacFlowPlugins(folder: folder),
             backlog: HostBacklogStorage(client: client, failed: ThisMacHost.failed),
             preferences: HostProjectPreferences(client: client, failed: ThisMacHost.failed),
             commandLines: DarwinProcessTable(),
@@ -149,20 +149,15 @@ enum StoreAssembly {
             automations: automations
         )
         services.connectionsSource = KeychainConnectionsSource(config: connections.config)
-        let claudeHome = environment.claudeFolders
         services.agentProxy = AgentProxyServices(
             keychain: environment.proxyKeychain,
-            claudeFolder: claudeHome.root,
-            readClaudeSettings: { await claudeHome.settingsData() },
-            check: { await MacAgentProxy.check($0, probe: .claude, runner: runner) },
+            settings: agents.compactMapValues(\.proxySettings),
+            check: { [definitions = adapters.agents.all] in
+                await MacAgentProxy.check($0, for: definitions, runner: runner)
+            },
             environment: services.environment
         )
-        // A move to or from this Mac checks and updates the claude its agents start, its download through This Mac's
-        // proxy.
-        services.thisMacMoveAgent = { kind, path, proxy in
-            guard kind == .claude else { return nil }
-            return LocalClaude(thisMacClaude.installation(configuredPath: path, proxy: proxy))
-        }
+        services.thisMacMoveAgents = agents.mapValues(\.moveAgent)
         return services
     }
 
@@ -174,34 +169,6 @@ enum StoreAssembly {
             shellLog.error("Shell integration files not written", error: error)
             return false
         }
-    }
-
-    private static func adapters(
-        claude thisMacClaude: ThisMacClaude,
-        environment: LaunchEnvironment,
-        integration: ShellIntegration
-    ) -> AgentAdapterSet {
-        let folder = environment.folder
-        let home = environment.home
-        // A scenario's claude typed in a shell is its stand-in, whatever claude is on PATH.
-        let shellClaude = environment.fakeClaude
-        let claudeLocator = thisMacClaude.locator
-        return AgentAdapterSet([
-            ClaudeAdapter(
-                locator: claudeLocator,
-                writeHookFiles: { endpoint, env in
-                    try ThisMacHost.writeAgentFiles(
-                        for: endpoint,
-                        in: folder,
-                        shim: integration,
-                        home: home,
-                        claude: shellClaude,
-                        env: env
-                    )
-                },
-                userSettings: { ClaudeSettingsEnvironment.variables(environment: $0) }
-            )
-        ])
     }
 
     private static func automations(

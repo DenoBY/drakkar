@@ -34,6 +34,10 @@ package protocol AgentDefinition: Sendable {
     var flowLoadCommands: any FlowLoadCommands { get }
     /// How soon the agent follows up its own events.
     var timings: AgentTimings { get }
+    var permissionModes: [AgentPermissionMode] { get }
+    var models: [AgentModel] { get }
+    var newAutomationModel: String? { get }
+    var proxyProbe: AgentProxyProbe { get }
     /// The command the agent puts in Drakkar's shells, whose runs report to their pane; `nil` for none.
     var shellCommand: ShellCommand? { get }
     /// The agent's own tool that messages another running session of it by name; `nil` for none.
@@ -69,7 +73,8 @@ package protocol AgentDefinition: Sendable {
     ///
     /// - Parameter request: The session, folders, profile, files and hook address of the start.
     /// - Returns: The arguments after the program and the variables the start sets.
-    func command(for request: AgentCommandRequest) -> AgentCommand
+    /// - Throws: ``AgentLaunchError`` when files are missing.
+    func command(for request: AgentCommandRequest) throws(AgentLaunchError) -> AgentCommand
     /// The id for a new conversation, which its start names; `nil` for an agent that picks one itself and tells it with
     /// its first event.
     func newSessionID() -> String?

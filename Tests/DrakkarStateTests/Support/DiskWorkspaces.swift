@@ -289,7 +289,7 @@ final class DiskWorkspaces {
             adapters: AgentAdapterSet([
                 ClaudeAdapter(
                     locator: FakeLocator(),
-                    writeHookFiles: { _, _ in HookFiles(settings: URL(filePath: "/hooks.json")) }
+                    writeHookFiles: { _, _ in ClaudeLaunchFiles(settings: URL(filePath: "/hooks.json")) }
                 )
             ]),
             hookServer: claude.hookServer,
@@ -809,7 +809,7 @@ extension StoreServices {
         services.adapters = AgentAdapterSet([
             ClaudeAdapter(
                 locator: locator,
-                writeHookFiles: { _, _ in HookFiles(settings: URL(filePath: "/hooks.json")) }
+                writeHookFiles: { _, _ in ClaudeLaunchFiles(settings: URL(filePath: "/hooks.json")) }
             )
         ])
         return services

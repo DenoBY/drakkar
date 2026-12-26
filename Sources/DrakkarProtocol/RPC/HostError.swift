@@ -41,8 +41,8 @@ package enum HostError: Error, Hashable, Sendable {
     case worktree(WorktreeError)
     /// A carry of a copy's synced files did not run on the host, as `AgentFilesError` tells.
     case agentFiles(AgentFilesError)
-    /// Installing, setting up or signing in the host's agent of the kind failed, as `ClaudeSetupFailure` tells.
-    case agentSetup(AgentKind, ClaudeSetupFailure)
+    /// Installing, setting up or signing in the host's agent of the kind failed, as `AgentSetupFailure` tells.
+    case agentSetup(AgentKind, AgentSetupFailure)
     /// A step of moving a workspace between machines was refused, as `MoveRefusal` tells.
     case move(MoveRefusal)
     /// The automations' store refused a change or a read, as `AutomationStoreError` tells.
@@ -119,9 +119,6 @@ extension HostError: Codable {
     private enum CodingKeys: String, CodingKey {
         case kind, reason, git, files, rollback, sessions, workspaceFiles, worktree, agentFiles, move
         case agentSetup, agent
-        /// The failure of the kind `claude`, Claude Code's `agentSetup` by its old name: the protocol changes only
-        /// additively, so the old kind stays decoded.
-        case claude
         case automation
         case place
         case automationMove
@@ -165,9 +162,8 @@ extension HostError: Codable {
         case "agentSetup":
             .agentSetup(
                 try container.decode(AgentKind.self, forKey: .agent),
-                try container.decode(ClaudeSetupFailure.self, forKey: .agentSetup)
+                try container.decode(AgentSetupFailure.self, forKey: .agentSetup)
             )
-        case "claude": .agentSetup(.claude, try container.decode(ClaudeSetupFailure.self, forKey: .claude))
         case "move": .move(try container.decode(MoveRefusal.self, forKey: .move))
         case "automation": .automation(try container.decode(AutomationStoreError.self, forKey: .automation))
         case "place": .place(try container.decode(PlaceRefusal.self, forKey: .place))

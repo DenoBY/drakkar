@@ -31,7 +31,7 @@ package struct ClaudeInstallation: Sendable {
 
         /// What the user runs to bring a claude of this installer to `version`; `nil` for the native one, which
         /// Drakkar updates itself.
-        package func command(for version: ClaudeVersion) -> String? {
+        package func command(for version: AgentVersion) -> String? {
             switch self {
             case .native: nil
             case .npm: "npm install -g @anthropic-ai/claude-code@\(version)"
@@ -77,11 +77,11 @@ package struct ClaudeInstallation: Sendable {
     }
 
     /// The version of the claude the agents start, `nil` without one or when it does not tell.
-    package func version() async -> ClaudeVersion? {
+    package func version() async -> AgentVersion? {
         guard let program = await program(),
             let result = try? await run(program, ["--version"], within: Self.askLimit), result.succeeded
         else { return nil }
-        return ClaudeVersion(result.stdoutText)
+        return AgentVersion(result.stdoutText)
     }
 
     /// True when the agents are signed in, as `claude auth status --json` tells.
@@ -104,7 +104,7 @@ package struct ClaudeInstallation: Sendable {
     ///
     /// - Throws: Why it did not; ``ClaudeInstallationError/updatedByUser(command:)`` for a claude of npm or Homebrew,
     ///   which runs nothing.
-    package func update(to version: ClaudeVersion) async throws(ClaudeInstallationError) {
+    package func update(to version: AgentVersion) async throws(ClaudeInstallationError) {
         guard let program = await program() else { throw .notInstalled }
         if let command = Installer.of(realPath(program)).command(for: version) {
             throw .updatedByUser(command: command)

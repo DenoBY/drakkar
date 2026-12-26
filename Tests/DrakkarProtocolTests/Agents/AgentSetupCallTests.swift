@@ -29,7 +29,7 @@ struct AgentSetupCallTests {
     }
 
     @Test func paramsCarryTheCallsKeysAndTheAgent() throws {
-        let version = try #require(ClaudeVersion("2.1.319"))
+        let version = try #require(AgentVersion("2.1.319"))
         let params = AgentSetupParams(.install(version: version, id: Self.id), agent: .claude)
         #expect(
             try Self.json(params)

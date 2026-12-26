@@ -17,7 +17,7 @@ extension HostEngine {
         let probes: [AgentKind: any AgentCopyProbe]
         let preferences: PreferencesStore
         let flows: FlowsKeeper
-        let flowPluginBuilder: FlowPluginBuilder?
+        let flowPluginBuilders: [AgentKind: FlowPluginBuilder]
         let places: AgentPlaces
         let childStarts: EngineChildStarts
         let agentCopies: AgentCopyFiller
@@ -57,7 +57,18 @@ extension HostEngine {
             )
             self.preferences = preferences
             flows = FlowsKeeper(folder: given.role.keepsFlows ? given.storage.folder : nil, log: platform.log)
-            flowPluginBuilder = given.flowPlugins.map { FlowPluginBuilder(setup: $0, platform: platform) }
+            flowPluginBuilders = Dictionary(
+                uniqueKeysWithValues: given.adapters.all.compactMap { adapter in
+                    guard let setup = given.flowPlugins, let dialect = adapter.agent.flowDialect else { return nil }
+                    let builder = FlowPluginBuilder(
+                        agent: adapter.kind,
+                        dialect: dialect,
+                        setup: setup,
+                        platform: platform
+                    )
+                    return (adapter.kind, builder)
+                }
+            )
             let places = AgentPlaces()
             self.places = places
             childStarts = .kept(
@@ -350,7 +361,7 @@ extension HostEngine {
             }
         )
         if !setups.isEmpty {
-            services += AgentSetupCall.groups.map { AgentSetupGroup(group: $0, setups: setups) }
+            services.append(AgentSetupGroup(group: AgentSetupCall.group, setups: setups))
         }
         if let gitAccess = given.gitAccess { services.append(GitAccessService(access: gitAccess)) }
         services += EngineConnections.services(

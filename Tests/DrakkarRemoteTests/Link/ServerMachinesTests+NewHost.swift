@@ -28,7 +28,7 @@ extension ServerMachinesTests {
             system: "Ubuntu 24.04",
             architecture: "aarch64",
             hostBuild: "0.0.0+2c7ef7f",
-            claudeVersion: "2.1.96",
+            agentVersion: "2.1.96",
             account: "me@example.com",
             hasGitKey: true,
             commits: "Me · me@example.com"

@@ -200,7 +200,9 @@ enum SettingsKey: String, CaseIterable {
                 .scratch,
                 nil,
                 "Permission mode",
-                words: AgentPermissionMode.allCases.flatMap { [$0.label, $0.explanation] } + [SettingsWords.unsafeMode]
+                words: AgentKind.offered.flatMap(\.permissionModes).flatMap { [$0.label, $0.explanation] } + [
+                    SettingsWords.unsafeMode
+                ]
             )
         case .notifyNeedsYou: notice(.needsYou)
         case .notifyFinished: notice(.finished)
@@ -380,11 +382,10 @@ enum SettingsKey: String, CaseIterable {
 
 /// Every searchable row, page by page, in the words the pages show.
 enum SettingsCatalog {
-    /// Every row; the rows of flow lines also take the words of `dialect`.
-    static func entries(flows dialect: any FlowDialect) -> [SettingsEntry] {
+    static func entries(flowAgents: [AgentKind]) -> [SettingsEntry] {
         SettingsKey.allCases.map { key in
             var entry = key.entry
-            if key == .flowLines { entry.words += FlowsPage.lineSearchWords(dialect: dialect) }
+            if key == .flowLines { entry.words += FlowsPage.lineSearchWords(agents: flowAgents) }
             return entry
         } + fixedEntries
     }

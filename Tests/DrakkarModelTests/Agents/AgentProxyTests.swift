@@ -134,16 +134,16 @@ struct AgentProxyTests {
         #expect(proxy.user == "me@corp" && proxy.password == "p:s")
         #expect(proxy.bypass == "corp.example, .internal")
         #expect(proxy.url == "http://me%40corp:p%3As@proxy.example:3128")
-        let http = ClaudeSettingsProxy.proxy(fromEnvironment: ["http_proxy": "https://p.example:8443"])
+        let http = AgentProxy.inEnvironment(["http_proxy": "https://p.example:8443"])
         #expect(http == AgentProxy(address: "https://p.example:8443"))
     }
 
     @Test("Import takes no SOCKS proxy: the next HTTP one when there is one, else none; no env is none")
     func importWithoutSocks() {
-        #expect(ClaudeSettingsProxy.proxy(fromEnvironment: ["ALL_PROXY": "socks5://s:1080"]) == nil)
-        #expect(ClaudeSettingsProxy.proxy(fromEnvironment: ["HTTPS_PROXY": "socks5://s:1080"]) == nil)
+        #expect(AgentProxy.inEnvironment(["ALL_PROXY": "socks5://s:1080"]) == nil)
+        #expect(AgentProxy.inEnvironment(["HTTPS_PROXY": "socks5://s:1080"]) == nil)
         #expect(
-            ClaudeSettingsProxy.proxy(fromEnvironment: ["HTTPS_PROXY": "socks5://s:1", "HTTP_PROXY": "http://h:2"])
+            AgentProxy.inEnvironment(["HTTPS_PROXY": "socks5://s:1", "HTTP_PROXY": "http://h:2"])
                 == AgentProxy(address: "http://h:2")
         )
         #expect(ClaudeSettingsProxy.proxy(fromSettings: Data(#"{"model":"opus"}"#.utf8)) == nil)

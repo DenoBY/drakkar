@@ -24,7 +24,10 @@ struct ServerReaddedPanesTests {
         let server = PlaceStoresTests.Server(workspaces: [])
         let harness = Harness(
             writeHookSettings: { _ in
-                HookFiles(settings: URL(filePath: "/hooks.json"), cleanSettings: URL(filePath: "/hooks-clean.json"))
+                ClaudeLaunchFiles(
+                    settings: URL(filePath: "/hooks.json"),
+                    cleanSettings: URL(filePath: "/hooks-clean.json")
+                )
             },
             supportFolder: URL(filePath: "/support/", directoryHint: .isDirectory),
             servers: server.parts

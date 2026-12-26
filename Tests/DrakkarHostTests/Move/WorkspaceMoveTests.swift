@@ -565,7 +565,7 @@ struct WorkspaceMoveTests {
             let source = FakeClaude("2.1.330")
             let target = FakeClaude("2.1.300")
             let steps = Mutex<[MoveProgress]>([])
-            let version = try #require(ClaudeVersion("2.1.330"))
+            let version = try #require(AgentVersion("2.1.330"))
             _ = try await WorkspaceMove(
                 source: mac.client,
                 target: server.client,
@@ -585,7 +585,7 @@ struct WorkspaceMoveTests {
             let before = try await MovedState.read(moving.workspace, on: mac)
             let place = try await moving.place(on: server)
             let target = FakeClaude("2.1.300", failure: .downloadFailed("no route to host"))
-            let version = try #require(ClaudeVersion("2.1.330"))
+            let version = try #require(AgentVersion("2.1.330"))
             await #expect(
                 throws: MoveFailure.agentNotUpdated(version, MoveUpdateFailure(.downloadFailed("no route to host")))
             ) {

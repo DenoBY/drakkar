@@ -11,7 +11,8 @@ enum ThisMacEngine {
         environment: LaunchEnvironment,
         settingsStore: FileSettingsStore,
         keepAwake: Bool,
-        connections: ConnectionServices
+        connections: ConnectionServices,
+        agents: [AgentKind: any AgentParts]
     ) -> (host: LocalHost, hooks: EngineHooks) {
         let folder = environment.folder
         return make(
@@ -19,7 +20,7 @@ enum ThisMacEngine {
             build: AppBuild.build,
             trash: environment.gitTrash,
             storage: ThisMacHost.storage(in: folder),
-            claude: environment.claudeFolders,
+            adapters: HostAgentAdapters(agents.values.map(\.hostAdapter)),
             home: environment.home,
             parts: MacEngineParts(
                 languageServers: languageServerSetup(environment.languageServerLocator),
@@ -35,13 +36,12 @@ enum ThisMacEngine {
                     banners: { _ in },
                     settings: { [settingsStore] in await settingsStore.load() },
                     proxyKeychain: environment.proxyKeychain.refusingDialogs(),
-                    headlessClaude: environment.headlessClaude
+                    agents: agents
                 ),
                 ask: MacAskParts.make(
                     settings: { [settingsStore] in await settingsStore.load() },
                     proxyKeychain: environment.proxyKeychain.refusingDialogs(),
-                    claude: environment.claudeFolders,
-                    headlessClaude: environment.headlessClaude
+                    agents: agents
                 ),
                 flowPlugins: flowPluginSetup(in: folder.url),
                 // The ids of the lines and sets its windows' agents add, as the windows name them.
@@ -60,7 +60,7 @@ enum ThisMacEngine {
     ///   - trash: Where the host's git moves what a conflict's choice removes: the Finder's Trash, or a
     ///     scenario's own.
     ///   - storage: Where the host keeps the projects' backlogs, Review's notes and preferences.
-    ///   - claude: The folder of Claude Code whose sessions and running processes the host reads.
+    ///   - adapters: The agents, whose sessions and running processes the host reads.
     ///   - home: The home folder the agents' rules of where their copies live start from.
     ///   - parts: What this Mac has beyond every host.
     ///   - keepAwake: The user's setting: keep this Mac awake while its agents and automation runs work.
@@ -70,7 +70,7 @@ enum ThisMacEngine {
         build: String = AppBuild.build,
         trash: @escaping DarwinPlatform.Trash,
         storage: HostStorage,
-        claude: ClaudeFolders,
+        adapters: HostAgentAdapters,
         home: URL,
         parts: MacEngineParts,
         keepAwake: Bool = false
@@ -80,7 +80,7 @@ enum ThisMacEngine {
             identity: identity,
             platform: DarwinPlatform(processes: SystemProcessRunner(), trash: trash, lid: MacLidState()),
             storage: storage,
-            adapters: HostAgentAdapters([ClaudeHostAdapter(folders: claude)]),
+            adapters: adapters,
             home: home,
             parts: parts,
             keepAwake: keepAwake
@@ -97,7 +97,7 @@ enum ThisMacEngine {
     /// Where this Mac's agents' flow plugins are built: in the data folder `folder`, the projects' folders named by the
     /// app's FlowSlug, as its windows name them.
     static func flowPluginSetup(in folder: URL) -> FlowPluginSetup {
-        FlowPluginSetup(root: ClaudeFlowPlugin.root(in: folder), name: ClaudeFlowPlugins.folderName)
+        FlowPluginSetup(folder: folder, name: MacFlowPlugins.folderName)
     }
 
     /// Where this Mac's host finds the editors' language servers: the user's shell `PATH` and the folders a Dock

@@ -138,12 +138,12 @@ extension AgentRuns {
             }
             return
         }
-        var pluginFolders: [URL] = []
+        var flowFolders: [URL] = []
         var secrets: [String: String] = [:]
         await startAgent(in: pane, start: start) {
             guard let owner = self.delegate?.owner(of: pane)?.0 else { return false }
             let root = owner.project.root
-            pluginFolders = await self.flows.preparePluginFolders(forProject: root)
+            flowFolders = await self.flows.preparePluginFolders(forProject: root, of: pane.kind)
             // A workspace's agent is its project's: bindings name the project it belongs to.
             let project = (owner.owner ?? owner).project.root.path(percentEncoded: false)
             secrets = await self.connections.agentEnvironment(for: .project(project))
@@ -154,7 +154,7 @@ extension AgentRuns {
                 place: AgentLaunchPlace(
                     directory: pane.directory,
                     additionalDirectories: project.worktrees.additionalDirectories(of: tab),
-                    pluginFolders: pluginFolders,
+                    flowFolders: flowFolders,
                     secrets: secrets
                 ),
                 environment: project.worktrees.workspaceEnvironment(of: tab)
@@ -269,7 +269,8 @@ extension AgentRuns {
                     environment: launch.environment.merging(environment) { _, own in own },
                     size: TerminalSize(grid: pane.terminalGrid),
                     placement: placement,
-                    withPrompt: pane.startsWithPrompt
+                    withPrompt: pane.startsWithPrompt,
+                    liveSourceAddress: launch.liveSourceAddress
                 )
             )
         } catch {

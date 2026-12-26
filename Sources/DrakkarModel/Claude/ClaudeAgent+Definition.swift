@@ -11,7 +11,9 @@ extension ClaudeAgent {
     /// session its marker: the shim would take every run for a nested one and skip the hooks.
     package static let shellCommand = ShellCommand(
         name: "claude",
-        emptiedVariables: [DrakkarEnvironment.agentID, ClaudeCommandLine.insideClaude]
+        agent: .claude,
+        emptiedVariables: [DrakkarEnvironment.agentID, ClaudeCommandLine.insideClaude],
+        flowPluginsVariable: ShellVariables.flowPlugins
     )
 
     package var kind: AgentKind { .claude }
@@ -25,6 +27,15 @@ extension ClaudeAgent {
     package var sessionVariables: SessionVariables { Self.sessionVariables }
     package var flowDialect: (any FlowDialect)? { ClaudeFlowDialect() }
     package var timings: AgentTimings { .claude }
+    package var permissionModes: [AgentPermissionMode] { ClaudePermissionMode.allCases.map(\.mode) }
+    package var models: [AgentModel] {
+        [
+            AgentModel(id: "opus", label: "Opus"), AgentModel(id: "sonnet", label: "Sonnet"),
+            AgentModel(id: "haiku", label: "Haiku"),
+        ]
+    }
+    package var newAutomationModel: String? { "sonnet" }
+    package var proxyProbe: AgentProxyProbe { .claude }
     package var shellCommand: ShellCommand? { Self.shellCommand }
     package var sessionMessageTool: String? { "SendMessage" }
 

@@ -32,9 +32,8 @@ struct ServerWiring {
     /// - Parameters:
     ///   - store: The app's store; its ``MachineStore`` keeps the servers.
     ///   - build: This build, the one the servers' hosts run.
-    ///   - environment: The launch: its data folder keeps the machine list and names the private folder; its Claude
-    ///     Code folder gives a setup the instructions.
-    ///   - thisMacClaude: The claude this Mac's agents start, which a server's is compared with.
+    ///   - environment: The launch: its data folder keeps the machine list and names the private folder.
+    ///   - agents: This Mac's, whose one of a server gives a setup its version, instructions and settings.
     ///   - git: This Mac's git, which reads the projects' origins.
     ///   - show: Shows a card of the machine screens.
     /// - Returns: The machine list; `nil` when ssh has no private folder to work in.
@@ -42,7 +41,7 @@ struct ServerWiring {
         store: AppStore,
         build: String,
         environment: LaunchEnvironment,
-        thisMacClaude: ThisMacClaude,
+        agents: [AgentKind: any AgentParts],
         git: HostGitClient,
         show: @escaping (MachineCardForm) -> any MachineCardShown
     ) -> ServerWiring? {
@@ -62,13 +61,16 @@ struct ServerWiring {
             return nil
         }
         let binaries = HostBinaries(folder: Bundle.main.resourceURL?.path(percentEncoded: false) ?? "", build: build)
+        guard let claude = agents[.serverAgent] as? ClaudeParts else {
+            log.error("No servers this run: this Mac has no agent to set them up with")
+            return nil
+        }
         let facts = MacSetupFacts(home: environment.home) { @MainActor [weak store] in
-            thisMacClaude.installation(
-                configuredPath: store?.settings.agentPaths[.claude],
+            claude.program.installation(
+                configuredPath: store?.settings.agentPaths[.serverAgent],
                 proxy: store?.agentProxy?.macProxy
             )
         }
-        let claude = environment.claudeFolders
         let places = PlaceSheets(app: store) {
             switch NSApp.keyWindow?.windowController {
             case is SettingsWindowController: .settings
@@ -103,8 +105,8 @@ struct ServerWiring {
                 let known = await store?.serverPlaces.projectsWithOrigins() ?? []
                 return MacSide(
                     claudeVersion: await facts.claudeVersion(),
-                    instructions: { try await claude.instructionFiles() },
-                    settings: { try await claude.settings() },
+                    instructions: { try await claude.folders.instructionFiles() },
+                    settings: { try await claude.folders.settings() },
                     giveProxy: giveProxy,
                     origins: GitHostings.origins(of: known),
                     projects: places.setupChoices(of: known),

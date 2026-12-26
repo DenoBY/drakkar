@@ -23,6 +23,11 @@ struct ClaudeHookReader: AgentHookReader {
         [UInt8](ClaudeContextOutput.json(context, at: moment))
     }
 
+    /// `systemMessage` is shown to the user and decides nothing.
+    static func noticeOutput(_ text: String) -> [UInt8]? {
+        (try? JSONEncoder().encode(["systemMessage": text])).map { [UInt8]($0) }
+    }
+
     mutating func event(from hook: ParsedHook, at now: Date) -> AgentEvent? {
         guard var input = hook.input as? ClaudeHookEvent else { return nil }
         input.receivedAt = now

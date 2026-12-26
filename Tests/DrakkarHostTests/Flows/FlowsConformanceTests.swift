@@ -112,7 +112,7 @@ extension HostSuites.HostConformanceTests {
             let later = self.client(of: host)
             try await later.connect(over: try await host.connect())
             let path = project.path(percentEncoded: false)
-            let plugins = try await HostFlows(client: later).plugins(roots: [path])[path] ?? []
+            let plugins = try await HostFlows(client: later).plugins(roots: [path])[path]?[.claude] ?? []
             #expect(plugins.count == 1)
             let built = try #require(plugins.first)
             #expect(built.deletingLastPathComponent().lastPathComponent == "built")
@@ -123,16 +123,19 @@ extension HostSuites.HostConformanceTests {
 
     /// The plugin folder the host's agents in `project` load: in this Mac's data folder, or this server's `support/`.
     private func pluginFolder(of project: URL, on host: any HostUnderTest) async throws -> URL {
-        let key = ClaudeFlowPlugin.projectKey(
+        let key = FlowPluginLayout.projectKey(
             for: URL(filePath: PathKey.normalized(project), directoryHint: .isDirectory)
         )
         switch host {
         case let local as InProcessHost:
             let root = try #require(local.flowPlugins)
-            return root.appending(path: "projects/\(key)", directoryHint: .isDirectory)
+            return FlowPluginLayout.root(of: .claude, in: root).appending(
+                path: "projects/\(key)",
+                directoryHint: .isDirectory
+            )
         case let linux as FreshLinuxHost:
             let support = try await linux.home.run("printf '%s' \(linux.home.machineFolder)/support").output
-            return ClaudeFlowPlugin.root(in: URL(filePath: support, directoryHint: .isDirectory))
+            return FlowPluginLayout.root(of: .claude, in: URL(filePath: support, directoryHint: .isDirectory))
                 .appending(path: "projects/\(key)", directoryHint: .isDirectory)
         default:
             throw FixtureError(description: "No plugins on \(host)")

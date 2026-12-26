@@ -80,7 +80,7 @@ enum HostKind: Hashable, Sendable, CustomStringConvertible {
             defer { try? FileManager.default.removeItem(at: support) }
             let host = InProcessHost(
                 claude: ClaudeFolders(root: claude),
-                flowPlugins: ClaudeFlowPlugin.root(in: support)
+                flowPlugins: support
             )
             try await body(host, claude)
         case .linuxStdio(let name):
@@ -193,7 +193,7 @@ struct InProcessHost: HostUnderTest {
                 connections: book ?? MemoryConnectionsBook(),
                 automations: automations,
                 ask: ask,
-                flowPlugins: flowPlugins.map { FlowPluginSetup(root: $0) } ?? .ofItsOwn,
+                flowPlugins: flowPlugins.map { FlowPluginSetup(folder: $0) } ?? .ofItsOwn,
                 seams: seams
             )
         case .server:
@@ -206,7 +206,7 @@ struct InProcessHost: HostUnderTest {
                 connections: connections ?? ConnectionStore(folder: nil, log: DrakkarLog.silent),
                 automations: automations,
                 ask: ask,
-                flowPlugins: flowPlugins.map { FlowPluginSetup(root: $0) } ?? .ofItsOwn,
+                flowPlugins: flowPlugins.map { FlowPluginSetup(folder: $0) } ?? .ofItsOwn,
                 seams: seams
             )
         case .scheduler:

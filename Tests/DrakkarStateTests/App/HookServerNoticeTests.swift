@@ -78,7 +78,7 @@ struct HookServerNoticeTests {
             hookServer: server,
             writeHookSettings: { endpoint in
                 written.urls.withLock { $0.append(endpoint.url) }
-                return HookFiles(settings: URL(filePath: "/hooks.json"))
+                return ClaudeLaunchFiles(settings: URL(filePath: "/hooks.json"))
             }
         )
     }
@@ -90,7 +90,7 @@ struct HookServerNoticeTests {
 
     #if DEBUG
         private func harness(
-            writingClaude: @escaping @Sendable (HookEndpoint) throws -> HookFiles,
+            writingClaude: @escaping @Sendable (HookEndpoint) throws -> ClaudeLaunchFiles,
             writingFake: @escaping @Sendable (HookEndpoint) throws -> Void
         ) -> Harness {
             Harness(
@@ -110,7 +110,7 @@ struct HookServerNoticeTests {
         @Test("An agent whose files cannot be written does not start; the others start and report")
         func oneAgentsFilesNotWritten() async throws {
             let harness = harness(
-                writingClaude: { _ in HookFiles(settings: URL(filePath: "/hooks.json")) },
+                writingClaude: { _ in ClaudeLaunchFiles(settings: URL(filePath: "/hooks.json")) },
                 writingFake: { _ in throw CocoaError(.fileWriteNoPermission) }
             )
             let project = await harness.open()
@@ -129,7 +129,7 @@ struct HookServerNoticeTests {
                         $0 += 1; return $0
                     }
                     guard count == 1 else { throw CocoaError(.fileWriteNoPermission) }
-                    return HookFiles(settings: URL(filePath: "/hooks.json"))
+                    return ClaudeLaunchFiles(settings: URL(filePath: "/hooks.json"))
                 },
                 writingFake: { _ in }
             )

@@ -11,25 +11,20 @@ enum MacAskParts {
     /// - Parameters:
     ///   - settings: The user's settings, read afresh.
     ///   - proxyKeychain: The passwords of the proxies, for This Mac's that a question's agent starts with.
-    ///   - claude: Claude Code's folder this Mac's host reads sessions from, whose transcripts of a copy a question's
-    ///     agent reads.
-    ///   - headlessClaude: How a question finds its claude.
+    ///   - agents: The agents that answer.
     /// - Returns: The parts, for the engine's `ask`.
     static func make(
         settings: @escaping @Sendable () async -> Settings,
         proxyKeychain: any KeychainStore,
-        claude: ClaudeFolders,
-        headlessClaude: HeadlessClaude
+        agents: [AgentKind: any AgentParts]
     ) -> AskParts {
         let processes = SystemProcessRunner()
         return AskParts(
-            agents: [
-                .claude: headlessClaude.runner(
-                    processes,
-                    proxy: { await MacAgentProxy.proxy(settings: settings(), keychain: proxyKeychain) },
-                    sessionFolders: claude
-                )
-            ],
+            agents: agents.mapValues { parts in
+                parts.askRunner(processes) {
+                    await MacAgentProxy.proxy(settings: settings(), keychain: proxyKeychain)
+                }
+            },
             environment: { SessionEnvironment.current },
             agentPrograms: { await settings().agentPaths }
         )

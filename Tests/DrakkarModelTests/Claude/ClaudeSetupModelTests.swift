@@ -85,7 +85,7 @@ struct ClaudeSettingsTransferTests {
         ]
         let carried = ClaudeSettingsTransfer.carried(from: agent.merging(interface) { mine, _ in mine })
         #expect(carried.settings == agent)
-        #expect(carried.skipped == interface.keys.sorted().map { ClaudeSettingsSkip(key: $0, reason: .macOnly) })
+        #expect(carried.skipped == interface.keys.sorted().map { AgentSettingsSkip(key: $0, reason: .macOnly) })
     }
 
     @Test("Of env the agent's own switches go; sign-in, provider, AWS, secrets and Mac paths stay, a proxy unlisted")
@@ -135,8 +135,8 @@ struct ClaudeSettingsTransferTests {
         #expect(carried.settings["permissions"] == ["deny": ["Read(./.env)"]])
         #expect(
             carried.skipped == [
-                ClaudeSettingsSkip(key: "permissions.deny", reason: .macPath),
-                ClaudeSettingsSkip(key: "sandbox", reason: .macPath),
+                AgentSettingsSkip(key: "permissions.deny", reason: .macPath),
+                AgentSettingsSkip(key: "sandbox", reason: .macPath),
             ]
         )
     }
@@ -170,13 +170,13 @@ func instructionPaths() {
 
 @Test("Versions read plain or as claude --version prints them and order by their numbers")
 func claudeVersions() throws {
-    let printed = try #require(ClaudeVersion("2.1.319 (Claude Code)"))
+    let printed = try #require(AgentVersion("2.1.319 (Claude Code)"))
     #expect(printed.description == "2.1.319")
-    #expect(try #require(ClaudeVersion("2.1.9")) < printed)
-    #expect(try #require(ClaudeVersion("2.1.319")) < #require(ClaudeVersion("2.1.319.1")))
-    #expect(try #require(ClaudeVersion("10.0.0")) > printed)
+    #expect(try #require(AgentVersion("2.1.9")) < printed)
+    #expect(try #require(AgentVersion("2.1.319")) < #require(AgentVersion("2.1.319.1")))
+    #expect(try #require(AgentVersion("10.0.0")) > printed)
     for text in ["", "latest", "2", "2.x.1", "-1.2", "2.1.3.4.5", "1..2"] {
-        #expect(ClaudeVersion(text) == nil, "\(text)")
+        #expect(AgentVersion(text) == nil, "\(text)")
     }
     #expect(ClaudeReleaseManifest.linuxPlatform(arch: "aarch64", musl: false) == "linux-arm64")
     #expect(ClaudeReleaseManifest.linuxPlatform(arch: "x86_64", musl: true) == "linux-x64-musl")

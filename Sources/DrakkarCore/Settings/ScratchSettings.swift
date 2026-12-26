@@ -10,13 +10,13 @@ package struct ScratchSettings: Sendable, Hashable, Codable {
     /// folder.
     package var folder: String?
     /// The mode every start of the agent takes, resumed sessions included.
-    package var permissionMode = AgentPermissionMode.manual
+    package var permissionMode = AgentPermissionMode.Name.manual
 
     private enum CodingKeys: String, CodingKey {
         case folder, permissionMode
     }
 
-    package init(folder: String? = nil, permissionMode: AgentPermissionMode = .manual) {
+    package init(folder: String? = nil, permissionMode: AgentPermissionMode.Name = .manual) {
         self.folder = folder
         self.permissionMode = permissionMode
     }
@@ -25,6 +25,8 @@ package struct ScratchSettings: Sendable, Hashable, Codable {
     package init(from decoder: any Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         folder = (try? values.decodeIfPresent(String.self, forKey: .folder)) ?? nil
-        permissionMode = (try? values.decodeIfPresent(AgentPermissionMode.self, forKey: .permissionMode)) ?? .manual
+        let mode = (try? values.decodeIfPresent(AgentPermissionMode.Name.self, forKey: .permissionMode)) ?? .manual
+        let known = AgentDefinitions.known.all.flatMap(\.permissionModes)
+        permissionMode = known.contains { $0.id == mode } ? mode : .manual
     }
 }

@@ -1248,8 +1248,8 @@ struct Harness {
         hostRunLog: Bool = false,
         fileWatcher: any FileWatcher = FakeWatcher(),
         hookServer: any HookServer = FakeHookServer(),
-        writeHookSettings: @escaping @Sendable (HookEndpoint) throws -> HookFiles = { _ in
-            HookFiles(settings: URL(filePath: "/hooks.json"))
+        writeHookSettings: @escaping @Sendable (HookEndpoint) throws -> ClaudeLaunchFiles = { _ in
+            ClaudeLaunchFiles(settings: URL(filePath: "/hooks.json"))
         },
         writeFakeHooks: @escaping @Sendable (HookEndpoint) throws -> Void = { _ in },
         workspaceFiles: (any WorkspaceFileTools)? = nil,

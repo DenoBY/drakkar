@@ -31,7 +31,7 @@ enum OldFlowHooks {
                 .finish,
                 of: line,
                 at: .roleDone,
-                filters: [.init(matcher: "^\(ClaudeFlowPlugin.pluginName):\(done.role)$")],
+                filters: [.init(matcher: "^\(FlowPluginLayout.pluginName):\(done.role)$")],
                 named: name
             )
         case .toolCheck(let check):
@@ -43,7 +43,7 @@ enum OldFlowHooks {
             case .reminder(let text):
                 return finishReminder(text, named: name)
             case .handTo(let role, let message):
-                let subagent = "\(ClaudeFlowPlugin.pluginName):\(role)"
+                let subagent = "\(FlowPluginLayout.pluginName):\(role)"
                 return finishReminder("Hand the work to the \(subagent) subagent: \(message)", named: name)
             }
         case .rawHook(let hook):

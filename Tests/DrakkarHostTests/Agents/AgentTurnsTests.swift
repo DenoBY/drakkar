@@ -297,6 +297,54 @@ struct AgentTurnsTests {
             await client.disconnect()
         }
 
+        @Test("A start that names its own source is followed there until the pane starts again or is forgotten")
+        func liveSourceOfOneStart() async throws {
+            let followed = Mutex<[String: AsyncStream<AgentNotice>.Continuation]>([:])
+            let ended = Mutex<Set<String>>([])
+            let host = InProcessHost(
+                agent: .fake(liveStart: { address, pane in
+                    let (notices, tell) = AsyncStream.makeStream(of: AgentNotice.self)
+                    tell.onTermination = { _ in _ = ended.withLock { $0.insert(address) } }
+                    followed.withLock { $0["\(pane) \(address)"] = tell }
+                    return notices
+                })
+            )
+            let client = try await client(of: host)
+            func start(at address: String?) async throws {
+                _ = try await client.call(
+                    .agentStart,
+                    AgentStartParams(
+                        agent: .fake,
+                        sessionID: nil,
+                        cwd: "/p",
+                        command: ["/bin/fake"],
+                        commandLine: "/bin/fake",
+                        environment: [:],
+                        size: TerminalSize(cols: 80, rows: 24),
+                        placement: AgentPlacement(agentID: "pane-1", workspace: nil),
+                        liveSourceAddress: address
+                    )
+                )
+            }
+
+            try await start(at: "/one.sock")
+            let event = AgentEvent(
+                agent: .fake,
+                paneID: "pane-1",
+                sessionID: "s1",
+                receivedAt: Date(),
+                kind: .sessionStarted(reason: .startup, title: nil)
+            )
+            try #require(followed.withLock { $0["pane-1 /one.sock"] }).yield(.event(event))
+            #expect(await eventually { await host.engine.turn(ofAgent: "pane-1")?.sessionID == "s1" })
+
+            try await start(at: "/two.sock")
+            #expect(await eventually { ended.withLock { $0 } == ["/one.sock"] })
+            _ = try await client.call(.agentForget, AgentForgetParams(agentID: "pane-1"))
+            #expect(await eventually { ended.withLock { $0 } == ["/one.sock", "/two.sock"] })
+            await client.disconnect()
+        }
+
         @Test("The limits of one agent's account say nothing of another's")
         func limitsOfEachAgent() async {
             let host = InProcessHost(agent: .fake)

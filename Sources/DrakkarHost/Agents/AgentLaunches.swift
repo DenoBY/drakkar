@@ -22,7 +22,7 @@ struct AgentLaunches: Sendable {
     ///   its settings, which would bring the agent the regular ones, a Scratch folder the disk did not make, and
     ///   settings that could not be written for a new proxy.
     func terminal(for params: AgentRunParams, on engine: isolated some AgentLaunchEngine) async throws(HostError)
-        -> TerminalOpenParams
+        -> AgentTerminal
     {
         guard let launched = adapters[params.agent], let setup = launched.setup,
             await files.has(params.agent)
@@ -39,24 +39,24 @@ struct AgentLaunches: Sendable {
                     agent: launched.agent,
                     program: program,
                     files: written,
-                    pluginFolders: [],
+                    flowFolders: [],
                     environment: setup.agentEnvironment(),
                     sessionByWorkspaceID: false
                 )
             )
         }
-        var pluginFolders: [String] = []
+        var flowFolders: [String] = []
         var bound: ConnectionTarget?
         var scratchFolder: String?
         if case .clean = params.profile {
-            guard written.cleanSettings != nil else { throw .internal }
+            guard written.allowCleanStart else { throw .internal }
             let scratch = ScratchFolder(url: setup.scratch)
             if params.placement.workspace == nil, try scratch.make(for: params.cwd) {
                 bound = .scratch
                 scratchFolder = scratch.path
             }
         } else if let project = params.placement.workspace?.project {
-            pluginFolders = await engine.flowPluginFolders(ofProject: project)
+            flowFolders = await engine.flowPluginFolders(ofProject: project, agent: params.agent)
             bound = .project(project)
         }
         // The plain secrets bound to its project, every one for Scratch, under everything the launch sets itself.
@@ -68,7 +68,7 @@ struct AgentLaunches: Sendable {
                 agent: launched.agent,
                 program: program,
                 files: written,
-                pluginFolders: pluginFolders,
+                flowFolders: flowFolders,
                 environment: secrets.filter { !$0.key.hasPrefix("DRAKKAR_") }
                     .merging(setup.agentEnvironment()) { _, setup in setup },
                 sessionByWorkspaceID: Self.liesByWorkspaceID(params, setup: setup)
@@ -82,9 +82,9 @@ struct AgentLaunches: Sendable {
         for params: AgentRunParams,
         item: UUID,
         parts: HostAgentLaunch.Parts
-    ) async throws(HostError) -> TerminalOpenParams {
+    ) async throws(HostError) -> AgentTerminal {
         // Its settings only report its status: without them it would get the regular ones.
-        guard parts.files.cleanSettings != nil else { throw .internal }
+        guard parts.files.allowCleanStart else { throw .internal }
         var parts = parts
         parts.automationSession = try await sessions.launch(
             item: item,

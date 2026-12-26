@@ -48,8 +48,8 @@ struct ServerMachinesTests {
     let seen = Seen()
 
     init() async throws {
-        try await host.answer("agentSetup.auth.status", with: ClaudeAuthStatus(method: .account, signedIn: true))
-        try await host.answer("agentSetup.status", with: ClaudeSetupStatus(installed: []))
+        try await host.answer("agentSetup.auth.status", with: AgentAuthStatus(method: .account, signedIn: true))
+        try await host.answer("agentSetup.status", with: AgentSetupStatus(installed: []))
     }
 
     func machines(
@@ -240,7 +240,7 @@ struct ServerMachinesTests {
             system: "Ubuntu 24.04.5 LTS",
             architecture: "x86_64",
             hostBuild: "0.1.0 (1842)",
-            claudeVersion: "2.1.96",
+            agentVersion: "2.1.96",
             account: "me@example.com",
             hasGitKey: true,
             commits: "Novak.J · deno@example.com"

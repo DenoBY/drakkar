@@ -39,10 +39,8 @@ package final class FlowsStore {
     @ObservationIgnored package let deletions = FlowDeletions()
 
     @ObservationIgnored weak var app: (any FlowsApp)?
-    /// How the default agent loads flows, whose own folder the page adds subagents and hooks to.
-    @ObservationIgnored package let dialect: any FlowDialect
     /// The agents a flow may have a folder for.
-    @ObservationIgnored let agents: [AgentKind]
+    @ObservationIgnored package let agents: [AgentKind]
     /// The words no flow name may start with: those every agent reserves in its plugins.
     @ObservationIgnored package let reservedNames: [String]
     /// What every agent runs by itself as it loads a skill's text, which approvals ask Allow for.
@@ -68,23 +66,17 @@ package final class FlowsStore {
     /// - Parameters:
     ///   - store: The flows on disk; `nil` leaves the store empty and every change refused.
     ///   - plugins: Where this Mac's host builds the plugins; `nil` gives projects no plugin folder.
-    ///   - dialect: How the default agent runs flows.
-    ///   - agents: The agents a flow may have a folder for; `nil` takes that of `dialect`.
-    ///   - reservedNames: The words no flow name may start with; `nil` takes those of `dialect`.
-    ///   - loading: What every agent runs by itself as it loads a skill's text; `nil` takes what
-    ///     `dialect` reads.
+    ///   - definitions: The agents, for what they reserve and run as they load a flow.
+    ///   - agents: The agents a flow may have a folder for; `nil` takes those of `definitions` that run flows.
     init(
         store: (any FlowStore)?,
         plugins: (any FlowPlugins)?,
-        dialect: any FlowDialect,
-        agents: [AgentKind]? = nil,
-        reservedNames: [String]? = nil,
-        loading: (any FlowLoadCommands)? = nil
+        definitions: AgentDefinitions,
+        agents: [AgentKind]? = nil
     ) {
-        self.dialect = dialect
-        self.agents = agents ?? [dialect.agent]
-        self.reservedNames = reservedNames ?? dialect.reservedNames
-        self.loading = loading ?? dialect
+        self.agents = agents ?? definitions.flowAgents
+        reservedNames = definitions.reservedFlowNames
+        loading = definitions.flowLoadCommands
         self.store = store
         self.plugins = plugins
         deletions.flows = self
@@ -438,39 +430,42 @@ package final class FlowsStore {
 
     // MARK: - Agent
 
-    /// The folders of the flow plugins of the project at `root`, ready for the agent to load.
+    /// The folders of the flow plugins of the project at `root`, ready for `agent` to load.
     ///
     /// This Mac's host builds them on each call, as a server's does on each start: a built folder changed in place since
     /// its Allow is written anew. The session keeps them while the flow changes.
     ///
     /// - Returns: None without flows, or when they could not be written.
-    func preparePluginFolders(forProject root: URL) async -> [URL] {
+    func preparePluginFolders(forProject root: URL, of agent: AgentKind) async -> [URL] {
         // The session's start reads its Always rules from this Mac's host's copy of the flows.
         await sentToThisMac()
         guard isLoaded, plugins != nil, let client = app?.machines.thisMac.client else { return [] }
         let key = PathKey.normalized(root)
         askedRoots[key] = root
         do {
-            let folders = try await HostFlows(client: client).plugins(roots: [key])[key] ?? []
+            let folders = try await HostFlows(client: client).plugins(roots: [key])[key] ?? [:]
             if folders.isEmpty { linkedRoots.remove(key) } else { linkedRoots.insert(key) }
-            return folders
+            return folders[agent] ?? []
         } catch {
             Self.log.error("This Mac's host did not build the plugins of a start", error: error)
             return []
         }
     }
 
-    /// The folder of flow plugins of the project at `root` for a shell pane, without waiting.
+    /// The folder of flow plugins of the project at `root` of each agent, for a shell pane, without waiting.
     ///
     /// The shim passes the plugins it links to an agent typed later; it is linked in the background.
-    func pluginFolder(forProject root: URL) -> URL? {
-        guard let plugins, store != nil else { return nil }
+    func pluginFolders(forProject root: URL) -> [AgentKind: URL] {
+        guard let plugins, store != nil else { return [:] }
         let key = PathKey.normalized(root)
         if askedRoots[key] == nil || !linkedRoots.contains(key) {
             askedRoots[key] = root
             scheduleSync()
         }
-        return plugins.projectFolder(forProject: Self.folderURL(key))
+        let project = Self.folderURL(key)
+        return Dictionary(
+            uniqueKeysWithValues: agents.map { ($0, plugins.projectFolder(forProject: project, of: $0)) }
+        )
     }
 
     // MARK: - Runnable

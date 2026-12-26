@@ -17,8 +17,8 @@ struct ServerSetterTests {
     let remote: RemoteHostClient
 
     nonisolated static let instructions = [
-        ClaudeInstructionFile(path: "CLAUDE.md", sha256: "new", executable: false, content: Data("Be brief.".utf8)),
-        ClaudeInstructionFile(path: "agents/a.md", sha256: "same", executable: false, content: Data("a".utf8)),
+        AgentInstructionFile(path: "CLAUDE.md", sha256: "new", executable: false, content: Data("Be brief.".utf8)),
+        AgentInstructionFile(path: "agents/a.md", sha256: "same", executable: false, content: Data("a".utf8)),
     ]
 
     init() async throws {
@@ -43,23 +43,23 @@ struct ServerSetterTests {
             systemEvents: TestSystemEvents(),
             configuration: configuration
         )
-        let version = try #require(ClaudeVersion("2.1.90"))
-        try await host.answer("agentSetup.status", with: ClaudeSetupStatus(installed: [version]))
+        let version = try #require(AgentVersion("2.1.90"))
+        try await host.answer("agentSetup.status", with: AgentSetupStatus(installed: [version]))
         try await host.answer(
             "agentSetup.auth.status",
-            with: ClaudeAuthStatus(method: .none, signedIn: false),
-            ClaudeAuthStatus(method: .oauthToken, signedIn: true)
+            with: AgentAuthStatus(method: .none, signedIn: false),
+            AgentAuthStatus(method: .oauthToken, signedIn: true)
         )
         try await host.answer("agentSetup.auth.setToken", with: Empty())
         try await host.answer(
             "agentSetup.instructions.list",
-            with: ClaudeInstructionsList(files: ["agents/a.md": "same"])
+            with: AgentInstructionsList(files: ["agents/a.md": "same"])
         )
         try await host.answer(
             "agentSetup.instructions.sync",
-            with: ClaudeInstructionsSyncResult(written: 1, removed: 0, missing: [], refused: [])
+            with: AgentInstructionsSyncResult(written: 1, removed: 0, missing: [], refused: [])
         )
-        try await host.answer("agentSetup.settings.sync", with: ClaudeSettingsSyncResult(skipped: []))
+        try await host.answer("agentSetup.settings.sync", with: AgentSettingsSyncResult(skipped: []))
         try await host.answer("agentSetup.proxy.set", with: Empty())
         try await host.answer(
             "gitAccess.status",
@@ -79,7 +79,7 @@ struct ServerSetterTests {
             keyFile: nil
         )
         let mac = MacSide(
-            claudeVersion: ClaudeVersion("2.1.90"),
+            claudeVersion: AgentVersion("2.1.90"),
             instructions: { Self.instructions },
             settings: { .object(["model": .string("opus"), "hooks": .object([:])]) },
             giveProxy: { name, client in
@@ -194,9 +194,9 @@ struct ServerSetterTests {
     func keepsTheSettingsLeftOnTheMac() async throws {
         try await host.answer(
             "agentSetup.settings.sync",
-            with: ClaudeSettingsSyncResult(skipped: [
-                ClaudeSettingsSkip(key: "hooks", reason: .macProgram),
-                ClaudeSettingsSkip(key: "model", reason: .macOnly),
+            with: AgentSettingsSyncResult(skipped: [
+                AgentSettingsSkip(key: "hooks", reason: .macProgram),
+                AgentSettingsSkip(key: "model", reason: .macOnly),
             ])
         )
         let setter = try setter()
@@ -205,8 +205,8 @@ struct ServerSetterTests {
         #expect(await eventually { model.isInstalled })
         #expect(
             setter.settingsLeft == [
-                ClaudeSettingsSkip(key: "hooks", reason: .macProgram),
-                ClaudeSettingsSkip(key: "model", reason: .macOnly),
+                AgentSettingsSkip(key: "hooks", reason: .macProgram),
+                AgentSettingsSkip(key: "model", reason: .macOnly),
             ]
         )
         await remote.stop()

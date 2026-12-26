@@ -38,7 +38,7 @@ package protocol AgentAdapter: Sendable {
     /// - Parameter session: What the session gets.
     /// - Returns: The files for ``AgentLaunchProfile/automationSession(tools:files:model:)``.
     /// - Throws: ``AgentHeadlessRefusal``.
-    func writeSessionFiles(_ session: AgentSessionRequest) async throws(AgentHeadlessRefusal) -> AgentSessionFiles
+    func writeSessionFiles(_ session: AgentSessionRequest) async throws(AgentHeadlessRefusal) -> AgentOwnValue
 }
 
 extension AgentAdapter {
@@ -47,7 +47,7 @@ extension AgentAdapter {
 
     /// An agent with no runs without a terminal has none to go on from.
     package func writeSessionFiles(_ session: AgentSessionRequest) async throws(AgentHeadlessRefusal)
-        -> AgentSessionFiles
+        -> AgentOwnValue
     {
         throw AgentHeadlessRefusal(
             cause: .filesNotWritten,
@@ -64,20 +64,17 @@ package struct AgentAdapterSet: Sendable {
     package let defaultAgent: any AgentAdapter
     /// The agents the adapters run, as the Mac and a server's host both describe them.
     package let agents: AgentDefinitions
-    /// The default agent's flow dialect, whose words Settings › Flows speaks.
-    package let flowDialect: any FlowDialect
 
     /// Makes the set; a later adapter of the same kind replaces an earlier one.
     ///
-    /// - Precondition: `adapters` holds the adapter of ``AgentKind/defaultAgent``, whose agent runs flows.
+    /// - Precondition: `adapters` holds the adapter of ``AgentKind/defaultAgent``.
     package init(_ adapters: [any AgentAdapter]) {
         let byKind = Dictionary(adapters.map { ($0.kind, $0) }) { _, later in later }
-        guard let defaultAgent = byKind[.defaultAgent], let flowDialect = defaultAgent.agent.flowDialect else {
-            preconditionFailure("Drakkar runs no agents without the default agent's adapter, which runs flows")
+        guard let defaultAgent = byKind[.defaultAgent] else {
+            preconditionFailure("Drakkar runs no agents without the default agent's adapter")
         }
         self.adapters = byKind
         self.defaultAgent = defaultAgent
-        self.flowDialect = flowDialect
         agents = AgentDefinitions(adapters.map(\.agent))
     }
 
@@ -136,6 +133,7 @@ package struct AgentLaunch: Sendable, Hashable {
     package var environment: [String: String]
     package var workingDirectory: URL
     package var sessionID: String?
+    package var liveSourceAddress: String?
 
     /// The command line for a terminal surface, every word quoted for the shell.
     package var commandLine: String {
@@ -162,12 +160,6 @@ package protocol AgentLauncher: Sendable {
     ) throws(AgentLaunchError) -> AgentLaunch
 }
 
-/// Why an agent cannot be started.
-package enum AgentLaunchError: Error, Sendable, Hashable {
-    /// The settings of a clean start could not be written, and a regular file would bring Drakkar's tools.
-    case cleanSettingsMissing
-}
-
 /// Where an agent starts in a pane and what it may read besides.
 package struct AgentLaunchPlace: Sendable, Hashable {
     /// Working directory; a resumed session must start in the folder it ran in.
@@ -175,8 +167,7 @@ package struct AgentLaunchPlace: Sendable, Hashable {
     /// The projects a workspace of a folder of several left out, which every start, resumes and forks
     /// included, may read.
     package var additionalDirectories: [URL]
-    /// The folders of the project's flow plugins.
-    package var pluginFolders: [URL]
+    package var flowFolders: [URL]
     /// What Drakkar gives the agent.
     package var profile: AgentLaunchProfile
     /// The plain secrets bound to its project, all of them for Scratch, or those turned on for its automation, by
@@ -186,14 +177,14 @@ package struct AgentLaunchPlace: Sendable, Hashable {
     package init(
         directory: URL,
         additionalDirectories: [URL] = [],
-        pluginFolders: [URL] = [],
+        flowFolders: [URL] = [],
         profile: AgentLaunchProfile = .regular,
         secrets: [String: String] = [:]
     ) {
         self.secrets = secrets
         self.directory = directory
         self.additionalDirectories = additionalDirectories
-        self.pluginFolders = pluginFolders
+        self.flowFolders = flowFolders
         self.profile = profile
     }
 }

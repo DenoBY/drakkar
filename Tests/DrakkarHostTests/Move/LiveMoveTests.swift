@@ -47,7 +47,7 @@ struct LiveMoveTests {
 
     @Test("Claude Code is brought to the Mac's version; the agent reads the note, edits by the new path, resumes")
     func move() async throws {
-        let version = try #require(environment["DRAKKAR_LIVE_MOVE_CLAUDE"].flatMap(ClaudeVersion.init))
+        let version = try #require(environment["DRAKKAR_LIVE_MOVE_CLAUDE"].flatMap(AgentVersion.init))
         let binary = try #require(environment["DRAKKAR_LIVE_MOVE_HOST"])
         let home = "/tmp/dmove-" + UUID().uuidString.prefix(8).lowercased()
         let config = "\(home)/.drakkar-host/claude/config"
@@ -78,7 +78,7 @@ struct LiveMoveTests {
 
     /// Moves a workspace with a real session there; `made` is told the workspace's id, whose folder of sessions
     /// the move makes in the signed-in config.
-    private func move(home: String, config: String, version: ClaudeVersion, made: (UUID) -> Void) async throws {
+    private func move(home: String, config: String, version: AgentVersion, made: (UUID) -> Void) async throws {
         // This Mac's host, its Claude Code folder one of the test's own.
         let disk = LocalDisk()
         let macClaude = try disk.makeFolder(named: "drakkar-live-move-claude")

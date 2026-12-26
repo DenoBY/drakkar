@@ -11,7 +11,7 @@ extension FlowsPageTests {
     private static func page(_ store: FakeFlowStore = FakeFlowStore([defaultFlow])) async -> (
         FlowsStore, FlowsPageState
     ) {
-        let flows = FlowsStore(store: store, plugins: nil, dialect: flowDialect)
+        let flows = FlowsStore(store: store, plugins: nil, definitions: .known)
         await flows.start()
         return (flows, FlowsPageState(reservedNames: flowDialect.reservedNames))
     }
