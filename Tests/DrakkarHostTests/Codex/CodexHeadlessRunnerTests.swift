@@ -17,6 +17,7 @@ struct CodexHeadlessRunnerTests {
         #!/bin/sh
         for word in "$@"; do
             [ "$word" = app-server ] || continue
+            [ -z "${FAKE_CODEX_RECORD:-}" ] || : >"$FAKE_CODEX_RECORD/asked"
             [ -n "${FAKE_CODEX_DISTRUSTS:-}" ] && trust=untrusted
             case "$*" in *'hooks.state={"/<session-flags>/x:0:0"={trusted_hash="sha256:h"}}'*) trust=${trust:-trusted} ;; esac
             while read -r line; do
@@ -158,6 +159,54 @@ struct CodexHeadlessRunnerTests {
         #expect(!arguments.contains("hush"))
         let excluded = try #require(arguments.split(separator: "\n").first { $0.hasPrefix("shell_environment_policy") })
         for name in ["HTTPS_PROXY", "https_proxy", "CODEX_API_KEY"] { #expect(excluded.contains("\"\(name)\"")) }
+    }
+
+    private static let gate = #"""
+        {"model":"gate-model","model_provider":"gate","mcp_servers":{"theirs":{"command":"x"}},"model_providers":{
+        "gate":{"name":"Gate","base_url":"http://127.0.0.1:1/v1","env_key":"GATE_API_KEY","auth":null,
+        "http_headers":{"X-Gate":"hush-header"}},"other":{"name":"Other","experimental_bearer_token":"hush-other"}}}
+        """#
+
+    @Test("A provider of the user's own gets its key and headers in variables that commands do not see")
+    func ownProvider() async throws {
+        let fixture = try Fixture()
+        try fixture.temp.write("model_provider = \"gate\"", to: ".codex/config.toml")
+        let variables = ["FAKE_CODEX_CONFIG": Self.gate.replacing("\n", with: ""), "GATE_API_KEY": "hush-key"]
+        _ = try await Self.events(fixture.runner.ask(fixture.question(adding: variables)))
+        let question = (try fixture.recorded("args"), try fixture.recorded("env"))
+        _ = try await Self.events(
+            fixture.runner.runHeadless(fixture.automation(tools: [.shell], adding: variables))
+        )
+        let automation = (try fixture.recorded("args"), try fixture.recorded("env"))
+        for (arguments, environment) in [question, automation] {
+            #expect(arguments.contains(#"model_provider="gate""#) && arguments.contains("--model\ngate-model\n"))
+            #expect(arguments.contains(#""X-Gate"="DRAKKAR_PROVIDER_HEADER_0""#))
+            for word in ["hush", "theirs", "\"other\""] { #expect(!arguments.contains(word), "\(word)") }
+            let excluded = arguments.split(separator: "\n").first { $0.hasPrefix("shell_environment_policy") }
+            for (name, value) in ["GATE_API_KEY": "hush-key", "DRAKKAR_PROVIDER_HEADER_0": "hush-header"] {
+                #expect(environment.contains("\(name)=\(value)\n"))
+                #expect(excluded?.contains("\"\(name)\"") == true)
+            }
+        }
+        let files = try await Self.session(fixture, config: Self.gate.replacing("\n", with: ""), tools: [.shell])
+        #expect(files.options.contains { $0.hasPrefix("shell_environment_policy") && $0.contains("GATE_API_KEY") })
+        #expect(!files.options.joined().contains("hush"))
+    }
+
+    @Test("Codex is asked for a provider only when the user's settings may name one, and must answer then")
+    func providerQuestion() async throws {
+        let fixture = try Fixture()
+        try fixture.temp.write("model = \"theirs\"", to: ".codex/config.toml")
+        _ = try await Self.events(fixture.runner.ask(fixture.question()))
+        #expect(!FileManager.default.fileExists(atPath: fixture.record.appending(path: "asked").path()))
+        #expect(!(try fixture.recorded("args")).contains("--model"))
+        try FileManager.default.removeItem(at: fixture.record.appending(path: "args"))
+        try fixture.temp.write("model_provider = \"gate\"", to: ".codex/config.toml")
+        let refusal = await #expect(throws: AgentHeadlessRefusal.self) {
+            try await Self.events(fixture.runner.ask(fixture.question()))
+        }
+        #expect(refusal?.description.contains("which model provider") == true)
+        #expect(!FileManager.default.fileExists(atPath: fixture.record.appending(path: "args").path()))
     }
 
     @Test("A Codex that waits for a network that is not there is stopped and says so")
