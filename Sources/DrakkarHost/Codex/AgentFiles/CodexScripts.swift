@@ -304,8 +304,10 @@ enum CodexScripts {
                 ;;
             esac
             if answer 4 | grep -q '"name":"\#(questionWindow)"'; then
-              # Else Codex warns of it in every tab.
-              added+=(-c features.\#(questionWindow)=true -c suppress_unstable_features_warning=true)
+              added+=(-c features.\#(questionWindow)=true)
+              # Else Codex warns of it in every tab; of what the user turned on it goes on warning.
+              answer 4 | grep -oE '"stage":"underDevelopment"[^}]*' | grep -q '"enabled":true,"defaultEnabled":false' \
+                || added+=(-c suppress_unstable_features_warning=true)
             fi
             # An option Codex does not know would keep it from starting.
             if [ ${#added[@]} -gt 0 ]; then

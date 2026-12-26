@@ -121,6 +121,7 @@ struct CodexTabTests {
         #expect(!words.contains("t0k") && !words.contains("pw@"))
         #expect(!words.contains("sandbox_mode"))
         #expect(words.contains("features.default_mode_request_user_input=true"))
+        #expect(words.contains("suppress_unstable_features_warning=true"))
         run.type("env DRAKKAR_PLANS")
         #expect(await run.prints("DRAKKAR_PLANS="))
         let plans = try #require(run.output.split(separator: "DRAKKAR_PLANS=").last?.split(separator: "\n").first)
@@ -131,6 +132,20 @@ struct CodexTabTests {
         #expect(await run.prints("HTTPS_PROXY=http://me:pw@proxy.example:8080"))
         run.type("skills")
         #expect(await run.prints(skills.path(percentEncoded: false).trimmingCharacters(in: ["/"])))
+        run.type("/exit")
+        _ = await run.ends()
+    }
+
+    @Test("Codex goes on warning of an unfinished feature the user turned on")
+    func usersUnfinishedFeature() async throws {
+        let tab = try await CodexTabStand()
+        let run = try tab.start(environment: ["FAKE_CODEX_UNFINISHED": "code_mode"])
+        _ = try #require(await run.session)
+        run.type("args \(tab.folder.url.path(percentEncoded: false))args")
+        #expect(await run.prints("Arguments written."))
+        let words = try String(contentsOf: tab.folder.url.appending(path: "args"), encoding: .utf8)
+        #expect(words.contains("features.default_mode_request_user_input=true"))
+        #expect(!words.contains("suppress_unstable_features_warning"))
         run.type("/exit")
         _ = await run.ends()
     }

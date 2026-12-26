@@ -380,8 +380,11 @@ class Server:
             self.trust = told
             return {"status": "ok", "version": "1", "filePath": os.path.join(self.home, "config.toml")}
         if method == "experimentalFeature/list":
-            names = ("default_mode_request_user_input", "omit_skill_descriptions")
-            return {"data": [{"name": name, "enabled": False} for name in names], "nextCursor": None}
+            named = os.environ.get("FAKE_CODEX_UNFINISHED")
+            names = ["default_mode_request_user_input", "omit_skill_descriptions"] + ([named] if named else [])
+            return {"data": [{"name": name, "stage": "underDevelopment", "displayName": None, "description": None,
+                              "announcement": None, "enabled": name == named, "defaultEnabled": False}
+                             for name in names], "nextCursor": None}
         if method == "thread/loaded/list":
             return {"data": list(self.threads), "nextCursor": None}
         if method == "thread/read":

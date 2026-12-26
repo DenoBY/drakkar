@@ -6,6 +6,7 @@
 #
 # `login status` exits with 1 while FAKE_CODEX_SIGNED_OUT is set; `account/read` then needs an OpenAI account.
 # With FAKE_CODEX_REFUSES_HOOKS set no hook is trusted, whatever hashes it gets.
+# FAKE_CODEX_UNFINISHED=<name> is an under-development feature the user turned on.
 # With FAKE_CODEX_MOST_HOOKS=<n> it does not start with more hooks than that.
 # Every folder is trusted, unless CODEX_HOME has a `fake-trust.json`: that holds the answers by folder, `{}` for none, and
 # takes those of `config/value/write` while it can be written. `config/read` fails for a trusted folder whose
