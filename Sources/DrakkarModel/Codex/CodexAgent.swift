@@ -11,7 +11,14 @@ package struct CodexAgent: AgentDefinition {
     package static let profile = AgentProfile(
         kind: .codex,
         files: AgentFileSet(agent: AgentKind.codex.rawValue, reader: "Codex", roots: [], neverCarried: []),
-        worktrees: AgentWorktreeConvention(id: AgentKind.codex.rawValue, displayName: "Codex", pathRules: []),
+        worktrees: AgentWorktreeConvention(
+            id: AgentKind.codex.rawValue,
+            displayName: "Codex",
+            // The Codex app's: `~/.codex/worktrees/<hash>/<repo>`.
+            pathRules: [.underHome(".codex/worktrees")],
+            gitdirMarkers: ["codex-thread.json"],
+            branchPrefixes: ["codex/"]
+        ),
         program: AgentProgram(
             resumeCommand: "codex resume",
             sessionsFolder: "~/.codex/sessions",

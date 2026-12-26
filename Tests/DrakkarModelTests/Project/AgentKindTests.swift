@@ -58,9 +58,9 @@ func variableOwner() {
     @Test("An agent Drakkar runs is recognized by its own convention alone")
     func runAgentIsRecognizedOnce() {
         var run = FakeAgent().profile
-        run.worktrees.id = "codex"
+        run.worktrees.id = "cursor"
         let conventions = AgentRegistry([ClaudeAgent.profile, run]).worktreeConventions
-        #expect(conventions.filter { $0.id == "codex" } == [run.worktrees])
+        #expect(conventions.filter { $0.id == "cursor" } == [run.worktrees])
         #expect(Set(conventions.map(\.id)).count == conventions.count)
         #expect(conventions.contains { $0.id == "gemini" })
     }

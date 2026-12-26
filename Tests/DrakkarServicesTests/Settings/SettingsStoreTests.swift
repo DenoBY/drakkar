@@ -44,7 +44,7 @@ struct SettingsStoreTests {
     func unknownKeysDropped() async throws {
         let folder = try TempFolder()
         let file = try folder.write(
-            #"{"dockBadge": false, "cursor": "triangle", "codexPath": "/opt/codex", "panes": {"dim": true}}"#,
+            #"{"dockBadge": false, "cursor": "triangle", "geminiPath": "/opt/gemini", "panes": {"dim": true}}"#,
             to: "settings.json"
         )
         let store = FileSettingsStore(file: file)
@@ -53,7 +53,7 @@ struct SettingsStoreTests {
         try await store.save(changed)
         let written = try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: file))
         #expect(written["cursor"] == (try JSONValue(encoding: Settings().cursor)))
-        #expect(written["codexPath"] == nil)
+        #expect(written["geminiPath"] == nil)
         #expect(written["panes"] == nil)
         #expect(written["copyOnSelect"] == true)
         #expect(written["dockBadge"] == false)
