@@ -13,9 +13,12 @@ package struct ClaudeShim: Sendable, Hashable {
     static let insideClaude = ClaudeCommandLine.insideClaude
     /// The file of the proxy variables beside the settings file, which the runs without those settings take.
     package static let proxyFileName = "proxy.env"
-    /// The commands of `claude` that start no session: they take no settings of the command line.
+    /// The commands of `claude` that start no session: they take no settings of the command line, and several are
+    /// commands only as the first word, else a message to the model.
     static let subcommands = [
-        "mcp", "plugin", "config", "update", "install", "doctor", "setup-token", "auth", "migrate-installer",
+        "accept-program", "attach", "auth", "auto-mode", "config", "doctor", "gateway", "import", "install", "kill",
+        "logs", "mcp", "migrate-installer", "plugin", "plugins", "purge", "rc", "remote-control", "respawn", "rm",
+        "setup-token", "stop", "ultrareview", "update", "upgrade",
     ]
 
     /// Path of the shim.

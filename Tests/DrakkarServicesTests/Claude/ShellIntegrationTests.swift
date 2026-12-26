@@ -139,8 +139,26 @@ struct ShellIntegrationTests {
         let nested = try await setup.run(["mcp", "list"], environment: ["DRAKKAR_AGENT_ID": "outer"])
         #expect(nested.arguments == ["mcp", "list"])
         #expect(nested.environment["DRAKKAR_AGENT_ID"] == "outer")
+        #expect(try await setup.run(["stop", "ab12"]).arguments == ["stop", "ab12"])
         let outside = try await setup.run(["x"], environment: ["DRAKKAR_PANE_ID": ""])
         #expect(outside.arguments == ["x"])
+    }
+
+    @Test(
+        "The claude of Drakkar's shells knows every command of this Claude Code that starts no session",
+        .enabled(if: ProcessInfo.processInfo.environment["DRAKKAR_LIVE_CLAUDE"] != nil)
+    )
+    func commands() async throws {
+        let claude = try #require(ProcessInfo.processInfo.environment["DRAKKAR_LIVE_CLAUDE"])
+        let help = try await TestProcesses().run(
+            ProcessRequest(executable: claude, arguments: ["--help"], timeout: .seconds(30))
+        ).stdoutText
+        let listed = try #require(help.split(separator: "\nCommands:\n").last)
+        let commands = Set(
+            listed.matches(of: /(?m)^ {2}([a-z|-]+)/).flatMap { $0.1.split(separator: "|").map(String.init) }
+        )
+        #expect(commands.contains("mcp"))
+        #expect(commands.subtracting(ClaudeShim.subcommands) == ["agents"])
     }
 
     @Test(
