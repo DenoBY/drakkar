@@ -82,7 +82,7 @@ struct NewTabPlaceTests {
         let workspace = project.workspaces[0]
         project.tabState.newTab(.claude, in: workspace)
         project.tabState.newTab(.shell, in: workspace)
-        #expect(workspace.lastAgent == .claude)
+        #expect(workspace.lastRan == .claude)
     }
 
     @Test("In a workspace of several repositories: its common folder, from a file of one of them too")

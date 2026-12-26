@@ -22,8 +22,7 @@ struct SessionListViewTests {
         select: { _ in },
         open: { _ in },
         toggleFavourite: { _ in },
-        mainName: { "main" },
-        renameNote: { "" }
+        mainName: { "main" }
     )
 
     private func groups(_ count: Int) -> [SessionGroup] {
@@ -135,14 +134,10 @@ struct SessionListViewTests {
 private final class HeldSessions: SessionStore, Sendable {
     private let list = Mutex<[SessionSummary]>([])
 
-    let renameNote = ""
-
     var held: [SessionSummary] {
         get { list.withLock { $0 } }
         set { list.withLock { $0 = newValue } }
     }
-
-    func copyFolders(inProject root: URL) -> [URL] { [] }
 
     func sessions(in scope: SessionScope) async -> [SessionSummary] { held }
 
@@ -151,9 +146,9 @@ private final class HeldSessions: SessionStore, Sendable {
         return AsyncStream { $0.yield(current) }
     }
 
-    func transcript(at file: URL) async throws(SessionStoreError) -> [TranscriptItem] { [] }
+    func transcript(at file: URL, of agent: AgentKind) async throws(SessionStoreError) -> [TranscriptItem] { [] }
 
-    func followTranscript(at file: URL) -> AsyncThrowingStream<[TranscriptItem], any Error> {
+    func followTranscript(at file: URL, of agent: AgentKind) -> AsyncThrowingStream<[TranscriptItem], any Error> {
         AsyncThrowingStream { $0.yield([]) }
     }
 

@@ -89,6 +89,7 @@ enum Scenarios {
         ("merge-tool", MergeToolScenario.scenario),
         ("agent-status", AgentStatusScenario.scenario),
         ("agent-waits-workspaces", WorkspaceWaitScenario.scenario),
+        ("report-after-clear", ReportAfterClearScenario.scenario),
         ("tools-notice", ToolsNoticeScenario.scenario),
         ("agent-requests", AgentRequestsScenario.scenario),
         ("connection-call", ConnectionCallScenario.scenario),

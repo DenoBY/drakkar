@@ -20,9 +20,26 @@ package final class PaneLaunch {
     /// The start that never ran because the agent could not be launched, such as a request with its
     /// prompt; Restart and choosing the agent's program run it instead of a blank session.
     @ObservationIgnored var unlaunched: AgentStart?
+    @ObservationIgnored var awaitedSession: AwaitedSession?
     /// The saved state of a pane brought back while its server does not answer: it starts as that once the server
     /// answers, and is saved as that until then.
     @ObservationIgnored var waiting: PaneState?
+
+    func awaitSession(of start: AgentStart) {
+        guard start.runningSession == nil else {
+            awaitedSession = nil
+            return
+        }
+        // A fork that did not start and is tried again still goes on with the session it left.
+        if case .fork(let old, _) = start, awaitedSession == .goingOn(from: old) { return }
+        awaitedSession = .new
+    }
+}
+
+enum AwaitedSession: Hashable {
+    case new
+    /// A fork of a session that runs elsewhere, which this pane was to go on with.
+    case goingOn(from: String)
 }
 
 /// Why an agent could not start in a pane: its program was not found.

@@ -33,7 +33,7 @@ struct DrakkarWorktreeMarkerTests {
     @Test("A creator a newer Drakkar knows reads as the user's and keeps the rest of the marker")
     func unknownCreator() throws {
         let json = """
-            {"version": 2, "id": "8E2B1E7A-3C3B-4F57-9C1A-6C5D7E8F9A0B", "projectRoot": "/r",
+            {"version": 3, "id": "8E2B1E7A-3C3B-4F57-9C1A-6C5D7E8F9A0B", "projectRoot": "/r",
              "name": "ws-5", "branch": "ws-5", "base": "main", "createdBy": "reviewer",
              "parent": "/r/ws-1", "parentBranch": "ws-1", "sessionID": "s-1", "portBase": 41050, "portCount": 10}
             """

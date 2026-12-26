@@ -59,18 +59,3 @@ package final class WorkspaceRecord {
         if requester != origin.requester { requester = origin.requester }
     }
 }
-
-/// The agent that asked for a child workspace or a subagent's copy, as the marker names it.
-package struct AgentRequester: Sendable, Hashable {
-    /// Its pane's ``PaneModel/agentID``; markers written before Drakkar recorded it have none.
-    package var pane: String?
-    /// Its session when it asked; after a relaunch the pane has another id while the resumed session
-    /// keeps this one. `/clear` starts another session in the same pane, which a child workspace's
-    /// marker follows and an agent's copy's does not.
-    package var session: String?
-
-    package init(pane: String? = nil, session: String? = nil) {
-        self.pane = pane
-        self.session = session
-    }
-}

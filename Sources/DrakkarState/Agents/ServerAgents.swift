@@ -96,17 +96,13 @@ package final class ServerAgents {
 extension ServerAgents {
     /// Starts the agent of `pane` in the server's place `store`: a new session when `start` is `nil`.
     func launchServerAgent(in pane: PaneModel, start: AgentStart?, of store: ProjectStore) {
-        if case .request = start { pane.turn.launch(withPrompt: true) } else { pane.turn.launch(withPrompt: false) }
-        if case .resume = start { pane.hasTranscript = true }
-        if start?.goesOnConversation != true { pane.names.forget() }
+        let start = (start ?? .new()).givingID(pane.kind.newSessionID())
+        pane.begin(start)
         runs?.agentStarts(in: pane)
         endServerSessions(of: [pane])
         pane.command = nil
         pane.launch.serverFailure = nil
         pane.launch.failure = nil
-        let start = start ?? .new(sessionID: UUID())
-        // Known before the await below, as the start's own session.
-        pane.sessionID = start.session.runningSession
         // A start begun meanwhile, such as a Restart, takes the pane: this one's answer is dropped then.
         let attempt = UUID()
         pane.launch.attempt = attempt
@@ -126,7 +122,7 @@ extension ServerAgents {
         let placement = AgentPlacement(agentID: pane.agentID, workspace: store.agentWorkspace(of: tab))
         let params = AgentRunParams(
             agent: pane.kind,
-            session: start.session,
+            session: start,
             cwd: pane.directory.path(percentEncoded: false),
             environment: store.worktrees.workspaceEnvironment(of: tab),
             size: size,
@@ -196,15 +192,15 @@ extension ServerAgents {
         of store: ProjectStore
     ) {
         pane.prepareForStart()
-        guard let (_, client) = store.services.server, let terminals = store.services.serverTerminals,
-            case .resume(let id) = start
+        guard let (_, client) = store.services.server, let terminals = store.services.serverTerminals, let start
         else {
             store.panePrograms.launch(pane, start: start)
             return
         }
         // Its session and its status are what the server's agents tell of it: no start of its own.
-        pane.sessionID = id
-        pane.hasTranscript = true
+        pane.sessionID = start.runningSession
+        pane.launch.awaitSession(of: start)
+        pane.hasTranscript = start.goesOnConversation
         pane.isStarting = false
         let attempt = UUID()
         pane.launch.attempt = attempt
@@ -222,7 +218,7 @@ extension ServerAgents {
                 pane.launch.attempt == attempt
             else { return }
             guard let listed else {
-                self.runs?.cannotLaunchAgent(in: pane, start: .resume(sessionID: id))
+                self.runs?.cannotLaunchAgent(in: pane, start: start)
                 return
             }
             guard listed.contains(session) else {
@@ -235,7 +231,7 @@ extension ServerAgents {
                 }
                 // Its agent stops with it: Restart resumes the session alone.
                 PanePrograms.close(session, on: client)
-                self.runs?.cannotLaunchAgent(in: pane, start: .resume(sessionID: id))
+                self.runs?.cannotLaunchAgent(in: pane, start: start)
                 return
             }
             guard self.runs?.runningAgent(pane.agentID) != nil, pane.launch.attempt == attempt else {

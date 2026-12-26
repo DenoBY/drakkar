@@ -290,8 +290,7 @@ final class EngineWork {
                     key: "\(root)/\(path.lastPathComponent)",
                     folder: folder,
                     name: EditScopeFacts.toolName(of: EditScopeFacts.copy(of: entry), names: names),
-                    pane: marker.paneID,
-                    session: marker.sessionID,
+                    requester: marker.requester,
                     isPreparing: setup == .preparing || creating || awaiting.contains(folder)
                         || waitsForSetupAnswer(folder, on: engine),
                     setupFailure: failure,
@@ -314,8 +313,7 @@ final class EngineWork {
                     key: "\(root)/\(creation.folder.lastPathComponent)",
                     folder: folder,
                     name: EditScopeFacts.toolName(of: copy, names: names),
-                    pane: creation.pane,
-                    session: creation.session,
+                    requester: creation.requester,
                     isPreparing: true,
                     setupFailure: nil,
                     agents: (agents[folder] ?? []).sorted()
@@ -339,7 +337,7 @@ final class EngineWork {
         var awaiting: Set<String> = []
         for (folder, creation) in creations where creation.isOver {
             let listed = entries.contains { PathKey.normalized($0.worktree.path) == folder && $0.marker != nil }
-            let asker = WorkspaceWork.holder(pane: creation.pane, session: creation.session, among: engine.openTurns)
+            let asker = creation.requester.holder(among: engine.openTurns.openAgents)
             if creation.createdBy == .agent, listed, asker != nil, !toldSetup(of: folder, since: creation).told,
                 (agents[folder] ?? []).isEmpty
             {
@@ -387,8 +385,7 @@ final class EngineWork {
                     key: "\(root)/\(group.folder.lastPathComponent)",
                     folder: folder,
                     name: EditScopeFacts.toolName(of: group, names: names),
-                    pane: marker?.paneID ?? creations[folder]?.pane,
-                    session: marker?.sessionID ?? creations[folder]?.session,
+                    requester: marker?.requester ?? creations[folder]?.requester ?? AgentRequester(),
                     isPreparing: setup == .preparing || creating
                         || awaitsStart(folder, creations[folder], agents, on: engine)
                         || waitsForSetupAnswer(folder, on: engine),
@@ -418,8 +415,7 @@ final class EngineWork {
                     key: "\(root)/\(creation.folder.lastPathComponent)",
                     folder: folder,
                     name: EditScopeFacts.toolName(of: copy, names: names),
-                    pane: creation.pane,
-                    session: creation.session,
+                    requester: creation.requester,
                     isPreparing: true,
                     setupFailure: nil,
                     agents: (agents[folder] ?? []).sorted()
@@ -447,7 +443,7 @@ final class EngineWork {
         on engine: isolated some WorkEngine
     ) -> Bool {
         guard let creation, creation.isOver else { return false }
-        let asker = WorkspaceWork.holder(pane: creation.pane, session: creation.session, among: engine.openTurns)
+        let asker = creation.requester.holder(among: engine.openTurns.openAgents)
         if creation.createdBy == .agent, asker != nil, !toldSetup(of: folder, since: creation).told,
             (agents[folder] ?? []).isEmpty
         {
@@ -625,12 +621,15 @@ extension EngineWork {
         guard let key = waits.count.children.first(where: { $0.child.folder == folder })?.child.key,
             let entry = kept.reports[key]
         else { return nil }
-        if entry.delivery == .pending,
-            WorkspaceWork.holder(pane: entry.pane, session: entry.session, among: engine.openTurns) == caller
-        {
+        if entry.delivery == .pending, entry.requester.holder(among: engine.openTurns.openAgents) == caller {
             kept.mark([key], .delivered)
         }
         return entry.report
+    }
+
+    func creator(ofWorkspace folder: String, on engine: isolated some WorkEngine) -> String? {
+        waits.count.children.first { $0.child.folder == folder }?.child.requester
+            .holder(among: engine.openTurns.openAgents)
     }
 
     /// Answers `agent.report` on the engine, whose count knows the workspace's report.

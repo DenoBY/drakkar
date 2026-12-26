@@ -148,6 +148,23 @@ struct HostAgents {
         let told = reader.event(from: hook, at: now)
         let log = reader.takeLog()
         guard let event = told else { return Reading(notices: [], answer: .empty, reply: hook.reply, log: log) }
+        for forgotten in keepRecord(of: event, at: now) { reader.forget(session: forgotten) }
+        return Reading(notices: [.event(event)], answer: .empty, reply: hook.reply, log: log)
+    }
+
+    mutating func take(_ notice: AgentNotice, at now: Date) -> [AgentNotice] {
+        switch notice {
+        case .event(let event):
+            for forgotten in keepRecord(of: event, at: now) { readers[event.agent]?.forget(session: forgotten) }
+            return [notice]
+        case .usage(let agentID, let kind, let usage):
+            return read(.statusLine(usage, agent: kind), agentID: agentID, at: now).notices
+        case .turn:
+            return [notice]
+        }
+    }
+
+    private mutating func keepRecord(of event: AgentEvent, at now: Date) -> [String] {
         var record = record(agentID: event.paneID, sessionID: event.sessionID, at: now)
         if event.subagentID == nil, let status = event.status { record.status = status }
         // A claude started again in a shell pane may never have ended the last: its first status line is told even
@@ -155,12 +172,10 @@ struct HostAgents {
         if event.startsSession, event.subagentID == nil { record.usage = nil }
         if event.endsSession, event.subagentID == nil {
             // The agent's next session, after a `/clear` too, starts a record of its own.
-            reader.forget(session: event.sessionID)
             records[record.key] = nil
-        } else if let dropped = keep(record) {
-            reader.forget(session: dropped.sessionID)
+            return [event.sessionID]
         }
-        return Reading(notices: [.event(event)], answer: .empty, reply: hook.reply, log: log)
+        return [keep(record)?.sessionID].compactMap(\.self)
     }
 
     private mutating func readStatusLine(

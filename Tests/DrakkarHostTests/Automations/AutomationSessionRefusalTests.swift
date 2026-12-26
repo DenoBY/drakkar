@@ -61,7 +61,7 @@ struct AutomationSessionRefusalTests {
 
         /// Why the host refuses the session of `item` started with `start` for the pane of `agent`; `nil` when it
         /// does not.
-        func refusal(of item: UUID, start: AgentSessionStart, agent: String = UUID().uuidString) async -> HostError? {
+        func refusal(of item: UUID, start: AgentStart, agent: String = UUID().uuidString) async -> HostError? {
             do throws(HostError) {
                 _ = try await engine.launches.sessions.launch(item: item, start: start, agentID: agent)
                 return nil

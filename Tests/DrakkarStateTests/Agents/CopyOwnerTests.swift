@@ -85,8 +85,8 @@ struct CopyOwnerTests {
         fixture.project.agentCopies.agentWorktrees(under: fixture.project.main.path, tab: tab?.id).map(\.folderName)
     }
 
-    @Test("The pane in the marker puts the copy under its tab, even when the session names the other tab")
-    func matchesPane() async throws {
+    @Test("The conversation that asked keeps the copy under its tab once it goes on in another than the marker's")
+    func followsTheConversation() async throws {
         let fixture = try await fixture()
         let copy = try await makeCopy(
             fixture,
@@ -94,9 +94,9 @@ struct CopyOwnerTests {
             session: Self.firstSession,
             pane: try fixture.pane(of: fixture.second)
         )
-        #expect(fixture.project.agentCopies.ownerTab(of: copy) === fixture.second)
-        #expect(names(under: fixture.second, fixture) == ["feat-pane"])
-        #expect(names(under: fixture.first, fixture).isEmpty)
+        #expect(fixture.project.agentCopies.ownerTab(of: copy) === fixture.first)
+        #expect(names(under: fixture.first, fixture) == ["feat-pane"])
+        #expect(names(under: fixture.second, fixture).isEmpty)
         #expect(names(under: nil, fixture).isEmpty)
     }
 
@@ -272,7 +272,7 @@ struct CopyOwnerTests {
             parent: main.path(percentEncoded: false),
             createdBy: .subagent,
             agentName: "feat-early",
-            sessionID: Self.firstSession,
+            sessionID: Self.secondSession,
             paneID: try fixture.pane(of: fixture.second).agentID
         )
         let gitdir = URL(filePath: try await fixture.disk.git("rev-parse", "--absolute-git-dir", in: path))

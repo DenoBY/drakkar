@@ -14,8 +14,8 @@
 # run after it, each command by sh as claude runs it; exit 2 refuses the edit.
 #
 # A line `start` sends the SessionStart hook to DRAKKAR_HOOK_URL, as claude's
-# hook does when a session starts, and prints `Context: ` and the context
-# Drakkar adds, or `Context: none`.
+# hook does when a session starts, or goes on when it was started with --resume,
+# and prints `Context: ` and the context Drakkar adds, or `Context: none`.
 #
 # A line `bg <command>` leaves <command> running as claude's Bash tool does with
 # `<command> &`: a shell starts it in a process group of its own and exits, so
@@ -222,8 +222,10 @@ while IFS= read -r line; do
         printf 'Fake claude: done.\n> '
         ;;
     start)
-        body=$(printf '{"hook_event_name":"SessionStart","session_id":"%s","cwd":"%s","source":"startup"}' \
-            "$session" "$PWD")
+        source=startup
+        [ -z "$resume" ] || source=resume
+        body=$(printf '{"hook_event_name":"SessionStart","session_id":"%s","cwd":"%s","source":"%s"}' \
+            "$session" "$PWD" "$source")
         context=$(printf 'X-Drakkar-Token: %s\nX-Drakkar-Agent: %s\n' "${DRAKKAR_TOKEN:-}" "${DRAKKAR_AGENT_ID:-}" |
             /usr/bin/curl -s -X POST -H 'Content-Type: application/json' -H @- --data "$body" "${DRAKKAR_HOOK_URL:-}" |
             /usr/bin/plutil -extract hookSpecificOutput.additionalContext raw -o - - 2>/dev/null)

@@ -35,7 +35,7 @@ extension ProjectTabs {
     }
 
     private func insertNewTab(_ kind: AgentKind, in path: URL) -> TabModel {
-        let start: AgentStart? = kind.isAgent ? .new(sessionID: UUID()) : nil
+        let start: AgentStart? = kind.isAgent ? .new() : nil
         return insertTab(in: path, kind: kind, start: start, at: indexOfNewTab(in: path))
     }
 
@@ -87,20 +87,21 @@ extension ProjectTabs {
             return
         }
         // swiftlint:disable:next default_agent_fallback - no agent ran in it yet
-        let agent = workspace.lastAgent ?? workspace.stoppedAgent ?? .defaultAgent
+        let agent = workspace.lastRan ?? workspace.stoppedAgent ?? .defaultAgent
         workspace.markStopped(nil)
         guard agent.isAgent else {
             addTab(in: workspace.path, kind: .shell, start: nil)
             return
         }
-        if let session = workspace.lastSessionID {
-            addTab(in: workspace.path, kind: agent, start: .resume(sessionID: session))
+        if let session = workspace.lastSession, session.agent == agent {
+            addTab(in: workspace.path, kind: agent, start: .resume(sessionID: session.id))
             return
         }
         let tab = addTab(in: workspace.path, kind: agent, start: nil)
         Task { [weak self] in
             guard let self, let pane = tab.orderedPanes.first else { return }
-            let start = await self.sessionToResume(in: workspace).map(AgentStart.resume) ?? .new(sessionID: UUID())
+            let session = await self.programs.latestSession(in: workspace.path, of: agent)
+            let start = session.map { AgentStart.resume(sessionID: $0.id) } ?? .new()
             self.programs.launch(pane, start: start)
         }
     }
@@ -144,7 +145,7 @@ extension ProjectTabs {
         if let workspace = delegate?.workspace(at: path), !workspace.isMain {
             let isShellBesideOtherTabs = !kind.isAgent && model.tabs(for: workspace).count > 1
             if !isShellBesideOtherTabs {
-                workspace.lastAgent = kind
+                workspace.lastRan = kind
                 workspace.markStopped(nil)
             }
         }
@@ -170,7 +171,7 @@ extension ProjectTabs {
         guard let tab = tab ?? model.activeTab, tab.content == .panes else { return nil }
         let pane = PaneModel(kind: kind, directory: tab.workspacePath)
         tab.add(pane, beside: tab.focusedPane?.id, axis: axis)
-        programs.launch(pane, start: kind.isAgent ? .new(sessionID: UUID()) : nil)
+        programs.launch(pane, start: kind.isAgent ? .new() : nil)
         return pane
     }
 
@@ -295,7 +296,7 @@ extension ProjectTabs {
     @discardableResult
     package func startSetupAssistant(prompt: String) -> PaneModel {
         viewState.mode = .workspaces
-        let tab = addTab(in: model.main.path, kind: .defaultAgent, start: .request(sessionID: UUID(), prompt: prompt))
+        let tab = addTab(in: model.main.path, kind: .defaultAgent, start: .request(prompt: prompt))
         tab.rename("workspace setup")
         // `addTab` always puts one pane in the new tab.
         return tab.orderedPanes[0]

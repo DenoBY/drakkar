@@ -39,7 +39,7 @@ extension WorkspacesSidebar {
         clickRow(workspace, project: project)
     }
 
-    private func showRowMenu(for workspace: WorkspaceModel, project: ProjectStore, resuming session: String?) {
+    private func showRowMenu(for workspace: WorkspaceModel, project: ProjectStore, resuming session: AgentSession?) {
         guard let window, let row = row(of: workspace, in: project), !row.isHiddenOrHasHiddenAncestor else { return }
         let menuView = PopupMenu(
             Self.rowMenuEntries(workspace: workspace, project: project, resuming: session),
@@ -55,7 +55,7 @@ extension WorkspacesSidebar {
     private static func rowMenuEntries(
         workspace: WorkspaceModel,
         project: ProjectStore,
-        resuming session: String?
+        resuming session: AgentSession?
     ) -> [MenuEntry] {
         var items: [MenuItem] = []
         func add(_ title: String, _ kind: AgentKind, action: @escaping () -> Void) {
@@ -66,8 +66,7 @@ extension WorkspacesSidebar {
             items.append(item)
         }
         if let session {
-            let agent = project.tabState.agentToResume(in: workspace)
-            add("Resume \(agent.name)", agent) { [weak project, weak workspace] in
+            add("Resume \(session.agent.name)", session.agent) { [weak project, weak workspace] in
                 guard let workspace else { return }
                 project?.tabState.resume(session, in: workspace)
             }

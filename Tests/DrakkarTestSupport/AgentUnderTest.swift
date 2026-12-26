@@ -104,33 +104,40 @@ extension AgentUnderTest {
     )
 
     #if DEBUG
-        package static let fake = AgentUnderTest(
-            kind: .fake,
-            hook: { moment, session in
-                var hook = FakeHook(moment: .opened, chat: session, folder: "/p")
-                switch moment {
-                case .sessionStarted: break
-                case .prompt(let text): (hook.moment, hook.text) = (.asked, text)
-                case .asksUser: hook.moment = .blocked
-                case .turnEnded(let message): (hook.moment, hook.text) = (.finished, message)
-                case .hitLimit: hook.moment = .spent
-                case .sessionEnded: hook.moment = .closed
-                case .edits(let file): (hook.moment, hook.files) = (.changing, [file])
-                }
-                return (try? JSONValue(encoding: hook)) ?? .null
-            },
-            line: { usage in
-                let line = FakeStatusLine(
-                    chat: usage.sessionID,
-                    engine: usage.model,
-                    spent: usage.fiveHour?.percent,
-                    resets: usage.fiveHour?.resetsAt?.timeIntervalSince1970
-                )
-                return (try? JSONValue(encoding: line)) ?? .null
-            },
-            refusal: "refused",
-            ownAdapters: { [FakeHostAdapter()] }
-        )
+        package static let fake = fake()
+
+        package static func fake(
+            live: AsyncStream<AgentLiveNews>? = nil,
+            summaries: [SessionSummary] = []
+        ) -> AgentUnderTest {
+            AgentUnderTest(
+                kind: .fake,
+                hook: { moment, session in
+                    var hook = FakeHook(moment: .opened, chat: session, folder: "/p")
+                    switch moment {
+                    case .sessionStarted: break
+                    case .prompt(let text): (hook.moment, hook.text) = (.asked, text)
+                    case .asksUser: hook.moment = .blocked
+                    case .turnEnded(let message): (hook.moment, hook.text) = (.finished, message)
+                    case .hitLimit: hook.moment = .spent
+                    case .sessionEnded: hook.moment = .closed
+                    case .edits(let file): (hook.moment, hook.files) = (.changing, [file])
+                    }
+                    return (try? JSONValue(encoding: hook)) ?? .null
+                },
+                line: { usage in
+                    let line = FakeStatusLine(
+                        chat: usage.sessionID,
+                        engine: usage.model,
+                        spent: usage.fiveHour?.percent,
+                        resets: usage.fiveHour?.resetsAt?.timeIntervalSince1970
+                    )
+                    return (try? JSONValue(encoding: line)) ?? .null
+                },
+                refusal: "refused",
+                ownAdapters: { [FakeHostAdapter(live: live, summaries: summaries)] }
+            )
+        }
 
         package static func fakeEdit(of files: [String], session: String) -> [UInt8] {
             let hook = FakeHook(moment: .changing, chat: session, folder: "/p", files: files)

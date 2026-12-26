@@ -32,8 +32,7 @@ extension EngineHookRelay {
                     folder: workspace.path,
                     branch: workspace.branch,
                     createdBy: options.createdBy,
-                    pane: options.paneID,
-                    session: options.sessionID
+                    requester: AgentRequester(pane: options.paneID, session: options.sessionID)
                 )
                 engine.withLock { $0 }?.editScopes.creating(workspace.path, as: creation)
             },

@@ -588,7 +588,7 @@ struct WorkspaceWaitTests {
         creator.send(.sessionStart, session: clearedSession, source: "clear")
         #expect(
             await eventually {
-                creator.harness.worktrees.requesters.withLock { $0[workspace.path]?.sessionID } == clearedSession
+                creator.harness.worktrees.standIns.withLock { $0[workspace.path]?.session } == clearedSession
             }
         )
 
@@ -598,10 +598,10 @@ struct WorkspaceWaitTests {
         creator.send(.sessionStart, session: nextSession, source: "clear", to: resumed)
         #expect(
             await eventually {
-                creator.harness.worktrees.requesters.withLock { $0[workspace.path]?.paneID } == resumed.agentID
+                creator.harness.worktrees.standIns.withLock { $0[workspace.path]?.pane } == resumed.agentID
             }
         )
-        #expect(creator.harness.worktrees.requesters.withLock { $0[workspace.path]?.sessionID } == nextSession)
+        #expect(creator.harness.worktrees.standIns.withLock { $0[workspace.path]?.session } == nextSession)
 
         let again = try await relaunch(creator, session: nextSession)
         creator.send(.userPromptSubmit, session: nextSession, source: "user", to: again)
@@ -627,10 +627,10 @@ struct WorkspaceWaitTests {
         #expect(fork != creator.session)
         #expect(
             await eventually {
-                creator.harness.worktrees.requesters.withLock { $0[workspace.path]?.sessionID } == fork
+                creator.harness.worktrees.standIns.withLock { $0[workspace.path]?.session } == fork
             }
         )
-        #expect(creator.harness.worktrees.requesters.withLock { $0[workspace.path]?.paneID } == resumed.agentID)
+        #expect(creator.harness.worktrees.standIns.withLock { $0[workspace.path]?.pane } == resumed.agentID)
 
         let again = try await relaunch(creator, session: fork)
         creator.send(.userPromptSubmit, session: fork, source: "user", to: again)
@@ -654,10 +654,14 @@ struct WorkspaceWaitTests {
         )
         #expect(
             await eventually {
-                creator.harness.worktrees.requesters.withLock { $0[workspace.path]?.sessionID } == clearedSession
+                creator.harness.worktrees.standIns.withLock { $0[workspace.path]?.session } == clearedSession
             }
         )
-        #expect(workspace.record.requester == AgentRequester(pane: creator.pane.agentID, session: clearedSession))
+        let standIn = AgentSeat(pane: creator.pane.agentID, session: clearedSession)
+        #expect(
+            workspace.record.requester
+                == AgentRequester(pane: creator.pane.agentID, session: creator.session, standIn: standIn)
+        )
 
         let resumed = try await relaunch(creator, session: clearedSession)
         creator.send(.userPromptSubmit, session: clearedSession, source: "user", to: resumed)

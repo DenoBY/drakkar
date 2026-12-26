@@ -1,3 +1,9 @@
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
+
 extension ClaudeAgent {
     /// `claude` with every start's `--settings`, resumes and forks included: the hooks live only in that file, never
     /// in the user's `~/.claude/settings.json`.
@@ -45,4 +51,8 @@ extension ClaudeAgent {
         }
         return AgentCommand(arguments: arguments, environment: environment)
     }
+
+    package func newSessionID() -> String? { UUID().uuidString.lowercased() }
+
+    package var sessionRenameNote: String? { "Claude Code shows it too (/rename)" }
 }

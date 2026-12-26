@@ -107,6 +107,9 @@ package struct AgentTurn: Sendable, Hashable {
     package var sessionID: String?
     /// The session the agent ended to go on in another one, which its next session start names.
     package var leftSession: String?
+    /// The session of the program that ran here before this one: its late events must not name the session of an agent
+    /// that has not told its own yet.
+    package private(set) var pastSession: String?
     /// When an agent event last set ``status``; the agent's session registry only overrides what is older.
     package var hookStatusDate: Date?
     /// The agent's subagents and other background tasks that run, and the subagent that asks.
@@ -220,16 +223,17 @@ package struct AgentTurn: Sendable, Hashable {
     /// or a compaction, or after it ended its session for a fork of it (`/branch`).
     ///
     /// Another session can carry the pane's id, such as a background copy the agent forked: its events must not
-    /// move the status or the session. An agent with no session yet takes any.
+    /// move the status or the session. An agent with no session yet takes any but the past one's.
     package func owns(_ event: AgentEvent) -> Bool {
-        guard let sessionID, event.sessionID != sessionID else { return true }
+        guard let sessionID else { return event.sessionID != pastSession || event.resumesSession }
+        guard event.sessionID != sessionID else { return true }
         guard case .sessionStarted(let reason, _) = event.kind else { return false }
         // A background copy starts as a fork too, while the agent's session goes on.
         return reason.agentGoesOn || (reason == .fork && leftSession == sessionID)
     }
 
-    /// The agent's program starts, on `session` when it is known: `withPrompt` when its prompt goes with it, so it
-    /// starts until that prompt is submitted.
+    /// The agent's program starts, on `session` when it is known, else on the one its first event tells: `withPrompt`
+    /// when its prompt goes with it, so it starts until that prompt is submitted.
     package mutating func launch(withPrompt: Bool, session: String? = nil) {
         isStarting = true
         startsWithPrompt = withPrompt
@@ -237,7 +241,8 @@ package struct AgentTurn: Sendable, Hashable {
         background = AgentBackground()
         exit = nil
         isRetired = false
-        if let session { sessionID = session }
+        leaveSession()
+        sessionID = session
     }
 
     /// Takes one of the agent's events, or one of its subagents'.
@@ -265,6 +270,7 @@ package struct AgentTurn: Sendable, Hashable {
 
     /// Takes the session, what the agent runs and how its turn ended from one of its own events.
     private mutating func applyOwn(_ event: AgentEvent, now: Date) {
+        if sessionID == nil, !event.endsSession { sessionID = event.sessionID }
         switch event.kind {
         case .sessionStarted:
             sessionID = event.sessionID
@@ -444,6 +450,11 @@ package struct AgentTurn: Sendable, Hashable {
         background = AgentBackground()
         statusDetail = nil
         ask = nil
+        leaveSession()
+    }
+
+    private mutating func leaveSession() {
+        if let sessionID { pastSession = sessionID }
         sessionID = nil
     }
 

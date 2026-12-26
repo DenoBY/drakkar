@@ -61,7 +61,7 @@ extension HostSuites.HostConformanceTests {
                 in: SessionScope(directories: [URL(filePath: folder, directoryHint: .isDirectory)])
             )
             #expect(listed.map(\.id) == ["11111111-1111-1111-1111-111111111111"])
-            #expect(try await store.transcript(at: file).last == .answer(markdown: "Hi"))
+            #expect(try await store.transcript(at: file, of: .claude).last == .answer(markdown: "Hi"))
             #expect(await store.hasTranscript(ofSession: "11111111-1111-1111-1111-111111111111") == true)
         }
     }
@@ -73,7 +73,7 @@ extension HostSuites.HostConformanceTests {
             let folder = Self.projectFolder()
             let file = Self.transcript("s", of: folder, in: claude)
             try await host.disk.write(Self.userLine("Hello", cwd: folder), to: file)
-            var updates = store.followTranscript(at: file).makeAsyncIterator()
+            var updates = store.followTranscript(at: file, of: .claude).makeAsyncIterator()
             #expect(try await updates.next()?.count == 1)
             try await host.disk.append(Self.answerLine("Hi", cwd: folder), to: file)
             let grown = try await updates.next()

@@ -34,13 +34,7 @@ extension AgentRuns {
 
     /// Moves the workspaces the agent in `pane` created, and the backlog tasks it works on, onto its new session.
     ///
-    /// `/clear`, `/resume` or a fork of a session that runs elsewhere started it in the pane instead of
-    /// `old`: after a relaunch the pane has a new id, and only the session it resumes finds the agent its
-    /// children hold. A workspace
-    /// still being created follows once it is made (``ProjectStore/followRequesterSession(of:)``).
-    ///
-    /// A child already moved to this pane's id follows it whatever its session; one on `old` follows
-    /// unless another agent is on `old` too, or its marker's pane is still open.
+    /// A workspace still being created follows once it is made (``ProjectStore/followRequesterSession(of:)``).
     func followSession(of pane: PaneModel, from old: String) {
         guard let session = pane.sessionID, session != old else { return }
         // It creates no workspaces and has no backlog: only its history follows.
@@ -52,46 +46,65 @@ extension AgentRuns {
         if inboxPanes.item(of: pane) != nil { return }
         let agents = appWindows.projects.flatMap(\.tabs).flatMap(\.orderedPanes).filter(\.kind.isAgent)
         let sharesOld = agents.contains { $0 !== pane && $0.sessionID == old }
+        let open = agents.map(\.openAgent)
         for project in appWindows.projects {
             project.recordWorkspaceEvent(.sessionMoved(pane: pane.id, from: sharesOld ? nil : old, to: session))
-            project.agentCopies.followSession(ofPane: pane.agentID, from: sharesOld ? nil : old, to: session)
+            project.agentCopies.followSession(ofPane: pane.agentID, from: old, to: session, among: open)
             for workspace in project.workspaces where workspace.record.createdBy == .agent {
-                let named = workspace.record.requester
-                let follows =
-                    named.pane == pane.agentID
-                    || (named.session == old && !sharesOld && !agents.contains { $0.agentID == named.pane })
-                guard follows, named != AgentRequester(pane: pane.agentID, session: session) else { continue }
-                project.setRequester(of: workspace, pane: pane.agentID, session: session)
+                project.follow(pane.agentID, from: old, to: session, in: workspace, among: open)
             }
         }
     }
 }
 
+extension AgentRuns {
+    func tellFirstSession(of pane: PaneModel) {
+        guard let session = pane.sessionID else { return }
+        if scratch.tab(of: pane) != nil {
+            scratch.followSession(of: pane)
+            return
+        }
+        guard inboxPanes.item(of: pane) == nil else { return }
+        for project in appWindows.projects {
+            project.recordWorkspaceEvent(.sessionMoved(pane: pane.id, from: nil, to: session))
+        }
+        inbox.noteAgentStatusChanged()
+    }
+}
+
 extension ProjectStore {
-    /// Moves `workspace`, an agent's child just made, onto the session its agent is on now: its marker names
-    /// the one the agent asked on, and `/clear` or a fork may have started another while it was created.
     func followRequesterSession(of workspace: WorkspaceModel) {
         let named = workspace.record.requester
-        let agents = app?.windowsApp.projects.flatMap(\.tabs).flatMap(\.orderedPanes) ?? tabs.flatMap(\.orderedPanes)
-        guard workspace.record.createdBy == .agent, let paneID = named.pane,
-            let agent = agents.first(where: { $0.agentID == paneID && $0.kind.isAgent }),
-            let session = agent.sessionID, session != named.session
+        let tabs = app?.windowsApp.projects.flatMap(\.tabs) ?? tabs
+        let agents = tabs.flatMap(\.orderedPanes).filter(\.kind.isAgent)
+        guard workspace.record.createdBy == .agent, let asked = named.session,
+            let agent = agents.first(where: { $0.agentID == named.pane }), let session = agent.sessionID
         else { return }
-        setRequester(of: workspace, pane: paneID, session: session)
+        follow(agent.agentID, from: asked, to: session, in: workspace, among: agents.map(\.openAgent))
     }
 
-    /// Names the agent in pane `pane` on session `session` as the one that asked for `workspace`, in the
-    /// model and in its marker; a marker that cannot be written costs only the wait after a relaunch, and
-    /// is logged.
-    func setRequester(of workspace: WorkspaceModel, pane: String, session: String) {
-        // A git refresh that read the old marker would name the old session again.
+    func follow(
+        _ pane: String,
+        from old: String,
+        to session: String,
+        in workspace: WorkspaceModel,
+        among open: [OpenAgent]
+    ) {
+        let named = workspace.record.requester
+        let moved = named.following(pane: pane, from: old, to: session, among: open)
+        guard moved != named else { return }
+        // A git refresh that read the old marker would name the old stand-in again.
         watch.noteWorkspacesChanged()
-        workspace.record.requester = AgentRequester(pane: pane, session: session)
+        workspace.record.requester = moved
+        // The folder of a workspace of several repositories is no worktree: its projects' markers name the agent.
+        let marked = groups.workspaceGroup(of: workspace)?.members.map(\.worktree) ?? [workspace.path]
         Task {
-            do {
-                try await services.worktrees.setRequester(paneID: pane, sessionID: session, of: workspace.path)
-            } catch {
-                Self.log.error("Writing a marker's requester failed", error: error)
+            for worktree in marked {
+                do {
+                    try await services.worktrees.setStandIn(moved.standIn, of: worktree)
+                } catch {
+                    Self.log.error("Writing a marker's stand-in failed", error: error)
+                }
             }
             // A list read during the write holds the old marker.
             watch.noteWorkspacesChanged()

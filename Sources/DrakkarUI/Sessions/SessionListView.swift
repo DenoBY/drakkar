@@ -19,8 +19,6 @@ struct SessionRowActions {
     var toggleFavourite: (SessionRow) -> Void
     /// The name of the main checkout, where a session of a removed workspace continues.
     var mainName: () -> String
-    /// The note under the rename field on where else the new title shows.
-    var renameNote: () -> String
     /// The server a session lives on, for its label; `nil` on this Mac.
     var machine: (SessionRow) -> MachineSummary? = { _ in nil }
     /// Reconnect of an offline machine, in place of the buttons of its sessions.
@@ -298,7 +296,7 @@ private final class SessionListCanvas: NSView, NSTextFieldDelegate, NSViewToolTi
         box.field.delegate = self
         renameBox = box
         addSubview(box)
-        renameNote.stringValue = actions.renameNote()
+        renameNote.stringValue = row.summary.agent.definition?.sessionRenameNote ?? ""
         addSubview(renameNote)
         let save = SessionButton("Rename", look: .accent, padding: SessionListMetrics.actionPadding) { [weak self] in
             self?.commitRename()

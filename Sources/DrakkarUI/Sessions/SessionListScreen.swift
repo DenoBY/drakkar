@@ -42,7 +42,6 @@ final class SessionListScreen: Panel {
             open: { [weak store] row in store?.open(row) },
             toggleFavourite: { [weak store] row in store?.toggleFavourite(row.id) },
             mainName: { [weak project] in project?.mainName ?? "" },
-            renameNote: { [weak store] in store?.renameNote ?? "" },
         )
         actions.machine = { [weak machines] row in machines?.machine(of: .session(row.id)) }
         actions.reconnect = { [weak machines] machine in machines?.machines.perform(.reconnect(machine.name)) }

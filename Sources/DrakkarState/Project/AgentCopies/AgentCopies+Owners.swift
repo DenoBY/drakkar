@@ -2,23 +2,17 @@ import DrakkarModel
 import Foundation
 
 extension AgentCopies {
-    /// The tab whose agent asked for the agent's copy `copy`, among the tabs of the copy it was made
-    /// from: the one with the pane its marker names, else one with a pane on the session it names.
+    /// The tab whose agent asked for the agent's copy `copy` (``AgentRequester/holder(among:)``), among the tabs of
+    /// the copy it was made from; `nil` when that agent is in none of them, such as after its tab closed.
     ///
-    /// The pane outlives `/clear`; the session is all older markers have. `nil` when no tab of the
-    /// parent has either, such as after that tab closed. A copy another tab's agent reuses (such as
-    /// `claude -w` with the same name) moves to that tab: the hook writes its pane and session into the marker.
+    /// A copy another tab's agent reuses (such as `claude -w` with the same name) moves to that tab: the hook writes
+    /// its pane and session into the marker.
     package func ownerTab(of copy: WorkspaceModel) -> TabModel? {
         guard let parentPath = copy.parentPath else { return nil }
         let candidates = model.tabs.filter { $0.workspacePath == parentPath && $0.content == .panes }
-        let requester = copy.record.requester
-        if let pane = requester.pane,
-            let tab = candidates.first(where: { $0.orderedPanes.contains { $0.agentID == pane } })
-        {
-            return tab
-        }
-        guard let session = requester.session else { return nil }
-        return candidates.first { $0.orderedPanes.contains { $0.sessionID == session } }
+        let open = candidates.flatMap(\.orderedPanes).map(\.openAgent)
+        guard let holder = copy.record.requester.holder(among: open) else { return nil }
+        return candidates.first { $0.orderedPanes.contains { $0.agentID == holder } }
     }
 
     func nameMaker(ofUnmarked copy: WorkspaceModel) {
@@ -33,12 +27,11 @@ extension AgentCopies {
         }
     }
 
-    func followSession(ofPane pane: String, from old: String?, to session: String) {
+    func followSession(ofPane pane: String, from old: String, to session: String, among open: [OpenAgent]) {
         for copy in model.agentWorktrees.values.joined() where watch.entry(at: copy.path)?.marker == nil {
             let named = copy.record.requester
-            let isRestored = named.pane == nil && named.session != nil && named.session == old
-            guard named.pane == pane || isRestored else { continue }
-            name(AgentRequester(pane: pane, session: session), asMakerOfUnmarked: copy)
+            let moved = named.following(pane: pane, from: old, to: session, among: open)
+            if moved != named { name(moved, asMakerOfUnmarked: copy) }
         }
     }
 
@@ -52,7 +45,7 @@ extension AgentCopies {
     // Kept in the preferences, not in a marker: by a marker Drakkar removes a copy as its own.
     private func name(_ maker: AgentRequester, asMakerOfUnmarked copy: WorkspaceModel) {
         copy.record.requester = maker
-        guard let session = maker.session else { return }
+        guard let session = maker.standIn?.session ?? maker.session else { return }
         let key = PathKey.normalized(copy.path)
         updatePreferences { $0.copySessions = ($0.copySessions ?? [:]).merging([key: session]) { _, new in new } }
     }

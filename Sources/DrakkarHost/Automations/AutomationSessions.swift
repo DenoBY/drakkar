@@ -56,7 +56,7 @@ struct AutomationSessions: Sendable {
     ///   `automation(.refused)` with the reason when it may not go on.
     nonisolated(nonsending) func launch(
         item id: UUID,
-        start: AgentSessionStart,
+        start: AgentStart,
         agentID: String
     ) async throws(HostError) -> AutomationSessionLaunch {
         guard let parts else { throw .refused(.notOnThisMachine) }
@@ -143,7 +143,7 @@ struct AutomationSessions: Sendable {
     /// its way to the agent.
     private static func freeSession(
         of id: UUID,
-        start: AgentSessionStart,
+        start: AgentStart,
         parts: AutomationRunnerParts
     ) throws(HostError) -> InboxItem {
         let places = parts.places

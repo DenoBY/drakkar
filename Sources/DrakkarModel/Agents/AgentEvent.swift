@@ -117,6 +117,11 @@ package struct AgentEvent: Sendable, Hashable, Codable {
         return false
     }
 
+    var resumesSession: Bool {
+        if case .sessionStarted(reason: .resume, _) = kind { return true }
+        return false
+    }
+
     /// True for the end of a session.
     package var endsSession: Bool {
         if case .sessionEnded = kind { return true }

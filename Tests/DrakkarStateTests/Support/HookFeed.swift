@@ -113,14 +113,14 @@ extension SubagentActivity {
 
 extension PaneModel {
     /// The session the pane's agent runs, which its hooks carry: the one Drakkar launched it with, or the one
-    /// a `/clear` or a resume moved it to; empty while it has none.
-    var hookSession: String { sessionID ?? "" }
+    /// a `/clear` or a resume moved it to; an id of the agent's own choosing while the pane has none.
+    var hookSession: String { sessionID ?? agentID }
 }
 
 extension ProjectStore {
     /// A claude tab on the main checkout whose agent Drakkar launches on the new session `session`, a
     /// lowercase UUID as Drakkar writes it: hook inputs written ahead of time carry it.
     func newClaudeTab(session: String) -> TabModel {
-        tabState.addTab(in: main.path, kind: .claude, start: .new(sessionID: UUID(uuidString: session) ?? UUID()))
+        tabState.addTab(in: main.path, kind: .claude, start: .new(sessionID: session))
     }
 }

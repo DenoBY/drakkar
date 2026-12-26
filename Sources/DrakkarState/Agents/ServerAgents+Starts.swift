@@ -227,9 +227,14 @@ extension ServerAgents {
         // In the strip, running, but the user stays where he is.
         tab.setOpen(false)
         store.tabs.append(tab)
-        workspace.lastAgent = started.agent
+        workspace.lastRan = started.agent
         workspace.markStopped(nil)
-        reattachServerAgent(in: pane, to: started.session, or: .resume(sessionID: started.sessionID), of: store)
+        reattachServerAgent(
+            in: pane,
+            to: started.session,
+            or: started.sessionID.map { .resume(sessionID: $0) } ?? .new(),
+            of: store
+        )
         delegate?.scheduleSave()
         return .shown(name)
     }

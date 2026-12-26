@@ -158,8 +158,8 @@ package struct GitWorktreeManager: WorktreeManager {
         try await maker.changeMarker(of: worktree, .branch(from: old, to: branch))
     }
 
-    package func setRequester(paneID: String, sessionID: String, of worktree: URL) async throws {
-        try await maker.changeMarker(of: worktree, .requester(paneID: paneID, sessionID: sessionID))
+    package func setStandIn(_ standIn: AgentSeat?, of worktree: URL) async throws {
+        try await maker.changeMarker(of: worktree, .standIn(standIn))
     }
 
     package func provideRootFiles(

@@ -6,7 +6,8 @@ import DrakkarModel
     import Foundation
 #endif
 
-/// A call of the `sessions.*` group: an agent's sessions on the host's disk.
+/// A call of the `sessions.*` group: the sessions of the host's agents on its disk, all agents' together unless the
+/// call names one.
 ///
 /// The method is `sessions.<case>`; its params are the call itself. Paths are the host's.
 package enum SessionsCall: Codable, Hashable, Sendable {
@@ -16,10 +17,10 @@ package enum SessionsCall: Codable, Hashable, Sendable {
     /// `stop` with `id`.
     case watch(scope: SessionScope, id: UUID)
     /// A whole transcript parsed, on a stream.
-    case transcript(file: URL)
+    case transcript(file: URL, agent: AgentKind)
     /// A live session's transcript, a live stream of ``TranscriptLine``s: the whole of it first, then again
     /// after every append, until `stop` with `id`.
-    case follow(file: URL, id: UUID)
+    case follow(file: URL, agent: AgentKind, id: UUID)
     /// The running agent processes, on a stream.
     case live
     /// The running agent processes now and after every change, a live stream of JSON lines of them, until

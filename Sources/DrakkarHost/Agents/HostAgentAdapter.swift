@@ -1,4 +1,5 @@
 import DrakkarModel
+import DrakkarProtocol
 
 #if canImport(FoundationEssentials)
     import FoundationEssentials
@@ -28,6 +29,10 @@ package protocol HostAgentAdapter: Sendable {
 
     /// Returns the agent's sessions on `machine`.
     func sessions(on machine: AgentSessionsMachine) -> AgentSessions
+
+    /// Follows what tells of the agent besides its hooks, such as its registry of processes or its own server; `nil`
+    /// for an agent with nothing else to tell.
+    func liveSource(over sessions: AgentSessions) -> AsyncStream<AgentLiveNews>?
 
     /// Returns the root of the agent's flow plugins in the data folder `folder`.
     func flowPluginRoot(in folder: URL) -> URL
@@ -68,6 +73,21 @@ package protocol HostAgentAdapter: Sendable {
     ) throws(AgentFileFailure) -> (files: AgentLaunchFiles, leftOut: [AgentFileFailure])
 }
 
+package enum AgentLiveNews: Sendable {
+    case running([AgentPresence])
+    case notice(AgentNotice)
+
+    package static func running(_ updates: AsyncStream<[AgentPresence]>) -> AsyncStream<AgentLiveNews> {
+        AsyncStream(bufferingPolicy: .bufferingNewest(1)) { continuation in
+            let reading = Task {
+                for await live in updates { continuation.yield(.running(live)) }
+                continuation.finish()
+            }
+            continuation.onTermination = { _ in reading.cancel() }
+        }
+    }
+}
+
 extension HostAgentAdapter {
     /// The agent it runs.
     package var kind: AgentKind { agent.kind }
@@ -92,7 +112,7 @@ package struct ServerAgentFolders: Sendable {
 /// The agent adapters of a host, by kind.
 package struct HostAgentAdapters: Sendable {
     private let adapters: [AgentKind: any HostAgentAdapter]
-    /// The adapter of ``AgentKind/defaultAgent``, whose sessions are what `sessions.*` serves.
+    /// The adapter of ``AgentKind/defaultAgent``, whose sessions move with a workspace.
     package let defaultAgent: any HostAgentAdapter
     /// The agents the adapters run, as the Mac and a server's host both describe them.
     package let agents: AgentDefinitions

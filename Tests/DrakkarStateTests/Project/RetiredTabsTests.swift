@@ -226,7 +226,7 @@ struct RetiredTabsTests {
 
     @Test("Restart in a reopened tab whose agent had no transcript starts a new session")
     func restartWithoutTranscriptStartsAnew() async throws {
-        let session = UUID()
+        let session = UUID().uuidString.lowercased()
         let fixture = try await fixture(start: .new(sessionID: session))
         let project = fixture.project
         let undo = try await delete(fixture)
@@ -238,7 +238,7 @@ struct RetiredTabsTests {
         #expect(await eventually { pane.command != nil })
         let command = try #require(pane.command?.command)
         #expect(!command.contains("--resume"))
-        #expect(pane.sessionID != session.uuidString.lowercased())
+        #expect(pane.sessionID != session)
     }
 
     @Test("Once the batch's Undo is over, its Undo opens no tab")
@@ -340,7 +340,7 @@ struct RetiredTabsTests {
         let place = try #require(project.places.stores.first)
         #expect(await eventually { !place.workspaces.isEmpty })
         let workspace = place.workspaces[0]
-        let tab = place.tabState.addTab(in: workspace.path, kind: .defaultAgent, start: .new(sessionID: UUID()))
+        let tab = place.tabState.addTab(in: workspace.path, kind: .defaultAgent, start: .new())
         let agent = try #require(tab.orderedPanes.first)
         let batch = UUID()
 

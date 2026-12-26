@@ -163,8 +163,8 @@ final class RemovalSpy: WorktreeManager, WorkspaceRemover {
         try await inner.renameMarkerBranch(old, to: branch, of: worktree)
     }
 
-    func setRequester(paneID: String, sessionID: String, of worktree: URL) async throws {
-        try await inner.setRequester(paneID: paneID, sessionID: sessionID, of: worktree)
+    func setStandIn(_ standIn: AgentSeat?, of worktree: URL) async throws {
+        try await inner.setStandIn(standIn, of: worktree)
     }
 
     func linkRootFiles(

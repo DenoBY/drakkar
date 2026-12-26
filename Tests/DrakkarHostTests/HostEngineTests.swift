@@ -94,7 +94,7 @@ struct HostEngineTests {
         }
         let live: [SessionsCall] = [
             .watch(scope: SessionScope(directories: [folder]), id: UUID()),
-            .follow(file: folder.appending(path: "s.jsonl"), id: UUID()),
+            .follow(file: folder.appending(path: "s.jsonl"), agent: .claude, id: UUID()),
             .watchLive(id: UUID()),
         ]
         for call in live {

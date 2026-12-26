@@ -53,17 +53,17 @@ package struct DrakkarWorktreeMarker: Sendable, Hashable, Codable {
     package var createdBy: WorkspaceCreator
     /// The name the agent gave a subagent's copy (``SubagentCopyNames``), such as `agent-<agent_id>`.
     package var agentName: String?
-    /// The Claude Code session whose agent asked for a subagent's copy or, with `create_workspaces`, for
-    /// a child workspace.
+    /// The session whose agent asked for a subagent's copy or, with `create_workspaces`, for a child workspace.
     ///
-    /// It outlives a relaunch, which resumes the session in a pane with a new id. A child workspace's
-    /// follows its agent onto a new session: `/clear`, `/resume`, a fork of a session that runs elsewhere.
+    /// It outlives a relaunch, which resumes the session in a pane with a new id. In markers of version 1 a child
+    /// workspace's is the last session its agent went on to.
     package var sessionID: String?
     /// The Drakkar pane (`DRAKKAR_AGENT_ID`) whose agent asked for a subagent's copy or for a child
     /// workspace.
     ///
-    /// Unlike ``sessionID`` it outlives `/clear`. Markers written before the field have none.
+    /// Markers written before the field have none.
     package var paneID: String?
+    package var standIn: AgentSeat?
     /// The Drakkar whose `worktree-create` hook made an agent's copy, by the path of its support folder.
     ///
     /// Another Drakkar on the same repository does not hear that copy's agent, so it leaves the copy
@@ -90,7 +90,7 @@ package struct DrakkarWorktreeMarker: Sendable, Hashable, Codable {
     ///
     /// A marker of a higher version is never changed: written again, it would lose what this version does not know.
     /// A new field or creator an older Drakkar must not lose raises it.
-    package static let currentVersion = 1
+    package static let currentVersion = 2
     /// Name of the marker file inside the gitdir.
     package static let fileName = "drakkar.json"
 
@@ -158,11 +158,16 @@ package struct DrakkarWorktreeMarker: Sendable, Hashable, Codable {
         agentName = try container.decodeIfPresent(String.self, forKey: .agentName)
         sessionID = try container.decodeIfPresent(String.self, forKey: .sessionID)
         paneID = try container.decodeIfPresent(String.self, forKey: .paneID)
+        standIn = try container.decodeIfPresent(AgentSeat.self, forKey: .standIn)
         instance = try container.decodeIfPresent(String.self, forKey: .instance)
         portBase = try container.decodeIfPresent(Int.self, forKey: .portBase)
         portCount = try container.decodeIfPresent(Int.self, forKey: .portCount)
         groupPortBase = try container.decodeIfPresent(Int.self, forKey: .groupPortBase)
         groupPortCount = try container.decodeIfPresent(Int.self, forKey: .groupPortCount)
+    }
+
+    package var requester: AgentRequester {
+        AgentRequester(pane: paneID, session: sessionID, standIn: standIn)
     }
 
     /// The workspace's block of ports, `nil` until one is given.

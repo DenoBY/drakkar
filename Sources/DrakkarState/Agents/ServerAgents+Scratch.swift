@@ -11,11 +11,9 @@ private nonisolated let scratchServerLog = DrakkarLog(.agents)
 extension ServerAgents {
     /// Starts `start` of the Scratch agent in `pane` on the server `host` through `client`.
     func launchScratchServerAgent(in pane: PaneModel, start: AgentStart, on host: HostID, client: HostClient) {
-        if case .request = start { pane.turn.launch(withPrompt: true) } else { pane.turn.launch(withPrompt: false) }
-        if case .resume = start { pane.hasTranscript = true }
+        let start = start.givingID(pane.kind.newSessionID())
+        pane.begin(start)
         runs?.agentStarts(in: pane)
-        // Known before the await below, as the start's own session.
-        pane.sessionID = start.session.runningSession
         let attempt = UUID()
         pane.launch.attempt = attempt
         followServerAgents(of: host, client: client)
@@ -40,7 +38,7 @@ extension ServerAgents {
         serverPlacements(of: host, client: client).started(placement)
         let params = AgentRunParams(
             agent: pane.kind,
-            session: start.session,
+            session: start,
             cwd: pane.directory.path(percentEncoded: false),
             environment: [:],
             size: size,

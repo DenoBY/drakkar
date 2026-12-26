@@ -498,7 +498,7 @@ struct WorkspaceEnvironmentTests {
         let agent = project.tabState.addTab(
             in: project.workspaces[0].path,
             kind: .claude,
-            start: .new(sessionID: UUID())
+            start: .new()
         )
         let pane = agent.orderedPanes.first
         #expect(await eventually { pane?.command != nil })

@@ -22,7 +22,7 @@ extension ProjectTabs: WorkspaceSetupsTabs {
             tab.rename(task.title)
             return
         }
-        addTab(in: created.path, kind: agent, start: agent.isAgent ? .new(sessionID: UUID()) : nil)
+        addTab(in: created.path, kind: agent, start: agent.isAgent ? .new() : nil)
     }
 
     /// Starts the agent in the shell pane that waited for it, or in a new tab.
@@ -37,7 +37,7 @@ extension ProjectTabs: WorkspaceSetupsTabs {
                 programs.restart(pane)
             }
             activate(tab)
-            workspace(of: tab).lastAgent = agent
+            workspace(of: tab).lastRan = agent
         } else {
             startAgent(in: path, agent: agent)
         }

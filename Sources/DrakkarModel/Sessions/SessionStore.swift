@@ -23,12 +23,6 @@ package struct SessionScope: Codable, Sendable, Hashable {
 
 /// An agent's sessions on disk: transcripts, the running processes, renames.
 package protocol SessionStore: Sendable {
-    /// A note under the rename field on where else the new title shows.
-    var renameNote: String { get }
-
-    /// Folders inside a project where the agent makes copies of it by itself; their sessions belong to the project.
-    func copyFolders(inProject root: URL) -> [URL]
-
     /// Lists the sessions that ran in a project.
     ///
     /// - Parameter scope: A project root, its worktrees and the folder of its workspaces.
@@ -43,13 +37,13 @@ package protocol SessionStore: Sendable {
     /// Reads and parses a whole transcript.
     ///
     /// - Throws: `SessionStoreError.readFailed`.
-    func transcript(at file: URL) async throws(SessionStoreError) -> [TranscriptItem]
+    func transcript(at file: URL, of agent: AgentKind) async throws(SessionStoreError) -> [TranscriptItem]
 
     /// Streams the transcript of a live session: the whole of it first, then again after every append.
     ///
     /// The stream fails with `FileWatchError` when the file does not exist yet (a new session
     /// writes it on the first prompt), and ends when the file is deleted or the iteration ends.
-    func followTranscript(at file: URL) -> AsyncThrowingStream<[TranscriptItem], any Error>
+    func followTranscript(at file: URL, of agent: AgentKind) -> AsyncThrowingStream<[TranscriptItem], any Error>
 
     /// Running agent processes; those that are gone are left out.
     func liveSessions() async -> [AgentPresence]

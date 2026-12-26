@@ -169,7 +169,7 @@ extension ScratchTab {
     /// - Returns: `nil` while that server does not answer; a start on this Mac for a server gone from the list.
     private func newTarget(on host: HostID?) async -> Target? {
         guard let store else { return nil }
-        let program: Target.Program = kind == .shell ? .shell : .agent(.new(sessionID: UUID()))
+        let program: Target.Program = kind == .shell ? .shell : .agent(.new())
         let ownFolder = kind == .shell ? folder : nil
         guard let host else {
             if let ownFolder, await store.folderIsReady(ownFolder) != false {
@@ -209,21 +209,17 @@ extension ScratchTab {
 
     private func startAgent(_ start: AgentStart, in folder: URL) {
         let pane = PaneModel(kind: Self.newSessionAgent, directory: folder)
-        let session: String
-        switch start {
-        case .new(let id), .request(let id, _), .fork(_, let id):
-            session = id.uuidString.lowercased()
-            sessionTitle = nil
-        case .resume(let id):
-            session = id
+        let start = start.givingID(pane.kind.newSessionID())
+        if case .resume = start {
             pane.names.saved = sessionTitle
             // What a resumed session reports before its first work is old news.
             pane.isQuietAfterRestore = true
+        } else {
+            sessionTitle = nil
         }
-        pane.sessionID = session
         self.pane = pane
-        self.session = session
-        store?.keep(ScratchSessionRecord(id: session, folder: folder, machine: machine))
+        session = start.runningSession
+        if let session { store?.keep(ScratchSessionRecord(id: session, folder: folder, machine: machine)) }
         if let server {
             store?.app?.scratchServerAgents.launchScratchServerAgent(
                 in: pane,

@@ -26,12 +26,6 @@ package struct HostSessionStore: SessionStore {
         self.failed = failed
     }
 
-    package var renameNote: String { ClaudeSessionFacts.renameNote }
-
-    package func copyFolders(inProject root: URL) -> [URL] {
-        ClaudeSessionFacts.copyFolders(inProject: root)
-    }
-
     package func sessions(in scope: SessionScope) async -> [SessionSummary] {
         await read(.list(scope: scope), as: [SessionSummary].self) ?? []
     }
@@ -47,8 +41,8 @@ package struct HostSessionStore: SessionStore {
         )
     }
 
-    package func transcript(at file: URL) async throws(SessionStoreError) -> [TranscriptItem] {
-        let call = SessionsCall.transcript(file: file)
+    package func transcript(at file: URL, of agent: AgentKind) async throws(SessionStoreError) -> [TranscriptItem] {
+        let call = SessionsCall.transcript(file: file, agent: agent)
         do throws(HostError) {
             let opened = try await client.open(
                 RPCMethod<SessionsCall, StreamedAnswer>(call.method, changesState: false),
@@ -60,11 +54,12 @@ package struct HostSessionStore: SessionStore {
         }
     }
 
-    package func followTranscript(at file: URL) -> AsyncThrowingStream<[TranscriptItem], any Error> {
+    package func followTranscript(at file: URL, of agent: AgentKind) -> AsyncThrowingStream<[TranscriptItem], any Error>
+    {
         let id = UUID()
         // Every line: each builds on the ones before.
         let lines = HostLiveLines.lines(
-            of: SessionsCall.follow(file: file, id: id),
+            of: SessionsCall.follow(file: file, agent: agent, id: id),
             stop: SessionsCall.stop(id: id),
             as: TranscriptLine.self,
             on: client,

@@ -233,7 +233,70 @@ struct AgentTurnsTests {
         await client.disconnect()
     }
 
+    @Test(
+        "An idle session that repeats its old share does not hide the account's used up limit",
+        arguments: AgentUnderTest.all
+    )
+    func idleSessionRepeatsOldShare(agent: AgentUnderTest) async throws {
+        let host = InProcessHost(agent: agent)
+        let resetsAt = Date().addingTimeInterval(3600)
+        for (pane, percent) in [("pane-2", 100), ("pane-3", 60)] {
+            let usage = AgentUsage(fiveHour: AgentUsage.Limit(percent: percent, resetsAt: resetsAt))
+            _ = await host.engine.receiveHook(agent.request(usage, pane: pane))
+        }
+        await hook(.prompt("go on"), of: agent, on: host)
+        await hook(.hitLimit, of: agent, on: host)
+        guard case .limit(let known?) = await host.engine.turn(ofAgent: "pane-1")?.status else {
+            Issue.record("The window shows this time; the host tells none")
+            return
+        }
+        #expect(abs(known.timeIntervalSince(resetsAt)) < 1)
+    }
+
     #if DEBUG
+        @Test("An agent's own source names its session before its first hook, and tells of its own panes alone")
+        func liveSource() async throws {
+            let (news, tell) = AsyncStream.makeStream(of: AgentLiveNews.self)
+            let host = InProcessHost(agent: .fake(live: news))
+            let client = try await client(of: host)
+            let log = AgentNoticeLog(client, host: host.identity.hostId)
+            for (pane, kind) in [("pane-1", AgentKind.fake), ("pane-2", .claude)] {
+                await host.engine.isolated {
+                    _ = $0.turns.kept.take(
+                        .launched(withPrompt: false, session: nil),
+                        of: pane,
+                        kind: kind,
+                        now: Date()
+                    )
+                }
+            }
+            _ = await host.engine.receiveHook(
+                AgentUnderTest.claude.request(.prompt("hi"), session: Self.session, pane: "pane-2")
+            )
+            tell.yield(
+                .notice(
+                    .event(
+                        AgentEvent(
+                            agent: .fake,
+                            paneID: "pane-1",
+                            sessionID: "s1",
+                            receivedAt: Date(),
+                            kind: .sessionStarted(reason: .startup, title: nil)
+                        )
+                    )
+                )
+            )
+            #expect(await eventually { await host.engine.turn(ofAgent: "pane-1")?.sessionID == "s1" })
+            #expect(await eventually { log.events.contains { $0.sessionID == "s1" } })
+            tell.yield(
+                .running([AgentPresence(pid: 7, sessionID: "s1"), AgentPresence(pid: 8, sessionID: Self.session)])
+            )
+            #expect(await eventually { await host.engine.isolated { $0.turns["pane-1"]?.processID } == 7 })
+            #expect(await host.engine.turn(ofAgent: "pane-2")?.sessionID == Self.session)
+            #expect(await host.engine.isolated { $0.turns["pane-2"]?.processID } == nil)
+            await client.disconnect()
+        }
+
         @Test("The limits of one agent's account say nothing of another's")
         func limitsOfEachAgent() async {
             let host = InProcessHost(agent: .fake)
@@ -286,7 +349,7 @@ struct AgentTurnsTests {
         #expect(await host.engine.turn(ofAgent: "pane-1")?.isStarting == true)
         list.yield([AgentPresence(pid: 4242, sessionID: Self.session)])
         await host.engine.waitForQueued()
-        #expect(await eventually { await host.engine.isolated { $0.turns.waits.live != nil } })
+        #expect(await eventually { await host.engine.isolated { $0.turns.waits.live[.claude] != nil } })
         #expect(await host.engine.isolated { $0.turns["pane-1"]?.processID } == nil)
         await hook("UserPromptSubmit", #","prompt":"hi""#, on: host)
         #expect(await host.engine.isolated { $0.turns["pane-1"]?.processID } == 4242)

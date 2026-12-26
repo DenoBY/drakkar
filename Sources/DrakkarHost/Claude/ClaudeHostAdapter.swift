@@ -84,6 +84,10 @@ package struct ClaudeHostAdapter: HostAgentAdapter {
         )
     }
 
+    package func liveSource(over sessions: AgentSessions) -> AsyncStream<AgentLiveNews>? {
+        AgentLiveNews.running(sessions.store.liveSessionUpdates())
+    }
+
     package func flowPluginRoot(in folder: URL) -> URL {
         ClaudeFlowPlugin.root(in: folder)
     }

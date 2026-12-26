@@ -151,7 +151,7 @@ struct AgentTask {
     /// The workspace made for the task: a later one at the same path must not start with it.
     let workspace: WorkspaceModel
 
-    var start: AgentStart { .request(sessionID: UUID(), prompt: prompt) }
+    var start: AgentStart { .request(prompt: prompt) }
 }
 
 extension WorkspaceCreation {

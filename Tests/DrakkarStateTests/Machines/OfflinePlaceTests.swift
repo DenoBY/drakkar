@@ -107,7 +107,7 @@ struct OfflinePlaceTests {
         let place = opened.place
         let workspace = place.workspaces[0]
         let pane = try #require(
-            place.tabState.addTab(in: workspace.path, kind: .defaultAgent, start: .new(sessionID: UUID())).orderedPanes
+            place.tabState.addTab(in: workspace.path, kind: .defaultAgent, start: .new()).orderedPanes
                 .first
         )
         #expect(await eventually { pane.status == .error })
@@ -190,7 +190,7 @@ struct OfflinePlaceTests {
         let workspace = place.workspaces[0]
         let key = PathKey.normalized(workspace.path)
         let pane = try #require(
-            place.tabState.addTab(in: workspace.path, kind: .defaultAgent, start: .new(sessionID: UUID())).orderedPanes
+            place.tabState.addTab(in: workspace.path, kind: .defaultAgent, start: .new()).orderedPanes
                 .first
         )
         let note = LineNote(
@@ -225,7 +225,7 @@ struct OfflinePlaceTests {
         let workspace = place.workspaces[0]
         let key = PathKey.normalized(workspace.path)
         let pane = try #require(
-            place.tabState.addTab(in: workspace.path, kind: .defaultAgent, start: .new(sessionID: UUID())).orderedPanes
+            place.tabState.addTab(in: workspace.path, kind: .defaultAgent, start: .new()).orderedPanes
                 .first
         )
         #expect(await eventually { pane.status == .error })

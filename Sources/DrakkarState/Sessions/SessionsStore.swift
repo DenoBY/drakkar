@@ -39,10 +39,6 @@ package final class SessionsStore {
     package private(set) var selectedID: String?
     /// The row whose title is a rename field.
     package private(set) var renamingID: String?
-    /// The note under the rename field on where else the new title shows.
-    package var renameNote: String {
-        project.model.services.sessions.renameNote
-    }
     /// The session open on the Session screen; `nil` shows the list.
     package private(set) var viewer: SessionViewer?
     /// Counts the times the selected row was asked into view: the reader may have scrolled away from it since.
@@ -589,7 +585,7 @@ package final class SessionViewer {
     /// Reads the transcript and follows what is appended to it.
     func resume() {
         guard task == nil else { return }
-        let stream = sessions.followTranscript(at: summary.transcript)
+        let stream = sessions.followTranscript(at: summary.transcript, of: summary.agent)
         task = Task { [weak self] in
             do {
                 for try await items in stream {

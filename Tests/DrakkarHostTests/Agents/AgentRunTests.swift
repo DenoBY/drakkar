@@ -82,7 +82,7 @@ struct AgentRunTests {
     private static let moved = "7a1d2c3e-0000-4000-8000-000000000002"
     private static let other = "7a1d2c3e-0000-4000-8000-000000000003"
 
-    private static func params(_ session: AgentSessionStart) -> AgentRunParams {
+    private static func params(_ session: AgentStart) -> AgentRunParams {
         AgentRunParams(
             agent: .claude,
             session: session,

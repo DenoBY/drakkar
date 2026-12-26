@@ -128,8 +128,7 @@ package struct AgentReportReply: Codable, Hashable, Sendable {
 package struct AgentStartParams: Codable, Hashable, Sendable {
     /// The agent.
     package var agent: AgentKind
-    /// The session the program starts, resumes or forks into.
-    package var sessionID: String
+    package var sessionID: String?
     /// The folder it starts in.
     package var cwd: String
     /// The program and its arguments, which a session of a server runs.
@@ -148,7 +147,7 @@ package struct AgentStartParams: Codable, Hashable, Sendable {
 
     package init(
         agent: AgentKind,
-        sessionID: String,
+        sessionID: String?,
         cwd: String,
         command: [String],
         commandLine: String,
@@ -208,7 +207,7 @@ package struct AgentRunParams: Codable, Hashable, Sendable {
     /// The agent.
     package var agent: AgentKind
     /// The session it starts, resumes or forks.
-    package var session: AgentSessionStart
+    package var session: AgentStart
     /// The folder it starts in.
     package var cwd: String
     /// Variables of the pane's workspace, such as its ports, on top of the host's own for its agents.
@@ -223,7 +222,7 @@ package struct AgentRunParams: Codable, Hashable, Sendable {
 
     package init(
         agent: AgentKind,
-        session: AgentSessionStart,
+        session: AgentStart,
         cwd: String,
         environment: [String: String],
         size: TerminalSize,

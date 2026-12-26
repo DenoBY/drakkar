@@ -40,7 +40,7 @@ package final class AgentRuns {
     @ObservationIgnored var busyProcessCheckInterval = Duration.seconds(5)
     /// The subscription limits as the agents of each kind last told them: they are the account's, and an agent without
     /// updates of its own, such as the Scratch one, goes by them.
-    var lastLimits: [AgentKind: AgentUsage] = [:]
+    var limits = AccountLimits()
     /// The terminals of this Mac's panes, which tell who may have a pane's secrets.
     @ObservationIgnored package weak var paneTerminals: (any PaneTerminals)?
     /// Tells this Mac's host where the agent of each pane works.
@@ -188,6 +188,10 @@ extension AgentRuns {
         for record in records {
             guard let agentID = record.agentID, let agent = runningAgent(agentID) else { continue }
             let pane = agent.pane
+            if pane.exit == nil, pane.launch.awaitedSession != nil, pane.sessionID == nil {
+                pane.sessionID = record.sessionID
+                followSessionChange(of: pane, from: nil)
+            }
             // A record of the pane's last session, or of an agent that exited since, is not this one's.
             guard pane.exit == nil, pane.sessionID == record.sessionID else { continue }
             if let usage = record.usage { noteUsage(usage, by: pane.kind, ofAgent: agentID) }
@@ -230,7 +234,7 @@ extension AgentRuns {
         }
         if event.subagentID == nil { followTurn(event, of: pane) }
         if before.isBusy { endTurn(of: pane) }
-        if let sessionBefore, pane.sessionID != sessionBefore { followSession(of: pane, from: sessionBefore) }
+        followSessionChange(of: pane, from: sessionBefore)
         if let place = agent.place {
             followInProject(event, of: place)
         } else if let tab = scratch.tab(of: pane) {
@@ -239,6 +243,17 @@ extension AgentRuns {
         followSubagentCopies(event)
         followShell(of: pane, wasInShell: wasInShell)
         statusChanged(of: agent, from: before)
+    }
+
+    private func followSessionChange(of pane: PaneModel, from before: String?) {
+        guard pane.sessionID != before else { return }
+        let awaited = pane.launch.awaitedSession
+        pane.launch.awaitedSession = nil
+        switch awaited {
+        case .goingOn(let old): followSession(of: pane, from: old)
+        case .new: tellFirstSession(of: pane)
+        case nil: if let before { followSession(of: pane, from: before) }
+        }
     }
 
     /// Saves a pane whose agent typed in its shell came or went, and tells this Mac's host of one that went.

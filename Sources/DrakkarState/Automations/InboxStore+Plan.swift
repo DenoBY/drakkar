@@ -420,29 +420,27 @@ struct StartedAgent {
 extension InboxProject {
     /// Opens a tab with an agent on `prompt` in the main checkout, behind what the user is looking at.
     ///
-    /// The session is known here and not on the pane, which has none until the agent starts.
-    ///
     /// - Parameters:
     ///   - title: What the tab is called.
     ///   - prompt: What the agent is told.
     /// - Returns: The agent, with the branch it starts on when there is one to name.
     func startInMainCheckout(title: String, prompt: String) -> StartedAgent {
-        let session = UUID()
         let tab = tabsOfInbox.addTab(
             in: main.path,
             kind: .defaultAgent,
-            start: .request(sessionID: session, prompt: prompt),
+            start: .request(prompt: prompt),
             activating: false
         )
         tab.rename(title)
         let branch = repository.isMultiRepo ? nil : main.branch
+        // `addTab` always puts one pane in the new tab.
+        let pane = tab.orderedPanes[0]
         let taken = InboxPlanPoint.Taken(
             project: project.name,
             projectPath: project.root.path(percentEncoded: false),
             mainCheckout: InboxPlanPoint.Taken.MainCheckout(branch: branch),
-            // `addTab` always puts one pane in the new tab.
-            paneID: tab.orderedPanes[0].id,
-            sessionID: session.uuidString.lowercased()
+            paneID: pane.id,
+            sessionID: pane.sessionID
         )
         return StartedAgent(taken: taken, placeName: branch ?? "main checkout")
     }
