@@ -28,10 +28,16 @@ package struct CodexModelProvider: Sendable, Hashable {
     package private(set) var hiddenVariables: [String]
     package private(set) var tokenScript: String?
     private let id: String?
+    private let settingsFile: String
     private var addresses: [String: String] = [:]
     private var settings: [String: JSONValue] = [:]
 
-    package init?(config: JSONValue, environment: [String: String]) throws(AgentHeadlessRefusal) {
+    package init?(
+        config: JSONValue,
+        environment: [String: String],
+        settingsFile: String
+    ) throws(AgentHeadlessRefusal) {
+        self.settingsFile = settingsFile
         id = Self.chosen(in: config)
         model = config["model"]?.stringValue
         hiddenVariables = Self.variables(namedIn: config)
@@ -170,7 +176,7 @@ package struct CodexModelProvider: Sendable, Hashable {
             description:
                 "Your Codex model provider \(id ?? Self.builtIn) keeps a secret in \(place). Without a terminal Codex takes it "
                 + "only on its command line, where other programs could read it, so Drakkar didn't start it. Use a "
-                + "Codex tab, or a provider in ~/.codex/config.toml with the secret in env_key or env_http_headers."
+                + "Codex tab, or a provider in \(settingsFile) with the secret in env_key or env_http_headers."
         )
     }
 
@@ -179,7 +185,7 @@ package struct CodexModelProvider: Sendable, Hashable {
             cause: .unusableValue,
             description:
                 "Your Codex model provider \(id ?? Self.builtIn) uses \(place), which Drakkar can't pass on to Codex without a "
-                + "terminal yet. Use a Codex tab, or choose another provider in ~/.codex/config.toml."
+                + "terminal yet. Use a Codex tab, or choose another provider in \(settingsFile)."
         )
     }
 }

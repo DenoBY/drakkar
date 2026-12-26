@@ -1,3 +1,4 @@
+import DrakkarCore
 import DrakkarModel
 import DrakkarTestSupport
 import Foundation
@@ -38,7 +39,16 @@ struct AutomationFolderEditsTests {
         var settings = fixture.app.settings
         settings.chosenMainAgent = .codex
         await fixture.app.appSettings.save(settings)
-        #expect(fixture.automations.agentOfNew(on: HostID(rawValue: "server")) == .claude)
+        let server = HostID(rawValue: "server")
+        #expect(fixture.automations.agentOfNew(on: server) == .codex)
+        var saved = SavedServer(name: "dev-1", address: "dev@dev-1")
+        saved.hostId = server.rawValue
+        saved[.claude] = SavedServerAgent(signInMethod: .token)
+        fixture.app.machines.add(saved, link: ReplicaMachine.Link(client: fixture.app.machines.thisMac.client))
+        #expect(fixture.automations.agentOfNew(on: server) == .claude)
+        #expect(fixture.app.agentChoices(for: .ask, onServerNamed: "dev-1") == [.claude])
+        fixture.app.machines.update("dev-1") { $0[.codex] = SavedServerAgent(signInMethod: .account) }
+        #expect(fixture.automations.agentOfNew(on: server) == .codex)
         let entry = try await Self.edits(fixture).create(on: nil)
         #expect(entry.automation?.agent == .codex)
         #expect(entry.automation?.model == nil)

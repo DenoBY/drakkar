@@ -177,7 +177,7 @@ package final class AutomationsStore {
 
     /// The agent a new automation on `machine` starts with, this Mac for `nil`.
     func agentOfNew(on machine: HostID?) -> AgentKind {
-        (app?.settings ?? Settings()).mainAgent(for: .automations, onServer: machine != nil)
+        app?.agentChoices(for: .automations, on: machine).first ?? Settings().mainAgent(for: .automations)
     }
 
     /// Streams what a run under way prints, from its first byte; the stream ends when the record goes.

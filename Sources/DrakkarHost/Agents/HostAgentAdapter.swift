@@ -60,19 +60,17 @@ package protocol HostAgentAdapter: Sendable {
     /// Writes the files a session of an automation goes on with in a terminal: the servers of its run and the skills
     /// of the automation, as its run had them.
     ///
-    /// - Parameters:
-    ///   - servers: The servers the run had.
-    ///   - automation: The automation's folder.
-    ///   - model: The automation's model, checked here; `nil` for the agent's default.
-    ///   - folder: The folder of the session's files, owner-only.
-    /// - Returns: The files, and the automation's folder at its real path, where the session ran.
     /// - Throws: ``AgentHeadlessRefusal``.
-    func writeAutomationSessionFiles(
-        servers: [AgentMCPServer],
-        automation: URL,
-        model: String?,
-        into folder: URL
-    ) throws(AgentHeadlessRefusal) -> (folder: String, files: AgentOwnValue)
+    nonisolated(nonsending) func writeAutomationSessionFiles(_ session: AgentSessionRequest)
+        async throws(AgentHeadlessRefusal) -> AgentOwnValue
+
+    /// Adds to the files of a regular start what `session` needs of its own, such as the one of a question about code.
+    nonisolated(nonsending) func files(
+        _ files: AgentOwnValue,
+        goingOnWith session: String,
+        in folder: String,
+        besides folders: [String]
+    ) async -> AgentOwnValue
 
     /// Writes the files the agents a server's host launches start with, for its hook endpoint, into the host's
     /// `support/` folder, replacing those of an earlier start.
@@ -133,6 +131,13 @@ extension HostAgentAdapter {
     package func liveSourceLeft(ofPane agentID: String) -> String? { nil }
 
     package func newHookReader() -> any AgentHookReader { hookReader.init() }
+
+    package nonisolated(nonsending) func files(
+        _ files: AgentOwnValue,
+        goingOnWith session: String,
+        in folder: String,
+        besides folders: [String]
+    ) async -> AgentOwnValue { files }
 
     /// The agent it runs.
     package var kind: AgentKind { agent.kind }
@@ -196,5 +201,24 @@ package struct HostAgentAdapters: Sendable {
     /// Where Scratch starts the agents the host sets up, which share it; `nil` on a host that sets up none.
     package var scratch: URL? {
         all.lazy.compactMap(\.setup).first?.scratch
+    }
+}
+
+extension HostAgentAdapters {
+    /// An agent that does not tell whether it is signed in counts as one that can start; `nil` on a machine whose agents
+    /// are the user's own.
+    nonisolated(nonsending) func startable(for ability: AgentAbility) async -> [AgentKind]? {
+        let setUp = agents.all.compactMap { agent in self[agent.kind]?.setup.map { (agent.kind, $0) } }
+        guard !setUp.isEmpty else { return nil }
+        let installed = setUp.filter { kind, setup in
+            kind.isAble(to: ability, onServer: true) && setup.program() != nil
+        }
+        let signedOut = await withTaskGroup(of: AgentKind?.self) { group in
+            for (kind, setup) in installed {
+                group.addTask { await setup.isSignedIn() == false ? kind : nil }
+            }
+            return await group.reduce(into: Set<AgentKind>()) { if let kind = $1 { $0.insert(kind) } }
+        }
+        return installed.map(\.0).filter { !signedOut.contains($0) }
     }
 }

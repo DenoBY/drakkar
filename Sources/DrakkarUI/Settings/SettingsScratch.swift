@@ -37,7 +37,7 @@ enum ScratchSettingsText {
 
 extension SettingsModel {
     var scratchAgents: [AgentKind] {
-        let choices = app.scratch.agentChoices(onServer: false)
+        let choices = app.scratch.agentChoices
         return AgentKind.offered.filter(choices.contains)
     }
 

@@ -12,15 +12,17 @@ extension CodexRunReader: HeadlessOutputReader {}
 package struct CodexHeadlessRunner: AgentHeadlessRunning, AgentAskRunning {
     private let runs: HeadlessAgentRuns
     private let proxy: @Sendable () async -> AgentProxy?
-    private let commandCheck: @Sendable (_ allowed: [String]) -> [String]
+    private let commandCheck: CodexCommandChecking
+    private let sandboxMayBeForbidden: Bool
 
     package init(
         runner: any ProcessRunner,
         versionTimeout: Duration = .seconds(5),
         proxy: @escaping @Sendable () async -> AgentProxy? = { nil },
-        commandCheck: @escaping @Sendable (_ allowed: [String]) -> [String],
+        commandCheck: @escaping CodexCommandChecking,
         locate: @escaping @Sendable (_ configuredPath: String?) async -> AgentLocation,
-        searchesPath: Bool = true
+        searchesPath: Bool = true,
+        sandboxMayBeForbidden: Bool = false
     ) {
         runs = HeadlessAgentRuns(
             program: .codex,
@@ -31,6 +33,7 @@ package struct CodexHeadlessRunner: AgentHeadlessRunning, AgentAskRunning {
         )
         self.proxy = proxy
         self.commandCheck = commandCheck
+        self.sandboxMayBeForbidden = sandboxMayBeForbidden
     }
 
     package func runHeadless(_ request: AgentHeadlessRequest) -> AsyncThrowingStream<AgentHeadlessEvent, any Error> {
@@ -83,6 +86,8 @@ package struct CodexHeadlessRunner: AgentHeadlessRunning, AgentAskRunning {
         )
         var frame = CodexRunFrame.question(about: copy, by: codex, environment: variables)
         frame.hiddenVariables += provider?.hiddenVariables ?? []
+        let sandbox = CodexSandboxCheck(codex: codex, frame: frame, folder: copy)
+        try await checkSandbox(sandbox, variables, files: files, stop: request.stop)
         var process = ProcessRequest(
             executable: codex.program,
             arguments: try CodexHeadlessCommand.arguments(session: request.session, frame: frame, provider: provider),
@@ -127,6 +132,8 @@ package struct CodexHeadlessRunner: AgentHeadlessRunning, AgentAskRunning {
                 + (provider?.hiddenVariables ?? []),
             commandCheck: try await commandCheck(of: request.tools, on: asked)
         )
+        let sandbox = CodexSandboxCheck(codex: codex, frame: frame, folder: place.folder)
+        try await checkSandbox(sandbox, variables, files: place.files)
         var process = ProcessRequest(
             executable: codex.program,
             arguments: try CodexHeadlessCommand.arguments(
@@ -151,9 +158,20 @@ package struct CodexHeadlessRunner: AgentHeadlessRunning, AgentAskRunning {
         try await runs.follow(process, reader: reader, emit: emit)
     }
 
+    private func checkSandbox(
+        _ check: CodexSandboxCheck,
+        _ variables: [String: String],
+        files: String,
+        stop: ProcessStop? = nil
+    ) async throws(AgentHeadlessRefusal) {
+        guard sandboxMayBeForbidden else { return }
+        try await check.pass(environment: variables, files: files, processes: runs.runner, stop: stop)
+    }
+
     private func provider(of codex: CodexProgram, environment: [String: String], files: String)
         async throws(AgentHeadlessRefusal) -> CodexModelProvider?
     {
+        let settingsFile = Self.settingsFile(of: codex.environment)
         guard let settings = try? StoredFile.read(Self.folders(of: codex.environment).config),
             CodexUserConfig.mayChooseProvider(toml: settings.lossyUTF8)
         else { return nil }
@@ -161,10 +179,18 @@ package struct CodexHeadlessRunner: AgentHeadlessRunning, AgentAskRunning {
         do throws(CodexQuestionError) {
             answer = try await codex.answer(to: .config(in: "/"), with: runs.runner)
         } catch {
-            throw Self.untoldProvider(ErrorText.of(error))
+            throw Self.untoldProvider(settingsFile, ErrorText.of(error))
         }
-        guard let config = answer["config"], !config.isNull else { throw Self.untoldProvider("") }
-        guard var provider = try CodexModelProvider(config: config, environment: environment) else { return nil }
+        guard let config = answer["config"], !config.isNull else {
+            throw Self.untoldProvider(settingsFile, "")
+        }
+        guard
+            var provider = try CodexModelProvider(
+                config: config,
+                environment: environment,
+                settingsFile: settingsFile
+            )
+        else { return nil }
         if let text = provider.tokenScript {
             let script = PathText.appending("provider-token", to: files)
             do throws(AgentFileFailure) {
@@ -177,10 +203,10 @@ package struct CodexHeadlessRunner: AgentHeadlessRunning, AgentAskRunning {
         return provider
     }
 
-    private static func untoldProvider(_ reason: String) -> AgentHeadlessRefusal {
+    private static func untoldProvider(_ settingsFile: String, _ reason: String) -> AgentHeadlessRefusal {
         AgentHeadlessRefusal(
             cause: .filesNotWritten,
-            description: "Codex did not tell which model provider your ~/.codex/config.toml chooses, so Drakkar can't "
+            description: "Codex did not tell which model provider \(settingsFile) chooses, so Drakkar can't "
                 + "send this to the right one. \(reason)"
         )
     }
@@ -220,6 +246,10 @@ package struct CodexHeadlessRunner: AgentHeadlessRunning, AgentAskRunning {
 
     static func folders(of variables: [String: String]) -> CodexFolders {
         CodexFolders(environment: variables, home: home(of: variables))
+    }
+
+    static func settingsFile(of variables: [String: String]) -> String {
+        PathKey.tilde(PathKey.plain(folders(of: variables).config), home: home(of: variables))
     }
 
     static func home(of variables: [String: String]) -> String {

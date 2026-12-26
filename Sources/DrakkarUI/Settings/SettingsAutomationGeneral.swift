@@ -169,11 +169,11 @@ struct AutomationGeneralFields: View {
     private func whereRow(_ machines: AutomationMachines) -> some View {
         var options =
             machines.machines.all.map { machine in
-                let isAble = machine.kind == .thisMac || automation.agent.isAble(to: .automations, onServer: true)
+                let isAble = machine.kind == .thisMac || agents(onServer: machine).contains(automation.agent)
                 return SettingsOption(
                     id: machine.name,
                     label: machine.name,
-                    note: isAble ? machines.note(of: machine) : "no \(automation.agent.displayName) there yet",
+                    note: isAble ? machines.note(of: machine) : "no \(automation.agent.displayName) there",
                     noteColor: {
                         if isAble, case .failed = machine.health { return Theme.Color.statusError }
                         return nil
@@ -219,7 +219,11 @@ struct AutomationGeneralFields: View {
                             + "running there; this is its state as of then.",
                     link: reconnecting ? nil : "Reconnect"
                 ) { machines.machines.perform(.reconnect(machine.name)) }
-            } else if let problem = machines.sandboxProblem(of: slug, runsCommands: automation.runsCommands) {
+            } else if let problem = machines.sandboxProblem(
+                of: slug,
+                agent: automation.agent,
+                runsCommands: automation.runsCommands
+            ) {
                 AutomationMachineStrip(dot: .error, text: problem, link: "Fix on \(machine.name)…") {
                     machines.machines.perform(.fixSandbox(machine.name))
                 }
@@ -597,9 +601,13 @@ struct AutomationGeneralFields: View {
         return options
     }
 
-    /// The agents installed on this Mac, the automation's own always.
+    private func agents(onServer machine: MachineSummary) -> [AgentKind] {
+        model.app.agentChoices(for: .automations, onServerNamed: machine.name)
+    }
+
+    /// The agents of the automation's machine, the automation's own always.
     private var agents: [AgentKind] {
-        let choices = model.app.agentPrograms.choices(for: .automations)
+        let choices = server.map(agents(onServer:)) ?? model.app.agentPrograms.choices(for: .automations)
         return choices.contains(automation.agent) ? choices : [automation.agent] + choices
     }
 
@@ -618,12 +626,12 @@ struct AutomationGeneralFields: View {
             select(
                 "Agent",
                 options: agents.map { agent in
-                    let isAble = server == nil || agent.isAble(to: .automations, onServer: true)
+                    let isThere = server.map { agents(onServer: $0).contains(agent) } ?? true
                     return SettingsOption(
                         id: agent.rawValue,
                         label: agent.displayName,
-                        note: isAble ? nil : "only on This Mac yet",
-                        isEnabled: isAble,
+                        note: isThere ? nil : server.map { "not on \($0.name)" },
+                        isEnabled: isThere,
                         mark: agent
                     )
                 },

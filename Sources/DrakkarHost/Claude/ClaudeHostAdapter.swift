@@ -86,14 +86,16 @@ package struct ClaudeHostAdapter: HostAgentAdapter {
         AgentLiveNews.running(sessions.store.liveSessionUpdates())
     }
 
-    package func writeAutomationSessionFiles(
-        servers: [AgentMCPServer],
-        automation: URL,
-        model: String?,
-        into folder: URL
-    ) throws(AgentHeadlessRefusal) -> (folder: String, files: AgentOwnValue) {
-        let written = try ClaudeSessionFiles(servers: servers, automation: automation, model: model, into: folder)
-        return (written.folder, AgentOwnValue(written.files))
+    package nonisolated(nonsending) func writeAutomationSessionFiles(_ session: AgentSessionRequest)
+        async throws(AgentHeadlessRefusal) -> AgentOwnValue
+    {
+        let written = try ClaudeSessionFiles(
+            servers: session.mcpServers,
+            automation: session.folder,
+            model: session.model,
+            into: session.filesFolder
+        )
+        return AgentOwnValue(written.files)
     }
 
     package func writeServerFiles(

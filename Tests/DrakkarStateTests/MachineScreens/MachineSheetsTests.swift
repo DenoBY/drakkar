@@ -806,10 +806,13 @@ struct MachineSheetsTests {
         machines.noSandbox = ["dev-1"]
         machines.places["morning"] = "dev-1"
         #expect(
-            machines.sandboxProblem(of: "morning", runsCommands: true)
+            machines.sandboxProblem(of: "morning", agent: .claude, runsCommands: true)
                 == "Commands can't run on dev-1 without a sandbox."
         )
         // An automation whose agent runs no commands runs without a sandbox: nothing stops it there.
-        #expect(machines.sandboxProblem(of: "morning", runsCommands: false) == nil)
+        #expect(machines.sandboxProblem(of: "morning", agent: .claude, runsCommands: false) == nil)
+        #expect(machines.sandboxProblem(of: "morning", agent: .codex, runsCommands: true) == nil)
+        machines.noUserNamespaces = ["dev-1"]
+        #expect(machines.sandboxProblem(of: "morning", agent: .codex, runsCommands: false) != nil)
     }
 }

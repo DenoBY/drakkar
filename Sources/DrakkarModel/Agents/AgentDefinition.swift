@@ -60,6 +60,9 @@ package protocol AgentDefinition: Sendable {
     var newAutomationModel: String? { get }
     /// The tools of its own an automation can turn on, in the order the settings show them.
     var automationTools: [AutomationToolName] { get }
+    /// Whether every run without a terminal goes in a sandbox that comes with the agent: of a server it needs only user
+    /// namespaces. Any other agent takes the server's bubblewrap and socat, for runs with commands alone.
+    var bringsSandbox: Bool { get }
     var proxyProbe: AgentProxyProbe { get }
     /// The command the agent puts in Drakkar's shells, whose runs report to their pane; `nil` for none.
     var shellCommand: ShellCommand? { get }
@@ -120,6 +123,8 @@ extension AgentDefinition {
     package var sessionMessageTool: String? { nil }
 
     package var automationTools: [AutomationToolName] { [] }
+
+    package var bringsSandbox: Bool { false }
 
     package var sessionRenameNote: String? { nil }
 
