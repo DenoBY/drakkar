@@ -171,7 +171,7 @@ struct ReviewStoreTests {
         let harness = setup.harness
         let review = setup.review
         review.notebook.addNote(path: "a.py", line: 1, onRemovedLine: false, code: "", text: "Note")
-        review.notebook.sendNotes()
+        await review.notebook.sendNotes()
         #expect(review.notebook.notes.count == 1)
         #expect(harness.sent.items.withLock { $0.isEmpty })
         guard case .failure(let title, _) = review.notice else {
@@ -344,7 +344,7 @@ struct ReviewStoreTests {
         setup.project.panePrograms.paneExited(pane, code: 1)
         setup.review.review(setup.workspace)
         setup.review.notebook.addNote(path: "a.py", line: 1, onRemovedLine: false, code: "", text: "Note")
-        setup.review.notebook.sendNotes()
+        await setup.review.notebook.sendNotes()
         #expect(setup.review.notebook.notes.count == 1)
         #expect(setup.harness.sent.items.withLock { $0.isEmpty })
         guard case .failure(let title, _) = setup.review.notice else {
@@ -362,7 +362,7 @@ struct ReviewStoreTests {
         #expect(await eventually { pane.command != nil })
         setup.review.review(setup.workspace)
         setup.review.notebook.addNote(path: "a.py", line: 1, onRemovedLine: false, code: "x", text: "Note")
-        setup.review.notebook.sendNotes()
+        await setup.review.notebook.sendNotes()
         #expect(setup.review.notebook.notes.isEmpty)
         #expect(setup.harness.sent.items.withLock { $0.first?.hasPrefix("# Review comments") == true })
     }

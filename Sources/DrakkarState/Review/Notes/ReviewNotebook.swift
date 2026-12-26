@@ -34,7 +34,7 @@ protocol ReviewNotebookProject: AnyObject {
     func tab(of pane: PaneModel) -> TabModel?
     var agentFocus: any ReviewAgentFocus { get }
     var heldNotesPlace: any ReviewHeldNotesPlace { get }
-    func type(_ text: String, into pane: PaneModel, through center: ReviewCenter?) -> Bool
+    func tell(_ text: String, to pane: PaneModel, through center: ReviewCenter?) async -> Bool
 }
 
 extension ProjectStore: ReviewNotebookProject {
@@ -107,6 +107,8 @@ package final class ReviewNotebook {
     /// to it once the server answers again.
     var waitingNotes: [WaitingReviewNotes] = []
 
+    /// True while an agent takes a message: another Send would tell it twice.
+    @ObservationIgnored private var isDelivering = false
     @ObservationIgnored private(set) weak var project: (any ReviewNotebookProject)?
     @ObservationIgnored private weak var center: ReviewCenter?
     /// The review whose notes these are.
@@ -302,19 +304,20 @@ package final class ReviewNotebook {
     ///
     /// The notes are cleared once sent; while the place's server does not answer they wait in the agent's pane for
     /// it. Without a running agent a notice says why nothing was sent.
-    package func sendNotes(to agent: PaneModel? = nil) {
+    package func sendNotes(to agent: PaneModel? = nil) async {
         guard let shown else { return }
         let target = shown.copy
         // Notes on a commit live only in this window: they go now or stay.
-        if shown.commit != nil {
-            guard let markdown = notesMarkdown, deliver(markdown, to: target, agent: agent, activating: true) else {
-                return
-            }
-            clearNotes()
+        if let key = shown.commitKey {
+            let sent = commitNotes[key] ?? []
+            guard let markdown = notesMarkdown,
+                await deliver(markdown, to: target, agent: agent, activating: true)
+            else { return }
+            commitNotes[key] = Self.left(of: commitNotes[key], sent: sent)
         } else if delegate?.isPlaceOffline == true {
             wait(notesOf: target, for: agent)
         } else {
-            send(notesOf: target, activating: true, agent: agent)
+            await send(notesOf: target, activating: true, agent: agent)
         }
     }
 
@@ -324,12 +327,20 @@ package final class ReviewNotebook {
     ///   - copy: The copy whose notes go.
     ///   - activating: Switches to the agent's pane, as Send does.
     ///   - agent: The agent they go to; `nil` for the copy's running agent.
-    func send(notesOf copy: WorkspaceModel, activating: Bool, agent: PaneModel? = nil) {
-        guard let markdown = ReviewMarkdown.render(notes(of: copy)),
-            deliver(markdown, to: copy, agent: agent, activating: activating)
+    func send(notesOf copy: WorkspaceModel, activating: Bool, agent: PaneModel? = nil) async {
+        let sent = notes(of: copy)
+        guard let markdown = ReviewMarkdown.render(sent),
+            await deliver(markdown, to: copy, agent: agent, activating: activating)
         else { return }
-        notesByCopy[ReviewStore.key(copy)] = nil
+        let key = ReviewStore.key(copy)
+        notesByCopy[key] = Self.left(of: notesByCopy[key], sent: sent)
         notesChanged()
+    }
+
+    /// The notes that did not go with `sent`: one written or changed while the agent took them stays.
+    private static func left(of notes: [LineNote]?, sent: [LineNote]) -> [LineNote]? {
+        let left = (notes ?? []).filter { !sent.contains($0) }
+        return left.isEmpty ? nil : left
     }
 
     /// Types `markdown` into the prompt of a running agent of `copy`; a notice says why when it cannot.
@@ -340,8 +351,8 @@ package final class ReviewNotebook {
     ///   - agent: The agent it goes to; `nil` for the copy's running agent.
     ///   - activating: Switches to the agent's pane, as Send does.
     /// - Returns: True when the text went to the agent.
-    func deliver(_ markdown: String, to copy: WorkspaceModel, agent: PaneModel?, activating: Bool) -> Bool {
-        guard let project else { return false }
+    func deliver(_ markdown: String, to copy: WorkspaceModel, agent: PaneModel?, activating: Bool) async -> Bool {
+        guard let project, !isDelivering else { return false }
         guard let pane = sendingAgent(agent, of: copy), let tab = project.tab(of: pane) else {
             refuseNotRunning(in: copy)
             return false
@@ -351,7 +362,10 @@ package final class ReviewNotebook {
             project.agentFocus.paneFocused(pane)
             project.agentFocus.activate(tab)
         }
-        guard project.type(markdown, into: pane, through: center) else {
+        isDelivering = true
+        let taken = await project.tell(markdown, to: pane, through: center)
+        isDelivering = false
+        guard taken else {
             refuseNotReady(in: copy)
             return false
         }

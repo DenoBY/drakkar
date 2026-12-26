@@ -187,7 +187,7 @@ struct ReviewCommitTests {
             )
         )
         // Nothing runs in main: the notes stay, and say why.
-        review.notebook.sendNotes()
+        await review.notebook.sendNotes()
         #expect(harness.sent.items.withLock { $0.isEmpty })
         #expect(review.notebook.notes.count == 1)
         review.closeCommit()
