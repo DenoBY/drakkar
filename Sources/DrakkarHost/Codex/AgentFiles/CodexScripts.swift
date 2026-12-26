@@ -315,8 +315,9 @@ enum CodexScripts {
             """#
     }
 
-    /// Codex looks for an answer about the folder itself, its repository and, for a worktree, the main folder of that. A
-    /// workspace of a folder of several repositories is in none, so the server is told the answer about that folder.
+    /// Codex looks for an answer about the folder itself, its repository and, for a worktree, the main folder of that.
+    ///
+    /// A workspace of a folder of several repositories is in none, so the server is told the answer about that folder.
     private static let trustPlaces = #"""
         folder=$(pwd -P) inherits=
         repository=${folder%/}
