@@ -237,7 +237,9 @@ struct LiveCodexFrameTests {
                     folder: fixture.copy,
                     dataFolder: data,
                     filesFolder: fixture.temp.url.appending(path: "session"),
-                    mcpServers: [AgentMCPServer(name: "drakkar", transport: .stdio(MCPStdioServer(command: "/bin/cat")))],
+                    mcpServers: [
+                        AgentMCPServer(name: "drakkar", transport: .stdio(MCPStdioServer(command: "/bin/cat")))
+                    ],
                     tools: [.shell, .mcp(server: "drakkar", tool: "x")]
                 )
             )

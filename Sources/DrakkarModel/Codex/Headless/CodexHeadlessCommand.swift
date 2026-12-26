@@ -59,13 +59,6 @@ package enum CodexHeadlessCommand {
         return try arguments(resuming: request.resumeSessionID, options: options)
     }
 
-    /// The options of the server of a tab that goes on with a session of an automation.
-    ///
-    /// - Parameters:
-    ///   - session: The session.
-    ///   - frame: What holds its commands.
-    ///   - servers: The run's own servers, by the names they get.
-    ///   - usersServers: The servers of the user's `config.toml`, which a tab reads: each stays off.
     package static func sessionOptions(
         for session: AgentSessionRequest,
         frame: CodexRunFrame,
@@ -79,13 +72,16 @@ package enum CodexHeadlessCommand {
         )
         options += CodexConfig.option("agents.enabled", "\(session.tools.contains(.subagents))")
         options += CodexConfig.option("project_doc_max_bytes", "0")
-        if let model = session.model { options += CodexConfig.option("model", CodexConfig.text(try checked(model: model))) }
+        if let model = session.model {
+            options += CodexConfig.option("model", CodexConfig.text(try checked(model: model)))
+        }
         let own = servers.sorted { $0.key < $1.key }.map { "\(CodexConfig.text($0.key))=\($0.value.settings)" }
         // Whole, in place of the tab's own Drakkar server: that one reaches past the automation's tools.
-        return options + CodexConfig.option(
-            "mcp_servers",
-            "{\((own + usersServers.map(\.turnedOff)).joined(separator: ","))}"
-        )
+        return options
+            + CodexConfig.option(
+                "mcp_servers",
+                "{\((own + usersServers.map(\.turnedOff)).joined(separator: ","))}"
+            )
     }
 
     private static func checked(model: String) throws(AgentHeadlessRefusal) -> String {

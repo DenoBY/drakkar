@@ -260,9 +260,17 @@ struct AutomationRecordsTests {
         #expect(try InboxItem.parse(earlier.encoded()).agent == .claude)
     }
 
-    @Test("A session of the agent before keeps the automation's tools, but no commands where they would open the network")
+    @Test(
+        "A session of the agent before keeps the automation's tools, but no commands where they would open the network"
+    )
     func continuedByEarlierAgent() {
-        var automation = Automation(id: UUID(), name: "Logs", agent: .codex, model: "gpt", tools: ["bash", "web-search"])
+        var automation = Automation(
+            id: UUID(),
+            name: "Logs",
+            agent: .codex,
+            model: "gpt",
+            tools: ["bash", "web-search"]
+        )
         #expect(automation.continued(by: .claude).tools == ["web-search"])
         #expect(automation.continued(by: .claude).model == nil && automation.continued(by: .codex) == automation)
         automation.tools.append("network")

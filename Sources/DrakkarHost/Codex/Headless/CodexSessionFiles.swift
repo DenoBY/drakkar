@@ -13,9 +13,6 @@ package struct CodexSessionFiles: Sendable {
     private let processes: any ProcessRunner
     private let hiddenFolders: [URL]
 
-    /// - Parameters:
-    ///   - codex: The program with the environment the tabs' servers get.
-    ///   - hiddenFolders: Folders with secrets of Drakkar's own, which the session's commands don't read.
     package init(
         codex: @escaping @Sendable (_ configuredPath: String?) async -> CodexProgram?,
         processes: any ProcessRunner,
@@ -71,7 +68,9 @@ package struct CodexSessionFiles: Sendable {
         return free
     }
 
-    private func usersServers(of codex: CodexProgram, in folder: String) async throws(AgentHeadlessRefusal) -> [CodexUserServer] {
+    private func usersServers(of codex: CodexProgram, in folder: String) async throws(AgentHeadlessRefusal)
+        -> [CodexUserServer]
+    {
         let answer: JSONValue
         do throws(CodexQuestionError) {
             answer = try await codex.answer(to: .config(in: folder), with: processes)

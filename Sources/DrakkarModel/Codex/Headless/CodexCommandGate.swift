@@ -57,7 +57,8 @@ package struct CodexCommandGate: Sendable, Hashable {
     private func runs(_ words: [ShellCommands.Word]) -> Bool {
         let isListed = allowed.contains { listed in
             let start = listed.split(separator: " ").map(String.init)
-            return words.count >= start.count && zip(words, start).allSatisfy { $0.isLiteral && Array($0.text.utf8) == Array($1.utf8) }
+            return words.count >= start.count
+                && zip(words, start).allSatisfy { $0.isLiteral && Array($0.text.utf8) == Array($1.utf8) }
         }
         return isListed || CodexReadingCommands.contain(words)
     }
@@ -80,7 +81,8 @@ package struct CodexCommandGate: Sendable, Hashable {
 private enum CodexReadingCommands {
     private static let any: Set<String> = [
         "basename", "cat", "cmp", "comm", "cut", "date", "df", "diff", "dirname", "du", "echo", "false", "file", "head",
-        "jq", "ls", "nl", "paste", "pwd", "realpath", "seq", "shasum", "stat", "tail", "tr", "true", "uname", "uniq", "wc",
+        "jq", "ls", "nl", "paste", "pwd", "realpath", "seq", "shasum", "stat", "tail", "tr", "true", "uname", "uniq",
+        "wc",
         "which",
     ]
     private static func takes(_ name: String, option: String) -> Bool? {
@@ -88,7 +90,8 @@ private enum CodexReadingCommands {
         case "find":
             [
                 "-L", "-H", "-E", "-name", "-iname", "-path", "-ipath", "-regex", "-iregex", "-type", "-maxdepth",
-                "-mindepth", "-size", "-mtime", "-mmin", "-newer", "-empty", "-prune", "-print", "-print0", "-not", "-a",
+                "-mindepth", "-size", "-mtime", "-mmin", "-newer", "-empty", "-prune", "-print", "-print0", "-not",
+                "-a",
                 "-and", "-o", "-or",
             ].contains(option)
         case "grep", "egrep", "fgrep":
@@ -96,7 +99,9 @@ private enum CodexReadingCommands {
                 || option.wholeMatch(of: /--(include|exclude|exclude-dir|color)=.*/) != nil
         case "rg":
             option.wholeMatch(of: /-[FHILNSUVchilnosuvw0]*([ABCMm][0-9]*|[egtT].*)?/) != nil
-                || option.wholeMatch(of: /--(files|hidden|no-ignore|no-heading|json|(glob|type|sort|max-depth|color)=.*)/)
+                || option.wholeMatch(
+                    of: /--(files|hidden|no-ignore|no-heading|json|(glob|type|sort|max-depth|color)=.*)/
+                )
                     != nil
         case "sort": option.wholeMatch(of: /-[Vbdfghnru]*([kt].*)?/) != nil
         default: nil

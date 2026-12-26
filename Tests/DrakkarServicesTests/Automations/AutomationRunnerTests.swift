@@ -1270,7 +1270,9 @@ struct AutomationRunnerTests {
         }
     }
 
-    @Test("An answer goes on with the agent that asked, not the one the automation has now; the run's own model stays out")
+    @Test(
+        "An answer goes on with the agent that asked, not the one the automation has now; the run's own model stays out"
+    )
     func answerToEarlierAgent() async throws {
         let fixture = try AutomationRunnerFixture()
         let entry = try await fixture.make(ticked: false) {

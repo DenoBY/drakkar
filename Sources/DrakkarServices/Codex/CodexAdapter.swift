@@ -16,7 +16,8 @@ package struct CodexAdapter: AgentAdapter {
     package init(
         locator: any AgentLocator,
         writeFiles: @escaping @Sendable (HookEndpoint, _ proxy: [String: String]) throws -> CodexLaunchFiles,
-        writeAutomationFiles: @escaping @Sendable (AgentSessionRequest) async throws(AgentHeadlessRefusal)
+        writeAutomationFiles:
+            @escaping @Sendable (AgentSessionRequest) async throws(AgentHeadlessRefusal)
             -> CodexAutomationFiles
     ) {
         self.locator = locator

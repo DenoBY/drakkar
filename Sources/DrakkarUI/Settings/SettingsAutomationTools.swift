@@ -384,7 +384,6 @@ struct AutomationToolsTab: View {
     }
 
     /// The row of the tool named `name`, shown as `title` when it has one: a word in the body font, not a name.
-    /// One the agent does not use only says so.
     private func toolRow(
         name: String,
         title: String? = nil,

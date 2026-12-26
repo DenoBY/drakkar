@@ -216,7 +216,9 @@ struct CodexHeadlessRunnerTests {
     @Test("Commands not all turned on go through Drakkar's check, trusted by its hash; any command needs none")
     func commandCheck() async throws {
         let fixture = try Fixture()
-        _ = try await Self.events(fixture.runner.runHeadless(fixture.automation(tools: [.command("git log"), .webSearch])))
+        _ = try await Self.events(
+            fixture.runner.runHeadless(fixture.automation(tools: [.command("git log"), .webSearch]))
+        )
         let checked = try fixture.recorded("args")
         #expect(checked.contains(#"command="'/Drakkar app' check 'git log'""#), "\(checked)")
         #expect(checked.contains(#"onFailure="block""#) && checked.contains("features.hooks=true"))

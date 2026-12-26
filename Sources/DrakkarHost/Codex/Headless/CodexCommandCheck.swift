@@ -60,9 +60,9 @@ struct CodexCommandCheck {
 
     private static func refusal(_ reason: String = "") -> AgentHeadlessRefusal {
         AgentHeadlessRefusal(
-        cause: .filesNotWritten,
-        description: "Codex did not take Drakkar's check of commands, so nothing would hold it to the ones this "
-            + "automation turned on. Run it again, or turn on any command in its Tools.\(reason)"
-    )
+            cause: .filesNotWritten,
+            description: "Codex did not take Drakkar's check of commands, so nothing would hold it to the ones this "
+                + "automation turned on. Run it again, or turn on any command in its Tools.\(reason)"
+        )
     }
 }

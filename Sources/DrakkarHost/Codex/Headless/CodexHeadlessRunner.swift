@@ -15,9 +15,6 @@ package struct CodexHeadlessRunner: AgentHeadlessRunning, AgentAskRunning {
     private let commandCheck: @Sendable (_ allowed: [String]) -> [String]
     private let hiddenFolders: [URL]
 
-    /// - Parameters:
-    ///   - commandCheck: The words that run ``CodexCommandGate`` over a call from standard input.
-    ///   - hiddenFolders: Folders with secrets of Drakkar's own, which the commands of a run don't read.
     package init(
         runner: any ProcessRunner,
         versionTimeout: Duration = .seconds(5),

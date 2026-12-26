@@ -1,5 +1,5 @@
-import DrakkarState
 import DrakkarModel
+import DrakkarState
 import Foundation
 import Testing
 

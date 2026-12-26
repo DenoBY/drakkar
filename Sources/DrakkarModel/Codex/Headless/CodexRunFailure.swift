@@ -43,7 +43,8 @@ package enum CodexRunFailure: String, Sendable, CaseIterable {
         case .regionBlocked:
             RunFailureExplanation(
                 title: "OpenAI refused the request (HTTP 403)",
-                reason: "The network the request came from isn’t allowed — usually an unsupported region, a VPN, a proxy "
+                reason:
+                    "The network the request came from isn’t allowed — usually an unsupported region, a VPN, a proxy "
                     + "or a hosting network. Signing in again won’t change this.",
                 whatToDo: "Check your VPN, or the proxy in Settings › Proxy, and run again."
             )

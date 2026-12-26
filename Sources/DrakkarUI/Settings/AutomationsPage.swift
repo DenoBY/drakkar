@@ -424,7 +424,8 @@ extension AutomationsPage {
     /// The count beside Tools: the rows `tools` turn on, a list of commands being the one row Commands.
     static func toolRowsOn(in tools: [String], for agent: AgentKind) -> Int {
         let rows = builtInTools(for: agent)
-        return tools.count { !isCommand($0) && (!isBuiltIn($0) || rows.contains($0)) } + (commands(in: tools) == .off ? 0 : 1)
+        return tools.count { !isCommand($0) && (!isBuiltIn($0) || rows.contains($0)) }
+            + (commands(in: tools) == .off ? 0 : 1)
     }
 
     /// The groups of the Tools tab: each connection with what it offers, and what stays on without a connection
