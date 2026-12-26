@@ -77,6 +77,7 @@ struct CodexShim: Sendable, Hashable {
             export \(DrakkarEnvironment.agentID)="$\(shell.paneID)"
             export \(DrakkarEnvironment.token)=\(quote(address.token))
             export \(DrakkarEnvironment.hookURL)=\(quote(address.hookURL))
+            export \(CodexVariables.asksTrust)=1
             \(ShellShim.secretsRequest)
             # The folder the link leads to now: the link moves on when the flow changes.
             flow=$(cd -P "${\(CodexVariables.flowPlugins):-/nonexistent}/\(FlowPluginLayout.pluginName)" 2>/dev/null && pwd -P)

@@ -12,6 +12,7 @@ struct CodexLiveSource: Sendable {
     /// How long a tab may take to start its server: the login shell before it, and Codex told its hooks' hashes.
     static let startLimit = Duration.seconds(60)
     private static let pollInterval = Duration.milliseconds(50)
+    private static let askingInterval = Duration.milliseconds(500)
     private static let reconnectDelays: [Duration] = [.milliseconds(100), .milliseconds(500), .seconds(2), .seconds(5)]
 
     let sockets: CodexSockets
@@ -31,7 +32,7 @@ struct CodexLiveSource: Sendable {
     }
 
     private func follow(telling news: AsyncStream<AgentLiveNews>.Continuation) async {
-        guard await appears() else { return }
+        guard await appears(telling: news) else { return }
         var follower = CodexTabFollower(pane: pane, told: told)
         var lost = 0
         // The tab removes its socket as it ends.
@@ -51,14 +52,28 @@ struct CodexLiveSource: Sendable {
     private var isThere: Bool { FileManager.default.fileExists(atPath: socket) }
 
     /// Waits for the socket by looking: folder events come late and for every program's temporary files, and the wait is
-    /// a start's, seconds long.
-    private func appears() async -> Bool {
+    /// a start's, seconds long; a person may take hours to answer whether they trust the folder, so it looks less often.
+    private func appears(telling news: AsyncStream<AgentLiveNews>.Continuation) async -> Bool {
         let clock = ContinuousClock()
-        let limit = clock.now + Self.startLimit
+        var limit = clock.now + Self.startLimit
+        var wasAsking = false
         while !isThere {
-            guard clock.now < limit, (try? await Task.sleep(for: Self.pollInterval)) != nil else { return false }
+            let asks = isAsking
+            if asks != wasAsking {
+                news.yield(.notice(.turn(agentID: pane, .startAsks(asks ? CodexScripts.trustTitle : nil), origin: nil)))
+                wasAsking = asks
+            }
+            if asks { limit = clock.now + Self.startLimit }
+            guard clock.now < limit, (try? await Task.sleep(for: asks ? Self.askingInterval : Self.pollInterval)) != nil
+            else { return false }
         }
+        if wasAsking { news.yield(.notice(.turn(agentID: pane, .startAsks(nil), origin: nil))) }
         return true
+    }
+
+    /// A tab killed outright leaves its record: only one whose process lives asks.
+    private var isAsking: Bool {
+        lines(of: .trustAskingProcess).first.flatMap { Int32($0) }.map(MachineProcesses.isAlive) ?? false
     }
 
     /// Follows one connection until the server closes it.

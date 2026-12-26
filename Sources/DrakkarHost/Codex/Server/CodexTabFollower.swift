@@ -123,8 +123,8 @@ struct CodexTabFollower {
             if answer != nil { rights = nil }
             return []
         case .hooks:
-            let refused = tab.refusals.first(where: \.isOfHooks).map { AgentCaution.flowRefused($0.answer) }
-            return [.tell(.notice(.caution(agentID: pane, trustsHooks(answer) ? refused : .hooksRefused)))]
+            let caution = trustsHooks(answer) ? AgentCaution(refusals: tab.refusals) : .hooksRefused
+            return [.tell(.notice(.caution(agentID: pane, caution)))]
         case .loadedThreads:
             return (answer?["data"]?.arrayValue ?? []).compactMap(\.stringValue).map { .ask(.thread($0)) }
         case .thread:

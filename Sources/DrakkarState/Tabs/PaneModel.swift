@@ -245,7 +245,7 @@ package final class PaneModel: Identifiable {
         if launch.unready != nil { return .notFound }
         if isRefusedAgent { return .error }
         // Read through the observed parts, so a count that reads it follows them.
-        _ = (status, isStarting, exit)
+        _ = (status, isStarting, exit, ask)
         return turn.ownStatus
     }
 
@@ -270,7 +270,7 @@ package final class PaneModel: Identifiable {
         if isRefusedAgent { return StatusWordParts(word: "not started") }
         // "exited" whatever the code: the dot tells a clean exit from a failed one.
         if exit != nil { return status.wordParts }
-        return isStarting ? StatusWordParts(word: "starting") : displayStatus.wordParts
+        return isStarting && displayStatus != .needsYou ? StatusWordParts(word: "starting") : displayStatus.wordParts
     }
 
     /// What to save to start the pane again on the next launch.

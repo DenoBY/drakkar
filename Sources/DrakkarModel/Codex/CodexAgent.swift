@@ -132,7 +132,7 @@ package struct CodexAgent: AgentDefinition {
                 DrakkarEnvironment.agentID: request.agentID,
                 DrakkarEnvironment.token: request.token,
                 DrakkarEnvironment.hookURL: request.hookURL,
-            ],
+            ].merging(request.asksTrust ? [CodexVariables.asksTrust: "1"] : [:]) { own, _ in own },
             liveSourceAddress: socket
         )
     }
@@ -147,6 +147,7 @@ package enum CodexVariables {
     /// A folder of the tab's working folder that the sandbox lets Codex write to, for the plans of a flow and its marks:
     /// `.git` is closed to it.
     package static let plans = "DRAKKAR_PLANS"
+    package static let asksTrust = "DRAKKAR_ASKS_TRUST"
     package static let signIn: Set<String> = ["CODEX_API_KEY", "CODEX_ACCESS_TOKEN"]
     static let ofSessions: Set<String> = [
         insideCodex, "CODEX_SESSION_ID", "CODEX_TOOL_CALL_ID", "CODEX_SNAPSHOT_SOURCE",

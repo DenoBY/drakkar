@@ -50,6 +50,7 @@ enum Scenarios {
         ("new-tab-place", NewTabPlaceScenario.scenario),
         ("codex-tab", CodexTabScenario.scenario),
         ("codex-flow", CodexFlowScenario.scenario),
+        ("codex-trust", CodexTrustScenario.scenario),
         ("codex-sessions", CodexSessionsScenario.scenario),
         ("second-agent", SecondAgentScenario.scenario),
         ("agent-unready", AgentUnreadyScenario.scenario),

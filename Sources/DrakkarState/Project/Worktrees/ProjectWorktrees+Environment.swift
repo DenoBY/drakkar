@@ -34,6 +34,7 @@ extension ProjectWorktrees {
             own.merge(WorkspaceEnvironment.variables(ports: workspace.record.ports)) { _, port in port }
             if let group = groups.workspaceGroup(of: workspace) {
                 own[WorkspaceEnvironment.group] = WorkspaceEnvironment.path(of: group.folder)
+                own[WorkspaceEnvironment.groupProject] = WorkspaceEnvironment.path(of: model.project.root)
                 own.merge(WorkspaceEnvironment.variables(groupPorts: workspace.record.ports)) { _, port in port }
                 let projects = groups.groupProjectNames(at: group.folder)
                 own.merge(WorkspaceEnvironment.variables(projects: projects)) { _, names in names }

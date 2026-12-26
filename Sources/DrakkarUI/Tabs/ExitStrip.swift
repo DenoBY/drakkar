@@ -37,7 +37,7 @@ final class ExitStrip: Surface {
         init(_ caution: AgentCaution) {
             switch caution {
             case .hooksRefused: self = .hooksRefused
-            case .flowRefused: self = .flowRefused
+            case .flowRefused, .hooksLeftOut: self = .flowRefused
             }
         }
 
@@ -128,13 +128,20 @@ final class ExitStrip: Surface {
         }
 
         static func caution(_ caution: AgentCaution, of agent: AgentKind) -> Shown {
-            let words =
+            let refused = { (what: String, answer: String) in
+                "\(agent.displayName) refused \(what): \(answer.replacing("\n", with: " "))"
+            }
+            let (title, note) =
                 switch caution {
-                case .hooksRefused: "\(agent.displayName) didn’t accept them."
-                case .flowRefused(let answer):
-                    "\(agent.displayName) refused them: \(answer.replacing("\n", with: " "))"
+                case .hooksRefused: ("The flow’s checks are off here", "\(agent.displayName) didn’t accept them.")
+                case .flowRefused(let answer): ("The flow’s checks are off here", refused("them", answer))
+                case .hooksLeftOut(let names, let answer):
+                    (
+                        names.count == 1 ? "A check of the flow is off here" : "Some checks of the flow are off here",
+                        refused(names.joined(separator: ", "), answer)
+                    )
                 }
-            return Shown(lead: .dot(.waiting), title: "The flow’s checks are off here", detail: "", note: words)
+            return Shown(lead: .dot(.waiting), title: title, detail: "", note: note)
         }
 
         /// A terminal whose last start failed at `date`.

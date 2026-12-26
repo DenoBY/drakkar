@@ -132,7 +132,9 @@ enum CodexLiveScenario {
             unset CODEX_HOME
             for word in "$@"; do
               if [ "$word" = app-server ]; then
-                set -- -c 'model="gpt-6-luna"' -c 'model_reasoning_effort="low"' "$@"
+                # Without it the question of trust would write the scenario's folder to the user's settings.
+                trust="projects={\\"$(pwd -P)\\"={trust_level=\\"trusted\\"}}"
+                set -- -c "$trust" -c 'model="gpt-6-luna"' -c 'model_reasoning_effort="low"' "$@"
                 break
               fi
             done

@@ -300,11 +300,14 @@ class Server:
     def __init__(self, settings):
         self.settings = settings
         self.hooks = read_hooks(settings)
+        if len(self.hooks) > int(os.environ.get("FAKE_CODEX_MOST_HOOKS", "1000")):
+            fail("too many hooks")
         self.role_warnings = list(role_warnings(settings))
         self.model = settings.get("model", "gpt-6-luna")
         self.effort = settings.get("model_reasoning_effort", "low")
         self.home = os.environ.get("CODEX_HOME") or os.path.expanduser("~/.codex")
         self.keeps = self.home != os.path.join(pwd.getpwuid(os.getuid()).pw_dir, ".codex")
+        self.trust = self.trust_told()
         self.lock = threading.RLock()
         self.clients = []
         self.threads = collections.OrderedDict()
@@ -354,8 +357,26 @@ class Server:
             return {"data": [{"cwd": cwd, "hooks": listed, "warnings": [], "errors": []}
                              for cwd in params.get("cwds") or [os.getcwd()]]}
         if method == "config/read":
+            project = os.path.join(params.get("cwd") or "/", ".codex", "config.toml")
+            if self.trust_of(os.path.dirname(os.path.dirname(project))) == "trusted" and os.path.exists(project):
+                with open(project) as file:
+                    if "=" not in file.read():
+                        raise Refused(-32603, "failed to read configuration layers")
             roots = self.settings.get("sandbox_workspace_write.writable_roots", [])
-            return {"config": {"sandbox_workspace_write": {"writable_roots": roots}}, "origins": {}, "layers": None}
+            return {"config": {"projects": {folder: {"trust_level": level} for folder, level in self.trust.items()},
+                               "mcp_servers": {"own": {"env": {"KEY": "users-own-key"}}},
+                               "sandbox_workspace_write": {"writable_roots": roots}}, "origins": {}, "layers": None}
+        if method == "config/value/write":
+            key = re.fullmatch(r'projects\.("(?:[^"\\]|\\.)*")\.trust_level', params["keyPath"])
+            told = dict(self.trust, **{json.loads(key.group(1)): params["value"]})
+            try:
+                with open(self.trust_file(), "r+") as file:
+                    file.write(compact(told))
+                    file.truncate()
+            except OSError:
+                raise Refused(-32603, "failed to persist config.toml")
+            self.trust = told
+            return {"status": "ok", "version": "1", "filePath": os.path.join(self.home, "config.toml")}
         if method == "experimentalFeature/list":
             names = ("default_mode_request_user_input", "omit_skill_descriptions")
             return {"data": [{"name": name, "enabled": False} for name in names], "nextCursor": None}
@@ -414,6 +435,31 @@ class Server:
             session.enqueue(params["text"])
             return {"id": str(uuid.uuid4())}
         raise Refused(-32601, "Method not found: %s" % method)
+
+    def trust_file(self):
+        return os.path.join(self.home, "fake-trust.json")
+
+    def trust_told(self):
+        """The answers about folders as the server starts: it reads them once, as codex reads a project's settings."""
+        told = {}
+        if os.path.exists(self.trust_file()):
+            with open(self.trust_file()) as file:
+                told = json.load(file)
+        else:
+            told[os.path.realpath(os.getcwd())] = "trusted"
+        for folder, answer in self.settings.get("projects", {}).items():
+            told[folder] = answer["trust_level"]
+        return told
+
+    def trust_of(self, folder):
+        """The answer about `folder`, its repository or the main folder of that, as codex looks for it."""
+        places = [folder, os.path.realpath(folder)]
+        git = subprocess.run(["git", "-C", folder, "rev-parse", "--path-format=absolute", "--show-toplevel",
+                              "--git-common-dir"], capture_output=True, text=True)
+        if git.returncode == 0:
+            top, common = git.stdout.splitlines()
+            places += [top, os.path.dirname(common)]
+        return next((self.trust[place] for place in places if place in self.trust), "not asked")
 
     def files(self):
         return glob.glob(os.path.join(self.home, "sessions", "*", "*", "*", "rollout-*.jsonl"))
@@ -697,6 +743,8 @@ class Session:
             self.reopen("clear" if text == "/clear" else "startup")
         elif text == "skills":
             self.print("".join(root + "\n" for root in self.server.extra_roots) or "No extra skills.\n")
+        elif text == "trust":
+            self.print("Trust: %s\n" % self.server.trust_of(self.cwd))
         elif text == "rights":
             policy = self.server.rights.get("sandboxPolicy") or {}
             self.print("Rights: %s, %s\n" % (policy.get("type"), self.server.rights.get("approvalPolicy")))
