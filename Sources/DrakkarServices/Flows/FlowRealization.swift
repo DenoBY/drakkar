@@ -8,7 +8,9 @@ package protocol FlowPlugins: Sendable {
     /// Returns the folder `agent` loads the flow's plugins from in the project at `root`, as this Mac's host names
     /// it: the same path whatever the flow, so a shell can be given it before the host linked it.
     ///
-    /// - Parameter root: The project's root, symlinks resolved, so one project always has one folder.
+    /// - Parameters:
+    ///   - root: The project's root, symlinks resolved, so one project always has one folder.
+    ///   - agent: The agent whose folder it is.
     /// - Returns: The folder, which may not exist yet.
     nonisolated func projectFolder(forProject root: URL, of agent: AgentKind) -> URL
 }

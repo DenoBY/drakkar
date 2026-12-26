@@ -32,9 +32,9 @@ struct LiveClaudeHostTests {
     }
 
     /// The Mac's instructions as a sync sends them.
-    private func macInstructions() throws -> [ClaudeInstructionFile] {
+    private func macInstructions() throws -> [AgentInstructionFile] {
         let root = FileManager.default.homeDirectoryForCurrentUser.appending(path: ".claude")
-        var files: [ClaudeInstructionFile] = []
+        var files: [AgentInstructionFile] = []
         let walker = FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.isRegularFileKey])
         let prefix = root.path(percentEncoded: false)
         while let url = walker?.nextObject() as? URL {
@@ -48,7 +48,7 @@ struct LiveClaudeHostTests {
             else { continue }
             let data = try Data(contentsOf: url)
             files.append(
-                ClaudeInstructionFile(
+                AgentInstructionFile(
                     path: path,
                     sha256: SHA256Digest.hex(of: data),
                     executable: FileManager.default.isExecutableFile(atPath: url.path(percentEncoded: false)),
@@ -92,7 +92,7 @@ struct LiveClaudeHostTests {
 
     /// Installs the newest Claude Code; false, with an issue, when it did not install.
     private func install(with setup: HostAgentSetupClient) async -> Bool {
-        var last: ClaudeInstallLine?
+        var last: AgentInstallLine?
         var progress = 0
         for await line in setup.install(nil) {
             if case .downloading = line { progress += 1 }

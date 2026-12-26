@@ -91,18 +91,18 @@ struct MachineMappingTests {
 
     @Test func whatTheHostTellsTurnsAnOnlineMachineYellowOrRed() {
         let day: TimeInterval = 86_400
-        let token = ClaudeAuthStatus(method: .oauthToken, signedIn: true)
+        let token = AgentAuthStatus(method: .oauthToken, signedIn: true)
         let soon = MachineConcerns(claude: token, tokenSince: Self.now - 363 * day)
         #expect(health(Self.online, soon) == .attention(.signInExpiring(days: 2, method: .token)))
         let gone = MachineConcerns(claude: token, tokenSince: Self.now - 366 * day)
         #expect(health(Self.online, gone) == .failed(.signInExpired))
-        let account = ClaudeAuthStatus(method: .account, signedIn: true, expiresAt: Self.now + day / 2)
+        let account = AgentAuthStatus(method: .account, signedIn: true, expiresAt: Self.now + day / 2)
         #expect(
             health(Self.online, MachineConcerns(claude: account))
                 == .attention(.signInExpiring(days: 1, method: .account))
         )
         #expect(
-            health(Self.online, MachineConcerns(claude: ClaudeAuthStatus(method: .none, signedIn: false)))
+            health(Self.online, MachineConcerns(claude: AgentAuthStatus(method: .none, signedIn: false)))
                 == .failed(.signInExpired)
         )
         #expect(health(Self.online, MachineConcerns(troubles: [.gitAccess, .diskSpace])) == .attention(.noGitAccess))
@@ -227,7 +227,7 @@ struct MachineMappingTests {
         let model = MoveWorkspaceModel(facts: facts, mover: IdleMover()) {}
         let relay = MoveSheetRelay(model: model, agent: .claude, from: "This Mac", to: "dev-1")
         relay.report(.checking)
-        relay.report(.updatingAgent(try #require(ClaudeVersion("2.1.90"))))
+        relay.report(.updatingAgent(try #require(AgentVersion("2.1.90"))))
         #expect(model.progress[.updateAgent] == .running(0))
         relay.report(.packing)
         relay.report(.sending(part: .workspace, sent: 50, total: 200))
@@ -264,13 +264,13 @@ struct MachineMappingTests {
 
     @Test("Claude Code the move did not update tells why with its command; one the user updates gives the command")
     func aClaudeNotUpdatedTellsTheCommand() throws {
-        let version = try #require(ClaudeVersion("2.1.96"))
+        let version = try #require(AgentVersion("2.1.96"))
         let facts = MoveFacts(workspace: "feature", project: "drakkar", from: "dev-1", to: "This Mac", branch: "f")
         let failed = MoveWorkspaceModel(facts: facts, mover: IdleMover()) {}
         MoveSheetRelay(model: failed, agent: .claude, from: "dev-1", to: "This Mac").failed(
             .agentNotUpdated(
                 version,
-                MoveUpdateFailure(.claudeFailed("Error: download failed"), command: "claude install 2.1.96")
+                MoveUpdateFailure(.programFailed("Error: download failed"), command: "claude install 2.1.96")
             )
         )
         #expect(
@@ -302,7 +302,7 @@ struct MachineMappingTests {
         let relay = MoveSheetRelay(model: model, agent: .claude, from: "This Mac", to: "dev-1", targetVersion: "2.1.94")
         model.press(.confirm)
         #expect(!model.steps.contains(.updateAgent))
-        relay.report(.updatingAgent(try #require(ClaudeVersion("2.1.96"))))
+        relay.report(.updatingAgent(try #require(AgentVersion("2.1.96"))))
         #expect(model.facts.agentUpdate == VersionChange(agent: .claude, from: "2.1.94", to: "2.1.96"))
         #expect(model.steps.first == .updateAgent)
         relay.report(.sending(part: .workspace, sent: 2_100_000, total: 3_500_000))

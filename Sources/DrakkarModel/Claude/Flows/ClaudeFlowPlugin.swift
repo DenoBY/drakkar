@@ -4,7 +4,7 @@
     import Foundation
 #endif
 
-/// The Claude Code plugin Drakkar makes of a flow (``FlowPluginLayout`` has where it lies):
+/// The Claude Code plugin Drakkar makes of a flow, in a folder of ``FlowPluginLayout``.
 ///
 ///     built/<hash>/.claude-plugin/plugin.json      the plugin, always named `drakkar`
 ///     built/<hash>/skills/<name>/                  a skill's folder as it is in the flow

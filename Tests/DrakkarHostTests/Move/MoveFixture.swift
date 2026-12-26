@@ -333,25 +333,25 @@ struct MovedState: Equatable, CustomStringConvertible {
 /// A Claude Code of a machine whose version, sign-in and updates a test sets.
 final class FakeClaude: MoveAgent {
     struct State {
-        var current: ClaudeVersion?
+        var current: AgentVersion?
         var signedIn = true
-        var failure: ClaudeSetupFailure?
-        var updates: [ClaudeVersion] = []
+        var failure: AgentSetupFailure?
+        var updates: [AgentVersion] = []
     }
 
     let state: Mutex<State>
 
-    init(_ current: String?, signedIn: Bool = true, failure: ClaudeSetupFailure? = nil) {
-        state = Mutex(State(current: current.flatMap(ClaudeVersion.init), signedIn: signedIn, failure: failure))
+    init(_ current: String?, signedIn: Bool = true, failure: AgentSetupFailure? = nil) {
+        state = Mutex(State(current: current.flatMap(AgentVersion.init), signedIn: signedIn, failure: failure))
     }
 
-    var updates: [ClaudeVersion] { state.withLock { $0.updates } }
+    var updates: [AgentVersion] { state.withLock { $0.updates } }
 
-    func version() async throws(HostError) -> ClaudeVersion? { state.withLock { $0.current } }
+    func version() async throws(HostError) -> AgentVersion? { state.withLock { $0.current } }
 
     func isSignedIn() async throws(HostError) -> Bool { state.withLock { $0.signedIn } }
 
-    func update(to version: ClaudeVersion) async throws(MoveUpdateFailure) {
+    func update(to version: AgentVersion) async throws(MoveUpdateFailure) {
         let failure = state.withLock { state in
             state.updates.append(version)
             if state.failure == nil { state.current = version }

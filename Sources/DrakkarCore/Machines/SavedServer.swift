@@ -70,20 +70,25 @@ package struct ServerFacts: Codable, Hashable, Sendable {
     package var architecture: String?
     /// The host's build, such as `0.1.0 (1842)`.
     package var hostBuild: String?
-    /// The version of its Claude Code, such as `2.1.96`.
-    package var claudeVersion: String?
-    /// The Claude account its agents are signed in with.
+    /// The version of its agent, such as `2.1.96`.
+    package var agentVersion: String?
+    /// The account its agents are signed in with.
     package var account: String?
     /// Whether its git has its key; `nil` before it was read.
     package var hasGitKey: Bool?
     /// `name · email` of the commits made there.
     package var commits: String?
 
+    private enum CodingKeys: String, CodingKey {
+        case system, architecture, hostBuild, account, hasGitKey, commits
+        case agentVersion = "claudeVersion"
+    }
+
     package init(
         system: String? = nil,
         architecture: String? = nil,
         hostBuild: String? = nil,
-        claudeVersion: String? = nil,
+        agentVersion: String? = nil,
         account: String? = nil,
         hasGitKey: Bool? = nil,
         commits: String? = nil
@@ -91,7 +96,7 @@ package struct ServerFacts: Codable, Hashable, Sendable {
         self.system = system
         self.architecture = architecture
         self.hostBuild = hostBuild
-        self.claudeVersion = claudeVersion
+        self.agentVersion = agentVersion
         self.account = account
         self.hasGitKey = hasGitKey
         self.commits = commits
@@ -103,7 +108,7 @@ package struct ServerFacts: Codable, Hashable, Sendable {
             system: newer.system ?? system,
             architecture: newer.architecture ?? architecture,
             hostBuild: newer.hostBuild ?? hostBuild,
-            claudeVersion: newer.claudeVersion ?? claudeVersion,
+            agentVersion: newer.agentVersion ?? agentVersion,
             account: newer.account ?? account,
             hasGitKey: newer.hasGitKey ?? hasGitKey,
             commits: newer.commits ?? commits

@@ -30,12 +30,12 @@ package struct MacSetupFacts: Sendable {
     }
 
     /// The version of the claude this Mac's agents start; `nil` without one.
-    package func claudeVersion() async -> ClaudeVersion? {
+    package func claudeVersion() async -> AgentVersion? {
         await claudeOfAgents().version()
     }
 
     /// The claude this Mac's agents start: its version and the folder it is in; `nil` without one or a version.
-    package func claude() async -> (version: ClaudeVersion, folder: URL)? {
+    package func claude() async -> (version: AgentVersion, folder: URL)? {
         let installation = await claudeOfAgents()
         guard let program = await installation.program(), let version = await installation.version() else {
             return nil

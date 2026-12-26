@@ -57,12 +57,20 @@ struct FlowPluginBuilderTests {
         func eachAgentsOwnPackaging() async throws {
             let data = try LocalDisk().makeFolder(named: "flow-plugins-data")
             defer { try? FileManager.default.removeItem(at: data) }
-            let flow = Flow(slug: "work", name: "Work", lines: [.skill("a", "One."), .skill("b", "Two.")])
+            let flow = Flow(
+                slug: "work",
+                name: "Work",
+                lines: [
+                    FlowLine(FlowPlace(kind: .skill, name: "a"), text: "One."),
+                    FlowLine(FlowPlace(kind: .skill, name: "b"), text: "Two."),
+                ]
+            )
             let project = FlowPluginProject(root: URL(filePath: "/p/app", directoryHint: .isDirectory), flow: "work")
             let claude = Self.builder(of: .claude, dialect: ClaudeFlowDialect(), in: data)
             let fake = Self.builder(of: .fake, dialect: OneFileDialect(), in: data)
             _ = await claude.sync(flows: [flow], projects: [project])
-            let built = try #require(await fake.sync(flows: [flow], projects: [project])[project.root]?.first)
+            let linked = await fake.sync(flows: [flow], projects: [project])
+            let built = try #require(linked[project.root]?.first)
             #expect(built.path(percentEncoded: false).contains("/flow-plugins/fake/built/"))
             #expect(
                 try FileManager.default.contentsOfDirectory(atPath: built.path(percentEncoded: false)) == ["all.txt"]

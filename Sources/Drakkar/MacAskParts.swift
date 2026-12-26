@@ -11,6 +11,7 @@ enum MacAskParts {
     /// - Parameters:
     ///   - settings: The user's settings, read afresh.
     ///   - proxyKeychain: The passwords of the proxies, for This Mac's that a question's agent starts with.
+    ///   - agents: The agents that answer.
     /// - Returns: The parts, for the engine's `ask`.
     static func make(
         settings: @escaping @Sendable () async -> Settings,

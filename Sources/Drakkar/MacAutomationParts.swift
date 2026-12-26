@@ -18,8 +18,9 @@ enum MacAutomationParts {
     ///   - settings: The user's settings, read afresh.
     ///   - proxyKeychain: The passwords of the proxies, for This Mac's that a run's agent starts with; nobody may be
     ///     at the Mac, so it never asks.
+    ///   - agents: The agents the runs start.
     /// - Returns: The parts, for the engine's `automations`.
-    static func make(  // swiftlint:disable:this function_parameter_count - each caller picks its agents and what a run reaches
+    static func make(  // swiftlint:disable:this function_parameter_count - each caller picks its agents
         folder: AppSupportFolder,
         connections: ConnectionsConfig,
         trash: @escaping AutomationTrash,

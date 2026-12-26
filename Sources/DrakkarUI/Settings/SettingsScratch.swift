@@ -84,7 +84,7 @@ struct ScratchModeControl: View {
     @Environment(\.settingsFonts) private var fonts
 
     private var modes: [AgentPermissionMode] { AgentKind.defaultAgent.permissionModes }
-    private var selected: AgentPermissionMode.ID { model.settings.scratch.permissionMode }
+    private var selected: AgentPermissionMode.Name { model.settings.scratch.permissionMode }
     private var mode: AgentPermissionMode? {
         modes.first { $0.id == selected } ?? modes.first { $0.id == .manual }
     }
@@ -96,7 +96,7 @@ struct ScratchModeControl: View {
                 selected: (mode?.id ?? selected).rawValue,
                 isOpen: $isOpen
             ) { id in
-                model.update { $0.scratch.permissionMode = AgentPermissionMode.ID(rawValue: id) }
+                model.update { $0.scratch.permissionMode = AgentPermissionMode.Name(rawValue: id) }
             }
             // The open list covers the hint under it.
             .zIndex(1)

@@ -14,22 +14,22 @@ struct ClaudeService: AgentSetupCalls {
     let watches: Watches
 
     func answer(_ request: AgentSetupCall) async throws -> CallReply {
-        do throws(ClaudeSetupFailure) {
+        do throws(AgentSetupFailure) {
             return try await answering(request)
         } catch {
             throw HostError.agentSetup(.claude, error)
         }
     }
 
-    private func answering(_ request: AgentSetupCall) async throws(ClaudeSetupFailure) -> CallReply {
+    private func answering(_ request: AgentSetupCall) async throws(AgentSetupFailure) -> CallReply {
         switch request {
         case .status:
-            return .value(ClaudeSetupStatus(installed: setup.installer.installed()))
+            return .value(AgentSetupStatus(installed: setup.installer.installed()))
         case .install(let version, let id):
             let lines = await setup.installer.install(version)
             return await live(id) { stream in await Self.forward(lines, to: stream) }
         case .instructionsList:
-            return .value(ClaudeInstructionsList(files: await setup.sync.instructions()))
+            return .value(AgentInstructionsList(files: await setup.sync.instructions()))
         case .instructionsSync(let files):
             return .value(try await setup.sync.syncInstructions(files))
         case .settingsSync(let settings):
@@ -51,7 +51,7 @@ struct ClaudeService: AgentSetupCalls {
     }
 
     /// Does what a call that answers nothing asks.
-    private func act(_ request: AgentSetupCall) async throws(ClaudeSetupFailure) {
+    private func act(_ request: AgentSetupCall) async throws(AgentSetupFailure) {
         switch request {
         case .authSubmitCode(let id, let code): try await setup.auth.submit(code, to: id)
         case .authSetToken(let kind, let value): try await setup.auth.setToken(kind, value)
@@ -149,8 +149,8 @@ package struct ClaudeSetup: Sendable {
 
     /// Keeps `proxy` for the agents and the downloads, `nil` forgetting it.
     ///
-    /// - Throws: `ClaudeSetupFailure.diskFailed` when the file cannot be written.
-    package func setProxy(_ proxy: AgentProxy?) async throws(ClaudeSetupFailure) {
+    /// - Throws: `AgentSetupFailure.diskFailed` when the file cannot be written.
+    package func setProxy(_ proxy: AgentProxy?) async throws(AgentSetupFailure) {
         try proxyKeeper.keep(proxy)
     }
 

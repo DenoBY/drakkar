@@ -32,9 +32,8 @@ struct ServerWiring {
     /// - Parameters:
     ///   - store: The app's store; its ``MachineStore`` keeps the servers.
     ///   - build: This build, the one the servers' hosts run.
-    ///   - environment: The launch: its data folder keeps the machine list and names the private folder; its Claude
-    ///     Code folder gives a setup the instructions.
-    ///   - thisMacClaude: The claude this Mac's agents start, which a server's is compared with.
+    ///   - environment: The launch: its data folder keeps the machine list and names the private folder.
+    ///   - agents: This Mac's, whose one of a server gives a setup its version, instructions and settings.
     ///   - git: This Mac's git, which reads the projects' origins.
     ///   - show: Shows a card of the machine screens.
     /// - Returns: The machine list; `nil` when ssh has no private folder to work in.

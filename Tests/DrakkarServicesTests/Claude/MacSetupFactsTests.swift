@@ -38,9 +38,9 @@ struct MacSetupFactsTests {
         let runner = Self.claude(answering: ["/replay/claude": "2.1.337", "/stand-in/fake-claude.sh": "2.1.317"])
         let facts = Self.facts(configuredPath: "/replay/claude", runner: runner)
 
-        #expect(await facts.claudeVersion() == ClaudeVersion("2.1.337"))
+        #expect(await facts.claudeVersion() == AgentVersion("2.1.337"))
         let claude = try #require(await facts.claude())
-        #expect(claude.version == ClaudeVersion("2.1.337"))
+        #expect(claude.version == AgentVersion("2.1.337"))
         #expect(claude.folder.path(percentEncoded: false) == "/replay/")
         #expect(runner.requests.allSatisfy { $0.executable != "/bin/zsh" })
     }
@@ -48,7 +48,7 @@ struct MacSetupFactsTests {
     @Test("Without a claude in Settings the one the agents' lookup finds tells the version")
     func lookedUpClaude() async {
         let runner = Self.claude(answering: ["/stand-in/fake-claude.sh": "2.1.317"])
-        #expect(await Self.facts(configuredPath: nil, runner: runner).claudeVersion() == ClaudeVersion("2.1.317"))
+        #expect(await Self.facts(configuredPath: nil, runner: runner).claudeVersion() == AgentVersion("2.1.317"))
     }
 
     @Test("A claude that tells no version gives none")

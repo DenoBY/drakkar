@@ -361,7 +361,7 @@ extension HostEngine {
             }
         )
         if !setups.isEmpty {
-            services += AgentSetupCall.groups.map { AgentSetupGroup(group: $0, setups: setups) }
+            services.append(AgentSetupGroup(group: AgentSetupCall.group, setups: setups))
         }
         if let gitAccess = given.gitAccess { services.append(GitAccessService(access: gitAccess)) }
         services += EngineConnections.services(

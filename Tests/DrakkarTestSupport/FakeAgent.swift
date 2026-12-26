@@ -46,7 +46,7 @@
                 AgentPermissionMode(id: Self.free, label: "Free", explanation: "Never asks.", isUnsafe: true),
             ]
         }
-        package static let free = AgentPermissionMode.ID(rawValue: "free")
+        package static let free = AgentPermissionMode.Name(rawValue: "free")
         package var models: [AgentModel] { [AgentModel(id: "fake-1", label: "Fake 1")] }
         package var newAutomationModel: String? { nil }
         package var proxyProbe: AgentProxyProbe { AgentProxyProbe(host: "fake.example") }

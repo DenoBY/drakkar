@@ -12,28 +12,28 @@ import DrakkarModel
 /// params are the call itself with the agent it is for (``AgentSetupParams``). Values of secrets go only from the
 /// client to the host.
 package enum AgentSetupCall: Codable, Hashable, Sendable {
-    /// What is installed, ``ClaudeSetupStatus``.
+    /// What is installed, ``AgentSetupStatus``.
     case status
     /// Installs `version`, the newest one released when `nil`, beside those installed: a live stream of
-    /// ``ClaudeInstallLine``s until it is in or failed, or `stop` with `id`. A version already in ends it at once.
-    case install(version: ClaudeVersion?, id: UUID)
-    /// The files of the user's instructions the host has from the client, ``ClaudeInstructionsList``.
+    /// ``AgentInstallLine``s until it is in or failed, or `stop` with `id`. A version already in ends it at once.
+    case install(version: AgentVersion?, id: UUID)
+    /// The files of the user's instructions the host has from the client, ``AgentInstructionsList``.
     case instructionsList
     /// Makes the host's instructions the client's `files`, the whole set: a file of the host not among them goes,
-    /// one without content keeps the host's bytes when they have its hash. ``ClaudeInstructionsSyncResult``.
-    case instructionsSync(files: [ClaudeInstructionFile])
-    /// Takes what of the Mac's `settings.json` a server takes (``ClaudeSettingsTransfer``) into the host's
-    /// agent; ``ClaudeSettingsSyncResult`` lists what stayed.
+    /// one without content keeps the host's bytes when they have its hash. ``AgentInstructionsSyncResult``.
+    case instructionsSync(files: [AgentInstructionFile])
+    /// Takes what of the Mac's `settings.json` a server takes into the host's
+    /// agent; ``AgentSettingsSyncResult`` lists what stayed.
     case settingsSync(settings: JSONValue)
-    /// How the host's agent is signed in, ``ClaudeAuthStatus``.
+    /// How the host's agent is signed in, ``AgentAuthStatus``.
     case authStatus
-    /// Signs in with an account: a live stream of ``ClaudeLoginLine``s, ended by the sign-in, a failure or `stop`
+    /// Signs in with an account: a live stream of ``AgentLoginLine``s, ended by the sign-in, a failure or `stop`
     /// with `id`. The code the browser shows goes back with `authSubmitCode`.
     case authLogin(id: UUID)
     /// The code of the sign-in `id`.
     case authSubmitCode(id: UUID, code: String)
     /// Signs in with a token or an API key, kept in the host's secrets.
-    case authSetToken(kind: ClaudeTokenKind, value: String)
+    case authSetToken(kind: AgentTokenKind, value: String)
     /// Signs out, the account's and a kept token alike.
     case authLogout
     /// Ends the live stream the client named `id`.
@@ -46,11 +46,6 @@ package enum AgentSetupCall: Codable, Hashable, Sendable {
 
     /// The group of the calls.
     package static let group = "agentSetup"
-    /// Another name of the group, `claude.<name>`, which a host answers as `agentSetup.<name>`: the protocol changes
-    /// only additively, so the old name stays answered.
-    package static let claudeGroup = "claude"
-    /// The names a host answers the calls under.
-    package static let groups = [group, claudeGroup]
 
     /// The method's name.
     package var method: String { Self.group + "." + name }

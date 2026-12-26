@@ -6,11 +6,11 @@ package enum ClaudePermissionMode: String, Sendable, CaseIterable {
     case plan
     case bypassPermissions
 
-    package init(_ id: AgentPermissionMode.ID) {
+    package init(_ id: AgentPermissionMode.Name) {
         self = Self(rawValue: id.rawValue) ?? .manual
     }
 
-    package var id: AgentPermissionMode.ID { AgentPermissionMode.ID(rawValue: rawValue) }
+    package var id: AgentPermissionMode.Name { AgentPermissionMode.Name(rawValue: rawValue) }
 
     /// The value of `claude --permission-mode`; `default`, the older name of `manual`, every version accepts.
     package var argument: String { self == .manual ? "default" : rawValue }

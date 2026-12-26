@@ -95,7 +95,6 @@ package struct StoreServices: Sendable {
     /// This Mac's agents as a move of a workspace reaches them, each given its program of Settings and the proxy Drakkar
     /// sets for this Mac's agents, which its update downloads through; a move leaves out an agent without one here.
     package var thisMacMoveAgents: [AgentKind: @Sendable (String?, AgentProxy?) -> any MoveAgent] = [:]
-    // swiftlint:disable:previous state_closure_var - handed to the store before it is made
 
     package init(
         git: MachineGit,
