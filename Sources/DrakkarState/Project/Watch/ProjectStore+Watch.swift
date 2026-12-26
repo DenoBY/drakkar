@@ -22,12 +22,6 @@ extension ProjectStore: ProjectWatchDelegate {
         tabs(for: workspace).lazy.compactMap { $0.agentPane?.kind }.first ?? tabState.agentToResume(in: workspace)
     }
 
-    /// The agent that keeps `workspace` on its machine: one of its open tabs, or the one it ran last.
-    package func agentStayingHere(in workspace: WorkspaceModel) -> AgentKind? {
-        let open = tabs(for: workspace).flatMap(\.orderedPanes).map(\.kind)
-        return (open + [workspace.ownAgent].compactMap(\.self)).first { $0.isAgent && !$0.isAble(to: .moves) }
-    }
-
     var isMember: Bool { owner != nil }
 
     /// Checks whether the folder is a repository or holds repositories on its first level, then reads

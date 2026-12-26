@@ -134,8 +134,12 @@ struct LiveMoveTests {
         let result = try await WorkspaceMove(
             source: mac.client,
             target: server.client,
-            sourceAgent: FakeClaude(version.description),
-            targetAgent: HostAgentSetupClient(client: server.client, kind: .claude),
+            agents: [
+                .claude: MoveAgentPair(
+                    source: FakeClaude(version.description),
+                    target: HostAgentSetupClient(client: server.client, kind: .claude)
+                )
+            ],
             reconnectWait: .seconds(120)
         )
         .run(
@@ -152,7 +156,7 @@ struct LiveMoveTests {
             steps.withLock { $0.append(step) }
         }
         print("live move: \(steps.withLock { $0.filter { if case .sending = $0 { false } else { true } } })")
-        #expect(steps.withLock { $0.contains(.updatingAgent(version)) })
+        #expect(steps.withLock { $0.contains(.updatingAgent(.claude, version)) })
         let arrived = result.arrival.workspace.path.path(percentEncoded: false)
         let moved = try #require(result.transcripts[session])
         #expect(
@@ -204,8 +208,12 @@ struct LiveMoveTests {
         let back = try await WorkspaceMove(
             source: server.client,
             target: mac.client,
-            sourceAgent: HostAgentSetupClient(client: server.client, kind: .claude),
-            targetAgent: FakeClaude(version.description),
+            agents: [
+                .claude: MoveAgentPair(
+                    source: HostAgentSetupClient(client: server.client, kind: .claude),
+                    target: FakeClaude(version.description)
+                )
+            ],
             reconnectWait: .seconds(120)
         )
         .run(

@@ -167,16 +167,13 @@ struct MachineMarksTests {
         #expect(noPlace.first?.note == "no drakkar yet")
     }
 
-    @Test func aWorkspaceOfAnAgentNoServerRunsStays() {
-        let targets = MoveTarget.targets(
-            of: "drakkar",
-            from: "This Mac",
-            machines: [Self.dev1],
-            places: ["dev-1": "~/projects/drakkar"],
-            stayingAgent: .codex
-        )
-        #expect(targets.map(\.isEnabled) == [false])
-        #expect(targets.first?.note == "Codex sessions don't move yet")
+    @Test(arguments: [MachineHealth.updating, .failed(.reinstalled)])
+    func noWorkspaceMovesToAHostOfAnotherBuild(health: MachineHealth) {
+        var machine = Self.dev1
+        machine.health = health
+        let target = MoveTarget.targets(of: "drakkar", from: "This Mac", machines: [machine], places: [:]).first
+        #expect(target?.isEnabled == false)
+        #expect(target?.note == health.word)
     }
 
     @Test func welcomeCountsAGroupsProjectsOnTheMachineFolded() {

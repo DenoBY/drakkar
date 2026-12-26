@@ -70,6 +70,14 @@ package enum MovedSetup: Hashable, Sendable {
     case waits
 }
 
+/// The sessions a move takes along with a workspace.
+package struct MovingSessions: Hashable, Sendable {
+    package let inTabs: Int
+    /// Those without a tab, which go to the history of the machine it moves to.
+    package let inHistory: Int
+    package let agents: [AgentKind]
+}
+
 /// What git says of a workspace a move takes along, on its machine.
 package struct MoveCounts: Hashable, Sendable {
     /// Uncommitted changes to tracked files.
@@ -111,12 +119,16 @@ extension ProjectStore {
 
     /// The agent tabs of `workspace` whose session goes along, and its other sessions, which go to the history of
     /// the machine it moves to.
-    package func movingSessions(of workspace: WorkspaceModel) async -> (inTabs: Int, inHistory: Int) {
-        let open = Set(
-            tabs(for: workspace).flatMap { tab in tab.orderedPanes.compactMap(Self.movedSession(of:)) }
-        )
+    package func movingSessions(of workspace: WorkspaceModel) async -> MovingSessions {
+        let panes = tabs(for: workspace).flatMap(\.orderedPanes)
+        let open = Set(panes.compactMap(Self.movedSession(of:)))
         let all = await services.sessions.sessions(in: [workspace.path])
-        return (open.count, all.filter { !open.contains($0.id) }.count)
+        let agents = Set(panes.map(\.kind).filter(\.isAgent) + all.map(\.agent))
+        return MovingSessions(
+            inTabs: open.count,
+            inHistory: all.filter { !open.contains($0.id) }.count,
+            agents: AgentKind.agents.filter(agents.contains)
+        )
     }
 
     /// What git says of `workspace` on its machine; `nil` when it did not answer.

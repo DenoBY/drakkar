@@ -88,8 +88,9 @@ final class AutomationMoveRunner: AutomationMoving {
         switch blocker {
         case .offline: perform(.reconnect(route.to))
         case .signedOut(let agent): perform(.signIn(route.to, agent))
-        // An automation's move does not look at this Mac's sign-in: its runs start the agent this Mac's way.
-        case .signedOutHere: break
+        case .notInstalled(let agent): perform(.installAgent(route.to, agent))
+        // An automation's move does not look at this Mac's agents: its runs start them this Mac's way.
+        case .signedOutHere, .notInstalledHere: break
         case .connectionsOff:
             // The consent saved, the connections follow by the sync's own run; the move need not wait for them.
             perform(.setSyncConnections(route.to, true))

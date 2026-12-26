@@ -20,6 +20,8 @@ enum ServerCodexScenario {
             "Sources/DrakkarHost/Agents/Setup/",
             "Sources/DrakkarHost/Codex/Setup/",
             "Sources/DrakkarHost/Codex/AgentFiles/",
+            "Sources/DrakkarHost/Codex/Move/",
+            "Sources/DrakkarHost/Move/SessionMover.swift",
             "Sources/DrakkarHost/Codex/Headless/",
             "Sources/DrakkarHostLinux/Codex/",
             "Sources/DrakkarModel/Agents/AgentServerSetup.swift",
@@ -34,7 +36,8 @@ enum ServerCodexScenario {
             "Codex and Claude on a Docker server: Requirements offers both, each has its sign-in; OpenAI refuses the "
             + "server and Try again gets a code, which signs in by itself once entered; the server's page has a line for "
             + "each, and an expired Codex sign-in leaves the server online; a tab of Codex there asks about the folder, "
-            + "tells its status, and goes on after the link was lost; an automation of Codex there asks in the Inbox, "
+            + "tells its status, and goes on after the link was lost; a workspace of this Mac moves there with its Codex, "
+            + "which goes on with the same session; an automation of Codex there asks in the Inbox, "
             + "goes on in a terminal and by an answer; Ask and Scratch offer Codex there",
         launches: 2,
         needsServer: true,
@@ -82,8 +85,9 @@ enum ServerCodexScenario {
         try await s.step("Click Continue", within: .seconds(20)) {
             try s.user.press(try button("Continue", in: window, s: s))
         } expect: {
-            try s.check(s.ui.showsText("Sync my Claude instructions to the server", in: window), "Claude", got: "no")
-            try s.check(s.ui.showsText("Sync connections to the server", in: window), "connections", got: "no")
+            let shown = s.ui.accessibleElements(in: window).map(\.name).joined(separator: " | ")
+            try s.check(s.ui.showsText("Sync my Claude instructions to the server", in: window), "Claude", got: shown)
+            try s.check(s.ui.showsText("Sync connections to the server", in: window), "connections", got: shown)
             try s.check(try button("Continue", in: window, s: s).isEnabled, "Claude signed in", got: "not yet")
         }
         try await s.step("Click Continue: Codex's turn, which OpenAI refuses", within: .seconds(30)) {
@@ -159,15 +163,17 @@ enum ServerCodexScenario {
 
     private static func work(on server: ScenarioServer, s: ScenarioContext) async throws {
         let store = s.app.store
-        let folder = try await s.prepare("A checkout of sundial on \(server.name) Codex was never told of") {
+        let repo = try await s.prepare("sundial on this Mac") { try await s.disk.makeRepository("sundial") }
+        let folder = try await s.prepare("The same sundial on \(server.name), which Codex was never told of") {
             _ = try await server.run("echo '{}' > \(home)/fake-trust.json")
+            let bundle = repo.deletingLastPathComponent().appending(path: "sundial.bundle")
+            try await s.disk.git(["bundle", "create", "-q", bundle.path(percentEncoded: false), "--all"], in: repo)
+            let bytes = try Data(contentsOf: bundle).base64EncodedString()
             return try await server.run(
-                "mkdir -p projects/sundial && cd projects/sundial && git init -q -b main"
-                    + " && git -c user.name=Scenario -c user.email=scenario@drakkar.dev commit -q --allow-empty"
-                    + " -m 'Start sundial' && pwd"
+                "mkdir -p projects && echo '\(bytes)' | base64 -d > sundial.bundle"
+                    + " && git clone -q -b main sundial.bundle projects/sundial && cd projects/sundial && pwd"
             )
         }
-        let repo = try await s.prepare("sundial on this Mac") { try await s.disk.makeRepository("sundial") }
         let window = try await s.openProject(repo)
         var hostId: HostID?
         try await s.step("Wait for \(server.name) to answer", within: .seconds(60)) {
@@ -224,6 +230,7 @@ enum ServerCodexScenario {
             try CodexTabScenario.requireStatus(.done, of: codex, s: s)
         }
         await s.shot("tab", of: window)
+        try await moveWorkspace(of: project, to: server, window: window, s: s)
         let client = try s.found(store.machines.link(of: server.name)?.client, "the client of \(server.name)")
         let run = InboxRun(s: s, window: window, project: project, repo: repo, morningID: UUID(), chatsID: UUID())
         try await automate(run, on: server, client: client)
@@ -351,6 +358,104 @@ enum ServerCodexScenario {
         } expect: {
             _ = try s.found(s.app.store.machines.reached[server.name], "\(server.name) answering")
             try CodexTabScenario.requireStatus(.working, of: codex, s: s)
+        }
+    }
+
+    private static func moveWorkspace(
+        of project: ProjectStore,
+        to server: ScenarioServer,
+        window: NSWindow,
+        s: ScenarioContext
+    ) async throws {
+        try await s.prepare("A workspace of this Mac with a tab of Codex") {
+            let shown = project.settings.snapshot()
+            project.settings.saveWorkspaceSettings(
+                setup: "touch setup-ran",
+                teardown: nil,
+                copy: shown.copy,
+                shown: shown
+            )
+            project.showPlace(project)
+            await project.creations.newWorkspace(NewWorkspaceRequest(branchName: "cart", agent: .codex))
+        }
+        var made: WorkspaceModel?
+        var ran: PaneModel?
+        try await s.step("Look at its Codex", within: .seconds(30)) {
+        } expect: {
+            let workspace = try s.found(project.workspaces.first, "the new workspace")
+            let pane = try s.found(project.tabs(for: workspace).first?.agentPane, "its agent")
+            try ScenarioCheckFailure.requireEqual(pane.kind, .codex, "the agent")
+            try requireScreen(banner, of: pane, s: s)
+            (made, ran) = (workspace, pane)
+        }
+        let (workspace, codex) = (try s.found(made, "the workspace"), try s.found(ran, "its Codex"))
+        try await s.step("Type “the word is heron”", within: .seconds(20)) {
+            try s.requireTyping(into: codex, in: window)
+            s.user.type("the word is heron\n", in: window)
+        } expect: {
+            try requireScreen("Fake codex: the word is heron", of: codex, s: s)
+            try CodexTabScenario.requireStatus(.done, of: codex, s: s)
+            let row = try s.ui.workspaceRow(workspace.name, in: window)
+            try s.check(UIProbe.isOnScreen(row), "the \(workspace.name) row laid out", got: "not yet")
+        }
+        let session = try s.found(codex.sessionID, "its session")
+        try await s.step("Right-click \(workspace.name)") {
+            try s.user.rightClick(try s.ui.workspaceRow(workspace.name, in: window))
+        } expect: {
+            _ = try s.ui.menuItem("Move to", in: window)
+        }
+        try await s.step("Click Move to") {
+            try s.user.press(try s.ui.menuItem("Move to", in: window))
+        } expect: {
+            _ = try s.ui.menuItem(server.name, in: window)
+        }
+        try await s.step("Click \(server.name)", within: .seconds(30)) {
+            try s.user.press(try s.ui.menuItem(server.name, in: window))
+        } expect: {
+            _ = try s.ui.accessibleButton("Move to \(server.name)", in: window)
+        }
+        await s.shot("move-sheet", of: window)
+        let place = try s.found(project.places.stores.first, "the store of the place")
+        var there: PaneModel?
+        try await s.step("Click Move to \(server.name)", within: .seconds(120)) {
+            try s.user.press(try s.ui.accessibleButton("Move to \(server.name)", in: window))
+        } expect: {
+            let texts = s.ui.accessibleElements(in: window).map(\.name).joined(separator: " | ")
+            try s.check(s.ui.accessibleButtons("Retry", in: window).isEmpty, "no failure", got: texts)
+            let moved = try s.found(place.workspaces.first { $0.name == workspace.name }, "it on \(server.name)")
+            let pane = try s.found(place.tabs(for: moved).first?.agentPane, "its agent there")
+            try ScenarioCheckFailure.requireEqual(pane.sessionID, session, "the session it goes on with")
+            try requireScreen(banner, of: pane, s: s)
+            try s.check(!s.disk.exists(workspace.path), "the folder on this Mac gone", got: "still there")
+            there = pane
+        }
+        let pane = try s.found(there, "the Codex there")
+        try await s.step("Show it and type “go on”", within: .seconds(30)) {
+            let notice = try s.notice("\(workspace.name) moved to \(server.name)", in: window)
+            try s.user.press(try s.ui.button("Show", in: window, inside: notice))
+            try s.requireTyping(into: pane, in: window)
+            s.user.type("go on\n", in: window)
+        } expect: {
+            try requireScreen("Fake codex: go on", of: pane, s: s)
+            try CodexTabScenario.requireStatus(.done, of: pane, s: s)
+        }
+        await s.shot("moved", of: window)
+        try await s.step("Press ⌘2: the session lists with \(server.name)", within: .seconds(30)) {
+            try s.user.press("2", .command, in: window)
+        } expect: {
+            _ = try s.ui.drawnRow("the word is heron", inListLabeled: "Sessions", in: window)
+            let marks = try s.found(s.app.delegate.hooks.machines, "the machines' labels")
+            try ScenarioCheckFailure.requireEqual(
+                marks.machine(of: .session(session))?.name,
+                server.name,
+                "the session's machine"
+            )
+        }
+        await s.shot("session-listed", of: window)
+        try await s.step("Press ⌘1") {
+            try s.user.press("1", .command, in: window)
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(project.shownStore.viewState.mode, .workspaces, "the mode")
         }
     }
 

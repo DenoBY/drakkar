@@ -16,24 +16,16 @@ package struct MoveTarget: Hashable, Sendable {
     }
 
     /// The project's other machines: an offline one greyed with since when, one without the project's place with
-    /// `no <project> yet` (Move clones it first); all greyed for a workspace of `stayingAgent`, which no server runs.
+    /// `no <project> yet` (Move clones it first), one whose host is not the window's yet with why.
     package static func targets(
         of project: String,
         from current: String,
         machines: [MachineSummary],
-        places: [String: String],
-        stayingAgent: AgentKind? = nil
+        places: [String: String]
     ) -> [MoveTarget] {
         machines.filter { $0.name != current }.map { machine in
-            guard machine.health.isReachable else {
+            guard machine.health.takesWorkspaces else {
                 return MoveTarget(machine: machine, note: machine.health.word, isEnabled: false)
-            }
-            if let stayingAgent {
-                return MoveTarget(
-                    machine: machine,
-                    note: "\(stayingAgent.displayName) sessions don't move yet",
-                    isEnabled: false
-                )
             }
             return MoveTarget(machine: machine, note: places[machine.name] ?? "no \(project) yet")
         }
@@ -49,8 +41,16 @@ package enum MoveBlocker: Hashable, Sendable {
     case signedOut(AgentKind)
     /// The agent is not signed in on this Mac, the target: its sign-in command in a terminal signs it in, then Retry.
     case signedOutHere(AgentKind)
+    /// The agent is not on the target server: Install… puts it there.
+    case notInstalled(AgentKind)
+    /// The agent is not on this Mac, the target: the user installs it, then Retry.
+    case notInstalledHere(AgentKind)
     /// What moves uses connections, and the target server does not get them: the user turned its sync off.
     case connectionsOff
+
+    package static func missing(_ agent: AgentKind, on machine: String) -> String {
+        "\(agent.productName) isn't installed on \(machine): the agent can't go on there."
+    }
 
     /// The red line of ``connectionsOff`` for the target `machine`.
     package static func connectionsOffText(_ machine: String) -> String {
@@ -78,6 +78,7 @@ package struct MoveFacts: Hashable, Sendable {
     /// Agent tabs that reopen on the target, and sessions without a tab that go to its history.
     package var agentTabs = 0
     package var agent: AgentKind?
+    package var agents: [AgentKind] = []
     package var inHistory = 0
     /// The Copy files that go along, secrets and all.
     package var copyFiles: [String] = []
@@ -397,6 +398,8 @@ package final class MoveWorkspaceModel: MoveSheetModel {
                 link: "Retry",
                 command: agent.signInCommand
             )
+        case .notInstalled(let agent): .init(text: MoveBlocker.missing(agent, on: to), link: "Install…")
+        case .notInstalledHere(let agent): .init(text: MoveBlocker.missing(agent, on: to), link: "Retry")
         case .connectionsOff: .init(text: MoveBlocker.connectionsOffText(to), link: "Turn on sync")
         }
     }

@@ -30,8 +30,7 @@ extension PlaceSheets {
             from: machineName(of: source),
             // A project that lives only on servers has no place here to take a workspace.
             machines: (store.tabStore.project.livesOnServers ? [] : [machines.model.thisMac]) + servers,
-            places: places,
-            stayingAgent: store.agentStayingHere(in: workspace)
+            places: places
         )
     }
 
@@ -41,8 +40,7 @@ extension PlaceSheets {
         -> MoveWorkspaceModel?
     {
         if let running = moves[workspace.path] { return running.model }
-        guard store.agentStayingHere(in: workspace) == nil, let app, let machines,
-            let source = movable(workspace, in: store),
+        guard let app, let machines, let source = movable(workspace, in: store),
             let (target, client) = Self.machine(named: machine, in: app, machines: machines)
         else { return nil }
         let tab = store.tabStore
@@ -85,9 +83,9 @@ extension PlaceSheets {
         Task { [weak model, weak runner] in
             guard let model, let runner else { return }
             await Self.measure(workspace, in: source, into: model)
+            runner.startSignInCheck()
             await runner.checkRoom()
         }
-        runner.startSignInCheck()
         return model
     }
 
@@ -106,7 +104,7 @@ extension PlaceSheets {
         -> (HostID, HostClient)?
     {
         if name == machines.model.thisMac.name { return (app.machines.thisMac.id, app.machines.thisMac.client) }
-        guard machines.model.servers.contains(where: { $0.name == name && $0.health.isReachable }),
+        guard machines.model.servers.contains(where: { $0.name == name && $0.health.takesWorkspaces }),
             let id = app.machines.server(named: name)?.hostId, let link = app.machines.link(of: name)
         else { return nil }
         return (HostID(rawValue: id), link.client)
@@ -146,6 +144,7 @@ extension PlaceSheets {
             facts.isPushed = counts.hasUpstream
         }
         facts.copyFiles = copied
+        facts.agents = sessions.agents
         facts.agentTabs = sessions.inTabs
         facts.inHistory = sessions.inHistory
         // Only the review shows them: the steps already under way keep theirs.

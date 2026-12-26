@@ -23,6 +23,11 @@ package struct CodexFolders: Sendable, Hashable {
     }
 
     package var sessions: URL { root.appending(path: "sessions", directoryHint: .isDirectory) }
+    package var archivedSessions: URL {
+        root.appending(path: "archived_sessions", directoryHint: .isDirectory)
+    }
+    /// Codex holds a lock on `<session>.lock` there while a session is open.
+    package var openSessions: URL { root.appending(path: "thread-writer-locks", directoryHint: .isDirectory) }
     /// The user's sign-in: Drakkar only keeps agents from reading it.
     package var signIn: URL { root.appending(path: "auth.json", directoryHint: .notDirectory) }
     package var config: URL { root.appending(path: "config.toml", directoryHint: .notDirectory) }

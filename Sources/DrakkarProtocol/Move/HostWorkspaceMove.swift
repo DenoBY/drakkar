@@ -125,11 +125,11 @@ package struct HostWorkspaceMove: Sendable {
     }
 
     /// Lays the move's sessions out for the workspace that will be at `workspace`.
-    package func importSessions(_ id: UUID, workspace: URL, workspaceID: UUID, files: [String: String])
+    package func importSessions(_ id: UUID, workspace: URL, workspaceID: UUID, parts: [MovedAgentSessions])
         async throws(HostError) -> SessionsImport
     {
         try await streamed(
-            SessionsCall.import(move: id, workspace: workspace, workspaceID: workspaceID, files: files),
+            SessionsCall.import(move: id, workspace: workspace, workspaceID: workspaceID, parts: parts),
             as: SessionsImport.self
         )
     }

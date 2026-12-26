@@ -115,7 +115,7 @@ extension HostEngine {
         let maker: DiskWorkspaceMaker
         let moveNotes: MoveNotes
         let sessions: MachineSessions
-        let sessionMover: any AgentSessionMoving
+        let sessionMover: SessionMover
         let mover: WorkspaceMover
         let liveSources: AgentLiveSources
         /// The facts the clients told of their panes' turns.
@@ -164,29 +164,28 @@ extension HostEngine {
             let sessionsMachine = AgentSessionsMachine(
                 platform: platform,
                 cache: storage.folder.map { AgentSessionsCache(folder: $0, build: given.identity.build) },
-                byWorkspaceID: given.role.indexesSessionsByWorkspace,
-                moves: moves,
-                gates: moveGates
+                byWorkspaceID: given.role.indexesSessionsByWorkspace
             )
-            let movingAgent = given.adapters.defaultAgent
-            let movingSessions = movingAgent.sessions(on: sessionsMachine)
-            let byAgent = given.adapters.all.map { adapter in
-                let isMoving = adapter.kind == movingAgent.kind
-                return (adapter: adapter, sessions: isMoving ? movingSessions : adapter.sessions(on: sessionsMachine))
-            }
+            let byAgent = given.adapters.all.map { (adapter: $0, sessions: $0.sessions(on: sessionsMachine)) }
             sessions = MachineSessions(byAgent.map { (kind: $0.adapter.kind, sessions: $0.sessions) })
-            sessionMover = movingSessions.mover
+            sessionMover = SessionMover(
+                agents: byAgent.map { (kind: $0.adapter.kind, sessions: $0.sessions.mover) },
+                folders: moves,
+                gates: moveGates,
+                platform: platform
+            )
             mover = WorkspaceMover(
                 maker: maker,
                 platform: platform,
                 folders: moves,
-                sessions: movingSessions.mover,
+                sessions: sessionMover,
                 gates: moveGates,
                 home: PathKey.plain(given.home)
             )
             let toldByTest = given.seams.liveSessions
+            let toldAgent = given.adapters.defaultAgent.kind
             liveSources = byAgent.map { agent in
-                guard let toldByTest, agent.adapter.kind == movingAgent.kind else {
+                guard let toldByTest, agent.adapter.kind == toldAgent else {
                     return (agent.adapter.kind, { agent.adapter.liveSource(over: agent.sessions) })
                 }
                 return (agent.adapter.kind, { AgentLiveNews.running(toldByTest()) })

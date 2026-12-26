@@ -153,6 +153,8 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
         case .offline: machines.model.perform(.reconnect(route.to))
         case .signedOut(let agent): machines.model.perform(.signIn(route.to, agent))
         case .signedOutHere: startSignInCheck()
+        case .notInstalled(let agent): machines.model.perform(.installAgent(route.to, agent))
+        case .notInstalledHere: startSignInCheck()
         case .noSpace:
             openTerminalOnTarget()
         // A workspace's move does not look at connections: its agents start without them as anywhere else.
@@ -174,24 +176,30 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
             ?? Settings().mainAgent(for: .servers)
     }
 
+    /// Empty until the sheet read them: a workspace of shells needs none on the target.
+    private var movedAgents: [AgentKind] { model?.facts.agents ?? [] }
+
     /// Starts the look at the target's sign-in again, in place of the one under way.
     func startSignInCheck() {
         signInCheck?.cancel()
         signInCheck = Task { [weak self] in await self?.checkSignIn() }
     }
 
-    /// Asks the target's agent whether it is signed in, and tells the sheet.
+    /// Asks whether the agents that move are on the target and signed in there, and tells the sheet.
     ///
-    /// An agent moved where it is not could not go on. While it is not, it asks again until the sheet goes or the move
+    /// An agent moved where it is not could not go on. While one is not, it asks again until the sheet goes or the move
     /// starts.
     private func checkSignIn() async {
-        guard let agent = targetAgent else { return }
+        let agents = movedAgents.compactMap { kind in targetAgent(kind).map { (kind: kind, agent: $0) } }
+        guard !agents.isEmpty else { return }
         while let model, model.stage == .review, places?.moves[route.workspace.path]?.runner === self,
             !Task.isCancelled
         {
-            let signedIn: Bool
+            var blocker: MoveBlocker?
             do {
-                signedIn = try await agent.isSignedIn()
+                for (kind, agent) in agents where blocker == nil {
+                    blocker = try await self.blocker(of: agent, kind)
+                }
             } catch {
                 // The move checks the sign-in itself; the sheet goes without the blocker.
                 Self.log.error("A move's sign-in check failed", error: error)
@@ -200,21 +208,29 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
             // Re-check after await: the move may have started, the sheet gone, or a Retry asked again.
             guard let model = self.model, model.stage == .review, !Task.isCancelled else { return }
             var facts = model.facts
-            if !signedIn {
-                facts.blocker = route.targetIsServer ? .signedOut(movedAgent) : .signedOutHere(movedAgent)
-            } else if facts.blocker.map(Self.isSignIn) == true {
+            if let blocker {
+                facts.blocker = blocker
+            } else if facts.blocker.map(Self.isOfAgent) == true {
                 facts.blocker = nil
             }
             if facts != model.facts { model.update(facts) }
-            guard !signedIn else { return }
+            guard blocker != nil else { return }
             try? await Task.sleep(for: PlaceSheets.roomRecheck)
         }
     }
 
-    /// True for the blockers of a sign-in, which only ``checkSignIn()`` sets and lifts.
-    private static func isSignIn(_ blocker: MoveBlocker) -> Bool {
+    private func blocker(of agent: any MoveAgent, _ kind: AgentKind) async throws(HostError) -> MoveBlocker? {
+        if try await agent.version() == nil {
+            return route.targetIsServer ? .notInstalled(kind) : .notInstalledHere(kind)
+        }
+        if try await agent.isSignedIn() { return nil }
+        return route.targetIsServer ? .signedOut(kind) : .signedOutHere(kind)
+    }
+
+    /// True for the blockers of an agent, which only ``checkSignIn()`` sets and lifts.
+    private static func isOfAgent(_ blocker: MoveBlocker) -> Bool {
         switch blocker {
-        case .signedOut, .signedOutHere: true
+        case .signedOut, .signedOutHere, .notInstalled, .notInstalledHere: true
         case .noSpace, .offline, .connectionsOff: false
         }
     }
@@ -244,7 +260,7 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
             first = false
             let lacks = free.map { $0 < needed } ?? false
             // A sign-in the target lacks stays the blocker: it goes first.
-            if lacks, let free, facts.blocker.map(Self.isSignIn) != true {
+            if lacks, let free, facts.blocker.map(Self.isOfAgent) != true {
                 facts.blocker = .noSpace(free: Self.size(free), needed: Self.size(needed))
             } else if case .noSpace? = facts.blocker {
                 facts.blocker = nil
@@ -322,10 +338,10 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
     }
 
     /// The words of a step of the move, as the corner's row tells it.
-    private static func detail(of progress: MoveProgress, agent: AgentKind) -> String {
+    private static func detail(of progress: MoveProgress) -> String {
         switch progress {
         case .checking: "checking"
-        case .updatingAgent: "updating \(agent.productName)"
+        case .updatingAgent(let agent, _): "updating \(agent.productName)"
         case .packing: "packing"
         case .sending: "sending"
         case .verifying: "verifying"
@@ -341,13 +357,13 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
         }
         guard let target = await targetPlace(), !cancelled, let model else { return }
         // An update of the target's agent shows the version it starts from.
-        let version = try? await targetAgent?.version()
+        var versions: [AgentKind: String] = [:]
+        for agent in movedAgents { versions[agent] = try? await targetAgent(agent)?.version()?.description }
         relay = MoveSheetRelay(
             model: model,
-            agent: movedAgent,
             from: route.from,
             to: route.to,
-            targetVersion: version?.description
+            targetVersions: versions
         )
         guard let plan = plan(to: target) else { return }
         let outcome = await moveWaitingForAgent(plan)
@@ -505,22 +521,23 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
         WorkspaceMove(
             source: route.sourceClient,
             target: route.targetClient,
-            sourceAgent: sourceAgent,
-            targetAgent: targetAgent
+            agents: AgentKind.agents.reduce(into: [:]) { pairs, kind in
+                pairs[kind] = targetAgent(kind).map { MoveAgentPair(source: sourceAgent(kind), target: $0) }
+            }
         )
     }
 
     /// The agent of the machine the workspace leaves: a server's host's, or this Mac's agents'.
-    private var sourceAgent: (any MoveAgent)? {
-        guard route.sourceIsServer else { return places?.app?.serverPlaces.thisMacMoveAgent(movedAgent) }
-        return HostAgentSetupClient(client: route.sourceClient, kind: movedAgent)
+    private func sourceAgent(_ kind: AgentKind) -> (any MoveAgent)? {
+        guard route.sourceIsServer else { return places?.app?.serverPlaces.thisMacMoveAgent(kind) }
+        return HostAgentSetupClient(client: route.sourceClient, kind: kind)
     }
 
     /// The agent of the machine it goes to, which the move brings up to the source's version.
-    private var targetAgent: (any MoveAgent)? {
+    private func targetAgent(_ kind: AgentKind) -> (any MoveAgent)? {
         route.targetIsServer
-            ? HostAgentSetupClient(client: route.targetClient, kind: movedAgent)
-            : places?.app?.serverPlaces.thisMacMoveAgent(movedAgent)
+            ? HostAgentSetupClient(client: route.targetClient, kind: kind)
+            : places?.app?.serverPlaces.thisMacMoveAgent(kind)
     }
 
     private func report(_ progress: MoveProgress) {
@@ -533,7 +550,7 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
             mark(share: share)
         }
         activity?.update { activity in
-            activity.detail = Self.detail(of: progress, agent: movedAgent)
+            activity.detail = Self.detail(of: progress)
             activity.progress = share.map(ActivityProgress.share)
             // From Switch on the workspace is on the target: nothing is taken back any more.
             if case .switching = progress { activity.cancel = nil }

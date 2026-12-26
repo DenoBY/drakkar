@@ -46,6 +46,14 @@ package enum MachineHealth: Hashable, Sendable {
         return true
     }
 
+    /// Whether a workspace can move there: a host of another build takes nothing until Drakkar updated it.
+    package var takesWorkspaces: Bool {
+        switch self {
+        case .online, .connecting, .attention, .failed(.signInExpired): true
+        case .offline, .updating, .failed(.host), .failed(.reinstalled): false
+        }
+    }
+
     /// Whether its host is connected now: what goes through it, such as the links and switches of its panel, works.
     package var isConnected: Bool {
         switch self {

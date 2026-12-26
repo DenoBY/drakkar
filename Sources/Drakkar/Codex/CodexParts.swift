@@ -182,5 +182,9 @@ struct CodexParts: AgentParts {
 
     var proxySettings: AgentProxySettings? { nil }
     var oldFlows: (any OldFlows)? { nil }
-    var moveAgent: (@Sendable (_ configuredPath: String?, _ proxy: AgentProxy?) -> any MoveAgent)? { nil }
+    var moveAgent: (@Sendable (_ configuredPath: String?, _ proxy: AgentProxy?) -> any MoveAgent)? {
+        { [locator] path, _ in
+            LocalCodex(locator: locator, configuredPath: path, processes: SystemProcessRunner())
+        }
+    }
 }

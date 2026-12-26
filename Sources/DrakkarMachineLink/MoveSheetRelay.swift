@@ -10,39 +10,35 @@ import Foundation
 /// tells the sheet of them itself.
 package final class MoveSheetRelay {
     private weak var model: MoveWorkspaceModel?
-    /// The agent that moves with the workspace.
-    private let agent: AgentKind
     private let from: String
     private let to: String
     /// The step running now.
     private var current: MoveStep?
 
-    /// The target's agent's version, which an update of it starts from; `nil` when it has none or did not tell.
-    private let targetVersion: String?
+    /// The versions of the target's agents, which an update starts from; without those it lacks or did not tell.
+    private let targetVersions: [AgentKind: String]
 
     /// Creates the relay of one sheet.
     ///
     /// - Parameters:
     ///   - model: The sheet's model.
-    ///   - agent: The agent that moves with the workspace.
     ///   - from: The machine the workspace leaves, as the user names it.
     ///   - to: The machine it moves to.
-    ///   - targetVersion: The version of the agent of the machine it moves to, as it told it.
-    package init(model: MoveWorkspaceModel, agent: AgentKind, from: String, to: String, targetVersion: String? = nil) {
+    ///   - targetVersions: The versions of the agents of the machine it moves to, as it told them.
+    package init(model: MoveWorkspaceModel, from: String, to: String, targetVersions: [AgentKind: String] = [:]) {
         self.model = model
-        self.agent = agent
         self.from = from
         self.to = to
-        self.targetVersion = targetVersion
+        self.targetVersions = targetVersions
     }
 
     /// A step of the move began or went on.
     package func report(_ progress: MoveProgress) {
         switch progress {
         case .checking: break
-        case .updatingAgent(let version):
+        case .updatingAgent(let agent, let version):
             // The step shows only on a move that needs it, with the versions it goes between.
-            let update = VersionChange(agent: agent, from: targetVersion ?? "", to: version.description)
+            let update = VersionChange(agent: agent, from: targetVersions[agent] ?? "", to: version.description)
             change { $0.agentUpdate = update }
             start(.updateAgent)
         case .packing: start(.send)
@@ -71,21 +67,22 @@ package final class MoveSheetRelay {
             model.failed(step, reason: "\(from) stopped the move.", output: ErrorText.of(error))
         case .target(let error):
             model.failed(step, reason: "\(to) stopped the move.", output: ErrorText.of(error))
-        case .agentNotUpdated(let version, let failure) where failure.failure == nil && failure.command != nil:
-            // An installer of the user's own keeps that Claude Code: the user runs its update, then Retry.
+        case .agentNotUpdated(let agent, let version, let failure)
+        where failure.failure == nil && failure.command != nil:
+            // An installer of the user's own keeps that agent: the user runs its update, then Retry.
             model.failed(
                 .updateAgent,
                 reason: "Run this on \(to) to bring \(agent.productName) to \(version), then Retry.",
                 output: failure.command
             )
-        case .agentNotUpdated(let version, let failure):
+        case .agentNotUpdated(let agent, let version, let failure):
             let said = [failure.command, failure.failure.map(ErrorText.of)].compactMap(\.self).joined(separator: "\n")
             model.failed(
                 .updateAgent,
                 reason: "\(agent.productName) \(version) could not be installed on \(to).",
                 output: said.isEmpty ? nil : said
             )
-        case .agentSignedOut:
+        case .agentSignedOut(let agent):
             model.failed(step, reason: "\(agent.displayName) isn't signed in on \(to): the agent can't go on there.")
         case .noSpace(let needed, let free):
             model.failed(

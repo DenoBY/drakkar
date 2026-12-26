@@ -392,9 +392,13 @@ class Server:
             if thread is None:
                 raise Refused(-32600, "thread not loaded: %s" % params.get("threadId"))
             return {"thread": thread if params.get("includeTurns") else dict(thread, turns=[])}
+        if method in ("thread/resume", "thread/delete", "thread/archive", "thread/unarchive"):
+            return self.moved(method, params)
         if method == "thread/list":
             kept = [dict(thread, turns=[], status={"type": "notLoaded"})
                     for thread in map(self.last_thread, self.files()) if thread]
+            if params.get("ancestorThreadId"):
+                kept = [thread for thread in kept if thread["parentThreadId"] == params["ancestorThreadId"]]
             kinds = params.get("sourceKinds") or ["cli", "vscode"]
             kept = sorted((thread for thread in kept if thread["source"] in kinds),
                           key=lambda thread: -thread["updatedAt"])
@@ -468,6 +472,36 @@ class Server:
             top, common = git.stdout.splitlines()
             places += [top, os.path.dirname(common)]
         return next((self.trust[place] for place in places if place in self.trust), "not asked")
+
+    def moved(self, method, params):
+        """Opens a kept conversation in another folder, or puts its file away."""
+        identifier = params["threadId"]
+        folder = "archived_sessions" if method == "thread/unarchive" else "sessions"
+        found = glob.glob(os.path.join(self.home, folder, "**", "rollout-*-%s.jsonl" % identifier), recursive=True)
+        if not found:
+            raise Refused(-32600, "no rollout found for thread id %s" % identifier)
+        path = found[0]
+        if method == "thread/resume":
+            thread = self.last_thread(path)
+            if thread["preview"].startswith("stays"):
+                raise Refused(-32600, "failed to load configuration")
+            thread.update(cwd=params.get("cwd") or thread["cwd"], path=path)
+            self.keep(thread)
+            return {"thread": thread}
+        if method == "thread/delete":
+            for other in self.files():
+                with open(other, encoding="utf-8") as file:
+                    if other != path and '"forkedFromId":"%s"' % identifier in file.read():
+                        raise Refused(-32600, "cannot delete thread %s: forked history still references it" % identifier)
+            os.remove(path)
+        elif method == "thread/archive":
+            os.makedirs(os.path.join(self.home, "archived_sessions"), exist_ok=True)
+            os.rename(path, os.path.join(self.home, "archived_sessions", os.path.basename(path)))
+        else:
+            date = os.path.basename(path)[len("rollout-"):][:10].split("-")
+            os.makedirs(os.path.join(self.home, "sessions", *date), exist_ok=True)
+            os.rename(path, os.path.join(self.home, "sessions", *date, os.path.basename(path)))
+        return {}
 
     def files(self):
         return glob.glob(os.path.join(self.home, "sessions", "*", "*", "*", "rollout-*.jsonl"))

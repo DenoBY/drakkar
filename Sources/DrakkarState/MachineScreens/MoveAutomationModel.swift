@@ -156,6 +156,10 @@ package final class MoveAutomationModel: MoveSheetModel {
                         link: "Retry",
                         command: agent.signInCommand
                     )
+                case .notInstalled(let agent):
+                    sheet.blocker = .init(text: MoveBlocker.missing(agent, on: facts.to), link: "Install…")
+                case .notInstalledHere(let agent):
+                    sheet.blocker = .init(text: MoveBlocker.missing(agent, on: facts.to), link: "Retry")
                 case .connectionsOff:
                     sheet.blocker = .init(
                         text: MoveBlocker.connectionsOffText(facts.to),

@@ -24,8 +24,8 @@ struct WorkspaceMover: Sendable {
     let maker: DiskWorkspaceMaker
     let platform: any HostPlatform
     let folders: MoveFolders
-    /// The agent's sessions that move with the workspace, which the target's abort and note read.
-    let sessions: any AgentSessionMoving
+    /// The sessions that move with the workspace, which the target's abort and note read.
+    let sessions: SessionMover
     /// The home folder of the machine, which the moved agent's note names.
     let home: String
     let gates: MoveGates
@@ -34,7 +34,7 @@ struct WorkspaceMover: Sendable {
         maker: DiskWorkspaceMaker,
         platform: any HostPlatform,
         folders: MoveFolders,
-        sessions: any AgentSessionMoving,
+        sessions: SessionMover,
         gates: MoveGates,
         home: String
     ) {
@@ -307,8 +307,8 @@ struct WorkspaceMover: Sendable {
             if journal.role == .target {
                 try await takeBack(journal)
                 // From the commit on, the sessions laid wait for the workspace's answer
-                // (``AgentSessionMoving/abort(_:)``).
-                if journal.placing == true { sessions.takeBack(laidBy: id) }
+                // (``SessionMover/abort(_:)``).
+                if journal.placing == true { await sessions.takeBack(laidBy: id) }
             }
             folders.remove(id)
         }

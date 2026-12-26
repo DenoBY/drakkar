@@ -13,6 +13,7 @@
         private let typedAddress: @Sendable (_ agentID: String) -> String?
         private let summaries: [SessionSummary]
         private let inbox: FakeInbox?
+        private let chats: FakeChatMoving
 
         package init(
             setup: (any HostAgentSetup)? = nil,
@@ -20,8 +21,10 @@
             liveStart: @escaping @Sendable (String, String) -> AsyncStream<AgentLiveNews>? = { _, _ in nil },
             typedAddress: @escaping @Sendable (String) -> String? = { _ in nil },
             summaries: [SessionSummary] = [],
-            inbox: FakeInbox? = nil
+            inbox: FakeInbox? = nil,
+            chats: FakeChatMoving = FakeChatMoving(folder: URL(filePath: "/no-fake-chats"))
         ) {
+            self.chats = chats
             self.inbox = inbox
             self.setup = setup
             self.live = live
@@ -51,7 +54,7 @@
         package func sessions(on machine: AgentSessionsMachine) -> AgentSessions { listedSessions }
 
         package var listedSessions: AgentSessions {
-            AgentSessions(store: ListedSessions(summaries: summaries), folders: { [] }, mover: NothingToMove())
+            AgentSessions(store: ListedSessions(summaries: summaries), folders: { [] }, mover: chats)
         }
 
         package func writeAutomationSessionFiles(_ session: AgentSessionRequest)
@@ -178,20 +181,5 @@
         private static func nothing(at file: URL) -> SessionStoreError {
             .readFailed(path: file.path(percentEncoded: false), reason: "Fake Agent keeps no transcripts")
         }
-    }
-
-    private struct NothingToMove: AgentSessionMoving {
-        func export(_ move: UUID, workspace: URL, workspaceID: UUID) async throws -> SessionsExport {
-            SessionsExport(sessions: [], files: [:], package: nil)
-        }
-        func size(of workspace: URL, workspaceID: UUID) -> UInt64 { 0 }
-        func `import`(_ move: UUID, workspace: URL, workspaceID: UUID, files: [String: String]) async throws
-            -> SessionsImport
-        { SessionsImport(transcripts: [:]) }
-        func release(_ move: UUID) async throws {}
-        func abort(_ move: UUID) async throws {}
-        func sessions(laidBy move: UUID) -> [String] { [] }
-        func changed(laidBy move: UUID) -> [String] { [] }
-        func takeBack(laidBy move: UUID) {}
     }
 #endif

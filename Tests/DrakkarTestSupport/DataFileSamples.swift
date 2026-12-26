@@ -145,7 +145,8 @@ private struct Check<Content: Codable & Sendable> {
         #expect(version == stated)
         try writer(content, file)
         let copy = file.sibling(marked: "v\(stated)")
-        #expect(try Data(contentsOf: copy) == sample)
+        let keepsCopy = file.kind(ofVersion: stated) == .userData
+        if keepsCopy { #expect(try Data(contentsOf: copy) == sample) }
         guard case .content(_, file.version) = file.read() else {
             Issue.record("The file written after the upgrade did not read as the current version")
             throw SampleError.notRead
@@ -153,7 +154,7 @@ private struct Check<Content: Codable & Sendable> {
         let names = try Self.names(beside: file.url)
         try writer(content, file)
         #expect(try Self.names(beside: file.url) == names)
-        #expect(try Data(contentsOf: copy) == sample)
+        if keepsCopy { #expect(try Data(contentsOf: copy) == sample) }
     }
 
     /// A sample of the file this kind was split off reads as the kind's version `own` while it has no file of its

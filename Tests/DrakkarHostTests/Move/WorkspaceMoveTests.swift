@@ -19,6 +19,7 @@ struct WorkspaceMoveTests {
     func withTwoHosts(
         first platform: any HostPlatform = InProcessHost.systemPlatform,
         second: any HostPlatform = InProcessHost.systemPlatform,
+        agent: @escaping (_ folder: URL) -> AgentUnderTest = { _ in .claude },
         _ body: (MoveSide, MoveSide) async throws -> Void
     ) async throws {
         let disk = LocalDisk()
@@ -31,7 +32,8 @@ struct WorkspaceMoveTests {
             let host = InProcessHost(
                 platform: index == 0 ? platform : second,
                 storage: .inFolder(folder.appending(path: "data", directoryHint: .isDirectory), log: DrakkarLog.silent),
-                claude: ClaudeFolders(root: claude)
+                claude: ClaudeFolders(root: claude),
+                agent: agent(folder)
             )
             sides.append(try await MoveSide.connect(host, claude: claude, keepsSessionsByID: false))
         }
@@ -64,8 +66,7 @@ struct WorkspaceMoveTests {
                 let move = WorkspaceMove(
                     source: mac.client,
                     target: server.client,
-                    sourceAgent: nil,
-                    targetAgent: nil
+                    agents: [:]
                 )
                 do throws(MoveFailure) {
                     _ = try await move.run(Self.plan(moving, to: place)) { _ in }
@@ -85,6 +86,69 @@ struct WorkspaceMoveTests {
         }
     #endif
 
+    #if DEBUG
+        private static func chats(of side: MoveSide) -> FakeChatMoving {
+            FakeChatMoving(folder: side.claude.deletingLastPathComponent().appending(path: "chats"))
+        }
+
+        private func withTwoAgents(_ body: (MoveSide, MoveSide) async throws -> Void) async throws {
+            try await withTwoHosts(
+                agent: { .claude.beside(FakeHostAdapter(chats: FakeChatMoving(folder: $0.appending(path: "chats")))) },
+                body
+            )
+        }
+
+        @Test
+        func sessionsOfTwoAgentsMoveTogether() async throws {
+            try await withTwoAgents { mac, server in
+                let moving = try await MoveWorkspace.make(on: mac)
+                let place = try await moving.place(on: server)
+                let (here, there) = (Self.chats(of: mac), Self.chats(of: server))
+                let elsewhere = moving.project
+                let (own, other) = (UUID().uuidString, UUID().uuidString)
+                try here.write(own, in: moving.workspace, saying: "hello")
+                try here.write(other, in: elsewhere, saying: "not this one")
+
+                let result = try await WorkspaceMove(source: mac.client, target: server.client, agents: [:])
+                    .run(Self.plan(moving, to: place)) { _ in }
+
+                #expect(Set(result.transcripts.keys) == [MoveWorkspace.session, own])
+                let arrived = PathKey.normalized(result.arrival.workspace.path)
+                #expect(there.text(of: own)?.hasSuffix("hello\nin \(arrived)\n") == true)
+                #expect(here.text(of: own) == nil)
+                #expect(here.text(of: other) != nil && there.text(of: other) == nil)
+            }
+        }
+
+        @Test
+        func sessionTheOtherAgentRefusesTakesBackEveryAgents() async throws {
+            try await withTwoAgents { mac, server in
+                let moving = try await MoveWorkspace.make(on: mac)
+                let place = try await moving.place(on: server)
+                let (here, there) = (Self.chats(of: mac), Self.chats(of: server))
+                let (first, second) = (UUID().uuidString, UUID().uuidString)
+                try here.write(first, in: moving.workspace, saying: "hello")
+                try here.write(second, in: moving.workspace, saying: FakeChatMoving.stays)
+                let before = (here.text(of: first), here.text(of: second))
+
+                await #expect(throws: MoveFailure.target(.move(.sessionNotOpened("it stays")))) {
+                    try await WorkspaceMove(source: mac.client, target: server.client, agents: [:])
+                        .run(Self.plan(moving, to: place)) { _ in }
+                }
+
+                #expect((here.text(of: first), here.text(of: second)) == before)
+                #expect(there.text(of: first) == nil && there.text(of: second) == nil)
+                let transcript = "\(MoveWorkspace.session).jsonl"
+                let mine = mac.sessionsFolder(of: moving.workspace, id: moving.id).appending(path: transcript)
+                #expect(try await mac.disk.exists(mine))
+                let projects = server.claude.appending(path: "projects").path(percentEncoded: false)
+                let left = FileManager.default.enumerator(atPath: projects)?.compactMap { $0 as? String } ?? []
+                #expect(!left.contains { $0.hasSuffix(transcript) })
+                #expect(try await mac.disk.exists(moving.workspace))
+            }
+        }
+    #endif
+
     @Test
     func workspaceMovesWithItsWorkAndSessionAndBack() async throws {
         try await withTwoHosts { mac, server in
@@ -94,8 +158,7 @@ struct WorkspaceMoveTests {
             let there = try await WorkspaceMove(
                 source: mac.client,
                 target: server.client,
-                sourceAgent: nil,
-                targetAgent: nil
+                agents: [:]
             )
             .run(Self.plan(moving, to: place)) { _ in }
 
@@ -150,8 +213,7 @@ struct WorkspaceMoveTests {
             let home = try await WorkspaceMove(
                 source: server.client,
                 target: mac.client,
-                sourceAgent: nil,
-                targetAgent: nil
+                agents: [:]
             )
             .run(back) { _ in }
             #expect(home.arrival.workspace.path == moving.workspace)
@@ -174,8 +236,7 @@ struct WorkspaceMoveTests {
             let move = WorkspaceMove(
                 source: mac.client,
                 target: server.client,
-                sourceAgent: nil,
-                targetAgent: nil,
+                agents: [:],
                 reconnectWait: .seconds(1)
             )
             // The link to the target drops once part of the workspace went: the calls before the upload are small.
@@ -223,7 +284,7 @@ struct WorkspaceMoveTests {
                 (String(bytes: try await StreamedBytes.read(upload.inbound), encoding: .utf8) ?? "").contains("done")
             )
             #expect(try await target.status(plan.id)?.step == .unpacked)
-            let move = WorkspaceMove(source: mac.client, target: server.client, sourceAgent: nil, targetAgent: nil)
+            let move = WorkspaceMove(source: mac.client, target: server.client, agents: [:])
             try await mac.disk.write("later\n", to: moving.workspace.appending(path: "later.txt"))
             try await mac.disk.write(
                 "{\"type\":\"user\"}\n",
@@ -255,7 +316,7 @@ struct WorkspaceMoveTests {
             let plan = Self.plan(moving, to: place)
             let late = moving.workspace.appending(path: "late.txt")
             await #expect(throws: MoveFailure.source(.move(.changed(["late.txt"])))) {
-                try await WorkspaceMove(source: mac.client, target: server.client, sourceAgent: nil, targetAgent: nil)
+                try await WorkspaceMove(source: mac.client, target: server.client, agents: [:])
                     .run(plan) { progress in
                         if progress == .verifying { try? Data("late\n".utf8).write(to: late) }
                     }
@@ -312,8 +373,7 @@ struct WorkspaceMoveTests {
                 _ = try await WorkspaceMove(
                     source: mac.client,
                     target: server.client,
-                    sourceAgent: nil,
-                    targetAgent: nil
+                    agents: [:]
                 )
                 .run(Self.plan(moving, to: place)) { progress in
                     if progress == .cleaningUp { try? FileManager.default.moveItem(at: made, to: nested) }
@@ -342,7 +402,7 @@ struct WorkspaceMoveTests {
                 directoryHint: .isDirectory
             )
             await #expect(throws: MoveFailure.self) {
-                try await WorkspaceMove(source: mac.client, target: server.client, sourceAgent: nil, targetAgent: nil)
+                try await WorkspaceMove(source: mac.client, target: server.client, agents: [:])
                     .run(Self.plan(moving, to: place)) { progress in
                         guard progress == .switching else { return }
                         try? FileManager.default.createDirectory(at: marker, withIntermediateDirectories: false)
@@ -386,8 +446,7 @@ struct WorkspaceMoveTests {
             let result = try await WorkspaceMove(
                 source: mac.client,
                 target: server.client,
-                sourceAgent: nil,
-                targetAgent: nil
+                agents: [:]
             )
             .run(Self.plan(moving, to: place)) { progress in
                 guard progress == .switching else { return }
@@ -425,7 +484,7 @@ struct WorkspaceMoveTests {
                 transcript.withLock { $0 = file }
             }
             await #expect(throws: MoveFailure.self) {
-                try await WorkspaceMove(source: mac.client, target: server.client, sourceAgent: nil, targetAgent: nil)
+                try await WorkspaceMove(source: mac.client, target: server.client, agents: [:])
                     .run(Self.plan(moving, to: place)) { progress in
                         guard progress == .switching else { return }
                         try? FileManager.default.createDirectory(at: marker, withIntermediateDirectories: false)
@@ -469,7 +528,7 @@ struct WorkspaceMoveTests {
             try await mac.git(["merge", "--no-ff", "--no-commit", "side"], in: moving.workspace)
             let place = try await moving.place(on: server)
             await #expect(throws: MoveFailure.source(.move(.operationInProgress("merge")))) {
-                try await WorkspaceMove(source: mac.client, target: server.client, sourceAgent: nil, targetAgent: nil)
+                try await WorkspaceMove(source: mac.client, target: server.client, agents: [:])
                     .run(Self.plan(moving, to: place)) { _ in }
             }
             #expect(try await mac.disk.exists(moving.workspace.appending(path: "side.txt")))
@@ -483,7 +542,7 @@ struct WorkspaceMoveTests {
             let moving = try await MoveWorkspace.make(on: mac, bigBytes: 1000)
             let before = try await MovedState.read(moving.workspace, on: mac)
             let place = try await moving.place(on: server)
-            let move = WorkspaceMove(source: mac.client, target: server.client, sourceAgent: nil, targetAgent: nil)
+            let move = WorkspaceMove(source: mac.client, target: server.client, agents: [:])
             // Cancelled before the target's upload opens: the target must not wait for its bytes with the move's
             // other steps, the taking back among them, held behind it.
             let run = Task {
@@ -505,7 +564,7 @@ struct WorkspaceMoveTests {
             let place = try await moving.place(on: server)
             mac.cut.refuse("move.export", asIfCalled: "move.exporX")
             let failure = await #expect(throws: MoveFailure.self) {
-                try await WorkspaceMove(source: mac.client, target: server.client, sourceAgent: nil, targetAgent: nil)
+                try await WorkspaceMove(source: mac.client, target: server.client, agents: [:])
                     .run(Self.plan(moving, to: place)) { _ in }
             }
             guard case .source = failure else {
@@ -527,7 +586,7 @@ struct WorkspaceMoveTests {
                 place.layout.workspacesFolder(project: place.project).appending(path: "ws-1")
             )
             await #expect(throws: MoveFailure.target(.move(.nameTaken("ws-1")))) {
-                try await WorkspaceMove(source: mac.client, target: server.client, sourceAgent: nil, targetAgent: nil)
+                try await WorkspaceMove(source: mac.client, target: server.client, agents: [:])
                     .run(Self.plan(moving, to: place)) { _ in }
             }
             #expect(try await MovedState.read(moving.workspace, on: mac) == before)
@@ -569,12 +628,11 @@ struct WorkspaceMoveTests {
             _ = try await WorkspaceMove(
                 source: mac.client,
                 target: server.client,
-                sourceAgent: source,
-                targetAgent: target
+                agents: [.claude: MoveAgentPair(source: source, target: target)]
             )
             .run(Self.plan(moving, to: place)) { step in steps.withLock { $0.append(step) } }
             #expect(target.updates == [version])
-            #expect(steps.withLock { $0.contains(.updatingAgent(version)) })
+            #expect(steps.withLock { $0.contains(.updatingAgent(.claude, version)) })
         }
     }
 
@@ -587,22 +645,29 @@ struct WorkspaceMoveTests {
             let target = FakeClaude("2.1.300", failure: .downloadFailed("no route to host"))
             let version = try #require(AgentVersion("2.1.330"))
             await #expect(
-                throws: MoveFailure.agentNotUpdated(version, MoveUpdateFailure(.downloadFailed("no route to host")))
+                throws: MoveFailure.agentNotUpdated(
+                    .claude,
+                    version,
+                    MoveUpdateFailure(.downloadFailed("no route to host"))
+                )
             ) {
                 try await WorkspaceMove(
                     source: mac.client,
                     target: server.client,
-                    sourceAgent: FakeClaude("2.1.330"),
-                    targetAgent: target
+                    agents: [.claude: MoveAgentPair(source: FakeClaude("2.1.330"), target: target)]
                 )
                 .run(Self.plan(moving, to: place)) { _ in }
             }
-            await #expect(throws: MoveFailure.agentSignedOut) {
+            await #expect(throws: MoveFailure.agentSignedOut(.claude)) {
                 try await WorkspaceMove(
                     source: mac.client,
                     target: server.client,
-                    sourceAgent: FakeClaude("2.1.330"),
-                    targetAgent: FakeClaude("2.1.331", signedIn: false)
+                    agents: [
+                        .claude: MoveAgentPair(
+                            source: FakeClaude("2.1.330"),
+                            target: FakeClaude("2.1.331", signedIn: false)
+                        )
+                    ]
                 )
                 .run(Self.plan(moving, to: place)) { _ in }
             }

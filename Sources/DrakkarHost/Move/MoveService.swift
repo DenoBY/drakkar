@@ -11,7 +11,7 @@ import DrakkarProtocol
 struct MoveService: CallService {
     let mover: WorkspaceMover
     /// The sessions that move with a workspace, which an estimate counts.
-    let sessions: any AgentSessionMoving
+    let sessions: SessionMover
 
     var group: String { "move" }
 
@@ -58,7 +58,7 @@ struct MoveService: CallService {
         switch request {
         case .estimate(let workspace, let copy):
             var (estimate, id) = try await mover.estimate(workspace: workspace, copyLines: copy)
-            estimate.sessions = sessions.size(of: workspace, workspaceID: id)
+            estimate.sessions = try await sessions.size(of: workspace, workspaceID: id)
             return .value(estimate)
         case .prepare(let id, let workspace, let copy):
             return .streamed(try await mover.prepare(id, workspace: workspace, copyLines: copy))

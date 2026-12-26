@@ -446,7 +446,7 @@ extension WorkspaceMover {
 
     /// True when the draft placed at the workspace's place, or a session laid for it, changed since it was packed.
     private func changedSincePacked(_ journal: MoveJournal) async throws -> Bool {
-        if !sessions.changed(laidBy: journal.id).isEmpty { return true }
+        if try !sessions.changed(laidBy: journal.id).isEmpty { return true }
         let changes = try await MoveSnapshot.changes(
             in: journal.workspace,
             since: journal.source.fingerprint,

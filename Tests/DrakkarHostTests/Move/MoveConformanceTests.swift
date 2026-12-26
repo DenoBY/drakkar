@@ -42,8 +42,7 @@ extension HostSuites.HostConformanceTests {
             let result = try await WorkspaceMove(
                 source: first.client,
                 target: second.client,
-                sourceAgent: nil,
-                targetAgent: nil
+                agents: [:]
             )
             .run(plan) { _ in }
             let arrived = result.arrival.workspace.path
@@ -109,9 +108,10 @@ extension HostSuites.HostConformanceTests {
             )
             #expect(tail.count == 10)
             let exported = try await moves.exportSessions(id, workspace: moving.workspace, workspaceID: moving.id)
-            #expect(exported.sessions == [MoveWorkspace.session])
+            #expect(exported.parts.map(\.agent) == [.claude])
+            #expect(exported.parts.first?.sessions.map(\.id) == [MoveWorkspace.session])
             #expect(
-                exported.files.keys.sorted() == [
+                exported.parts.first?.files.keys.sorted() == [
                     "\(MoveWorkspace.session).jsonl", "\(MoveWorkspace.session)/subagents/agent-1.jsonl",
                 ]
             )
@@ -149,8 +149,7 @@ extension HostSuites.HostConformanceTests {
             let result = try await WorkspaceMove(
                 source: first.client,
                 target: second.client,
-                sourceAgent: nil,
-                targetAgent: nil
+                agents: [:]
             )
             .run(plan) { _ in }
             func prompt(_ session: String) async throws -> String {
@@ -216,8 +215,7 @@ extension HostSuites.HostConformanceTests {
                 let result = try await WorkspaceMove(
                     source: source.client,
                     target: target.client,
-                    sourceAgent: nil,
-                    targetAgent: nil
+                    agents: [:]
                 )
                 .run(plan) { progress in
                     guard case .sending(.workspace, _, _) = progress else { return }
