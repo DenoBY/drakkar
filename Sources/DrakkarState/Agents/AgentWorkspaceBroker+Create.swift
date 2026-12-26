@@ -18,6 +18,7 @@ extension AgentWorkspaceBroker {
         await app.services.preferences?.flush()
         await app.groupRecords.flush()
         for store in [found.project] + found.project.members { await store.services.workspaceRuns.saved() }
+        let unavailable = await unavailableAgent(namedIn: arguments, besides: found.agent, app: app)
         // Re-check after await: the pane may have closed or retired meanwhile, or moved to another workspace's tab.
         guard let info = info(forAgent: agentID) else { return refusal(forAgent: agentID) }
         let asked = await app.runInHost(
@@ -26,7 +27,7 @@ extension AgentWorkspaceBroker {
             agentID: agentID,
             context: .pane(
                 .creation(
-                    Self.creationFacts(of: arguments, settings: app.settings),
+                    Self.creationFacts(of: arguments, settings: app.settings, unavailable: unavailable),
                     rows: app.workspaceRowsFacts(of: info.project)
                 )
             )
@@ -60,15 +61,34 @@ extension AgentWorkspaceBroker {
 
     /// What the window tells this Mac's host of a `create_workspaces` call: the user's Settings, and the name it makes
     /// of each task.
-    private static func creationFacts(of arguments: [String: JSONValue], settings: Settings) -> CreationToolFacts {
+    private static func creationFacts(
+        of arguments: [String: JSONValue],
+        settings: Settings,
+        unavailable: CreationToolFacts.UnavailableAgent?
+    ) -> CreationToolFacts {
         let names = arguments["tasks"]?.arrayValue?.map { task in
             ChildWorkspaceNaming.name(task["name"]?.stringValue ?? "", task: task["task"]?.stringValue ?? "")
         }
         return CreationToolFacts(
             canCreate: settings.agentsCanCreateWorkspaces,
             branchTypes: settings.branchTypes,
-            names: names ?? []
+            names: names ?? [],
+            unavailable: unavailable
         )
+    }
+
+    private func unavailableAgent(
+        namedIn arguments: [String: JSONValue],
+        besides caller: AgentKind,
+        app: any AgentWorkspaceApp
+    ) async -> CreationToolFacts.UnavailableAgent? {
+        let named = WorkspaceTaskArguments.agents(namedIn: arguments)
+        for agent in AgentKind.agents where agent != caller && named.contains(agent) {
+            if let reason = await app.unavailable(agent) {
+                return CreationToolFacts.UnavailableAgent(agent: agent, reason: reason)
+            }
+        }
+        return nil
     }
 
     /// Makes the children `create` names of the caller's workspace, and tells how each got on once its worktree is
@@ -89,7 +109,7 @@ extension AgentWorkspaceBroker {
         call.start(
             project: info.project,
             parent: info.workspace,
-            requests: create.children.map { Self.request(from: $0, agent: agent) },
+            requests: create.children.map { Self.request(from: $0, agent: $0.agent ?? agent) },
             asker: info.tab,
             requester: AgentRequester(pane: agentID, session: info.pane.sessionID)
         )

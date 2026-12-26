@@ -72,6 +72,9 @@ extension WorkspaceCreations {
         case .success(let parsed): tasks = parsed
         case .failure(let error): return refuse(error.message)
         }
+        if let unavailable = window.facts.unavailable, let agent = engine.adapters[unavailable.agent]?.agent {
+            return refuse(WorkspaceCreationWords.unavailable(agent, unavailable.reason))
+        }
         starts.forgetOldCalls()
         await forgetOldWindowCalls(rows: window.call.rows, on: engine)
         let key = CreationCallKey(agentID: window.call.agentID, parent: caller.key, tasks: tasks)

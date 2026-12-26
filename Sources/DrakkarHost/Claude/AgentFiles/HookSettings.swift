@@ -110,10 +110,11 @@ package enum HookSettings {
     /// (``ClaudeHookSettings/sessionStartCommand``).
     static let sessionStartCommand = ClaudeHookSettings.sessionStartCommand
 
-    /// Waits for the reports of the workspaces the agent created, and wakes the agent with them.
+    /// Waits for the reports of the workspaces the agent created and messages of other agents, and wakes the agent with
+    /// them.
     ///
     /// Claude Code runs it in the background once the agent's turn ends. Drakkar answers once a report is
-    /// in, or with nothing once no workspace holds the agent or its next turn starts: a reply with
+    /// in, or with nothing once none can come or its next turn starts: a reply with
     /// reports goes to stderr with exit status 2, which wakes the agent with it as feedback of its `Stop`.
     /// No reports, a failed request or a dropped connection exit 0 silently; the reports wait for the
     /// next `Stop`. Headers go as in ``sessionStartCommand``.

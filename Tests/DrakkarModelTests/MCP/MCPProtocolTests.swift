@@ -93,7 +93,7 @@ struct MCPProtocolTests {
             tools.compactMap { $0["name"]?.stringValue }
                 == [
                     "create_workspaces", "list_workspaces", "workspace_status", "workspace_info", "merge_workspace",
-                    "delete_workspace", "add_workspace_project",
+                    "delete_workspace", "add_workspace_project", "message_workspace",
                 ]
         )
         #expect(Set(tools.compactMap { $0["name"]?.stringValue }) == DrakkarMCPTools.names)
@@ -126,6 +126,19 @@ struct MCPProtocolTests {
         )
         #expect(free.inputSchema.value(atPath: "properties.tasks.items.properties.type.enum") == nil)
     }
+
+    #if DEBUG
+        @Test("create_workspaces asks which agent only when there is a choice")
+        func createSchemaAgents() {
+            func agents(_ offered: [AgentKind]) -> JSONValue? {
+                DrakkarMCPTools.definitions(branchTypes: [], agents: TestAgents.registry, offered: offered)
+                    .first { $0.name == "create_workspaces" }?
+                    .inputSchema.value(atPath: "properties.tasks.items.properties.agent.enum")
+            }
+            #expect(agents([.claude]) == nil)
+            #expect(agents([.claude, .fake]) == ["claude", "fake"])
+        }
+    #endif
 
     @Test("merge_workspace says it is only for a merge the user asks for, and takes a workspace, delete and title")
     func mergeSchema() throws {

@@ -24,7 +24,13 @@ struct CodexParts: AgentParts {
     }
 
     var hostAdapter: any HostAgentAdapter {
-        CodexHostAdapter(folders: folders, sockets: sockets, dialer: UnixSocketDialer(), log: DrakkarLog(.agents))
+        CodexHostAdapter(
+            folders: folders,
+            sockets: sockets,
+            dialer: UnixSocketDialer(),
+            processes: SystemProcessRunner(),
+            log: DrakkarLog(.agents)
+        )
     }
 
     func headlessRunner(_ processes: any ProcessRunner, proxy: @escaping AgentProxyReading)

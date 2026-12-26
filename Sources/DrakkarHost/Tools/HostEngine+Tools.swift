@@ -25,7 +25,7 @@ extension HostEngine {
         WorkspaceSettingsMCPTools.workspaceSettings, WorkspaceSettingsMCPTools.workspaceSetupGuide,
         WorkspaceSettingsMCPTools.runWorkspaceSetup, WorkspaceSettingsMCPTools.tryWorkspaceSetup,
         DrakkarMCPTools.addWorkspaceProject, DrakkarMCPTools.createWorkspaces, DrakkarMCPTools.mergeWorkspace,
-        DrakkarMCPTools.deleteWorkspace,
+        DrakkarMCPTools.deleteWorkspace, DrakkarMCPTools.messageWorkspace,
     ]
 
     /// Runs one of the engine's tools for the agent of the pane `params` names.

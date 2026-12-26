@@ -183,6 +183,8 @@ extension ClaudeSetup: HostAgentSetup {
         installer.current()
     }
 
+    package func isSignedIn() async -> Bool? { try? await auth.status().signedIn }
+
     package func keepCurrent(every interval: Duration) async {
         await installer.keepCurrent(every: interval)
     }

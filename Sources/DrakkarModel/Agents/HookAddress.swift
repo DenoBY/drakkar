@@ -14,8 +14,8 @@ package struct HookAddress: Sendable, Hashable {
         self.token = token
     }
 
-    /// Seconds an agent's `Stop` waits in the background for the reports of the workspaces it created; by then
-    /// Drakkar answers with none, and the reports wait for the next `Stop`.
+    /// Seconds an agent's `Stop` waits in the background for the reports of the workspaces it created and
+    /// messages of other agents; by then Drakkar answers with none, and they wait for the next `Stop`.
     package static let reportWaitSeconds = 86_400
 }
 

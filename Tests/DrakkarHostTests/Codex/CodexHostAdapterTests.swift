@@ -29,7 +29,8 @@ struct CodexHostAdapterTests {
         let adapter = CodexHostAdapter(
             folders: CodexFolders(environment: [:], home: "/Users/dev"),
             sockets: sockets,
-            dialer: NoServer()
+            dialer: NoServer(),
+            processes: NoProgramRunner()
         )
         #expect(adapter.liveSource(at: "/tmp/other.sock", ofPane: "pane-1") == nil)
         #expect(adapter.liveSource(at: sockets.path(forPane: "pane-2"), ofPane: "pane-1") == nil)

@@ -297,7 +297,7 @@ extension AgentRuns {
             pane.answersUserWhileHeld = event.isUserPrompt && pane.holdingWorkspaces > 0
         }
         if event.isPrompt {
-            if !event.isUserPrompt, pane.awaitedReportWake != nil { pane.wokenByReports = true }
+            if !event.isUserPrompt, pane.turn.hold.wakesWithReports { pane.wokenByReports = true }
             if event.isUserPrompt { pane.wokenByReports = false }
         }
         // As this Mac's host's turn of the agent does, which ends its wait for reports at a prompt.

@@ -12,6 +12,7 @@ protocol CreationsEngine: ToolProjectEngine {
     var maker: DiskWorkspaceMaker { get }
     var runLog: WorkspaceRunFile { get }
     nonisolated var places: AgentPlaces { get }
+    nonisolated var adapters: HostAgentAdapters { get }
     nonisolated var terminals: any HostTerminals { get }
 
     func publish(_ body: HostEventBody, key: String)

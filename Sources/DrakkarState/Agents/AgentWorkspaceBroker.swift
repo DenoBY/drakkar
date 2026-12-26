@@ -35,7 +35,7 @@ final class AgentWorkspaceBroker {
     private func run(_ tool: String, _ arguments: [String: JSONValue], agentID: String) async -> MCPToolResult {
         switch tool {
         case DrakkarMCPTools.workspaceInfo, DrakkarMCPTools.listWorkspaces, DrakkarMCPTools.workspaceStatus,
-            DrakkarMCPTools.addWorkspaceProject:
+            DrakkarMCPTools.addWorkspaceProject, DrakkarMCPTools.messageWorkspace:
             return await askHost(tool, arguments, agentID: agentID)
         case DrakkarMCPTools.createWorkspaces:
             return await createWorkspaces(arguments, agentID: agentID)

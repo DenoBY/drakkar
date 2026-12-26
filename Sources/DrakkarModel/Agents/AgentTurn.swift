@@ -67,14 +67,17 @@ package enum AgentTurnFact: Sendable, Hashable, Codable {
     case limitEnded
     /// One count of the workspaces the agent created (``AgentTurn/takeChildren(_:now:)``).
     case children(ChildHolds)
-    /// The agent's end of turn waits for reports of the workspaces it created.
+    /// The agent's end of turn waits for reports of the workspaces it created and messages of other agents.
     case reportWaitOpened
     /// The agent's wait for reports ended with nothing.
     case reportWaitEnded
-    /// The agent's end of turn has no workspace it created left to wait for.
+    /// The agent's end of turn has nothing to wait for: no workspace it created is left, nor the agent that created
+    /// its own.
     case reportWakeClosed
     /// The answer `id` sent the agent's end of turn reports of its workspaces.
     case reportsSent(UUID)
+    /// The answer `id` sent the agent only messages of other agents.
+    case messagesSent(UUID)
     /// The wake the answer `id` sent did not come: the agent never got it, or did not wake within its grace.
     case reportWakeLapsed(UUID)
 }
@@ -189,6 +192,7 @@ package struct AgentTurn: Sendable, Hashable {
         case .reportWaitEnded: endReportWait()
         case .reportWakeClosed: closeReportWake()
         case .reportsSent(let id): sendReports(id)
+        case .messagesSent(let id): sendReports(id, onlyMessages: true)
         case .reportWakeLapsed(let id): lapseReportWake(id)
         default: break
         }

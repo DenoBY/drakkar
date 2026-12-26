@@ -30,6 +30,13 @@ package enum WorkspaceToolFacts {
         return .object(result)
     }
 
+    /// `session`, and `session_address` when it has one of its own: how to message the session of an agent.
+    package static func session(_ address: AgentSessionAddress) -> [String: JSONValue] {
+        var object: [String: JSONValue] = ["session": .string(address.name ?? address.recipient)]
+        if address.recipient != address.name { object["session_address"] = .string(address.recipient) }
+        return object
+    }
+
     /// `2026-11-07T20:20:00+01:00`: a time for the agent, in local time with its offset.
     package static func time(_ date: Date) -> JSONValue {
         .string(date.formatted(Date.ISO8601FormatStyle(timeZone: .current)))

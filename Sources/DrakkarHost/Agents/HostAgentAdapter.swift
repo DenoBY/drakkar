@@ -37,6 +37,13 @@ package protocol HostAgentAdapter: Sendable {
     /// for an agent with nothing else to tell.
     func liveSource(over sessions: AgentSessions) -> AsyncStream<AgentLiveNews>?
 
+    /// Returns what hands the agent at `recipient` a text of Drakkar that starts its next turn: reports of its
+    /// workspaces, a message of another agent; `nil` when it takes none now, and the text waits for its next end of
+    /// turn.
+    ///
+    /// Asked only once the agent's turn is over. A text is given when the courier says so, else it is brought again.
+    func courier(to recipient: AgentRecipient) -> AgentCourier?
+
     /// The address came with a call of a client: the adapter follows none but a place its own start could have made.
     ///
     /// The stream ends when that place is gone: the pane's next hook opens it again (``liveSourceAddress(ofPane:)``).
@@ -80,6 +87,20 @@ package protocol HostAgentAdapter: Sendable {
         in folders: ServerAgentFolders,
         env: [String: String]
     ) throws(AgentFileFailure) -> (files: AgentLaunchFiles, leftOut: [AgentFileFailure])
+}
+
+/// Hands an agent a text; true once the agent has it, false when it never got it.
+package typealias AgentCourier = @Sendable (_ text: String) async -> Bool
+
+package struct AgentRecipient: Sendable {
+    package var seat: AgentSeat
+    /// Answers the hook of its end of turn that waits for a text (`/reports`); `nil` while none waits.
+    package var endOfTurn: AgentCourier?
+
+    package init(seat: AgentSeat, endOfTurn: AgentCourier? = nil) {
+        self.seat = seat
+        self.endOfTurn = endOfTurn
+    }
 }
 
 package enum AgentLiveNews: Sendable {

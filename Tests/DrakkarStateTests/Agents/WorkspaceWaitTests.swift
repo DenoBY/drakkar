@@ -484,6 +484,14 @@ struct WorkspaceWaitTests {
 
         creator.store.handle(
             ClaudeHookEvent(
+                name: .userPromptSubmit,
+                sessionID: child.hookSession,
+                agentID: child.agentID,
+                prompt: "<task-notification> <task-id>b2</task-id> </task-notification>"
+            )
+        )
+        creator.store.handle(
+            ClaudeHookEvent(
                 name: .stop,
                 sessionID: child.hookSession,
                 agentID: child.agentID,

@@ -324,6 +324,47 @@ struct ClaudeHookTranslatorTests {
         #expect(work.tasks["m1"]?.deadline == nil)
     }
 
+    @Test("A subagent that stopped after the agent's last tool result wakes it; one whose notice it got does not")
+    func untoldSubagent() throws {
+        let translator = Translator()
+        let stopped = #""agent_id":"a1","background_tasks":[]"#
+        let used = #""tool_name":"Read""#
+        _ = try translator.translate(Self.hook("SubagentStop", stopped))
+        _ = try translator.translate(Self.hook("PostToolUse", used))
+        #expect(try translator.translate(Self.stop([]))?.work?.wakeExpected == false)
+
+        _ = try translator.translate(Self.hook("PostToolUse", used))
+        _ = try translator.translate(Self.hook("SubagentStop", stopped))
+        #expect(try translator.translate(Self.stop([]))?.work?.wakeExpected == true)
+
+        let notice = #""prompt":"<task-notification> <task-id>a1</task-id> </task-notification>""#
+        _ = try translator.translate(Self.hook("UserPromptSubmit", notice))
+        #expect(try translator.translate(Self.stop([]))?.work?.wakeExpected == false)
+    }
+
+    @Test("A subagent's result wakes the agent before its notice, which starts one more turn")
+    func handbackBeforeNotice() throws {
+        let translator = Translator()
+        _ = try translator.translate(Self.hook("SubagentStop", #""agent_id":"a1","background_tasks":[]"#))
+        _ = try translator.translate(
+            Self.hook("UserPromptSubmit", #""source":"system","prompt":"<agent-message from=\"a1\"> Found it""#)
+        )
+        #expect(try translator.translate(Self.stop([]))?.work?.wakeExpected == true)
+    }
+
+    @Test("A shell the last Stop listed and this one does not wakes the agent, unless its notice woke it already")
+    func untoldShell() throws {
+        let translator = Translator()
+        _ = try translator.translate(Self.stop([Self.shell("b1"), Self.shell("b2")]))
+        let notice = #""prompt":"<task-notification> <task-id>b1</task-id> </task-notification>""#
+        _ = try translator.translate(Self.hook("UserPromptSubmit", notice))
+        #expect(try translator.translate(Self.stop([Self.shell("b2")]))?.work?.wakeExpected == false)
+        _ = try translator.translate(
+            Self.hook("UserPromptSubmit", #""prompt":"<task-notification> <task-id>b9</task-id> </task-notification>""#)
+        )
+        #expect(try translator.translate(Self.stop([]))?.work?.wakeExpected == true)
+    }
+
     @Test("A task the agent started in its turn and missing from its Stop's list wakes it; a failed turn wakes nobody")
     func wakeExpected() throws {
         let translator = Translator()

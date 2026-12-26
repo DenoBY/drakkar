@@ -51,8 +51,26 @@ package struct CreationToolFacts: Codable, Hashable, Sendable {
     /// The window spells other scripts in Latin letters, which the engine cannot. Empty when the call's tasks do not
     /// read.
     package var names: [String]
+    /// The first agent a task names that cannot start on this Mac, `nil` when each can.
+    package var unavailable: UnavailableAgent?
 
-    package init(canCreate: Bool, branchTypes: [String], names: [String]) {
+    package struct UnavailableAgent: Codable, Hashable, Sendable {
+        package var agent: AgentKind
+        package var reason: AgentUnavailable
+
+        package init(agent: AgentKind, reason: AgentUnavailable) {
+            self.agent = agent
+            self.reason = reason
+        }
+    }
+
+    package init(
+        canCreate: Bool,
+        branchTypes: [String],
+        names: [String],
+        unavailable: UnavailableAgent? = nil
+    ) {
+        self.unavailable = unavailable
         self.canCreate = canCreate
         self.branchTypes = branchTypes
         self.names = names

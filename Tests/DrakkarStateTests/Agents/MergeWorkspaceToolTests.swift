@@ -410,6 +410,14 @@ struct MergeWorkspaceToolTests {
         #expect(read("work.txt", in: fixture.repo) == nil)
 
         // The shell is done: woken by its result, the agent ends its turn with nothing in flight.
+        app.handle(
+            ClaudeHookEvent(
+                name: .userPromptSubmit,
+                sessionID: workspaceSession,
+                agentID: fixture.ownAgent,
+                prompt: "<task-notification> <task-id>b1</task-id> </task-notification>"
+            )
+        )
         let done =
             #"{"hook_event_name":"Stop","session_id":"\#(workspaceSession)","stop_hook_active":false,"background_tasks":[]}"#
         app.handle(try ClaudeHookEvent(json: Data(done.utf8), agentID: fixture.ownAgent))

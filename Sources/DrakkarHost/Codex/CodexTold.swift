@@ -10,6 +10,7 @@ final class CodexTold: Sendable {
         var failure: String?
         var subagents: Set<String> = []
         var model: String?
+        var handed: Set<String> = []
     }
 
     private let sessions = Mutex<[String: Session]>([:])
@@ -41,6 +42,17 @@ final class CodexTold: Sendable {
     func model(ofSession session: String) -> String? {
         sessions.withLock { $0[session]?.model }
     }
+
+    func handing(_ text: String, toSession session: String) {
+        sessions.withLock { _ = $0[session, default: Session()].handed.insert(Self.trimmed(text)) }
+    }
+
+    /// True once for a prompt that is a text Drakkar handed: Codex's hook does not tell it from one the user typed.
+    func takesHanded(_ prompt: String, ofSession session: String) -> Bool {
+        sessions.withLock { $0[session]?.handed.remove(Self.trimmed(prompt)) != nil }
+    }
+
+    private static func trimmed(_ text: String) -> String { text.trimming(.whitespacesAndNewlines) }
 
     func forget(session: String) {
         sessions.withLock { $0[session] = nil }

@@ -42,7 +42,8 @@ package struct WorkspaceReport: Sendable, Hashable, Codable {
     }
 
     /// The line that opens the reports for the agent that created the workspaces.
-    package static let lead = "Drakkar: reports of the workspaces you created with create_workspaces."
+    package static let lead =
+        "Drakkar: reports of the agents of workspaces you created with create_workspaces. \(WorkspaceMessage.noAllow)"
 
     /// Characters of a report the agent gets; the rest is cut off.
     static let maxText = 20_000
@@ -85,17 +86,17 @@ package struct WorkspaceReport: Sendable, Hashable, Codable {
     /// The text the agent that created the workspaces gets for `reports` at `now`: ``lead``, then each report;
     /// `nil` for none.
     package static func message(
-        _ reports: [(report: WorkspaceReport, replyTo: AgentSessionAddress?)],
+        _ reports: [(report: WorkspaceReport, replyWay: AgentReplyWay?)],
         now: Date
     ) -> String? {
         guard !reports.isEmpty else { return nil }
         var parts = [lead]
         var takesReplies = false
-        for (report, address) in reports {
+        for (report, replyWay) in reports {
             parts.append(report.message(now: now))
-            guard report.takesReply, let address else { continue }
+            guard report.takesReply, let replyWay else { continue }
             takesReplies = true
-            parts.append("To answer or correct it, message \"\(address.name)\" with \(address.tool).")
+            parts.append("To answer or correct it, \(replyWay.words).")
         }
         if takesReplies { parts.append(replyAdvice) }
         return parts.joined(separator: "\n\n")

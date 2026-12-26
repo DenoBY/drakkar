@@ -103,18 +103,14 @@ struct CodexTabTests {
         let session = try #require(await run.session)
         run.type("work")
         #expect(await run.prints("Working."))
-        let courier = CodexCourier(
-            processes: SystemProcessRunner(),
-            sockets: tab.sockets,
-            pane: tab.pane,
-            session: session
-        )
-        #expect(await courier.hand("--report: ws-1 is done"))
+        let courier = try #require(tab.courier(to: session))
+        #expect(await courier("--report: ws-1 is done"))
         run.type("done")
         #expect(await run.prints("Fake codex: --report: ws-1 is done"))
+        #expect(tab.prompts.all == [.user, .wake])
         run.type("/exit")
         _ = await run.ends()
-        #expect(await courier.hand("late") == false)
+        #expect(await courier("late") == false)
     }
 
     @Test("The server gets the skills and the proxy, keeps the user's sandbox, and its settings hold no secret")
@@ -142,6 +138,7 @@ struct CodexTabTests {
 private final class CodexTabStand: Sendable {
     let folder: TempFolder
     let hooks = Collected<String>()
+    let prompts = Collected<PromptAuthor>()
     private let server: LocalHookServer
     private let launcher: any AgentLauncher
     private let host: CodexHostAdapter
@@ -158,13 +155,16 @@ private final class CodexTabStand: Sendable {
         host = CodexHostAdapter(
             folders: CodexFolders(root: folder.url),
             sockets: sockets,
-            dialer: TestDialer()
+            dialer: TestDialer(),
+            processes: SystemProcessRunner()
         )
         let reader = Mutex(host.newHookReader())
-        let receiver = RecordingHookReceiver { [hooks] body, agentID in
+        let receiver = RecordingHookReceiver { [hooks, prompts] body, agentID in
             guard let hook = try? CodexHookReader.parse(hook: [UInt8](body), agentID: agentID) else { return nil }
             hooks.add(body.lossyUTF8)
-            return (reader.withLock { $0.event(from: hook, at: Date()) }, hook.reply)
+            let event = reader.withLock { $0.event(from: hook, at: Date()) }
+            if case .promptSubmitted(let author, _, _) = event?.kind { prompts.add(author) }
+            return (event, hook.reply)
         }
         if let reason {
             receiver.editAnswers.withLock { $0[pane] = Data(CodexHookReader.editRefusal(reason)) }
@@ -179,6 +179,10 @@ private final class CodexTabStand: Sendable {
             proxy: proxy
         )
         launcher = CodexLauncher(endpoint: endpoint, files: files)
+    }
+
+    func courier(to session: String) -> AgentCourier? {
+        host.courier(to: AgentRecipient(seat: AgentSeat(pane: pane, session: session)))
     }
 
     var trustFile: URL { folder.url.appending(path: "codex/trust") }

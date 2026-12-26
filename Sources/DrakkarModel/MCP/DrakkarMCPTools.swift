@@ -19,6 +19,7 @@ package enum DrakkarMCPTools {
     package static let mergeWorkspace = "merge_workspace"
     package static let deleteWorkspace = "delete_workspace"
     package static let addWorkspaceProject = "add_workspace_project"
+    package static let messageWorkspace = "message_workspace"
 
     /// The error of any of Drakkar's tools called from the pane `agentID` Drakkar does not know.
     package static func noPane(_ agentID: String) -> String {
@@ -60,7 +61,7 @@ package enum DrakkarMCPTools {
     /// Every tool name, for checking a `tools/call` before it reaches the handler.
     package static let names: Set<String> = [
         createWorkspaces, listWorkspaces, workspaceStatus, workspaceInfo, mergeWorkspace, deleteWorkspace,
-        addWorkspaceProject,
+        addWorkspaceProject, messageWorkspace,
     ]
 
     /// Returns the tool definitions for `tools/list`.
@@ -69,9 +70,14 @@ package enum DrakkarMCPTools {
     ///   - branchTypes: The branch types from Settings, the values `type` accepts; an empty list leaves
     ///     `type` free.
     ///   - agents: The agents whose synced files the descriptions name.
+    ///   - offered: The agents a task may name, when there is a choice.
     /// - Returns: `create_workspaces`, `list_workspaces`, `workspace_status`, `workspace_info`,
-    ///   `merge_workspace`, `delete_workspace`, `add_workspace_project`.
-    package static func definitions(branchTypes: [String], agents: AgentRegistry) -> [MCPTool] {
+    ///   `merge_workspace`, `delete_workspace`, `add_workspace_project`, `message_workspace`.
+    package static func definitions(
+        branchTypes: [String],
+        agents: AgentRegistry,
+        offered: [AgentKind] = AgentKind.offered
+    ) -> [MCPTool] {
         [
             MCPTool(
                 name: createWorkspaces,
@@ -88,7 +94,7 @@ package enum DrakkarMCPTools {
                             "type": "array",
                             "minItems": 1,
                             "description": "One entry per task. All tasks go in one call.",
-                            "items": taskSchema(branchTypes: branchTypes),
+                            "items": taskSchema(branchTypes: branchTypes, offered: offered),
                         ]
                     ],
                     "required": ["tasks"],
@@ -133,12 +139,15 @@ package enum DrakkarMCPTools {
                     + "files Drakkar could not read, with why; side \"snapshot\" is "
                     + "Drakkar's own copy, not for the agent to fix. In a project of several repositories: the "
                     + "projects you may change here, each with its path, base and branch (projects), and the others, "
-                    + "which you read in place, read-only, at their original paths (read_only).",
+                    + "which you read in place, read-only, at their original paths (read_only). In a workspace an agent "
+                    + "created, that agent while it is open (creator): its workspace and its session as list_workspaces "
+                    + "gives them.",
                 inputSchema: emptySchema
             ),
             mergeDefinition(agents: agents),
             deleteDefinition,
             addProjectDefinition,
+            messageDefinition,
         ]
     }
 
@@ -146,7 +155,8 @@ package enum DrakkarMCPTools {
     private static let agentStatusWords =
         "what Drakkar's sidebar row says of it (agent_status, such as needs you · 2 tabs or No tab open; on a machine "
         + "no Drakkar window shows, the agent's state), what the agent asks or does (agent_detail), "
-        + "the name to message its session by (session), "
+        + "its session where your own message tool reaches it (session, its name; session_address, the exact address to "
+        + "message it at), "
 
     /// What `list_workspaces` and `workspace_status` say the words of a workspace's setup are.
     private static let setupWords =
@@ -261,9 +271,36 @@ package enum DrakkarMCPTools {
         ]
     )
 
+    private static let messageDefinition = MCPTool(
+        name: messageWorkspace,
+        description: "Message the agent of a Drakkar workspace you created: to answer its question, correct it or give "
+            + "it more to do. From a workspace an agent created, message that agent back, by the workspace "
+            + "workspace_info gives as creator. It gets the message once its turn ends and starts a new one with it. "
+            + "When list_workspaces gives a session for it, use your own tool for messaging sessions instead: that "
+            + "reaches it mid-turn too. The final message of your turn goes to your creator by itself: do not send it.",
+        inputSchema: [
+            "type": "object",
+            "properties": [
+                "workspace": [
+                    "type": "string",
+                    "description": "Workspace name as list_workspaces gives it, e.g. login-form.",
+                ],
+                "text": [
+                    "type": "string",
+                    "description": .string(
+                        "The message, at most \(WorkspaceMessage.maxText) characters. Its reader does not see your "
+                            + "conversation."
+                    ),
+                ],
+            ],
+            "required": ["workspace", "text"],
+            "additionalProperties": false,
+        ]
+    )
+
     private static let emptySchema: JSONValue = ["type": "object", "properties": [:]]
 
-    private static func taskSchema(branchTypes: [String]) -> JSONValue {
+    private static func taskSchema(branchTypes: [String], offered: [AgentKind]) -> JSONValue {
         var type: [String: JSONValue] = [
             "type": "string",
             "description": "Kind of change; becomes the branch prefix.",
@@ -271,60 +308,70 @@ package enum DrakkarMCPTools {
         if !branchTypes.isEmpty {
             type["enum"] = .array(branchTypes.map(JSONValue.string))
         }
+        var properties: [String: JSONValue] = [
+            "task": [
+                "type": "string",
+                "description": .string(
+                    "Full self-contained instructions for the agent in the new workspace. "
+                        + "It does not see this conversation."
+                ),
+            ],
+            "name": [
+                "type": "string",
+                "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+                "description": .string(
+                    "Short kebab-case name, 2-4 words, English, not taken by another workspace of the "
+                        + "project; becomes the branch name after the type, e.g. login-form, and the name "
+                        + "Drakkar's tools know the workspace by."
+                ),
+            ],
+            "type": .object(type),
+            "backlog_task": [
+                "type": "integer",
+                "minimum": 1,
+                "description": .string(
+                    "The number of the Drakkar backlog task this workspace is for, 12 for task #12; the task "
+                        + "goes in progress in the workspace. Take type from the task's label: bug → fix, "
+                        + "feature or idea → feature, chore → chore. Keep the number out of name."
+                ),
+            ],
+            "base": [
+                "type": "string",
+                "description": .string(
+                    "Where to start: omit, or \"\(WorkspaceTaskArguments.parentKeyword)\", for the current "
+                        + "workspace's branch; \"\(WorkspaceTaskArguments.mainKeyword)\" for the branch of the "
+                        + "project's main folder. Anything else is a "
+                        + "branch or commit, e.g. origin/main; the main folder's branch by name, or main when no "
+                        + "branch main exists, means \(WorkspaceTaskArguments.mainKeyword). In a project of "
+                        + "several repositories it holds for each project the task names: "
+                        + "\(WorkspaceTaskArguments.parentKeyword) is the project's branch in the current "
+                        + "workspace, which first gets a project it lacks; \(WorkspaceTaskArguments.mainKeyword) "
+                        + "the branch of the project's main folder; a branch or commit must exist in every one."
+                ),
+            ],
+            "projects": [
+                "type": "array",
+                "minItems": 1,
+                "items": ["type": "string"],
+                "description": .string(
+                    "Required in a project of several repositories, and only there: the projects this task "
+                        + "changes, by name as workspace_info gives them, e.g. [\"api\", \"web\"]. The workspace "
+                        + "gets a worktree of each; the agent there reads the other projects in place, read-only."
+                ),
+            ],
+        ]
+        if offered.count > 1 {
+            properties["agent"] = [
+                "type": "string",
+                "enum": .array(offered.map { .string($0.name) }),
+                "description": .string(
+                    "The agent that works on the task; omit for your own. Name another only when the user asks for it."
+                ),
+            ]
+        }
         return [
             "type": "object",
-            "properties": [
-                "task": [
-                    "type": "string",
-                    "description": .string(
-                        "Full self-contained instructions for the agent in the new workspace. "
-                            + "It does not see this conversation."
-                    ),
-                ],
-                "name": [
-                    "type": "string",
-                    "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
-                    "description": .string(
-                        "Short kebab-case name, 2-4 words, English, not taken by another workspace of the "
-                            + "project; becomes the branch name after the type, e.g. login-form, and the name "
-                            + "Drakkar's tools know the workspace by."
-                    ),
-                ],
-                "type": .object(type),
-                "backlog_task": [
-                    "type": "integer",
-                    "minimum": 1,
-                    "description": .string(
-                        "The number of the Drakkar backlog task this workspace is for, 12 for task #12; the task "
-                            + "goes in progress in the workspace. Take type from the task's label: bug → fix, "
-                            + "feature or idea → feature, chore → chore. Keep the number out of name."
-                    ),
-                ],
-                "base": [
-                    "type": "string",
-                    "description": .string(
-                        "Where to start: omit, or \"\(WorkspaceTaskArguments.parentKeyword)\", for the current "
-                            + "workspace's branch; \"\(WorkspaceTaskArguments.mainKeyword)\" for the branch of the "
-                            + "project's main folder. Anything else is a "
-                            + "branch or commit, e.g. origin/main; the main folder's branch by name, or main when no "
-                            + "branch main exists, means \(WorkspaceTaskArguments.mainKeyword). In a project of "
-                            + "several repositories it holds for each project the task names: "
-                            + "\(WorkspaceTaskArguments.parentKeyword) is the project's branch in the current "
-                            + "workspace, which first gets a project it lacks; \(WorkspaceTaskArguments.mainKeyword) "
-                            + "the branch of the project's main folder; a branch or commit must exist in every one."
-                    ),
-                ],
-                "projects": [
-                    "type": "array",
-                    "minItems": 1,
-                    "items": ["type": "string"],
-                    "description": .string(
-                        "Required in a project of several repositories, and only there: the projects this task "
-                            + "changes, by name as workspace_info gives them, e.g. [\"api\", \"web\"]. The workspace "
-                            + "gets a worktree of each; the agent there reads the other projects in place, read-only."
-                    ),
-                ],
-            ],
+            "properties": .object(properties),
             "required": ["task", "name", "type"],
             "additionalProperties": false,
         ]

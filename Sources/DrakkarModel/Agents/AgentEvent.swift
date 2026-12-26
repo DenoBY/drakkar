@@ -242,8 +242,8 @@ package struct BackgroundWork: Sendable, Hashable, Codable {
     package var agents: Set<String>
     /// The other tasks still running, by id.
     package var tasks: [String: RunningTask]
-    /// True when a task the agent started in the turn this event ends is over: the agent wakes with its
-    /// result right after.
+    /// True when background work of the agent is over and its notice waits for the end of the turn this event ends:
+    /// the agent wakes with it right after.
     package var wakeExpected: Bool
     /// Subagents that gave their caller their final result and ended their turn since: what they left running
     /// in the background, themselves too, is not waited for. `nil` when the agent did not tell (optional on the

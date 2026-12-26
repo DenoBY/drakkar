@@ -18,7 +18,7 @@ struct WorkspaceTools {
     static let names: Set<String> = [
         DrakkarMCPTools.workspaceInfo, DrakkarMCPTools.listWorkspaces, DrakkarMCPTools.workspaceStatus,
         DrakkarMCPTools.mergeWorkspace, DrakkarMCPTools.deleteWorkspace, DrakkarMCPTools.createWorkspaces,
-        DrakkarMCPTools.addWorkspaceProject,
+        DrakkarMCPTools.addWorkspaceProject, DrakkarMCPTools.messageWorkspace,
     ]
 
     func answer(_ call: AgentToolCall, on engine: isolated some WorkspaceToolsEngine) async -> AgentToolAnswer {
@@ -40,9 +40,7 @@ struct WorkspaceTools {
         let caller = project.workspace(holding: folder)
         switch params.tool {
         case DrakkarMCPTools.workspaceInfo:
-            let told: WorkspaceInfoFacts? =
-                if case .pane(.workspaceInfo(let facts)) = params.context { facts } else { nil }
-            let info = await workspaceInfo(caller, in: project, at: place, told: told, on: engine)
+            let info = await workspaceInfo(caller, in: project, for: call, on: engine)
             return AgentToolAnswer(text: BacklogToolAnswers.text(of: info))
         case DrakkarMCPTools.listWorkspaces:
             return await listWorkspaces(
@@ -76,6 +74,8 @@ struct WorkspaceTools {
             )
         case DrakkarMCPTools.deleteWorkspace:
             return await deleteWorkspace(call, from: caller, in: project, on: engine)
+        case DrakkarMCPTools.messageWorkspace:
+            return await messageWorkspace(call, from: caller, in: project, on: engine)
         default:
             return AgentToolAnswer(text: DrakkarMCPTools.noTool(params.tool), isError: true)
         }
@@ -152,17 +152,18 @@ struct WorkspaceTools {
     /// - Parameters:
     ///   - workspace: The caller's workspace.
     ///   - project: Its project.
-    ///   - place: Where the engine placed the caller's pane.
-    ///   - told: What this Mac's window told of the call, `nil` for the agent's own call to `/mcp`.
+    ///   - call: The call, with what this Mac's window told of it.
     ///   - engine: The engine that answers.
     /// - Returns: The answer's object.
     private func workspaceInfo(
         _ workspace: ToolWorkspace,
         in project: ToolProject,
-        at place: AgentWorkspace,
-        told: WorkspaceInfoFacts?,
+        for call: AgentToolCall,
         on engine: isolated some WorkspaceToolsEngine
     ) async -> JSONValue {
+        let place = call.place
+        let told: WorkspaceInfoFacts? =
+            if case .pane(.workspaceInfo(let facts)) = call.params.context { facts } else { nil }
         var object: [String: JSONValue] = [
             "workspace": .string(workspace.name),
             "project": .string(project.name),
@@ -186,6 +187,7 @@ struct WorkspaceTools {
             object["ports"] = ["base": .number(Double(ports.base)), "count": .number(Double(ports.count))]
         }
         guard !workspace.isMain else { return .object(object) }
+        object["creator"] = creatorFacts(of: workspace, in: project, for: call.params.agentID, on: engine)
         let parent = project.parent(of: workspace)
         object["parent"] = .string(parent.name)
         if let branch = parent.branch { object["parent_branch"] = .string(branch) }
@@ -380,7 +382,7 @@ struct WorkspaceTools {
 
     /// What `workspace_status` says of the workspace `name` while it is being made: one the window creates when it
     /// tells its rows, else one the engine's agents asked for; `nil` for none.
-    private func creating(
+    func creating(
         _ name: String,
         in project: ToolProject,
         rows: WorkspaceRowsFacts?,
