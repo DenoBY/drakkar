@@ -119,6 +119,14 @@ struct CodexFlowDialectTests {
         #expect(!FlowLine(place, text: "---\nname: plan\n---\nStatus: !`git status`").needsApproval(loading: loading))
     }
 
+    @Test("Rules of any length reach Codex whole: Drakkar's hooks turn its limit off")
+    func longRules() throws {
+        let rule = FlowLine(FlowPlace(kind: .rule, name: "long"), text: String(repeating: "правило ", count: 5000))
+        let flow = Flow(slug: "f", name: "F", lines: [rule])
+        let context = try #require(FlowRulesContext(flow: flow, agent: .codex, limit: dialect.rulesLimit))
+        #expect(context.omitted == 0 && context.text.count > 40_000)
+    }
+
     @Test("A new subagent is TOML with its name, which follows the name of its file")
     func newSubagent() {
         let blank = dialect.blankSubagent(named: "new")

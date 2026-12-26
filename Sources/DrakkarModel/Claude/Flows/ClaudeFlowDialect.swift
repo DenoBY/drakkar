@@ -9,7 +9,7 @@ package struct ClaudeFlowDialect: FlowDialect {
     package init() {}
 
     /// Claude Code keeps hook context small, so longer rules are cut.
-    package var rulesLimit: Int { 10_000 }
+    package var rulesLimit: Int? { 10_000 }
 
     package func files(of flow: Flow, log: DrakkarLog?) -> [String: FlowPluginFile] {
         ClaudeFlowPlugin.files(of: flow, log: log)

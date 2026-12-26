@@ -16,8 +16,8 @@ enum CodexRunningFiles {
 
     /// The files Codex reads as it loads the skill besides its text: `agents/openai.yaml` may name MCP servers it starts,
     /// by command, and a `SKILL.md` deeper in is a skill of its own, with the same.
-    static func skillSettings(_ line: FlowLine) -> [String] {
-        line.files.compactMap { file in
+    static func skillSettings(_ files: [FlowLineFile]) -> [String] {
+        files.compactMap { file in
             let parts = file.path.split(separator: "/")
             let isSettings = parts.dropLast().contains { $0.equalsIgnoringCase("agents") }
             let isSkill = parts.last?.equalsIgnoringCase("SKILL.md") == true

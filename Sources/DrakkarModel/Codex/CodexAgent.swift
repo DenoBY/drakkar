@@ -55,7 +55,7 @@ package struct CodexAgent: AgentDefinition {
     package var signInCommand: String { "codex login" }
     package var asksToSignIn: Bool { false }
     package var tellsCost: Bool { false }
-    package var tellsContext: Bool { false }
+    package var tellsContext: Bool { true }
     package var takesTypedText: Bool { false }
     package var minimumVersion: AgentVersion? { AgentVersion("0.180.0") }
     package var updateCommand: String { "codex update" }
@@ -134,7 +134,7 @@ package struct CodexAgent: AgentDefinition {
         return AgentCommand(
             starter: files.tab.path(percentEncoded: false),
             program: continued?.program,
-            arguments: [socket, flow ?? "", Self.skills(for: request, flow: flow) ?? ""] + server + ["--"]
+            arguments: [socket, flow ?? "", Self.folderOfSkills(for: request) ?? ""] + server + ["--"]
                 + Self.words(of: request.session) + prompt,
             environment: (continued?.environment ?? [:]).merging([
                 DrakkarEnvironment.agentID: request.agentID,
@@ -153,11 +153,9 @@ package struct CodexAgent: AgentDefinition {
         }
     }
 
-    /// The folders of skills of a tab; the session of an automation knows its own from its run.
-    private static func skills(for request: AgentCommandRequest, flow: String?) -> String? {
+    private static func folderOfSkills(for request: AgentCommandRequest) -> String? {
         switch request.profile {
-        case .regular: flow.map(CodexFlowDialect.skillsFolder(in:))
-        case .clean: request.folder.map { PathText.appending(SharedAgentFiles.skills, to: $0) }
+        case .regular, .clean: request.folder
         case .automationSession: nil
         }
     }

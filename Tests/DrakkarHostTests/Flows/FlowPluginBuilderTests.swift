@@ -43,7 +43,7 @@ struct FlowPluginBuilderTests {
 
     #if DEBUG
         private struct OneFileDialect: FlowDialect {
-            let rulesLimit = 100
+            let rulesLimit: Int? = 100
             let reservedNames: [String] = []
             func hookFolder(_ name: String) -> String { name }
             func loadCommands(in text: String) -> [String] { [] }

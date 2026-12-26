@@ -27,6 +27,7 @@ package struct CodexSockets: Sendable, Hashable {
         case window
         case program
         case skills
+        case project
         case options
         case hooks
         /// The lines of the flow Codex did not take (``CodexFlowRefusals``).

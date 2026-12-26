@@ -430,7 +430,7 @@ struct AppScreensTests {
 
     @Test("The status bar's hint names what an agent does not tell")
     func untoldParts() {
-        #expect(SettingsPageView.untoldParts(of: CodexAgent()) == "Codex tells no context or cost.")
+        #expect(SettingsPageView.untoldParts(of: CodexAgent()) == "Codex tells no cost.")
         #expect(SettingsPageView.untoldParts(of: ClaudeAgent()) == nil)
     }
 

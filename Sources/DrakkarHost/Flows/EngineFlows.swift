@@ -143,12 +143,14 @@ final class EngineFlows {
     /// there, from the engine's copy of the flows; `nil` without a copy, when no line runs there, and for an agent that
     /// runs no flows.
     func rules(ofProject project: URL, agent: AgentKind, on engine: isolated some FlowsEngine) async -> String? {
-        guard let limit = engine.adapters[agent]?.agent.flowDialect?.rulesLimit, kept.copy != nil else { return nil }
+        guard let dialect = engine.adapters[agent]?.agent.flowDialect, kept.copy != nil else { return nil }
         let assigned = await engine.preferences.entry(for: project).flow
         // Re-read after await: a copy sent meanwhile is the one the session starts with.
-        guard let context = kept.copy?.rulesContext(assigned: assigned, agent: agent, limit: limit) else { return nil }
+        guard let context = kept.copy?.rulesContext(assigned: assigned, agent: agent, limit: dialect.rulesLimit) else {
+            return nil
+        }
         if context.omitted > 0 {
-            engine.log.info("Always rules cut to \(limit) characters, \(context.omitted) left out")
+            engine.log.info("Always rules cut to the agent's limit, \(context.omitted) characters left out")
         }
         return context.text
     }

@@ -11,7 +11,7 @@
 package struct AgentUsage: Sendable, Hashable, Codable {
     /// How much of the context window the conversation takes.
     package struct Context: Sendable, Hashable, Codable {
-        /// Input tokens of the last request: fresh, read from cache and written to cache.
+        /// Tokens of the last request, as the agent itself counts them.
         package var usedTokens: Int
         package var windowSize: Int
         /// Share of the window in use, 0–100.
