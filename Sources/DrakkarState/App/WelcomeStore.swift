@@ -68,16 +68,18 @@ package enum NewGroupTarget: Sendable, Hashable {
     case empty
 }
 
-/// Welcome and the first run: the project list with groups, folders the agent worked in, its program.
+/// What the first run knows of the agents it can start.
+package enum FirstRunAgents: Sendable, Hashable {
+    case unknown
+    case missing
+    case installed([AgentKind])
+}
+
+/// Welcome and the first run: the project list with groups, folders the agents worked in, their programs.
 @Observable
 package final class WelcomeStore {
     /// True once the folders were looked for.
     package private(set) var hasScanned = false
-    /// True when the agent's program cannot be found.
-    package private(set) var agentMissing = false
-    /// True when the program chosen in Settings or with Choose… is not a program, so the warning
-    /// does not send the user to `PATH`.
-    package private(set) var chosenAgentIsWrong = false
     /// Text in the search field.
     package var query = ""
     /// A group being created, its name field shown in the list.
@@ -87,15 +89,13 @@ package final class WelcomeStore {
     /// The group whose name is a field.
     package private(set) var renamingGroup: String?
     @ObservationIgnored let app: any WelcomeApp
-    /// The agent whose folders and program the first run tells of.
-    package var agent: AgentKind { app.settings.mainAgent }
     @ObservationIgnored private let finder: any AgentProjectFinder
     @ObservationIgnored private let home: String
     private var expanded: Set<String> = []
     private var activity: [String: Date] = [:]
-    private var scanned: [FoundProject] = []
+    private var scanned: [AgentProject] = []
 
-    /// The first run lists this many folders the agent worked in.
+    /// The first run lists this many folders the agents worked in.
     package static let foundLimit = 5
     /// Number of tile colours the UI has.
     package static let tintCount = 8
@@ -116,42 +116,56 @@ package final class WelcomeStore {
         app.knownProjects.all.isEmpty
     }
 
-    /// Where the agent keeps its sessions, as the first run names it (``AgentProgram/sessionsFolder``); empty
-    /// when its adapter does not tell.
-    package var sessionsFolder: String {
-        app.agents[agent]?.program?.sessionsFolder ?? ""
+    /// The agents the first run speaks of, known once each was looked for.
+    package var firstRunAgents: FirstRunAgents {
+        let programs = app.agentPrograms
+        guard AgentKind.offered.allSatisfy({ programs.checks[$0] != nil }) else { return .unknown }
+        return programs.installed.isEmpty ? .missing : .installed(programs.installed)
     }
 
-    /// Looks for the folders the agent worked in and for its program again.
+    /// The path the user chose for the agent, when no program is there; `nil` for one looked up in `PATH`.
+    package func wrongPath(of kind: AgentKind) -> String? {
+        guard case .unready(.notFound(let configured, _)) = app.agentPrograms.checks[kind] else { return nil }
+        return configured
+    }
+
+    /// Looks for the folders the agents worked in and for their programs again.
     package func refresh() async {
-        let projects = await finder.projects().map {
-            FoundProject(folder: $0.folder, sessions: $0.sessions, lastActivity: $0.lastActivity)
-        }
+        await findFolders()
+        await app.agentPrograms.refresh(.start)
+        await settleMainAgent()
+    }
+
+    package func findFolders() async {
+        let projects = await finder.projects()
         activity = Dictionary(projects.map { (PathKey.normalized($0.folder), $0.lastActivity) }) { first, _ in first }
         scanned = projects
         hasScanned = true
-        await checkAgent()
     }
 
-    /// Checks again whether the agent's program can be found.
-    package func checkAgent() async {
-        if case .missing(let configured) = await app.locateAgent(agent) {
-            agentMissing = true
-            chosenAgentIsWrong = configured != nil
-        } else {
-            agentMissing = false
-            chosenAgentIsWrong = false
+    /// Looks again for the agents not found before: one may have been installed while another app was in front.
+    package func lookForMissingAgents() async {
+        await app.agentPrograms.refreshMissing()
+        await settleMainAgent()
+    }
+
+    package func useAgent(_ kind: AgentKind, at path: String) async {
+        await app.useAgent(kind, at: path)
+        await settleMainAgent()
+    }
+
+    /// Saves the main agent of a first run by the sessions found; before they are, nothing tells which it is.
+    private func settleMainAgent() async {
+        guard hasScanned else { return }
+        var latest: [AgentKind: Date] = [:]
+        for work in scanned.flatMap(\.work) {
+            latest[work.agent] = max(latest[work.agent] ?? .distantPast, work.lastActivity)
         }
+        await app.agentPrograms.settleMainAgent(lastActivity: latest)
     }
 
-    /// Uses the program the user picked for the agent and checks again.
-    package func useAgent(at path: String) async {
-        await app.useAgent(agent, at: path)
-        await checkAgent()
-    }
-
-    /// Folders found in the agent's sessions that are not in the list yet, newest first.
-    package var found: [FoundProject] {
+    /// Folders found in the agents' sessions that are not in the list yet, newest first.
+    package var found: [AgentProject] {
         let scratchFolder = PathKey.normalized(app.scratchDefaultFolder)
         return scanned.filter { candidate in
             let key = PathKey.normalized(candidate.folder)
@@ -161,9 +175,11 @@ package final class WelcomeStore {
         }
     }
 
-    /// The first folders the agent worked in, for the first run.
-    package var firstRunFound: [FoundProject] {
-        Array(found.prefix(Self.foundLimit))
+    /// The first folders the installed agents worked in, with their sessions alone, for the first run.
+    package var firstRunFound: [AgentProject] {
+        guard case .installed(let agents) = firstRunAgents else { return [] }
+        let own = found.compactMap { $0.only(agents) }.sorted { $0.lastActivity > $1.lastActivity }
+        return Array(own.prefix(Self.foundLimit))
     }
 
     // MARK: - Opening
@@ -451,15 +467,13 @@ package final class WelcomeStore {
 
 @MainActor
 protocol WelcomeApp: ProjectPurgesApp {
-    var settings: Settings { get }
     var knownProjects: KnownProjects { get }
     var machines: MachineStore { get }
     var noticeCenter: NoticeCenter { get }
     var scratchDefaultFolder: URL { get }
-    var agents: AgentRegistry { get }
     var windowsOfWelcome: any WelcomeWindows { get }
     var placesOfWelcome: any WelcomeServerPlaces { get }
-    func locateAgent(_ kind: AgentKind) async -> AgentCheck
+    var agentPrograms: AgentPrograms { get }
     func useAgent(_ kind: AgentKind, at path: String) async
     func folderExists(_ url: URL) async -> Bool
     @discardableResult

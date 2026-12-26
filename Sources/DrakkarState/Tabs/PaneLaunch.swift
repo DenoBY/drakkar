@@ -6,8 +6,9 @@ import Observation
 
 @Observable
 package final class PaneLaunch {
-    /// Set when the agent's program was not found.
-    package internal(set) var agentMissing: AgentMissing?
+    package internal(set) var unready: AgentUnready?
+    package internal(set) var caution: AgentCaution?
+    @ObservationIgnored var restartsOnceEnded = false
     /// When the terminal last refused to start in the pane; `nil` while it runs or has not tried yet.
     package internal(set) var failure: Date?
     /// Why the server of a pane's agent did not start it, with ``failure``; `nil` for this Mac's panes.
@@ -40,14 +41,6 @@ enum AwaitedSession: Hashable {
     case new
     /// A fork of a session that runs elsewhere, which this pane was to go on with.
     case goingOn(from: String)
-}
-
-/// Why an agent could not start in a pane: its program was not found.
-package struct AgentMissing: Sendable, Hashable {
-    /// The path from Settings when that one is wrong; `nil` when the lookup found nothing.
-    package var configuredPath: String?
-    /// How the program was looked up, such as `zsh -l -c 'command -v claude'`.
-    package var lookup: String
 }
 
 /// Why a server did not start a pane's agent, as the strip under the pane says it.

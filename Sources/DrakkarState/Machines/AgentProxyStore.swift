@@ -11,8 +11,9 @@ package struct AgentProxyServices: Sendable {
     /// ``MacAgentProxy/serverAccount(_:)``.
     package var keychain: any KeychainStore
     package var settings: [AgentKind: AgentProxySettings]
-    /// Asks the host the agents talk to from This Mac through a proxy, `nil` for none.
-    package var check: @Sendable (AgentProxy?) async -> AgentProxyCheck
+    /// Asks the hosts `agents` talk to from This Mac through a proxy, `nil` for none; tells of the first agent's when
+    /// all answer.
+    package var check: @Sendable (AgentProxy?, _ agents: [AgentKind]) async -> AgentProxyCheck
     /// The environment This Mac's agents start in, as the panes inherit it: on None its proxy is theirs unless their
     /// own settings have one.
     package var environment: [String: String]
@@ -20,7 +21,7 @@ package struct AgentProxyServices: Sendable {
     package init(
         keychain: any KeychainStore,
         settings: [AgentKind: AgentProxySettings],
-        check: @escaping @Sendable (AgentProxy?) async -> AgentProxyCheck,
+        check: @escaping @Sendable (AgentProxy?, _ agents: [AgentKind]) async -> AgentProxyCheck,
         environment: [String: String] = [:]
     ) {
         self.keychain = keychain
@@ -33,6 +34,7 @@ package struct AgentProxyServices: Sendable {
 /// What the app does for the proxy of This Mac's agents.
 @MainActor
 package protocol AgentProxyStoreDelegate: AnyObject {
+    var agentsBehindMacProxy: [AgentKind] { get }
     /// Saves This Mac's setting in Drakkar's settings.
     func saveMacProxy(_ setting: MacProxySetting)
     /// Takes a change of what This Mac's agents start with, ``AgentProxyStore/macProxy`` already the new one, or on
@@ -648,8 +650,9 @@ package final class AgentProxyStore {
         case .thisMac:
             let proxy = macAgentsProxy
             let check = services.check
+            let agents = delegate?.agentsBehindMacProxy ?? []
             task = Task { [weak self] in
-                let result = await check(proxy)
+                let result = await check(proxy, agents)
                 guard !Task.isCancelled else { return }
                 self?.checked(machine, result)
             }

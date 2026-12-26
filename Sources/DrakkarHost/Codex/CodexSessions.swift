@@ -90,15 +90,18 @@ struct CodexSessions: SessionStore {
         await threads.title(of: session.id)
     }
 
-    func projects(worktreesRoot: URL?) async -> [AgentProject] {
-        let workspaces = WorkspaceFolders(worktreesRoot: worktreesRoot)
+    func workedFolders() async -> [AgentProject] {
         var found: [String: AgentProject] = [:]
         for thread in await threads.all() {
-            let path = PathKey.plain(thread.folder)
-            guard !workspaces.hold(path), PathKey.realIfPresent(path) != nil else { continue }
-            found[PathKey.standard(path), default: AgentProject(thread)].add(thread)
+            let project = AgentProject(
+                folder: thread.folder,
+                agent: .codex,
+                sessions: 1,
+                lastActivity: thread.lastActivity
+            )
+            if found[project.folder.path]?.add(project) == nil { found[project.folder.path] = project }
         }
-        return found.values.sorted { $0.lastActivity > $1.lastActivity }
+        return Array(found.values)
     }
 
     /// Codex names the file of a conversation `sessions/<year>/<month>/<day>/rollout-<time>-<id>.jsonl`.
@@ -189,17 +192,6 @@ extension CodexThread {
         let path = PathKey.normalized(folder)
         return scope.directories.contains { PathKey.normalized($0) == path }
             || scope.workspacesFolders.contains { PathKey.isWithin(path, PathKey.normalized($0)) }
-    }
-}
-
-extension AgentProject {
-    fileprivate init(_ thread: CodexThread) {
-        self.init(folder: thread.folder, sessions: 0, lastActivity: thread.lastActivity)
-    }
-
-    fileprivate mutating func add(_ thread: CodexThread) {
-        sessions += 1
-        lastActivity = max(lastActivity, thread.lastActivity)
     }
 }
 

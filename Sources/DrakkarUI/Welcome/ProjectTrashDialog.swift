@@ -30,10 +30,8 @@ struct ProjectTrashDialog {
     /// - Parameters:
     ///   - facts: What goes and what would be lost; the sizes may come later (``update(_:)``).
     ///   - programs: The command lines running in front of the project's shells.
-    ///   - agent: The agent whose sessions stay, by name (``AgentKind/displayName``).
-    ///   - sessionsFolder: Where they stay (``AgentProgram/sessionsFolder``).
-    init(_ facts: ProjectTrashFacts, programs: [String], agent: String, sessionsFolder: String) {
-        body = TrashBody(facts, programs: programs, agent: agent, sessionsFolder: sessionsFolder)
+    init(_ facts: ProjectTrashFacts, programs: [String]) {
+        body = TrashBody(facts, programs: programs)
         let action = facts.server == nil ? "Move to Trash" : "Delete"
         cancel = ChromeButton("Cancel", style: .plain)
         confirm = ChromeButton(action, style: .destructive)
@@ -136,8 +134,6 @@ private struct TrashLine {
 /// The dialog's body: the summary, WHAT GOES, what stays and WARNINGS.
 private final class TrashBody: FlippedView, DialogBody {
     private let programs: [String]
-    private let agent: String
-    private let sessionsFolder: String
     private var parts: [Part] = []
     private var facts: ProjectTrashFacts
     /// Why the action was refused as the user confirmed, `nil` while it is not.
@@ -154,10 +150,8 @@ private final class TrashBody: FlippedView, DialogBody {
         let gap: CGFloat
     }
 
-    init(_ facts: ProjectTrashFacts, programs: [String], agent: String, sessionsFolder: String) {
+    init(_ facts: ProjectTrashFacts, programs: [String]) {
         self.programs = programs
-        self.agent = agent
-        self.sessionsFolder = sessionsFolder
         self.facts = facts
         super.init(frame: .zero)
         build(facts)
@@ -200,7 +194,7 @@ private final class TrashBody: FlippedView, DialogBody {
         let warnings = Self.warnings(facts, programs: programs)
         if goes.count > 1 || !warnings.isEmpty { add(Self.caption("WHAT GOES"), gap: DesignTokens.Space.s4) }
         for line in goes { add(LineView(line), gap: 0) }
-        if let stays = Self.stays(facts, agent: agent, sessionsFolder: sessionsFolder) {
+        if let stays = Self.stays(facts) {
             add(
                 TextLabel(stays, style: DesignTokens.Text.small, color: Theme.Color.textMuted).wraps(),
                 gap: DesignTokens.Space.s8
@@ -299,16 +293,14 @@ private final class TrashBody: FlippedView, DialogBody {
         return PathKey.tilde(path, home: facts.home)
     }
 
-    /// What stays of the project: the agent's sessions, or its place on a server.
-    private static func stays(_ facts: ProjectTrashFacts, agent: String, sessionsFolder: String) -> String? {
+    /// What stays of the project: its agents' sessions, or its place on a server.
+    private static func stays(_ facts: ProjectTrashFacts) -> String? {
         if let server = facts.keptOn {
             return
                 "Its place on \(server) stays, with its workspaces and Backlog: \(facts.name) stays in the list as a "
                 + "project on \(server)."
         }
-        guard facts.hasData, !sessionsFolder.isEmpty else { return nil }
-        if let server = facts.server { return "\(agent)’s sessions on \(server) stay in its \(sessionsFolder)." }
-        return "\(agent)’s sessions stay in \(sessionsFolder)."
+        return facts.sessionsNote
     }
 
     /// Only what would be lost: the open project, working agents, programs, uncommitted files, branches not on origin,

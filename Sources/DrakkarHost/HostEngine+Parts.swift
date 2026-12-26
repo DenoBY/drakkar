@@ -332,6 +332,7 @@ extension HostEngine {
             SessionsService(
                 sessions: sessions,
                 projects: { await sessions.projects(worktreesRoot: $0) },
+                agents: { await sessions.agents(in: $0) },
                 watches: Watches(),
                 watcher: platform.watcher,
                 mover: machine.sessionMover

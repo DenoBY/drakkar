@@ -58,8 +58,7 @@ package enum ScratchScreen: Sendable, Hashable {
     /// Nothing to run yet.
     case starting
     case running
-    /// The agent's program was not found.
-    case agentMissing(AgentMissing)
+    case agentUnready(AgentUnready)
     case didNotStart(ScratchStartFailure)
     /// The agent ended after it started, such as with `/exit`.
     case ended
@@ -139,13 +138,13 @@ package final class ScratchTab: Identifiable {
     /// What the tab's mark stands for: the shell, or an agent, one typed in the shell too.
     package var agent: AgentKind {
         if let pane { return pane.kind }
-        return kind == .shell ? .shell : ownAgent ?? store?.mainAgent ?? Settings().mainAgent
+        return kind == .shell ? .shell : ownAgent ?? store?.mainAgent ?? Settings().mainAgent(for: .scratch)
     }
 
     package var screen: ScratchScreen {
         if let startFailure { return .didNotStart(startFailure) }
         guard let pane else { return .starting }
-        if let missing = pane.launch.agentMissing { return .agentMissing(missing) }
+        if let unready = pane.launch.unready { return .agentUnready(unready) }
         if pane.launch.failure != nil { return .didNotStart(.terminalRefused) }
         if pane.exit != nil { return .ended }
         if pane.command != nil { return .running }
@@ -154,7 +153,7 @@ package final class ScratchTab: Identifiable {
 
     package var status: AgentStatus {
         switch screen {
-        case .agentMissing, .didNotStart: .error
+        case .agentUnready, .didNotStart: .error
         default: pane?.displayStatus ?? .idle
         }
     }
@@ -162,7 +161,7 @@ package final class ScratchTab: Identifiable {
     package var statusWord: String {
         switch screen {
         case .starting: kind == .shell || startsOnceShown ? AgentStatus.idle.word : "starting"
-        case .agentMissing: AgentStatus.notFound.word
+        case .agentUnready(let unready): unready.word
         case .didNotStart: AgentStatus.error.word
         case .running, .ended: pane?.statusWord ?? AgentStatus.idle.word
         }
@@ -174,7 +173,7 @@ package final class ScratchTab: Identifiable {
         switch screen {
         case .starting: kind == .agent
         case .running: pane?.isStarting == true
-        case .agentMissing, .didNotStart, .ended: false
+        case .agentUnready, .didNotStart, .ended: false
         }
     }
 

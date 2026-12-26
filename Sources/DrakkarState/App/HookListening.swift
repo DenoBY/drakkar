@@ -66,6 +66,7 @@ package final class HookListening {
     @ObservationIgnored private var toolsNoticeShown = false
     private let services: StoreServices
     private let appSettings: AppSettings
+    private let agentPrograms: AgentPrograms
     /// The proxy of This Mac's agents, which their files carry; `nil` without its services.
     private let agentProxy: AgentProxyStore?
     private let noticeCenter: NoticeCenter
@@ -79,12 +80,14 @@ package final class HookListening {
     init(
         services: StoreServices,
         appSettings: AppSettings,
+        agentPrograms: AgentPrograms,
         agentProxy: AgentProxyStore?,
         noticeCenter: NoticeCenter,
         appWindows: AppWindows
     ) {
         self.services = services
         self.appSettings = appSettings
+        self.agentPrograms = agentPrograms
         self.agentProxy = agentProxy
         self.noticeCenter = noticeCenter
         self.appWindows = appWindows
@@ -278,6 +281,8 @@ package final class HookListening {
 }
 
 extension HookListening: AgentProxyStoreDelegate {
+    package var agentsBehindMacProxy: [AgentKind] { agentPrograms.choices }
+
     package func saveMacProxy(_ setting: MacProxySetting) {
         var updated = appSettings.settings
         updated.agentProxy = setting

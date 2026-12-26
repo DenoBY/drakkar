@@ -27,7 +27,7 @@ extension AgentKind {
         package static let tried = Mutex<[AgentKind]>([])
     #endif
 
-    private static let ready: [AgentKind] = [.claude]
+    private static let ready: [AgentKind] = [.claude, .codex]
 
     /// What the agent of this kind is, `nil` for a shell.
     package var definition: (any AgentDefinition)? {

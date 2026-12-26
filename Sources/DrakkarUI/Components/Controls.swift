@@ -631,6 +631,11 @@ package class SegmentedControl: SegmentTrack {
         buttons[index].toolTip = hint
     }
 
+    package func setEnabled(_ isEnabled: Bool, at index: Int) {
+        guard buttons.indices.contains(index) else { return }
+        buttons[index].isEnabled = isEnabled
+    }
+
     private func updateSegments() {
         for (index, button) in buttons.enumerated() { button.isSelected = index == choice }
     }

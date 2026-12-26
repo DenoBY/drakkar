@@ -19,9 +19,16 @@ extension ClaudeAgent {
     package var kind: AgentKind { .claude }
     package var displayName: String { "Claude" }
     package var productName: String { "Claude Code" }
+    package var maker: String { "Anthropic" }
     package var mark: String { "✻" }
     package var installGuide: URL? { URL(string: "https://docs.claude.com/en/docs/claude-code/setup") }
     package var signInCommand: String { "claude /login" }
+    package var asksToSignIn: Bool { true }
+    package var tellsCost: Bool { true }
+    package var takesTypedText: Bool { true }
+    package var minimumVersion: AgentVersion? { nil }
+    package var updateCommand: String { "claude update" }
+    package var abilities: Set<AgentAbility> { Set(AgentAbility.allCases) }
     package var instructionFiles: String { "CLAUDE.md, skills, agents and commands" }
     package var profile: AgentProfile { Self.profile }
     package var sessionVariables: SessionVariables { Self.sessionVariables }

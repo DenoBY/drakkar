@@ -89,15 +89,28 @@ package struct ClaudeInstallation: Sendable {
         guard let program = await program() else { throw .notInstalled }
         let result: ProcessResult
         do {
-            result = try await run(program, ["auth", "status", "--json"], within: Self.askLimit)
+            result = try await run(program, Self.statusArguments, within: Self.askLimit)
         } catch {
             throw .failed(ErrorText.of(error), command: nil)
         }
-        // It answers 1 when signed out, with the same JSON.
-        guard let reply = try? JSONDecoder().decode(StatusReply.self, from: result.stdout) else {
-            throw .failed(Self.said(result), command: nil)
-        }
-        return reply.loggedIn
+        guard let isSignedIn = Self.isSignedIn(told: result) else { throw .failed(Self.said(result), command: nil) }
+        return isSignedIn
+    }
+
+    package static func askSignIn(_ program: URL, _ runner: any ProcessRunner) async throws -> Bool? {
+        let status = ProcessRequest(
+            executable: program.path(percentEncoded: false),
+            arguments: statusArguments,
+            timeout: .seconds(10)
+        )
+        return isSignedIn(told: try await runner.run(status))
+    }
+
+    private static let statusArguments = ["auth", "status", "--json"]
+
+    /// It answers 1 when signed out, with the same JSON.
+    private static func isSignedIn(told result: ProcessResult) -> Bool? {
+        try? JSONDecoder().decode(StatusReply.self, from: result.stdout).loggedIn
     }
 
     /// Brings the claude the agents start to `version`.

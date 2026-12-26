@@ -1,4 +1,5 @@
 import AppKit
+import DrakkarModel
 import DrakkarState
 import Testing
 
@@ -97,6 +98,18 @@ struct GroupWorkspaceRowTests {
 
     private func row(_ name: String, in body: GroupWorkspaceBody) throws -> GroupProjectRow {
         try #require(body.projectRows.first { $0.name == name })
+    }
+
+    @Test("Shell of the sidebar's menu stays a workspace without an agent; an agent not offered becomes the main one")
+    func requestedAgent() async throws {
+        let bench = try BenchProject(name: "xyz")
+        defer { bench.remove() }
+        let shell = formBody(bench)
+        shell.fill(from: NewWorkspaceRequest(agent: .shell))
+        #expect(await shell.checkedRequest()?.agent == .shell)
+        let codex = formBody(bench)
+        codex.fill(from: NewWorkspaceRequest(agent: .codex))
+        #expect(await codex.checkedRequest()?.agent == bench.store.mainAgent)
     }
 
     @Test("Only a checked project without a setup says `· no setup`, after its branch and clear of its base")

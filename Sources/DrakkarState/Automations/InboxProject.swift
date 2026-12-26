@@ -7,7 +7,7 @@ import Foundation
 @MainActor
 protocol InboxProject: InboxProjectWorkspaces, InboxProjectPanes, InboxProjectStarts {
     var project: Project { get }
-    var mainAgent: AgentKind { get }
+    var inboxAgent: AgentKind { get }
     var isClosed: Bool { get }
     var services: StoreServices { get }
     var sessionScope: SessionScope { get }
@@ -43,6 +43,7 @@ protocol InboxProjectStarts: AnyObject {
 }
 
 extension ProjectStore: InboxProject {
+    var inboxAgent: AgentKind { appSettings.mainAgent(for: .inbox) }
     var screenOfInbox: any InboxProjectScreen { viewState }
     var tabsOfInbox: any InboxProjectTabs { tabState }
     var creationsOfInbox: any InboxProjectCreations { creations }

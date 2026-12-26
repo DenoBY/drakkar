@@ -129,7 +129,7 @@ struct UsageLimitStatusTests {
             harness.store.playUsage(usage(fiveHour: 100, resetsAt: reset), by: .claude, ofAgent: nil)
             limit(harness, pane)
             #expect(pane.displayStatus == .limit(resetsAt: nil))
-            #expect(harness.store.accountLimits?.fiveHour?.percent == 100)
+            #expect(harness.store.accountLimits.first?.usage.fiveHour?.percent == 100)
         }
     #endif
 

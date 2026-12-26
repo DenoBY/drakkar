@@ -32,15 +32,12 @@ extension LimitPace.Window {
     }
 }
 
-/// The subscription limits of the account, so the same whichever pane is in focus.
+/// The subscription limits of each agent's account, so the same whichever pane is in focus.
 package final class SidebarLimitsView: Surface {
     private static let redrawInterval: TimeInterval = 60
 
     private weak var app: (any ProjectWindowApp)?
-    private let mark = TextLabel("", style: DesignTokens.Text.caption, color: Theme.Color.textBody)
-    private let name = TextLabel("", style: DesignTokens.Text.caption, color: Theme.Color.textBody)
-    private let rows = LimitPace.Window.allCases.map { _ in LimitRowView() }
-    private var paces: [LimitPace] = []
+    private var accounts: [AccountLimitsView] = []
     private var loop: ObservationLoop?
     private var clock: Timer?
 
@@ -48,7 +45,6 @@ package final class SidebarLimitsView: Surface {
         self.app = app
         super.init()
         isHidden = true
-        ([mark, name] + rows).forEach(addSubview)
         loop = ObservationLoop { [weak self] in self?.render() }
     }
 
@@ -62,8 +58,8 @@ package final class SidebarLimitsView: Surface {
     }
 
     var contentHeight: CGFloat {
-        typealias Dims = SidebarLimitsMetrics
-        return paces.isEmpty ? 0 : Dims.paddingY * 2 + Dims.rowHeight * CGFloat(paces.count + 1)
+        accounts.isEmpty
+            ? 0 : SidebarLimitsMetrics.paddingY * 2 + accounts.reduce(0) { $0 + $1.contentHeight }
     }
 
     override package func viewDidMoveToWindow() {
@@ -79,35 +75,78 @@ package final class SidebarLimitsView: Surface {
 
     private func render() {
         let isShown = app?.settings.statusBarParts.limits ?? false
-        let limits = app?.accountLimits
+        let shown = (isShown ? app?.accountLimits ?? [] : [])
+            .map { (agent: $0.agent, paces: $0.usage.limitPaces(now: Date())) }
+            .filter { !$0.paces.isEmpty }
         let height = contentHeight
-        paces = isShown ? limits?.limitPaces(now: Date()) ?? [] : []
-        isHidden = paces.isEmpty
-        if let agent = app?.settings.mainAgent {
-            mark.showMark(of: agent)
-            name.stringValue = agent.displayName
+        while accounts.count > shown.count { accounts.removeLast().removeFromSuperview() }
+        while accounts.count < shown.count {
+            let account = AccountLimitsView()
+            addSubview(account)
+            accounts.append(account)
         }
-        for (index, row) in rows.enumerated() {
-            row.isHidden = index >= paces.count
-            if index < paces.count { row.show(paces[index]) }
-        }
+        for (account, limits) in zip(accounts, shown) { account.show(limits.paces, of: limits.agent) }
+        isHidden = accounts.isEmpty
         needsLayout = true
         if contentHeight != height { superview?.needsLayout = true }
     }
 
     override package func layout() {
         super.layout()
+        var y = SidebarLimitsMetrics.paddingY
+        for account in accounts {
+            account.frame = NSRect(x: 0, y: y, width: bounds.width, height: account.contentHeight)
+            y += account.contentHeight
+        }
+    }
+}
+
+/// The limits of one agent's account: its mark and name, and a row for each window.
+private final class AccountLimitsView: Surface {
+    private let mark = TextLabel("", style: DesignTokens.Text.caption, color: Theme.Color.textBody)
+    private let name = TextLabel("", style: DesignTokens.Text.caption, color: Theme.Color.textBody)
+    private let rows = LimitPace.Window.allCases.map { _ in LimitRowView() }
+    private var paces: [LimitPace] = []
+
+    init() {
+        super.init()
+        ([mark, name] + rows).forEach(addSubview)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    var contentHeight: CGFloat { SidebarLimitsMetrics.rowHeight * CGFloat(paces.count + 1) }
+
+    func show(_ paces: [LimitPace], of agent: AgentKind) {
+        self.paces = paces
+        mark.showMark(of: agent)
+        name.stringValue = agent.displayName
+        for (index, row) in rows.enumerated() {
+            row.isHidden = index >= paces.count
+            if index < paces.count { row.show(paces[index]) }
+        }
+        needsLayout = true
+    }
+
+    override func layout() {
+        super.layout()
         typealias Dims = SidebarLimitsMetrics
-        let width = bounds.width - Dims.paddingX * 2
         let markWidth = mark.fittingWidth
-        place(mark, x: Dims.paddingX, top: Dims.paddingY, height: Dims.rowHeight, width: markWidth)
+        place(mark, x: Dims.paddingX, top: 0, height: Dims.rowHeight, width: markWidth)
         let nameX = Dims.paddingX + markWidth + Dims.markGap - Dims.labelInset * 3
         let nameWidth = min(name.fittingWidth, max(0, bounds.width - Dims.paddingX - nameX))
-        place(name, x: nameX, top: Dims.paddingY, height: Dims.rowHeight, width: nameWidth)
+        place(name, x: nameX, top: 0, height: Dims.rowHeight, width: nameWidth)
         for (index, row) in rows.enumerated() {
-            let y = Dims.paddingY + Dims.rowHeight * CGFloat(index + 1)
             row.agentMarkWidth = markWidth - Dims.labelInset * 2
-            row.frame = NSRect(x: Dims.paddingX, y: y, width: width, height: Dims.rowHeight)
+            row.frame = NSRect(
+                x: Dims.paddingX,
+                y: Dims.rowHeight * CGFloat(index + 1),
+                width: bounds.width - Dims.paddingX * 2,
+                height: Dims.rowHeight
+            )
         }
     }
 }

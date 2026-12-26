@@ -335,7 +335,7 @@ struct WelcomeStoreTests {
         settings.scratch.folder = "/Users/me/notes"
         await harness.store.appSettings.save(settings)
         let found = [harness.store.scratch.defaultFolder, project("/Users/me/notes")].map {
-            AgentProject(folder: $0, sessions: 1, lastActivity: Date())
+            AgentProject(folder: $0, agent: .claude, sessions: 1, lastActivity: Date())
         }
         let welcome = WelcomeStore(app: harness.store, finder: FakeFinder(found: found), home: project("/Users/me"))
         await welcome.refresh()
@@ -349,20 +349,60 @@ struct WelcomeStoreTests {
         let home = project("/Users/me")
         harness.store.knownProjects.all = [Project(root: project("/Users/me/known"))]
         let found = ["/Users/me", "/Users/me/known", "/Users/me/new"].map {
-            AgentProject(folder: project($0), sessions: 1, lastActivity: Date())
+            AgentProject(folder: project($0), agent: .claude, sessions: 1, lastActivity: Date())
         }
         let welcome = WelcomeStore(app: harness.store, finder: FakeFinder(found: found), home: home)
         await welcome.refresh()
         #expect(welcome.found.map(\.folder.lastPathComponent) == ["new"])
         #expect(welcome.displayPath("/Users/me/new") == "~/new")
-        #expect(!welcome.agentMissing)
+    }
+
+    @Test("Without an agent the first run asks to install one; a wrong path is told, and one installed later is found")
+    func firstRunWithoutAgents() async {
+        let harness = Harness()
         harness.locator.missing.withLock { $0 = true }
-        await welcome.checkAgent()
-        #expect(welcome.agentMissing)
-        #expect(!welcome.chosenAgentIsWrong)
-        await welcome.useAgent(at: "/Users/me/notes.txt")
-        #expect(welcome.agentMissing)
-        #expect(welcome.chosenAgentIsWrong)
+        await harness.store.start(launchDirectory: nil)
+        let found = [AgentProject(folder: project("/p/a"), agent: .claude, sessions: 1, lastActivity: Date())]
+        let welcome = WelcomeStore(app: harness.store, finder: FakeFinder(found: found), home: project("/Users/me"))
+        await welcome.refresh()
+        #expect(welcome.firstRunAgents == .missing)
+        #expect(welcome.firstRunFound.isEmpty)
+        #expect(welcome.wrongPath(of: .claude) == nil)
+        await welcome.useAgent(.claude, at: "/Users/me/notes.txt")
+        #expect(welcome.firstRunAgents == .missing)
+        #expect(welcome.wrongPath(of: .claude) == "/Users/me/notes.txt")
+        harness.locator.missing.withLock { $0 = false }
+        await welcome.lookForMissingAgents()
+        #expect(welcome.firstRunAgents == .installed([.claude]))
+        #expect(welcome.firstRunFound.map(\.folder.lastPathComponent) == ["a"])
+        #expect(welcome.wrongPath(of: .claude) == nil)
+    }
+
+    @Test("With one agent installed the first run counts only its sessions, and lists only its folders")
+    func firstRunOfOneAgent() async {
+        let harness = Harness()
+        await harness.store.start(launchDirectory: nil)
+        let now = Date()
+        var both = AgentProject(
+            folder: project("/p/both"),
+            agent: .claude,
+            sessions: 2,
+            lastActivity: now.addingTimeInterval(-600)
+        )
+        both.add(AgentProject(folder: both.folder, agent: .codex, sessions: 5, lastActivity: now))
+        let own = AgentProject(
+            folder: project("/p/own"),
+            agent: .claude,
+            sessions: 1,
+            lastActivity: now.addingTimeInterval(-60)
+        )
+        let other = AgentProject(folder: project("/p/other"), agent: .codex, sessions: 9, lastActivity: now)
+        let finder = FakeFinder(found: [both, other, own])
+        let welcome = WelcomeStore(app: harness.store, finder: finder, home: project("/Users/me"))
+        #expect(welcome.firstRunFound.isEmpty)
+        await welcome.refresh()
+        #expect(welcome.firstRunFound.map(\.folder.lastPathComponent) == ["own", "both"])
+        #expect(welcome.firstRunFound.map(\.sessions) == [1, 2])
     }
 
     @Test("Initials take the first letters of up to two words")

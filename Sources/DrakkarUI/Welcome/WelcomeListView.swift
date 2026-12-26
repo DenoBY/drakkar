@@ -243,7 +243,6 @@ package final class WelcomeListView: FlippedView, WelcomeRowActions {
     func projectMenu(_ row: WelcomeProjectRow, at point: NSPoint?, anchor: NSView) {
         guard let window else { return }
         let menu = ProjectRowMenu(
-            welcome: welcome,
             app: app,
             machines: machines,
             window: window,

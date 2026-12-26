@@ -21,6 +21,8 @@ package enum AgentNotice: Codable, Hashable, Sendable {
     /// events told before it. `origin` is the connection of the client that told it, which has it already; `nil` for
     /// one the host found.
     case turn(agentID: String, AgentTurnFact, origin: String?)
+    /// What the agent in the pane `agentID` runs without; `nil` once it does not.
+    case caution(agentID: String, AgentCaution?)
 }
 
 /// The last a host knows of one agent: the `agents` topic's snapshot is a list of them.

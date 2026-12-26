@@ -131,7 +131,7 @@ final class GroupWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelegate {
     )
 
     private let agentLabel = TextLabel("Agent", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
-    private let agents = AgentSwitch.make()
+    private let agents: AgentSwitch
     private let branchLabel = TextLabel("Branch", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
     private let branchNote = TextLabel(
         "one name in every project · optional",
@@ -165,6 +165,7 @@ final class GroupWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelegate {
         self.form = form
         self.suggestedName = suggestedName
         agent = project.mainAgent
+        agents = AgentSwitch(project.agentChoices)
         branchTypes = project.newBranchTypes
         branchType = project.creations.firstBranchType(of: project.newBranchTypes)
         super.init(frame: .zero)
@@ -173,10 +174,12 @@ final class GroupWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelegate {
         projectsCount.alignment = .right
         folderPath.alignment = .right
         folderPath.lineBreakMode = .byTruncatingHead
-        agents.selectedIndex = AgentSwitch.index(of: agent)
+        agents.show(agent)
+        agentLabel.isHidden = agents.isHidden
         agents.onChange = { [weak self] index in
-            self?.agent = AgentSwitch.kinds[index]
-            self?.update()
+            guard let self else { return }
+            self.agent = self.agents.kinds[index]
+            self.update()
         }
         typeButton.onPress = { [weak self] in self?.showTypeMenu() }
         typeButton.setAccessibilityLabel("Branch type")
@@ -231,9 +234,16 @@ final class GroupWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelegate {
     }
 
     /// Fills the agent and the branch from a request; its projects were checked in the form already.
+    ///
+    /// A request for a shell, as Shell of the sidebar's menu makes, keeps it: the form then has no Agent field.
     func fill(from request: NewWorkspaceRequest) {
-        agent = request.agent
-        agents.selectedIndex = AgentSwitch.index(of: request.agent)
+        if request.agent.isAgent {
+            if agents.kinds.contains(request.agent) { agent = request.agent }
+            agents.show(agent)
+        } else {
+            agent = request.agent
+            [agents, agentLabel].forEach { $0.isHidden = true }
+        }
         if request.branchName != nil { branchType = request.branchType }
         nameField.field.stringValue = request.branchName ?? ""
         update()
@@ -423,7 +433,7 @@ final class GroupWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelegate {
             if apply { view.frame = frame }
         }
         let agentsWidth = agents.fittingSize.width
-        let column = inset + agentsWidth + Dims.columnGap
+        let column = inset + agents.columnWidth
         let columnWidth = width - inset - column
         set(agentLabel, NSRect(x: inset, y: y, width: agentsWidth, height: Dims.line))
         set(branchLabel, NSRect(x: column, y: y, width: Dims.branchLabelWidth, height: Dims.line))

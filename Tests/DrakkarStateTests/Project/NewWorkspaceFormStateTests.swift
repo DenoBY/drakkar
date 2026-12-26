@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarModel
 import DrakkarTestSupport
 import Foundation
 import Testing
@@ -13,10 +14,31 @@ struct NewWorkspaceFormStateTests {
         func branchWasChecked() { checks += 1 }
     }
 
+    /// `project` on a Mac where `agentChoices` are installed, the main one first.
+    private final class AgentsProject: NewWorkspaceFormProject {
+        let project: ProjectStore
+        let agentChoices: [AgentKind]
+
+        init(_ project: ProjectStore, agents: [AgentKind]) {
+            self.project = project
+            agentChoices = agents
+        }
+
+        var mainAgent: AgentKind { agentChoices.first ?? .defaultAgent }
+        var creations: WorkspaceCreation { project.creations }
+        var settingsOfForm: any NewWorkspaceFormSettings { project.settingsOfForm }
+        var uncommittedInMainFolder: Int { project.uncommittedInMainFolder }
+        var workspaces: [WorkspaceModel] { project.workspaces }
+        var mainFolderBranch: String? { project.mainFolderBranch }
+        var newBranchTypes: [String] { project.newBranchTypes }
+        func shownPath(_ path: URL) -> String { project.shownPath(path) }
+        func dismissSharedDatabaseWarning() { project.dismissSharedDatabaseWarning() }
+    }
+
     private let harness = Harness(repository: FakeRepository(branches: ["main", "feature/login"]))
 
     private func form(
-        in project: ProjectStore,
+        in project: any NewWorkspaceFormProject,
         filledWith request: NewWorkspaceRequest? = nil,
         machines: NewWorkspaceMachines? = nil
     ) -> NewWorkspaceForm {
@@ -86,12 +108,36 @@ struct NewWorkspaceFormStateTests {
     @Test("Try again fills the form from the request")
     func filled() async {
         let project = await harness.open()
-        let request = NewWorkspaceRequest(branchType: nil, branchName: "search", base: "origin/main", agent: .shell)
+        let request = NewWorkspaceRequest(branchType: nil, branchName: "search", base: "origin/main", agent: .claude)
         let form = form(in: project, filledWith: request)
         #expect(form.name == "search")
         #expect(form.baseNote.map(\.text) == ["Starts at origin/main as of the last fetch."])
         let made = await form.submit()
         #expect(made == request)
+    }
+
+    @Test("The main agent is chosen, or a request's; its shell or an agent not installed becomes the main one")
+    func agents() async {
+        let project = AgentsProject(await harness.open(), agents: [.codex, .claude])
+        let fresh = form(in: project)
+        #expect(fresh.agents == [.codex, .claude])
+        #expect(fresh.agent == .codex)
+        #expect(form(in: project, filledWith: NewWorkspaceRequest(agent: .claude)).agent == .claude)
+        #expect(form(in: project, filledWith: NewWorkspaceRequest(agent: .shell)).agent == .codex)
+        let claudeOnly = AgentsProject(project.project, agents: [.claude])
+        #expect(form(in: claudeOnly, filledWith: NewWorkspaceRequest(agent: .codex)).agent == .claude)
+    }
+
+    @Test("A server that cannot run the chosen agent takes the first it can; this Mac gets the choice back")
+    func agentOfServer() async {
+        let project = AgentsProject(await harness.open(), agents: [.codex, .claude])
+        let machines = machines()
+        let form = form(in: project, machines: machines)
+        #expect(!form.isAble(.codex))
+        #expect(form.agent == .claude)
+        machines.select("This Mac")
+        #expect(form.isAble(.codex))
+        #expect(form.agent == .codex)
     }
 
     @Test("A base only on another machine holds Create until origin's is taken")

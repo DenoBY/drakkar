@@ -135,14 +135,14 @@ struct OfflinePlaceTests {
         let held = try #require(review.notebook.heldNotes)
         #expect(held.base[key]?.notes.map(\.note.text) == ["Seen online"])
         #expect(held.notes[key]?.notes.map(\.note.text) == ["Seen online", "Written offline"])
-        review.notebook.sendNotes()
+        await review.notebook.sendNotes()
         #expect(typed.texts.isEmpty)
         #expect(review.notebook.notes(of: agent.workspace).isEmpty)
         #expect(review.notebook.waitingNoteCount(of: agent.pane) == 2)
         #expect(opened.place.activeTab === opened.place.tab(of: agent.pane))
         // A second Send adds to them.
         review.notebook.addNote(path: "a.py", line: 2, onRemovedLine: false, code: "two", text: "One more")
-        review.notebook.sendNotes()
+        await review.notebook.sendNotes()
         #expect(review.notebook.waitingNoteCount(of: agent.pane) == 3)
         #expect(opened.place.places.waitingNoteCount(in: agent.pane) == 3)
         // The cache of the server holds them for a relaunch.
@@ -173,7 +173,7 @@ struct OfflinePlaceTests {
         let review = agent.review
         opened.harness.store.machines.noteUnreached(opened.server.name)
         review.notebook.addNote(path: "a.py", line: 2, onRemovedLine: false, code: "two", text: "Later")
-        review.notebook.sendNotes()
+        await review.notebook.sendNotes()
         review.notebook.addNote(path: "a.py", line: 3, onRemovedLine: false, code: "three", text: "Written after")
         #expect(review.notebook.waitingNoteCount(of: agent.pane) == 1)
         opened.place.places.cancelWaitingNotes(in: agent.pane)

@@ -78,7 +78,9 @@ package final class TabStripView: Surface {
         strip = project.strip
         row.show(strip.tabs.map { face(of: $0, in: project) }, activeID: project.activeTabID)
         let keymap = project.windowApp?.settings.keymap ?? [:]
-        let folder = ": a shell or \(project.mainAgent.displayName) in this tab's folder"
+        let agents = project.agentChoices
+        let agent = agents.count > 1 ? "an agent" : project.mainAgent.displayName
+        let folder = ": a shell or \(agent) in this tab's folder"
         row.newButton.toolTip = Keymap.tip("New tab", command: "newTab", in: keymap)
         splitRightButton.toolTip = Keymap.tip("Split right", command: "splitr", in: keymap) + folder
         splitDownButton.toolTip = Keymap.tip("Split down", command: "splitd", in: keymap) + folder
@@ -309,17 +311,17 @@ package final class TabStripView: Surface {
 
     // MARK: - Menus
 
-    /// The rows of the agents and Shell in the split menus; `1`, `2`… pick them, as shown on the right and as in the
-    /// menu of a row without tabs.
+    /// The rows of `agents`, the main one first, and Shell in the split menus; `1`, `2`… pick them, as shown on the
+    /// right and as in the menu of a row without tabs.
     ///
-    /// The menus open with no row lit; ↵ opens a shell (`isReturnDefault`).
-    static func agentRows(pick: @escaping (AgentKind) -> Void) -> [MenuEntry] {
-        (AgentKind.offered + [.shell]).enumerated().map { index, kind in
+    /// The menus open with no row lit; ↵ opens the main agent (`isReturnDefault`).
+    static func agentRows(_ agents: [AgentKind], pick: @escaping (AgentKind) -> Void) -> [MenuEntry] {
+        (agents + [.shell]).enumerated().map { index, kind in
             let key = Character(String(index + 1))
             var item = MenuItem(kind.menuTitle, glyph: kind.mark, key: String(key)) { pick(kind) }
             item.iconColor = kind.markColor
             item.accessKey = key
-            item.isReturnDefault = !kind.isAgent
+            item.isReturnDefault = index == 0
             return .item(item)
         }
     }
@@ -342,7 +344,8 @@ package final class TabStripView: Surface {
             title: isGit ? "IN YOUR BRANCH" : "IN THIS FOLDER",
             place: isGit ? project.mainName : project.project.name,
             icon: isGit ? .branch : .folder,
-            isHere: true
+            isHere: true,
+            agents: project.agentChoices
         ) { [weak project] kind in project?.tabState.newTab(kind) }
     }
 
@@ -355,7 +358,8 @@ package final class TabStripView: Surface {
             place: copy.name,
             icon: project.repository.isGit ? .branch : .folder,
             refusal: project.isServerPlace ? hooks.machines?.offline(place: root)?.refusal : nil,
-            isHere: true
+            isHere: true,
+            agents: project.agentChoices
         ) { [weak project, weak copy] kind in
             guard let project, let copy else { return }
             project.tabState.newTab(kind, in: copy)
@@ -374,7 +378,8 @@ package final class TabStripView: Surface {
                 place: store.repository.isGit ? store.mainName : store.project.name,
                 icon: store.repository.isGit ? .branch : .folder,
                 refusal: marks.offline(place: root)?.refusal,
-                isHere: store === project
+                isHere: store === project,
+                agents: store.agentChoices
             ) { [weak store] kind in
                 // As New … tab of a row without tabs: the place shown, the tab in front.
                 guard let store else { return }
@@ -390,7 +395,9 @@ package final class TabStripView: Surface {
         let button = axis == .sideBySide ? splitRightButton : splitDownButton
         let workspace = project.workspace(of: tab)
         let place = workspace.isMain ? project.mainName : workspace.name
-        let rows = Self.agentRows { [weak project] kind in project?.tabState.split(axis, kind: kind, in: tab) }
+        let rows = Self.agentRows(project.agentChoices) { [weak project] kind in
+            project?.tabState.split(axis, kind: kind, in: tab)
+        }
         let title = axis == .sideBySide ? "SPLIT RIGHT" : "SPLIT DOWN"
         let icon: Icon = project.repository.isGit ? .branch : .folder
         let menu = PopupMenu(

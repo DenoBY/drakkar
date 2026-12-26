@@ -74,14 +74,18 @@ package struct SettingsAppActions {
     /// Plays a notification sound once, as Settings › Notifications does when one is picked.
     package var playSound: (NotificationSound) -> Void
 
+    var remedy: (AgentRemedy, AgentKind) -> Void
+
     package init(
         installInTerminal: @escaping (String) -> String?,
         showInstallPane: @escaping () -> Void,
-        playSound: @escaping (NotificationSound) -> Void
+        playSound: @escaping (NotificationSound) -> Void,
+        remedy: @escaping (AgentRemedy, AgentKind) -> Void
     ) {
         self.installInTerminal = installInTerminal
         self.showInstallPane = showInstallPane
         self.playSound = playSound
+        self.remedy = remedy
     }
 }
 
@@ -136,7 +140,7 @@ package final class SettingsModel {
     /// The search over the shortcuts by pressing them.
     private(set) var keySearch = KeySearch()
     /// Where each agent's program is, once looked up.
-    private(set) var programs: [AgentKind: AgentCheck] = [:]
+    var programs: [AgentKind: AgentCheck] { app.agentPrograms.checks }
 
     @ObservationIgnored let app: AppStore
     @ObservationIgnored let updates: AppUpdates
@@ -224,13 +228,17 @@ package final class SettingsModel {
 
     /// Looks up the agents' programs again, for the Agents page.
     func checkAgents() {
-        for agent in AgentKind.offered {
-            Task {
-                let check = await app.locateAgent(agent)
-                programs[agent] = check
-            }
-        }
+        Task { await app.agentPrograms.refresh(.full) }
     }
+
+    func pickMainAgent(_ agent: AgentKind) {
+        update { $0.chosenMainAgent = agent }
+        Task { await app.agentPrograms.check(agent, .full) }
+    }
+
+    var hasOpenProject: Bool { app.appWindows.projects.contains { !$0.tabStore.isServerPlace } }
+
+    func run(_ remedy: AgentRemedy, of agent: AgentKind) { actions.remedy(remedy, agent) }
 
     /// Shows or hides a part of the agents' usage in the window.
     func toggle(_ part: StatusBarPart) {
@@ -245,8 +253,7 @@ package final class SettingsModel {
             app.appSettings.saveSoon(updated)
         }
         Task {
-            if let path { await app.useAgent(agent, at: path) }
-            programs[agent] = await app.locateAgent(agent)
+            if let path { await app.useAgent(agent, at: path) } else { await app.retryUnready(agent) }
         }
     }
 

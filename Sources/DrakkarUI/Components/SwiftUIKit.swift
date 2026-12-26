@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import SwiftUI
 
 /// The button of Settings, Workspace settings and the machine screens: ``ChromeButton`` drawn in SwiftUI, on its
@@ -642,8 +643,7 @@ extension KitEmptyState where Actions == EmptyView {
 struct SettingsSegment: Identifiable {
     var id: String
     var label: String
-    var mark: String?
-    var markColor: RGBA = Theme.Color.textMuted
+    var agent: AgentKind?
     /// False greys the label out and ignores clicks, such as Hand to a role in a flow without roles.
     var isEnabled = true
     /// What the choice means, shown on hover.
@@ -681,8 +681,8 @@ struct KitSegmented: View {
                     if option.isEnabled { pick(option.id) }
                 } label: {
                     HStack(spacing: DesignTokens.Space.s6) {
-                        if let mark = option.mark {
-                            Text(mark).foregroundStyle(option.markColor.color)
+                        if let agent = option.agent {
+                            Text.agentMark(agent, font: fonts.nsFont(label)).accessibilityHidden(true)
                         }
                         // A segment is as wide as its label: cut off, the choices cannot be told apart.
                         Text(option.label)

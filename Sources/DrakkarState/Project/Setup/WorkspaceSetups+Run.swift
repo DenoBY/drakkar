@@ -376,7 +376,7 @@ extension WorkspaceSetups {
         workspace?.ownProgram ?? mainAgent
     }
 
-    private var mainAgent: AgentKind { (app?.settings ?? Settings()).mainAgent }
+    private var mainAgent: AgentKind { (app?.settings ?? Settings()).mainAgent(onServer: model.isServerPlace) }
 
     /// Runs the setup again in a workspace already marked as running it (``markRunning(at:)``), as
     /// ``startSetupAgain(in:)`` does once it marked it; with `asksApproval` false, as a project of a workspace

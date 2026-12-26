@@ -172,6 +172,22 @@
             await team.host.engine.isolated { $0.work.waits.count.children.first?.child.name ?? "" }
         }
 
+        @Test("A text of the window reaches Codex in the middle of its turn; a refused one is not told as taken")
+        func handed() async throws {
+            let codex = AgentUnderTest.codex()
+            let team = try await team(Pair(creator: codex, helper: codex))
+            let already = team.inbox.texts(of: "creator")
+            func hand(_ text: String, to pane: String) async throws -> Bool {
+                try await team.client.call(.agentHand, AgentHandParams(agentID: pane, text: text)).isTaken
+            }
+            #expect(try await hand("Two notes", to: "creator"))
+            #expect(team.inbox.texts(of: "creator") == already + ["Two notes"])
+            team.inbox.refuse(true)
+            #expect(try await !hand("Three notes", to: "creator"))
+            #expect(try await !hand("Nobody", to: "closed-pane"))
+            await team.client.disconnect()
+        }
+
         @Test("A helper asks, its creator wakes and answers, the helper wakes and finishes", arguments: Pair.withCodex)
         func talk(_ pair: Pair) async throws {
             let team = try await team(pair)

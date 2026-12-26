@@ -5,13 +5,6 @@ import DrakkarModel
 #else
     import Foundation
 #endif
-#if canImport(Darwin)
-    import Darwin
-#elseif canImport(Glibc)
-    import Glibc
-#elseif canImport(Musl)
-    import Musl
-#endif
 
 /// The folders Claude Code has worked in on the host, from the transcript folders of its `projects`.
 ///
@@ -28,12 +21,9 @@ package struct ClaudeProjects: Sendable {
         self.home = home
     }
 
-    /// Folders that still exist, most recently active first.
-    ///
-    /// - Parameter worktreesRoot: The configured root of workspaces; copies under it are not projects either.
-    /// - Returns: The projects, most recently active first.
+    /// The working directory of each transcript folder; two can name the same one (a symlinked path, an old name).
     @concurrent
-    package func projects(worktreesRoot: URL?) async -> [AgentProject] {
+    package func folders() async -> [AgentProject] {
         let names: [String]
         do {
             names = try FileManager.default.contentsOfDirectory(atPath: home.projects.path(percentEncoded: false))
@@ -41,40 +31,19 @@ package struct ClaudeProjects: Sendable {
             // No projects folder yet: Claude Code was never used here.
             return []
         }
-        let workspaces = WorkspaceFolders(worktreesRoot: worktreesRoot)
-        // Two transcript folders can name the same directory (a symlinked path, an old name).
-        var found: [String: AgentProject] = [:]
-        for name in names where !name.hasPrefix(".") {
-            let folder = home.projects.appending(path: name, directoryHint: .isDirectory)
-            guard let project = Self.project(in: folder, outside: workspaces) else { continue }
-            let key = PathKey.standard(project.folder)
-            if let known = found[key] {
-                found[key] = AgentProject(
-                    folder: known.folder,
-                    sessions: known.sessions + project.sessions,
-                    lastActivity: max(known.lastActivity, project.lastActivity)
-                )
-            } else {
-                found[key] = project
-            }
+        return names.filter { !$0.hasPrefix(".") }.compactMap {
+            Self.project(in: home.projects.appending(path: $0, directoryHint: .isDirectory))
         }
-        return found.values.sorted { $0.lastActivity > $1.lastActivity }
     }
 
-    private static func project(in folder: URL, outside workspaces: WorkspaceFolders) -> AgentProject? {
+    private static func project(in folder: URL) -> AgentProject? {
         let transcripts = ClaudeSessions.transcripts(in: folder)
             .filter { !$0.url.lastPathComponent.hasPrefix(".") }
             .sorted { $0.modified > $1.modified }
-        guard let newest = transcripts.first else { return nil }
-        for stamp in transcripts.prefix(attempts) {
-            guard let cwd = workingDirectory(of: stamp) else { continue }
-            let path = cwd.path(percentEncoded: false)
-            if workspaces.hold(path) { return nil }
-            var info = stat()
-            guard stat(path, &info) == 0, info.st_mode & S_IFMT == S_IFDIR else { return nil }
-            return AgentProject(folder: cwd, sessions: transcripts.count, lastActivity: newest.modified)
-        }
-        return nil
+        guard let newest = transcripts.first,
+            let cwd = transcripts.prefix(attempts).lazy.compactMap(workingDirectory(of:)).first
+        else { return nil }
+        return AgentProject(folder: cwd, agent: .claude, sessions: transcripts.count, lastActivity: newest.modified)
     }
 
     private static func workingDirectory(of stamp: ClaudeSessions.FileStamp) -> URL? {

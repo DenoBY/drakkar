@@ -80,9 +80,13 @@ struct CodexParts: AgentParts {
     var moveAgent: (@Sendable (_ configuredPath: String?, _ proxy: AgentProxy?) -> any MoveAgent)? { nil }
 
     private static func locator(standIn: URL?) -> any AgentLocator {
+        let real = LoginShellAgentLocator.codex(runner: SystemProcessRunner())
         #if DEBUG
-            if let standIn { return HarnessLocator(program: standIn, command: "codex") }
+            if let standIn {
+                return LoginShellAgentLocator.isExecutableFile(standIn.path(percentEncoded: false))
+                    ? HarnessLocator(program: standIn, command: "codex", asked: real) : MissingAgent(command: "codex")
+            }
         #endif
-        return LoginShellAgentLocator.codex(runner: SystemProcessRunner())
+        return real
     }
 }

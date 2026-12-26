@@ -216,6 +216,7 @@ package enum WorkspaceCreationWords {
             switch reason {
             case .notInstalled: "\(agent.productName) is not installed on this machine"
             case .notSignedIn: "\(agent.productName) is not signed in on this machine (`\(agent.signInCommand)`)"
+            case .tooOld: "\(agent.productName) on this machine is too old for Drakkar (`\(agent.updateCommand)`)"
             }
         return "\(why), so no workspace was created. Tell the user, or omit agent to give the tasks to your own."
     }

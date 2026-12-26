@@ -1064,8 +1064,12 @@ struct HarnessLocator: AgentLocator {
     let lookupDescription: String
     let program: URL
 
-    init(program: URL, command: String) {
+    /// Asks the program for its version and sign-in, for a stand-in that answers as the real one does.
+    let asked: (any AgentLocator)?
+
+    init(program: URL, command: String, asked: (any AgentLocator)? = nil) {
         self.program = program
+        self.asked = asked
         lookupDescription = LoginShellAgentLocator.lookupDescription(of: command)
     }
 
@@ -1082,6 +1086,10 @@ struct HarnessLocator: AgentLocator {
         // of site-shots and promo (ReplayClaude).
         return .found(configuredPath.map { URL(filePath: $0) } ?? program)
     }
+
+    func version(of program: URL) async -> String? { await asked?.version(of: program) }
+
+    func isSignedIn(_ program: URL) async -> Bool? { await asked?.isSignedIn(program) }
 
     func forget() async {}
 }

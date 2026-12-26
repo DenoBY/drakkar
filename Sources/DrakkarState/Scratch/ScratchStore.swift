@@ -84,7 +84,7 @@ package final class ScratchStore {
     // MARK: - Reading
 
     package var keymap: [String: String] { app?.settings.keymap ?? [:] }
-    package var mainAgent: AgentKind { (app?.settings ?? Settings()).mainAgent }
+    package var mainAgent: AgentKind { (app?.settings ?? Settings()).mainAgent(for: .scratch) }
 
     package var panes: [PaneModel] { tabs.compactMap(\.pane) }
 

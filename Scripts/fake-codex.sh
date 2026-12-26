@@ -4,6 +4,9 @@
 #
 # `--version` prints FAKE_CODEX_VERSION, by default 0.180.0; a set but empty one prints nothing and fails.
 #
+# `login status` exits with 1 while FAKE_CODEX_SIGNED_OUT is set; `account/read` then needs an OpenAI account.
+# With FAKE_CODEX_REFUSES_HOOKS set no hook is trusted, whatever hashes it gets.
+#
 # `[-c k=v]... app-server` speaks JSON-RPC on stdin and stdout, one message a line, until stdin ends:
 # `initialize`, `hooks/list` with codex's own hashes, and the other requests below.
 #

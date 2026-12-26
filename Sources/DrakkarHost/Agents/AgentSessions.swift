@@ -11,18 +11,19 @@ import DrakkarProtocol
 package struct AgentSessions: Sendable {
     /// The transcripts, the running processes and the renames.
     let store: any SessionStore
-    /// The folders the agent worked in, newest first; copies under the configured root of workspaces left out.
-    let projects: @Sendable (_ worktreesRoot: URL?) async -> [AgentProject]
+    /// Every folder the agent keeps sessions of, gone ones and copies of repositories too, in no order; one may come
+    /// more than once.
+    let folders: @Sendable () async -> [AgentProject]
     /// Moves the sessions of a workspace that moves to another machine.
     let mover: any AgentSessionMoving
 
     package init(
         store: any SessionStore,
-        projects: @escaping @Sendable (_ worktreesRoot: URL?) async -> [AgentProject],
+        folders: @escaping @Sendable () async -> [AgentProject],
         mover: any AgentSessionMoving
     ) {
         self.store = store
-        self.projects = projects
+        self.folders = folders
         self.mover = mover
     }
 }

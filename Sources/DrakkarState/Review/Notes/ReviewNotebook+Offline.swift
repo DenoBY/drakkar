@@ -156,7 +156,7 @@ extension ReviewNotebook {
         let waiting = waitingNotes.remove(at: index)
         let sent: Bool
         if let agent, attached, let markdown = ReviewMarkdown.render(waiting.notes) {
-            sent = deliver(markdown, to: copy, agent: agent, activating: false)
+            sent = await deliver(markdown, to: copy, agent: agent, activating: false)
         } else {
             sent = false
             if agent == nil { refuseNotRunning(in: copy) } else { refuseNotReady(in: copy) }

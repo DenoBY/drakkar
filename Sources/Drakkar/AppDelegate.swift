@@ -369,7 +369,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         SettingsAppActions(
             installInTerminal: { [weak coordinator] command in coordinator?.installInTerminal(command) },
             showInstallPane: { [weak coordinator] in coordinator?.showInstallPane() },
-            playSound: environment.playSound { [sounds] in sounds.play($0) }
+            playSound: environment.playSound { [sounds] in sounds.play($0) },
+            remedy: { [weak coordinator] remedy, agent in coordinator?.run(remedy, of: agent) }
         )
     }
 
@@ -410,6 +411,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             requestedFolders = []
             if !folders.isEmpty { await openRequested(folders, in: store) }
             if environment.checksForUpdates { updates.start() }
+            // A first run that went straight to a project showed no Welcome, which looks for the sessions.
+            if store.agentPrograms.awaitsMainAgent { await coordinator?.welcome?.refresh() }
         }
     }
 
@@ -655,6 +658,8 @@ extension AppDelegate: AppPerformer {
             screens?.openSettings(page: SettingsPage.flows.rawValue, flow: (flow, line))
         case .installInTerminal(let project, let command):
             coordinator?.installInTerminal(command, in: project)
+        case .remedy(let remedy, let agent):
+            coordinator?.run(remedy, of: agent)
         }
     }
 }

@@ -36,7 +36,7 @@ struct CodexSessionsTests {
             of: AgentSession(agent: .codex, id: Fixture.id("a")),
             in: fixture.project
         )
-        async let projects = fixture.sessions.projects(worktreesRoot: nil)
+        async let projects = fixture.sessions.workedFolders()
         #expect(await listed.count == 1)
         #expect(await title?.text == "Prompt a")
         #expect(await projects.map(\.sessions) == [1])
@@ -85,17 +85,17 @@ struct CodexSessionsTests {
         #expect(await lists.next()?.count == 2)
     }
 
-    @Test("Folders are counted without workspaces and folders that are gone")
-    func projects() async throws {
+    @Test("Folders are counted with their sessions and the newest date")
+    func folders() async throws {
         let fixture = try Fixture()
         try fixture.add("a", in: fixture.project, updated: 10)
         try fixture.add("b", in: fixture.project, updated: 20)
         try fixture.add("c", in: fixture.workspaces.appending(path: "ws-1"), updated: 30)
-        try fixture.add("d", in: fixture.folder.url.appending(path: "gone"), updated: 40, makesFolder: false)
-        let projects = await fixture.sessions.projects(worktreesRoot: fixture.workspaces)
-        #expect(projects.map { $0.folder.lastPathComponent } == ["shop"])
-        #expect(projects.map(\.sessions) == [2])
-        #expect(projects.first?.lastActivity == Date(timeIntervalSince1970: 20))
+        let folders = await fixture.sessions.workedFolders().sorted { $0.sessions > $1.sessions }
+        #expect(folders.map { $0.folder.lastPathComponent } == ["shop", "ws-1"])
+        #expect(folders.map(\.sessions) == [2, 1])
+        #expect(folders.first?.lastActivity == Date(timeIntervalSince1970: 20))
+        #expect(folders.flatMap(\.work).allSatisfy { $0.agent == .codex })
     }
 
     @Test("Without Codex there are no sessions, and one that is opened says why")
@@ -165,10 +165,9 @@ private struct Fixture {
         in cwd: URL,
         updated: Int,
         prompt: String? = nil,
-        answer: String? = nil,
-        makesFolder: Bool = true
+        answer: String? = nil
     ) throws -> URL {
-        if makesFolder { try FileManager.default.createDirectory(at: cwd, withIntermediateDirectories: true) }
+        try FileManager.default.createDirectory(at: cwd, withIntermediateDirectories: true)
         let id = Self.id(name)
         let path = "codex/sessions/2026/12/26/rollout-2026-12-26T09-00-00-\(id).jsonl"
         let file = folder.url.appending(path: path, directoryHint: .notDirectory)

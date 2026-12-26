@@ -3,9 +3,9 @@ import DrakkarTestSupport
 import Foundation
 import Testing
 
-@Test("Claude is the only agent offered and the default one; a shell is no agent and has no install guide")
+@Test("Claude and Codex are offered, Claude the default one; a shell is no agent and has no install guide")
 func agentKinds() {
-    #expect(AgentKind.offered == [.claude])
+    #expect(AgentKind.offered == [.claude, .codex])
     #expect(AgentKind.defaultAgent == .claude)
     #expect(AgentKind.impliedAgent == .claude)
     #expect(AgentKind.claude.isAgent)

@@ -21,7 +21,7 @@ enum CodexSessionsScenario {
             "a worktree Codex adds beside the repository stands under its tab; Codex's session is listed under ⌘2 with "
             + "its branchless row, opens as a transcript with its command, takes a new name and goes on in a tab; the "
             + "help with setup starts the main agent, Codex, with its request sent",
-        triedAgents: [.codex]
+        otherAgents: [.codex]
     ) { s in
         let repo = try await s.prepare("Make shop") { try await s.disk.makeGitRepository("shop") }
         let window = try await s.openProject(repo)

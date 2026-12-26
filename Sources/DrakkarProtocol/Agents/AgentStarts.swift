@@ -177,3 +177,26 @@ extension RPCMethod where Params == AgentSetupStopParams, Result == Empty {
     /// ends as a stopped setup does, with ``HostEventBody/setupEnded``.
     package static var agentSetupStop: Self { Self("agent.setupStop", changesState: true) }
 }
+
+package struct AgentHandParams: Codable, Hashable, Sendable {
+    package var agentID: String
+    package var text: String
+
+    package init(agentID: String, text: String) {
+        self.agentID = agentID
+        self.text = text
+    }
+}
+
+package struct AgentHandAnswer: Codable, Hashable, Sendable {
+    package var isTaken: Bool
+
+    package init(isTaken: Bool) {
+        self.isTaken = isTaken
+    }
+}
+
+extension RPCMethod where Params == AgentHandParams, Result == AgentHandAnswer {
+    /// Hands an agent a text its own way, for one that takes none typed (``AgentDefinition/takesTypedText``).
+    package static var agentHand: Self { Self("agent.hand", changesState: true) }
+}

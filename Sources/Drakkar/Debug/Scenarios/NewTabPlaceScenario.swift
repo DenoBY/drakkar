@@ -16,8 +16,9 @@ enum NewTabPlaceScenario {
         ).adding(Scenarios.tabs, Scenarios.newWorkspace),
         summary:
             "With claude of a new workspace in front, ⌘T shows IN WORKSPACE over Claude 1 and Shell 2, then IN YOUR "
-            + "BRANCH over 3 and 4; ↵ opens a shell in the workspace, File › New Shell Tab one right after the tab in "
-            + "front, Shell 4 one on your branch; ⇧⌘T brings a closed tab of the workspace back to its place"
+            + "BRANCH over 3 and 4; Shell 2 opens a shell in the workspace, File › New Shell Tab one right after the "
+            + "tab in front, Shell 4 one on your branch; ⇧⌘T brings a closed tab of the workspace back to its place; "
+            + "↵ with claude in front opens another claude in the workspace"
     ) { s in
         let repo = try await s.prepare("Make shop") { try await s.disk.makeGitRepository("shop") }
         let window = try await s.openProject(repo)
@@ -48,8 +49,8 @@ enum NewTabPlaceScenario {
             )
         }
         await s.shot("menu", of: window)
-        let second = try await opensShell("Press ↵: a shell in the workspace", in: project, s: s) {
-            s.user.pressInFocus("\r", [], in: window)
+        let second = try await opensShell("Press 2: a shell in the workspace", in: project, s: s) {
+            s.user.pressInFocus("2", [], in: window)
         }
         try requireOrder([onMain, claude, second], in: project)
         try s.check(second.workspacePath == workspace.path, "the shell in the workspace", got: "another copy")
@@ -82,6 +83,26 @@ enum NewTabPlaceScenario {
         }
         try requireOrder([onMain, onBranch, claude, reopened, second], in: project)
         try s.check(onBranch.workspacePath == project.main.path, "the shell on main", got: "another copy")
+
+        try await s.step("Press ⇧⌘] (Next Tab)") {
+            try s.user.press("}", .command, in: window)
+        } expect: {
+            try s.check(project.activeTab === claude, "claude in front", got: "another tab")
+            let terminal = s.app.pool.existingTerminal(for: pane.id)
+            let isShown = terminal.map { $0.window != nil && !$0.isHiddenOrHasHiddenAncestor } == true
+            try s.check(isShown, "claude's terminal on screen", got: "hidden")
+            try s.check(window.firstResponder === terminal, "the keyboard in claude", got: "elsewhere")
+        }
+        try await openMenu(in: window, s: s) {}
+        let before = Set(project.openTabs.map(\.id))
+        try await s.step("Press ↵: claude in the workspace", within: .seconds(30)) {
+            s.user.pressInFocus("\r", [], in: window)
+        } expect: {
+            let tab = try s.found(project.activeTab, "a tab in front")
+            try s.check(!before.contains(tab.id), "a new tab in front", got: project.tabState.title(of: tab))
+            try s.check(tab.primaryKind == .claude, "a claude tab", got: "a \(tab.primaryKind) tab")
+            try s.check(tab.workspacePath == workspace.path, "claude in the workspace", got: "another copy")
+        }
     }
 
     private static func openMenu(
@@ -93,6 +114,11 @@ enum NewTabPlaceScenario {
             try s.user.press("t", .command, in: window)
         } expect: {
             _ = try s.ui.menuItem("Shell", in: window)
+            try s.check(
+                window.firstResponder is PopupMenu,
+                "the menu with the keyboard",
+                got: window.firstResponder.map { "\(type(of: $0))" } ?? "nothing"
+            )
             try expect()
         }
     }

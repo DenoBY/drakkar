@@ -51,7 +51,8 @@ extension WorkspacesSidebar {
         menuView.show(in: window, anchor: nil, placement: .at(point)) { [weak row] in row?.isMenuOpen = false }
     }
 
-    /// Resume of the past session when there is one, then the New items: a tab of each agent, then a shell.
+    /// Resume of the past session when there is one, then the New items: a tab of each agent, the main one first, then
+    /// a shell.
     private static func rowMenuEntries(
         workspace: WorkspaceModel,
         project: ProjectStore,
@@ -71,7 +72,7 @@ extension WorkspacesSidebar {
                 project?.tabState.resume(session, in: workspace)
             }
         }
-        for kind in AgentKind.offered + [.shell] {
+        for kind in project.agentChoices + [.shell] {
             add("New \(kind.displayName) tab", kind) { [weak project, weak workspace] in
                 guard let workspace else { return }
                 project?.tabState.openNewTab(kind, in: workspace)

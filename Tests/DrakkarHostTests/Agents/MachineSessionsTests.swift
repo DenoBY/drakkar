@@ -56,6 +56,36 @@
             #expect(await machine.title(of: AgentSession(agent: .fake, id: "c"), in: folder) == nil)
         }
 
+        @Test("A folder two agents worked in is one project that knows whose sessions are whose")
+        func projects() async throws {
+            let shop = try TempFolder()
+            func worked(_ agent: AgentKind, _ sessions: Int, at time: Double) -> AgentSessions {
+                let project = AgentProject(
+                    folder: shop.url,
+                    agent: agent,
+                    sessions: sessions,
+                    lastActivity: Date(timeIntervalSince1970: time)
+                )
+                return AgentSessions(
+                    store: self.sessions([]).store,
+                    folders: { [project] },
+                    mover: self.sessions([]).mover
+                )
+            }
+            let machine = MachineSessions([(.fake, worked(.fake, 3, at: 20)), (.claude, worked(.claude, 12, at: 10))])
+            let found = await machine.projects(worktreesRoot: nil)
+            #expect(found.count == 1)
+            let project = try #require(found.first)
+            #expect(project.work.map(\.agent) == [.claude, .fake])
+            #expect(project.work.map(\.sessions) == [12, 3])
+            #expect(project.sessions == 15)
+            #expect(project.lastActivity == Date(timeIntervalSince1970: 20))
+            #expect(project.only([.claude])?.sessions == 12)
+            #expect(project.only([.codex]) == nil)
+            #expect(await machine.agents(in: [shop.url.deletingLastPathComponent()]) == [.claude, .fake])
+            #expect(await machine.agents(in: [folder]).isEmpty)
+        }
+
         @Test("A transcript of an agent the machine does not run is refused, not looked for among another's")
         func unknownAgent() async {
             let machine = MachineSessions([(.claude, sessions([]))])

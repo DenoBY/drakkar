@@ -459,7 +459,7 @@ package final class ProjectStore: Identifiable {
         var parts: [String] = []
         // A finished agent's word gives way to "merged", as on a row of one tab.
         if !agents.isEmpty, !workspace.isMerged || status.isBusy {
-            let starting = status == .working && agents.contains { $0.isStarting && $0.launch.agentMissing == nil }
+            let starting = status == .working && agents.contains { $0.isStarting && $0.launch.unready == nil }
             // The red word is the one of the agent that set it, such as "not started" for a refused terminal.
             let failed = status.isFailure ? agents.first { $0.displayStatus.isFailure } : nil
             parts.append(starting ? "starting" : failed?.statusWord ?? status.word)

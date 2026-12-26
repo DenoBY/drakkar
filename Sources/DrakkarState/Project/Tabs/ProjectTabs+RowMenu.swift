@@ -41,7 +41,7 @@ extension ProjectTabs {
         workspace.ownAgent ?? mainAgent
     }
 
-    var mainAgent: AgentKind { (app?.settings ?? Settings()).mainAgent }
+    var mainAgent: AgentKind { (app?.settings ?? Settings()).mainAgent(onServer: model.isServerPlace) }
 
     /// Opens the past `session` of `workspace` (the row menu's Resume item), this place shown.
     package func resume(_ session: AgentSession, in workspace: WorkspaceModel) {

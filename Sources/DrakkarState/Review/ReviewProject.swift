@@ -51,7 +51,8 @@ protocol ReviewStoreProject: ReviewedProject, ReviewedRepository {
     func groupMembers(of workspace: WorkspaceModel) -> [GroupMember]
     func post(_ content: NoticeContent, category: NoticeCategory?)
     func nestedWorktrees(in copy: URL) -> [String]
-    func type(_ text: String, into pane: PaneModel, through center: ReviewCenter?) -> Bool
+    /// Hands `text` of Drakkar's to the agent in `pane` as a message of its own; false when it did not take it.
+    func tell(_ text: String, to pane: PaneModel, through center: ReviewCenter?) async -> Bool
     var reviewAgentFiles: any ReviewSyncedFiles { get }
     var reviewTabs: any ReviewTabs { get }
     var windowMode: any ReviewWindowMode { get }
@@ -76,8 +77,8 @@ extension ProjectStore: ReviewStoreProject {
 
     func nestedWorktrees(in copy: URL) -> [String] { watch.nested(in: copy) }
 
-    func type(_ text: String, into pane: PaneModel, through center: ReviewCenter?) -> Bool {
-        center?.delegate?.sendToAgent(text, in: pane, of: self) == true
+    func tell(_ text: String, to pane: PaneModel, through center: ReviewCenter?) async -> Bool {
+        await give(text, to: pane) { center?.delegate?.sendToAgent(text, in: pane, of: self) == true }
     }
 
     func reviewedRepository(of place: CopyProject) -> (any ReviewedRepository)? { store(of: place) }

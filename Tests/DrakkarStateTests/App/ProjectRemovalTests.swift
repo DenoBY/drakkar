@@ -122,6 +122,25 @@ struct ProjectRemovalTests {
         #expect(store.knownProjects.all == [original])
     }
 
+    @Test("The dialog names the session folders of every agent with sessions in the project, and none without any")
+    func sessionsNote() {
+        var facts = ProjectTrashFacts(root: folder("/p/a"), name: "a", home: .homeDirectory)
+        #expect(facts.sessionsNote == nil)
+        facts.sessionAgents = [.claude]
+        #expect(facts.sessionsNote == "Claude Code’s sessions stay in ~/.claude/projects.")
+        facts.sessionAgents = [.claude, .codex]
+        #expect(
+            facts.sessionsNote == "Sessions stay in ~/.claude/projects (Claude Code) and ~/.codex/sessions (Codex)."
+        )
+        facts.server = "dev-1"
+        #expect(
+            facts.sessionsNote
+                == "Sessions on dev-1 stay in its ~/.claude/projects (Claude Code) and ~/.codex/sessions (Codex)."
+        )
+        facts.sessionAgents = [.claude]
+        #expect(facts.sessionsNote == "Claude Code’s sessions on dev-1 stay in its ~/.claude/projects.")
+    }
+
     @Test("A purge shows in the corner while it runs and leaves it at its end, which the hook hears")
     func purgeActivity() async throws {
         let harness = Harness()
@@ -291,6 +310,7 @@ struct ProjectRemovalTests {
         let read = try #require(await app.projectTrash.projectTrashFacts(of: repo))
         #expect(read.workspaces.count == 2)
         #expect(read.unread.isEmpty)
+        #expect(read.sessionAgents.isEmpty)
         try "gitdir: /nowhere/.git/worktrees/gone\n".write(
             to: broken.path.appending(path: ".git", directoryHint: .notDirectory),
             atomically: true,

@@ -99,6 +99,7 @@ struct AgentProxyStoreTests {
         let machines: MachineStore
         let store: AgentProxyStore
         let host: LocalHost
+        let agentsBehindMacProxy: [AgentKind] = [.claude]
         private(set) var saved: [MacProxySetting] = []
         private(set) var macChanges = 0
         private(set) var serverChanges: [String] = []
@@ -125,7 +126,7 @@ struct AgentProxyStoreTests {
                 services: AgentProxyServices(
                     keychain: held,
                     settings: [.claude: .claude(ClaudeFolders(root: folder.url))],
-                    check: { proxy in
+                    check: { proxy, _ in
                         checked.list.withLock { $0.append(proxy) }
                         return .reached(host: "api.anthropic.com", milliseconds: 1, throughProxy: proxy != nil)
                     },
