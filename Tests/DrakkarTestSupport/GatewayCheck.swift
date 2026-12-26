@@ -181,7 +181,7 @@ package struct GatewayCheck: Sendable, CustomTestStringConvertible {
         #expect(await bench.call("echo", as: .agent(.project(site + "/"), kind: .claude)) == answer)
         let record = try #require(bench.stand.journal.records()["srv"])
         #expect(record.failure == nil)
-        #expect(record.caller == "\(AgentKind.claude.name) in site")
+        #expect(record.caller == "\(AgentKind.claude.displayName) in site")
         await bench.gateway.stopAll()
     }
 

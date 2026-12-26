@@ -29,7 +29,8 @@ struct GroupFinishTests {
         change: [String: String] = ["api": "api\n", "web": "web\n"],
         rootFiles: [String: String] = [:],
         rootSync: [String]? = nil,
-        serviceRunner: (any ProcessRunner)? = nil
+        serviceRunner: (any ProcessRunner)? = nil,
+        launchesAgents: Bool = false
     ) async throws -> Setup {
         // A runner that steps in reaches the git of this Mac's host too, which merges.
         let disk = try await DiskWorkspaces(
@@ -37,6 +38,7 @@ struct GroupFinishTests {
             serviceRunner: serviceRunner,
             gitThroughHost: serviceRunner != nil
         )
+        if launchesAgents { await disk.app.start(launchDirectory: nil) }
         for (path, text) in rootFiles { try disk.write(path, text, in: disk.repo("ivroshe")) }
         let root = await disk.open(disk.repo("ivroshe"))
         if let rootSync { root.updatePreferences { $0.syncPaths = rootSync } }
@@ -448,14 +450,15 @@ struct GroupFinishTests {
 
     @Test("A merge whose main checkout has uncommitted changes is refused while main's agent works; nothing goes in")
     func refusedWhileMainAgentWorks() async throws {
-        let setup = try await setup()
+        let setup = try await setup(launchesAgents: true)
         let disk = setup.disk
         try disk.write("notes.txt", "agent's draft\n", in: setup.api)
         let main = try #require(setup.root.tabState.newTab(.claude).agentPane)
+        #expect(await eventually { main.command != nil })
         let apiBefore = try await head(setup.api, disk)
         let webBefore = try await head(setup.web, disk)
         await refresh(setup.root)
-        disk.app.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: "main", agentID: main.agentID))
+        disk.app.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: main.hookSession, agentID: main.agentID))
         #expect(main.displayStatus.isBusy, "\(main.displayStatus)")
 
         let own = try #require(setup.root.tabs(for: setup.model).first?.orderedPanes.first)
