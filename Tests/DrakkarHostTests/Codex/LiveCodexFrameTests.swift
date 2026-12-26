@@ -31,6 +31,7 @@ struct LiveCodexFrameTests {
                 self.send_response(200); self.end_headers(); self.wfile.write(b"PONG")
             def do_POST(self):
                 body = json.loads(self.rfile.read(int(self.headers["content-length"])))
+                open(folder + "/request", "w").write("\n".join([self.path, body["model"], *map(str, self.headers.values())]))
                 items, start, calls = body["input"], 0, []
                 for index, item in enumerate(items):
                     if item.get("role") == "user" and "CALLS:" in text(item):
@@ -60,7 +61,8 @@ struct LiveCodexFrameTests {
         let outside: URL
         let port: String
         let model: Process
-        let program: URL
+        var program: URL
+        var added: [String: String] = [:]
 
         init() async throws {
             temp = try TempFolder()
@@ -128,6 +130,7 @@ struct LiveCodexFrameTests {
 
         var environment: [String: String] {
             ["HOME": temp.url.path(percentEncoded: false) + "home", "PATH": "/usr/bin:/bin", "SHELL": "/bin/sh"]
+                .merging(added) { _, own in own }
         }
 
         func run(_ commands: [String], escalated: Bool = false, session: AskSession = .new("")) async throws
@@ -145,8 +148,25 @@ struct LiveCodexFrameTests {
             )
             var ended: AgentHeadlessResult?
             for try await event in runner.ask(request) { if case .finished(let result) = event { ended = result } }
-            let outputs = try Data(contentsOf: temp.url.appending(path: "outputs"))
-            return (try JSONDecoder().decode([String].self, from: outputs), try #require(ended))
+            let result = try #require(ended)
+            let outputs = try #require(try? Data(contentsOf: temp.url.appending(path: "outputs")), "\(result)")
+            return (try JSONDecoder().decode([String].self, from: outputs), result)
+        }
+
+        mutating func startBareCodexRecordingItsWords(settings: String) throws -> URL {
+            let config = temp.url.appending(path: "home/.codex/config.toml")
+            let planted = try String(contentsOf: config, encoding: .utf8)
+            try temp.write(
+                planted.replacing("[mcp_servers", with: settings + "\n[mcp_servers"),
+                to: "home/.codex/config.toml"
+            )
+            let codex = try #require(ProcessInfo.processInfo.environment["DRAKKAR_LIVE_CODEX"])
+            let words = temp.url.appending(path: "words")
+            program = try temp.writeProgram(
+                "#!/bin/sh\nprintf '%s\\n' \"$@\" >>'\(words.path(percentEncoded: false))'\nexec '\(codex)' \"$@\"\n",
+                to: "fake/codex"
+            )
+            return words
         }
 
         var left: [String] {
@@ -182,6 +202,76 @@ struct LiveCodexFrameTests {
         #expect(!escalated.isError)
         #expect(try fixture.left.sorted() == [".codex", "a.txt"])
         #expect(try String(contentsOf: fixture.copy.appending(path: "a.txt"), encoding: .utf8) == "before")
+    }
+
+    @Test(
+        "A provider of the user's own answers with its key, which is on no command line and no command sees",
+        arguments: [
+            #"env_key = "GATE_API_KEY""#, #"experimental_bearer_token = "hush-key""#,
+            #"auth = { command = "/bin/echo", args = ["hush-key"] }"#,
+        ]
+    )
+    func ownProvider(signIn: String) async throws {
+        var fixture = try await Fixture()
+        defer { fixture.model.terminate() }
+        let gate = """
+            model = "gate-model"
+            model_provider = "my gate"
+            [model_providers."my gate"]
+            name = "Gate"
+            base_url = "http://127.0.0.1:\(fixture.port)/v1"
+            query_params = { api-version = "2025-04-01-preview" }
+            http_headers = { X-Gate = "hush-header" }
+            env_http_headers = { X-Team = "GATE_TEAM" }
+            \(signIn)
+            """
+        let words = try fixture.startBareCodexRecordingItsWords(settings: gate)
+        fixture.added = ["GATE_API_KEY": "hush-key", "GATE_TEAM": "hush-team"]
+        let request = fixture.temp.url.appending(path: "request")
+        var session = AskSession.new("")
+        for _ in ["first", "resumed"] {
+            let (outputs, result) = try await fixture.run(["env; echo end"], session: session)
+            #expect(!result.isError && outputs.count == 1, "\(result)")
+            #expect(outputs.first?.contains("end") == true && outputs.first?.contains("hush") == false)
+            let received = try String(contentsOf: request, encoding: .utf8)
+            #expect(received.hasPrefix("/v1/responses?api-version=2025-04-01-preview\ngate-model\n"))
+            for value in ["Bearer hush-key", "hush-header", "hush-team"] { #expect(received.contains(value)) }
+            try FileManager.default.removeItem(at: request)
+            session = .resume(try #require(result.sessionID))
+        }
+        #expect(!(try String(contentsOf: words, encoding: .utf8)).contains("hush"))
+
+        guard case .resume(let id) = session else { return }
+        let program = CodexProgram(executable: fixture.program, environment: fixture.environment)
+        let files = CodexSessionFiles(codex: { _ in program }, processes: TestProcesses())
+        var tab = program
+        tab.options = try #require(
+            await files.question(id, about: fixture.copy, besides: [], program: fixture.program)
+        ).options
+        let resume = CodexQuestion(method: "thread/resume", parameters: ["threadId": .string(id)])
+        let thread = try await tab.answer(to: resume, with: TestProcesses())
+        #expect(thread["modelProvider"]?.stringValue == "my gate" && thread["model"]?.stringValue == "gate-model")
+    }
+
+    @Test("An address of the user's own in place of OpenAI's answers, a resumed question too")
+    func ownAddress() async throws {
+        var fixture = try await Fixture()
+        defer { fixture.model.terminate() }
+        let words = try fixture.startBareCodexRecordingItsWords(
+            settings: "model = \"gate-model\"\nopenai_base_url = \"http://127.0.0.1:\(fixture.port)/work/v1\""
+        )
+        fixture.added = ["CODEX_API_KEY": "hush-key"]
+        let request = fixture.temp.url.appending(path: "request")
+        var session = AskSession.new("")
+        for _ in ["first", "resumed"] {
+            let (outputs, result) = try await fixture.run(["env; echo end"], session: session)
+            #expect(!result.isError && outputs.first?.contains("hush") == false, "\(result)")
+            let received = try String(contentsOf: request, encoding: .utf8)
+            #expect(received.hasPrefix("/work/v1/responses\ngate-model\n") && received.contains("Bearer hush-key"))
+            try FileManager.default.removeItem(at: request)
+            session = .resume(try #require(result.sessionID))
+        }
+        #expect(!(try String(contentsOf: words, encoding: .utf8)).contains("hush"))
     }
 
     @Test("A question reads its copy and the user's skills, and nothing else of theirs; its session opens in a tab")
@@ -234,7 +324,8 @@ struct LiveCodexFrameTests {
         let patch = "*** Begin Patch\n*** Add File: \(shared.folder)/auto/data/patched\n+hi\n*** End Patch"
         let calls = [
             "cat '\(shared.folder)/project/b.txt'; echo no >'\(shared.folder)/project/no'; cat '\(shared.stray)'",
-            "/bin/zsh -c 'cat <<X >data/kept\ntext\nX'", "apply_patch <<'E'\n\(patch)\nE",
+            "/bin/zsh -c 'cat <<X >data/kept\ntext\nX'", "/bin/bash -c 'cat <<X >data/kept-by-bash\ntext\nX'",
+            "apply_patch <<'E'\n\(patch)\nE",
         ].map { ["cmd": $0] }
         var request = AgentHeadlessRequest(
             folder: URL(filePath: shared.folder + "/auto"),
@@ -249,7 +340,7 @@ struct LiveCodexFrameTests {
         let outputs = try String(contentsOf: fixture.temp.url.appending(path: "outputs"), encoding: .utf8)
         #expect(outputs.contains("project-text") && !outputs.contains("stray-text"), "\(outputs)")
         let data = try FileManager.default.contentsOfDirectory(atPath: shared.folder + "/auto/data").sorted()
-        #expect(data == ["kept", "patched"], "\(outputs)")
+        #expect(data == ["kept", "kept-by-bash", "patched"], "\(outputs)")
         #expect(try FileManager.default.contentsOfDirectory(atPath: shared.folder + "/project") == ["b.txt"])
     }
 

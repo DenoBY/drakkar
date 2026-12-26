@@ -26,7 +26,8 @@ package struct CodexSessionFiles: Sendable {
         }
         let installed = CodexInstallation(program: codex.executable.path(percentEncoded: false))
         let place = try HeadlessAgentRuns.place(of: session)
-        let usersServers = try await usersServers(of: codex, in: place.folder)
+        let config = try await config(of: codex, in: place.folder)
+        guard let usersServers = CodexUserServer.all(inConfig: config) else { throw Self.unread("") }
         let files = try CodexRunFiles(
             servers: session.mcpServers,
             tools: session.tools,
@@ -43,6 +44,7 @@ package struct CodexSessionFiles: Sendable {
             reachesNetwork: reachesNetwork,
             hiddenVariables: CodexHeadlessRunner.hiddenVariables(reachesNetwork: reachesNetwork)
                 + files.headerVariables + ["DRAKKAR_*"]
+                + CodexModelProvider.variables(namedIn: config["config"] ?? .null)
         )
         let taken = Set(usersServers.map(\.name))
         let servers = files.servers.reduce(into: [String: CodexRunServer]()) { named, server in
@@ -88,17 +90,12 @@ package struct CodexSessionFiles: Sendable {
         return free
     }
 
-    private func usersServers(of codex: CodexProgram, in folder: String) async throws(AgentHeadlessRefusal)
-        -> [CodexUserServer]
-    {
-        let answer: JSONValue
+    private func config(of codex: CodexProgram, in folder: String) async throws(AgentHeadlessRefusal) -> JSONValue {
         do throws(CodexQuestionError) {
-            answer = try await codex.answer(to: .config(in: folder), with: processes)
+            return try await codex.answer(to: .config(in: folder), with: processes)
         } catch {
             throw Self.unread(ErrorText.of(error))
         }
-        guard let servers = CodexUserServer.all(inConfig: answer) else { throw Self.unread("") }
-        return servers
     }
 
     private static func unread(_ reason: String) -> AgentHeadlessRefusal {

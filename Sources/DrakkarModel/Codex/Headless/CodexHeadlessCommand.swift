@@ -14,9 +14,11 @@ extension AgentHeadlessProgram {
 }
 
 package enum CodexHeadlessCommand {
-    package static func arguments(session: AskSession, frame: CodexRunFrame) throws(AgentHeadlessRefusal)
-        -> [String]
-    {
+    package static func arguments(
+        session: AskSession,
+        frame: CodexRunFrame,
+        provider: CodexModelProvider? = nil
+    ) throws(AgentHeadlessRefusal) -> [String] {
         let resumed: String? =
             switch session {
             case .new: nil
@@ -26,6 +28,7 @@ package enum CodexHeadlessCommand {
             resuming: resumed,
             options: frame.options
                 + common(webSearch: false, subagents: false)
+                + model(nil, of: provider)
                 + CodexConfig.option("developer_instructions", CodexConfig.text(askInstructions))
         )
     }
@@ -43,7 +46,8 @@ package enum CodexHeadlessCommand {
         for request: AgentHeadlessRequest,
         frame: CodexRunFrame,
         servers: [String: CodexRunServer],
-        skills: String?
+        skills: String?,
+        provider: CodexModelProvider? = nil
     ) throws(AgentHeadlessRefusal) -> [String] {
         var options = frame.options
         options += common(
@@ -53,7 +57,7 @@ package enum CodexHeadlessCommand {
         // Of the folder only the skills load, not an AGENTS.md there.
         options += CodexConfig.option("project_doc_max_bytes", "0")
         if let skills { options += CodexConfig.option("developer_instructions", CodexConfig.text(skills)) }
-        if let model = request.model { options += ["--model", try checked(model: model)] }
+        options += try model(request.model, of: provider)
         for (name, server) in servers.sorted(by: { $0.key < $1.key }) {
             options += CodexConfig.option("mcp_servers.\(name)", server.settings)
         }
@@ -85,6 +89,13 @@ package enum CodexHeadlessCommand {
                 "mcp_servers",
                 "{\((own + usersServers.map(\.turnedOff)).joined(separator: ","))}"
             )
+    }
+
+    private static func model(_ chosen: String?, of provider: CodexModelProvider?) throws(AgentHeadlessRefusal)
+        -> [String]
+    {
+        guard let model = chosen ?? provider?.model else { return provider?.options ?? [] }
+        return (provider?.options ?? []) + ["--model", try checked(model: model)]
     }
 
     private static func checked(model: String) throws(AgentHeadlessRefusal) -> String {
