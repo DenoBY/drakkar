@@ -82,8 +82,9 @@ enum ServerCodexScenario {
         try await s.step("Click Continue", within: .seconds(20)) {
             try s.user.press(try button("Continue", in: window, s: s))
         } expect: {
-            try s.check(s.ui.showsText("Sync my Claude instructions to the server", in: window), "Claude", got: "no")
-            try s.check(s.ui.showsText("Sync connections to the server", in: window), "connections", got: "no")
+            let shown = s.ui.accessibleElements(in: window).map(\.name).joined(separator: " | ")
+            try s.check(s.ui.showsText("Sync my Claude instructions to the server", in: window), "Claude", got: shown)
+            try s.check(s.ui.showsText("Sync connections to the server", in: window), "connections", got: shown)
             try s.check(try button("Continue", in: window, s: s).isEnabled, "Claude signed in", got: "not yet")
         }
         try await s.step("Click Continue: Codex's turn, which OpenAI refuses", within: .seconds(30)) {
@@ -257,14 +258,19 @@ enum ServerCodexScenario {
         s: ScenarioContext
     ) async throws {
         try await s.prepare("A workspace of this Mac with a tab of Codex") {
+            let shown = project.settings.snapshot()
+            project.settings.saveWorkspaceSettings(
+                setup: "touch setup-ran",
+                teardown: nil,
+                copy: shown.copy,
+                shown: shown
+            )
+            project.showPlace(project)
             await project.creations.newWorkspace(NewWorkspaceRequest(branchName: "cart", agent: .codex))
         }
-        let question = "Set up workspaces for sundial?"
         var made: WorkspaceModel?
         var ran: PaneModel?
-        try await s.step("Click Nothing to set up", within: .seconds(30)) {
-            let dialog = try s.ui.requireDialog(question, in: window)
-            try s.user.press(try s.ui.button("Nothing to set up", in: window, inside: dialog))
+        try await s.step("Look at its Codex", within: .seconds(30)) {
         } expect: {
             let workspace = try s.found(project.workspaces.first, "the new workspace")
             let pane = try s.found(project.tabs(for: workspace).first?.agentPane, "its agent")
@@ -283,8 +289,12 @@ enum ServerCodexScenario {
             try s.check(UIProbe.isOnScreen(row), "the \(workspace.name) row laid out", got: "not yet")
         }
         let session = try s.found(codex.sessionID, "its session")
-        try await s.step("Right-click \(workspace.name), Move to") {
+        try await s.step("Right-click \(workspace.name)") {
             try s.user.rightClick(try s.ui.workspaceRow(workspace.name, in: window))
+        } expect: {
+            _ = try s.ui.menuItem("Move to", in: window)
+        }
+        try await s.step("Click Move to") {
             try s.user.press(try s.ui.menuItem("Move to", in: window))
         } expect: {
             _ = try s.ui.menuItem(server.name, in: window)
