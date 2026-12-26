@@ -20,6 +20,7 @@ enum CodexAutomationsScenario {
     static let scenario = Scenario(
         block: .workspaces,
         covers: ScenarioPaths(
+            "Sources/DrakkarModel/Claude/Headless/ClaudeModelsQuestion.swift",
             "Sources/DrakkarModel/Codex/CodexContinuation.swift",
             "Sources/DrakkarModel/Codex/Headless/",
             "Sources/DrakkarHost/Codex/Headless/",
@@ -135,9 +136,9 @@ enum CodexAutomationsScenario {
 
     private static func switchAgents(_ run: InboxRun, settings: NSWindow, slug: String) async throws {
         let s = run.s
-        let lost = "Model set to Default: Sonnet is not a model of Codex."
+        let lost = "Model set to Default: Sonnet 5.6 is not a model of Codex."
         try await pick("Claude", of: "Agent", run, settings: settings)
-        try await pick("Sonnet", of: "Model", run, settings: settings)
+        try await pick("Sonnet 5.6", of: "Model", run, settings: settings)
         try await pick("Codex", of: "Agent", run, settings: settings)
         try await s.step("Look under Agent: the model went to Default, and the line says so") {
         } expect: {

@@ -13,18 +13,31 @@ package struct ClaudeHostAdapter: HostAgentAdapter {
     package let folders: ClaudeFolders
     package let agent: any AgentDefinition = ClaudeAgent()
     private let claudeSetup: ClaudeSetup?
+    private let askModels: @Sendable () async throws -> [AgentModel]?
+    private let log: DrakkarLog?
 
     /// Claude Code as the user runs it, from `folders`, as on a Mac.
-    package init(folders: ClaudeFolders) {
+    package init(
+        folders: ClaudeFolders,
+        models: @escaping @Sendable () async throws -> [AgentModel]? = { nil },
+        log: DrakkarLog? = nil
+    ) {
         self.folders = folders
         claudeSetup = nil
+        askModels = models
+        self.log = log
     }
 
     /// Claude Code as a server's host installs and signs it in for its agents with `setup`, whose config folder holds
     /// their sessions.
-    package init(setup: ClaudeSetup) {
+    package init(setup: ClaudeSetup, log: DrakkarLog? = nil) {
         folders = setup.claude.claudeFolders
         claudeSetup = setup
+        askModels = {
+            try await setup.claudeRunner(processes: setup.processes)
+                .models(configuredProgram: nil, environment: setup.agentEnvironment())
+        }
+        self.log = log
     }
 
     /// Claude Code as a server's host installs and signs it in for its agents, in `<root>/claude`: the agents'
@@ -42,7 +55,7 @@ package struct ClaudeHostAdapter: HostAgentAdapter {
     ) -> ServerAgent {
         let folders = ClaudeSetupFolders(AgentSetupFolders(AgentKind.claude.hostFolder, in: host))
         let setup = ClaudeSetup(folders: folders, platform: platform, hostEnvironment: hostEnvironment)
-        return ServerAgent(adapter: ClaudeHostAdapter(setup: setup), setup: setup)
+        return ServerAgent(adapter: ClaudeHostAdapter(setup: setup, log: platform.log), setup: setup)
     }
 
     package var hookReader: any AgentHookReader.Type { ClaudeHookReader.self }
@@ -75,6 +88,15 @@ package struct ClaudeHostAdapter: HostAgentAdapter {
                 await store.liveSessions()
             }
         )
+    }
+
+    package nonisolated(nonsending) func modelsToldByProgram() async -> [AgentModel]? {
+        do {
+            return try await askModels()
+        } catch {
+            log?.notice("Claude Code did not tell its models", detail: ErrorText.of(error))
+            return nil
+        }
     }
 
     package func liveSource(over sessions: AgentSessions) -> AsyncStream<AgentLiveNews>? {

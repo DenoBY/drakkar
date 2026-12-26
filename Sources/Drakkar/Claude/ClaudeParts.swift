@@ -25,7 +25,20 @@ struct ClaudeParts: AgentParts {
     }
 
     func hostAdapter(path: @escaping AgentPathReading, proxy: @escaping AgentProxyReading) -> any HostAgentAdapter {
-        ClaudeHostAdapter(folders: folders)
+        let processes = SystemProcessRunner()
+        let runner = headless.runner(processes, proxy: proxy)
+        let environment = AutomationBackgroundProgram.shellEnvironment(
+            runner: processes,
+            environment: ProcessInfo.processInfo.environment
+        )
+        return ClaudeHostAdapter(
+            folders: folders,
+            models: {
+                guard let environment = await environment() else { return nil }
+                return try await runner.models(configuredProgram: path(), environment: environment)
+            },
+            log: DrakkarLog(.agents)
+        )
     }
 
     func headlessRunner(_ processes: any ProcessRunner, proxy: @escaping AgentProxyReading)

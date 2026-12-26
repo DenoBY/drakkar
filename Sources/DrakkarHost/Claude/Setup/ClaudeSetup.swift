@@ -85,6 +85,10 @@ package struct ClaudeSetup: AgentSetupParts {
     }
 
     package func headlessRunner(processes: any ProcessRunner) -> any AgentHeadlessRunning & AgentAskRunning {
+        claudeRunner(processes: processes)
+    }
+
+    func claudeRunner(processes: any ProcessRunner) -> ClaudeHeadlessRunner {
         let (installer, proxy) = (installer, agentProxy)
         return ClaudeHeadlessRunner(
             runner: processes,
