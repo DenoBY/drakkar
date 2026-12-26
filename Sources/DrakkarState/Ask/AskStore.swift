@@ -195,7 +195,7 @@ package final class AskStore {
             let id = Self.newSessionID()
             conversation = AskConversation(
                 sessionID: id,
-                agent: project.mainAgent,
+                agent: project.askAgent,
                 copy: copy.path(percentEncoded: false),
                 title: Self.title(of: question),
                 isStarted: false,

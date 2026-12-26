@@ -278,8 +278,8 @@ package final class InboxPanes: InboxSessions {
     }
 
     /// Starts over the sessions whose program of `kind` was not found.
-    func retryMissing(_ kind: AgentKind) {
-        for (id, pane) in panes where pane.kind == kind && pane.launch.agentMissing != nil { retry(id) }
+    func retryUnready(_ kind: AgentKind) {
+        for (id, pane) in panes where pane.kind == kind && pane.launch.unready != nil { retry(id) }
     }
 
     // MARK: - The terminal

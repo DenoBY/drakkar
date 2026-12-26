@@ -30,7 +30,8 @@ extension PlaceSheets {
             from: machineName(of: source),
             // A project that lives only on servers has no place here to take a workspace.
             machines: (store.tabStore.project.livesOnServers ? [] : [machines.model.thisMac]) + servers,
-            places: places
+            places: places,
+            stayingAgent: store.agentKinds(of: workspace).first { !$0.isAble(to: .servers) }
         )
     }
 

@@ -72,7 +72,15 @@ package final class PaneView: Surface {
         .linkLost: ExitStrip(.linkLost), .linkSignIn: ExitStrip(.linkSignIn), .linkQuiet: ExitStrip(.linkQuiet),
     ]
     private let setupStrip = SetupStrip()
-    private var notFound: EmptyStateView?
+    /// What the running agent works without: one strip of each kind, at most one shown, over a live terminal.
+    private let cautionStrips: [ExitStrip.Kind: ExitStrip] = [.hooksRefused: ExitStrip(.hooksRefused)]
+    private var unreadyMessage: (shown: UnreadyShown, view: EmptyStateView)?
+
+    private struct UnreadyShown: Equatable {
+        var agent: AgentKind
+        var reason: AgentUnready
+        var choices: [AgentKind]
+    }
     private weak var terminal: TerminalView?
     private let findCard = TerminalFindCard()
     private let scroller = TerminalScroller()
@@ -99,6 +107,14 @@ package final class PaneView: Surface {
             strip.isHidden = true
             strip.onPrimary = { [weak self] in self?.fixServerStart() }
             strip.onSecondary = { [weak self] in
+                guard let self else { return }
+                self.project?.panePrograms.restart(self.pane)
+            }
+            addSubview(strip)
+        }
+        cautionStrips.values.forEach { strip in
+            strip.isHidden = true
+            strip.onPrimary = { [weak self] in
                 guard let self else { return }
                 self.project?.panePrograms.restart(self.pane)
             }
@@ -205,9 +221,10 @@ package final class PaneView: Surface {
         updateFrameMark()
         // A session that ended with its server tells Lost in the link's strip instead.
         exitStrip.isHidden = pane.exit == nil || pane.launch.endedWithMachine != nil
-        if let exit = pane.exit { exitStrip.show(.exited(exit, of: pane.kind)) }
+        if let exit = pane.exit { exitStrip.show(.exited(exit, of: pane.kind, keepsSession: pane.hasTranscript)) }
         showStartFailure(in: project)
         showLink(in: project)
+        showCaution()
         let setup = tab.flatMap { project.setups.setupStrip(in: $0) }.flatMap { $0.pane === pane ? $0.status : nil }
         setupStrip.isHidden = setup == nil
         if let setup { setupStrip.show(setup, mainAgent: project.mainAgent) }
@@ -221,23 +238,25 @@ package final class PaneView: Surface {
     }
 
     private func updateContent(_ project: ProjectStore) {
-        if let missing = pane.launch.agentMissing {
+        if let unready = pane.launch.unready {
             terminal?.endSearch()
             terminal?.removeFromSuperview()
             terminal = nil
             showFind()
             scroller.update(nil, byUser: false)
-            if notFound == nil {
-                let view = makeNotFound(missing)
+            let shown = UnreadyShown(agent: pane.kind, reason: unready, choices: project.agentChoices)
+            if unreadyMessage?.shown != shown {
+                unreadyMessage?.view.removeFromSuperview()
+                let view = makeUnready(unready, in: project)
                 content.addSubview(view)
-                notFound = view
+                unreadyMessage = (shown, view)
             }
             header.isHidden = (tab?.orderedPanes.count ?? 1) == 1
             return
         }
         header.isHidden = false
-        notFound?.removeFromSuperview()
-        notFound = nil
+        unreadyMessage?.view.removeFromSuperview()
+        unreadyMessage = nil
         guard let view = pool.terminal(for: pane, in: project) else { return }
         if terminal !== view {
             // The terminal of a process before Restart or Open shell here: its find goes with it.
@@ -297,16 +316,33 @@ package final class PaneView: Surface {
         )
     }
 
-    private func makeNotFound(_ missing: AgentMissing) -> EmptyStateView {
+    private func makeUnready(_ unready: AgentUnready, in project: ProjectStore) -> EmptyStateView {
         let kind = pane.kind
-        return EmptyStateView.agentNotFound(
+        let other = project.agentChoices.first { $0 != kind }
+        return EmptyStateView.agentUnready(
             kind,
-            missing: missing,
-            choose: { [weak self] in
-                guard let self, let window, let app = project?.windowApp else { return }
-                AgentProgramPanel.ask(for: kind, over: window, app: app)
-            },
-            openSettings: { [weak self] in self?.hooks.perform(.openSettings(page: "agents")) }
+            unready,
+            actions: AgentUnreadyActions(
+                choose: { [weak self] in
+                    guard let self, let window, let app = self.project?.windowApp else { return }
+                    AgentProgramPanel.ask(for: kind, over: window, app: app)
+                },
+                openSettings: { [weak self] in self?.hooks.perform(.openSettings(page: "agents")) },
+                tryAgain: { [weak self] in
+                    guard let app = self?.project?.windowApp else { return }
+                    Task { await app.retryUnready(kind) }
+                },
+                run: { [weak self] in self?.hooks.perform(.remedy($0, kind)) },
+                other: other.map { other in
+                    (
+                        other,
+                        { [weak self] in
+                            guard let self else { return }
+                            self.project?.panePrograms.open(other, inPlaceOfUnready: pane)
+                        }
+                    )
+                }
+            )
         )
     }
 
@@ -334,12 +370,14 @@ package final class PaneView: Surface {
         let noStrip =
             exitStrip.isHidden && startStrip.isHidden
             && linkStrips.values.allSatisfy(\.isHidden) && serverStartStrips.values.allSatisfy(\.isHidden)
+            && cautionStrips.values.allSatisfy(\.isHidden)
         let exitHeight: CGFloat = noStrip ? 0 : PaneMetrics.exitStripHeight
         let bottom = NSRect(x: 0, y: bounds.height - exitHeight, width: bounds.width, height: exitHeight)
         exitStrip.frame = bottom
         startStrip.frame = bottom
         serverStartStrips.values.forEach { $0.frame = bottom }
         linkStrips.values.forEach { $0.frame = bottom }
+        cautionStrips.values.forEach { $0.frame = bottom }
         let setupHeight: CGFloat = setupStrip.isHidden ? 0 : SetupStrip.height
         setupStrip.frame = NSRect(
             x: 0,
@@ -356,7 +394,7 @@ package final class PaneView: Surface {
             height: max(0, bounds.height - headerHeight - stripHeight - inset)
         )
         if terminal?.superview === content { terminal?.frame = content.bounds }
-        notFound?.frame = content.bounds
+        unreadyMessage?.view.frame = content.bounds
         layoutOverlays()
     }
 
@@ -557,6 +595,13 @@ extension PaneView {
             }
         strip.show(.startFailed(at: failure, because: reason))
         strip.toolTip = reason
+    }
+
+    private func showCaution() {
+        let caution = pane.exit == nil && pane.launch.failure == nil ? pane.launch.caution : nil
+        for (kind, strip) in cautionStrips { strip.isHidden = caution.map(ExitStrip.Kind.init) != kind }
+        guard let caution else { return }
+        cautionStrips[ExitStrip.Kind(caution)]?.show(.caution(caution, of: pane.kind))
     }
 
     /// Set up… of a server whose agent's program is missing: its setup, at the install; Retry otherwise.

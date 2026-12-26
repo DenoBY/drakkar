@@ -139,6 +139,18 @@ struct MachineMarksTests {
         #expect(noPlace.first?.note == "no drakkar yet")
     }
 
+    @Test func aWorkspaceOfAnAgentNoServerRunsStays() {
+        let targets = MoveTarget.targets(
+            of: "drakkar",
+            from: "This Mac",
+            machines: [Self.dev1],
+            places: ["dev-1": "~/projects/drakkar"],
+            stayingAgent: .codex
+        )
+        #expect(targets.map(\.isEnabled) == [false])
+        #expect(targets.first?.note == "Codex doesn't run there yet")
+    }
+
     @Test func welcomeCountsAGroupsProjectsOnTheMachineFolded() {
         let machines = MachinesModel(
             thisMac: Self.thisMac,

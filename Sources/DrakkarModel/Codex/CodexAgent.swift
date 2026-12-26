@@ -38,9 +38,15 @@ package struct CodexAgent: AgentDefinition {
     package var kind: AgentKind { .codex }
     package var displayName: String { "Codex" }
     package var productName: String { "Codex" }
+    package var maker: String { "OpenAI" }
     package var mark: String { "⬡" }
     package var installGuide: URL? { URL(string: "https://developers.openai.com/codex/cli") }
     package var signInCommand: String { "codex login" }
+    package var asksToSignIn: Bool { false }
+    package var tellsCost: Bool { false }
+    package var minimumVersion: AgentVersion? { AgentVersion("0.180.0") }
+    package var updateCommand: String { "codex update" }
+    package var abilities: Set<AgentAbility> { [] }
     package var instructionFiles: String { "AGENTS.md and skills" }
     package var profile: AgentProfile { Self.profile }
     package var flowDialect: (any FlowDialect)? { CodexFlowDialect() }

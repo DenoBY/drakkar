@@ -63,7 +63,6 @@ struct CodexTabFollower {
     private var waitingSubagents: Set<String> = []
     /// The turn failed, and whether at a usage limit is being asked.
     private var isFailing = false
-    private var hooksRefused = false
 
     init(pane: String, told: CodexTold) {
         self.pane = pane
@@ -102,8 +101,8 @@ struct CodexTabFollower {
         case .initialize, .skills:
             return []
         case .hooks:
-            hooksRefused = !Self.acceptsHooks(answer)
-            return tellRefusedHooks(at: now)
+            let caution = Self.acceptsHooks(answer) ? nil : AgentCaution.hooksRefused
+            return [.tell(.notice(.caution(agentID: pane, caution)))]
         case .loadedThreads:
             return (answer?["data"]?.arrayValue ?? []).compactMap(\.stringValue).map { .ask(.thread($0)) }
         case .thread:
@@ -134,7 +133,6 @@ struct CodexTabFollower {
         isFailing = false
         noteModel(of: thread)
         return [event(.sessionStarted(reason: reason, title: nil), at: now)].compactMap(\.self) + tellUsage()
-            + tellRefusedHooks(at: now)
     }
 
     // MARK: - Status
@@ -202,13 +200,6 @@ struct CodexTabFollower {
                 && $0["trustStatus"]?.stringValue == "trusted"
         }
         return trusted.count >= CodexServerOptions.events.count
-    }
-
-    private func tellRefusedHooks(at now: Date) -> [Step] {
-        guard hooksRefused else { return [] }
-        let words = "Codex didn't accept Drakkar's hooks: this tab can't show its status. Restart it."
-        let failed = AgentEvent.Kind.turnFailed(error: words, details: nil, lastMessage: nil, work: nil)
-        return [event(failed, at: now)].compactMap(\.self)
     }
 
     // MARK: - Model and limits

@@ -130,7 +130,7 @@ extension ServerAgents {
         )
         serverPlacements(of: host, client: client).started(placement)
         pane.launch.unlaunched = nil
-        pane.launch.agentMissing = nil
+        pane.launch.unready = nil
         let session: TerminalSessionID
         do {
             guard case .session(let opened) = try await client.call(.agentRun, params) else {

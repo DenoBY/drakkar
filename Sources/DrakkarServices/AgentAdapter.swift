@@ -45,6 +45,32 @@ extension AgentAdapter {
     /// The agent it runs.
     package var kind: AgentKind { agent.kind }
 
+    /// Finds the agent's program and asks it whether it can start.
+    ///
+    /// - Parameters:
+    ///   - configuredPath: The path from Settings.
+    ///   - depth: How much to ask.
+    /// - Returns: The program, or why it can't start.
+    package func check(configuredPath: String?, depth: AgentCheckDepth) async -> AgentCheck {
+        let program: URL
+        switch await locator.locate(configuredPath: configuredPath) {
+        case .notFound(let configuredPath):
+            return .unready(.notFound(configuredPath: configuredPath, lookup: locator.lookupDescription))
+        case .found(let executable): program = executable
+        }
+        var found = FoundAgent(program: program)
+        if depth == .full || agent.minimumVersion != nil { found.version = await locator.version(of: program) }
+        if let minimum = agent.minimumVersion, let version = found.version.flatMap(AgentVersion.release(of:)),
+            version < minimum
+        {
+            return .unready(.tooOld(found, minimum: minimum))
+        }
+        if depth == .full || !agent.asksToSignIn, await locator.isSignedIn(program) == false {
+            return .unready(.signedOut(found))
+        }
+        return .ready(found)
+    }
+
     /// An agent with no runs without a terminal has none to go on from.
     package func writeSessionFiles(_ session: AgentSessionRequest) async throws(AgentHeadlessRefusal)
         -> AgentOwnValue
@@ -92,6 +118,9 @@ package struct AgentAdapterSet: Sendable {
 extension AgentLocator {
     /// A locator that runs no program, such as a fake in a harness, knows no version.
     package func version(of program: URL) async -> String? { nil }
+
+    /// A stand-in's sign-in is not asked.
+    package func isSignedIn(_ program: URL) async -> Bool? { nil }
 }
 
 extension AgentSession {

@@ -13,6 +13,11 @@ package struct AgentVersion: Codable, Hashable, Sendable, Comparable, CustomStri
         self.parts = parts.compactMap(\.self)
     }
 
+    /// The release `text` belongs to: `0.180.0` for `0.180.0-alpha.3` as well.
+    package static func release(of text: String) -> AgentVersion? {
+        AgentVersion(String(text.prefix { $0 != "-" }))
+    }
+
     package var description: String { parts.map(String.init).joined(separator: ".") }
 
     package static func < (lhs: AgentVersion, rhs: AgentVersion) -> Bool {

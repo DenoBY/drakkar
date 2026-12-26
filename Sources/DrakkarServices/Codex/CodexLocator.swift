@@ -4,13 +4,16 @@ import Foundation
 extension LoginShellAgentLocator {
     package static func codex(
         runner: any ProcessRunner,
-        home: URL = FileManager.default.homeDirectoryForCurrentUser
+        home: URL = FileManager.default.homeDirectoryForCurrentUser,
+        isExecutable: @escaping @Sendable (String) -> Bool = LoginShellAgentLocator.isExecutableFile
     ) -> LoginShellAgentLocator {
         LoginShellAgentLocator(
             command: "codex",
             knownPaths: codexPaths(home: home),
             readVersion: CodexAgent.version(in:),
-            runner: runner
+            askSignIn: CodexSignIn.ask,
+            runner: runner,
+            isExecutable: isExecutable
         )
     }
 

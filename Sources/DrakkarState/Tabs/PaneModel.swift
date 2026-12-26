@@ -89,7 +89,7 @@ package final class PaneModel: Identifiable {
     /// shows an agent, but its process is still the shell.
     package internal(set) var isInShell = false
     /// True once the session has a transcript: a restart resumes it instead of starting anew.
-    var hasTranscript = false
+    package internal(set) var hasTranscript = false
     /// Set on an agent restored at launch until it first reports work: what a resumed session
     /// reports before that (a stop, a permission prompt) is old news, not something to notify.
     var isQuietAfterRestore = false
@@ -242,7 +242,7 @@ package final class PaneModel: Identifiable {
 
     /// ``displayStatus`` before the workspaces the agent created hold it.
     var ownDisplayStatus: AgentStatus {
-        if launch.agentMissing != nil { return .notFound }
+        if launch.unready != nil { return .notFound }
         if isRefusedAgent { return .error }
         // Read through the observed parts, so a count that reads it follows them.
         _ = (status, isStarting, exit)
@@ -266,7 +266,7 @@ package final class PaneModel: Identifiable {
 
     /// ``statusWord`` apart: a tab's row shows the background work before the dot.
     package var statusParts: StatusWordParts {
-        if launch.agentMissing != nil { return displayStatus.wordParts }
+        if let unready = launch.unready { return StatusWordParts(word: unready.word) }
         if isRefusedAgent { return StatusWordParts(word: "not started") }
         // "exited" whatever the code: the dot tells a clean exit from a failed one.
         if exit != nil { return status.wordParts }

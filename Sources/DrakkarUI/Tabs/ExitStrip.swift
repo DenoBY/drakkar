@@ -29,13 +29,23 @@ final class ExitStrip: Surface {
         case linkSignIn
         /// A server is reconnecting, offline or updating: grey words, no buttons; it goes by itself.
         case linkQuiet
+        /// The running agent didn't accept Drakkar's hooks: Restart. The terminal keeps ↵.
+        case hooksRefused
+
+        init(_ caution: AgentCaution) {
+            switch caution {
+            case .hooksRefused: self = .hooksRefused
+            }
+        }
 
         /// The muted sentence after the code and time; `nil` for none.
         var note: String? {
             switch self {
             case .paneExited, .scratchExited: "Its last output is above."
             case .startFailed: nil
-            case .linkLost, .linkSignIn, .linkQuiet, .scratchLost, .serverStartFailed, .serverSetUp: ""
+            case .linkLost, .linkSignIn, .linkQuiet, .scratchLost, .serverStartFailed, .serverSetUp,
+                .hooksRefused:
+                ""
             }
         }
 
@@ -48,14 +58,14 @@ final class ExitStrip: Surface {
             case .serverSetUp: KeyHint("↵", "set up")
             case .scratchExited: KeyHint("↵", "new session")
             case .linkSignIn: KeyHint("↵", "sign in")
-            case .linkQuiet: nil
+            case .linkQuiet, .hooksRefused: nil
             }
         }
 
         /// The primary button's title, rightmost; `nil` for none.
         var primary: String? {
             switch self {
-            case .paneExited: "Restart"
+            case .paneExited, .hooksRefused: "Restart"
             case .linkLost, .scratchLost: "Resume"
             case .startFailed, .serverStartFailed: "Retry"
             case .serverSetUp: "Set up…"
@@ -69,7 +79,7 @@ final class ExitStrip: Surface {
         var secondary: String? {
             switch self {
             case .paneExited, .linkLost: "Open shell here"
-            case .startFailed, .linkSignIn, .linkQuiet, .scratchLost, .serverStartFailed: nil
+            case .startFailed, .linkSignIn, .linkQuiet, .scratchLost, .serverStartFailed, .hooksRefused: nil
             case .serverSetUp: "Retry"
             case .scratchExited: "Resume"
             }
@@ -98,12 +108,31 @@ final class ExitStrip: Surface {
         var isQuiet = false
 
         /// An agent that exited; a code of 0 tells nothing, as it is often the code of the program's wrapper.
-        static func exited(_ exit: PaneExit, of agent: AgentKind) -> Shown {
+        ///
+        /// - Parameters:
+        ///   - exit: How it ended.
+        ///   - agent: The agent.
+        ///   - keepsSession: Whether Restart goes on with its session, which a crash makes worth saying.
+        /// - Returns: What the strip says.
+        static func exited(_ exit: PaneExit, of agent: AgentKind, keepsSession: Bool = false) -> Shown {
             Shown(
                 lead: .mark(agent),
                 title: "\(agent.displayName) exited",
-                detail: exit.code == 0 ? "" : "(code \(exit.code)) · \(time(exit.date))"
+                detail: exit.code == 0 ? "" : "(code \(exit.code)) · \(time(exit.date))",
+                note: exit.code != 0 && keepsSession ? "Its session is kept." : nil
             )
+        }
+
+        static func caution(_ caution: AgentCaution, of agent: AgentKind) -> Shown {
+            switch caution {
+            case .hooksRefused:
+                Shown(
+                    lead: .dot(.waiting),
+                    title: "The flow’s checks are off here",
+                    detail: "",
+                    note: "\(agent.displayName) didn’t accept them."
+                )
+            }
         }
 
         /// A terminal whose last start failed at `date`.

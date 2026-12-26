@@ -13,6 +13,7 @@ package actor LoginShellAgentLocator: AgentLocator {
 
     private let command: String
     private let readVersion: @Sendable (_ output: String) -> String?
+    private let askSignIn: @Sendable (_ program: URL, _ runner: any ProcessRunner) async throws -> Bool?
     private let runner: any ProcessRunner
     private let shell: String
     private let knownPaths: [String]
@@ -26,6 +27,7 @@ package actor LoginShellAgentLocator: AgentLocator {
     ///   - command: The agent's command.
     ///   - knownPaths: Where its installers put it, tried when the login shell does not find it.
     ///   - readVersion: Reads the version in what `<command> --version` prints.
+    ///   - askSignIn: Asks the program whether its user is signed in; `nil` when it does not tell.
     ///   - runner: Runs the login shell.
     ///   - shell: The shell asked for `PATH`.
     ///   - isExecutable: Tells whether a path is an executable file; replaced in tests.
@@ -33,6 +35,7 @@ package actor LoginShellAgentLocator: AgentLocator {
         command: String,
         knownPaths: [String],
         readVersion: @escaping @Sendable (_ output: String) -> String?,
+        askSignIn: @escaping @Sendable (_ program: URL, _ runner: any ProcessRunner) async throws -> Bool?,
         runner: any ProcessRunner,
         shell: String = "/bin/zsh",
         isExecutable: @escaping @Sendable (String) -> Bool = LoginShellAgentLocator.isExecutableFile
@@ -40,6 +43,7 @@ package actor LoginShellAgentLocator: AgentLocator {
         self.command = command
         self.knownPaths = knownPaths
         self.readVersion = readVersion
+        self.askSignIn = askSignIn
         self.runner = runner
         self.shell = shell
         lookupDescription = Self.lookupDescription(of: command, shell: shell)
@@ -80,6 +84,15 @@ package actor LoginShellAgentLocator: AgentLocator {
             return readVersion(result.stdoutText)
         } catch {
             Self.log.error("\(command) --version failed: ", error: error)
+            return nil
+        }
+    }
+
+    package func isSignedIn(_ program: URL) async -> Bool? {
+        do {
+            return try await askSignIn(program, runner)
+        } catch {
+            Self.log.error("\(command) did not tell whether it is signed in: ", error: error)
             return nil
         }
     }

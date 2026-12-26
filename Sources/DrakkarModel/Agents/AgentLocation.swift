@@ -32,4 +32,10 @@ package protocol AgentLocator: Sendable {
     /// - Parameter program: The executable ``locate(configuredPath:)`` found.
     /// - Returns: The version, `nil` when the program did not tell one.
     func version(of program: URL) async -> String?
+
+    /// Asks the program whether its user is signed in.
+    ///
+    /// - Parameter program: The executable ``locate(configuredPath:)`` found.
+    /// - Returns: `nil` when the program did not tell.
+    func isSignedIn(_ program: URL) async -> Bool?
 }

@@ -101,7 +101,8 @@ class Hook:
         if self.matcher is not None:
             whole["matcher"] = self.matcher
         self.hash = "sha256:" + hashlib.sha256(compact(whole, sort_keys=True).encode()).hexdigest()
-        known = (trusted.get(self.key) or {}).get("trusted_hash")
+        refuses = os.environ.get("FAKE_CODEX_REFUSES_HOOKS")
+        known = None if refuses else (trusted.get(self.key) or {}).get("trusted_hash")
         self.trust = "trusted" if known == self.hash else "modified" if known else "untrusted"
 
     def listed(self):
@@ -326,6 +327,9 @@ class Server:
         if method == "skills/extraRoots/set":
             self.extra_roots = list(params.get("extraRoots") or [])
             return {}
+        if method == "account/read":
+            signed_out = os.environ.get("FAKE_CODEX_SIGNED_OUT")
+            return {"account": None if signed_out else {"type": "chatgpt"}, "requiresOpenaiAuth": True}
         if method == "account/rateLimits/read":
             now = int(time.time())
             return {"rateLimits": {
@@ -932,6 +936,10 @@ def main():
             sys.exit(1)
         print("codex-cli " + version)
         return
+    if arguments == ["login", "status"]:
+        signed_out = os.environ.get("FAKE_CODEX_SIGNED_OUT")
+        print("Not logged in" if signed_out else "Logged in using ChatGPT", file=sys.stderr)
+        sys.exit(1 if signed_out else 0)
     settings, options, words = {}, {}, []
     while arguments:
         argument = arguments.pop(0)

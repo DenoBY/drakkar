@@ -60,9 +60,10 @@ struct CodexParts: AgentParts {
     var moveAgent: (@Sendable (_ configuredPath: String?, _ proxy: AgentProxy?) -> any MoveAgent)? { nil }
 
     private var locator: any AgentLocator {
+        let real = LoginShellAgentLocator.codex(runner: SystemProcessRunner())
         #if DEBUG
-            if let standIn { return HarnessLocator(program: standIn, command: "codex") }
+            if let standIn { return HarnessLocator(program: standIn, command: "codex", asked: real) }
         #endif
-        return LoginShellAgentLocator.codex(runner: SystemProcessRunner())
+        return real
     }
 }

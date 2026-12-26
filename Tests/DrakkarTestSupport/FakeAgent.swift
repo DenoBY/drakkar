@@ -10,9 +10,15 @@
         package var kind: AgentKind { .fake }
         package var displayName: String { "Fake" }
         package var productName: String { "Fake Agent" }
+        package var maker: String { "Drakkar" }
         package var mark: String { "◆" }
         package var installGuide: URL? { nil }
         package var signInCommand: String { "fake sign-in" }
+        package var asksToSignIn: Bool { true }
+        package var tellsCost: Bool { true }
+        package var minimumVersion: AgentVersion? { nil }
+        package var updateCommand: String { "fake update" }
+        package var abilities: Set<AgentAbility> { Set(AgentAbility.allCases) }
         package var instructionFiles: String { "FAKE.md" }
         package var flowDialect: (any FlowDialect)? { nil }
         package var sessionVariables: SessionVariables {

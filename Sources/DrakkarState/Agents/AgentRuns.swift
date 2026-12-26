@@ -154,6 +154,7 @@ extension AgentRuns {
         case .usage(let agentID, let agent, let usage): noteUsage(usage, by: agent, ofAgent: agentID)
         case .turn(let agentID, let fact, let origin) where origin != own: take(fact, ofAgent: agentID)
         case .turn: break
+        case .caution(let agentID, let caution): runningAgent(agentID)?.pane.launch.caution = caution
         }
     }
 
@@ -449,7 +450,7 @@ extension AgentNotice {
         switch self {
         case .event(let event): event.paneID
         case .usage(let agentID, _, _): agentID
-        case .turn(let agentID, _, _): agentID
+        case .turn(let agentID, _, _), .caution(let agentID, _): agentID
         }
     }
 }

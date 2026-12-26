@@ -119,7 +119,7 @@ package final class ScratchMachines: ScratchMachineDelegate, ScratchSignIns {
         switch screen {
         case .running: return ScratchMachineModel.link(whileRunningOn: health)
         case .ended: return endedWithMachine.map { .lost(at: MachineTime.words($0, now: now, calendar: calendar)) }
-        case .starting, .agentMissing, .didNotStart: return nil
+        case .starting, .agentUnready, .didNotStart: return nil
         }
     }
 }

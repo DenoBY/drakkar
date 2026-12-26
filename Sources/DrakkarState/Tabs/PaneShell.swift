@@ -1,3 +1,4 @@
+import DrakkarModel
 import Foundation
 import Observation
 
@@ -5,6 +6,8 @@ import Observation
 package final class PaneShell {
     /// The command a shell runs, as the title the shell set for it reads; `nil` at its prompt.
     package private(set) var runningCommand: String?
+    /// The agent an ``AgentRemedy`` typed in the shell is for: each command that ends here may have made it ready.
+    @ObservationIgnored package var remediedAgent: AgentKind?
     /// When the shell last showed its prompt: the titles it sets right then are its prompt's, not a command's.
     @ObservationIgnored var promptShownAt: Date?
     /// True from a command's end until the shell sets its prompt's title.

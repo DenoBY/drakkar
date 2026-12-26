@@ -16,12 +16,24 @@ package protocol AgentDefinition: Sendable {
     var displayName: String { get }
     /// The program's name in sentences, such as `Claude Code`.
     var productName: String { get }
+    /// The company that makes the agent, such as `Anthropic`.
+    var maker: String { get }
     /// The mark before its name in Drakkar's interface, such as `✻`.
     var mark: String { get }
     /// The page that tells how to install the agent.
     var installGuide: URL? { get }
     /// What a person runs in a terminal to sign the agent in, such as `claude /login`.
     var signInCommand: String { get }
+    /// Whether the agent's own window asks a signed-out user to sign in, so that a tab may start without a check.
+    var asksToSignIn: Bool { get }
+    /// The oldest version Drakkar works with in a tab; `nil` when any will do.
+    var minimumVersion: AgentVersion? { get }
+    /// What a person runs in a terminal to update the agent, such as `codex update`.
+    var updateCommand: String { get }
+    /// What of Drakkar it works with beyond a tab of this Mac; screens offer it nowhere else.
+    var abilities: Set<AgentAbility> { get }
+    /// Whether its usage names a cost.
+    var tellsCost: Bool { get }
     /// The user's own instruction files of the agent in words, such as `CLAUDE.md, skills, agents and commands`.
     var instructionFiles: String { get }
     /// What general code knows of the agent's files, copies and locks.
@@ -141,7 +153,9 @@ package struct AgentDefinitions: Sendable {
         registry = AgentRegistry(all.map(\.profile))
         sessionVariables = all.map(\.sessionVariables)
         shellCommands = all.compactMap(\.shellCommand)
-        flowAgents = all.filter { $0.flowDialect != nil && AgentKind.offered.contains($0.kind) }.map(\.kind)
+        let offered = AgentKind.offered
+        flowAgents = all.filter { $0.flowDialect != nil && $0.abilities.contains(.flows) && offered.contains($0.kind) }
+            .map(\.kind)
         packedAgents = all.filter { $0.flowDialect != nil }.map(\.kind)
         reservedFlowNames = all.flatMap { $0.flowDialect?.reservedNames ?? [] }.filter { seen.insert($0).inserted }
         flowLoadCommands = AnyAgentLoadCommands(all.map(\.flowLoadCommands))

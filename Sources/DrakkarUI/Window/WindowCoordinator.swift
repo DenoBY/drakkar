@@ -172,6 +172,17 @@ package final class WindowCoordinator: WindowPerformer {
     /// - Returns: False when no project is open.
     @discardableResult
     package func typeInNewTab(_ command: String) -> Bool {
+        type(command, inNewTabFor: nil)
+    }
+
+    /// Runs the agent's own command that makes it ready in a new shell tab, whose end looks at the agent again.
+    package func run(_ remedy: AgentRemedy, of agent: AgentKind) {
+        guard let command = app.agentPrograms.shellCommand(remedy, of: agent) else { return }
+        type(command, inNewTabFor: agent)
+    }
+
+    @discardableResult
+    private func type(_ command: String, inNewTabFor remedied: AgentKind?) -> Bool {
         guard let controller = frontmostController, let shown = controller.project else { return false }
         let target = shown.tabStore
         guard !target.isServerPlace else { return false }
@@ -181,8 +192,9 @@ package final class WindowCoordinator: WindowPerformer {
         guard let tab = target.tabs.first(where: { !before.contains(ObjectIdentifier($0)) }),
             let pane = tab.orderedPanes.first
         else { return false }
+        pane.shell.remediedAgent = remedied
         bringForward(target, in: controller)
-        pool.typeAtPrompt(command, in: pane, project: target)
+        pool.typeAtPrompt(command, in: pane, project: target, submit: remedied != nil)
         return true
     }
 

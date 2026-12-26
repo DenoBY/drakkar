@@ -911,7 +911,7 @@ struct ScratchStoreTests {
         let fixture = try await fixture()
         fixture.harness.locator.missing.withLock { $0 = true }
         fixture.scratch.show()
-        #expect(await eventually { fixture.scratch.activeTab?.pane?.launch.agentMissing != nil })
+        #expect(await eventually { fixture.scratch.activeTab?.pane?.launch.unready != nil })
         let first = fixture.scratch.activeTab?.pane
         fixture.scratch.hide()
 
@@ -919,7 +919,7 @@ struct ScratchStoreTests {
         fixture.scratch.show()
         #expect(
             await eventually {
-                fixture.scratch.activeTab?.pane !== first && fixture.scratch.activeTab?.pane?.launch.agentMissing == nil
+                fixture.scratch.activeTab?.pane !== first && fixture.scratch.activeTab?.pane?.launch.unready == nil
             }
         )
     }
@@ -931,7 +931,7 @@ struct ScratchStoreTests {
         fixture.scratch.show()
         #expect(
             await eventually {
-                if case .agentMissing = fixture.scratch.activeTab?.screen { true } else { false }
+                if case .agentUnready = fixture.scratch.activeTab?.screen { true } else { false }
             }
         )
         #expect(fixture.scratch.status == .error)

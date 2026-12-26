@@ -145,8 +145,8 @@ package final class ScratchWindowController: NSWindowController, NSWindowDelegat
             }
             content.body.show(.terminal(terminal, link: link))
             if let text = store.scratch.takeUnsentText(of: tab) { pool.typeAtAgentPrompt(text, in: pane) }
-        case .agentMissing(let missing):
-            content.body.show(.message(id: MessageID(tab: tab)) { self.notFoundMessage(missing, of: tab) })
+        case .agentUnready(let unready):
+            content.body.show(.message(id: MessageID(tab: tab)) { self.unreadyMessage(unready, of: tab) })
         case .didNotStart(let failure):
             content.body.show(
                 .message(id: MessageID(tab: tab, server: server?.name)) {
@@ -222,16 +222,11 @@ package final class ScratchWindowController: NSWindowController, NSWindowDelegat
         presentedDialog = (asked, dialog)
     }
 
-    private func notFoundMessage(_ missing: AgentMissing, of tab: ScratchTab) -> EmptyStateView {
-        let kind = tab.agent
-        return EmptyStateView.agentNotFound(
-            kind,
-            missing: missing,
-            choose: { [weak self] in
-                guard let self, let window else { return }
-                AgentProgramPanel.ask(for: kind, over: window, app: store)
-            },
-            openSettings: { [weak hooks] in hooks?.perform(.openSettings(page: "agents")) }
+    private func unreadyMessage(_ unready: AgentUnready, of tab: ScratchTab) -> EmptyStateView {
+        EmptyStateView.agentUnready(
+            tab.agent,
+            unready,
+            actions: .withoutOther(for: tab.agent, app: store, hooks: hooks) { [weak self] in self?.window }
         )
     }
 

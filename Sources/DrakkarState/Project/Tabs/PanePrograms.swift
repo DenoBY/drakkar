@@ -18,6 +18,7 @@ protocol PaneProgramsApp: AnyObject {
     var agentRunsApp: any ProjectAgentRunsApp { get }
     /// Ends the sessions of panes on servers.
     var serverAgentsApp: any ProjectServerAgentsApp { get }
+    func retryUnready(_ kind: AgentKind) async
 }
 
 extension AppStore: PaneProgramsApp {
@@ -254,6 +255,7 @@ package final class PanePrograms {
     ///   - duration: How long the command ran; `nil` when it is not known, as for an agent that exited.
     package func commandFinished(in pane: PaneModel, exitCode: Int? = nil, duration: Duration? = nil) {
         pane.shell.commandEnded()
+        if let agent = pane.shell.remediedAgent { Task { await app?.retryUnready(agent) } }
         guard pane.isInShell else {
             if let duration { delegate?.tellCommandFinished(in: pane, exitCode: exitCode, duration: duration) }
             return
@@ -274,6 +276,14 @@ package final class PanePrograms {
                 .new()
             }
         launch(pane, start: start)
+    }
+
+    /// Starts `agent` in a pane whose own agent can't start; a task that one was to do goes with it.
+    package func open(_ agent: AgentKind, inPlaceOfUnready pane: PaneModel) {
+        let prompt = pane.launch.unlaunched?.prompt
+        pane.launch.unlaunched = nil
+        pane.kind = agent
+        launch(pane, start: prompt.map { .request(prompt: $0) } ?? .new())
     }
 
     /// Replaces the exited agent with a shell in the same folder.

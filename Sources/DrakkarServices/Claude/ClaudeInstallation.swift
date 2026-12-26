@@ -100,6 +100,16 @@ package struct ClaudeInstallation: Sendable {
         return reply.loggedIn
     }
 
+    /// Asks `program` whether its user is signed in, in the environment Drakkar runs in.
+    package static func askSignIn(_ program: URL, _ runner: any ProcessRunner) async throws -> Bool? {
+        let status = ProcessRequest(
+            executable: program.path(percentEncoded: false),
+            arguments: ["auth", "status", "--json"],
+            timeout: .seconds(10)
+        )
+        return try? JSONDecoder().decode(StatusReply.self, from: await runner.run(status).stdout).loggedIn
+    }
+
     /// Brings the claude the agents start to `version`.
     ///
     /// - Throws: Why it did not; ``ClaudeInstallationError/updatedByUser(command:)`` for a claude of npm or Homebrew,

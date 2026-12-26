@@ -6,7 +6,8 @@ import Foundation
 @MainActor
 protocol AskProject: AnyObject {
     var model: ProjectModel { get }
-    var mainAgent: AgentKind { get }
+    /// The agent a new conversation asks.
+    var askAgent: AgentKind { get }
     func workspace(of tab: TabModel) -> WorkspaceModel
     var placeClient: HostClient? { get }
     var isShowingTabs: Bool { get }
@@ -16,6 +17,7 @@ protocol AskProject: AnyObject {
 }
 
 extension ProjectStore: AskProject {
+    package var askAgent: AgentKind { appSettings.mainAgent(for: .ask) }
     var isShowingTabs: Bool { viewState.mode == .workspaces }
     var copiesWereListed: Bool { watch.copiesWereListed }
 }

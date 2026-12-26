@@ -344,7 +344,7 @@ struct ProjectStoreTests {
         let project = await harness.open()
         harness.locator.missing.withLock { $0 = true }
         let tab = project.tabState.newTab(.claude)
-        #expect(await eventually { tab.agentPane?.launch.agentMissing != nil })
+        #expect(await eventually { tab.agentPane?.launch.unready != nil })
         #expect(tab.agentPane?.statusWord == "not found")
         #expect(tab.agentPane?.displayStatus.isFailure == true)
         harness.locator.missing.withLock { $0 = false }

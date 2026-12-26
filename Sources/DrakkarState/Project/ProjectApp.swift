@@ -17,6 +17,7 @@ typealias ProjectStoreApp = ProjectPreferencesApp & ProjectAgentsApp & ProjectSt
 @MainActor
 protocol ProjectPreferencesApp: AnyObject {
     var settings: Settings { get }
+    var agentPrograms: AgentPrograms { get }
     /// The saves of the settings.
     var settingsApp: any ProjectSettingsApp { get }
     /// What is kept about each project.

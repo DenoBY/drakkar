@@ -59,6 +59,7 @@ package final class AppStore {
     package let serverAgents: ServerAgents
     /// This Mac's agents, Scratch's and the Inbox's: their starts, turns and usage, and their subagents.
     package let agentRuns: AgentRuns
+    package let agentPrograms: AgentPrograms
     /// What the app tells the user of agents, terminals, setups, machines and workspace settings.
     package let appNotices: AppNotices
     /// The saved state: what is saved a moment after a change, and opened again at the launch.
@@ -131,6 +132,7 @@ package final class AppStore {
         appWindows = parts.appWindows
         agentProxy = parts.agentProxy
         appSettings = parts.appSettings
+        agentPrograms = parts.agentPrograms
         hookListening = parts.hookListening
         preferences = parts.preferences
         workspaceTrash = parts.workspaceTrash
@@ -276,6 +278,7 @@ package final class AppStore {
         tasks += lists.following
         for await _ in lists.started {}
         await stateKeeper.restore()
+        tasks.append(Task { [weak self] in await self?.lookForAgents() })
         serverPlaces.syncAllPlaces()
         serverPlaces.replicas.start()
         if appWindows.windows.isEmpty, let launchDirectory, launchDirectory.path(percentEncoded: false) != "/" {
@@ -306,6 +309,15 @@ package final class AppStore {
         serverPlaces.serverCalls.start()
         await automations.startProgram()
         await inbox.start()
+    }
+
+    /// Finds the installed agents.
+    ///
+    /// Known projects mean Drakkar was used before there was a choice of the main one:
+    /// Claude ran it, and stays; a first run settles it by the sessions it finds.
+    private func lookForAgents() async {
+        await agentPrograms.refresh(.start)
+        if !knownProjects.all.isEmpty { await agentPrograms.settleMainAgent(lastActivity: [:]) }
     }
 
     /// Stops the app's background work in one turn of the main actor, first of what quitting stops.
@@ -417,15 +429,21 @@ package final class AppStore {
         var updated = settings
         updated.agentPaths[kind] = path
         await appSettings.save(updated)
+        await retryUnready(kind)
+    }
+
+    /// Looks for the agent's program again and starts its panes that could not start, after the user installed,
+    /// updated or signed it in.
+    package func retryUnready(_ kind: AgentKind) async {
         await services.adapters[kind]?.locator.forget()
+        await agentPrograms.check(kind, .full)
         for project in appWindows.projects {
-            for pane in project.tabs.flatMap(\.orderedPanes) where pane.kind == kind && pane.launch.agentMissing != nil
-            {
+            for pane in project.tabs.flatMap(\.orderedPanes) where pane.kind == kind && pane.launch.unready != nil {
                 project.panePrograms.restart(pane)
             }
         }
-        for tab in scratch.tabs where tab.pane?.kind == kind && tab.pane?.launch.agentMissing != nil { tab.retry() }
-        inboxPanes.retryMissing(kind)
+        for tab in scratch.tabs where tab.pane?.kind == kind && tab.pane?.launch.unready != nil { tab.retry() }
+        inboxPanes.retryUnready(kind)
     }
 
     /// The panes of agents in no tab and no project: Scratch's and the Inbox's.
@@ -606,6 +624,7 @@ private struct AppStoreParts {
     let appWindows: AppWindows
     let agentProxy: AgentProxyStore?
     let appSettings: AppSettings
+    let agentPrograms: AgentPrograms
     let hookListening: HookListening
     let preferences: Preferences
     let workspaceTrash: WorkspaceTrash
@@ -676,6 +695,7 @@ private struct AppStoreParts {
             agentProxy: agentProxy,
             appWindows: appWindows
         )
+        agentPrograms = AgentPrograms(adapters: services.adapters, appSettings: appSettings)
         hookListening = HookListening(
             services: services,
             appSettings: appSettings,
@@ -716,7 +736,8 @@ private struct AppStoreParts {
             knownProjects: knownProjects,
             workspaceTrash: workspaceTrash,
             hookListening: hookListening,
-            appWindows: appWindows
+            appWindows: appWindows,
+            agentPrograms: agentPrograms
         )
         placeRemovals = PlaceRemovals(
             machines: machines,

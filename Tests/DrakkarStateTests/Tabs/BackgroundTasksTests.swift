@@ -696,7 +696,7 @@ func statusWordParts() {
     expect(
         pane {
             $0.status = waiting
-            $0.launch.agentMissing = AgentMissing(configuredPath: nil, lookup: "command -v claude")
+            $0.launch.unready = .notFound(configuredPath: nil, lookup: "command -v claude")
         },
         AgentStatus.notFound.word,
         nil,
