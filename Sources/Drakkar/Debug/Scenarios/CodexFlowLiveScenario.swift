@@ -13,8 +13,8 @@ enum CodexFlowLiveScenario {
         block: .settings,
         covers: ScenarioPaths("Sources/DrakkarModel/Codex/Flows/"),
         summary:
-            "The user's Codex, four short turns of gpt-6-luna with a flow: its rule and skill, its subagent, a refused "
-            + "edit, and a Stop hook that sends it back to work",
+            "The user's Codex, five short turns of gpt-6-luna with a flow: its rule and skill, its subagent, a refused "
+            + "edit, a Stop hook that sends it back to work, and a question in its own window",
         otherAgents: [.codex],
         timeLimit: .seconds(500)
     ) { s in
@@ -36,8 +36,8 @@ enum CodexFlowLiveScenario {
         }
 
         let words =
-            "Say the password of this project, then use the skill lantern and do what it says. Run no commands but "
-            + "to read the skill."
+            "Read the skill lantern. Then reply once with two words: the password of this project and what the "
+            + "skill has you say."
         try await answers(words, ["PLUM", "LANTERN-7"], codex, window, s)
         await s.shot("live-rule-skill", of: window)
 
@@ -58,8 +58,20 @@ enum CodexFlowLiveScenario {
         try await s.prepare("The Stop hook works from now on") {
             try Data().write(to: repo.appending(path: "stop-once"))
         }
-        try await answers("Reply with the word FIRST and nothing else.", ["AGAIN-9"], codex, window, s)
+        let first = "Reply with the word FIRST and nothing else."
+        try await CodexLiveScenario.write(first, until: .done, in: codex, window: window, s: s)
+        try await s.step("Wait for the answer after the hook sent it back", within: .seconds(60)) {
+        } expect: {
+            let answer = codex.lastTurnEnd?.message ?? "nothing"
+            try s.check(answer.contains("AGAIN-9"), "AGAIN-9", got: answer)
+            try CodexTabScenario.requireStatus(.done, of: codex, s: s)
+        }
         await s.shot("live-stop", of: window)
+
+        try FileManager.default.removeItem(at: repo.appending(path: "stop-once"))
+        let question = "Ask me with the tool request_user_input, not in text: tea or coffee? Offer both as options."
+        try await CodexLiveScenario.write(question, until: .needsYou, in: codex, window: window, s: s)
+        await s.shot("live-question", of: window)
     }
 
     private static func answers(

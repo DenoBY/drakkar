@@ -275,8 +275,15 @@ enum CodexScripts {
                 fi
                 ;;
             esac
+            if answer 4 | grep -q '"name":"\#(questionWindow)"'; then
+              # Else Codex warns of it in every tab.
+              added+=(-c features.\#(questionWindow)=true -c suppress_unstable_features_warning=true)
+            fi
             # An option Codex does not know would keep it from starting.
-            if answer 4 | grep -q '"name":"\#(questionWindow)"'; then added+=(-c features.\#(questionWindow)=true); fi
+            if [ ${#added[@]} -gt 0 ]; then
+              ask "${added[@]}"
+              [ -n "$(answer 2)" ] || added=()
+            fi
             """#
     }
 

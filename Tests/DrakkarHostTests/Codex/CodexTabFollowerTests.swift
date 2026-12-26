@@ -157,6 +157,19 @@ struct CodexTabFollowerTests {
         #expect(tab.answer(to: .hooks, answer(12)).cautions == [nil])
     }
 
+    @Test("A thread idle with a question in its window is not told idle")
+    func idleWithQuestion() throws {
+        var tab = Tab(showing: Self.session)
+        let hook = { (name: String) in
+            #"{"hook_event_name":"\#(name)","session_id":"\#(Self.session)","tool_name":"request_user_input_async","tool_input":{"questions":[{"title":"Tea?"}]}}"#
+        }
+        let idle = Self.status(Self.session, #"{"type":"idle"}"#)
+        try tab.hook(hook("PreToolUse"))
+        #expect(tab.notify("thread/status/changed", idle).presences.isEmpty)
+        try tab.hook(hook("UserPromptSubmit"))
+        #expect(tab.notify("thread/status/changed", idle).presences.map(\.status) == [.idle])
+    }
+
     // MARK: - Messages
 
     private static func thread(

@@ -57,6 +57,9 @@ struct CodexHookReader: AgentHookReader {
         {
             event?.kind = .promptSubmitted(by: .wake, title: nil)
         }
+        if input.name == .stop, input.subagentID == nil, let question = told.question(ofSession: input.sessionID) {
+            event?.kind = .needsUser(activity: nil, ask: question)
+        }
         return event
     }
 

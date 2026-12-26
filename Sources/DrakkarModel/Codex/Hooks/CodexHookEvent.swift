@@ -36,6 +36,7 @@ package struct CodexHookEvent: Sendable, Hashable {
     package var command: String?
     /// The files an `apply_patch` touches, as the patch spells them.
     package var patchedFiles: [String] = []
+    package var questions: [String] = []
     /// Why the session started: `startup`, `resume`, `clear`, `compact`.
     package var source: String?
     package var prompt: String?
@@ -73,6 +74,7 @@ package struct CodexHookEvent: Sendable, Hashable {
         default: break
         }
         source = raw.fields["source"]
+        questions = raw.questions
         prompt = raw.fields["prompt"]
         lastAssistantMessage = raw.fields["last_assistant_message"]
         status = raw.fields["status"]
@@ -84,6 +86,7 @@ package struct CodexHookEvent: Sendable, Hashable {
         var fields: [String: String] = [:]
         /// `tool_input.command`: a shell command or the text of a patch.
         var toolCommand: String?
+        var questions: [String] = []
 
         init(from decoder: any Decoder) throws {
             let input = try decoder.container(keyedBy: AnyKey.self)
@@ -92,6 +95,8 @@ package struct CodexHookEvent: Sendable, Hashable {
             }
             let tool = try? input.nestedContainer(keyedBy: AnyKey.self, forKey: AnyKey("tool_input"))
             toolCommand = tool?.lenient(String.self, "command")
+            let asked = tool?.lenient([JSONValue].self, "questions") ?? []
+            questions = asked.compactMap { $0["title"]?.stringValue ?? $0["question"]?.stringValue }
         }
     }
 }

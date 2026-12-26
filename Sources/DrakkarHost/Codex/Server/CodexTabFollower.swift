@@ -161,7 +161,8 @@ struct CodexTabFollower {
         case .active:
             return [presence(.busy, at: now)].compactMap(\.self)
         case .idle:
-            return [presence(.idle, at: now)].compactMap(\.self) + [.ask(.thread(id)), .ask(.limits)]
+            let idle = told.question(ofSession: id) == nil ? presence(.idle, at: now) : nil
+            return [idle].compactMap(\.self) + [.ask(.thread(id)), .ask(.limits)]
         case .failed:
             isFailing = true
             return [.ask(.limits)]

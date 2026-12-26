@@ -102,6 +102,8 @@ enum CodexLiveScenario {
         var settings = s.app.store.settings
         settings.agentPaths[.codex] = try program(in: s.root.url).path(percentEncoded: false)
         await s.app.store.appSettings.save(settings)
+        let check = await s.app.store.agentPrograms.check(.codex, .full)
+        try s.check(check.found != nil, "the user's Codex", got: "\(check)")
     }
 
     static func write(

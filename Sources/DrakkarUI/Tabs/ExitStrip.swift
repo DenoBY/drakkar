@@ -319,9 +319,9 @@ final class ExitStrip: Surface {
             right -= width + DesignTokens.Space.s10
         }
         let detailWidth = detail.stringValue.isEmpty ? 0 : detail.fittingWidth + gap
-        let widest = cutsNote ? max(right - x, 0) : .infinity
-        let noteWidth = min(note.map { $0.fittingWidth + gap } ?? 0, widest)
         let keyWidth = key.fittingWidth
+        let widest = cutsNote ? max(right - x - keyWidth - detailWidth, 0) : .infinity
+        let noteWidth = min(note.map { $0.fittingWidth + gap } ?? 0, widest)
         let fit = Fit(room: right - x, note: noteWidth, detail: detailWidth, key: keyWidth)
         detail.isHidden = !fit.showsDetail || detailWidth == 0
         if !detail.isHidden {

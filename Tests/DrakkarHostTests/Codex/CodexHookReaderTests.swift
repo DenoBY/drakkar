@@ -41,6 +41,26 @@ struct CodexHookReaderTests {
         }
     }
 
+    @Test("A question left in the window as the turn ends waits for the user, until they write or stop it")
+    func questionPastTurn() throws {
+        var reader = CodexHookReader(told: told)
+        func kind(_ name: String, _ fields: String = "") throws -> AgentEvent.Kind? {
+            let sample = #"{"hook_event_name":"\#(name)","session_id":"\#(CodexHookSamples.session)"\#(fields)}"#
+            return reader.event(from: try Self.parse(sample), at: Date())?.kind
+        }
+        let question =
+            #","tool_name":"request_user_input_async","tool_input":{"questions":[{"title":"Tea?"},{"title":"Now?"}]}"#
+        let ask = AgentAsk.Draft(verb: .answer, subject: .text("Tea?"), moreQuestions: 1)
+        for next in ["UserPromptSubmit", "Interrupt"] {
+            _ = try kind("PreToolUse", question)
+            _ = try kind("PostToolUse", question)
+            #expect(try kind("Stop") == .needsUser(activity: nil, ask: ask))
+            #expect(told.question(ofSession: CodexHookSamples.session) == ask)
+            _ = try kind(next)
+            #expect(try kind("Stop") == .turnEnded(lastMessage: nil, work: nil))
+        }
+    }
+
     @Test("Every file of a patch is checked, a relative one from the hook's folder")
     func edits() throws {
         let hook = try Self.parse(
