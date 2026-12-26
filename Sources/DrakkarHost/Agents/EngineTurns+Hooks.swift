@@ -42,7 +42,7 @@ extension EngineTurns {
             before = followTurn(of: event, on: engine)
         case .usage(let agentID, let agent, let usage):
             kept.noteUsage(usage, by: agent, of: agentID, now: timings.now())
-        case .turn, .caution:
+        case .turn, .caution, .flowRefusals:
             break
         }
         engine.publish(.agentNotice(notice, source: source), key: Self.key(of: notice))
@@ -55,7 +55,7 @@ extension EngineTurns {
         switch notice {
         case .event(let event): event.paneID ?? event.sessionID
         case .usage(let agentID, _, let usage): agentID ?? usage.sessionID ?? ""
-        case .turn(let agentID, _, _), .caution(let agentID, _): agentID
+        case .turn(let agentID, _, _), .caution(let agentID, _), .flowRefusals(let agentID, _): agentID
         }
     }
 
@@ -67,7 +67,7 @@ extension EngineTurns {
             engine.notify(of: event, from: followTurn(of: event, on: engine))
         case .usage(let agentID, let agent, let usage):
             kept.noteUsage(usage, by: agent, of: agentID, now: timings.now())
-        case .turn, .caution: break
+        case .turn, .caution, .flowRefusals: break
         }
     }
 

@@ -32,6 +32,8 @@ package final class FlowsStore {
     private var mappingRevision = 0
     /// The programs scripts of lines need that a machine lacks, by the machine's host.
     var missingPrograms: [FlowsHost: [FlowMissingProgram]] = [:]
+    var refused: [FlowLineRef: RefusedFlowLine] = [:]
+    package internal(set) var refusedHooks: [String: [AgentKind: String]] = [:]
     /// The changes agents made through the flow tools that Undo can revert, oldest first, each for
     /// ``undoWindow``.
     @ObservationIgnored var agentChanges: [AgentFlowChange] = []
@@ -47,6 +49,7 @@ package final class FlowsStore {
     @ObservationIgnored package let reservedNames: [String]
     /// What every agent runs by itself as it loads a skill's text, which approvals ask Allow for.
     @ObservationIgnored package let loading: any FlowLoadCommands
+    @ObservationIgnored let rulesLimits: [(agent: AgentKind, limit: Int)]
     @ObservationIgnored private let store: (any FlowStore)?
     @ObservationIgnored private let plugins: (any FlowPlugins)?
     @ObservationIgnored private var listening: Task<Void, Never>?
@@ -80,6 +83,9 @@ package final class FlowsStore {
         packedAgents = agents ?? definitions.packedAgents
         reservedNames = definitions.reservedFlowNames
         loading = definitions.flowLoadCommands
+        rulesLimits = self.agents.compactMap { agent in
+            (definitions[agent]?.flowDialect?.rulesLimit).map { (agent, $0) }
+        }
         self.store = store
         self.plugins = plugins
         deletions.flows = self

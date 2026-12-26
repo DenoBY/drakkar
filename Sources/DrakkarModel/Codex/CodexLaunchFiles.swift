@@ -27,6 +27,9 @@ package struct CodexSockets: Sendable, Hashable {
         case program
         case skills
         case options
+        case hooks
+        /// The lines of the flow Codex did not take (``CodexFlowRefusals``).
+        case refused
     }
 
     package var folder: URL

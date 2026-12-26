@@ -41,7 +41,7 @@ extension FlowLine {
     package func runsByItself(loading: any FlowLoadCommands) -> [String] {
         switch kind {
         case .skill, .subagent:
-            files.filter(\.executable).map { "\($0.path) (executable)" } + loading.runs(inFile: text)
+            files.filter(\.executable).map { "\($0.path) (executable)" } + loading.runs(of: self)
         case .rule, .hook:
             []
         }

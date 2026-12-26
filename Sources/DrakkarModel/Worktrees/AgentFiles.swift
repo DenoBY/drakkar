@@ -17,6 +17,8 @@ package struct AgentFileSet: Sendable, Hashable {
     /// The roots that are folders, such as `.claude`.
     package var folders: Set<String>
     /// Paths inside the roots that stay where they are: never copied, compared or carried.
+    ///
+    /// A `*` in the last name stands for any characters of it.
     package var neverCarried: [String]
     /// File names never compared or carried at any depth, such as Finder's `.DS_Store`.
     package var ignoredNames: Set<String>
@@ -55,7 +57,17 @@ package struct AgentFileSet: Sendable, Hashable {
         guard components.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." }) else { return false }
         guard roots.contains(where: { PathKey.isWithin(path, $0) }) else { return false }
         if let name = components.last, ignoredNames.contains(String(name)) { return false }
-        return !neverCarried.contains { PathKey.isWithin(path, $0) }
+        return !neverCarries(path)
+    }
+
+    /// True when `path`, relative to the checkout, is one of ``neverCarried`` or inside one.
+    package func neverCarries(_ path: String) -> Bool {
+        neverCarried.contains { pattern in
+            guard let star = pattern.lastIndex(of: "*") else { return PathKey.isWithin(path, pattern) }
+            let (start, end) = (pattern[..<star], pattern[pattern.index(after: star)...])
+            return path.count >= start.count + end.count && path.hasPrefix(start) && path.hasSuffix(end)
+                && !path.dropFirst(start.count).contains("/")
+        }
     }
 
     /// True when `content` is text a line merge may join: no NUL in its first bytes and not too large.

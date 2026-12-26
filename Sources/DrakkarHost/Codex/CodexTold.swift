@@ -7,6 +7,7 @@ final class CodexTold: Sendable {
     private struct Session {
         /// The question of each thread that may wait for the user, by the thread's id.
         var asks: [String: AgentAsk.Draft] = [:]
+        var question: AgentAsk.Draft?
         var failure: String?
         var subagents: Set<String> = []
         var model: String?
@@ -28,6 +29,10 @@ final class CodexTold: Sendable {
     /// What the thread last asked leave for, until it goes on; Codex may not have put it to the user.
     func ask(ofThread thread: String) -> AgentAsk.Draft? {
         sessions.withLock { $0.values.lazy.compactMap { $0.asks[thread] }.first }
+    }
+
+    func question(ofSession session: String) -> AgentAsk.Draft? {
+        sessions.withLock { $0[session]?.question }
     }
 
     /// Why the last model request of the session's main agent failed, `nil` once one completed or the user wrote again.
@@ -77,6 +82,11 @@ final class CodexTold: Sendable {
 
     private static func noteMain(_ event: CodexHookEvent, in session: inout Session) {
         if let model = event.model { session.model = model }
+        switch event.name {
+        case .preToolUse where event.toolName == CodexTools.questionPastTurn: session.question = event.ask
+        case .userPromptSubmit, .interrupt: session.question = nil
+        default: break
+        }
         if event.name == .userPromptSubmit {
             session.failure = nil
         } else if event.name == .postModelRequest {

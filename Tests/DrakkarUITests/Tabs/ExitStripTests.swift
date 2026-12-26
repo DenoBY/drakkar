@@ -121,7 +121,7 @@ struct ExitStripShownTests {
         "However narrow the strip, the note, the code and time, and the key's hint stay clear of the buttons",
         arguments: [
             ExitStrip.Kind.paneExited, .startFailed, .scratchExited, .linkLost, .linkSignIn,
-            .serverStartFailed, .serverSetUp, .scratchLost, .hooksRefused,
+            .serverStartFailed, .serverSetUp, .scratchLost, .hooksRefused, .flowRefused,
         ]
     )
     func clearOfButtons(kind: ExitStrip.Kind) {
@@ -132,6 +132,11 @@ struct ExitStripShownTests {
             case .paneExited, .scratchExited: .exited(PaneExit(code: 1, date: date), of: .claude)
             case .linkLost, .scratchLost: .link(.lost(at: "03:12"), on: "dev-1")
             case .hooksRefused: .caution(.hooksRefused, of: .codex)
+            case .flowRefused:
+                .caution(
+                    .flowRefused("Error: unknown configuration field `hooks.Notification` for -c/--config."),
+                    of: .codex
+                )
             case .linkSignIn, .linkQuiet: .link(.signInExpired, on: "dev-1")
             case .serverStartFailed: .startFailed(at: date, because: "dev-1: No space left on device.")
             case .serverSetUp: .startFailed(at: date, because: "Claude Code isn't installed on dev-1.")

@@ -10,7 +10,7 @@ private struct DollarLoad: FlowLoadCommands {
         text.components(separatedBy: "\n").filter { $0.hasPrefix(prefix) }
     }
 
-    func runs(inFile text: String) -> [String] { loadCommands(in: text) }
+    func runs(of line: FlowLine) -> [String] { loadCommands(in: line.text) }
 }
 
 @Suite("Flow approvals")
@@ -74,7 +74,7 @@ struct FlowApprovalTests {
     @Test("A flow runs what any of the agents would run, each thing once")
     func anyAgent() {
         let any = AnyAgentLoadCommands([DollarLoad(), DollarLoad(prefix: "% "), DollarLoad()])
-        #expect(any.runs(inFile: "$ a\n% b") == ["$ a", "% b"])
+        #expect(any.runs(of: Self.line(.skill, "$ a\n% b")) == ["$ a", "% b"])
         #expect(any.loadCommands(in: "$ a\n% b") == ["$ a", "% b"])
     }
 

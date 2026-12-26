@@ -117,4 +117,14 @@ struct AgentFilesTests {
             ]
         )
     }
+
+    @Test("Databases an agent keeps in its folder stay there, whatever their version; those deeper in are carried")
+    func databases() {
+        let files = CodexAgent.profile.files
+        for name in ["state_5.sqlite", "state_12.sqlite-wal", "logs_2.sqlite-shm"] {
+            #expect(!files.carries(".codex/\(name)"))
+        }
+        #expect(files.carries(".codex/config.toml") && files.carries(".codex/skills/plan/sample.sqlite"))
+        #expect(files.neverCarries(".codex/sessions/2026/a.jsonl"))
+    }
 }

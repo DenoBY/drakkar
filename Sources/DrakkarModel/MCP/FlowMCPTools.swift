@@ -203,11 +203,12 @@ package enum FlowMCPTools {
     private static func fileSaveDescription(_ agent: AgentKind) -> String {
         let own = agent.rawValue
         let scripts = agent.definition?.flowDialect.map {
-            "; put its scripts next to it and call them by `\($0.hookFolder("<name>"))/<file>`"
+            "; put its scripts next to it and call them by `\"\($0.hookFolder("<name>"))/<file>\"`"
         }
+        let subagent = FlowPlace(agent: agent, kind: .subagent, name: "<name>").path
         return "Create or change one file of a Drakkar flow, or only a line's name, about or group (then without "
             + "`text`). Places: `rules/<name>.md` (text every session gets, no header) and `skills/<name>/SKILL.md` (a "
-            + "standard skill) for every agent; `\(own)/hooks/<name>/hook.json`, `\(own)/agents/<name>.md`, "
+            + "standard skill) for every agent; `\(own)/hooks/<name>/hook.json`, `\(subagent)`, "
             + "`\(own)/skills/<name>/SKILL.md` and `\(own)/rules/<name>.md` for \(agent.productName) only. Hooks and "
             + "subagents are written in the agent's own format, by its documentation: hook.json is a JSON object with "
             + "`hooks` as in the agent's settings\(scripts ?? "")"

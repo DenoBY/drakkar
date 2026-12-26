@@ -35,23 +35,23 @@ struct CodexAgentTests {
     )
     func command(start: AgentStart, profile: AgentLaunchProfile, words: [String]) throws {
         let command = try CodexAgent().command(for: request(start, profile))
-        #expect(command.arguments == [Self.socket, ""] + words)
+        #expect(command.arguments == [Self.socket, "", ""] + words)
         #expect(command.liveSourceAddress == Self.socket)
         #expect(command.environment["DRAKKAR_TOKEN"] == "t0k")
         #expect(!command.arguments.contains { $0.contains("t0k") })
     }
 
-    @Test("A tab gets the skills of its flow, a clean start none")
-    func skills() throws {
-        let regular = try CodexAgent().command(for: request(.new(), .regular, flows: ["/flows/one/", "/flows/two"]))
-        #expect(regular.arguments[1] == "/flows/one/skills\n/flows/two/skills")
+    @Test("A tab gets the folder of its flow, a clean start none")
+    func flow() throws {
+        let regular = try CodexAgent().command(for: request(.new(), .regular, flows: ["/flows/one/"]))
+        #expect(regular.arguments[1...2] == ["/flows/one", "/flows/one/skills"])
         let clean = try CodexAgent().command(
             for: request(.new(), .clean(permissionMode: .manual), flows: ["/flows/one"])
         )
-        #expect(clean.arguments[1].isEmpty)
+        #expect(clean.arguments[1].isEmpty && clean.arguments[2].isEmpty)
         var scratch = request(.new(), .clean(permissionMode: .manual), flows: ["/flows/one"])
         scratch.folder = "/notes"
-        #expect(try CodexAgent().command(for: scratch).arguments[1] == "/notes/.claude/skills")
+        #expect(try CodexAgent().command(for: scratch).arguments[2] == "/notes/.claude/skills")
     }
 
     @Test(
@@ -64,7 +64,7 @@ struct CodexAgentTests {
         )
         let profile = AgentLaunchProfile.automationSession(tools: [.shell], files: AgentOwnValue(own), model: nil)
         let command = try CodexAgent().command(for: request(.resume(sessionID: "id"), profile, flows: ["/flows/one"]))
-        #expect(Array(command.arguments.dropFirst()) == ["", "-c", "a=1", "--", "resume", "id"])
+        #expect(Array(command.arguments.dropFirst()) == ["", "", "-c", "a=1", "--", "resume", "id"])
         #expect(command.environment["TMPDIR"] == "/run/tmp" && command.environment["DRAKKAR_TOKEN"] != "x")
         let missing = AgentLaunchProfile.automationSession(tools: [], files: AgentOwnValue("other"), model: nil)
         #expect(throws: AgentLaunchError.self) { try CodexAgent().command(for: request(.new(), missing)) }
@@ -75,12 +75,12 @@ struct CodexAgentTests {
     )
     func offered() {
         #expect(AgentKind.offered.contains(.codex))
-        let able: Set<AgentAbility> = [.ask, .scratch, .inbox, .automations]
+        let able: Set<AgentAbility> = [.ask, .scratch, .inbox, .automations, .flows]
         for ability in AgentAbility.allCases {
             #expect(AgentKind.offered(for: ability) == (able.contains(ability) ? [.claude, .codex] : [.claude]))
             #expect(AgentKind.offered(for: ability, onServer: true) == [.claude])
         }
-        #expect(!AgentDefinitions.known.flowAgents.contains(.codex))
+        #expect(AgentDefinitions.known.flowAgents == [.claude, .codex])
         #expect(AgentDefinitions.known.packedAgents.contains(.codex))
     }
 

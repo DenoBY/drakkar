@@ -47,7 +47,7 @@ struct FlowPluginBuilderTests {
             let reservedNames: [String] = []
             func hookFolder(_ name: String) -> String { name }
             func loadCommands(in text: String) -> [String] { [] }
-            func runs(inFile text: String) -> [String] { [] }
+            func runs(of line: FlowLine) -> [String] { [] }
             func files(of flow: Flow, log: DrakkarLog?) -> [String: FlowPluginFile] {
                 ["all.txt": FlowPluginFile(data: Data(flow.lines.map(\.text).joined(separator: "|").utf8))]
             }

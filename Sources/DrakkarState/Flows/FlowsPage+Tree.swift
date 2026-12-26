@@ -60,6 +60,7 @@ package struct FlowTreeNode: Sendable, Hashable, Identifiable {
     package var detail = ""
     /// True when ``detail`` says it waits for Allow.
     package var isWaiting = false
+    package var isRefused = false
     /// Greyed: it does nothing, being off itself or in a group that is off.
     package var isOff = false
     package var check: FlowTreeCheck
@@ -106,15 +107,20 @@ extension FlowsPage {
     ///   - agents: The agents that get a section.
     ///   - waiting: Ids of the lines waiting for Allow.
     ///   - requests: The agents' changes of its lines that wait for Allow, by line id; those lines work as they are.
+    ///   - refused: Ids of the lines their agent did not take.
     /// - Returns: The sections, top to bottom, one without rows too.
     package static func tree(
         of flow: Flow,
         agents: [AgentKind],
         waiting: Set<String> = [],
-        requests: [String: FlowRequest] = [:]
+        requests: [String: FlowRequest] = [:],
+        refused: Set<String> = []
     ) -> [FlowTreeSection] {
         ([nil] + agents.map(Optional.some)).map { agent in
-            FlowTreeSection(agent: agent, rows: rows(of: agent, in: flow, waiting: waiting, requests: requests))
+            FlowTreeSection(
+                agent: agent,
+                rows: rows(of: agent, in: flow, waiting: waiting, requests: requests, refused: refused)
+            )
         }
     }
 
@@ -122,13 +128,14 @@ extension FlowsPage {
         of agent: AgentKind?,
         in flow: Flow,
         waiting: Set<String>,
-        requests: [String: FlowRequest]
+        requests: [String: FlowRequest],
+        refused: Set<String>
     ) -> [FlowTreeNode] {
         let own = flow.lines.filter { $0.agent == agent }
         func rows(in group: String?) -> [FlowTreeNode] {
             let lines = own.filter { line in line.group.flatMap(flow.group(_:))?.id == group }
             return FlowPlace.Kind.allCases.flatMap { kind in lines.filter { $0.kind == kind } }
-                .map { lineNode($0, in: flow, waiting: waiting, requests: requests) }
+                .map { lineNode($0, in: flow, waiting: waiting, requests: requests, refused: refused) }
         }
         let groups = flow.groups.compactMap { group -> FlowTreeNode? in
             let rows = rows(in: group.id)
@@ -150,7 +157,8 @@ extension FlowsPage {
         _ line: FlowLine,
         in flow: Flow,
         waiting: Set<String>,
-        requests: [String: FlowRequest]
+        requests: [String: FlowRequest],
+        refused: Set<String>
     ) -> FlowTreeNode {
         let isWaiting = waiting.contains(line.id)
         let asked = requests[line.id].map { request in
@@ -158,12 +166,15 @@ extension FlowsPage {
         }
         let changed = line.lost != nil && !line.enabled ? "off · changed in the update" : nil
         let isActive = flow.isActive(line)
+        let isRefused = !isWaiting && asked == nil && isActive && refused.contains(line.id)
+        let refusal = isRefused ? "\(line.agent?.displayName ?? "The agent") refused it" : nil
         return FlowTreeNode(
             item: .line(line),
             selection: .line(line.id),
             name: line.title.isEmpty ? "Untitled" : line.title,
-            detail: isWaiting ? "waits for Allow" : asked ?? changed ?? summary(of: line),
+            detail: isWaiting ? "waits for Allow" : asked ?? changed ?? refusal ?? summary(of: line),
             isWaiting: isWaiting || asked != nil,
+            isRefused: isRefused,
             isOff: !isActive,
             check: isWaiting ? .waiting : !line.enabled ? .off : isActive ? .on : .held
         )

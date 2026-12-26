@@ -97,9 +97,7 @@ struct CodexLiveSource: Sendable {
                 if request == .initialize {
                     connected()
                     try await wire.send(#"{"method":"initialized"}"#)
-                    try await take(
-                        follower.connect(to: processID, skills: lines(of: .skills), options: lines(of: .options))
-                    )
+                    try await take(follower.connect(to: tab))
                 } else {
                     if case .rights = request, message["result"] == nil {
                         log?.error("A resumed Codex session kept its own permissions", detail: text)
@@ -110,13 +108,21 @@ struct CodexLiveSource: Sendable {
         }
     }
 
-    private var processID: Int32 {
-        lines(of: .process).first.flatMap { Int32($0) } ?? 0
+    private var tab: CodexTabFollower.Tab {
+        CodexTabFollower.Tab(
+            processID: lines(of: .process).first.flatMap { Int32($0) } ?? 0,
+            skills: lines(of: .skills),
+            hooks: lines(of: .hooks).first.flatMap { Int($0) } ?? 0,
+            options: lines(of: .options),
+            refusals: CodexFlowRefusals.read(text(of: .refused))
+        )
     }
 
     private func lines(of record: CodexSockets.Record) -> [String] {
-        let file = URL(filePath: sockets.path(of: record, ofPane: pane))
-        let text = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
-        return text.split(separator: "\n").map(String.init)
+        text(of: record).split(separator: "\n").map(String.init)
+    }
+
+    private func text(of record: CodexSockets.Record) -> String {
+        (try? String(contentsOf: URL(filePath: sockets.path(of: record, ofPane: pane)), encoding: .utf8)) ?? ""
     }
 }

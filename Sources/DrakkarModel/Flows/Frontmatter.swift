@@ -37,6 +37,14 @@ package struct Frontmatter {
         return (header, body)
     }
 
+    /// `text` with `name` in its header when that says `old`; as it is when it says another, or has none.
+    package static func renamed(_ text: String, from old: String, to name: String) -> String {
+        guard split(text).0.value("name") == old else { return text }
+        var lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        if let index = lines.firstIndex(where: { $0.hasPrefix("name:") }) { lines[index] = "name: \(name)" }
+        return lines.joined(separator: "\n")
+    }
+
     private static func startsWithDashes(_ text: String) -> Bool {
         text.drop { $0 == "\u{FEFF}" || $0.isWhitespace }.hasPrefix("---")
     }

@@ -221,6 +221,10 @@ enum CodexTabScenario {
         s: ScenarioContext
     ) async throws -> PaneModel {
         let row = kind.displayName
+        try await s.step("Wait for the look at the programs of the launch", within: .seconds(30)) {
+        } expect: {
+            try s.check(s.app.store.agentPrograms.isInstalled(kind), "\(row) found", got: "not looked for yet")
+        }
         try await s.step("Press ⌘T") {
             try s.user.press("t", .command, in: window)
         } expect: {

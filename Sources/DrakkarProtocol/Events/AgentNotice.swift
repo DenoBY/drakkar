@@ -23,6 +23,8 @@ package enum AgentNotice: Codable, Hashable, Sendable {
     case turn(agentID: String, AgentTurnFact, origin: String?)
     /// What the agent in the pane `agentID` runs without; `nil` once it does not.
     case caution(agentID: String, AgentCaution?)
+    /// The lines of its flow the agent in the pane `agentID` didn't take as it started; empty when it took them all.
+    case flowRefusals(agentID: String, [FlowRefusal])
 }
 
 /// The last a host knows of one agent: the `agents` topic's snapshot is a list of them.

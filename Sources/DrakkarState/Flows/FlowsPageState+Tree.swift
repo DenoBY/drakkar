@@ -48,7 +48,8 @@ extension FlowsPageState {
             of: shown,
             agents: flows.sectionAgents(of: flow),
             waiting: waiting,
-            requests: Dictionary(requests.map { ($0.change.line, $0) }) { first, _ in first }
+            requests: Dictionary(requests.map { ($0.change.line, $0) }) { first, _ in first },
+            refused: Set(flow.lines.map(\.id).filter { flows.refusal(of: $0, in: flow.slug) != nil })
         )
         return sections.filter { $0.agent == nil || agentFilter == nil || $0.agent == agentFilter }
     }

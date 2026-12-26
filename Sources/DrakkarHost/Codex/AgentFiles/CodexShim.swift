@@ -78,14 +78,10 @@ struct CodexShim: Sendable, Hashable {
             export \(DrakkarEnvironment.token)=\(quote(address.token))
             export \(DrakkarEnvironment.hookURL)=\(quote(address.hookURL))
             \(ShellShim.secretsRequest)
-            skills=
-            for flow in "${\(CodexVariables.flowPlugins)-}"/*/; do
-              # The folder the link leads to now: the link moves on when the flow changes.
-              [ -d "$flow\(FlowPlace.Kind.skill.folder)" ] || continue
-              skills=$skills${skills:+$nl}$(cd -P "$flow\(FlowPlace.Kind.skill.folder)" && pwd -P)
-            done
+            # The folder the link leads to now: the link moves on when the flow changes.
+            flow=$(cd -P "${\(CodexVariables.flowPlugins):-/nonexistent}/\(FlowPluginLayout.pluginName)" 2>/dev/null && pwd -P)
             socket=\(sockets)$(printf '%s' "$\(shell.paneID)" | tr 'A-Z' 'a-z' | tr -cd 'a-z0-9' | cut -c1-16).sock
-            set -- \(quote(files.tab.path(percentEncoded: false))) "$real" "$socket" "$skills" "${server[@]}" -- "${window[@]}"
+            set -- \(quote(files.tab.path(percentEncoded: false))) "$real" "$socket" "$flow" "${flow:+$flow/\(FlowPlace.Kind.skill.folder)}" "${server[@]}" -- "${window[@]}"
             \(ShellShim.startWithSecrets)
 
             """

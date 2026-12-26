@@ -17,11 +17,11 @@ struct CodexServerOptions: Sendable, Hashable {
     var mcpURL: String
     var user: CodexUserConfig
 
-    var hooks: [String] {
-        Self.events.flatMap { event in
+    var hookRows: [String] {
+        Self.events.map { event in
             let seconds = Self.endings.contains(event) ? Self.endingSeconds : Self.hookSeconds
             let handler = #"type="command",command=\#(CodexConfig.text(hookCommand)),timeout=\#(seconds)"#
-            return CodexConfig.option("hooks.\(event)", "[{hooks=[{\(handler)}]}]")
+            return "\(event)\t{hooks=[{\(handler)}]}"
         }
     }
 

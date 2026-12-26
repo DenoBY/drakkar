@@ -164,7 +164,7 @@ struct HostAgents {
             return [notice]
         case .usage(let agentID, let kind, let usage):
             return read(.statusLine(usage, agent: kind), agentID: agentID, at: now).notices
-        case .turn, .caution:
+        case .turn, .caution, .flowRefusals:
             return [notice]
         }
     }

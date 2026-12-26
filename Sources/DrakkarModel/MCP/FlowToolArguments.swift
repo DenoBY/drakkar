@@ -149,7 +149,7 @@ package struct FlowFileArguments: Sendable, Hashable, Codable {
 
 /// The skill format every agent reads.
 package enum SharedSkill {
-    private static let fields: Set<String> = [
+    static let fields: Set<String> = [
         "name", "description", "license", "compatibility", "metadata", "allowed-tools",
     ]
 
