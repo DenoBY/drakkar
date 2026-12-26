@@ -147,6 +147,34 @@ struct AutomationsPageTests {
         )
     }
 
+    @Test(
+        "Another agent is named with the one before it, a version from before the choice being Claude's",
+        arguments: [
+            ([AutomationRunItem(kind: .agent, value: "codex")], [], ["agent Codex"], ["agent Claude"]),
+            ([], [AutomationRunItem(kind: .agent, value: "codex")], ["agent Claude"], ["agent Codex"]),
+            ([], [], [], []),
+        ]
+    )
+    func allowRowsAgent(
+        added items: [AutomationRunItem],
+        removed: [AutomationRunItem],
+        now: [String],
+        before: [String]
+    ) {
+        let rows = AutomationsPage.allowRows(
+            request(
+                changes: [.init(path: "automation.json", kind: .changed)],
+                runs: items.map { added($0.kind, $0.value) } + [allowed(.tool, "logs.search")],
+                removed: removed
+            ),
+            home: nil
+        )
+        #expect(
+            rows == now.map { .init($0, in: .added) } + before.map { .init($0, in: .removed) }
+                + [.init("automation.json", in: .changed)]
+        )
+    }
+
     @Test("A new permission is in Added, the one taken away in Removed, a changed file in Changed")
     func allowRowsNewAndRemovedPermissions() {
         let rows = AutomationsPage.allowRows(
@@ -269,7 +297,7 @@ struct AutomationsPageTests {
         )
         #expect(
             rows == [
-                .init("tool logs.search", in: .added),
+                .init("agent Claude", in: .added), .init("tool logs.search", in: .added),
                 .init("Commands: only git log, writing only to data/", in: .added),
                 .init("Subagents", in: .added), .init("script scripts/a.py", in: .added),
             ]
@@ -288,7 +316,10 @@ struct AutomationsPageTests {
         )
         #expect(
             AutomationsPage.allowRows(request(runs: runs), home: nil)
-                == [.init("tool logs.search"), .init("Commands: any command, writing only to data/")]
+                == [
+                    .init("agent Claude"), .init("tool logs.search"),
+                    .init("Commands: any command, writing only to data/"),
+                ]
         )
     }
 
@@ -599,25 +630,40 @@ struct AutomationsPageTests {
 
     @Test("Built-in counts its four rows; its box turns all on, a list staying a list, or all off when all are on")
     func builtInClick() {
-        #expect(AutomationsPage.builtInCount(in: []) == 0)
-        #expect(AutomationsPage.builtInCount(in: ["bash(git log)", "bash(git show)", "web-fetch"]) == 2)
+        #expect(AutomationsPage.builtInCount(in: [], for: .claude) == 0)
+        #expect(AutomationsPage.builtInCount(in: ["bash(git log)", "bash(git show)", "web-fetch"], for: .claude) == 2)
 
-        let fromOff = AutomationsPage.togglingBuiltIn(in: ["logs.search"])
+        let fromOff = AutomationsPage.togglingBuiltIn(in: ["logs.search"], for: .claude)
         #expect(fromOff == ["logs.search", "bash", "web-search", "web-fetch", "subagents"])
-        #expect(AutomationsPage.builtInCount(in: fromOff) == 4)
+        #expect(AutomationsPage.builtInCount(in: fromOff, for: .claude) == 4)
 
-        let fromList = AutomationsPage.togglingBuiltIn(in: ["bash(git log)", "web-fetch"])
+        let fromList = AutomationsPage.togglingBuiltIn(in: ["bash(git log)", "web-fetch"], for: .claude)
         #expect(fromList == ["bash(git log)", "web-fetch", "web-search", "subagents"])
         #expect(AutomationsPage.commands(in: fromList) == .only(["git log"]))
 
-        #expect(AutomationsPage.togglingBuiltIn(in: fromList + ["logs.search"]) == ["logs.search"])
+        #expect(AutomationsPage.togglingBuiltIn(in: fromList + ["logs.search"], for: .claude) == ["logs.search"])
+    }
+
+    @Test("Codex has a network of its own to turn on and no Web fetch: what stayed on from Claude counts for nothing")
+    func builtInOfCodex() {
+        let kept = ["bash", "web-fetch"]
+        #expect(AutomationsPage.builtInRowCount(for: .codex) == 4)
+        #expect(AutomationsPage.builtInCount(in: kept, for: .codex) == 1)
+        #expect(AutomationsPage.toolRowsOn(in: kept, for: .codex) == 1)
+        let all = AutomationsPage.togglingBuiltIn(in: kept, for: .codex)
+        #expect(all == ["bash", "web-fetch", "network", "web-search", "subagents"])
+        #expect(AutomationsPage.togglingBuiltIn(in: all, for: .codex) == ["web-fetch"])
+        #expect(AutomationsPage.whyNotUsed("web-fetch", by: .codex) == "Not in Codex · was on for Claude")
+        #expect(
+            AutomationsPage.whyNotUsed("network", by: .claude) == "Claude’s commands reach the network without it"
+        )
     }
 
     @Test("Tools counts the rows turned on: a list of commands is the one row Commands")
     func toolRowsOn() {
-        #expect(AutomationsPage.toolRowsOn(in: []) == 0)
-        #expect(AutomationsPage.toolRowsOn(in: ["bash(git log)", "bash(git show)", "logs.search"]) == 2)
-        #expect(AutomationsPage.toolRowsOn(in: ["bash", "web-search", "drakkar.start_task"]) == 3)
+        #expect(AutomationsPage.toolRowsOn(in: [], for: .claude) == 0)
+        #expect(AutomationsPage.toolRowsOn(in: ["bash(git log)", "bash(git show)", "logs.search"], for: .claude) == 2)
+        #expect(AutomationsPage.toolRowsOn(in: ["bash", "web-search", "drakkar.start_task"], for: .claude) == 3)
     }
 
     @Test("The menus name what the row can do; a file that must stay can't go")

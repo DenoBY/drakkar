@@ -30,8 +30,13 @@ struct CodexCheckTests {
         let locator = LoginShellAgentLocator.codex(runner: runner, home: URL(filePath: "/Users/dev")) {
             isInstalled && $0 == path
         }
-        return await CodexAdapter(locator: locator) { _, _ in throw CancellationError() }
-            .check(configuredPath: nil, depth: depth)
+        return await CodexAdapter(
+            locator: locator,
+            writeFiles: { _, _ in throw CancellationError() },
+            writeAutomationFiles: { _ throws(AgentHeadlessRefusal) in
+                throw AgentHeadlessRefusal(cause: .programNotFound, description: "none")
+            }
+        ).check(configuredPath: nil, depth: depth)
     }
 
     @Test("A signed-in Codex of a version Drakkar knows is ready")

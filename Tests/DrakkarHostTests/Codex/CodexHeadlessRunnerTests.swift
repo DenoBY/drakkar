@@ -11,9 +11,24 @@ struct CodexHeadlessRunnerTests {
     ///
     /// - FAKE_CODEX_RECORD=<folder> keeps `args` (one a line), `stdin`, `env`, `cwd` and `server`, the script of the
     ///   first server;
+    /// - FAKE_CODEX_DISTRUSTS=1 trusts no hook, whatever hash it gets;
     /// - FAKE_CODEX_OFFLINE=1 waits for the network until it is stopped.
     private static let fakeCodexScript = #"""
         #!/bin/sh
+        for word in "$@"; do
+            [ "$word" = app-server ] || continue
+            [ -n "${FAKE_CODEX_DISTRUSTS:-}" ] && trust=untrusted
+            case "$*" in *'hooks.state={"/<session-flags>/x:0:0"={trusted_hash="sha256:h"}}'*) trust=${trust:-trusted} ;; esac
+            while read -r line; do
+                id=$(printf '%s' "$line" | /usr/bin/sed -nE 's/.*"id":([0-9]+).*/\1/p')
+                case "$line" in
+                    *'hooks/list'* | *'hooks\/list'*) echo "{\"id\":$id,\"result\":{\"data\":[{\"hooks\":[{\"key\":\"/home/hooks.json:0:0\",\"currentHash\":\"u\",\"trustStatus\":\"trusted\"},{\"key\":\"/<session-flags>/x:0:0\",\"currentHash\":\"sha256:h\",\"trustStatus\":\"${trust:-untrusted}\"}]}]}}" ;;
+                    *'config/read'* | *'config\/read'*) echo "{\"id\":$id,\"result\":{\"config\":${FAKE_CODEX_CONFIG:-null}}}" ;;
+                    *) [ -z "$id" ] || echo "{\"id\":$id,\"result\":{}}" ;;
+                esac
+            done
+            exit 0
+        done
         [ "$1" = --version ] && { echo "codex-cli ${FAKE_CODEX_VERSION-0.180.0}"; exit 0; }
         [ -z "${FAKE_CODEX_RECORD:-}" ] || /usr/bin/env >"$FAKE_CODEX_RECORD/env"
         PATH=/usr/bin:/bin
@@ -57,6 +72,7 @@ struct CodexHeadlessRunnerTests {
             CodexHeadlessRunner(
                 runner: TestProcesses(),
                 proxy: { [proxy] in proxy },
+                commandCheck: { ["/Drakkar app", "check"] + $0 },
                 locate: { [program] _ in .found(program) },
                 searchesPath: false
             )
@@ -77,6 +93,17 @@ struct CodexHeadlessRunnerTests {
                 filesFolder: files,
                 question: "Who?",
                 session: session,
+                environment: environment.merging(variables) { _, new in new }
+            )
+        }
+
+        func automation(tools: [AgentHeadlessTool], adding variables: [String: String] = [:]) -> AgentHeadlessRequest {
+            AgentHeadlessRequest(
+                folder: folder,
+                dataFolder: folder.appending(path: "data"),
+                filesFolder: files,
+                prompt: "Go",
+                tools: tools,
                 environment: environment.merging(variables) { _, new in new }
             )
         }
@@ -176,13 +203,162 @@ struct CodexHeadlessRunnerTests {
         for secret in ["hidden1", "hidden2", "given"] { #expect(!arguments.contains(secret)) }
         let files = PathKey.real(fixture.temp.url) + "/run/agent"
         #expect(arguments.contains("\"\(PathKey.real(fixture.folder))/data\"=\"write\""))
-        #expect(arguments.contains("\"\(files)/secrets\"=\"deny\"") && arguments.contains("\"\(files)/tmp\"=\"write\""))
+        #expect(arguments.contains("\"\(files)/tmp\"=\"write\"") && !arguments.contains("\"\(files)\""))
         #expect(arguments.contains("mcp_servers.one=") && !arguments.contains("mcp_servers.off="))
         #expect(arguments.contains("- digest: How to sum up (file: \(PathKey.real(fixture.folder))/skills/d/SKILL.md)"))
         #expect(try fixture.recorded("server").contains("export KEY=hidden1\n"))
         let environment = try fixture.recorded("env")
         #expect(environment.contains("MY_TOKEN=given") && environment.contains("=hidden2"))
         #expect(!FileManager.default.fileExists(atPath: fixture.files.path(percentEncoded: false)))
+    }
+
+    @Test("Commands not all turned on go through Drakkar's check, trusted by its hash; any command needs none")
+    func commandCheck() async throws {
+        let fixture = try Fixture()
+        _ = try await Self.events(
+            fixture.runner.runHeadless(fixture.automation(tools: [.command("git log"), .webSearch]))
+        )
+        let checked = try fixture.recorded("args")
+        #expect(checked.contains(#"command="'/Drakkar app' check 'git log'""#), "\(checked)")
+        #expect(checked.contains(#"onFailure="block""#) && checked.contains("features.hooks=true"))
+        #expect(checked.contains(#"hooks.state={"/<session-flags>/x:0:0"={trusted_hash="sha256:h"}}"#))
+        #expect(try fixture.recorded("env").contains("GIT_PAGER=cat"))
+        _ = try await Self.events(fixture.runner.runHeadless(fixture.automation(tools: [.shell])))
+        let any = try fixture.recorded("args")
+        #expect(any.contains("features.hooks=false") && !any.contains("hooks.PreToolUse"))
+    }
+
+    @Test("A Codex that does not trust the check of commands starts nothing")
+    func distrustedCheck() async throws {
+        let fixture = try Fixture()
+        let request = fixture.automation(tools: [], adding: ["FAKE_CODEX_DISTRUSTS": "1"])
+        let refusal = await #expect(throws: AgentHeadlessRefusal.self) {
+            try await Self.events(fixture.runner.runHeadless(request))
+        }
+        #expect(refusal?.description.contains("check of commands") == true)
+        #expect(!FileManager.default.fileExists(atPath: fixture.record.appending(path: "args").path()))
+    }
+
+    @Test("Commands read the automation, its project, Codex and the user's programs, and nothing else")
+    func reads() async throws {
+        let fixture = try Fixture()
+        let tools = try fixture.temp.folder("tools/node/bin")
+        for path in ["tools/node/lib", "tools/node/var", ".config/git"] { _ = try fixture.temp.folder(path) }
+        for path in [".gitconfig", ".config/git/ignore", ".config/git/credentials"] {
+            try fixture.temp.write("x", to: path)
+        }
+        let common = try fixture.temp.folder("main/.git/worktrees/one")
+        try fixture.temp.write("../..\n", to: "main/.git/worktrees/one/commondir")
+        try fixture.temp.write("gitdir: \(PathKey.plain(common))\n", to: "project/.git")
+        var request = fixture.automation(tools: [.shell], adding: ["PATH": PathKey.plain(tools)])
+        request.project = fixture.temp.url.appending(path: "project", directoryHint: .isDirectory)
+        _ = try await Self.events(fixture.runner.runHeadless(request))
+        let arguments = try fixture.recorded("args")
+        let root = PathKey.real(fixture.temp.url)
+        for path in [
+            "place", "project", "main/.git", "fake", "tools/node/bin", "tools/node/lib", ".gitconfig",
+            ".config/git/ignore",
+        ] {
+            #expect(arguments.contains("\"\(root)/\(path)\"=\"read\""), "\(path)")
+        }
+        #expect(arguments.contains(#"":minimal"="read""#) && !arguments.contains(":root"))
+        for path in ["tools/node/var", "credentials", "\"\(root)\"", "secrets\"="] {
+            #expect(!arguments.contains(path), "\(path)")
+        }
+    }
+
+    @Test("A project that holds Drakkar's own data starts nothing")
+    func projectAroundData() async throws {
+        let fixture = try Fixture()
+        var request = fixture.automation(tools: [.shell])
+        request.project = fixture.temp.url
+        let refusal = await #expect(throws: AgentHeadlessRefusal.self) {
+            try await Self.events(fixture.runner.runHeadless(request))
+        }
+        #expect(refusal?.cause == .unusableFolder)
+    }
+
+    @Test("Codex is opened with its package, wherever it was installed from")
+    func installations() throws {
+        let temp = try TempFolder()
+        let root = PathKey.real(temp.url)
+        try temp.write("{}", to: "releases/1/codex-package.json")
+        let installed = [
+            "releases/1/bin/codex": "releases/1",
+            "lib/node_modules/@openai/codex/bin/codex.js": "lib/node_modules/@openai",
+            "Caskroom/codex/1/codex-aarch64": "Caskroom/codex/1",
+            "local/bin/codex": "local/bin/codex",
+        ]
+        for (index, (program, folder)) in installed.enumerated() {
+            try temp.write("", to: program)
+            let link = temp.url.appending(path: "link-\(index)")
+            try FileManager.default.createSymbolicLink(at: link, withDestinationURL: temp.url.appending(path: program))
+            let found = CodexInstallation(program: PathKey.plain(link))
+            #expect(found.program == "\(root)/\(program)" && found.folder == "\(root)/\(folder)")
+        }
+    }
+
+    private static func session(
+        _ fixture: Fixture,
+        config: String?,
+        tools: [AgentHeadlessTool],
+        reachesNetwork: Bool = false
+    ) async throws -> CodexAutomationFiles {
+        let environment = fixture.environment.merging(config.map { ["FAKE_CODEX_CONFIG": $0] } ?? [:]) { $1 }
+        let sessions = CodexSessionFiles(
+            codex: { [program = fixture.program] _ in CodexProgram(executable: program, environment: environment) },
+            processes: TestProcesses()
+        )
+        let own = MCPStdioServer(command: "Drakkar", args: ["mcp:run"], env: ["KEY": "hidden1"])
+        return try await sessions.write(
+            AgentSessionRequest(
+                folder: fixture.folder,
+                dataFolder: fixture.folder.appending(path: "data"),
+                filesFolder: fixture.files,
+                mcpServers: [AgentMCPServer(name: "drakkar", transport: .stdio(own))],
+                tools: [.mcp(server: "drakkar", tool: "inbox_report")] + tools,
+                reachesNetwork: reachesNetwork,
+                model: "gpt-6-luna"
+            )
+        )
+    }
+
+    @Test("A session in a terminal keeps the frame of its run, asks to leave it and turns the user's servers off")
+    func session() async throws {
+        let fixture = try Fixture()
+        let config = #"{"mcp_servers":{"my logs":{"command":"x"},"web":{"url":"https://w"},"drakkar":{"url":"u"}}}"#
+        let files = try await Self.session(fixture, config: config, tools: [.shell], reachesNetwork: true)
+        let options = files.options.joined(separator: "\n")
+        #expect(options.contains("permissions={drakkar={") && options.contains("network={enabled=true}"))
+        #expect(options.contains("/data\"=\"write\"") && !options.contains("/secrets\"="))
+        #expect(files.program == PathKey.real(fixture.program))
+        #expect(options.contains(#"default_permissions="drakkar""#))
+        #expect(options.contains(#"approval_policy="on-request""#) && options.contains(#"web_search="disabled""#))
+        #expect(options.contains("DRAKKAR_*") && options.contains("features.hooks=true"))
+        #expect(options.contains(#""my logs"={command="false",enabled=false}"#))
+        #expect(options.contains(#""web"={url="http://127.0.0.1:1",enabled=false}"#))
+        #expect(options.contains(#""drakkar_run"={command="#) && options.contains(#""inbox_report""#))
+        #expect(!options.contains("hidden1") && !options.contains("--ignore-user-config"))
+        let rights = CodexTabRights(options: files.options)
+        #expect(rights?.approval == "on-request" && rights?.reviewer == "user")
+        #expect(files.environment["TMPDIR"]?.hasSuffix("/tmp") == true)
+    }
+
+    @Test("Without any command turned on, a session in a terminal only reads until the user allows more")
+    func readingSession() async throws {
+        let fixture = try Fixture()
+        let files = try await Self.session(fixture, config: "{}", tools: [.command("git log")], reachesNetwork: true)
+        let options = files.options.joined(separator: "\n")
+        #expect(!options.contains("/data\"=\"write\"") && options.contains("network={enabled=false}"))
+    }
+
+    @Test("A session does not go on when Codex does not tell the user's servers")
+    func unreadConfig() async throws {
+        let fixture = try Fixture()
+        let refusal = await #expect(throws: AgentHeadlessRefusal.self) {
+            try await Self.session(fixture, config: nil, tools: [])
+        }
+        #expect(refusal?.description.contains("config.toml") == true)
     }
 
     @Test("Only a session that ran in the folder is given to codex delete")

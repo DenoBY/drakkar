@@ -43,7 +43,7 @@ protocol InboxProjectStarts: AnyObject {
 }
 
 extension ProjectStore: InboxProject {
-    var inboxAgent: AgentKind { appSettings.mainAgent(for: .inbox) }
+    var inboxAgent: AgentKind { appSettings.mainAgent(for: .inbox, onServer: isServerPlace) }
     var screenOfInbox: any InboxProjectScreen { viewState }
     var tabsOfInbox: any InboxProjectTabs { tabState }
     var creationsOfInbox: any InboxProjectCreations { creations }

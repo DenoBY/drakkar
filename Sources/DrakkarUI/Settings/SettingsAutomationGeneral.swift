@@ -91,7 +91,14 @@ struct AutomationGeneralFields: View {
     @State private var cronProblem: String?
     /// Whether the menu of Project is open, which lights its field.
     @State private var projectMenuOpen = false
+    /// The model a change of the agent took away, until the user picks one or leaves the automation.
+    @State private var lostModel: LostModel?
     @Environment(\.settingsFonts) private var fonts
+
+    private struct LostModel: Equatable {
+        var slug: String
+        var label: String
+    }
 
     private var slug: String { entry.slug }
     private var files: [AutomationFileRow] { model.automationsPage.files[slug] ?? [] }
@@ -162,14 +169,16 @@ struct AutomationGeneralFields: View {
     private func whereRow(_ machines: AutomationMachines) -> some View {
         var options =
             machines.machines.all.map { machine in
-                SettingsOption(
+                let isAble = machine.kind == .thisMac || automation.agent.isAble(to: .automations, onServer: true)
+                return SettingsOption(
                     id: machine.name,
                     label: machine.name,
-                    note: machines.note(of: machine),
+                    note: isAble ? machines.note(of: machine) : "no \(automation.agent.displayName) there yet",
                     noteColor: {
-                        if case .failed = machine.health { return Theme.Color.statusError }
+                        if isAble, case .failed = machine.health { return Theme.Color.statusError }
                         return nil
-                    }()
+                    }(),
+                    isEnabled: isAble
                 )
             }
         options[options.count - 1].isSeparated = true
@@ -190,7 +199,7 @@ struct AutomationGeneralFields: View {
             }
             .disabled(machines.isReadOnly(slug))
             if let problem = machines.problem(of: slug) { ProblemBox(reason: problem.reason, detail: problem.whatToDo) }
-            AutomationHint(text: machines.runsNote(of: slug))
+            AutomationHint(text: machines.runsNote(of: slug, mode: model.app.automations.mode))
         }
         .onDisappear { machines.leave(slug) }
     }
@@ -588,27 +597,74 @@ struct AutomationGeneralFields: View {
         return options
     }
 
+    /// The agents installed on this Mac, the automation's own always.
+    private var agents: [AgentKind] {
+        let choices = model.app.agentPrograms.choices(for: .automations)
+        return choices.contains(automation.agent) ? choices : [automation.agent] + choices
+    }
+
+    private var server: MachineSummary? { model.automationMachines?.label(of: slug) }
+
+    private func pick(agent: AgentKind) {
+        guard agent != automation.agent else { return }
+        lostModel = automation.model.map { id in
+            LostModel(slug: slug, label: automation.agent.models.first { $0.id == id }?.label ?? id)
+        }
+        ui.actions.change(slug) { $0 = $0.continued(by: agent) }
+    }
+
+    @ViewBuilder private var agentControl: some View {
+        if agents.count > 1 {
+            select(
+                "Agent",
+                options: agents.map { agent in
+                    let isAble = server == nil || agent.isAble(to: .automations, onServer: true)
+                    return SettingsOption(
+                        id: agent.rawValue,
+                        label: agent.displayName,
+                        note: isAble ? nil : "only on This Mac yet",
+                        isEnabled: isAble,
+                        mark: agent
+                    )
+                },
+                selected: automation.agent.rawValue,
+                width: AutomationsMetrics.agentWidth,
+                listWidth: AutomationsMetrics.whenWidth,
+                opensAbove: true
+            ) { id in
+                if let agent = agents.first(where: { $0.rawValue == id }) { pick(agent: agent) }
+            }
+        } else {
+            Text.agentMark(automation.agent, font: fonts.nsFont(DesignTokens.Text.row)).font(fonts.field)
+            Text(automation.agent.displayName).font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
+        }
+    }
+
     private var agentRow: some View {
         AutomationFieldRow(label: "Agent") {
             HStack(spacing: FlowsSettingsMetrics.controlGap) {
-                Text.agentMark(
-                    automation.agent,
-                    font: fonts.nsFont(DesignTokens.Text.row)
-                )
-                .font(fonts.field)
-                Text(automation.agent.displayName).font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
+                agentControl
                 select(
                     "Model",
                     options: modelOptions,
                     selected: automation.model ?? Self.agentDefaultModel,
                     width: AutomationsMetrics.modelWidth,
-                    listWidth: AutomationsMetrics.whenWidth
+                    listWidth: AutomationsMetrics.whenWidth,
+                    opensAbove: agents.count > 1
                 ) { id in
+                    lostModel = nil
                     ui.actions.change(slug) { $0.model = id == Self.agentDefaultModel ? nil : id }
                 }
             }
             .frame(minHeight: DesignTokens.Size.control)
+            if let lost = lostModel, lost.slug == slug {
+                AutomationHint(
+                    text: "Model set to Default: \(lost.label) is not a model of \(automation.agent.displayName).",
+                    color: Theme.Color.statusWaiting
+                )
+            }
         }
+        .onDisappear { lostModel = nil }
     }
 
     // MARK: - Tasks at once

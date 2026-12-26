@@ -25,6 +25,7 @@ extension ClaudeAgent {
     package var signInCommand: String { "claude /login" }
     package var asksToSignIn: Bool { true }
     package var tellsCost: Bool { true }
+    package var tellsContext: Bool { true }
     package var takesTypedText: Bool { true }
     package var minimumVersion: AgentVersion? { nil }
     package var updateCommand: String { "claude update" }
@@ -42,6 +43,7 @@ extension ClaudeAgent {
         ]
     }
     package var newAutomationModel: String? { "sonnet" }
+    package var automationTools: [AutomationToolName] { [.anyCommand, .webSearch, .webFetch, .subagents] }
     package var proxyProbe: AgentProxyProbe { .claude }
     package var shellCommand: ShellCommand? { Self.shellCommand }
     package var sessionMessageTool: String? { "SendMessage" }

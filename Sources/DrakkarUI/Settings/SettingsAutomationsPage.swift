@@ -26,7 +26,8 @@ enum AutomationsMetrics {
     static let missedWidth: CGFloat = DesignTokens.Size.s40
     static let scriptWidth = Scale.length(300)
     static let showWidth = Scale.length(240)
-    static let modelWidth = Scale.length(110)
+    static let agentWidth = Scale.length(120)
+    static let modelWidth = Scale.length(150)
     static let tasksAtOnceWidth = Scale.length(72)
     static let tasksAtOnceListWidth = Scale.length(160)
     static let runRowHeight: CGFloat = DesignTokens.Size.s28

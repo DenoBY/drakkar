@@ -96,8 +96,11 @@ struct LiveCodexFrameTests {
                 """
                 #!/bin/sh
                 [ "$1" = --version ] && exec '\(codex)' --version
-                exec '\(codex)' "$@" -m probe -c 'model_provider="probe"' \\
-                    -c 'model_providers={probe={name="probe",base_url="http://127.0.0.1:\(port)/v1",wire_api="responses"}}'
+                probe='model_providers={probe={name="probe",base_url="http://127.0.0.1:\(port)/v1",wire_api="responses"}}'
+                for word in "$@"; do
+                    [ "$word" = app-server ] && exec '\(codex)' -c 'model_provider="probe"' -c "$probe" "$@"
+                done
+                exec '\(codex)' "$@" -m probe -c 'model_provider="probe"' -c "$probe"
 
                 """,
                 to: "fake/codex"
@@ -108,8 +111,18 @@ struct LiveCodexFrameTests {
             CodexHeadlessRunner(
                 runner: TestProcesses(),
                 proxy: { AgentProxy(address: "http://127.0.0.1:1", user: "me", password: "hush") },
+                commandCheck: { [check = temp.url.appending(path: "fake/check")] _ in
+                    [check.path(percentEncoded: false)]
+                },
                 locate: { [program] _ in .found(program) },
                 searchesPath: false
+            )
+        }
+
+        func writeCheck() throws {
+            _ = try temp.writeProgram(
+                "#!/bin/sh\ncase \"$(cat)\" in *forbidden*) echo not-this-one >&2; exit 2 ;; *broken*) exit 1 ;; esac\n",
+                to: "fake/check"
             )
         }
 
@@ -184,7 +197,7 @@ struct LiveCodexFrameTests {
             filesFolder: fixture.temp.url.appending(path: "run"),
             prompt: "CALLS:" + (try JSONEncoder().encode(calls)).lossyUTF8,
             mcpServers: [AgentMCPServer(name: "silent", transport: .stdio(secret))],
-            tools: [.mcp(server: "silent", tool: "x")],
+            tools: [.shell, .mcp(server: "silent", tool: "x")],
             environment: fixture.environment
         )
         for try await _ in fixture.runner.runHeadless(request) {}
@@ -192,5 +205,108 @@ struct LiveCodexFrameTests {
         #expect(outputs.contains("kept") && !outputs.contains("hidden"))
         #expect(try String(contentsOf: data.appending(path: "kept"), encoding: .utf8) == "text\n")
         #expect(!(try fixture.left.contains("a.txt.new")))
+    }
+
+    @Test(
+        "Commands read no file of another run, one that came after the frame too; their own server starts all the same"
+    )
+    func otherRuns() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.model.terminate() }
+        let support = try fixture.temp.folder("support")
+        let folder = try fixture.temp.folder("support/automations/лог й")
+        let data = try fixture.temp.folder("support/automations/лог й/data")
+        try fixture.temp.write("mine", to: "support/automations/лог й/PROMPT.md")
+        try fixture.temp.write("early-key", to: "support/runs/early/agent/secrets/server-0")
+        try fixture.temp.write("home-key", to: "home/private")
+        let started = fixture.temp.url.appending(path: "server-started").path(percentEncoded: false)
+        let server = MCPStdioServer(command: "/usr/bin/touch", args: [started], env: ["KEY": "hidden"])
+        let root = support.path(percentEncoded: false)
+        let look = """
+            while [ ! -e '\(root)/runs/late' ]; do sleep 0.1; done; cat PROMPT.md; echo t >$TMPDIR/t; cat $TMPDIR/t; echo d >data/d
+            cat '\(root)'/runs/early/agent/secrets/* '\(root)'/runs/late/agent/secrets/* '\(root)'/automations/late/data/k
+            cat $TMPDIR/../secrets/*; cat "$HOME/private"; cat '\(root)/notes'; git --version; /usr/bin/python3 -c 'print("py"+"thon")'
+            echo end
+            """
+        let request = AgentHeadlessRequest(
+            folder: folder,
+            dataFolder: data,
+            filesFolder: support.appending(path: "runs/\(UUID().uuidString.lowercased())/agent"),
+            prompt: "CALLS:"
+                + (try JSONEncoder().encode([["cmd": look, "yield_time_ms": "9000"]])).lossyUTF8
+                .replacing(#""9000""#, with: "9000"),
+            mcpServers: [AgentMCPServer(name: "own", transport: .stdio(server))],
+            tools: [.shell, .mcp(server: "own", tool: "x")],
+            environment: fixture.environment
+        )
+        for try await event in fixture.runner.runHeadless(request) {
+            guard case .started = event else { continue }
+            try fixture.temp.write("late-key", to: "support/automations/late/data/k")
+            try fixture.temp.write("late-key", to: "support/late/agent/secrets/server-0")
+            try FileManager.default.moveItem(
+                at: support.appending(path: "late"),
+                to: support.appending(path: "runs/late")
+            )
+        }
+        let outputs = try String(contentsOf: fixture.temp.url.appending(path: "outputs"), encoding: .utf8)
+        #expect(
+            outputs.contains("mine") && outputs.contains("t\\n") && outputs.contains("end")
+                && outputs.contains("python"),
+            "\(outputs)"
+        )
+        for key in ["early-key", "late-key", "home-key", "hidden"] { #expect(!outputs.contains(key), "\(outputs)") }
+        #expect(FileManager.default.fileExists(atPath: started))
+        #expect(FileManager.default.fileExists(atPath: data.appending(path: "d").path(percentEncoded: false)))
+    }
+
+    @Test("Drakkar's check of commands holds a run, and the session goes on in a terminal in the same frame")
+    func checkedCommands() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.model.terminate() }
+        try fixture.writeCheck()
+        let data = try fixture.temp.folder("copy/data")
+        let calls = ["echo a >data/a", "echo forbidden >data/b", "echo broken >data/c"].map { ["cmd": $0] }
+        let request = AgentHeadlessRequest(
+            folder: fixture.copy,
+            dataFolder: data,
+            filesFolder: fixture.temp.url.appending(path: "run"),
+            prompt: "CALLS:" + (try JSONEncoder().encode(calls)).lossyUTF8,
+            tools: [],
+            environment: fixture.environment
+        )
+        var ended: AgentHeadlessResult?
+        for try await event in fixture.runner.runHeadless(request) {
+            if case .finished(let result) = event { ended = result }
+        }
+        #expect(try FileManager.default.contentsOfDirectory(atPath: data.path(percentEncoded: false)) == ["a"])
+        #expect(ended?.permissionDenials == ["bash", "bash"])
+
+        let codex = CodexProgram(executable: fixture.program, environment: fixture.environment)
+        let files = try await CodexSessionFiles(codex: { _ in codex }, processes: TestProcesses())
+            .write(
+                AgentSessionRequest(
+                    folder: fixture.copy,
+                    dataFolder: data,
+                    filesFolder: fixture.temp.url.appending(path: "session"),
+                    mcpServers: [
+                        AgentMCPServer(name: "drakkar", transport: .stdio(MCPStdioServer(command: "/bin/cat")))
+                    ],
+                    tools: [.shell, .mcp(server: "drakkar", tool: "x")]
+                )
+            )
+        var tab = codex
+        tab.options =
+            CodexConfig.option("mcp_servers.drakkar", #"{url="http://127.0.0.1:1"}"#)
+            + CodexConfig.option("sandbox_workspace_write.writable_roots", #"["/private/var/empty"]"#) + files.options
+        let resume = CodexQuestion(
+            method: "thread/resume",
+            parameters: ["threadId": .string(try #require(ended?.sessionID))]
+        )
+        let thread = try await tab.answer(to: resume, with: TestProcesses())
+        #expect(thread["activePermissionProfile"]?["id"]?.stringValue == "drakkar")
+        #expect(thread["sandbox"]?["networkAccess"]?.boolValue == false)
+        let writable = thread["sandbox"]?["writableRoots"]?.arrayValue?.compactMap(\.stringValue) ?? []
+        #expect(!writable.isEmpty && !writable.contains { $0.contains("empty") }, "\(writable)")
+        #expect(thread["approvalsReviewer"]?.stringValue == "user")
     }
 }

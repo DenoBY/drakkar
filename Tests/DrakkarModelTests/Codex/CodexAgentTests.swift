@@ -54,10 +54,29 @@ struct CodexAgentTests {
         #expect(try CodexAgent().command(for: scratch).arguments[2] == "/notes/.claude/skills")
     }
 
-    @Test("Codex is offered in tabs, Ask and Scratch of this Mac, and nowhere it does not work yet")
+    @Test(
+        "A session of an automation starts with what its adapter wrote, and with nothing of a flow or a folder's skills"
+    )
+    func automationSession() throws {
+        let own = CodexAutomationFiles(
+            program: "/codex",
+            options: ["-c", "a=1"],
+            environment: ["TMPDIR": "/run/tmp", "DRAKKAR_TOKEN": "x"]
+        )
+        let profile = AgentLaunchProfile.automationSession(tools: [.shell], files: AgentOwnValue(own), model: nil)
+        let command = try CodexAgent().command(for: request(.resume(sessionID: "id"), profile, flows: ["/flows/one"]))
+        #expect(Array(command.arguments.dropFirst()) == ["", "", "-c", "a=1", "--", "resume", "id"])
+        #expect(command.environment["TMPDIR"] == "/run/tmp" && command.environment["DRAKKAR_TOKEN"] != "x")
+        let missing = AgentLaunchProfile.automationSession(tools: [], files: AgentOwnValue("other"), model: nil)
+        #expect(throws: AgentLaunchError.self) { try CodexAgent().command(for: request(.new(), missing)) }
+    }
+
+    @Test(
+        "Codex is offered in tabs, Ask, Scratch, the Inbox and automations of this Mac, and nowhere it does not work yet"
+    )
     func offered() {
         #expect(AgentKind.offered.contains(.codex))
-        let able: Set<AgentAbility> = [.ask, .scratch, .flows]
+        let able: Set<AgentAbility> = [.ask, .scratch, .inbox, .automations, .flows]
         for ability in AgentAbility.allCases {
             #expect(AgentKind.offered(for: ability) == (able.contains(ability) ? [.claude, .codex] : [.claude]))
             #expect(AgentKind.offered(for: ability, onServer: true) == [.claude])

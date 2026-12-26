@@ -89,7 +89,7 @@ struct AutomationToolPinTests {
         )
         pin(
             await setup.call(AutomationMCPTools.automationList, agent: agent),
-            #"{"automations":[{"automation":"\#(mine.slug)","folder":"\#(folder(mine))","name":"Mine","#
+            #"{"automations":[{"agent":"claude","automation":"\#(mine.slug)","folder":"\#(folder(mine))","name":"Mine","#
                 + #""project":"\#(setup.projectName)","project_folder":"\#(setup.root)","show_in_inbox":"something_to_do","#
                 + #""state":"ready","tasks_at_once":3,"ticked":false,"tools":[],"when":{"kind":"manual"}}]}"#,
             error: false
@@ -303,9 +303,9 @@ struct AutomationToolPinTests {
         )
         pin(
             await setup.call(AutomationMCPTools.automationList, agent: agent),
-            #"{"automations":[{"automation":"\#(mine.slug)","folder":"\#(folder(mine))","name":"Mine","#
+            #"{"automations":[{"agent":"claude","automation":"\#(mine.slug)","folder":"\#(folder(mine))","name":"Mine","#
                 + #""project":"\#(setup.projectName)","project_folder":"\#(setup.root)","show_in_inbox":"something_to_do","#
-                + #""state":"ready","tasks_at_once":3,"ticked":false,"tools":[],"when":{"kind":"manual"}},{"automation":"\#(theirs.slug)","#
+                + #""state":"ready","tasks_at_once":3,"ticked":false,"tools":[],"when":{"kind":"manual"}},{"agent":"claude","automation":"\#(theirs.slug)","#
                 + #""folder":"\#(folder(theirs))","name":"Theirs","project":"other","#
                 + #""project_folder":"/Users/dev/Projects/other","reason":"Project not found: /Users/dev/Projects/other","#
                 + #""show_in_inbox":"something_to_do","state":"broken","tasks_at_once":3,"ticked":false,"tools":[],"#
@@ -367,9 +367,9 @@ struct AutomationToolPinTests {
 
         pin(
             await setup.call(AutomationMCPTools.automationList, agent: agent),
-            #"{"automations":[{"automation":"\#(mine.slug)","folder":"\#(folder(mine))","name":"Mine","#
+            #"{"automations":[{"agent":"claude","automation":"\#(mine.slug)","folder":"\#(folder(mine))","name":"Mine","#
                 + #""project":"\#(setup.projectName)","project_folder":"\#(setup.root)","show_in_inbox":"something_to_do","#
-                + #""state":"ready","tasks_at_once":3,"ticked":false,"tools":[],"when":{"kind":"manual"}},{"automation":"\#(key)","#
+                + #""state":"ready","tasks_at_once":3,"ticked":false,"tools":[],"when":{"kind":"manual"}},{"agent":"claude","automation":"\#(key)","#
                 + #""folder":"\#(folder(theirs))","name":"Disk watch","project":"site","#
                 + #""project_folder":"\#(sitePath)","show_in_inbox":"something_to_do","state":"ready","#
                 + #""tasks_at_once":3,"ticked":false,"tools":[],"when":{"kind":"manual"}}]}"#,

@@ -182,7 +182,12 @@ struct AutomationTools {
             },
             project: try arguments[AutomationMCPTools.projectKey].map { value throws(AutomationToolRefusal) in
                 try Self.projectValue(value, among: facts?.projects ?? [])
-            }
+            },
+            for: AutomationSaveTarget(
+                machine: facts?.savedOn ?? machine,
+                // swiftlint:disable:next default_agent_fallback - a call without the window's facts comes from a server
+                newAgent: facts?.newAgent ?? .impliedAgent
+            )
         )
         try await checkReach(of: automation, given: arguments)
         let renamed = shown.map(rows.slug(of:))

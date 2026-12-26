@@ -57,6 +57,8 @@ package enum AutomationGuide {
             + "- \(save) without `automation` creates one; with it, fields you leave out stay as they are and null "
             + "clears an optional one.\n"
             + project
+            + "- `agent` is who runs it, each with models and tools of its own: a model or a tool of one is not the "
+            + "other's. Commands of an agent that has the tool network reach the network only with it turned on.\n"
             + "\nThe prompt\n"
             + "- Say what to look at, what counts as a problem and what to leave alone; put long how-tos in a skill "
             + "of the folder and name it in the prompt.\n"

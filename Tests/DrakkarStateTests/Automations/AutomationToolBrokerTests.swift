@@ -94,6 +94,31 @@ struct AutomationToolBrokerTests {
         #expect(rewritten["tasks_at_once"] == nil)
         #expect(rewritten["name"]?.stringValue == "Five")
     }
+    @Test("automation_save takes the main agent for a new automation, checks tools by agent and drops another's model")
+    func saveWithAgent() async throws {
+        let setup = try await setup()
+        var settings = setup.fixture.app.settings
+        settings.chosenMainAgent = .codex
+        await setup.fixture.app.appSettings.save(settings)
+        let agent = setup.mainAgent
+        #expect(!(await setup.save("Fresh", agent: agent, ["tools": ["bash", "network"]])).isError)
+        #expect(try setup.entry(named: "Fresh").automation?.agent == .codex)
+        let foreign = await setup.save("Foreign", agent: agent, ["tools": ["web-fetch"]])
+        #expect(foreign.isError && foreign.text.hasPrefix("web-fetch is not a tool of codex"), "\(foreign.text)")
+        let opened = await setup.save("Opened", agent: agent, ["agent": "claude", "tools": ["network"]])
+        #expect(opened.isError && opened.text.hasPrefix("network is not a tool of claude"), "\(opened.text)")
+
+        #expect(!(await setup.save("Theirs", agent: agent, ["agent": "claude", "model": "sonnet"])).isError)
+        let changed = await setup.call(
+            AutomationMCPTools.automationSave,
+            ["automation": "Theirs", "agent": "codex"],
+            agent: agent
+        )
+        #expect(!changed.isError, "\(changed.text)")
+        let theirs = try #require(try setup.entry(named: "Theirs").automation)
+        #expect(theirs.agent == .codex && theirs.model == nil)
+    }
+
     private struct Setup {
         let fixture: AutomationsFixture
         let project: ProjectStore

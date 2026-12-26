@@ -29,7 +29,7 @@ struct CodexHeadlessCommandTests {
         #expect(options.contains("--ignore-user-config") && options.contains("--ignore-rules"))
         #expect(
             options.contains(
-                #"permissions={drakkar={filesystem={":root"="read","/home/.codex/auth.json"="deny"},network={enabled=false}}}"#
+                #"permissions={drakkar={filesystem={":minimal"="read","/home/.codex/auth.json"="deny"},network={enabled=false}}}"#
             )
         )
         #expect(options.contains(#"default_permissions="drakkar""#))

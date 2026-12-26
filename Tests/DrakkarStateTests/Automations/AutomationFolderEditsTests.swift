@@ -31,6 +31,19 @@ struct AutomationFolderEditsTests {
         #expect(await Self.text("PROMPT.md", in: entry.slug, of: fixture) == "What should the agent do on each run?")
     }
 
+    @Test("+ Add takes the main agent, and on a server the one that runs there")
+    func createWithMainAgent() async throws {
+        let fixture = try AutomationsFixture()
+        await fixture.app.start(launchDirectory: nil)
+        var settings = fixture.app.settings
+        settings.chosenMainAgent = .codex
+        await fixture.app.appSettings.save(settings)
+        #expect(fixture.automations.agentOfNew(on: HostID(rawValue: "server")) == .claude)
+        let entry = try await Self.edits(fixture).create(on: nil)
+        #expect(entry.automation?.agent == .codex)
+        #expect(entry.automation?.model == nil)
+    }
+
     @Test("A file moved takes Run first with it, and keeps its executable bit; one deleted leaves Run after empty")
     func moveAndDelete() async throws {
         let fixture = try AutomationsFixture()

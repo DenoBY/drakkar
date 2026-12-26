@@ -133,6 +133,16 @@ struct HeadlessAgentRuns: Sendable {
         )
     }
 
+    static func place(of session: AgentSessionRequest) throws(AgentHeadlessRefusal) -> AgentHeadlessPlace {
+        try AgentHeadlessPlace(
+            folder: PathKey.real(session.folder),
+            data: PathKey.real(session.dataFolder),
+            files: PathKey.real(session.filesFolder),
+            project: session.project.map(PathKey.real(_:)),
+            isFolder: isFolder
+        )
+    }
+
     static func place(of request: AgentAskRequest, sessions: String? = nil)
         throws(AgentHeadlessRefusal) -> (copy: String, files: String)
     {

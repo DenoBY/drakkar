@@ -593,7 +593,7 @@ package actor AutomationRunner {
         // Taken once: no await from here to the start, so the start does not refuse it on the way out.
         guard requests.remove(request) else { return }
         let prompt = "The user answered your question \"\(item.title)\": \(option.label). \(option.outcome)"
-        await start(entry, automation, trigger: .resume(sessionID: session, prompt: prompt))
+        await start(entry, automation.continued(by: item.agent), trigger: .resume(sessionID: session, prompt: prompt))
     }
 
     // MARK: - Starting and stopping

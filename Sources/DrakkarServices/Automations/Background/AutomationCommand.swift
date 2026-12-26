@@ -10,6 +10,8 @@ package enum AutomationCommand: Sendable, Hashable {
     case mcpLaunch(connection: String)
     /// An SSH connection: an MCP server, or with `exec` one command for a script's `ssh`.
     case mcpSSH(connection: String, exec: String?)
+    /// Checks one call of an agent, from standard input, against the commands its automation turned on.
+    case commandCheck(allowed: [String])
 
     /// The result of reading a command line.
     package enum Parsed: Sendable, Hashable {
@@ -22,6 +24,7 @@ package enum AutomationCommand: Sendable, Hashable {
 
     private static let scheduleRunName = "schedule:run"
     private static let mcpRunName = "mcp:run"
+    private static let commandCheckName = "command:check"
     private static let runOption = "--run"
     private static let execOption = "--exec"
 
@@ -38,6 +41,8 @@ package enum AutomationCommand: Sendable, Hashable {
             [ConnectionCommand.ssh, connection]
         case .mcpSSH(let connection, let exec?):
             [ConnectionCommand.ssh, connection, Self.execOption, exec]
+        case .commandCheck(let allowed):
+            [Self.commandCheckName] + allowed
         }
     }
 
@@ -57,19 +62,25 @@ package enum AutomationCommand: Sendable, Hashable {
                 return .invalid("usage: \(name) \(runOption) <id>")
             }
             return .command(.mcpRun(runID: id))
+        case commandCheckName:
+            return .command(.commandCheck(allowed: values))
         case ConnectionCommand.launch:
             guard values.count == 1, !values[0].hasPrefix("-") else { return .invalid("usage: \(name) <connection>") }
             return .command(.mcpLaunch(connection: values[0]))
         case ConnectionCommand.ssh:
-            if values.count == 1, !values[0].hasPrefix("-") {
-                return .command(.mcpSSH(connection: values[0], exec: nil))
-            }
-            guard values.count == 3, !values[0].hasPrefix("-"), values[1] == execOption else {
-                return .invalid("usage: \(name) <connection> [\(execOption) <command>]")
-            }
-            return .command(.mcpSSH(connection: values[0], exec: values[2]))
+            return ssh(name, values)
         default:
             return .app
         }
+    }
+
+    private static func ssh(_ name: String, _ values: [String]) -> Parsed {
+        if values.count == 1, !values[0].hasPrefix("-") {
+            return .command(.mcpSSH(connection: values[0], exec: nil))
+        }
+        guard values.count == 3, !values[0].hasPrefix("-"), values[1] == execOption else {
+            return .invalid("usage: \(name) <connection> [\(execOption) <command>]")
+        }
+        return .command(.mcpSSH(connection: values[0], exec: values[2]))
     }
 }

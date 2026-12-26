@@ -54,7 +54,7 @@ package enum AutomationMCPTools {
     /// The arguments `automation_save` takes from any agent.
     package static let saveKeys: Set<String> = [
         "automation", "name", "prompt", "when", "missed_within_hours", "run_first", "run_after", "secret_from",
-        "show_in_inbox", "model", "tools", "tasks_at_once", "files", "delete_files",
+        "show_in_inbox", "agent", "model", "tools", "tasks_at_once", "files", "delete_files",
     ]
 
     /// The end of each automation tool's description.
@@ -148,6 +148,18 @@ package enum AutomationMCPTools {
         ]
     }
 
+    private static func agents(on machine: AutomationToolMachine) -> [AgentKind] {
+        AgentKind.offered(for: .automations, onServer: machine == .server)
+    }
+
+    /// Which of these tools each agent has: `claude has bash, web-search; codex has bash, network`.
+    private static func ownTools(on machine: AutomationToolMachine) -> String {
+        agents(on: machine).map { agent in
+            let tools = agent.definition?.automationTools.map(\.name) ?? []
+            return "\(agent.rawValue) has \(tools.joined(separator: ", "))"
+        }.joined(separator: "; ")
+    }
+
     private static func saveSchema(inScratch: Bool, on machine: AutomationToolMachine) -> JSONValue {
         let path: JSONValue = ["type": "string", "description": "A path inside the automation's folder."]
         let scriptPath = "A script's path inside the automation's folder, not in data/."
@@ -196,6 +208,14 @@ package enum AutomationMCPTools {
                 "type": "string",
                 "enum": .array(AutomationInboxRule.allCases.map { .string($0.rawValue) }),
             ],
+            "agent": [
+                "type": "string",
+                "enum": .array(agents(on: machine).map { .string($0.rawValue) }),
+                "description": .string(
+                    "The agent of its runs; a new automation without it takes the user's main agent. With another "
+                        + "agent the model goes back to the default unless you give one."
+                ),
+            ],
             "model": ["type": ["string", "null"], "description": "The model's name; null for the agent's default."],
             "tools": [
                 "type": "array",
@@ -203,8 +223,9 @@ package enum AutomationMCPTools {
                 "description": .string(
                     "The whole list of tools it gets besides reading files and writing its data folder: bash for "
                         + "any command on \(machine.name), bash(<command>) for one command with any arguments, such as "
-                        + "bash(git log), each one a name of its own and never with bash; web-search; web-fetch; "
-                        + "subagents, which get the same tools; <connection>.<tool>, such as logs.search, or "
+                        + "bash(git log), each one a name of its own and never with bash; "
+                        + "network, for commands that reach the network; web-search; web-fetch; subagents, which get "
+                        + "the same tools (\(ownTools(on: machine))); <connection>.<tool>, such as logs.search, or "
                         + "primrose.logs.search for a connection in the folder primrose, which the agent calls through "
                         + "Drakkar with connection_call; secret(<connection>) for a plain secret in the env of the agent "
                         + "and of run_first and run_after, such as secret(primrose.DB_PASSWORD). An automation of a "

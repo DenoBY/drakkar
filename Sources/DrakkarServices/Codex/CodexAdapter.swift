@@ -6,16 +6,29 @@ package struct CodexAdapter: AgentAdapter {
     package let agent: any AgentDefinition = CodexAgent()
     package let locator: any AgentLocator
     private let writeFiles: @Sendable (HookEndpoint, _ proxy: [String: String]) throws -> CodexLaunchFiles
+    private let writeAutomationFiles:
+        @Sendable (AgentSessionRequest) async throws(AgentHeadlessRefusal) -> CodexAutomationFiles
 
     /// - Parameters:
     ///   - locator: Finds `codex`.
     ///   - writeFiles: Writes what a tab starts with for an endpoint, with the proxy variables Codex gets.
+    ///   - writeAutomationFiles: Writes what a session of an automation goes on with.
     package init(
         locator: any AgentLocator,
-        writeFiles: @escaping @Sendable (HookEndpoint, _ proxy: [String: String]) throws -> CodexLaunchFiles
+        writeFiles: @escaping @Sendable (HookEndpoint, _ proxy: [String: String]) throws -> CodexLaunchFiles,
+        writeAutomationFiles:
+            @escaping @Sendable (AgentSessionRequest) async throws(AgentHeadlessRefusal)
+            -> CodexAutomationFiles
     ) {
         self.locator = locator
         self.writeFiles = writeFiles
+        self.writeAutomationFiles = writeAutomationFiles
+    }
+
+    package func writeSessionFiles(_ session: AgentSessionRequest) async throws(AgentHeadlessRefusal)
+        -> AgentOwnValue
+    {
+        AgentOwnValue(try await writeAutomationFiles(session))
     }
 
     /// Codex takes a proxy only from its environment, so the scripts it starts with read it from an owner-only file:
@@ -54,9 +67,13 @@ struct CodexLauncher: AgentLauncher {
             )
         )
         let secrets = place.secrets.filter { !$0.key.hasPrefix("DRAKKAR_") }
+        var program = program.path(percentEncoded: false)
+        if case .automationSession(_, let own, _) = place.profile, let files = own.read(as: CodexAutomationFiles.self) {
+            program = files.program
+        }
         return AgentLaunch(
             executable: files.tab,
-            arguments: [program.path(percentEncoded: false)] + command.arguments,
+            arguments: [program] + command.arguments,
             environment: secrets.merging(command.environment) { _, own in own },
             workingDirectory: place.directory,
             sessionID: start.runningSession,
