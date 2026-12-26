@@ -601,7 +601,8 @@ struct SettingsPageView: View {
             return "\(main.displayName) is not found. New tabs say so and offer \(other.displayName); "
                 + "nothing switches by itself."
         }
-        return "Opens with ⌘N and in a new tab; you can pick another one there. "
+        let newWorkspace = Keymap.keys(ofCommand: "newWorkspace", in: settings.keymap).map { "with \($0) and " } ?? ""
+        return "Opens \(newWorkspace)in a new tab; you can pick another one there. "
             + "Automations and conversations you have keep their agent."
     }
 
