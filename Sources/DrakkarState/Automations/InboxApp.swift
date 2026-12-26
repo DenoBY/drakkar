@@ -47,6 +47,7 @@ extension AppStore: InboxApp {
 
 @MainActor
 protocol InboxPanesApp: NoticePostingApp {
+    var settings: Settings { get }
     var machines: MachineStore { get }
     var inbox: InboxStore { get }
     var agentRunsApp: any ProjectAgentRunsApp { get }

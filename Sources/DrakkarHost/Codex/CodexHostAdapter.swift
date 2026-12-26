@@ -138,7 +138,7 @@ package struct CodexHostAdapter: HostAgentAdapter {
         model: String?,
         into folder: URL
     ) throws(AgentHeadlessRefusal) -> (folder: String, files: AgentOwnValue) {
-        throw AgentHeadlessRefusal(cause: .filesNotWritten, description: "Codex runs no automations yet")
+        throw AgentHeadlessRefusal(cause: .filesNotWritten, description: "Codex runs no automations on servers yet")
     }
 
     package func writeServerFiles(

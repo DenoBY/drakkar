@@ -309,6 +309,9 @@ struct AutomationFolderReader: Sendable {
         contents: AutomationFolderContents
     ) -> [AutomationRunItem] {
         var items: [AutomationRunItem] = []
+        if automation.agent != .impliedAgent {
+            items.append(.init(kind: .agent, value: automation.agent.rawValue))
+        }
         if let project = automation.projectPath { items.append(.init(kind: .project, value: project)) }
         items += automation.tools.map { .init(kind: .tool, value: $0) }
         if let script = automation.runFirst { items.append(.init(kind: .runFirst, value: script)) }

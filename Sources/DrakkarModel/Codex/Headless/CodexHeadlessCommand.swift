@@ -52,19 +52,46 @@ package enum CodexHeadlessCommand {
         // Of the folder only the skills load, not an AGENTS.md there.
         options += CodexConfig.option("project_doc_max_bytes", "0")
         if let skills { options += CodexConfig.option("developer_instructions", CodexConfig.text(skills)) }
-        if let model = request.model {
-            guard !model.isEmpty, !model.hasPrefix("-") else {
-                throw AgentHeadlessRefusal(
-                    cause: .unusableValue,
-                    description: "This model's name can't be used: \(model)"
-                )
-            }
-            options += ["--model", model]
-        }
+        if let model = request.model { options += ["--model", try checked(model: model)] }
         for (name, server) in servers.sorted(by: { $0.key < $1.key }) {
             options += CodexConfig.option("mcp_servers.\(name)", server.settings)
         }
         return try arguments(resuming: request.resumeSessionID, options: options)
+    }
+
+    package static func sessionOptions(
+        for session: AgentSessionRequest,
+        frame: CodexRunFrame,
+        servers: [String: CodexRunServer],
+        usersServers: [CodexUserServer]
+    ) throws(AgentHeadlessRefusal) -> [String] {
+        var options = frame.sessionOptions
+        options += CodexConfig.option(
+            "web_search",
+            CodexConfig.text(session.tools.contains(.webSearch) ? "live" : "disabled")
+        )
+        options += CodexConfig.option("agents.enabled", "\(session.tools.contains(.subagents))")
+        options += CodexConfig.option("project_doc_max_bytes", "0")
+        if let model = session.model {
+            options += CodexConfig.option("model", CodexConfig.text(try checked(model: model)))
+        }
+        let own = servers.sorted { $0.key < $1.key }.map { "\(CodexConfig.text($0.key))=\($0.value.settings)" }
+        // Whole, in place of the tab's own Drakkar server: that one reaches past the automation's tools.
+        return options
+            + CodexConfig.option(
+                "mcp_servers",
+                "{\((own + usersServers.map(\.turnedOff)).joined(separator: ","))}"
+            )
+    }
+
+    private static func checked(model: String) throws(AgentHeadlessRefusal) -> String {
+        guard !model.isEmpty, !model.hasPrefix("-") else {
+            throw AgentHeadlessRefusal(
+                cause: .unusableValue,
+                description: "This model's name can't be used: \(model)"
+            )
+        }
+        return model
     }
 
     private static func common(webSearch: Bool, subagents: Bool) -> [String] {

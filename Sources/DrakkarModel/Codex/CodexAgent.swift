@@ -55,10 +55,11 @@ package struct CodexAgent: AgentDefinition {
     package var signInCommand: String { "codex login" }
     package var asksToSignIn: Bool { false }
     package var tellsCost: Bool { false }
+    package var tellsContext: Bool { false }
     package var takesTypedText: Bool { false }
     package var minimumVersion: AgentVersion? { AgentVersion("0.180.0") }
     package var updateCommand: String { "codex update" }
-    package var abilities: Set<AgentAbility> { [.ask, .scratch, .flows, .servers] }
+    package var abilities: Set<AgentAbility> { [.ask, .scratch, .inbox, .automations, .flows, .servers] }
     package var serverAbilities: Set<AgentAbility> { [.servers, .flows] }
     package var instructionFiles: String { "AGENTS.md and skills" }
     package var profile: AgentProfile { Self.profile }
@@ -73,6 +74,7 @@ package struct CodexAgent: AgentDefinition {
         ]
     }
     package var newAutomationModel: String? { nil }
+    package var automationTools: [AutomationToolName] { [.anyCommand, .network, .webSearch, .subagents] }
     package var proxyProbe: AgentProxyProbe {
         AgentProxyProbe(host: "api.openai.com", refusal: .init(maker: maker, program: kind.name))
     }
@@ -99,6 +101,14 @@ package struct CodexAgent: AgentDefinition {
         }
     }
 
+    package func readableHeadlessLines(of line: Data, servers: Set<String>) -> [RunOutputLine] {
+        CodexRunReader.readableLines(of: line, servers: servers)
+    }
+
+    package func headlessFailureExplanation(of code: String) -> RunFailureExplanation? {
+        CodexRunFailure(rawValue: code)?.explanation
+    }
+
     package func toolTitle(_ tool: String) -> String {
         CodexTools.title(tool) ?? MCPToolName(tool)?.title ?? tool
     }
@@ -109,36 +119,45 @@ package struct CodexAgent: AgentDefinition {
     package func command(for request: AgentCommandRequest) throws(AgentLaunchError) -> AgentCommand {
         guard let files = request.files.read(as: CodexLaunchFiles.self) else { throw .filesMissing }
         let server: [String]
+        var automation: [String: String] = [:]
         switch request.profile {
         case .regular: server = []
         case .clean(let mode): server = CodexPermissionMode(mode).serverOptions
-        case .automationSession: throw .filesMissing
+        case .automationSession(_, let own, _):
+            guard let files = own.read(as: CodexAutomationFiles.self) else { throw .filesMissing }
+            (server, automation) = (files.options, files.environment)
         }
-        let session: [String] =
-            switch request.session {
-            case .new, .request: []
-            case .resume(let id): ["resume", id]
-            case .fork(let id, _): ["fork", id]
-            }
         let prompt = request.session.prompt.map { ["--", $0] } ?? []
         let socket = files.sockets.path(forPane: request.agentID)
         let flow = request.profile == .regular ? request.flowFolders.first.map(PathKey.plain) : nil
-        let skills: String? =
-            switch request.profile {
-            case .regular: flow.map(CodexFlowDialect.skillsFolder(in:))
-            case .clean: request.folder.map { PathText.appending(SharedAgentFiles.skills, to: $0) }
-            case .automationSession: nil
-            }
         return AgentCommand(
             starter: files.tab.path(percentEncoded: false),
-            arguments: [socket, flow ?? "", skills ?? ""] + server + ["--"] + session + prompt,
-            environment: [
+            arguments: [socket, flow ?? "", Self.skills(for: request, flow: flow) ?? ""] + server + ["--"]
+                + Self.words(of: request.session) + prompt,
+            environment: automation.merging([
                 DrakkarEnvironment.agentID: request.agentID,
                 DrakkarEnvironment.token: request.token,
                 DrakkarEnvironment.hookURL: request.hookURL,
-            ].merging(request.asksTrust ? [CodexVariables.asksTrust: "1"] : [:]) { own, _ in own },
+            ]) { _, own in own }.merging(request.asksTrust ? [CodexVariables.asksTrust: "1"] : [:]) { own, _ in own },
             liveSourceAddress: socket
         )
+    }
+
+    private static func words(of session: AgentStart) -> [String] {
+        switch session {
+        case .new, .request: []
+        case .resume(let id): ["resume", id]
+        case .fork(let id, _): ["fork", id]
+        }
+    }
+
+    /// The folders of skills of a tab; the session of an automation knows its own from its run.
+    private static func skills(for request: AgentCommandRequest, flow: String?) -> String? {
+        switch request.profile {
+        case .regular: flow.map(CodexFlowDialect.skillsFolder(in:))
+        case .clean: request.folder.map { PathText.appending(SharedAgentFiles.skills, to: $0) }
+        case .automationSession: nil
+        }
     }
 }
 

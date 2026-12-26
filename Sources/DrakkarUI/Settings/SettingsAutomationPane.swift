@@ -311,6 +311,7 @@ private struct AutomationEntryPane: View {
 
     private var sections: some View {
         let tools = entry.automation?.tools ?? []
+        let agent = entry.runsAgent
         let missingWords = AutomationsPage.missingWords(missing)
         return KitSegmented(
             options: AutomationSection.allCases.map { section in
@@ -319,7 +320,7 @@ private struct AutomationEntryPane: View {
                     id: section.rawValue,
                     label: section.title,
                     hint: isTools ? missingWords : nil,
-                    count: isTools ? "\(AutomationsPage.toolRowsOn(in: tools))" : nil,
+                    count: isTools ? "\(AutomationsPage.toolRowsOn(in: tools, for: agent))" : nil,
                     dot: isTools && missingWords != nil ? Theme.Color.statusError : nil
                 )
             },

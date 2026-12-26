@@ -6,16 +6,29 @@ package struct CodexAdapter: AgentAdapter {
     package let agent: any AgentDefinition = CodexAgent()
     package let locator: any AgentLocator
     private let writeFiles: @Sendable (HookEndpoint, _ proxy: [String: String]) throws -> CodexLaunchFiles
+    private let writeAutomationFiles:
+        @Sendable (AgentSessionRequest) async throws(AgentHeadlessRefusal) -> CodexAutomationFiles
 
     /// - Parameters:
     ///   - locator: Finds `codex`.
     ///   - writeFiles: Writes what a tab starts with for an endpoint, with the proxy variables Codex gets.
+    ///   - writeAutomationFiles: Writes what a session of an automation goes on with.
     package init(
         locator: any AgentLocator,
-        writeFiles: @escaping @Sendable (HookEndpoint, _ proxy: [String: String]) throws -> CodexLaunchFiles
+        writeFiles: @escaping @Sendable (HookEndpoint, _ proxy: [String: String]) throws -> CodexLaunchFiles,
+        writeAutomationFiles:
+            @escaping @Sendable (AgentSessionRequest) async throws(AgentHeadlessRefusal)
+            -> CodexAutomationFiles
     ) {
         self.locator = locator
         self.writeFiles = writeFiles
+        self.writeAutomationFiles = writeAutomationFiles
+    }
+
+    package func writeSessionFiles(_ session: AgentSessionRequest) async throws(AgentHeadlessRefusal)
+        -> AgentOwnValue
+    {
+        AgentOwnValue(try await writeAutomationFiles(session))
     }
 
     /// The Codex the tabs of this Mac start, with its version; `nil` without one, or when it does not tell.
@@ -70,6 +83,10 @@ struct CodexLauncher: AgentLauncher {
             )
         )
         let secrets = place.secrets.filter { !$0.key.hasPrefix("DRAKKAR_") }
+        var program = program
+        if case .automationSession(_, let own, _) = place.profile, let files = own.read(as: CodexAutomationFiles.self) {
+            program = URL(filePath: files.program)
+        }
         return AgentLaunch(
             executable: files.tab,
             arguments: Array(command.line(of: program).dropFirst()),

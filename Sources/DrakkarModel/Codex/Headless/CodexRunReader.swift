@@ -142,6 +142,44 @@ package struct CodexRunReader: Sendable {
         }
     }
 
+    /// Returns what a line of a run's output says for a person, none for what only the program reads.
+    package static func readableLines(of line: Data, servers: Set<String>) -> [RunOutputLine] {
+        guard let object = try? JSONDecoder().decode(JSONValue.self, from: line), object["type"] != nil else {
+            return [RunOutputLine(line.lossyUTF8)]
+        }
+        if let own = runLines(of: object) { return own }
+        var reader = CodexRunReader(servers: Array(servers))
+        return reader.read(line: line).flatMap(words).map { RunOutputLine($0) }
+    }
+
+    private static func words(of event: AgentHeadlessEvent) -> [String] {
+        switch event {
+        case .text(let text), .textDelta(let text):
+            text.trimming(.whitespacesAndNewlines).split(separator: "\n", omittingEmptySubsequences: false)
+                .map(String.init)
+        case .toolUse(let name, let detail): ["⏺ \(name)\(detail.map { "  \($0)" } ?? "")"]
+        case .toolRefused(let name): ["  ⎿ \(name) refused"]
+        case .started, .readingFiles, .readingEnded, .output, .finished: []
+        }
+    }
+
+    /// The lines of what Codex tells of the run itself: its start, an error, its end; `nil` for what the agent did.
+    private static func runLines(of object: JSONValue) -> [RunOutputLine]? {
+        func error(_ message: JSONValue?) -> [RunOutputLine] {
+            message?.stringValue.map { [RunOutputLine("Codex: ", error: CodexRunFailure.words(of: $0))] } ?? []
+        }
+        switch object["type"]?.stringValue {
+        case "thread.started": return [RunOutputLine("session started", kind: .sessionStart)]
+        case "turn.completed":
+            return [RunOutputLine("run ended" + (tokens(in: object["usage"]).map { " · \($0.words)" } ?? ""))]
+        case "turn.failed": return error(object["error"]?["message"]) + [RunOutputLine("run ended with an error")]
+        case "error": return error(object["message"])
+        case "item.completed" where object["item"]?["type"]?.stringValue == "error":
+            return object["item"]?["message"]?.stringValue.map { [RunOutputLine($0)] } ?? []
+        default: return nil
+        }
+    }
+
     private static func command(_ line: String) -> String {
         guard let match = line.wholeMatch(of: /\/\S+ -l?c (.+)/.dotMatchesNewlines()) else { return line }
         let words = match.output.1

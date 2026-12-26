@@ -41,6 +41,8 @@ package protocol AgentDefinition: Sendable {
     /// What a server needs for it and how it signs in there; `nil` for an agent that runs on no server.
     var serverSetup: AgentServerSetup? { get }
     var tellsCost: Bool { get }
+    /// Whether it tells how full its context is.
+    var tellsContext: Bool { get }
     /// The user's own instruction files of the agent in words, such as `CLAUDE.md, skills, agents and commands`.
     var instructionFiles: String { get }
     /// What general code knows of the agent's files, copies and locks.
@@ -56,6 +58,8 @@ package protocol AgentDefinition: Sendable {
     var permissionModes: [AgentPermissionMode] { get }
     var models: [AgentModel] { get }
     var newAutomationModel: String? { get }
+    /// The tools of its own an automation can turn on, in the order the settings show them.
+    var automationTools: [AutomationToolName] { get }
     var proxyProbe: AgentProxyProbe { get }
     /// The command the agent puts in Drakkar's shells, whose runs report to their pane; `nil` for none.
     var shellCommand: ShellCommand? { get }
@@ -114,6 +118,8 @@ extension AgentDefinition {
     package var shellCommand: ShellCommand? { nil }
 
     package var sessionMessageTool: String? { nil }
+
+    package var automationTools: [AutomationToolName] { [] }
 
     package var sessionRenameNote: String? { nil }
 

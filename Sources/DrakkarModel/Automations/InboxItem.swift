@@ -461,6 +461,8 @@ package struct InboxItem: Sendable, Hashable, Codable {
     package var automationID: UUID
     /// The automation's name when the item was written; the automation may be gone later.
     package var automationName: String
+    /// The agent whose run it tells of, which alone can go on with ``sessionID``.
+    package var agent: AgentKind
     /// Root folder of the automation's project, `nil` for none.
     package var projectPath: String?
     /// The run behind it, `nil` for a started task's own item.
@@ -507,6 +509,8 @@ package struct InboxItem: Sendable, Hashable, Codable {
         id: UUID,
         automationID: UUID,
         automationName: String,
+        // swiftlint:disable:next default_agent_fallback - an item without the key names no agent
+        agent: AgentKind = .impliedAgent,
         projectPath: String? = nil,
         runID: UUID? = nil,
         sessionID: String? = nil,
@@ -524,6 +528,7 @@ package struct InboxItem: Sendable, Hashable, Codable {
         self.id = id
         self.automationID = automationID
         self.automationName = automationName
+        self.agent = agent
         self.projectPath = projectPath
         self.runID = runID
         self.sessionID = sessionID
@@ -563,6 +568,7 @@ package struct InboxItem: Sendable, Hashable, Codable {
         case id
         case automationID = "automation_id"
         case automationName = "automation_name"
+        case agent
         case projectPath = "project"
         case runID = "run_id"
         case sessionID = "session_id"
@@ -584,6 +590,8 @@ package struct InboxItem: Sendable, Hashable, Codable {
         id = try container.decode(UUID.self, forKey: .id)
         automationID = try container.decode(UUID.self, forKey: .automationID)
         automationName = try container.decode(String.self, forKey: .automationName)
+        // swiftlint:disable:next default_agent_fallback - an item without the key names no agent
+        agent = try container.decodeIfPresent(AgentKind.self, forKey: .agent) ?? .impliedAgent
         projectPath = try container.decodeIfPresent(String.self, forKey: .projectPath)
         runID = try container.decodeIfPresent(UUID.self, forKey: .runID)
         sessionID = try container.decodeIfPresent(String.self, forKey: .sessionID)
@@ -636,6 +644,7 @@ package struct InboxItem: Sendable, Hashable, Codable {
         try container.encode(id, forKey: .id)
         try container.encode(automationID, forKey: .automationID)
         try container.encode(automationName, forKey: .automationName)
+        if agent != .impliedAgent { try container.encode(agent, forKey: .agent) }
         try container.encodeIfPresent(projectPath, forKey: .projectPath)
         try container.encodeIfPresent(runID, forKey: .runID)
         try container.encodeIfPresent(sessionID, forKey: .sessionID)

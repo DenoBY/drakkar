@@ -13,6 +13,17 @@ package struct AutomationToolRefusal: Error, Sendable, Hashable {
     }
 }
 
+package struct AutomationSaveTarget: Sendable, Hashable {
+    package var machine: AutomationToolMachine
+    /// The agent of a new automation whose save names none.
+    package var newAgent: AgentKind
+
+    package init(machine: AutomationToolMachine, newAgent: AgentKind) {
+        self.machine = machine
+        self.newAgent = newAgent
+    }
+}
+
 /// What the automation tools read from their arguments and tell the agent, the same wherever the agent runs: the Mac's
 /// window answers its agents, a machine's engine the agents of its server.
 package enum AutomationToolAnswers {
@@ -22,8 +33,8 @@ package enum AutomationToolAnswers {
     /// The fields of `automation_save` that go to `automation.json` as they are; `secret_from` of an agent that knows
     /// it from before reads as `secret(<connection>)` among the tools (``Automation/parse(_:)``).
     private static let settingsKeys: Set<String> = [
-        "name", "when", "missed_within_hours", "run_first", "run_after", "secret_from", "show_in_inbox", "model",
-        "tools", "tasks_at_once",
+        "name", "when", "missed_within_hours", "run_first", "run_after", "secret_from", "show_in_inbox", "agent",
+        "model", "tools", "tasks_at_once",
     ]
 
     // MARK: - Reading
@@ -67,7 +78,7 @@ package enum AutomationToolAnswers {
     private static func settings(of automation: Automation, projectName: (String) -> String) -> [String: JSONValue] {
         let fields = automation.fields
         var object = fields.filter { key, _ in
-            ["when", "run_first", "run_after", "show_in_inbox", "model", "tools"].contains(key)
+            ["when", "run_first", "run_after", "show_in_inbox", "agent", "model", "tools"].contains(key)
         }
         // The file leaves out the default; the list names it.
         object["tasks_at_once"] = .number(Double(automation.tasksAtOnce))
@@ -298,15 +309,20 @@ package enum AutomationToolAnswers {
     ///   - existing: The automation it changes, `nil` for a new one.
     ///   - projectPath: The folder of the caller's project, which a new automation belongs to; `nil` in Scratch.
     ///   - project: What `automation.json` holds for the `project` argument Scratch's agent gave, `nil` for none.
+    ///   - target: Where it runs, and who runs it when the call names no one.
     /// - Returns: The settings.
     /// - Throws: ``AutomationToolRefusal`` naming what does not read.
     package static func settings(
         from arguments: [String: JSONValue],
         replacing existing: Automation?,
         projectPath: String?,
-        project: JSONValue?
+        project: JSONValue?,
+        for target: AutomationSaveTarget
     ) throws(AutomationToolRefusal) -> Automation {
         var object = try startingSettings(from: arguments, replacing: existing, projectPath: projectPath)
+        if existing == nil { object["agent"] = .string(target.newAgent.rawValue) }
+        // A model is its agent's own.
+        if let agent = arguments["agent"], agent != object["agent"] { object["model"] = nil }
         for key in settingsKeys {
             if let value = arguments[key] { object[key] = value }
         }
@@ -315,12 +331,41 @@ package enum AutomationToolAnswers {
         let names = arguments["tools"]?.arrayValue?.compactMap(\.stringValue) ?? []
         if let problem = AutomationToolName.problem(in: names) { throw AutomationToolRefusal(problem) }
         if let project { object[AutomationMCPTools.projectKey] = project }
+        let automation: Automation
         do {
-            return try Automation.parse(try JSONEncoder().encode(JSONValue.object(object)))
+            automation = try Automation.parse(try JSONEncoder().encode(JSONValue.object(object)))
         } catch let error as AutomationFileError {
             throw AutomationToolRefusal(ErrorText.of(error))
         } catch {
             throw AutomationToolRefusal("The settings can't be read: \(ErrorText.of(error))")
+        }
+        try check(automation.agent, tools: names, on: target.machine)
+        return automation
+    }
+
+    /// Refuses an agent that runs no automations on `machine`, and the tools of `names` that are another agent's own.
+    private static func check(_ agent: AgentKind, tools names: [String], on machine: AutomationToolMachine)
+        throws(AutomationToolRefusal)
+    {
+        let able = AgentKind.offered(for: .automations, onServer: machine == .server)
+        guard able.contains(agent) else {
+            throw AutomationToolRefusal(
+                "\(agent.rawValue) runs no automations on \(machine.name) yet; `agent` can be: "
+                    + "\(able.map(\.rawValue).joined(separator: ", "))."
+            )
+        }
+        let own = agent.definition?.automationTools ?? []
+        let foreign = names.first { name in
+            switch AutomationToolName(name) {
+            case .network?, .webSearch?, .webFetch?, .subagents?: !own.map(\.name).contains(name)
+            case .anyCommand?, .command?, .server?, .secret?, nil: false
+            }
+        }
+        if let foreign {
+            throw AutomationToolRefusal(
+                "\(foreign) is not a tool of \(agent.rawValue), whose own are: "
+                    + "\(own.map(\.name).joined(separator: ", "))."
+            )
         }
     }
 

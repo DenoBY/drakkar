@@ -54,7 +54,7 @@ package struct AutomationFolderEdits {
             id: UUID(),
             name: automations.newAutomationName,
             schedule: .manual,
-            agent: .impliedAgent
+            agent: automations.agentOfNew(on: machine)
         )
         automation.model = automation.agent.definition?.newAutomationModel
         return try await automations.create(automation, prompt: "What should the agent do on each run?", on: machine)

@@ -1131,7 +1131,7 @@ extension SiteShotsScenario {
             "run-the-tests",
             finishCheck,
             group: testsGroup.id,
-            about: "The suite passes before claude says done",
+            about: "The suite passes before Claude says done",
             at: "Stop",
             command: #"sh "${CLAUDE_PLUGIN_ROOT}/hooks/run-the-tests/check.sh""#,
             files: [

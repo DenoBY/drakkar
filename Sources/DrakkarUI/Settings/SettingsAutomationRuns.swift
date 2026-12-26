@@ -158,10 +158,8 @@ struct AutomationLiveOutput: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: DesignTokens.Space.s8) {
-                if let agent = entry.automation?.agent {
-                    Text.agentMark(agent, font: fonts.nsFont(DesignTokens.Text.small)).font(fonts.small)
-                    Text(agent.displayName).font(fonts.small).foregroundStyle(Theme.Color.textPrimary.color)
-                }
+                Text.agentMark(run.ranBy, font: fonts.nsFont(DesignTokens.Text.small)).font(fonts.small)
+                Text(run.ranBy.displayName).font(fonts.small).foregroundStyle(Theme.Color.textPrimary.color)
                 Text(path)
                     .font(fonts.monoSmall)
                     .foregroundStyle(Theme.Color.textMuted.color)
@@ -220,7 +218,7 @@ struct AutomationLiveOutput: View {
     /// Reads the output as it grows; a line is shown once it is whole.
     private func follow() async {
         let automations = model.app.automations
-        let agent = entry.runsAgent
+        let agent = run.ranBy
         lines = []
         await Self.follow(automations.outputChunks(of: run)) { line in
             automations.readableLines(of: line, agent: agent)

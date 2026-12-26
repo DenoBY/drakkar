@@ -5,6 +5,7 @@ import DrakkarModel
 struct CodexTabRights: Hashable, Sendable {
     let sandbox: String?
     let approval: String?
+    let reviewer: String?
 
     init?(options: [String]) {
         func value(of key: String) -> String? {
@@ -14,12 +15,14 @@ struct CodexTabRights: Hashable, Sendable {
         }
         sandbox = value(of: "sandbox_mode")
         approval = value(of: "approval_policy")
+        reviewer = value(of: "approvals_reviewer")
         if sandbox == nil, approval == nil { return nil }
     }
 
     func settings(ofThread id: String) -> JSONValue {
         var settings: [String: JSONValue] = ["threadId": .string(id)]
         if let approval { settings["approvalPolicy"] = .string(approval) }
+        if let reviewer { settings["approvalsReviewer"] = .string(reviewer) }
         settings["sandboxPolicy"] = sandbox.flatMap(Self.policy)
         return .object(settings)
     }

@@ -158,6 +158,7 @@ struct AutomationRunSteps: Sendable {
         }
         let prompt = try readPrompt(context, resume: resume?.prompt, firstOutput: firstOutput)
         automation = try await checked(context, before: "The agent", into: &outcome)
+        if resume != nil, let agent = context.run.agent { automation = automation.continued(by: agent) }
         try Task.checkCancellation()
         let turn = AgentTurn(prompt: prompt, resumeSessionID: resume?.session)
         try await runAgent(place, automation, turn, into: &outcome, onSession: onSession)
@@ -420,6 +421,7 @@ struct AutomationRunSteps: Sendable {
             resumeSessionID: turn.resumeSessionID,
             mcpServers: try await servers(of: automation, run: run),
             tools: await parts.connections.tools(of: automation),
+            reachesNetwork: automation.reachesNetwork,
             project: automation.projectPath.map { URL(filePath: $0, directoryHint: .isDirectory) },
             model: automation.model,
             configuredProgram: await parts.agentPrograms()[automation.agent],
@@ -438,7 +440,7 @@ struct AutomationRunSteps: Sendable {
         onSession: @escaping @Sendable (String) async -> Void
     ) async throws {
         guard let agent = parts.agents[automation.agent] else {
-            throw StepEnd.failed("\(automation.agent.displayName) can't run automations in this version of Drakkar.")
+            throw StepEnd.failed("\(automation.agent.displayName) runs no automations on this machine yet.")
         }
         let request = try await agentRequest(place, automation, turn)
         var final: AgentHeadlessResult?

@@ -946,7 +946,8 @@ package final class InboxStore {
         }
         switch await store.check(item.automationID, inFolder: entry.slug) {
         case .ready(let automation, let folder, _):
-            return .success(ReadyResume(session: session, automation: automation, folder: folder))
+            let continued = automation.continued(by: item.agent)
+            return .success(ReadyResume(session: session, automation: continued, folder: folder))
         case .waitsForAllow:
             return .failure(Self.waitsBlock(name: entry.displayName, id: item.automationID))
         case .refused(let reason):

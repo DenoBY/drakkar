@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import SwiftUI
 
 /// Sizes of the Settings window (1100×760).
@@ -427,6 +428,8 @@ struct SettingsOption: Identifiable {
     var isSeparated = false
     /// A muted icon before the label, in the field and in the list, such as a machine's.
     var icon: Icon?
+    /// The agent whose mark goes before the label, in the field and in the list.
+    var mark: AgentKind?
 }
 
 /// A dropdown field; its list opens under it, like the branch menu.
@@ -504,6 +507,7 @@ struct SettingsSelect: View {
         } label: {
             HStack(spacing: DesignTokens.Space.s8) {
                 if let icon = current?.icon { optionIcon(icon, isEnabled: isEnabled) }
+                if let mark = current?.mark { optionMark(mark) }
                 if let fieldLabel {
                     fieldLabel
                 } else {
@@ -594,6 +598,7 @@ struct SettingsSelect: View {
                             HStack(spacing: DesignTokens.Space.s8) {
                                 SettingsTick(isOn: isOn).frame(width: MenuTick.column)
                                 if let icon = option.icon { optionIcon(icon, isEnabled: option.isEnabled) }
+                                if let mark = option.mark { optionMark(mark) }
                                 VStack(alignment: .leading, spacing: SettingsMetrics.menuDetailGap) {
                                     Text(option.label).font(labelFont)
                                         .foregroundStyle(
@@ -686,6 +691,10 @@ struct SettingsSelect: View {
                 size: SettingsMetrics.selectIcon,
                 color: (isEnabled ? Theme.Color.textMuted : Theme.Color.textDisabled).color
             )
+    }
+
+    private func optionMark(_ agent: AgentKind) -> some View {
+        Text.agentMark(agent, font: fonts.nsFont(DesignTokens.Text.row)).font(fonts.field)
     }
 
     private var noteFont: Font {

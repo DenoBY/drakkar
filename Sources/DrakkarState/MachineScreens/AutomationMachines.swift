@@ -1,3 +1,4 @@
+import DrakkarModel
 import Foundation
 import Observation
 
@@ -74,10 +75,19 @@ package final class AutomationMachines {
     }
 
     /// The words under Where to run.
-    package func runsNote(of slug: String) -> String {
+    ///
+    /// - Parameters:
+    ///   - slug: The automation's row.
+    ///   - mode: When this Mac's automations run by their schedule.
+    /// - Returns: The words.
+    package func runsNote(of slug: String, mode: AutomationRunMode) -> String {
         let machine = machine(of: slug)
         if machine.kind == .thisMac {
-            return "Runs on this Mac, also while Drakkar is closed. Needs the Mac on and you logged in."
+            return switch mode {
+            case .always: "Runs on this Mac, also while Drakkar is closed. Needs the Mac on and you logged in."
+            case .whileOpen: "Runs on this Mac while Drakkar is open."
+            case .off: "Runs on this Mac, only with Run now: the schedule is off for all automations."
+            }
         }
         let runs =
             machines.details[machine.name]?.noSystemd == true

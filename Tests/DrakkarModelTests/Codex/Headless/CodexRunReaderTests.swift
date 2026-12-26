@@ -127,6 +127,41 @@ struct CodexRunReaderTests {
         #expect(result.failureReason == CodexRunFailure.offline.reason)
         #expect(result.failureCode == "offline")
     }
+
+    @Test("A run's output reads for a person: its start, words, tools, refusals, errors and end")
+    func readable() {
+        let lines = [
+            #"{"type":"thread.started","thread_id":"01a2b15d-0663-7171-9758-3be6cbe5f27d"}"#,
+            #"{"type":"turn.started"}"#,
+            #"{"type":"item.completed","item":{"type":"agent_message","phase":"commentary","text":"Looking.\nNow."}}"#,
+            #"{"type":"item.started","item":{"type":"command_execution","command":"/bin/zsh -lc 'git log'"}}"#,
+            #"{"type":"item.completed","item":{"type":"command_execution","command":"/bin/zsh -lc 'git log'"}}"#,
+            #"{"type":"item.started","item":{"type":"mcp_tool_call","server":"drakkar","tool":"inbox_report"}}"#,
+            #"{"type":"item.completed","item":{"type":"tool_call","tool":"exec_command"}}"#,
+            #"{"type":"error","message":"Reconnecting... waiting for network"}"#,
+            #"{"type":"turn.completed","usage":{"input_tokens":18000,"output_tokens":400}}"#,
+            #"{"type":"turn.failed","error":{"message":"{\"error\":{\"message\":\"No such model.\"}}"}}"#,
+            "printed by a script",
+        ]
+        let read = lines.flatMap { CodexRunReader.readableLines(of: Data($0.utf8), servers: []) }
+        #expect(
+            read.map(\.text) == [
+                "session started", "Looking.", "Now.", "⏺ bash  git log", "⏺ drakkar.inbox_report", "  ⎿ bash refused",
+                "Codex: Reconnecting... waiting for network", "run ended · 18.4k tokens", "Codex: No such model.",
+                "run ended with an error", "printed by a script",
+            ]
+        )
+        #expect(read.first?.kind == .sessionStart)
+        #expect(read.compactMap(\.errorText) == ["Reconnecting... waiting for network", "No such model."])
+    }
+
+    @Test("Every failure Codex has a code for is explained, and nothing else is")
+    func explained() {
+        for failure in CodexRunFailure.allCases {
+            #expect(CodexAgent().headlessFailureExplanation(of: failure.rawValue)?.whatToDo != nil)
+        }
+        #expect(CodexAgent().headlessFailureExplanation(of: "network_edge_blocked") == nil)
+    }
 }
 
 private struct ToldFailure: Sendable {

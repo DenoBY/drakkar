@@ -241,6 +241,44 @@ struct AutomationRecordsTests {
         }
     }
 
+    @Test("An Inbox item keeps the agent of its run; one written before the field is Claude's")
+    func itemAgent() throws {
+        let item = InboxItem(
+            id: UUID(),
+            automationID: UUID(),
+            automationName: "Logs",
+            agent: .codex,
+            createdAt: Date(timeIntervalSince1970: 0),
+            title: "Done",
+            kind: .digest
+        )
+        let data = try item.encoded()
+        #expect(try InboxItem.parse(data).agent == .codex)
+        var earlier = item
+        earlier.agent = .claude
+        #expect(try JSONDecoder().decode(JSONValue.self, from: earlier.encoded())["agent"] == nil)
+        #expect(try InboxItem.parse(earlier.encoded()).agent == .claude)
+    }
+
+    @Test(
+        "A session of the agent before keeps the automation's tools, but no commands where they would open the network"
+    )
+    func continuedByEarlierAgent() {
+        var automation = Automation(
+            id: UUID(),
+            name: "Logs",
+            agent: .codex,
+            model: "gpt",
+            tools: ["bash", "web-search"]
+        )
+        #expect(automation.continued(by: .claude).tools == ["web-search"])
+        #expect(automation.continued(by: .claude).model == nil && automation.continued(by: .codex) == automation)
+        automation.tools.append("network")
+        #expect(automation.continued(by: .claude).tools == automation.tools)
+        automation = Automation(id: UUID(), name: "Logs", agent: .claude, tools: ["bash(git log)"])
+        #expect(automation.continued(by: .codex).tools == ["bash(git log)"])
+    }
+
     @Test("A run an older host tells of without an agent reads, its agent unknown")
     func runOfOlderHost() throws {
         let run = AutomationRun(id: Self.runID, automationID: Self.automationID, status: .done, startedAt: Self.when)

@@ -18,6 +18,11 @@ package struct AutomationTokens: Sendable, Hashable, Codable {
     package var total: Int {
         input + output
     }
+
+    /// `512 tokens`, `18.4k tokens`.
+    package var words: String {
+        total < 1000 ? "\(total) tokens" : "\((Double(total) / 1000).onePlace)k tokens"
+    }
 }
 
 /// One run of an automation: what `run.json` holds.
@@ -44,6 +49,11 @@ package struct AutomationRun: Sendable, Hashable, Codable {
     package var automationID: UUID
     /// The agent the run started with; `nil` when a host older than the field told of the run.
     package var agent: AgentKind?
+    /// ``agent``, with the one every run had before the field.
+    package var ranBy: AgentKind {
+        // swiftlint:disable:next default_agent_fallback - a record without the field names no agent
+        agent ?? .impliedAgent
+    }
     package var status: Status
     package var startedAt: Date
     package var finishedAt: Date?

@@ -8,6 +8,7 @@
 package struct AutomationRunItem: Sendable, Hashable, Codable {
     /// What the line is.
     package enum Kind: String, Sendable, Hashable, Codable {
+        case agent
         /// The project the agent gets to read.
         case project
         case tool

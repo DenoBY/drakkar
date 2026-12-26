@@ -428,19 +428,25 @@ struct AppScreensTests {
         #expect(ScratchSettingsText.lead([.claude, .codex]).hasPrefix("An agent you can ask from anywhere"))
     }
 
-    @Test("The main agent's hint names Ask and Scratch only where the agent works there")
+    @Test("The status bar's hint names what an agent does not tell")
+    func untoldParts() {
+        #expect(SettingsPageView.untoldParts(of: CodexAgent()) == "Codex tells no context or cost.")
+        #expect(SettingsPageView.untoldParts(of: ClaudeAgent()) == nil)
+    }
+
+    @Test("The main agent's hint names Ask, Scratch and the Inbox only where the agent works there")
     func mainAgentHint() {
         let tail = "; you can pick another one there. Automations and conversations you have keep their agent."
         #expect(
-            SettingsPageView.mainAgentHint(newWorkspace: "⌘N", inAsk: true, inScratch: true)
-                == "Opens with ⌘N, in a new tab, Ask and Scratch" + tail
+            SettingsPageView.mainAgentHint(newWorkspace: "⌘N", inAsk: true, inScratch: true, inInbox: true)
+                == "Opens with ⌘N, in a new tab, Ask, Scratch and tasks from the Inbox" + tail
         )
         #expect(
-            SettingsPageView.mainAgentHint(newWorkspace: "⌘N", inAsk: false, inScratch: false)
+            SettingsPageView.mainAgentHint(newWorkspace: "⌘N", inAsk: false, inScratch: false, inInbox: false)
                 == "Opens with ⌘N and in a new tab" + tail
         )
         #expect(
-            SettingsPageView.mainAgentHint(newWorkspace: nil, inAsk: false, inScratch: false)
+            SettingsPageView.mainAgentHint(newWorkspace: nil, inAsk: false, inScratch: false, inInbox: false)
                 == "Opens in a new tab" + tail
         )
     }

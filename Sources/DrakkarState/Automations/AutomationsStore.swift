@@ -1,3 +1,4 @@
+import DrakkarCore
 import DrakkarModel
 import DrakkarProtocol
 import DrakkarServices
@@ -174,6 +175,11 @@ package final class AutomationsStore {
         await runHost(ofAutomation: run.automationID)?.output(of: run) ?? Data()
     }
 
+    /// The agent a new automation on `machine` starts with, this Mac for `nil`.
+    func agentOfNew(on machine: HostID?) -> AgentKind {
+        (app?.settings ?? Settings()).mainAgent(for: .automations, onServer: machine != nil)
+    }
+
     /// Streams what a run under way prints, from its first byte; the stream ends when the record goes.
     package func outputChunks(of run: AutomationRun) -> AsyncThrowingStream<Data, any Error> {
         runHost(ofAutomation: run.automationID)?.followOutput(of: run) ?? AsyncThrowingStream { $0.finish() }
@@ -197,13 +203,6 @@ package final class AutomationsStore {
             ?? [RunOutputLine(String(bytes: line, encoding: .utf8) ?? "")]
     }
 
-    /// Returns the agent that wrote an Inbox item: its automation's, or the implied one when the automation is
-    /// gone.
-    package func agent(of item: InboxItem) -> AgentKind {
-        // swiftlint:disable:next default_agent_fallback - the automation is gone
-        entry(id: item.automationID)?.runsAgent ?? .impliedAgent
-    }
-
     /// Returns what the end of a failed run's output says for a person, line by line.
     ///
     /// The session's start names the project the run worked in, as the item recorded it; the output itself does not
@@ -213,10 +212,9 @@ package final class AutomationsStore {
     /// - Returns: The lines to show, none for another kind of item or one without output.
     package func readableOutput(of item: InboxItem) -> [RunOutputLine] {
         guard case .failure(_, let output?, _) = item.kind else { return [] }
-        let agent = agent(of: item)
         let project = item.projectPath.flatMap { app?.inboxOfAutomations.projectName(atPath: $0) }
         return output.split(separator: "\n", omittingEmptySubsequences: true).flatMap { line in
-            readableLines(of: Data(line.utf8), agent: agent).map { read in
+            readableLines(of: Data(line.utf8), agent: item.agent).map { read in
                 guard read.kind == .sessionStart, let project else { return read }
                 return RunOutputLine(read.text + " · project \(project)", kind: .sessionStart)
             }
@@ -231,7 +229,7 @@ package final class AutomationsStore {
     package func failureExplanation(of item: InboxItem) -> RunFailureExplanation? {
         guard case .failure(_, _, let code?) = item.kind else { return nil }
         return RunFailureExplanation.ofDrakkar(code)
-            ?? app?.services.adapters[agent(of: item)]?.agent.headlessFailureExplanation(of: code)
+            ?? app?.services.adapters[item.agent]?.agent.headlessFailureExplanation(of: code)
     }
 
     /// Lists the files of an automation's folder for the tree, `automation.json` left out.

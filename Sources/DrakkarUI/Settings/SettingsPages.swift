@@ -551,7 +551,7 @@ struct SettingsPageView: View {
             SettingsGroup(heading: .statusBar) {
                 SettingsRow(
                     .statusBarShow,
-                    hint: "For the agent pane in focus.\(costlessAgents)",
+                    hint: "For the agent pane in focus.\(untoldParts)",
                     highlighted: lit(.statusBarShow)
                 ) {
                     StatusBarShowControl(model: model)
@@ -624,24 +624,32 @@ struct SettingsPageView: View {
         return Self.mainAgentHint(
             newWorkspace: Keymap.keys(ofCommand: "newWorkspace", in: settings.keymap),
             inAsk: main.isAble(to: .ask),
-            inScratch: main.isAble(to: .scratch)
+            inScratch: main.isAble(to: .scratch),
+            inInbox: main.isAble(to: .inbox)
         )
     }
 
-    static func mainAgentHint(newWorkspace keys: String?, inAsk: Bool, inScratch: Bool) -> String {
-        var places = [keys.map { "with \($0)" }, "in a new tab", inAsk ? "Ask" : nil, inScratch ? "Scratch" : nil]
-            .compactMap(\.self)
+    static func mainAgentHint(newWorkspace keys: String?, inAsk: Bool, inScratch: Bool, inInbox: Bool) -> String {
+        var places = [
+            keys.map { "with \($0)" }, "in a new tab", inAsk ? "Ask" : nil, inScratch ? "Scratch" : nil,
+            inInbox ? "tasks from the Inbox" : nil,
+        ].compactMap(\.self)
         let last = places.removeLast()
         let opens = places.isEmpty ? last : "\(places.joined(separator: ", ")) and \(last)"
         return "Opens \(opens); you can pick another one there. "
             + "Automations and conversations you have keep their agent."
     }
 
-    /// Which installed agents tell no cost, after the hint of the status bar's parts; empty for none.
-    private var costlessAgents: String {
-        let names = model.app.agentPrograms.choices.filter { $0.definition?.tellsCost == false }.map(\.displayName)
-        guard !names.isEmpty else { return "" }
-        return " \(names.formatted(.list(type: .and))) \(names.count == 1 ? "tells" : "tell") no cost."
+    private var untoldParts: String {
+        model.app.agentPrograms.choices.compactMap { $0.definition.flatMap(Self.untoldParts(of:)) }
+            .map { " \($0)" }.joined()
+    }
+
+    /// What of the status bar's parts `agent` does not tell, `nil` when it tells them all.
+    static func untoldParts(of agent: any AgentDefinition) -> String? {
+        let parts = [agent.tellsContext ? nil : "context", agent.tellsCost ? nil : "cost"].compactMap(\.self)
+        guard !parts.isEmpty else { return nil }
+        return "\(agent.displayName) tells no \(parts.joined(separator: " or "))."
     }
 
     // MARK: - Workspaces & Git

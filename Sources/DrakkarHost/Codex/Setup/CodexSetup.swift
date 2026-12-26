@@ -89,10 +89,14 @@ package struct CodexSetup: AgentSetupParts {
         return CodexHeadlessRunner(
             runner: processes,
             proxy: { proxy.kept() },
+            commandCheck: { _ in Self.refusingCheck },
             locate: { _ in installer.current().map(AgentLocation.found) ?? .notFound(configuredPath: nil) },
             searchesPath: false
         )
     }
+
+    /// A server runs no automations of Codex, whose commands the check is for: were one run, none would pass.
+    private static let refusingCheck = ["/bin/false"]
 
     package func liesByWorkspaceID(session: String, workspace id: UUID) -> Bool { false }
 

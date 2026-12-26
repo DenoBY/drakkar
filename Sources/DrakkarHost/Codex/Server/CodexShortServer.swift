@@ -10,10 +10,13 @@ import Synchronization
 package struct CodexProgram: Sendable {
     package var executable: URL
     package var environment: [String: String]
+    /// The options before its subcommand.
+    package var options: [String]
 
-    package init(executable: URL, environment: [String: String]) {
+    package init(executable: URL, environment: [String: String], options: [String] = []) {
         self.executable = executable
         self.environment = environment
+        self.options = options
     }
 }
 
@@ -42,6 +45,12 @@ struct CodexQuestion: Sendable {
         )
     }
 
+    static func config(in folder: String) -> CodexQuestion {
+        CodexQuestion(method: "config/read", parameters: ["includeLayers": false, "cwd": .string(folder)])
+    }
+
+    static let hooks = CodexQuestion(method: "hooks/list", parameters: ["cwds": ["/"]])
+
     static func rename(_ id: String, to name: String) -> CodexQuestion {
         CodexQuestion(method: "thread/name/set", parameters: ["threadId": .string(id), "name": .string(name)])
     }
@@ -62,6 +71,20 @@ extension CodexQuestionError: UserFacingError {
         case .noAnswer: "Codex did not answer in time."
         case .refused(let reason): "Codex refused: \(reason)"
         }
+    }
+}
+
+extension CodexProgram {
+    /// Asks `question` of a server started for it alone.
+    func answer(to question: CodexQuestion, with processes: any ProcessRunner) async throws(CodexQuestionError)
+        -> JSONValue
+    {
+        let server = CodexShortServer(
+            program: { self },
+            processes: processes,
+            limits: CodexShortServer.Limits(answer: .seconds(10), idle: .zero)
+        )
+        return try await server.ask(question)
     }
 }
 
@@ -149,7 +172,7 @@ private final class CodexStdioLink: Sendable {
         let link = CodexStdioLink()
         var request = ProcessRequest(
             executable: program.executable.path(percentEncoded: false),
-            arguments: ["app-server"],
+            arguments: program.options + ["app-server"],
             // Codex reads the settings of the folder it starts in: here there are none.
             currentDirectory: URL(filePath: "/", directoryHint: .isDirectory),
             environment: program.environment

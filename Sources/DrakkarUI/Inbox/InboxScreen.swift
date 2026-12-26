@@ -337,7 +337,7 @@ final class InboxScreen: FlippedView, InboxCardActions {
             return nil
         }
         return PlaceLine(
-            agent: store.automations.agent(of: item),
+            agent: item.agent,
             name: task.workspace ?? item.title,
             kind: .workspace,
             status: task.status == .needsYou ? .needsYou : .working

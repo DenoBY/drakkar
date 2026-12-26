@@ -192,6 +192,8 @@ package struct AutomationToolFacts: Codable, Hashable, Sendable {
     package var takenNames: [String]
     /// Where the agent asks from, as the yellow block names it, `drakkar · main`; `nil` for its project's name.
     package var place: String?
+    /// The agent of a new automation whose save names none; `nil` from a window older than the choice.
+    package var newAgent: AgentKind?
 
     /// A machine as the window knows it.
     package struct Machine: Codable, Hashable, Sendable {
@@ -210,8 +212,10 @@ package struct AutomationToolFacts: Codable, Hashable, Sendable {
         machine: Machine? = nil,
         projects: [ListedProject],
         takenNames: [String],
-        place: String? = nil
+        place: String? = nil,
+        newAgent: AgentKind? = nil
     ) {
+        self.newAgent = newAgent
         self.machine = machine
         self.projects = projects
         self.takenNames = takenNames
