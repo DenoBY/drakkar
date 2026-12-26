@@ -135,6 +135,7 @@ package enum CodexVariables {
     /// Codex sets it for the commands it runs.
     package static let insideCodex = "CODEX_THREAD_ID"
     package static let flowPlugins = "DRAKKAR_CODEX_FLOWS"
+    package static let signIn: Set<String> = ["CODEX_API_KEY", "CODEX_ACCESS_TOKEN"]
     static let ofSessions: Set<String> = [
         insideCodex, "CODEX_SESSION_ID", "CODEX_TOOL_CALL_ID", "CODEX_SNAPSHOT_SOURCE",
     ]

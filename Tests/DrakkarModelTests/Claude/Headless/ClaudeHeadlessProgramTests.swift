@@ -5,8 +5,7 @@ import Testing
 struct ClaudeHeadlessProgramTests {
     @Test("Versions compare number by number", arguments: ["2.1.314", "2.1.1000", "2.2.0", "3.0"])
     func newVersion(version: String) throws {
-        #expect(ClaudeHeadlessProgram.isSupported(version))
-        try ClaudeHeadlessProgram.check(version: version)
+        try AgentHeadlessProgram.claude.check(version: version, purpose: "automations")
     }
 
     @Test(
@@ -20,7 +19,10 @@ struct ClaudeHeadlessProgramTests {
     )
     func oldVersion(output: String, cause: AgentHeadlessRefusal.Cause) {
         do {
-            try ClaudeHeadlessProgram.check(version: ClaudeHeadlessProgram.version(in: output))
+            try AgentHeadlessProgram.claude.check(
+                version: ClaudeHeadlessProgram.version(in: output),
+                purpose: "automations"
+            )
             Issue.record("\(output) must refuse")
         } catch {
             #expect(error.cause == cause)
@@ -41,11 +43,11 @@ struct ClaudeHeadlessProgramTests {
     func search() {
         let found = ["/opt/b/claude", "/opt/c/claude"]
         #expect(
-            ClaudeHeadlessProgram.search(path: "/opt/a::/opt/b/:/opt/c", isExecutable: found.contains)
+            AgentHeadlessProgram.claude.search(path: "/opt/a::/opt/b/:/opt/c", isExecutable: found.contains)
                 == "/opt/b/claude"
         )
-        #expect(ClaudeHeadlessProgram.search(path: nil, isExecutable: { _ in true }) == nil)
-        #expect(ClaudeHeadlessProgram.search(path: "/opt/a", isExecutable: found.contains) == nil)
+        #expect(AgentHeadlessProgram.claude.search(path: nil, isExecutable: { _ in true }) == nil)
+        #expect(AgentHeadlessProgram.claude.search(path: "/opt/a", isExecutable: found.contains) == nil)
     }
 
     @Test("A model that could read as an option is refused, as a session in a terminal checks it too")
@@ -65,14 +67,14 @@ struct ClaudeHeadlessProgramTests {
     @Test("A missing program names the wrong path from Settings, or that none was found")
     func notFound() {
         #expect(
-            ClaudeHeadlessProgram.notFound(configuredPath: "/x/claude")
+            AgentHeadlessProgram.claude.notFound(configuredPath: "/x/claude")
                 == AgentHeadlessRefusal(
                     cause: .programNotFound,
                     description: "Claude Code can't start: /x/claude is not a program. Check Settings or install it."
                 )
         )
         #expect(
-            ClaudeHeadlessProgram.notFound(configuredPath: nil).description
+            AgentHeadlessProgram.claude.notFound(configuredPath: nil).description
                 == "Claude Code can't start: claude was not found. Check Settings or install it."
         )
     }

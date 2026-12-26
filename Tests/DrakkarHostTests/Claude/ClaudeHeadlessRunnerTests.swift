@@ -467,7 +467,6 @@ struct ClaudeHeadlessRunnerTests {
 
     @Test("Versions compare number by number", arguments: ["2.1.314", "2.1.1000", "2.2.0", "3.0"])
     func newVersion(version: String) async throws {
-        #expect(ClaudeHeadlessProgram.isSupported(version))
         let fixture = try Fixture()
         let (_, result) = try await run(fixture.request(marks: ["FAKE_CLAUDE_VERSION": version]))
         #expect(!result.isError)

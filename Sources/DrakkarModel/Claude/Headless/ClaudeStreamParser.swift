@@ -51,7 +51,7 @@ package struct ClaudeStreamParser: Sendable {
     ///   - servers: The connections' full names.
     ///   - tellsReads: Whether `.readingFiles` and `.readingEnded` come: only a question's asker shows them.
     package init(servers: some Sequence<String> = [], tellsReads: Bool = false) {
-        self.servers = ClaudeHeadlessCommand.serverNames(of: servers)
+        self.servers = AgentMCPServer.names(of: servers)
         self.tellsReads = tellsReads
     }
 

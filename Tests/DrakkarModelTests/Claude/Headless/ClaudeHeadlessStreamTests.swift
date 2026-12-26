@@ -208,7 +208,7 @@ struct ClaudeHeadlessStreamTests {
                 == .mcp(server: "primrose", tool: "landing")
         )
 
-        let servers = ClaudeHeadlessCommand.serverNames(of: ["primrose.landing", "logs"])
+        let servers = AgentMCPServer.names(of: ["primrose.landing", "logs"])
         #expect(
             ClaudeHeadlessCommand.neutralToolName("mcp__primrose_landing__exec", servers: servers)
                 == "primrose.landing.exec"
