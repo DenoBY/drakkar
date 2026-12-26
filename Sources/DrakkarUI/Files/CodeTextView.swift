@@ -121,7 +121,7 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
         drawsBackground = false
         backgroundColor = Theme.Color.surfaceTerminal.nsColor
         insertionPointColor = Theme.Color.textBody.nsColor
-        selectedTextAttributes = [.backgroundColor: Theme.Color.termSelection.nsColor]
+        colorSelection(focused: false)
         textContainerInset = NSSize(width: FilesMetrics.codePadding, height: 0)
         textContainer?.lineFragmentPadding = 0
         textContainer?.widthTracksTextView = false
@@ -316,15 +316,24 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
         return NSRect(x: textContainerOrigin.x, y: band.minY, width: 0, height: band.height)
     }
 
+    private func colorSelection(focused: Bool) {
+        let color = focused ? Theme.Color.termSelection : Theme.Color.surfaceSelected
+        selectedTextAttributes = [.backgroundColor: color.nsColor]
+    }
+
     override func becomeFirstResponder() -> Bool {
         let accepted = super.becomeFirstResponder()
-        if accepted { updateSelectionCaret(focused: true) }
+        if accepted {
+            colorSelection(focused: true)
+            updateSelectionCaret(focused: true)
+        }
         return accepted
     }
 
     override func resignFirstResponder() -> Bool {
         let accepted = super.resignFirstResponder()
         if accepted {
+            colorSelection(focused: false)
             updateSelectionCaret(focused: false)
             fileCommands?.codeViewFocusLost()
         }

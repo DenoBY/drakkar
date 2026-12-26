@@ -192,6 +192,7 @@
   .diffview .diffline .no { flex: none; width: 34px; padding-right: 8px; }
   .diffview .diffline .sg { flex: none; width: 24px; text-align: center; }
   .diffview .diffline.sel { background: var(--diff-selection); }
+  .diffview.away .diffline.sel { background: var(--surface-selected); }
   .difffold { display: flex; align-items: center; justify-content: center; height: 24px; background: var(--surface-sidebar); font-size: var(--text-small-size); color: var(--text-muted); }
   .diffnote { display: flex; align-items: center; gap: 10px; height: 38px; padding: 0 16px 0 90px; background: var(--surface-sidebar); color: var(--text-primary); }
   .diffnote .acts { display: flex; gap: 4px; margin-left: auto; color: var(--text-muted); }
@@ -761,7 +762,7 @@
         </div>
       </div>
       <div class="diffhead"><span class="name grow ell" title="daemon/conn.py">conn.py</span><div class="seg review"><button>Whole file<span class="k">w</span></button><button class="on">Changes<span class="k">c</span></button><button>Final<span class="k">f</span></button></div></div>
-      <div class="diffview">
+      <div class="diffview away">
         <div class="difffold">39 unchanged lines · ↵ expands</div>
         <div class="diffline"><span class="no">41</span><span class="no">41</span><span class="sg"></span><span>    <span style="color: var(--syntax-keyword)">def</span> <span style="color: var(--syntax-function)">__init__</span>(<span style="color: var(--syntax-self)">self</span>, host):</span></div>
         <div class="diffline"><span class="no">42</span><span class="no">42</span><span class="sg"></span><span>        <span style="color: var(--syntax-self)">self</span>.host = host</span></div>

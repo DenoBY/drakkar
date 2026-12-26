@@ -48,7 +48,7 @@ extension DiffContentView {
         let isCursor = showsCursor && cursorRow == index
         let isPicked = selectedRows?.contains(index) == true
         if isPicked {
-            Theme.Color.diffSelection.nsColor.setFill()
+            selectionColor.setFill()
             NSRect(x: selectionX, y: top, width: columns.codeX - selectionX, height: metrics.rowHeight).fill()
         }
         switch line.id == hiddenNoteLine ? nil : noteMark(of: line.id) {

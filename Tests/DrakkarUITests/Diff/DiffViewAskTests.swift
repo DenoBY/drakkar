@@ -53,6 +53,19 @@ private func item(_ title: String, in entries: [MenuEntry]) -> MenuItem? {
 @MainActor
 @Suite("Ask from Review's diff")
 struct DiffViewAskTests {
+    @Test("Picked code is blue while the diff has the keyboard, and grey once Ask's field takes it")
+    func selectionGreysWithoutTheKeyboard() {
+        let view = makeView()
+        let window = NSWindow(contentRect: view.frame, styleMask: [], backing: .buffered, defer: true)
+        window.contentView?.addSubview(view)
+        window.makeFirstResponder(view)
+        view.selectAll(nil)
+        #expect(view.content.selectionColor == Theme.Color.diffSelection.nsColor)
+        window.makeFirstResponder(nil)
+        #expect(view.content.selectionColor == Theme.Color.surfaceSelected.nsColor)
+        #expect(view.content.selectedRows != nil)
+    }
+
     @Test("Selected rows tell Ask their new-file lines and code; the cursor's line alone tells nothing")
     func selectionTellsAsk() {
         let view = makeView()

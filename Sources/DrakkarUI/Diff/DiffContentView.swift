@@ -73,7 +73,11 @@ final class DiffContentView: NSView {
     }
     /// True while the diff has the keyboard: the cursor shows only then, as in a terminal pane.
     var showsCursor = false {
-        didSet { if showsCursor != oldValue { redraw([cursorRow].compactMap(\.self)) } }
+        didSet {
+            guard showsCursor != oldValue else { return }
+            redraw([cursorRow].compactMap(\.self))
+            refresh(Set(selectedRows.map(Array.init) ?? []).union([textSelection?.row].compactMap(\.self)))
+        }
     }
     /// Rows picked whole: sign and code under the selection colour, numbers bright.
     var selectedRows: ClosedRange<Int>? {
@@ -242,7 +246,7 @@ final class DiffContentView: NSView {
             rowRect.fill(using: .sourceOver)
         }
         if isPicked {
-            Theme.Color.diffSelection.nsColor.setFill()
+            selectionColor.setFill()
             NSRect(x: selectionX, y: top, width: bounds.width - selectionX, height: metrics.rowHeight).fill()
         }
         let prepared = lineCache[index] ?? prepare(line, index: index, picked: isPicked)
@@ -299,7 +303,8 @@ final class DiffContentView: NSView {
         }
         highlights += findHighlights[line.id] ?? []
         if let textSelection, textSelection.row == index {
-            highlights.append(LineHighlight(range: textSelection.range, style: .selection))
+            let style: LineHighlight.Style = showsCursor ? .selection : .inactiveSelection
+            highlights.append(LineHighlight(range: textSelection.range, style: style))
         }
         return renderer.line(
             line.text,
@@ -308,6 +313,10 @@ final class DiffContentView: NSView {
             highlights: highlights,
             link: definitionLink?.row == index ? definitionLink?.range : nil
         )
+    }
+
+    var selectionColor: NSColor {
+        (showsCursor ? Theme.Color.diffSelection : Theme.Color.surfaceSelected).nsColor
     }
 
     /// Where the selection colour starts: the sign column, or right after the bar in Final.

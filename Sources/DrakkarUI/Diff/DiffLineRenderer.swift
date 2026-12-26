@@ -16,6 +16,7 @@ package struct LineHighlight: Sendable, Hashable {
         case currentSearchMatch
         /// Text picked with the mouse inside a row.
         case selection
+        case inactiveSelection
 
         var fill: NSColor {
             switch self {
@@ -26,6 +27,7 @@ package struct LineHighlight: Sendable, Hashable {
             case .searchMatch: Theme.Color.searchMatch.nsColor
             case .currentSearchMatch: Theme.Color.searchMatchCurrent.nsColor
             case .selection: Theme.Color.diffSelection.nsColor
+            case .inactiveSelection: Theme.Color.surfaceSelected.nsColor
             }
         }
 
@@ -34,7 +36,7 @@ package struct LineHighlight: Sendable, Hashable {
         var fillsRow: Bool {
             switch self {
             case .addedWord, .removedWord, .changeWord, .conflictWord: true
-            case .searchMatch, .currentSearchMatch, .selection: false
+            case .searchMatch, .currentSearchMatch, .selection, .inactiveSelection: false
             }
         }
     }
