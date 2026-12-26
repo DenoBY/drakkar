@@ -49,6 +49,10 @@ package protocol HostAgentSetup: Sendable {
     func service() -> AgentSetupService
 }
 
+extension HostAgentSetup {
+    package func liesByWorkspaceID(session: String, workspace id: UUID) -> Bool { false }
+}
+
 /// What answers the `agentSetup.*` calls of a server's agent.
 package struct AgentSetupService: Sendable {
     let calls: any AgentSetupCalls

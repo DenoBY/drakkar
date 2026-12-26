@@ -45,7 +45,11 @@ extension HostEngine {
             self.git = git
             files = DiskFiles(runner: platform.processes, trash: { try platform.trash($0) })
             let adapters = given.adapters
-            let probes = Dictionary(adapters.all.map { ($0.kind, $0.copyProbe(on: platform)) }) { _, later in later }
+            let probes = Dictionary(
+                uniqueKeysWithValues: adapters.all.compactMap { adapter in
+                    adapter.copyProbe(on: platform).map { (adapter.kind, $0) }
+                }
+            )
             self.probes = probes
             let preferences = PreferencesStore(
                 backing: given.storage.preferences,

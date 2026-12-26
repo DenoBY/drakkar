@@ -85,6 +85,8 @@ package final class AutomationsStore {
     /// Moves whenever a run's record may have changed: a run can start and end between two reads of ``running``.
     package internal(set) var runsRevision = 0
 
+    var toldModels: [AgentOnMachine: [AgentModel]] = [:]
+
     @ObservationIgnored weak var app: (any AutomationsApp)?
     /// How often the store ticks by itself once started; `nil` for never, as in tests that call ``tick()``
     /// themselves and count what it does.

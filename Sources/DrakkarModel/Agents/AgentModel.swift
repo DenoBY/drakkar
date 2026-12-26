@@ -1,4 +1,4 @@
-package struct AgentModel: Sendable, Hashable {
+package struct AgentModel: Codable, Sendable, Hashable {
     package var id: String
     package var label: String
 

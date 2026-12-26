@@ -46,7 +46,8 @@ package struct CodexSessionFiles: Sendable {
             reachesNetwork: reachesNetwork,
             hiddenVariables: CodexHeadlessRunner.hiddenVariables(reachesNetwork: reachesNetwork)
                 + files.headerVariables + ["DRAKKAR_*"]
-                + CodexModelProvider.variables(namedIn: config["config"] ?? .null)
+                + CodexModelProvider.variables(namedIn: config["config"] ?? .null),
+            featuresOff: try await CodexRunFeatures.turnedOff(by: codex, processes: processes)
         )
         let taken = Set(usersServers.map(\.name))
         let servers = files.servers.reduce(into: [String: CodexRunServer]()) { named, server in

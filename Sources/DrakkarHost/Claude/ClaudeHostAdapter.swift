@@ -52,7 +52,7 @@ package struct ClaudeHostAdapter: HostAgentAdapter {
     /// The `asyncRewake` hook of its `Stop` wakes it with the answer.
     package func courier(to recipient: AgentRecipient) -> AgentCourier? { recipient.endOfTurn }
 
-    package func copyProbe(on platform: any HostPlatform) -> any AgentCopyProbe {
+    package func copyProbe(on platform: any HostPlatform) -> (any AgentCopyProbe)? {
         ClaudeCopyProbe(home: folders, processStart: { platform.processStart(of: $0) })
     }
 

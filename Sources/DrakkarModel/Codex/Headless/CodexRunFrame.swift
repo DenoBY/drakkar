@@ -2,7 +2,6 @@
 package struct CodexRunFrame: Sendable, Hashable {
     /// A session keeps the name of its profile, and Codex opens it only where a profile of that name is.
     package static let profile = "drakkar"
-    private static let hooks = "hooks"
     #if canImport(Darwin)
         /// Codex opens it to every command of a profile with `:minimal`, for writing too (`seatbelt_scratch.rs`).
         ///
@@ -14,16 +13,13 @@ package struct CodexRunFrame: Sendable, Hashable {
     #else
         private static let sharedTemporary: [String] = []
     #endif
-    /// Codex's own ways past the frame, or into a run nobody watches.
-    private static let featuresOff = [
-        "apps", "plugins", "goals", "browser_use", "computer_use", "image_generation", "daemon_auto_start",
-    ]
 
     package var readable: [String] = []
     package var writable: [String] = []
     package var hidden: [String] = []
     package var reachesNetwork = false
     package var hiddenVariables: [String] = []
+    package var featuresOff: [String] = []
     /// The options of the hook that checks each command (``CodexCommandCheck``); `nil` lets the sandbox alone hold them.
     package var commandCheck: [String]?
 
@@ -33,6 +29,7 @@ package struct CodexRunFrame: Sendable, Hashable {
         hidden: [String] = [],
         reachesNetwork: Bool = false,
         hiddenVariables: [String] = [],
+        featuresOff: [String] = [],
         commandCheck: [String]? = nil
     ) {
         self.readable = readable
@@ -40,6 +37,7 @@ package struct CodexRunFrame: Sendable, Hashable {
         self.hidden = hidden
         self.reachesNetwork = reachesNetwork
         self.hiddenVariables = hiddenVariables
+        self.featuresOff = featuresOff
         self.commandCheck = commandCheck
     }
 
@@ -54,7 +52,7 @@ package struct CodexRunFrame: Sendable, Hashable {
     package var options: [String] {
         access + CodexConfig.option("approval_policy", CodexConfig.text("never"))
             + ["--ignore-user-config", "--ignore-rules"] + Self.commands(without: hiddenVariables)
-            + Self.features(hooks: commandCheck != nil) + (commandCheck ?? [])
+            + features(hooks: commandCheck != nil) + (commandCheck ?? [])
     }
 
     package var sandboxOptions: [String] { access + ["--permission-profile", Self.profile] }
@@ -81,8 +79,9 @@ package struct CodexRunFrame: Sendable, Hashable {
         )
     }
 
-    static func features(hooks runsHooks: Bool) -> [String] {
-        CodexConfig.option("features.\(hooks)", "\(runsHooks)")
-            + featuresOff.flatMap { CodexConfig.option("features.\($0)", "false") }
+    /// `-c features.<name>` refuses even some of the names Codex lists itself; `--disable` takes them all.
+    func features(hooks runsHooks: Bool) -> [String] {
+        CodexConfig.option("features.\(CodexRunFeatures.hooks)", "\(runsHooks)")
+            + featuresOff.flatMap { ["--disable", $0] }
     }
 }

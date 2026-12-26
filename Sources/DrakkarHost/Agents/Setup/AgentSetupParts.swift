@@ -39,6 +39,10 @@ package protocol HostAgentSignIn: Sendable {
 }
 
 extension AgentSetupParts {
+    package func syncSettings(_ mac: JSONValue) async throws(AgentSetupFailure) -> AgentSettingsSyncResult {
+        AgentSettingsSyncResult(skipped: [])
+    }
+
     package var scratch: URL { folders.scratch }
 
     package func program() -> URL? { installer.current() }

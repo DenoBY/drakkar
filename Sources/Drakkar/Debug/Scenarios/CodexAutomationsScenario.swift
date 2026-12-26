@@ -147,10 +147,12 @@ enum CodexAutomationsScenario {
             try ScenarioCheckFailure.requireEqual(automation.model, nil, "the model in the file")
         }
         await s.shot("general-model-lost", of: settings)
-        try await pick("GPT-6-Luna", of: "Model", run, settings: settings)
-        try await s.step("Look under Agent: the line went with the choice") {
+        try await pick("GPT-7-Nova", of: "Model", run, settings: settings)
+        try await s.step("Look under Agent: the line went with the choice, a model only Codex told of") {
         } expect: {
             try s.check(!s.ui.showsText(lost, in: settings), "no line", got: "one")
+            let model = try automation(run, slug).model
+            try ScenarioCheckFailure.requireEqual(model, "gpt-7-nova", "the model in the file")
         }
     }
 

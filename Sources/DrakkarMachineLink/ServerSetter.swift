@@ -534,6 +534,12 @@ package final class ServerSetter: MachineSetting {
             return file
         }
         let result = try await client.syncInstructions(sent)
+        if !result.refused.isEmpty {
+            Self.log.notice(
+                "instructions of \(agent.productName): the server refused \(result.refused.count)",
+                detail: result.refused.joined(separator: ", ")
+            )
+        }
         guard !result.missing.isEmpty else { return }
         let missing = Set(result.missing)
         sent = files.map { file in

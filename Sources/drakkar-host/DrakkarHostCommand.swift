@@ -27,8 +27,8 @@ import Synchronization
 /// - `automation-run --run <id>`: one automation's run in a process of its own, which the daemon starts and the next
 ///   daemon follows.
 /// - `mcp-run --run <id>`: the MCP server of one automation's run, on stdio, which the run's agent starts.
-/// - `command-check [<command>…]`: whether the call on stdin runs only these commands, which an agent's hook asks before
-///   each call of an automation's run.
+/// - `command-check --agent <agent> [<command>…]`: whether the call of the agent on stdin runs only these commands, which
+///   its hook asks before each call of an automation's run.
 /// - `mcp-launch <connection>`: becomes a connection's stdio MCP server, with its secrets' values filled in.
 /// - `version`: the build and protocol version, for the Mac to check after installing the binary.
 /// - `check`: what the machine has and lacks for Drakkar.
@@ -88,7 +88,7 @@ enum DrakkarHostCommand {
             }
             return command == AutomationRunCommand.name ? await runAutomation(run) : await serveRun(run)
         case commandCheck:
-            return await check(callAgainst: Array(arguments.dropFirst()))
+            return await answer(AgentCommandCheck(arguments: Array(arguments.dropFirst())))
         case ServerAutomationConnections.launchCommand:
             guard arguments.count == 2 else { return nil }
             return await launch(arguments[1])
@@ -118,9 +118,9 @@ enum DrakkarHostCommand {
                           command of a script on its host, with this server's key for it
           mcp-run --run <id>
                           serve the MCP server of an automation's run on stdin and stdout
-          command-check [<command>...]
-                          tell whether the call on stdin runs only these commands: status 2
-                          and the reason on stderr when it does not
+          command-check --agent <agent> [<command>...]
+                          tell whether the call of the agent on stdin runs only these commands:
+                          status 2 and the reason on stderr when it does not
           mcp-launch <connection>
                           become a connection's MCP server, its secrets filled in
           version         print the build and protocol version as JSON
@@ -358,10 +358,10 @@ enum DrakkarHostCommand {
     private static var ownProgram: String { Spawn.ownProgram ?? CommandLine.arguments[0] }
 
     /// The agent's hook blocks the call on any status but 0, and tells what is in standard error on 2.
-    private static func check(callAgainst allowed: [String]) async -> Int32 {
+    private static func answer(_ check: AgentCommandCheck) async -> Int32 {
         var input = Data()
         for await chunk in StandardInput.chunks() { input.append(contentsOf: chunk) }
-        guard let refusal = CodexCommandGate(allowed: allowed).refusal(ofCall: input) else { return 0 }
+        guard let refusal = check.refusal(ofCall: input) else { return 0 }
         Output.write("\(refusal)\n", to: STDERR_FILENO)
         return 2
     }
@@ -600,7 +600,7 @@ enum DrakkarHostCommand {
                             support: URL(filePath: try folder.machineSupportFolder(), directoryHint: .isDirectory)
                         ),
                         dialer: CodexSocketDialer(),
-                        commandCheck: { [ownProgram, commandCheck] + $0 }
+                        commandCheck: { [ownProgram, commandCheck] + $0.arguments }
                     )
                 )
             )

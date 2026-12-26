@@ -29,7 +29,8 @@ struct CodexHeadlessCommandTests {
             readable: ["/data", "/copy"],
             writable: ["/data"],
             hidden: ["/home/.codex/auth.json"],
-            hiddenVariables: ["B", "A"]
+            hiddenVariables: ["B", "A"],
+            featuresOff: ["apps", "pets"]
         ).options
         #if canImport(Darwin)
             let shared = #","/private/tmp"="deny""#
@@ -46,9 +47,8 @@ struct CodexHeadlessCommandTests {
         #expect(options.contains(#"default_permissions="drakkar""#))
         #expect(options.contains(#"approval_policy="never""#))
         #expect(options.contains(#"shell_environment_policy={exclude=["A","B"]}"#))
-        for feature in ["hooks", "apps", "plugins", "daemon_auto_start"] {
-            #expect(options.contains("features.\(feature)=false"))
-        }
+        #expect(options.contains("features.hooks=false"))
+        #expect(options.suffix(4) == ["--disable", "apps", "--disable", "pets"])
     }
 
     @Test("A question names the whole frame again when it goes on, in the place of a new session's")

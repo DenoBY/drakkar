@@ -27,7 +27,7 @@ struct CodexRuns {
         return CodexHeadlessRunner(
             runner: processes,
             proxy: proxy,
-            commandCheck: { [BackgroundCommands.program] + AutomationCommand.commandCheck(allowed: $0).arguments },
+            commandCheck: { [BackgroundCommands.program] + AutomationCommand.commandCheck($0).arguments },
             locate: { await locator.locate(configuredPath: $0) },
             searchesPath: standIn == nil
         )
@@ -163,12 +163,17 @@ struct CodexParts: AgentParts {
             program: { [locator] path, _ in
                 await CodexAdapter.installed(configuredPath: path, by: locator, SystemProcessRunner())
             },
-            instructions: { [folders] in
+            instructions: { [folders, home] in
                 try await AgentInstructionFiles.read(
                     in: folders.root,
                     roots: CodexInstructions.roots,
                     holds: CodexInstructions.holds
                 )
+                    + AgentInstructionFiles.read(
+                        in: home,
+                        roots: CodexInstructions.homeRoots,
+                        holds: CodexInstructions.holds
+                    )
             }
         )
     }

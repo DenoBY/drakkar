@@ -18,13 +18,13 @@ package struct CodexSetup: AgentSetupParts {
     package let agentProxy: HostAgentProxy
     package let processes: any ProcessRunner
     private let language: String?
-    private let commandCheck: CodexCommandChecking
+    private let commandCheck: AgentCommandChecking
 
     package init(
         folders: AgentSetupFolders,
         platform: any HostPlatform,
         hostEnvironment: [String: String],
-        commandCheck: @escaping CodexCommandChecking
+        commandCheck: @escaping AgentCommandChecking
     ) {
         self.folders = folders
         self.commandCheck = commandCheck
@@ -38,7 +38,11 @@ package struct CodexSetup: AgentSetupParts {
             proxy: { proxy.ofPrograms() }
         )
         self.installer = installer
-        instructions = AgentInstructionsSync(folders: folders, holds: CodexInstructions.holds)
+        instructions = AgentInstructionsSync(
+            folders: folders,
+            holds: CodexInstructions.holds,
+            liesInHome: CodexInstructions.liesInHome
+        )
         processes = platform.processes
         let language = hostEnvironment["LANG"]
         self.language = language
@@ -72,11 +76,6 @@ package struct CodexSetup: AgentSetupParts {
         }
     }
 
-    /// Codex reads nothing of the Mac's `config.toml`: it holds keys of the user's servers and paths of the Mac.
-    package func syncSettings(_ mac: JSONValue) async throws(AgentSetupFailure) -> AgentSettingsSyncResult {
-        AgentSettingsSyncResult(skipped: [])
-    }
-
     package func agentEnvironment() -> [String: String] {
         Self.variables(folders: folders, proxy: agentProxy.ofAgents(), language: language)
     }
@@ -103,8 +102,6 @@ package struct CodexSetup: AgentSetupParts {
             sandboxMayBeForbidden: true
         )
     }
-
-    package func liesByWorkspaceID(session: String, workspace id: UUID) -> Bool { false }
 
     /// Makes the agents' `CODEX_HOME`, without which Codex does not start, and its `config.toml`, once: from then on it
     /// is Codex's and the user's.

@@ -591,8 +591,10 @@ struct AutomationGeneralFields: View {
 
     private static let agentDefaultModel = ""
 
+    private var agentModels: [AgentModel] { ui.actions.automations.models(of: automation.agent, forRow: slug) }
+
     private var modelOptions: [SettingsOption] {
-        var options = automation.agent.models.map { SettingsOption(id: $0.id, label: $0.label) }
+        var options = agentModels.map { SettingsOption(id: $0.id, label: $0.label) }
         if let model = automation.model {
             if !options.contains(where: { $0.id == model }) { options.append(SettingsOption(id: model, label: model)) }
         } else {
@@ -616,7 +618,7 @@ struct AutomationGeneralFields: View {
     private func pick(agent: AgentKind) {
         guard agent != automation.agent else { return }
         lostModel = automation.model.map { id in
-            LostModel(slug: slug, label: automation.agent.models.first { $0.id == id }?.label ?? id)
+            LostModel(slug: slug, label: agentModels.first { $0.id == id }?.label ?? id)
         }
         ui.actions.change(slug) { $0 = $0.continued(by: agent) }
     }
@@ -673,6 +675,9 @@ struct AutomationGeneralFields: View {
             }
         }
         .onDisappear { lostModel = nil }
+        .task(id: [slug, automation.agent.rawValue]) {
+            await ui.actions.automations.readModels(of: automation.agent, forRow: slug)
+        }
     }
 
     // MARK: - Tasks at once

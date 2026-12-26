@@ -49,6 +49,41 @@ struct CodexHostAdapterTests {
         #expect(adapter.liveSourceAddress(ofPane: "pane-1") == sockets.path(forPane: "pane-1"))
     }
 
+    @Test("Its models are those Codex shows in its own picker, by all pages; one that tells none leaves Drakkar's list")
+    func modelsToldByProgram() async throws {
+        let folder = try TempFolder()
+        let program = try folder.writeProgram(
+            #"""
+            #!/bin/bash
+            while IFS= read -r line; do
+              id=$(sed -nE 's/.*"id":([0-9]+).*/\1/p' <<<"$line")
+              case "$line" in
+                *'"cursor":"1"'*) told='{"data":[{"model":"m-1"}],"nextCursor":null}' ;;
+                *'"cursor"'*)
+                  shown='{"model":"m-2","displayName":"M 2","hidden":false}'
+                  told='{"data":['$shown',{"model":"m-0","displayName":"Old","hidden":true}],"nextCursor":"1"}' ;;
+                *) told='{}' ;;
+              esac
+              [ -z "$id" ] || printf '{"id":%s,"result":%s}\n' "$id" "$told"
+            done
+            """#,
+            to: "codex"
+        )
+        let silent = try folder.writeProgram("#!/bin/sh\nexit 1\n", to: "silent")
+        for (executable, expected) in [
+            (program, [AgentModel(id: "m-2", label: "M 2"), AgentModel(id: "m-1", label: "m-1")]), (silent, nil),
+        ] {
+            let adapter = CodexHostAdapter(
+                folders: CodexFolders(root: folder.url),
+                sockets: CodexSockets(temporary: folder.url, support: folder.url),
+                dialer: NoServer(),
+                processes: TestProcesses(),
+                program: { CodexProgram(executable: executable, environment: ["PATH": "/usr/bin:/bin"]) }
+            )
+            #expect(await adapter.modelsToldByProgram() == expected)
+        }
+    }
+
     @Test("A question of Ask goes on in a tab in its own frame; any other session starts as the user's Codex does")
     func question() async throws {
         let folder = try TempFolder()

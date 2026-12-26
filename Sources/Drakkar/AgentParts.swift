@@ -38,11 +38,6 @@ enum AgentAssembly {
         [.claude: ClaudeParts(environment: environment), .codex: CodexParts(environment: environment)]
     }
 
-    /// Why the call an agent's own hook was given may not run in an automation with `allowed` commands, `nil` when it may.
-    static func refusal(ofCall input: Data, allowed: [String]) -> String? {
-        CodexCommandGate(allowed: allowed).refusal(ofCall: input)
-    }
-
     static func background(environment: [String: String]) -> [AgentKind: any BackgroundAgentParts] {
         [
             .claude: ClaudeBackgroundParts(environment: environment),

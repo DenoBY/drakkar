@@ -89,10 +89,7 @@ package struct CodexAgent: AgentDefinition {
 
     package func newSessionID() -> String? { nil }
 
-    /// Codex runs no command of the user's for its status line: its server tells the model and the limits.
-    package func usage(statusLine body: Data) throws -> AgentUsage { throw NoStatusLine() }
-
-    private struct NoStatusLine: Error {}
+    package func commandGate(allowed: [String]) -> (any AgentCommandGate)? { CodexCommandGate(allowed: allowed) }
 
     /// The version in what `codex --version` prints: `codex-cli 0.180.0`.
     package static func version(in output: String) -> String? {
@@ -107,10 +104,6 @@ package struct CodexAgent: AgentDefinition {
 
     package func headlessFailureExplanation(of code: String) -> RunFailureExplanation? {
         CodexRunFailure(rawValue: code)?.explanation
-    }
-
-    package func toolTitle(_ tool: String) -> String {
-        CodexTools.title(tool) ?? MCPToolName(tool)?.title ?? tool
     }
 
     /// The words after `codex` of the tab script: the options of the tab's server, `--`, and the window's own.

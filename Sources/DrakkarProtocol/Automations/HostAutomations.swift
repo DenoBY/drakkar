@@ -15,6 +15,11 @@ package struct HostAutomations: AutomationStore {
         self.client = client
     }
 
+    /// The models `agent` offers on the machine to pick from; `nil` when it does not tell, or its host is older.
+    package func models(of agent: AgentKind) async -> [AgentModel]? {
+        try? await client.call(.agentModels, AgentModelsParams(agent: agent)).models
+    }
+
     // MARK: - The store
 
     package func list() async -> [AutomationEntry] {

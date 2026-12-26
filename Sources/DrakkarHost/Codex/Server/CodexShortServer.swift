@@ -52,6 +52,14 @@ struct CodexQuestion: Sendable {
 
     static let hooks = CodexQuestion(method: "hooks/list", parameters: ["cwds": ["/"]])
 
+    static func features(after cursor: String?) -> CodexQuestion {
+        CodexQuestion(method: "experimentalFeature/list", parameters: ["cursor": cursor.map(JSONValue.string) ?? .null])
+    }
+
+    static func models(after cursor: String?) -> CodexQuestion {
+        CodexQuestion(method: "model/list", parameters: ["cursor": cursor.map(JSONValue.string) ?? .null])
+    }
+
     static func rename(_ id: String, to name: String) -> CodexQuestion {
         CodexQuestion(method: "thread/name/set", parameters: ["threadId": .string(id), "name": .string(name)])
     }
@@ -80,12 +88,38 @@ extension CodexProgram {
     func answer(to question: CodexQuestion, with processes: any ProcessRunner) async throws(CodexQuestionError)
         -> JSONValue
     {
-        let server = CodexShortServer(
+        try await ownServer(with: processes).ask(question)
+    }
+
+    func answer(
+        toAllPages page: @Sendable (_ cursor: String?) -> CodexQuestion,
+        with processes: any ProcessRunner
+    ) async throws(CodexQuestionError) -> [JSONValue] {
+        try await ownServer(with: processes).rows(ofAllPages: page)
+    }
+
+    private func ownServer(with processes: any ProcessRunner) -> CodexShortServer {
+        CodexShortServer(
             program: { self },
             processes: processes,
             limits: CodexShortServer.Limits(answer: .seconds(10), idle: .zero)
         )
-        return try await server.ask(question)
+    }
+}
+
+extension CodexShortServer {
+    func rows(ofAllPages page: @Sendable (_ cursor: String?) -> CodexQuestion) async throws(CodexQuestionError)
+        -> [JSONValue]
+    {
+        var rows: [JSONValue] = []
+        var cursor: String?
+        repeat {
+            let answer = try await ask(page(cursor))
+            guard let data = answer["data"]?.arrayValue else { throw .noAnswer }
+            rows += data
+            cursor = answer["nextCursor"]?.stringValue
+        } while cursor != nil
+        return rows
     }
 }
 
