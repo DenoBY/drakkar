@@ -423,11 +423,11 @@ struct AutomationToolBrokerTests {
         )
         let row = AutomationsStore.rowKey(theirs.slug, on: server.id)
         #expect(await eventually { automations.entry(slug: row) != nil })
-        #expect(automations.models(of: .fake, forRow: row) == FakeAgent().models)
+        #expect(automations.models(of: .fake, forRow: row) == AgentKind.fake.models)
         for agent in [AgentKind.fake, .claude] { await automations.readModels(of: agent, forRow: row) }
         await automations.readModels(of: .fake, forRow: "mine")
         #expect(automations.models(of: .fake, forRow: row) == newer)
-        #expect(automations.models(of: .fake, forRow: "mine") == FakeAgent().models)
+        #expect(automations.models(of: .fake, forRow: "mine") == AgentKind.fake.models)
         #expect(automations.models(of: .claude, forRow: row) == AgentKind.claude.models)
         await client.disconnect()
     }

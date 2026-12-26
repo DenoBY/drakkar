@@ -19,7 +19,6 @@ struct CodexHeadlessRunnerTests {
         #!/bin/sh
         for word in "$@"; do
             [ "$word" = app-server ] || continue
-            [ -z "${FAKE_CODEX_RECORD:-}" ] || : >"$FAKE_CODEX_RECORD/asked"
             [ -n "${FAKE_CODEX_DISTRUSTS:-}" ] && trust=untrusted
             case "$*" in *'hooks.state={"/<session-flags>/x:0:0"={trusted_hash="sha256:h"}}'*) trust=${trust:-trusted} ;; esac
             while read -r line; do
@@ -32,7 +31,9 @@ struct CodexHeadlessRunnerTests {
                             *'"cursor":"2"'*) echo "{\"id\":$id,\"result\":{\"data\":[{\"name\":\"brand_new\",\"enabled\":true,\"defaultEnabled\":true}],\"nextCursor\":null}}" ;;
                             *) echo "{\"id\":$id,\"result\":{\"data\":[{\"name\":\"shell_tool\",\"enabled\":true,\"defaultEnabled\":true},{\"name\":\"apps\",\"enabled\":true,\"defaultEnabled\":true}],\"nextCursor\":\"2\"}}" ;;
                         esac ;;
-                    *'config/read'* | *'config\/read'*) echo "{\"id\":$id,\"result\":{\"config\":${FAKE_CODEX_CONFIG:-null}}}" ;;
+                    *'config/read'* | *'config\/read'*)
+                        [ -z "${FAKE_CODEX_RECORD:-}" ] || : >"$FAKE_CODEX_RECORD/asked"
+                        echo "{\"id\":$id,\"result\":{\"config\":${FAKE_CODEX_CONFIG:-null}}}" ;;
                     *) [ -z "$id" ] || echo "{\"id\":$id,\"result\":{}}" ;;
                 esac
             done

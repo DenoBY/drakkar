@@ -149,7 +149,6 @@ struct CodexConversationTests {
 
     @Test("Codex's own tools read as words, whatever version of its subagents runs them")
     func titles() {
-        let codex = CodexAgent()
         #expect(CodexTools.shownTitle("apply_patch") == "Edit")
         #expect(CodexTools.shownTitle("spawn_agent") == "Start subagent")
         #expect(CodexTools.shownTitle("multi_agent_v1wait_agent") == "Wait for subagents")
