@@ -189,6 +189,8 @@ enum SecondAgentScenario {
         } expect: {
             _ = try run.agent()
         }
+        let claude = try run.agent()
+        try await s.prepare("Its claude rests: the stand-in sends no hooks") { run.send(.sessionStart, from: claude) }
         try await s.step("Press ⌘T: Claude, Codex and Shell") {
             try s.user.press("t", .command, in: window)
         } expect: {
@@ -215,11 +217,7 @@ enum SecondAgentScenario {
         }
         await s.shot("scratch-codex", of: window)
 
-        try await s.prepare("Codex is the main agent") {
-            var changed = s.app.store.settings
-            changed.chosenMainAgent = .codex
-            await s.app.store.appSettings.save(changed)
-        }
+        try await s.prepare("Codex is the main agent") { await makeMain(.codex, s) }
         try await s.step(
             "Ask Scratch from Flows: a new Codex with the text in its prompt, not sent",
             within: .seconds(30)
@@ -238,7 +236,14 @@ enum SecondAgentScenario {
             try FileManager.default.createDirectory(at: day, withIntermediateDirectories: true)
             try Data().write(to: day.appending(path: "rollout-2026-12-26T10-00-00-\(session).jsonl"))
         }
+        try await s.prepare("Claude is the main agent again") { await makeMain(.claude, s) }
         try await s.quitForNextLaunch(from: run.window)
+    }
+
+    private static func makeMain(_ agent: AgentKind, _ s: ScenarioContext) async {
+        var changed = s.app.store.settings
+        changed.chosenMainAgent = agent
+        await s.app.store.appSettings.save(changed)
     }
 
     private static func tabIsBack(_ run: ScratchRun) async throws {
@@ -254,6 +259,13 @@ enum SecondAgentScenario {
                 [.claude, .codex, .codex],
                 "the agents of the tabs"
             )
+        }
+        let pane = try codex(run)
+        try await s.step("Look at its rights: those of the settings, whatever the session had") {
+            s.user.type("rights\n", in: window)
+        } expect: {
+            let screen = try s.ui.screen(of: pane)
+            try s.check(screen.contains("Rights: workspaceWrite, on-request"), "its rights", got: s.tail(screen))
         }
         await s.shot("scratch-next-launch", of: window)
     }

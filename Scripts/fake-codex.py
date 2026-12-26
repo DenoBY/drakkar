@@ -279,6 +279,7 @@ class Server:
         self.clients = []
         self.threads = collections.OrderedDict()
         self.sessions = {}
+        self.rights = {}
         self.extra_roots = []
         self.is_limited = False
         self.asked = 0
@@ -357,6 +358,11 @@ class Server:
                 "secondary": {"usedPercent": 34, "windowDurationMins": 10080, "resetsAt": now + 3 * 86400},
                 "credits": None, "planType": None,
                 "rateLimitReachedType": "primary" if self.is_limited else None}}
+        if method == "thread/settings/update":
+            if params["threadId"] not in self.threads:
+                raise Refused(-32600, "thread not found: %s" % params["threadId"])
+            self.rights = params
+            return {}
         if method == "fake/open":
             client.session = Session(self, client, params)
             return {"thread": client.session.thread}
@@ -653,6 +659,9 @@ class Session:
             self.reopen("clear" if text == "/clear" else "startup")
         elif text == "skills":
             self.print("".join(root + "\n" for root in self.server.extra_roots) or "No extra skills.\n")
+        elif text == "rights":
+            policy = self.server.rights.get("sandboxPolicy") or {}
+            self.print("Rights: %s, %s\n" % (policy.get("type"), self.server.rights.get("approvalPolicy")))
         elif word == "env" and rest:
             value = os.environ.get(rest)
             self.print("%s unset\n" % rest if value is None else "%s=%s\n" % (rest, value))
