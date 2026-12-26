@@ -292,7 +292,7 @@ package enum WorkspaceSettingsWords {
             }
             return .object([
                 "path": .string(preset.path),
-                "agent": .string(preset.agent),
+                "agent": .string(preset.agents.joined(separator: ", ")),
                 "state": .string(state),
             ])
         }

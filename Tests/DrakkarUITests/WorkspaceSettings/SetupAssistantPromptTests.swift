@@ -63,7 +63,12 @@ struct SetupAssistantPromptTests {
                     + "workspaces and agent copies do not get them. Tell the user, and leave .gitignore as it is."
             )
         )
-        #expect(prompt.contains("CLAUDE.md, .claude/ and CLAUDE.local.md are synced already: leave them unless"))
+        #expect(
+            prompt.contains(
+                "CLAUDE.md, .claude/, CLAUDE.local.md, AGENTS.md, .codex/, .agents/ and AGENTS.override.md are synced "
+                    + "already: leave them unless"
+            )
+        )
     }
 
     @Test("The request ends with the settings the project has now, as JSON")

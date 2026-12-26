@@ -78,7 +78,8 @@ struct CodexSessionsTests {
     func updates() async throws {
         let fixture = try Fixture()
         try fixture.add("a", in: fixture.project, updated: 10)
-        var lists = fixture.sessions.sessionUpdates(in: SessionScope(directories: [fixture.project])).makeAsyncIterator()
+        var lists = fixture.sessions.sessionUpdates(in: SessionScope(directories: [fixture.project]))
+            .makeAsyncIterator()
         #expect(await lists.next()?.count == 1)
         try fixture.add("b", in: fixture.project, updated: 20)
         #expect(await lists.next()?.count == 2)

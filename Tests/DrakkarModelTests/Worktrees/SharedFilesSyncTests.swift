@@ -117,7 +117,9 @@ struct SharedFilesSyncTests {
 
 @Suite("Shared files: the list every machine shares beside each machine's own")
 struct SharedCopyListTests {
-    private static let presets = [SyncPreset(path: ".claude", agent: "claude", reader: "Claude Code", isFolder: true)]
+    private static let presets = [
+        SyncPreset(path: ".claude", agents: ["claude"], readers: ["Claude Code"], isFolder: true)
+    ]
 
     @Test("A machine's list is the shared lines, then its own without them")
     func joined() {

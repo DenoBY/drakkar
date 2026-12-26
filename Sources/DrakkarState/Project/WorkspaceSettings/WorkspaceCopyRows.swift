@@ -542,7 +542,8 @@ extension WorkspaceSettingsForm {
 
     /// The tooltip of a preset's tag: who reads the file.
     package static func tagHint(_ preset: SyncPreset) -> String {
-        "\(preset.reader) reads it"
+        preset.readers.count == 1
+            ? "\(preset.readers[0]) reads it" : "\(preset.readers.joined(separator: " and ")) read it"
     }
 
     /// The tooltip of a suggested preset in the menu of Add file or folder.
@@ -596,7 +597,7 @@ package struct CopyListDisk: Hashable {
         let path = WorkspaceCopyList.normalizedPath(line)
         guard let folder = settingsFolders.first(where: { $0.name(of: path) != nil }) else { return nil }
         let isFolder = partFolders.contains(path) || match(path) == .folder
-        return SyncPreset(path: path, agent: folder.agent, reader: folder.reader, isFolder: isFolder)
+        return SyncPreset(path: path, agents: [folder.agent], readers: [folder.reader], isFolder: isFolder)
     }
 
     /// The agent's settings folder a line names, such as `.claude` for `/.claude/`; `nil` for any other line.

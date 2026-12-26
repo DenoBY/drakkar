@@ -109,11 +109,21 @@ package struct AgentRegistry: Sendable {
 
     /// The roots of every agent's files as presets of the copy list, in the agents' order.
     package var presets: [SyncPreset] {
-        fileSets.flatMap { files in
-            files.roots.map {
-                SyncPreset(path: $0, agent: files.agent, reader: files.reader, isFolder: files.folders.contains($0))
+        var presets: [SyncPreset] = []
+        for files in fileSets {
+            for root in files.roots {
+                if let index = presets.firstIndex(where: { $0.path == root }) {
+                    presets[index].agents.append(files.agent)
+                    presets[index].readers.append(files.reader)
+                } else {
+                    let isFolder = files.folders.contains(root)
+                    presets.append(
+                        SyncPreset(path: root, agents: [files.agent], readers: [files.reader], isFolder: isFolder)
+                    )
+                }
             }
         }
+        return presets
     }
 
     /// The preset a copy-list line names, such as `.claude` for `/.claude/`; `nil` for any other line.
@@ -126,9 +136,13 @@ package struct AgentRegistry: Sendable {
     /// folder and first file.
     package var presetExamples: String {
         let presets = presets
-        let shown = fileSets.flatMap { files in
-            let own = presets.filter { $0.agent == files.agent }
-            return [own.first(where: \.isFolder), own.first { !$0.isFolder }].compactMap { $0?.shownPath }
+        var shown: [String] = []
+        for files in fileSets {
+            let own = presets.filter { $0.agents.contains(files.agent) }
+            for example in [own.first(where: \.isFolder), own.first { !$0.isFolder }].compactMap(\.?.shownPath)
+            where !shown.contains(example) {
+                shown.append(example)
+            }
         }
         return Self.sentence(shown)
     }

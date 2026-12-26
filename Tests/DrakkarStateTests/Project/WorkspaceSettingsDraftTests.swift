@@ -7,6 +7,8 @@ import Testing
 @MainActor
 @Suite("Workspace settings card and the file on disk")
 struct WorkspaceSettingsDraftTests {
+    private static let otherRoots = ["AGENTS.md", ".codex", ".agents", "AGENTS.override.md"]
+
     private static func drakkar(setup: String? = "make") -> WorkspaceSettingsSnapshot {
         WorkspaceSettingsSnapshot(
             source: .drakkar,
@@ -123,18 +125,18 @@ struct WorkspaceSettingsDraftTests {
 
         draft.setMode(.copy, of: ".claude")
         #expect(draft.rows == [CopyRow(path: ".env", mode: .copy), CopyRow(path: ".claude", mode: .copy)])
-        #expect(draft.list.syncedRoots == ["CLAUDE.md", "CLAUDE.local.md"])
+        #expect(draft.list.syncedRoots == ["CLAUDE.md", "CLAUDE.local.md"] + Self.otherRoots)
         #expect(draft.isEdited)
 
         draft.removeRow("CLAUDE.md")
         draft.removeRow(".claude")
         #expect(draft.removedPresets == ["CLAUDE.md", ".claude"])
-        #expect(draft.list.syncedRoots == ["CLAUDE.local.md"])
+        #expect(draft.list.syncedRoots == ["CLAUDE.local.md"] + Self.otherRoots)
         #expect(draft.row("CLAUDE.md") == nil)
 
         draft.addRow("CLAUDE.md", mode: .sync)
         #expect(draft.removedPresets == [".claude"])
-        #expect(draft.list.syncedRoots == ["CLAUDE.md", "CLAUDE.local.md"])
+        #expect(draft.list.syncedRoots == ["CLAUDE.md", "CLAUDE.local.md"] + Self.otherRoots)
     }
 
     @Test("A copied folder switched to synced is one path; back to copied it keeps it")

@@ -11,6 +11,10 @@ import Testing
 @Suite("Workspace settings' answers", .serialized, .hangGuard)
 @MainActor
 struct WorkspaceSettingsPinTests {
+    private static let sharedPreset =
+        #",{"agent":"claude","path":"AGENTS.md","#
+        + #""state":"synced without an entry, when the project has it and git ignores it"}"#
+
     private struct Fixture {
         let disk: DiskWorkspaces
         let project: ProjectStore
@@ -119,7 +123,8 @@ struct WorkspaceSettingsPinTests {
                 + #""state":"synced without an entry, when the project has it and git ignores it"},"#
                 + #"{"agent":"claude","path":".claude","state":"synced without an entry,"#
                 + #" when the project has it and git ignores it"},{"agent":"claude","path":"CLAUDE.local.md","#
-                + #""state":"synced without an entry, when the project has it and git ignores it"}],"#
+                + #""state":"synced without an entry, when the project has it and git ignores it"}"#
+                + Self.sharedPreset + #"],"#
                 + #""setup":"make up","stored_in":"This Mac: in Drakkar's own settings, not in the repository","#
                 + #""teardown":"make down"},"workspaces":[{"full_setup":{"command":"make full","#
                 + #""duration_seconds":2.3,"exit_status":3,"output":"full\nbroke","result":"failed with exit "#
@@ -158,7 +163,8 @@ struct WorkspaceSettingsPinTests {
                 + #""path":"CLAUDE.md","state":"synced without an entry, when the project has it and git ignores "#
                 + #"it"},{"agent":"claude","path":".claude","state":"synced without an entry,"#
                 + #" when the project has it and git ignores it"},{"agent":"claude","path":"CLAUDE.local.md","#
-                + #""state":"synced without an entry, when the project has it and git ignores it"}],"#
+                + #""state":"synced without an entry, when the project has it and git ignores it"}"#
+                + Self.sharedPreset + #"],"#
                 + #""setup":"make up","stored_in":"This Mac: in Drakkar's own settings, not in the repository","#
                 + #""teardown":null},"workspaces":[{"now":"a setup or teardown is running","#
                 + #""setup":"no run recorded","workspace":"setup"},{"now":"the full setup is running","#
@@ -189,7 +195,8 @@ struct WorkspaceSettingsPinTests {
                 + #"an entry, when the project has it and git ignores it"},{"agent":"claude","#
                 + #""path":".claude","state":"synced without an entry, when the project has it and git ignores "#
                 + #"it"},{"agent":"claude","path":"CLAUDE.local.md","state":"synced without an entry,"#
-                + #" when the project has it and git ignores it"}],"setup":"sh .drakkar/workspace/setup.sh","#
+                + #" when the project has it and git ignores it"}"#
+                + Self.sharedPreset + #"],"setup":"sh .drakkar/workspace/setup.sh","#
                 + #""stored_in":"Project: .drakkar/workspace/workspace.json, Kept local (.drakkar/workspace/ "#
                 + #"is kept out of git)","teardown":null},"workspaces":[]}"#
         )
@@ -218,7 +225,8 @@ struct WorkspaceSettingsPinTests {
                 + #"an entry, when the project has it and git ignores it"},{"agent":"claude","#
                 + #""path":".claude","state":"synced without an entry, when the project has it and git ignores "#
                 + #"it"},{"agent":"claude","path":"CLAUDE.local.md","state":"synced without an entry,"#
-                + #" when the project has it and git ignores it"}],"setup":"true","#
+                + #" when the project has it and git ignores it"}"#
+                + Self.sharedPreset + #"],"setup":"true","#
                 + #""stored_in":"Project: .drakkar/workspace/workspace.json,"#
                 + #" Committed (goes to git with the code)","teardown":"true --down"},"workspaces":[]}"#
         )
@@ -247,7 +255,8 @@ struct WorkspaceSettingsPinTests {
                 + #""path":"CLAUDE.md","state":"synced without an entry, when the project has it and git ignores "#
                 + #"it"},{"agent":"claude","path":".claude","state":"synced without an entry,"#
                 + #" when the project has it and git ignores it"},{"agent":"claude","path":"CLAUDE.local.md","#
-                + #""state":"synced without an entry, when the project has it and git ignores it"}],"#
+                + #""state":"synced without an entry, when the project has it and git ignores it"}"#
+                + Self.sharedPreset + #"],"#
                 + #""setup":"echo mine","stored_in":"This Mac: in Drakkar's own settings, not in the repository","#
                 + #""teardown":null,"waiting_for_allow":{"request":{"by":"shell in repo · main","#
                 + #""note":"Until then setup works as before.","setup":"npm ci"},"sync":[".env"]}},"workspaces":[]}"#
@@ -282,7 +291,8 @@ struct WorkspaceSettingsPinTests {
                 + #""path":"CLAUDE.md","state":"synced without an entry, when the project has it and git ignores "#
                 + #"it"},{"agent":"claude","path":".claude","state":"synced without an entry,"#
                 + #" when the project has it and git ignores it"},{"agent":"claude","path":"CLAUDE.local.md","#
-                + #""state":"synced without an entry, when the project has it and git ignores it"}],"#
+                + #""state":"synced without an entry, when the project has it and git ignores it"}"#
+                + Self.sharedPreset + #"],"#
                 + #""setup":null,"stored_in":"This Mac: in Drakkar's own settings, not in the repository","#
                 + #""teardown":null},"workspaces":[]}"#
         )
@@ -339,7 +349,8 @@ struct WorkspaceSettingsPinTests {
                 + #""path":"CLAUDE.md","state":"synced without an entry, when the project has it and git ignores "#
                 + #"it"},{"agent":"claude","path":".claude","state":"synced without an entry,"#
                 + #" when the project has it and git ignores it"},{"agent":"claude","path":"CLAUDE.local.md","#
-                + #""state":"synced without an entry, when the project has it and git ignores it"}],"#
+                + #""state":"synced without an entry, when the project has it and git ignores it"}"#
+                + Self.sharedPreset + #"],"#
                 + #""setup":null,"stored_in":"This Mac: in Drakkar's own settings, not in the repository","#
                 + #""teardown":null},"projects":[{"commands":"none: no setup, no full setup and no teardown","#
                 + #""place":0,"ports":"$DRAKKAR_GROUP_PORT_BASE + 0 to $DRAKKAR_GROUP_PORT_BASE + 9; its own "#
@@ -363,7 +374,8 @@ struct WorkspaceSettingsPinTests {
                 + #""path":"CLAUDE.md","state":"synced without an entry, when the project has it and git ignores "#
                 + #"it"},{"agent":"claude","path":".claude","state":"synced without an entry,"#
                 + #" when the project has it and git ignores it"},{"agent":"claude","path":"CLAUDE.local.md","#
-                + #""state":"synced without an entry, when the project has it and git ignores it"}],"#
+                + #""state":"synced without an entry, when the project has it and git ignores it"}"#
+                + Self.sharedPreset + #"],"#
                 + #""setup":"make web","stored_in":"This Mac: in Drakkar's own settings,"#
                 + #" not in the repository","teardown":null},"workspaces":[{"setup":{"command":"make web","#
                 + #""duration_seconds":2.3,"exit_status":2,"output":"no","result":"failed with exit status 2","#
@@ -393,7 +405,8 @@ struct WorkspaceSettingsPinTests {
                 + #""path":"CLAUDE.md","state":"synced without an entry, when the project has it and git ignores "#
                 + #"it"},{"agent":"claude","path":".claude","state":"synced without an entry,"#
                 + #" when the project has it and git ignores it"},{"agent":"claude","path":"CLAUDE.local.md","#
-                + #""state":"synced without an entry, when the project has it and git ignores it"}],"#
+                + #""state":"synced without an entry, when the project has it and git ignores it"}"#
+                + Self.sharedPreset + #"],"#
                 + #""setup":null,"stored_in":"This Mac: in Drakkar's own settings, not in the repository","#
                 + #""teardown":null},"projects":[{"commands":"none: no setup, no full setup and no teardown","#
                 + #""place":0,"ports":"$DRAKKAR_GROUP_PORT_BASE + 0 to $DRAKKAR_GROUP_PORT_BASE + 9; its own "#

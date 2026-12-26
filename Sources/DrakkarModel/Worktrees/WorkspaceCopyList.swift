@@ -41,16 +41,14 @@ package enum CopyMode: String, Sendable, Hashable, Codable, CaseIterable {
 package struct SyncPreset: Sendable, Hashable {
     /// Relative to the checkout, without slashes around: `CLAUDE.md`, `.claude`.
     package var path: String
-    /// The agent that reads it (``AgentFileSet/agent``), such as `claude`.
-    package var agent: String
-    /// The program that reads it (``AgentFileSet/reader``), such as `Claude Code`.
-    package var reader: String
+    package var agents: [String]
+    package var readers: [String]
     package var isFolder: Bool
 
-    package init(path: String, agent: String, reader: String, isFolder: Bool) {
+    package init(path: String, agents: [String], readers: [String], isFolder: Bool) {
         self.path = path
-        self.agent = agent
-        self.reader = reader
+        self.agents = agents
+        self.readers = readers
         self.isFolder = isFolder
     }
 

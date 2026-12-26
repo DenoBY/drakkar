@@ -481,9 +481,15 @@ struct SessionStoreTests {
                 == SessionTitle(text: "Fix the login page", source: .firstPrompt)
         )
         #expect(
-            await store.title(of: AgentSession(agent: .claude, id: moved), in: fixture.root) == SessionTitle(text: "Login", source: .generated)
+            await store.title(of: AgentSession(agent: .claude, id: moved), in: fixture.root)
+                == SessionTitle(text: "Login", source: .generated)
         )
-        #expect(await store.title(of: AgentSession(agent: .claude, id: "0b1c7a3e-2b4d-4e8f-9a01-3c5d7e9f1a2b"), in: fixture.root) == nil)
+        #expect(
+            await store.title(
+                of: AgentSession(agent: .claude, id: "0b1c7a3e-2b4d-4e8f-9a01-3c5d7e9f1a2b"),
+                in: fixture.root
+            ) == nil
+        )
         #expect(await store.title(of: AgentSession(agent: .claude, id: "../escape"), in: fixture.root) == nil)
     }
 }

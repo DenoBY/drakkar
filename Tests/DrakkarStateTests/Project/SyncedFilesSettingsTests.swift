@@ -9,6 +9,8 @@ import Testing
 @Suite("Synced files in workspace settings")
 @MainActor
 struct SyncedFilesSettingsTests {
+    private static let otherRoots = ["AGENTS.md", ".codex", ".agents", "AGENTS.override.md"]
+
     /// A project on disk with `gitignore`; the store lives as long as the harness returned with it.
     private func project(gitignore: String) async throws -> (ProjectStore, Harness) {
         let root = FileManager.default.temporaryDirectory
@@ -27,7 +29,7 @@ struct SyncedFilesSettingsTests {
         project.updatePreferences { $0.copyPaths = [".env", "CLAUDE.local.md"] }
         let shown = project.settings.snapshot()
         #expect(shown.copy == [".env"] && shown.sync == ["CLAUDE.local.md"])
-        #expect(shown.copyList.syncedRoots == ["CLAUDE.local.md", "CLAUDE.md", ".claude"])
+        #expect(shown.copyList.syncedRoots == ["CLAUDE.local.md", "CLAUDE.md", ".claude"] + Self.otherRoots)
 
         var draft = WorkspaceSettingsDraft(shown)
         #expect(draft.row("CLAUDE.local.md")?.mode == .sync)
@@ -44,7 +46,8 @@ struct SyncedFilesSettingsTests {
         )
         let saved = project.app?.preferencesApp.preferences(for: project.project.root)
         #expect(saved?.copyPaths == [".env"] && saved?.syncPaths == ["CLAUDE.local.md"])
-        #expect(project.settings.snapshot().copyList.syncedRoots == ["CLAUDE.local.md", "CLAUDE.md", ".claude"])
+        let roots = project.settings.snapshot().copyList.syncedRoots
+        #expect(roots == ["CLAUDE.local.md", "CLAUDE.md", ".claude"] + Self.otherRoots)
     }
 
     @Test("A removed preset is not synced again on its own; Add file or folder suggests it")
@@ -72,7 +75,7 @@ struct SyncedFilesSettingsTests {
         )
         let saved = project.settings.snapshot()
         #expect(saved.removedPresets == [".claude"])
-        #expect(saved.copyList.syncedRoots == ["CLAUDE.md", "CLAUDE.local.md"])
+        #expect(saved.copyList.syncedRoots == ["CLAUDE.md", "CLAUDE.local.md"] + Self.otherRoots)
 
         // Done with only a command edited keeps the preset out.
         var again = WorkspaceSettingsDraft(saved)

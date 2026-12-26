@@ -47,13 +47,21 @@ struct ClaudeAgentTests {
         }
     }
 
-    @Test("The registry gives the copy list's defaults, presets and agent texts as before")
+    private static let presets = [
+        "CLAUDE.md", ".claude", "CLAUDE.local.md", "AGENTS.md", ".codex", ".agents", "AGENTS.override.md",
+    ]
+
+    @Test("The registry gives the copy list's defaults, every agent's files once and the agent texts")
     func registry() {
         let agents = AgentDefinitions.known.registry
         #expect(agents.defaultCopy == [".env*", ".claude/settings.local.json"])
-        #expect(agents.presets.map(\.path) == ["CLAUDE.md", ".claude", "CLAUDE.local.md"])
-        #expect(agents.presetExamples == ".claude/ and CLAUDE.md")
-        #expect(agents.rootsSentence(slash: true) == "CLAUDE.md, .claude/ and CLAUDE.local.md")
+        #expect(agents.presets.map(\.path) == Self.presets)
+        #expect(agents.presets.first { $0.path == "AGENTS.md" }?.readers == ["Claude Code", "Codex"])
+        #expect(agents.presetExamples == ".claude/, CLAUDE.md, .codex/ and AGENTS.md")
+        #expect(
+            agents.rootsSentence(slash: true)
+                == "CLAUDE.md, .claude/, CLAUDE.local.md, AGENTS.md, .codex/, .agents/ and AGENTS.override.md"
+        )
         #expect(agents.copyFolders == [".claude/worktrees"])
         #expect(WorktreeExcludes.folders(agents: agents) == [".claude/worktrees", ".worktrees"])
     }
@@ -74,11 +82,11 @@ struct ClaudeAgentTests {
         #expect(agents.copyListFiles == [".worktreeinclude"])
     }
 
-    @Test("The texts for the agent name Claude's files as they always did")
+    @Test("The texts for the agent name every agent's files")
     func agentTexts() throws {
         let agents = AgentDefinitions.known.registry
         let rules = WorkspaceSetupGuide.rules(agents: agents)
-        #expect(rules.contains("\n- CLAUDE.md, .claude/ and CLAUDE.local.md are synced already: leave them unless"))
+        #expect(rules.contains("\n- \(agents.rootsSentence(slash: true)) are synced already: leave them unless"))
         #expect(
             rules.contains(
                 "\n- Keep .claude/settings.local.json in \"copy\" in the mode copy: each workspace keeps its own, and "
@@ -90,13 +98,17 @@ struct ClaudeAgentTests {
                 $0.name == DrakkarMCPTools.mergeWorkspace
             }
         )
-        #expect(merge.description.contains("carrying the workspace's synced files (CLAUDE.md, .claude); a branch"))
+        #expect(
+            merge.description.contains(
+                "carrying the workspace's synced files (CLAUDE.md, .claude, AGENTS.md, .codex); a branch"
+            )
+        )
         let settings = WorkspaceSettingsMCPTools.definitions(agents: agents)
         let read = try #require(settings.first { $0.name == WorkspaceSettingsMCPTools.workspaceSettings })
-        #expect(read.description.contains("each entry's mode, CLAUDE.md, .claude and CLAUDE.local.md synced without"))
+        #expect(read.description.contains("each entry's mode, \(agents.rootsSentence(slash: false)) synced without"))
         let save = try #require(settings.first { $0.name == WorkspaceSettingsMCPTools.saveWorkspaceSettings })
         let schema = String(describing: save.inputSchema)
-        #expect(schema.contains("CLAUDE.md, .claude and CLAUDE.local.md you leave out keep their mode. A sync entry"))
+        #expect(schema.contains("\(agents.rootsSentence(slash: false)) you leave out keep their mode. A sync entry"))
     }
 
     @Test("A foreign Claude Code session's variables are dropped, the user's own kept")

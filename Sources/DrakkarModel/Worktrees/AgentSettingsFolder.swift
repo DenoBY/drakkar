@@ -96,7 +96,7 @@ package struct AgentSettingsFolder: Sendable, Hashable {
 
     /// The line `part` becomes, as a preset tagged with the agent: `.claude/skills`.
     package func preset(of part: SharePart) -> SyncPreset {
-        SyncPreset(path: part.path, agent: agent, reader: reader, isFolder: part.isFolder)
+        SyncPreset(path: part.path, agents: [agent], readers: [reader], isFolder: part.isFolder)
     }
 }
 

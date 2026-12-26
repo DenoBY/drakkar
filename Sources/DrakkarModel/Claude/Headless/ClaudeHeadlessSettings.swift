@@ -12,7 +12,7 @@
 /// `claude`'s sandbox, which lets them write only in the data folder and temporary folders.
 package enum ClaudeHeadlessSettings {
     /// What `claude` may read from its working directory, which a command must not create mid-run either.
-    private static let claudeOwnNames = ["CLAUDE.md", ".claude"]
+    private static let claudeOwnNames = ["CLAUDE.md", ".claude", "AGENTS.md"]
     /// Characters a sandbox path does not keep as they are: glob characters make it a pattern that may not match
     /// itself, and quotes or line breaks go into the sandbox's profile.
     static let unusableCharacters = ScalarSet(charactersIn: "*?[]{}\"\\").union(.controlCharacters)

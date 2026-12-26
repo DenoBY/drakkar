@@ -587,7 +587,7 @@ struct WorkspaceFilesPart: View {
     }
 
     private func agentName(of preset: SyncPreset) -> String {
-        AgentKind(rawValue: preset.agent)?.displayName ?? preset.agent
+        preset.agents.map { AgentKind(rawValue: $0)?.displayName ?? $0 }.joined(separator: ", ")
     }
 
     /// The grey label of a line: the agent that reads a preset, `scripts` of `.drakkar/workspace/`, plain as `folder`

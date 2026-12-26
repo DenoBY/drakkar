@@ -88,7 +88,11 @@ struct CodexConversationTests {
         }
         let items = try Self.items(
             [
-                command("1", "'cat a.swift'", #"{"type":"read","command":"cat a.swift","name":"a.swift","path":"/w/a.swift"}"#),
+                command(
+                    "1",
+                    "'cat a.swift'",
+                    #"{"type":"read","command":"cat a.swift","name":"a.swift","path":"/w/a.swift"}"#
+                ),
                 command("2", "'rg cart'", #"{"type":"search","command":"rg cart","query":"cart","path":null}"#),
                 command("3", #"\"git commit -m \\\"it's\\\"\""#, #"{"type":"unknown","command":"git commit"}"#),
                 command("4", "'cat b'", #"{"type":"read","command":"cat b","name":"b","path":"b"}"#, status: "failed"),
@@ -117,7 +121,8 @@ struct CodexConversationTests {
             """
         )
         #expect(items.count == 3)
-        guard case .edit(let added) = items[0], case .edit(let updated) = items[1], case .toolCall(let deleted) = items[2]
+        guard case .edit(let added) = items[0], case .edit(let updated) = items[1],
+            case .toolCall(let deleted) = items[2]
         else { throw Missing() }
         #expect(added.createsFile && added.additions == 2 && added.displayName == "Write")
         #expect(updated.additions == 1 && updated.deletions == 1 && updated.id != added.id)
