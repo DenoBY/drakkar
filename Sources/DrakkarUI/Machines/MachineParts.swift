@@ -71,7 +71,7 @@ extension MachineHealth {
     /// something waits for the user, red when its agents do not work; `nil` while updating, which spins.
     var dot: DotStyle? {
         switch self {
-        case .online: .done
+        case .online, .attention(.signInExpired): .done
         case .connecting: .workingRing
         case .offline: .quiet
         case .updating: nil
@@ -83,7 +83,7 @@ extension MachineHealth {
     /// The colour of the status word.
     var wordColor: RGBA {
         switch self {
-        case .online: Theme.Color.statusDone
+        case .online, .attention(.signInExpired): Theme.Color.statusDone
         case .connecting, .updating: Theme.Color.textMuted
         case .offline: Theme.Color.textMuted
         case .attention: Theme.Color.statusWaiting

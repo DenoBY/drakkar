@@ -16,7 +16,7 @@ struct SetupAgentChoice: View {
     var body: some View {
         Theme.Color.borderDivider.color.frame(height: 1)
         Text("Agents on the server").font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
-        VStack(spacing: 0) {
+        VStack(alignment: .leading, spacing: DesignTokens.Space.s8) {
             ForEach(model.offeredAgents, id: \.self) { agent in
                 CheckLine(title: agent.productName, isOn: model.agents.contains(agent), agent: agent) {
                     model.toggle(agent)
