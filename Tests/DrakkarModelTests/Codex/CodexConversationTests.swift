@@ -147,6 +147,15 @@ struct CodexConversationTests {
         #expect(calls.last?.role == .plan)
     }
 
+    @Test("Codex's own tools read as words, whatever version of its subagents runs them")
+    func titles() {
+        let codex = CodexAgent()
+        #expect(codex.toolTitle("apply_patch") == "Edit")
+        #expect(codex.toolTitle("spawn_agent") == "Start subagent")
+        #expect(codex.toolTitle("multi_agent_v1wait_agent") == "Wait for subagents")
+        #expect(codex.toolTitle("Bash") == "Bash")
+    }
+
     @Test("A failed turn tells why; the last one without an end may still run, so it is not called interrupted")
     func ends() throws {
         let failed = try Self.items("", turn: #""status":"failed","error":{"message":"High demand"}"#)

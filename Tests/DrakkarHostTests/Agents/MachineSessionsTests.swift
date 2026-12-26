@@ -47,6 +47,15 @@
             #expect(await machine.hasTranscript(ofSession: "gone") == false)
         }
 
+        @Test("A title is read from the agent whose session it is, no other is asked")
+        func titles() async {
+            let machine = MachineSessions([
+                (.claude, sessions([summary("c", of: .claude, updated: 1)])), (.fake, sessions([])),
+            ])
+            #expect(await machine.title(of: AgentSession(agent: .claude, id: "c"), in: folder)?.text == "c")
+            #expect(await machine.title(of: AgentSession(agent: .fake, id: "c"), in: folder) == nil)
+        }
+
         @Test("A transcript of an agent the machine does not run is refused, not looked for among another's")
         func unknownAgent() async {
             let machine = MachineSessions([(.claude, sessions([]))])

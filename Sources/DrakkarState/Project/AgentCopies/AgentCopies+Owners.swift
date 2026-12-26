@@ -33,7 +33,9 @@ extension AgentCopies {
         return app.subagentsApp.subagentActivity.worktreeAdds.onlyMaker(ofWorktreeAddedAt: added)
     }
 
-    func claimByHeardCommand(_ entry: ClassifiedWorktree, known copy: WorkspaceModel?) -> (kind: WorktreeKind, parent: URL)? {
+    func claimByHeardCommand(_ entry: ClassifiedWorktree, known copy: WorkspaceModel?) -> (
+        kind: WorktreeKind, parent: URL
+    )? {
         guard entry.kind == .external, entry.marker == nil else { return nil }
         if let copy, case .agent = copy.kind, let parent = copy.parentPath { return (copy.kind, parent) }
         let path = entry.worktree.path
