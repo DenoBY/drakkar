@@ -217,7 +217,10 @@
             await team.client.disconnect()
         }
 
-        @Test("A message that never went out comes with the next end of turn, once", arguments: AgentUnderTest.all + [.codex()])
+        @Test(
+            "A message that never went out comes with the next end of turn, once",
+            arguments: AgentUnderTest.all + [.codex()]
+        )
         func messageNotTaken(_ helper: AgentUnderTest) async throws {
             let team = try await team(Pair(creator: .claude, helper: helper))
             let cart = await name(of: team)

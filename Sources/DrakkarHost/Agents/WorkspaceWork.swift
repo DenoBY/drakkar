@@ -186,7 +186,9 @@ struct WorkspaceWork {
             let holding = Set(holding(id).map(\.key))
             var limited: [String: UsageLimit] = [:]
             for child in byHolder[id] ?? [] where !holding.contains(child.key) {
-                let limits = child.agents.filter { kinds[$0] == kinds[id] }.compactMap { turns[$0].flatMap { UsageLimit(of: $0.ownStatus) } }
+                let limits = child.agents.filter { kinds[$0] == kinds[id] }.compactMap {
+                    turns[$0].flatMap { UsageLimit(of: $0.ownStatus) }
+                }
                 if let latest = UsageLimit.latest(limits) { limited[child.key] = latest }
             }
             return limited

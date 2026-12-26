@@ -219,7 +219,8 @@ package struct ClaudeHookEvent: Sendable, Hashable {
     package var noticedTaskIDs: Set<String> {
         guard name == .userPromptSubmit, let prompt else { return [] }
         let afterTags = prompt.split(separator: "<task-id>", omittingEmptySubsequences: false).dropFirst()
-        return Set(afterTags.compactMap { $0.split(separator: "<", omittingEmptySubsequences: false).first.map(String.init) })
+        let ids = afterTags.compactMap { $0.split(separator: "<", omittingEmptySubsequences: false).first }
+        return Set(ids.map(String.init))
     }
 
     /// How Claude Code's prompt of a finished background task starts.

@@ -28,7 +28,8 @@ package enum WorkspaceMessageAnswer: Sendable, Hashable {
                 + "ends. Tell the user when it can't wait."
         case .noText: "`text` is required: the message."
         case .tooLong: "The message is over \(WorkspaceMessage.maxText) characters. Send a shorter one."
-        case .ownWorkspace: "\(name) is your own workspace. Name one you created, or the one of the agent that created yours."
+        case .ownWorkspace:
+            "\(name) is your own workspace. Name one you created, or the one of the agent that created yours."
         case .notYours:
             "You can message only the agents of workspaces this conversation created and the agent that created yours, "
                 + "while it is open; \(name) is neither."

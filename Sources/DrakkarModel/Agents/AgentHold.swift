@@ -106,8 +106,7 @@ package struct AgentHold: Sendable, Hashable, Codable {
     /// The answer that sent the agent's end of turn reports of its workspaces, while the agent is not woken with
     /// them yet: their release keeps it waiting meanwhile instead of done.
     package var awaitedWake: UUID?
-    /// ``awaitedWake`` when it brings reports, not only messages: the turn it starts is no news of its own, as each
-    /// workspace told the user of its end. A turn that only answers another agent's message is.
+    /// Each workspace told the user of its end, so the turn its report starts gets no notice; one a message starts does.
     package var awaitedReports: UUID?
     /// Set when the wake ``awaitedWake`` waited for did not come, until the release it held back or the agent's
     /// next event: it waits until then, and that release ends its turn.

@@ -792,7 +792,9 @@ struct WorkspaceToolApplyTests {
             origin: "mac"
         )
         #expect(answer.isError && answer.apply == nil)
-        #expect(answer.text.hasPrefix("Claude Code is not signed in on this machine (`claude /login`), so no workspace"))
+        #expect(
+            answer.text.hasPrefix("Claude Code is not signed in on this machine (`claude /login`), so no workspace")
+        )
         await fixture.server.finish()
     }
 

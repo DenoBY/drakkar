@@ -34,7 +34,10 @@ struct WorkspaceReportTests {
         let failed = WorkspaceReport(workspace: "form", outcome: .error, text: "Error: server_error")
         #expect(
             WorkspaceReport.message(
-                [(done, cart.map(AgentReplyWay.session)), (failed, form.map(AgentReplyWay.session)), (done, .workspace("cart"))],
+                [
+                    (done, cart.map(AgentReplyWay.session)), (failed, form.map(AgentReplyWay.session)),
+                    (done, .workspace("cart")),
+                ],
                 now: Date()
             )
                 == WorkspaceReport.lead + "\n\nWorkspace cart finished:\nUse v1 or v2?\n\n"

@@ -70,7 +70,8 @@ extension HostSuites.HostConformanceTests {
                 names == [
                     "create_workspaces", "list_workspaces", "workspace_status", "workspace_info", "merge_workspace",
                     "delete_workspace", "add_workspace_project", "message_workspace", "flows_list", "flow_get",
-                    "flow_file_save", "flow_file_delete", "flow_save", "flow_group_save", "save_workspace_settings", "workspace_settings",
+                    "flow_file_save", "flow_file_delete", "flow_save", "flow_group_save", "save_workspace_settings",
+                    "workspace_settings",
                     "run_workspace_setup", "try_workspace_setup", "workspace_setup_guide", "backlog_list",
                     "backlog_get", "backlog_add", "backlog_update", "backlog_delete", "automation_save",
                     "automation_list", "automation_run", "automation_result", "automation_runs", "automation_guide",
