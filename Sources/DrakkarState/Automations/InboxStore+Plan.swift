@@ -427,7 +427,7 @@ extension InboxProject {
     func startInMainCheckout(title: String, prompt: String) -> StartedAgent {
         let tab = tabsOfInbox.addTab(
             in: main.path,
-            kind: mainAgent,
+            kind: inboxAgent,
             start: .request(prompt: prompt),
             activating: false
         )
@@ -472,7 +472,7 @@ extension InboxProject {
                 name: attempt == 1 ? base : "\(base)-\(attempt)",
                 base: .main,
                 projects: projects,
-                agent: mainAgent
+                agent: inboxAgent
             )
             let results = await creationsOfInbox.newChildWorkspacesOfInbox(
                 parent: main,

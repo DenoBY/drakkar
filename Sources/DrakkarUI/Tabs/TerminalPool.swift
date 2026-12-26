@@ -18,7 +18,7 @@ package final class TerminalPool: PaneTerminals, LocalForegrounds {
     private let link: TerminalLink
     private var terminals: [UUID: Entry] = [:]
     /// Text waiting for the prompt of a new shell or agent, by pane.
-    private var pendingInput: [UUID: String] = [:]
+    private var pendingInput: [UUID: (text: String, submit: Bool)] = [:]
     package private(set) lazy var foregrounds = PaneForegrounds(local: self)
     private lazy var serverPastes = ServerPastes(store: store, files: link.files)
     private var pruning: ObservationLoop?
@@ -100,11 +100,12 @@ package final class TerminalPool: PaneTerminals, LocalForegrounds {
         return view
     }
 
-    /// Types `text` at the prompt of a new shell pane once the prompt is up, without Return: the
-    /// user reads the command and runs it.
-    package func typeAtPrompt(_ text: String, in pane: PaneModel, project: ProjectStore) {
+    /// Types `text` at the prompt of a new shell pane once the prompt is up.
+    ///
+    /// With `submit` it presses Return; without it the user reads the command and runs it.
+    package func typeAtPrompt(_ text: String, in pane: PaneModel, project: ProjectStore, submit: Bool = false) {
         guard terminal(for: pane, in: project) != nil else { return }
-        pendingInput[pane.id] = text
+        pendingInput[pane.id] = (text, submit)
         let id = pane.id
         Task { [weak self] in
             try? await Task.sleep(for: Self.promptTimeout)
@@ -114,7 +115,7 @@ package final class TerminalPool: PaneTerminals, LocalForegrounds {
 
     /// Types `text` at the prompt of the agent in `pane`, which has just reported in, without Return.
     package func typeAtAgentPrompt(_ text: String, in pane: PaneModel) {
-        pendingInput[pane.id] = text
+        pendingInput[pane.id] = (text, submit: false)
         promptIsUp(in: pane.id)
     }
 
@@ -127,8 +128,8 @@ package final class TerminalPool: PaneTerminals, LocalForegrounds {
     }
 
     private func typePendingInput(of paneID: UUID) {
-        guard let text = pendingInput.removeValue(forKey: paneID), let view = terminals[paneID]?.view else { return }
-        view.sendText(text)
+        guard let input = pendingInput.removeValue(forKey: paneID), let view = terminals[paneID]?.view else { return }
+        view.sendText(input.text, submit: input.submit)
     }
 
     /// The terminal of a pane if it exists, without creating one.

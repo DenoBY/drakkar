@@ -102,8 +102,9 @@ extension ReviewPanelView: WindowAskFirstDelegate {
         return store.sendAgents.map { agent in
             let pane = agent.pane
             var item = MenuItem(agent.label, glyph: pane.kind.mark) { [weak self, weak pane] in
-                guard let pane else { return }
-                self?.store.notebook.sendNotes(to: pane)
+                guard let self, let pane else { return }
+                let notebook = store.notebook
+                Task { await notebook.sendNotes(to: pane) }
             }
             item.iconColor = pane.kind.markColor
             item.tick = pane === chosen
@@ -183,7 +184,7 @@ extension ReviewPanelView: WindowAskFirstDelegate {
         guard let target = store.target else { return }
         let store = store
         switch action {
-        case .sendNotes: store.notebook.sendNotes()
+        case .sendNotes: Task { await store.notebook.sendNotes() }
         case .copyNotes: copyNotes()
         case .clearNotes: store.notebook.clearNotes()
         case .merge: Task { await store.finish.beginMerge(target) }

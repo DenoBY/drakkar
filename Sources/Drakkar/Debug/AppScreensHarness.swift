@@ -13,7 +13,8 @@ import Foundation
 
 /// Welcome, the first run and Settings in their states, listed below, for comparing screenshots.
 ///
-/// Run with `DRAKKAR_HARNESS=app` and `DRAKKAR_HARNESS_STATE=<state>`: firstrun, firstrun-missing,
+/// Run with `DRAKKAR_HARNESS=app` and `DRAKKAR_HARNESS_STATE=<state>`: firstrun, firstrun-missing (no agent),
+/// firstrun-two (Claude Code and Codex installed, sample sessions of both),
 /// welcome, rename, newgroup, renamegroup, search, notices, notices-flows (claude's flow changes), notices-update
 /// (a newer Drakkar downloaded; -available: found, not downloaded; -failed: its background download stopped),
 /// settings-general-update-<state> (``HarnessUpdater``; -off: the switch off, nothing checked),
@@ -132,8 +133,28 @@ final class AppScreensHarness {
         let thisMacServers = HostLanguageServers(client: thisMac.client)
         let git = HostGitClient(client: thisMac.client)
         let watcher = SystemFileWatcher(folders: FSEventsWatcher())
+        if state == "firstrun-missing" || state == "firstrun-two" { AgentKind.tried.withLock { $0 = [.codex] } }
         let locator: any AgentLocator =
-            state == "firstrun-missing" ? MissingClaude() : LoginShellAgentLocator.claude(runner: runner)
+            switch state {
+            case "firstrun-missing": MissingAgent(command: "claude")
+            case "firstrun-two": InstalledAgent()
+            default: LoginShellAgentLocator.claude(runner: runner)
+            }
+        var adapters: [any AgentAdapter] = [
+            ClaudeAdapter(
+                locator: locator,
+                writeHookFiles: { _, _ in ClaudeLaunchFiles(settings: URL(filePath: "/dev/null")) }
+            )
+        ]
+        if state == "firstrun-two" {
+            let sockets = CodexSockets(temporary: url, support: url)
+            adapters.append(
+                CodexAdapter(
+                    locator: locator,
+                    writeFiles: { _, _ in CodexLaunchFiles(tab: URL(filePath: "/dev/null"), sockets: sockets) }
+                )
+            )
+        }
         store = AppStore(
             services: StoreServices(
                 git: MachineGit(git: git, workspaceSettings: HostWorkspaceSettings(client: thisMac.client)),
@@ -144,12 +165,7 @@ final class AppScreensHarness {
                     scripts: HostWorkspaceMaker(client: thisMac.client),
                     remover: HostWorkspaceMaker(client: thisMac.client)
                 ),
-                adapters: AgentAdapterSet([
-                    ClaudeAdapter(
-                        locator: locator,
-                        writeHookFiles: { _, _ in ClaudeLaunchFiles(settings: URL(filePath: "/dev/null")) }
-                    )
-                ]),
+                adapters: AgentAdapterSet(adapters),
                 hookServer: LocalHookServer(receiver: thisMacHooks),
                 sessions: HostSessionStore(client: thisMac.client),
                 settings: FileSettingsStore(folder: folder),
@@ -179,7 +195,10 @@ final class AppScreensHarness {
             thisMac: thisMac,
             commandShortcut: Keymap.keys(ofNamed:in:)
         )
-        welcome = WelcomeStore(app: store, finder: HostProjectFinder(client: thisMac.client))
+        welcome = WelcomeStore(
+            app: store,
+            finder: state == "firstrun-two" ? SampleSessions() : HostProjectFinder(client: thisMac.client)
+        )
         let updates = AppUpdates(
             updater: HarnessUpdater(state: state),
             currentVersion: HarnessUpdater.version(for: state),
@@ -198,7 +217,8 @@ final class AppScreensHarness {
             settingsActions: SettingsAppActions(
                 installInTerminal: { _ in nil },
                 showInstallPane: {},
-                playSound: { _ in }
+                playSound: { _ in },
+                remedy: { _, _ in }
             ),
             version: "0.1.0"
         )
@@ -752,10 +772,39 @@ final class AppScreensHarness {
 }
 
 /// Finds no claude, as on a Mac without Claude Code.
-struct MissingClaude: AgentLocator {
-    let lookupDescription = LoginShellAgentLocator.lookupDescription(of: "claude")
+struct MissingAgent: AgentLocator {
+    let lookupDescription: String
+
+    init(command: String) {
+        lookupDescription = LoginShellAgentLocator.lookupDescription(of: command)
+    }
+
     func locate(configuredPath: String?) async -> AgentLocation { .notFound(configuredPath: nil) }
     func forget() async {}
+}
+
+private struct InstalledAgent: AgentLocator {
+    let lookupDescription = "on PATH"
+    func locate(configuredPath: String?) async -> AgentLocation { .found(URL(filePath: "/usr/bin/true")) }
+    func forget() async {}
+}
+
+private struct SampleSessions: AgentProjectFinder {
+    func projects() async -> [AgentProject] {
+        [project("bookmarks", 12, 3, minutes: 24), project("invoice-cli", 4, 0, minutes: 180)]
+            + [project("homepage", 0, 2, minutes: 3 * 24 * 60)]
+    }
+
+    private func project(_ name: String, _ claude: Int, _ codex: Int, minutes: Double) -> AgentProject {
+        let folder = FileManager.default.homeDirectoryForCurrentUser
+            .appending(path: "Projects/\(name)", directoryHint: .isDirectory)
+        let written = Date(timeIntervalSinceNow: -minutes * 60)
+        let theirs = AgentProject(folder: folder, agent: .codex, sessions: codex, lastActivity: written)
+        guard claude > 0 else { return theirs }
+        var project = AgentProject(folder: folder, agent: .claude, sessions: claude, lastActivity: written)
+        if codex > 0 { project.add(theirs) }
+        return project
+    }
 }
 
 /// Posts nothing, as macOS does for an app whose notifications are turned off in System Settings.

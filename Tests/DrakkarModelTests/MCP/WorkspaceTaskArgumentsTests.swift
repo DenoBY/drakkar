@@ -31,7 +31,9 @@ struct WorkspaceTaskArgumentsTests {
             #expect(try parse("Fake").get().first?.agent == .fake)
             #expect(try parse(.null).get().first?.agent == nil)
             #expect(throws: ParseError.self) { try parse("codex").get() }
-            #expect(message(of: ["tasks": [["task": "a", "name": "a", "agent": "codex"]]])?.contains("claude") == true)
+            #expect(
+                message(of: ["tasks": [["task": "a", "name": "a", "agent": "opencode"]]])?.contains("claude") == true
+            )
         }
     #endif
 

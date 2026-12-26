@@ -31,7 +31,7 @@ extension ScratchTab {
     /// The tab came in front of the window on screen: a tab of the last launch starts now, and a program that was not
     /// found is looked for again, as it may be installed meanwhile.
     func cameForward() {
-        if startsOnceShown { retry() } else if case .agentMissing = screen { retry() }
+        if startsOnceShown { retry() } else if case .agentUnready = screen { retry() }
     }
 
     func begin(_ request: Request) {

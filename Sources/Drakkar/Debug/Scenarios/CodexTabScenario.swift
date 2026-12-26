@@ -17,6 +17,7 @@ enum CodexTabScenario {
             "Sources/DrakkarServices/Codex/",
             "Sources/Drakkar/Codex/",
             "Sources/DrakkarHost/Agents/EngineTurns.swift",
+            "Sources/DrakkarState/Agents/ProjectStore+AgentText.swift",
             "Scripts/fake-codex.sh",
             "Scripts/fake-codex.py",
         ),
@@ -26,7 +27,7 @@ enum CodexTabScenario {
             + "dies: the tab ends over Restart, which goes on with the session; a Claude tab in the same folder keeps "
             + "its own status; the next launch resumes Codex's session",
         launches: 2,
-        triedAgents: [.codex]
+        otherAgents: [.codex]
     ) { s in
         if s.launch == 1 {
             try await firstLaunch(s)
@@ -64,11 +65,34 @@ enum CodexTabScenario {
             try ScenarioCheckFailure.requireEqual(codex.ask?.line, "Asks to run · git push", "what it asks")
         }
         await s.shot("codex-asks", of: window)
+        let project = try s.found(s.app.store.appWindows.projects.first, "the project")
+        let review = try s.found(s.app.store.reviews?.store(for: project), "its review")
+        let note = "yes, and rename it"
+        try await s.step("Send a note of Review that starts with y: it is no answer to the question") {
+            review.review(project.main)
+            let place = ReviewNotesPlace(copy: project.main)
+            _ = review.notebook.addNote(
+                path: "README.md",
+                line: 1,
+                onRemovedLine: false,
+                code: "shop",
+                text: note,
+                at: place
+            )
+            Task { await review.notebook.sendNotes(to: codex) }
+        } expect: {
+            try s.check(review.notebook.notesMarkdown == nil, "the note taken", got: "still in Review")
+            try requireStatus(.needsYou, of: codex, s: s)
+        }
         try await s.step("Answer y") {
             s.user.type("y\n", in: window)
         } expect: {
-            try requireStatus(.done, of: codex, s: s)
             try requireScreen("Ran git push.", of: codex, s: s)
+        }
+        try await s.step("Wait for the note's own turn after the answered one") {
+        } expect: {
+            try requireScreen(note, of: codex, s: s)
+            try requireStatus(.done, of: codex, s: s)
         }
     }
 

@@ -13,6 +13,16 @@ extension AgentRuns {
         pane.turn.hold.waitOpen
     }
 
+    func hand(_ text: String, to pane: PaneModel) async -> Bool {
+        do {
+            let params = AgentHandParams(agentID: pane.agentID, text: text)
+            return try await machines.thisMac.client.call(.agentHand, params).isTaken
+        } catch {
+            log.error("This Mac's host handed an agent no text", error: error)
+            return false
+        }
+    }
+
     /// The last report of `workspace`, `nil` before its work first ended or paused, or when this Mac's host cannot be
     /// asked; shown to `caller`, it counts as given when `caller` is the agent that created the workspace.
     func readReport(of workspace: WorkspaceModel, by caller: PaneModel) async -> WorkspaceReport? {

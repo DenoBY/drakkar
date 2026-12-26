@@ -277,7 +277,7 @@ struct SettingsPageView: View {
         case .agents:
             "Programs Drakkar starts in workspaces. Paths are found in your login shell PATH; choose another to override."
         case .scratch:
-            "A \(settings.mainAgent.displayName) you can ask from anywhere, away from your projects. It can change "
+            "A \(settings.mainAgent(for: .scratch).displayName) you can ask from anywhere, away from your projects. It can change "
                 + "your automations, connections, flows and any project's backlog, but no workspaces. The folder "
                 + "applies to new sessions; the permission mode, to resumed ones too."
         case .notifications:
@@ -531,6 +531,13 @@ struct SettingsPageView: View {
 
     private var agents: some View {
         VStack(alignment: .leading, spacing: DesignTokens.Space.s24) {
+            if model.app.agentPrograms.choices.count > 1 {
+                SettingsGroup {
+                    SettingsRow(.mainAgent, hint: mainAgentHint, highlighted: lit(.mainAgent)) {
+                        MainAgentControl(model: model)
+                    }
+                }
+            }
             SettingsGroup(heading: .programs) {
                 ForEach(AgentKind.offered, id: \.self) { agent in
                     SettingsRow(
@@ -544,14 +551,20 @@ struct SettingsPageView: View {
                 }
             }
             SettingsGroup(heading: .statusBar) {
-                SettingsRow(.statusBarShow, hint: "For the agent pane in focus.", highlighted: lit(.statusBarShow)) {
+                SettingsRow(
+                    .statusBarShow,
+                    hint: "For the agent pane in focus.\(costlessAgents)",
+                    highlighted: lit(.statusBarShow)
+                ) {
                     StatusBarShowControl(model: model)
                 }
             }
             SettingsGroup(heading: .sidebar) {
                 SettingsRow(
                     .sidebarShow,
-                    hint: "For the whole account, at the bottom of the sidebar.",
+                    hint: model.app.agentPrograms.choices.count > 1
+                        ? "For each account, at the bottom of the sidebar."
+                        : "For the whole account, at the bottom of the sidebar.",
                     highlighted: lit(.sidebarShow)
                 ) {
                     SidebarLimitsControl(model: model)
@@ -575,10 +588,29 @@ struct SettingsPageView: View {
 
     /// The hint under Folder, with the files the main agent reads in a folder.
     private var scratchFolderHint: String {
-        let agent = settings.mainAgent
+        let agent = settings.mainAgent(for: .scratch)
         let rules = model.app.agents[agent]?.program.map { ": its \($0.folderRules)" } ?? ""
         return "\(agent.displayName) starts here. Add rules and skills to this folder\(rules). New sessions use it; "
             + "earlier ones keep their folder."
+    }
+
+    private var mainAgentHint: String {
+        let main = settings.mainAgent
+        let others = model.app.agentPrograms.choices.filter { $0 != main }
+        if case .unready(.notFound) = model.programs[main], let other = others.first {
+            return "\(main.displayName) is not found. New tabs say so and offer \(other.displayName); "
+                + "nothing switches by itself."
+        }
+        let newWorkspace = Keymap.keys(ofCommand: "newWorkspace", in: settings.keymap).map { "with \($0) and " } ?? ""
+        return "Opens \(newWorkspace)in a new tab; you can pick another one there. "
+            + "Automations and conversations you have keep their agent."
+    }
+
+    /// Which installed agents tell no cost, after the hint of the status bar's parts; empty for none.
+    private var costlessAgents: String {
+        let names = model.app.agentPrograms.choices.filter { $0.definition?.tellsCost == false }.map(\.displayName)
+        guard !names.isEmpty else { return "" }
+        return " \(names.formatted(.list(type: .and))) \(names.count == 1 ? "tells" : "tell") no cost."
     }
 
     // MARK: - Workspaces & Git
@@ -750,7 +782,33 @@ private struct UpdateStatus: View {
     }
 }
 
-/// The path of an agent's program with Choose…, and whether it was found.
+private struct MainAgentControl: View {
+    var model: SettingsModel
+
+    var body: some View {
+        KitSegmented(options: options, selected: model.settings.mainAgent.rawValue) { id in
+            guard let picked = AgentKind(rawValue: id) else { return }
+            model.pickMainAgent(picked)
+        }
+    }
+
+    private var options: [SettingsSegment] {
+        AgentKind.offered.filter(model.app.agentPrograms.choices.contains).map { agent in
+            var segment = SettingsSegment(
+                id: agent.rawValue,
+                label: agent.displayName,
+                agent: agent
+            )
+            if case .unready(.tooOld(let found, let minimum)) = model.programs[agent] {
+                segment.isEnabled = false
+                segment.hint = "\(found.version ?? "") is too old: Drakkar needs \(minimum) or later"
+            }
+            return segment
+        }
+    }
+}
+
+/// The path of an agent's program with Choose…, and whether it can start.
 private struct AgentPathField: View {
     var model: SettingsModel
     var agent: AgentKind
@@ -762,9 +820,16 @@ private struct AgentPathField: View {
                 KitButton(title: SettingsWords.choose) { choose() }
             }
             .frame(maxWidth: SettingsMetrics.pathWidth)
-            status
+            HStack(spacing: DesignTokens.Space.s8) {
+                status
+                if isChosen {
+                    SettingsLink(title: "Use the one on PATH") { model.useAgent(agent, at: nil) }
+                }
+            }
         }
     }
+
+    private var isChosen: Bool { model.settings.agentPaths[agent]?.isEmpty == false }
 
     private var shownPath: String {
         programPath ?? "Not on your PATH"
@@ -772,44 +837,58 @@ private struct AgentPathField: View {
 
     /// The program chosen here, else the one found on `PATH`.
     private var programPath: String? {
-        if let configured = model.settings.agentPaths[agent], !configured.isEmpty { return configured }
-        if case .found(let path) = model.programs[agent] { return path }
-        return nil
+        isChosen ? model.settings.agentPaths[agent] : model.programs[agent]?.found?.path
     }
 
     @ViewBuilder private var status: some View {
         switch model.programs[agent] {
-        case .found:
-            HStack(spacing: DesignTokens.Space.s8) {
-                SettingsStatusLine(
-                    dot: .done,
-                    text: "Found",
-                    color: Theme.Color.statusDone,
-                    meta: model.settings.agentPaths[agent] == nil ? "on your login shell PATH" : "chosen here"
-                )
-                if model.settings.agentPaths[agent] != nil {
-                    SettingsLink(title: "Use the one on PATH") { model.useAgent(agent, at: nil) }
-                }
-            }
-        case .missing(let configured):
-            HStack(spacing: DesignTokens.Space.s8) {
+        case .ready(let found):
+            SettingsStatusLine(dot: .done, text: "Found", color: Theme.Color.statusDone, meta: origin(of: found))
+        case .unready(.tooOld(let found, let minimum)):
+            SettingsStatusLine(
+                dot: .waiting,
+                text: "\(found.version ?? "") is too old",
+                color: Theme.Color.statusWaiting,
+                meta: "Drakkar needs \(minimum) or later"
+            )
+            remedyLink(.update, title: "Update")
+        case .unready(.signedOut(let found)):
+            SettingsStatusLine(
+                dot: .waiting,
+                text: "Not signed in",
+                color: Theme.Color.statusWaiting,
+                meta: origin(of: found)
+            )
+            remedyLink(.signIn, title: "Sign in…")
+        case .unready(.notFound(let configured, _)):
+            // Not a fault while nothing starts it: neither the main agent nor a path the user chose.
+            if configured == nil, agent != model.settings.mainAgent {
+                SettingsStatusLine(dot: .idle, text: "Not installed", color: Theme.Color.textMuted)
+            } else {
                 SettingsStatusLine(
                     dot: .error,
                     text: configured == nil ? "Not found" : "Not found at this path",
                     color: Theme.Color.statusError
                 )
-                SettingsLink(title: "How to install") {
-                    if let guide = agent.installGuide {
-                        NSWorkspace.shared.open(guide)
-                    }
-                }
-                if configured != nil {
-                    SettingsLink(title: "Use the one on PATH") { model.useAgent(agent, at: nil) }
-                }
+            }
+            SettingsLink(title: "How to install") {
+                if let guide = agent.installGuide { NSWorkspace.shared.open(guide) }
             }
         case nil:
             SettingsStatusLine(dot: .idle, text: "Looking…", color: Theme.Color.textMuted)
         }
+    }
+
+    private func origin(of found: FoundAgent) -> String {
+        [found.version, isChosen ? "chosen here" : "on your login shell PATH"].compactMap(\.self)
+            .joined(separator: " · ")
+    }
+
+    /// A link that runs the agent's own command in a new tab, for which a project has to be open.
+    private func remedyLink(_ remedy: AgentRemedy, title: String) -> some View {
+        SettingsLink(title: title) { model.run(remedy, of: agent) }
+            .disabled(!model.hasOpenProject)
+            .help(model.hasOpenProject ? remedy.explanation(of: agent) ?? "" : "Open a project first: it runs in a tab")
     }
 
     private func choose() {

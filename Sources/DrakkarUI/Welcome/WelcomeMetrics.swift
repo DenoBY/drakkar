@@ -36,15 +36,13 @@ enum WelcomeMetrics {
     static let firstRunPadding = Scale.size(width: 24, height: 32)
     /// The big mark, 90×64.
     static let firstRunMark = NSSize(width: 90, height: 64)
-    /// `margin-top` of the warning, the button and the found list.
-    static let warningGap: CGFloat = DesignTokens.Space.s20
+    /// `margin-top` of the button and the found list.
     static let buttonGap: CGFloat = DesignTokens.Space.s24
     static let foundGap = Scale.length(40)
-    /// The warning that the agent's program is missing: 36 tall, `padding: 4px 12px`, `gap: 10px`, an 8-point spacer before the links.
-    static let warningHeight: CGFloat = DesignTokens.Size.s36
-    static let warningPadding: CGFloat = DesignTokens.Space.s12
-    static let warningGap2: CGFloat = DesignTokens.Space.s10
-    static let warningSpacer: CGFloat = DesignTokens.Space.s8
+    /// Install an agent to start: its `margin-top`, the gap under each of its lines and the rest before the list.
+    static let installGap: CGFloat = DesignTokens.Space.s28
+    static let installNoteGap: CGFloat = DesignTokens.Space.s4
+    static let installListGap: CGFloat = DesignTokens.Space.s10
     /// Found rows: 48 tall; their heading row `padding: 0 12px 8px`, 20 tall.
     static let foundRowHeight = Scale.length(48)
     static let foundHeadingHeight: CGFloat = DesignTokens.Size.s28

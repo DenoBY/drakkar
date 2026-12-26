@@ -6,7 +6,7 @@ import DrakkarModel
     import Foundation
 #endif
 
-/// ``AgentProjectFinder`` of a machine: `sessions.projects` on its host, which reads the agent's sessions on its
+/// ``AgentProjectFinder`` of a machine: `sessions.projects` on its host, which reads the agents' sessions on its
 /// own disk.
 package struct HostProjectFinder: AgentProjectFinder {
     private let client: HostClient
@@ -41,5 +41,11 @@ package struct HostProjectFinder: AgentProjectFinder {
             if error != .cancelled { failed(call.method, error) }
             return []
         }
+    }
+
+    /// The agents with sessions in `folders` or deeper, in the order of ``AgentKind/agents``.
+    package func agents(in folders: [URL]) async throws(HostError) -> [AgentKind] {
+        let call = SessionsCall.agents(folders: folders)
+        return try await client.call(RPCMethod<SessionsCall, [AgentKind]>(call.method, changesState: false), call)
     }
 }

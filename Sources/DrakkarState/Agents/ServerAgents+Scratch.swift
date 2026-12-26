@@ -46,7 +46,7 @@ extension ServerAgents {
             profile: .clean(permissionMode: appSettings.settings.scratch.permissionMode)
         )
         pane.launch.unlaunched = nil
-        pane.launch.agentMissing = nil
+        pane.launch.unready = nil
         let opened: TerminalSessionID
         do {
             guard case .session(let id) = try await client.call(.agentRun, params) else { throw HostError.internal }

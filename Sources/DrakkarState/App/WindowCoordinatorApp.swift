@@ -5,6 +5,7 @@ import Foundation
 package protocol WindowCoordinatorApp: InboxOpeningApp {
     var hostTerminals: any HostLogTerminals { get }
     var projectWindows: [WindowModel] { get }
+    var agentPrograms: AgentPrograms { get }
     func openChosenFolder(_ folder: URL, in window: WindowModel?) async
 }
 

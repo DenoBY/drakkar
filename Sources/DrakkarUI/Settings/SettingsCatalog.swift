@@ -39,7 +39,7 @@ enum SettingsKey: String, CaseIterable {
     case start, quit, pane, tab, sleep, updates
     case theme, uiSize, font, termSize, preview
     case shell, scrollback, cursor, option, copy
-    case agentPath, statusBarShow, sidebarShow
+    case mainAgent, agentPath, statusBarShow, sidebarShow
     case scratchFolder, scratchMode
     case notifyNeedsYou, notifyFinished, notifyProject, notifyTerminal, notifyGit, notifyServer, notifyApp, dock
     case flowList, flowProjects, flowLines
@@ -163,6 +163,13 @@ enum SettingsKey: String, CaseIterable {
             )
         case .copy:
             row(.terminal, nil, "Copy on select", "Copy selected text to the clipboard", words: ["selection", "paste"])
+        case .mainAgent:
+            row(
+                .agents,
+                nil,
+                "Main agent",
+                words: AgentKind.offered.map(\.productName) + ["default", "new tab", "new workspace"]
+            )
         case .agentPath:
             row(
                 .agents,
@@ -193,16 +200,17 @@ enum SettingsKey: String, CaseIterable {
                 "Folder",
                 words: [
                     SettingsWords.change, SettingsWords.useDefault, "working directory", "rules", "skills",
-                ] + AgentKind.offered.flatMap { [$0.displayName, $0.productName] }
+                ] + AgentKind.offered(for: .scratch).flatMap { [$0.displayName, $0.productName] }
             )
         case .scratchMode:
             row(
                 .scratch,
                 nil,
                 "Permission mode",
-                words: AgentKind.offered.flatMap(\.permissionModes).flatMap { [$0.label, $0.explanation] } + [
-                    SettingsWords.unsafeMode
-                ]
+                words: AgentKind.offered(for: .scratch).flatMap(\.permissionModes).flatMap {
+                    [$0.label, $0.explanation]
+                }
+                    + [SettingsWords.unsafeMode]
             )
         case .notifyNeedsYou: notice(.needsYou)
         case .notifyFinished: notice(.finished)

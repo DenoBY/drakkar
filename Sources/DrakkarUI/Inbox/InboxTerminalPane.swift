@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 import DrakkarTerminal
 
@@ -63,9 +64,11 @@ final class InboxTerminalPane: Surface {
     }
 
     private func showBody(of pane: PaneModel, item id: UUID) {
-        if let missing = pane.launch.agentMissing {
+        if let unready = pane.launch.unready {
             body.show(
-                .message(id: missing) { [weak self] in self?.notFound(pane, missing) ?? EmptyStateView(title: "") }
+                .message(id: unready) { [weak self] in
+                    self?.unreadyMessage(pane, unready) ?? EmptyStateView(title: "")
+                }
             )
         } else if pane.launch.failure != nil || (pane.command == nil && pane.status == .error) {
             body.show(
@@ -88,16 +91,11 @@ final class InboxTerminalPane: Surface {
         }
     }
 
-    private func notFound(_ pane: PaneModel, _ missing: AgentMissing) -> EmptyStateView {
-        let kind = pane.kind
-        return EmptyStateView.agentNotFound(
-            kind,
-            missing: missing,
-            choose: { [weak self] in
-                guard let self, let window else { return }
-                AgentProgramPanel.ask(for: kind, over: window, app: store)
-            },
-            openSettings: { [weak hooks] in hooks?.perform(.openSettings(page: "agents")) }
+    private func unreadyMessage(_ pane: PaneModel, _ unready: AgentUnready) -> EmptyStateView {
+        EmptyStateView.agentUnready(
+            pane.kind,
+            unready,
+            actions: .withoutOther(for: pane.kind, app: store, hooks: hooks) { [weak self] in self?.window }
         )
     }
 

@@ -130,7 +130,7 @@ package struct AgentRegistry: Sendable {
             let own = presets.filter { $0.agent == files.agent }
             return [own.first(where: \.isFolder), own.first { !$0.isFolder }].compactMap { $0?.shownPath }
         }
-        return Self.sentence(shown)
+        return shown.sentenceList
     }
 
     /// Every agent's roots as text names them, such as `CLAUDE.md, .claude/ and CLAUDE.local.md`.
@@ -138,7 +138,7 @@ package struct AgentRegistry: Sendable {
     /// - Parameter slash: Whether a folder is written with its `/`.
     /// - Returns: The roots joined as a sentence does.
     package func rootsSentence(slash: Bool) -> String {
-        Self.sentence(presets.map { slash ? $0.shownPath : $0.path })
+        presets.map { slash ? $0.shownPath : $0.path }.sentenceList
     }
 
     /// Every agent's folder of settings, in the agents' order (``AgentProfile/settingsFolder``).
@@ -185,11 +185,5 @@ package struct AgentRegistry: Sendable {
     /// Reads a lock reason with each agent's adapter; `nil` when none of them wrote it.
     package func readLock(_ reason: String) -> AgentLock? {
         all.lazy.compactMap { $0.readLock(reason) }.first
-    }
-
-    /// Joins words as a sentence does: `a`, `a and b`, `a, b and c`.
-    private static func sentence(_ words: [String]) -> String {
-        guard let last = words.last else { return "" }
-        return words.count == 1 ? last : words.dropLast().joined(separator: ", ") + " and " + last
     }
 }

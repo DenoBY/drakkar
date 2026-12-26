@@ -12,14 +12,24 @@ package protocol ProjectWindowApp: ProjectScreensApp {
     /// The deleted workspaces whose teardown failed.
     var teardownsApp: any ProjectTeardownsApp { get }
     var screenAwake: ScreenAwake { get }
-    var accountLimits: AgentUsage? { get }
+    /// The limits of each agent's account that told some, the main agent's first.
+    var accountLimits: [AgentLimits] { get }
+}
+
+package struct AgentLimits {
+    package let agent: AgentKind
+    package let usage: AgentUsage
 }
 
 extension AppStore: ProjectWindowApp {
     package var activitiesApp: any ProjectActivitiesApp { setupActivities }
     package var panelsApp: any ProjectPanelsApp { panels }
     package var teardownsApp: any ProjectTeardownsApp { workspaceTrash }
-    package var accountLimits: AgentUsage? { agentRuns.limits[settings.mainAgent] }
+    package var accountLimits: [AgentLimits] {
+        AgentKind.offered.leading(with: settings.mainAgent).compactMap { agent in
+            agentRuns.limits[agent].map { AgentLimits(agent: agent, usage: $0) }
+        }
+    }
 }
 
 /// The settings the project's window follows, the app's screens it opens and the shared lines it shows.
@@ -31,7 +41,9 @@ package protocol ProjectScreensApp: AnyObject {
     var sharedFiles: SharedFilesRunner { get }
     /// The windows of the projects.
     var windowsApp: any ProjectWindowsApp { get }
+    var agentPrograms: AgentPrograms { get }
     func useAgent(_ kind: AgentKind, at path: String) async
+    func retryUnready(_ kind: AgentKind) async
 }
 
 extension AppStore: ProjectScreensApp {

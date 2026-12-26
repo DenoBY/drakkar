@@ -77,6 +77,16 @@ extension Settings {
     /// The agent that starts where neither the user, nor a tab, a conversation or an automation names one.
     package var mainAgent: AgentKind { chosenMainAgent ?? .defaultAgent }
 
+    /// The main agent, or the first one that works with `ability` when the main one does not.
+    package func mainAgent(for ability: AgentAbility) -> AgentKind {
+        mainAgent.isAble(to: ability) ? mainAgent : AgentKind.offered(for: ability).first ?? .defaultAgent
+    }
+
+    /// The agent that starts in tabs and workspaces of a machine: a server, or this Mac.
+    package func mainAgent(onServer: Bool) -> AgentKind {
+        onServer ? mainAgent(for: .servers) : mainAgent
+    }
+
     /// The in-repository workspaces folder when the Location setting names none.
     package static let inRepositoryDefaultWorktreesFolder = WorktreeLocation.inRepositoryDefaultFolder
 

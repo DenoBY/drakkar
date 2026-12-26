@@ -45,6 +45,8 @@ package struct ProjectTrashFacts: Sendable, Hashable {
     /// Why reads of the workspaces, uncommitted files or branches failed, one line each: what was not read goes too,
     /// with no warning of its own.
     package var unread: [String] = []
+    /// The agents that keep sessions of the project or its workspaces, which stay.
+    package var sessionAgents: [AgentKind] = []
     /// The bytes of the folder, of the workspaces and of the copies, once counted; `nil` before, or when unknown.
     package var folderBytes: Int64?
     package var workspaceBytes: Int64?
@@ -65,6 +67,18 @@ package struct ProjectTrashFacts: Sendable, Hashable {
     /// ``root`` as people read it, `~` for the home folder of its machine.
     package var shownRoot: String {
         PathKey.tilde(root, home: home)
+    }
+
+    /// Where the sessions of ``sessionAgents`` stay; `nil` when there are none.
+    package var sessionsNote: String? {
+        let kept = sessionAgents.compactMap(\.definition).compactMap { agent in
+            agent.profile.program.map { (name: agent.productName, folder: $0.sessionsFolder) }
+        }
+        guard let first = kept.first else { return nil }
+        let owner = kept.count == 1 ? "\(first.name)’s sessions" : "Sessions"
+        let folders = kept.count == 1 ? first.folder : kept.map { "\($0.folder) (\($0.name))" }.sentenceList
+        if let server { return "\(owner) on \(server) stay in its \(folders)." }
+        return "\(owner) stay in \(folders)."
     }
 }
 
@@ -176,6 +190,7 @@ package final class ProjectTrash {
     @ObservationIgnored let hookListening: HookListening
     /// The open projects, which a project moved to the Trash leaves.
     @ObservationIgnored let appWindows: AppWindows
+    @ObservationIgnored let agentPrograms: AgentPrograms
     /// The app, which knows the servers.
     @ObservationIgnored weak var delegate: (any ProjectTrashDelegate)?
 
@@ -189,7 +204,8 @@ package final class ProjectTrash {
         knownProjects: KnownProjects,
         workspaceTrash: WorkspaceTrash,
         hookListening: HookListening,
-        appWindows: AppWindows
+        appWindows: AppWindows,
+        agentPrograms: AgentPrograms
     ) {
         self.services = services
         self.machines = machines
@@ -201,6 +217,7 @@ package final class ProjectTrash {
         self.workspaceTrash = workspaceTrash
         self.hookListening = hookListening
         self.appWindows = appWindows
+        self.agentPrograms = agentPrograms
     }
 
     private func now() -> Date {
@@ -261,7 +278,21 @@ extension ProjectTrash {
         if let branches = rootRead?.repository?.branchesOnlyHere {
             await Self.readUnpushed(branches, in: root, git: git, into: &facts)
         }
+        facts.sessionAgents = await sessionAgents(
+            of: [root] + facts.workspaces + facts.copies,
+            on: machine,
+            client: client
+        )
         return facts
+    }
+
+    /// The agents with sessions in `folders`; the installed ones when their machine does not tell.
+    private func sessionAgents(of folders: [URL], on machine: HostID?, client: HostClient) async -> [AgentKind] {
+        do {
+            return try await HostProjectFinder(client: client).agents(in: folders)
+        } catch {
+            return machine == nil ? agentPrograms.installed : [.serverAgent]
+        }
     }
 
     /// The facts with the bytes of the folder, the workspaces and the copies counted on their machine.

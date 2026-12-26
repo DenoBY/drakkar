@@ -102,6 +102,15 @@ struct ExitStripShownTests {
         #expect(PaneLinkLook(nil, on: "dev-1", kind: .claude) == nil)
     }
 
+    @Test("A crash with a session to go on with says the session is kept; a clean exit does not")
+    func keptSession() {
+        let crash = PaneExit(code: 1, date: date)
+        #expect(ExitStrip.Shown.exited(crash, of: .codex, keepsSession: true).note == "Its session is kept.")
+        #expect(ExitStrip.Shown.exited(crash, of: .codex).note == nil)
+        let clean = PaneExit(code: 0, date: date)
+        #expect(ExitStrip.Shown.exited(clean, of: .codex, keepsSession: true).note == nil)
+    }
+
     @Test("A terminal that did not start shows the time of the failure")
     func startFailed() {
         let shown = ExitStrip.Shown.startFailed(at: date)
@@ -112,7 +121,7 @@ struct ExitStripShownTests {
         "However narrow the strip, the note, the code and time, and the key's hint stay clear of the buttons",
         arguments: [
             ExitStrip.Kind.paneExited, .startFailed, .scratchExited, .linkLost, .linkSignIn,
-            .serverStartFailed, .serverSetUp, .scratchLost,
+            .serverStartFailed, .serverSetUp, .scratchLost, .hooksRefused,
         ]
     )
     func clearOfButtons(kind: ExitStrip.Kind) {
@@ -122,6 +131,7 @@ struct ExitStripShownTests {
             case .startFailed: .startFailed(at: date)
             case .paneExited, .scratchExited: .exited(PaneExit(code: 1, date: date), of: .claude)
             case .linkLost, .scratchLost: .link(.lost(at: "03:12"), on: "dev-1")
+            case .hooksRefused: .caution(.hooksRefused, of: .codex)
             case .linkSignIn, .linkQuiet: .link(.signInExpired, on: "dev-1")
             case .serverStartFailed: .startFailed(at: date, because: "dev-1: No space left on device.")
             case .serverSetUp: .startFailed(at: date, because: "Claude Code isn't installed on dev-1.")

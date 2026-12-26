@@ -51,10 +51,10 @@ struct CodexAgentTests {
         #expect(clean.arguments[1].isEmpty)
     }
 
-    @Test("Codex is known, and offered only once its screens are there")
+    @Test("Codex is offered in tabs of this Mac, and nowhere it does not work yet")
     func offered() {
-        #expect(AgentKind.agents.contains(.codex))
-        #expect(!AgentKind.offered.contains(.codex))
+        #expect(AgentKind.offered.contains(.codex))
+        for ability in AgentAbility.allCases { #expect(AgentKind.offered(for: ability) == [.claude]) }
         #expect(!AgentDefinitions.known.flowAgents.contains(.codex))
         #expect(AgentDefinitions.known.packedAgents.contains(.codex))
     }

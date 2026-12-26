@@ -120,15 +120,15 @@ struct CodexTabFollowerTests {
         #expect(limited.usages.last?.week?.percent == 100)
     }
 
-    @Test("Hooks Codex does not trust show on the tab")
+    @Test("Hooks Codex does not trust are a caution, not a failed turn; trusted ones take it back")
     func refusedHooks() {
         var tab = Tab(showing: Self.session)
         let hook = #"{"key":"/<session-flags>/config.toml:stop:0:0","trustStatus":"modified"}"#
-        #expect(tab.answer(to: .hooks, #"{"data":[{"hooks":[\#(hook)]}]}"#).events.first?.status == .error)
+        #expect(tab.answer(to: .hooks, #"{"data":[{"hooks":[\#(hook)]}]}"#).cautions == [.hooksRefused])
         let trusted = CodexServerOptions.events.map {
             #"{"key":"/<session-flags>/config.toml:\#($0):0:0","trustStatus":"trusted"}"#
         }
-        #expect(tab.answer(to: .hooks, #"{"data":[{"hooks":[\#(trusted.joined(separator: ","))]}]}"#).isEmpty)
+        #expect(tab.answer(to: .hooks, #"{"data":[{"hooks":[\#(trusted.joined(separator: ","))]}]}"#).cautions == [nil])
     }
 
     // MARK: - Messages
@@ -195,6 +195,9 @@ extension [CodexTabFollower.Step] {
     }
     fileprivate var usages: [AgentUsage] {
         compactMap { if case .tell(.notice(.usage(_, _, let usage))) = $0 { usage } else { nil } }
+    }
+    fileprivate var cautions: [AgentCaution?] {
+        compactMap { if case .tell(.notice(.caution(_, let caution))) = $0 { .some(caution) } else { nil } }
     }
     fileprivate var presences: [AgentPresence] {
         flatMap { step -> [AgentPresence] in if case .tell(.running(let live)) = step { live } else { [] } }

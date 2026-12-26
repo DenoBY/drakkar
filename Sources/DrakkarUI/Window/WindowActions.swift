@@ -143,6 +143,8 @@ package enum AppAction {
     case showFlow(String, line: String?)
     /// Install in terminal: types an install command, not run, in a new shell pane of the project.
     case installInTerminal(ProjectStore, command: String)
+    /// Runs the agent's own command that makes it ready in a new shell tab.
+    case remedy(AgentRemedy, AgentKind)
 }
 
 /// Performs every ``AppAction``.

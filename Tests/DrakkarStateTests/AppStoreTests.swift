@@ -344,7 +344,7 @@ struct ProjectStoreTests {
         let project = await harness.open()
         harness.locator.missing.withLock { $0 = true }
         let tab = project.tabState.newTab(.claude)
-        #expect(await eventually { tab.agentPane?.launch.agentMissing != nil })
+        #expect(await eventually { tab.agentPane?.launch.unready != nil })
         #expect(tab.agentPane?.statusWord == "not found")
         #expect(tab.agentPane?.displayStatus.isFailure == true)
         harness.locator.missing.withLock { $0 = false }
@@ -370,6 +370,24 @@ struct ProjectStoreTests {
         #expect(await eventually { pane.generation > generation })
         #expect(pane.exit == nil)
         #expect(pane.command?.command?.contains("--resume \(session)") == true)
+    }
+
+    @Test("Restart of a running agent starts it again once the old one ended, without an exit in between")
+    func restartRunning() async throws {
+        let harness = Harness()
+        let project = await harness.open()
+        let pane = try #require(project.tabState.newTab(.claude).agentPane)
+        #expect(await eventually { pane.command != nil })
+        let generation = pane.generation
+        var isEnded = false
+        project.panePrograms.restartRunning(pane) { isEnded = true }
+        #expect(isEnded)
+        #expect(pane.generation == generation)
+        project.panePrograms.paneExited(pane, code: 129)
+        #expect(pane.exit == nil)
+        #expect(await eventually { pane.generation > generation && pane.command != nil })
+        project.panePrograms.paneExited(pane, code: 1)
+        #expect(pane.exit?.code == 1)
     }
 
     @Test("Splits add panes next to the focused one; the last pane closes the tab")

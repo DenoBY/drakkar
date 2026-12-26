@@ -126,7 +126,7 @@ extension ReviewStore {
             in: facts.workspace.path
         )
         project.reviewTabs.activate(tab)
-        if !project.type(prompt, into: pane, through: center) {
+        if await !project.tell(prompt, to: pane, through: center) {
             notice = .failure(title: "Not sent", detail: "The terminal of \(holder.name) is not ready yet.")
         }
     }

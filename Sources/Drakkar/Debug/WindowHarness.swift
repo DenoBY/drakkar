@@ -2282,6 +2282,7 @@ private struct DemoFinder: AgentProjectFinder {
         return ages.map { folder, age in
             AgentProject(
                 folder: root.appending(path: folder, directoryHint: .isDirectory),
+                agent: .claude,
                 sessions: 1,
                 lastActivity: Date(timeIntervalSinceNow: -age)
             )

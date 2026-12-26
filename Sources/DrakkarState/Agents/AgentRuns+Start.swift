@@ -9,7 +9,9 @@ extension PaneModel {
         exit = nil
         launch.endedWithMachine = nil
         launch.failure = nil
-        launch.agentMissing = nil
+        launch.unready = nil
+        launch.caution = nil
+        launch.restartsOnceEnded = false
         usage = nil
         isInShell = false
         processID = nil
@@ -197,7 +199,7 @@ extension AgentRuns {
             cannotLaunchAgent(in: pane, start: start)
             return
         }
-        let location = await adapter.locator.locate(configuredPath: settings.agentPaths[pane.kind])
+        let check = await adapter.check(configuredPath: settings.agentPaths[pane.kind], depth: .start)
         guard await prepare() else { return }
         // Re-check after await: Restart listening may have replaced the launchers meanwhile, and the
         // ones taken above would start the agent with the old port.
@@ -208,31 +210,28 @@ extension AgentRuns {
         }
         // Re-check after await: the pane may have been closed meanwhile.
         guard let startPlace = place(), let agent = runningAgent(pane.agentID) else { return }
-        switch location {
-        case .notFound(let configuredPath):
+        switch check {
+        case .unready(let unready):
             let before = pane.displayStatus
             pane.launch.unlaunched = start
-            pane.launch.agentMissing = AgentMissing(
-                configuredPath: configuredPath,
-                lookup: adapter.locator.lookupDescription
-            )
+            pane.launch.unready = unready
             tellTurn(.programMissing, of: pane)
             pane.command = nil
             statusChanged(of: agent, from: before)
-        case .found(let executable):
+        case .ready(let found):
             guard let launcher = launchers.byAgent[pane.kind] else {
                 cannotLaunchAgent(in: pane, start: start)
                 return
             }
             let launch: AgentLaunch
             do {
-                launch = try launcher.launch(start, program: executable, agentID: pane.agentID, in: startPlace.place)
+                launch = try launcher.launch(start, program: found.program, agentID: pane.agentID, in: startPlace.place)
             } catch {
                 cannotLaunchAgent(in: pane, start: start)
                 return
             }
             pane.launch.unlaunched = nil
-            pane.launch.agentMissing = nil
+            pane.launch.unready = nil
             await openTerminal(of: launch, in: pane, start: start, environment: startPlace.environment)
         }
         scheduleSave()
@@ -322,7 +321,7 @@ extension AgentRuns {
     /// Marks the pane whose agent has no way to start: Restart runs `start` once there is one.
     func cannotLaunchAgent(in pane: PaneModel, start: AgentStart) {
         pane.launch.unlaunched = start
-        pane.launch.agentMissing = nil
+        pane.launch.unready = nil
         pane.isStarting = false
         pane.status = .error
         tellTurn(.launchFailed, of: pane)

@@ -222,7 +222,7 @@ struct SetupAssistantEndToEndTests {
         disk.locator.missing.withLock { $0 = true }
 
         let pane = project.tabState.startSetupAssistant(prompt: Self.hostilePrompt)
-        #expect(await eventually { pane.launch.agentMissing != nil })
+        #expect(await eventually { pane.launch.unready != nil })
         #expect(pane.command == nil)
 
         disk.locator.missing.withLock { $0 = false }
@@ -242,7 +242,7 @@ struct SetupAssistantEndToEndTests {
         let project = await disk.open(disk.repo())
         disk.locator.missing.withLock { $0 = true }
         let pane = project.tabState.startSetupAssistant(prompt: "set up")
-        #expect(await eventually { pane.launch.agentMissing != nil })
+        #expect(await eventually { pane.launch.unready != nil })
 
         disk.locator.missing.withLock { $0 = false }
         project.panePrograms.restart(pane)

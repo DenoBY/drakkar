@@ -38,10 +38,10 @@ package protocol HostAgentAdapter: Sendable {
     func liveSource(over sessions: AgentSessions) -> AsyncStream<AgentLiveNews>?
 
     /// Returns what hands the agent at `recipient` a text of Drakkar that starts its next turn: reports of its
-    /// workspaces, a message of another agent; `nil` when it takes none now, and the text waits for its next end of
-    /// turn.
+    /// workspaces, a message of another agent, the user's notes of a review; `nil` when it takes none now, and the text
+    /// waits for its next end of turn.
     ///
-    /// Asked only once the agent's turn is over. A text is given when the courier says so, else it is brought again.
+    /// Only an agent that takes no typed text is asked in the middle of its turn. A text is given when the courier says so, else it is brought again.
     func courier(to recipient: AgentRecipient) -> AgentCourier?
 
     /// The address came with a call of a client: the adapter follows none but a place its own start could have made.
@@ -96,10 +96,13 @@ package struct AgentRecipient: Sendable {
     package var seat: AgentSeat
     /// Answers the hook of its end of turn that waits for a text (`/reports`); `nil` while none waits.
     package var endOfTurn: AgentCourier?
+    /// Whether the user sends the text, as the notes of a review: the turn it starts is the user's, not a wake.
+    package var isFromUser: Bool
 
-    package init(seat: AgentSeat, endOfTurn: AgentCourier? = nil) {
+    package init(seat: AgentSeat, endOfTurn: AgentCourier? = nil, isFromUser: Bool = false) {
         self.seat = seat
         self.endOfTurn = endOfTurn
+        self.isFromUser = isFromUser
     }
 }
 

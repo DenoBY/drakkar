@@ -108,6 +108,10 @@ struct CodexTabTests {
         run.type("done")
         #expect(await run.prints("Fake codex: --report: ws-1 is done"))
         #expect(tab.prompts.all == [.user, .wake])
+        let notes = try #require(tab.courier(to: session, isFromUser: true))
+        #expect(await notes("Two notes"))
+        #expect(await run.prints("Fake codex: Two notes"))
+        #expect(tab.prompts.all == [.user, .wake, .user])
         run.type("/exit")
         _ = await run.ends()
         #expect(await courier("late") == false)
@@ -181,8 +185,8 @@ private final class CodexTabStand: Sendable {
         launcher = CodexLauncher(endpoint: endpoint, files: files)
     }
 
-    func courier(to session: String) -> AgentCourier? {
-        host.courier(to: AgentRecipient(seat: AgentSeat(pane: pane, session: session)))
+    func courier(to session: String, isFromUser: Bool = false) -> AgentCourier? {
+        host.courier(to: AgentRecipient(seat: AgentSeat(pane: pane, session: session), isFromUser: isFromUser))
     }
 
     var trustFile: URL { folder.url.appending(path: "codex/trust") }

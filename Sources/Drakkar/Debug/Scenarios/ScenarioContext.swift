@@ -29,7 +29,7 @@ struct Scenario {
     /// Whether the pages the app opens go to ``ScenarioBrowser`` (``ScenarioApp/browser``) instead of the user's
     /// browser: a sign-in at ``ScenarioOAuthServer`` then comes back on its own.
     let usesStandInBrowser: Bool
-    let triedAgents: [AgentKind]
+    let otherAgents: [AgentKind]
     /// How long each launch may take, ``ScenarioRun/timeLimit`` when `nil`; `Scripts/scenarios.sh` reads it from the
     /// listing and stops a launch that hangs a minute past it.
     ///
@@ -49,7 +49,7 @@ struct Scenario {
         looksOfficial: Bool = false,
         playsUpdates: Bool = false,
         usesStandInBrowser: Bool = false,
-        triedAgents: [AgentKind] = [],
+        otherAgents: [AgentKind] = [],
         timeLimit: Duration? = nil,
         file: String = #filePath,
         body: @escaping @MainActor (ScenarioContext) async throws -> Void
@@ -66,7 +66,7 @@ struct Scenario {
         self.looksOfficial = looksOfficial
         self.playsUpdates = playsUpdates
         self.usesStandInBrowser = usesStandInBrowser
-        self.triedAgents = triedAgents
+        self.otherAgents = otherAgents
         self.timeLimit = timeLimit
         self.body = body
     }

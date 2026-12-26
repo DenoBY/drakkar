@@ -58,15 +58,17 @@ final class ScratchTabStrip {
         scratch.newTab(kind, on: scratch.lastMachine)
     }
 
-    /// Opens the menu of "+": Claude and Shell on this Mac, then on each server; ↵ opens a shell on the machine of the
-    /// tab in front.
+    /// Opens the menu of "+": the agent and Shell on this Mac, then on each server; ↵ opens the agent on the machine of
+    /// the tab in front.
     func showNewTabMenu() {
+        // A tab of Scratch starts its main agent: ScratchTabKind names no other.
+        let agents = [scratch.mainAgent]
         let here = scratch.activeTab.flatMap { machine?.tabs[$0.id]?.name }
         guard let machine, machine.machines.hasServers else {
             let open = { [weak scratch] (kind: AgentKind) in
                 _ = scratch?.newTab(kind.isAgent ? .agent : .shell, on: nil)
             }
-            let section = NewTabSection(place: "", icon: .folder, isHere: true, open: open)
+            let section = NewTabSection(place: "", icon: .folder, isHere: true, agents: agents, open: open)
             row.openNewTabMenu(NewTabMenu.entries([section], order: []))
             return
         }
@@ -77,7 +79,8 @@ final class ScratchTabStrip {
                 place: summary.name == thisMac ? scratch.folderFromSettings.lastPathComponent : "scratch",
                 icon: .folder,
                 refusal: summary.health.isReachable ? nil : "\(summary.name) · \(summary.health.word)",
-                isHere: summary.name == here ?? thisMac
+                isHere: summary.name == here ?? thisMac,
+                agents: agents
             ) { [weak machine] kind in machine?.openTab(kind.isAgent ? .agent : .shell, on: summary.name) }
         }
         row.openNewTabMenu(NewTabMenu.entries(sections, order: machine.machines.all.map(\.name)))

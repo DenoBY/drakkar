@@ -16,16 +16,24 @@ package struct MoveTarget: Hashable, Sendable {
     }
 
     /// The project's other machines: an offline one greyed with since when, one without the project's place with
-    /// `no <project> yet` (Move clones it first).
+    /// `no <project> yet` (Move clones it first); all greyed for a workspace of `stayingAgent`, which no server runs.
     package static func targets(
         of project: String,
         from current: String,
         machines: [MachineSummary],
-        places: [String: String]
+        places: [String: String],
+        stayingAgent: AgentKind? = nil
     ) -> [MoveTarget] {
         machines.filter { $0.name != current }.map { machine in
             guard machine.health.isReachable else {
                 return MoveTarget(machine: machine, note: machine.health.word, isEnabled: false)
+            }
+            if let stayingAgent {
+                return MoveTarget(
+                    machine: machine,
+                    note: "\(stayingAgent.displayName) doesn't run there yet",
+                    isEnabled: false
+                )
             }
             return MoveTarget(machine: machine, note: places[machine.name] ?? "no \(project) yet")
         }

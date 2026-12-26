@@ -62,7 +62,7 @@ extension AppStore {
         Task { [weak self] in
             // The answer to the start, which gives the pane its command, comes once the host queued the start.
             for _ in 0..<200 {
-                guard let pane = self?.agentPane(agentID), pane.command == nil, pane.launch.agentMissing == nil else {
+                guard let pane = self?.agentPane(agentID), pane.command == nil, pane.launch.unready == nil else {
                     break
                 }
                 try? await Task.sleep(for: .milliseconds(50))

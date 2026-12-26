@@ -24,6 +24,7 @@ package protocol NewWorkspaceFormProject: NewWorkspaceProject {
     var mainFolderBranch: String? { get }
     var newBranchTypes: [String] { get }
     var mainAgent: AgentKind { get }
+    var agentChoices: [AgentKind] { get }
     func shownPath(_ path: URL) -> String
     func dismissSharedDatabaseWarning()
 }

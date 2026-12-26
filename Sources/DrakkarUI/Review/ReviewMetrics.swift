@@ -159,11 +159,6 @@ enum ReviewMetrics {
     /// The menu of the line's button.
     static let finishMenuWidth = Scale.length(230)
     static let finishMenuMaxWidth = Scale.length(420)
-    /// The `⌄` part of the split button.
-    static let splitChevronWidth: CGFloat = DesignTokens.Size.s28
-    /// Between a filled button and its `⌄`.
-    static let primarySplitGap: CGFloat = 1
-    static let splitChevronIcon: CGFloat = 10
 
     // MARK: - Dialogs
 

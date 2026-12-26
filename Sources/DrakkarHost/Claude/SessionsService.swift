@@ -16,6 +16,7 @@ struct SessionsService: CallService {
     let sessions: any SessionStore
     /// The folders the agents worked in, newest first.
     let projects: @Sendable (_ worktreesRoot: URL?) async -> [AgentProject]
+    let agents: @Sendable (_ folders: [URL]) async -> [AgentKind]
     let watches: Watches
     /// What the live streams follow the disk with; `nil` on a machine that cannot, which refuses them.
     let watcher: (any FolderWatcher)?
@@ -49,7 +50,7 @@ struct SessionsService: CallService {
                 try await sessions.rename(session, to: title)
             }
             return .value(Empty())
-        case .hasTranscript, .title, .saveIndex, .projects:
+        case .hasTranscript, .title, .saveIndex, .projects, .agents:
             return await lookup(request)
         case .export, .import, .release, .abort:
             return try await move(request)
@@ -90,6 +91,8 @@ struct SessionsService: CallService {
             .value(await sessions.title(ofSession: sessionID, in: directory))
         case .projects(let worktreesRoot):
             .streamed(await projects(worktreesRoot))
+        case .agents(let folders):
+            .value(await agents(folders))
         default:
             await saveIndex()
         }

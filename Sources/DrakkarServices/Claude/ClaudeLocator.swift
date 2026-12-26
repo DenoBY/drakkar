@@ -12,6 +12,7 @@ extension LoginShellAgentLocator {
             command: "claude",
             knownPaths: claudePaths(home: home),
             readVersion: ClaudeHeadlessProgram.version(in:),
+            askSignIn: ClaudeInstallation.askSignIn,
             runner: runner,
             shell: shell,
             isExecutable: isExecutable

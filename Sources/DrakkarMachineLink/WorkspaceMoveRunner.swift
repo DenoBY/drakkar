@@ -171,7 +171,7 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
     /// agent it ran last.
     private var movedAgent: AgentKind {
         closed?.lazy.map(\.kind).first(where: \.isAgent) ?? route.source?.agent(of: route.workspace)
-            ?? Settings().mainAgent
+            ?? Settings().mainAgent(for: .servers)
     }
 
     /// Starts the look at the target's sign-in again, in place of the one under way.

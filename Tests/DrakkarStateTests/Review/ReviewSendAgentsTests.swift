@@ -57,7 +57,7 @@ struct ReviewSendAgentsTests {
         review.review(project.main)
         #expect(review.targetAgent === firstPane)
         addNote(review)
-        review.notebook.sendNotes(to: secondPane)
+        await review.notebook.sendNotes(to: secondPane)
         #expect(setup.harness.sent.panes.withLock { $0 } == [secondPane.id])
         #expect(review.notebook.notes.isEmpty)
         #expect(project.activeTab === second)
@@ -65,9 +65,9 @@ struct ReviewSendAgentsTests {
         // Send names the agent focused last: another pick, then plain Send, go to it.
         review.review(project.main)
         addNote(review)
-        review.notebook.sendNotes(to: firstPane)
+        await review.notebook.sendNotes(to: firstPane)
         addNote(review)
-        review.notebook.sendNotes()
+        await review.notebook.sendNotes()
         #expect(setup.harness.sent.panes.withLock { $0 } == [secondPane.id, firstPane.id, firstPane.id])
         #expect(project.activeTab === first)
     }
@@ -81,7 +81,7 @@ struct ReviewSendAgentsTests {
         review.review(project.main)
         addNote(review)
         project.panePrograms.paneExited(gone, code: 0)
-        review.notebook.sendNotes(to: gone)
+        await review.notebook.sendNotes(to: gone)
         #expect(setup.harness.sent.items.withLock { $0.isEmpty })
         #expect(review.notebook.notes.count == 1)
         guard case .failure(let title, _) = review.notice else {
