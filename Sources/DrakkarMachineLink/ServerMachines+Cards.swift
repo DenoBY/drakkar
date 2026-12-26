@@ -382,6 +382,7 @@ extension ServerMachines: ServerSetterDelegate {
             kept.tokenSince = method == .token ? date : nil
             saved[agent] = kept
         }
+        signedIn(name, agent)
         lookAtSignIns(name)
     }
 

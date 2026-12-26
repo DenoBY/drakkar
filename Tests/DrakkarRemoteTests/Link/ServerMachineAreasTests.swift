@@ -81,6 +81,19 @@ struct ServerMachineAreasTests {
         #expect(troubles.changed(of: "prod", posted: [], dismissed: []).isEmpty)
     }
 
+    @Test("Signing in ends the lost sign-in of that agent alone, and names its notices for the host to dismiss")
+    func signingInEndsTheTrouble() {
+        let troubles = TroubleNotices()
+        let lost = [AgentKind.claude, .codex].map { agent in
+            HostNotice(at: Timestamp(rawValue: 0), kind: .machine, subject: "m", agent: agent, trouble: .agentLogin)
+        }
+        _ = troubles.changed(of: "dev-1", posted: lost + [Self.notice(.diskSpace)], dismissed: [])
+        #expect(troubles.signedIn("dev-1", .codex) == [lost[1].id])
+        #expect(troubles.signedOutNow("dev-1") == [.claude])
+        #expect(troubles.troubles(of: "dev-1") == [.agentLogin, .diskSpace])
+        #expect(troubles.signedIn("dev-1", .codex).isEmpty)
+    }
+
     @Test func anUpdateNamesTheVersionTheHostRanAsItBegan() {
         let updates = HostUpdateBanners(activities: nil, build: "0.2.0 (1900)")
         #expect(updates.update(of: "dev-1", hostBuild: nil) == HostUpdate(from: "", to: "0.2.0"))

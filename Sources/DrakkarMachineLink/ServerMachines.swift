@@ -388,6 +388,19 @@ package final class ServerMachines {
         keepTroubles(troubleNotices.changed(of: name, posted: posted, dismissed: dismissed), of: name)
     }
 
+    func signedIn(_ name: String, _ agent: AgentKind) {
+        let ended = troubleNotices.signedIn(name, agent)
+        guard !ended.isEmpty, let client = remotes[name]?.client else { return }
+        keepTroubles(troubleNotices.troubles(of: name), of: name)
+        Task {
+            do {
+                try await HostNotices(client: client).dismiss(ended)
+            } catch {
+                Self.log.error("a lost sign-in not dismissed on a server", error: error)
+            }
+        }
+    }
+
     private func keepTroubles(_ troubles: Set<MachineTrouble>, of name: String) {
         var concern = concerns[name] ?? MachineConcerns()
         concern.troubles = troubles

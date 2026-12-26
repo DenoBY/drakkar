@@ -50,6 +50,19 @@ final class TroubleNotices {
         Set((known[name] ?? [:]).values.filter { $0.trouble == .agentLogin }.map(\.agent))
     }
 
+    /// The host itself drops a lost sign-in only at the end of a turn, which an agent waiting for one never starts.
+    func signedIn(_ name: String, _ agent: AgentKind) -> [UUID] {
+        let ended = (known[name] ?? [:]).filter { $0.value.trouble == .agentLogin && $0.value.agent == agent }.map(
+            \.key
+        )
+        for id in ended { known[name]?[id] = nil }
+        return ended
+    }
+
+    func troubles(of name: String) -> Set<MachineTrouble> {
+        Set((known[name] ?? [:]).values.map(\.trouble))
+    }
+
     func forget(_ name: String) {
         known[name] = nil
         signedOutAt[name] = nil
