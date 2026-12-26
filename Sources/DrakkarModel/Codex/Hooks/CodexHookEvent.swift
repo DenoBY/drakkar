@@ -45,6 +45,7 @@ package struct CodexHookEvent: Sendable, Hashable {
     package var status: String?
     /// Why a model request failed, in words for the user.
     package var error: String?
+    package var contextTokens: Int?
     /// When the hook came; the decoder leaves it `nil`.
     package var receivedAt: Date?
 
@@ -79,6 +80,9 @@ package struct CodexHookEvent: Sendable, Hashable {
         lastAssistantMessage = raw.fields["last_assistant_message"]
         status = raw.fields["status"]
         error = raw.fields["error"]
+        // A review runs in a thread of its own and is no subagent by its fields.
+        let isOwnRequest = raw.fields["kind"] == "sampling" && raw.fields["thread_id"] == sessionID
+        contextTokens = isOwnRequest && status == "completed" ? raw.requestTokens : nil
     }
 
     private struct Raw: Decodable {
@@ -87,6 +91,7 @@ package struct CodexHookEvent: Sendable, Hashable {
         /// `tool_input.command`: a shell command or the text of a patch.
         var toolCommand: String?
         var questions: [String] = []
+        var requestTokens: Int?
 
         init(from decoder: any Decoder) throws {
             let input = try decoder.container(keyedBy: AnyKey.self)
@@ -95,6 +100,8 @@ package struct CodexHookEvent: Sendable, Hashable {
             }
             let tool = try? input.nestedContainer(keyedBy: AnyKey.self, forKey: AnyKey("tool_input"))
             toolCommand = tool?.lenient(String.self, "command")
+            let tokens = try? input.nestedContainer(keyedBy: AnyKey.self, forKey: AnyKey("token_usage"))
+            requestTokens = tokens?.lenient(Int.self, "total_tokens")
             let asked = tool?.lenient([JSONValue].self, "questions") ?? []
             questions = asked.compactMap { $0["title"]?.stringValue ?? $0["question"]?.stringValue }
         }

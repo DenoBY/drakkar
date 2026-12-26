@@ -103,7 +103,11 @@ struct CodexLiveSource: Sendable {
             }
         }
         try await take([.ask(.initialize)])
-        while let text = try await wire.next() {
+        for try await incoming in incoming(over: wire) {
+            guard case .message(let text) = incoming else {
+                try await take(follower.takeToldContext())
+                continue
+            }
             guard let message = try? JSONDecoder().decode(JSONValue.self, from: Data(text.utf8)) else { continue }
             if let method = message["method"]?.stringValue {
                 guard message["id"] == nil else { continue }
@@ -123,10 +127,40 @@ struct CodexLiveSource: Sendable {
         }
     }
 
+    private enum Incoming {
+        case message(String)
+        case contextChanged
+    }
+
+    private func incoming(over wire: CodexWebSocketWire) -> AsyncThrowingStream<Incoming, any Error> {
+        AsyncThrowingStream { continuation in
+            let reading = Task {
+                do {
+                    while let text = try await wire.next() { continuation.yield(.message(text)) }
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+            let hearing = Task {
+                for await _ in told.contextChanges(ofPane: pane) { continuation.yield(.contextChanged) }
+            }
+            continuation.onTermination = { _ in
+                reading.cancel()
+                hearing.cancel()
+            }
+        }
+    }
+
     private var tab: CodexTabFollower.Tab {
-        CodexTabFollower.Tab(
+        let project = lines(of: .project)
+        let folder = project.first ?? ""
+        return CodexTabFollower.Tab(
             processID: lines(of: .process).first.flatMap { Int32($0) } ?? 0,
-            skills: lines(of: .skills),
+            flowSkills: lines(of: .skills),
+            folder: folder,
+            projectSkills: folder.isEmpty
+                ? nil : CodexProjectSkills(ofProject: folder, isTrusted: project.last == CodexScripts.trusted),
             hooks: lines(of: .hooks).first.flatMap { Int($0) } ?? 0,
             options: lines(of: .options),
             refusals: CodexFlowRefusals.read(text(of: .refused))

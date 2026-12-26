@@ -11,6 +11,10 @@ struct CodexServerOptions: Sendable, Hashable {
     static let hookSeconds = 15
     /// The most Codex gives the hooks of an ending, with a warning in its window for more; it gives one second unasked.
     private static let endingSeconds = 3
+    /// Codex cuts the answer of a hook at 10 000 bytes; `additionalContextLimit=0` turns that off.
+    private static let contextEvents: Set<String> = ["SessionStart", "UserPromptSubmit", "SubagentStart"]
+    /// About a quarter of a usual window; Codex itself stops at 32 KB, and tells in its window what it cut.
+    static let projectDocumentBytes = 256 * 1024
     private static let endings: Set<String> = ["SessionEnd", "Interrupt"]
 
     var hookCommand: String
@@ -20,7 +24,9 @@ struct CodexServerOptions: Sendable, Hashable {
     var hookRows: [String] {
         Self.events.map { event in
             let seconds = Self.endings.contains(event) ? Self.endingSeconds : Self.hookSeconds
-            let handler = #"type="command",command=\#(CodexConfig.text(hookCommand)),timeout=\#(seconds)"#
+            let handler =
+                #"type="command",command=\#(CodexConfig.text(hookCommand)),timeout=\#(seconds)"#
+                + (Self.contextEvents.contains(event) ? ",additionalContextLimit=0" : "")
             return "\(event)\t{hooks=[{\(handler)}]}"
         }
     }

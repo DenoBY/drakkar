@@ -41,17 +41,18 @@ struct CodexAgentTests {
         #expect(!command.arguments.contains { $0.contains("t0k") })
     }
 
-    @Test("A tab gets the folder of its flow, a clean start none")
+    @Test("A tab gets the folder of its flow and its own for the project's skills, a clean start only its own")
     func flow() throws {
-        let regular = try CodexAgent().command(for: request(.new(), .regular, flows: ["/flows/one/"]))
-        #expect(regular.arguments[1...2] == ["/flows/one", "/flows/one/skills"])
+        var tab = request(.new(), .regular, flows: ["/flows/one/"])
+        tab.folder = "/shop"
+        #expect(try CodexAgent().command(for: tab).arguments[1...2] == ["/flows/one", "/shop"])
         let clean = try CodexAgent().command(
             for: request(.new(), .clean(permissionMode: .manual), flows: ["/flows/one"])
         )
         #expect(clean.arguments[1].isEmpty && clean.arguments[2].isEmpty)
         var scratch = request(.new(), .clean(permissionMode: .manual), flows: ["/flows/one"])
         scratch.folder = "/notes"
-        #expect(try CodexAgent().command(for: scratch).arguments[2] == "/notes/.claude/skills")
+        #expect(try CodexAgent().command(for: scratch).arguments[1...2] == ["", "/notes"])
     }
 
     @Test(

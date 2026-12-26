@@ -25,8 +25,8 @@ enum CodexScripts {
         """
     }
 
-    /// Runs one Codex tab: `tab <codex> <socket> <flow> <skills> [server options…] -- [window's words…]`, the two folders
-    /// empty for none.
+    /// Runs one Codex tab: `tab <codex> <socket> <flow> <project> [server options…] -- [window's words…]`: the folder of the
+    /// flow and the one whose `.claude/skills` the tab gets, empty for none.
     ///
     /// The server lives as long as the tab, whichever way it ends: a process of its own watches both, as the window
     /// outlives a closed terminal and a server that died.
@@ -39,7 +39,7 @@ enum CodexScripts {
             #!/bin/bash
             # Written by Drakkar on every launch; do not edit. Runs the Codex of one Drakkar tab: its server, with
             # Drakkar's hooks and tools, and its window. Your ~/.codex/config.toml stays as it is.
-            program=$1 socket=$2 flow=$3 skills=$4
+            program=$1 socket=$2 flow=$3 project=$4
             shift 4
             own=()
             while [ $# -gt 0 ] && [ "$1" != -- ]; do own+=("$1"); shift; done
@@ -99,7 +99,9 @@ enum CodexScripts {
             echo "$server" >"$record.pid"
             printf '%s' "$program" >"$record.program"
             printf '%s' "$count" >"$record.hooks"
-            if [ -d "$skills" ]; then printf '%s\\n' "$skills" >"$record.skills"; fi
+            skills=$flow/\(FlowPlace.Kind.skill.folder)
+            if [ -n "$flow" ] && [ -d "$skills" ]; then printf '%s\\n' "$skills" >"$record.skills"; fi
+            if [ -n "$project" ]; then printf '%s\\n%s\\n' "$project" "$level" >"$record.project"; fi
             if [ ${#own[@]} -gt 0 ]; then printf '%s\\n' "${own[@]}" >"$record.options"; fi
             # Once this tab is gone, the next one of the pane may already have its own records there.
             is_current() { [ "$(cat "$record.pid" 2>/dev/null)" = "$server" ]; }
@@ -195,7 +197,9 @@ enum CodexScripts {
                   rest = substr($0, at + length(keys[i]))
                   level = rest ~ /^trusted"/ ? "trusted" : rest ~ /^untrusted"/ ? "untrusted" : ""
                 }
-                $0 = "{\"id\":3,\"result\":{" kept "\"trust\":\"" level "\"}}"
+                # Told among the origins of settings, which leave out the defaults.
+                own_limit = /"project_doc_max_bytes":\{/ ? "true" : "false"
+                $0 = "{\"id\":3,\"result\":{" kept "\"ownDocumentLimit\":" own_limit ",\"trust\":\"" level "\"}}"
               }
               { print; fflush() }'
             }
@@ -318,6 +322,9 @@ enum CodexScripts {
                 fi
                 ;;
             esac
+            if answer 3 | grep -q '"ownDocumentLimit":false'; then
+              added+=(-c project_doc_max_bytes=\#(CodexServerOptions.projectDocumentBytes))
+            fi
             if answer 4 | grep -q '"name":"\#(questionWindow)"'; then
               added+=(-c features.\#(questionWindow)=true)
               # Else Codex warns of it in every tab; of what the user turned on it goes on warning.
@@ -443,6 +450,7 @@ enum CodexScripts {
         fi
         """#
 
+    static let trusted = "trusted"
     static let trustTitle = "Trust this folder?"
 
     private static let searchSeconds = 15

@@ -17,10 +17,13 @@ struct CodexShim: Sendable, Hashable {
 
     /// The commands of `codex` that open no conversation of this pane.
     static let subcommands = [
-        "agents", "exec", "e", "review", "login", "logout", "mcp", "plugin", "mcp-server", "app-server",
-        "remote-control", "app", "completion", "update", "doctor", "sandbox", "debug", "apply", "a", "queue", "archive",
-        "delete", "migrate-rollouts", "migrate-nfs-db", "unarchive", "exec-server", "features", "cloud", "help",
+        "agents", "exec", "e", "review", "login", "logout", "mcp", "plugin", "app-server", "remote-control", "app",
+        "completion", "update", "doctor", "sandbox", "debug", "execpolicy", "queue", "archive", "delete",
+        "migrate-rollouts", "migrate-nfs-db", "unarchive", "exec-server", "features", "git-credential", "tcp-tunnel",
+        "responses-api-proxy", "help",
     ]
+
+    static let conversationCommands = ["resume", "fork"]
 
     func script(address: HookAddress) -> String {
         let quote = ShellQuote.word
@@ -82,7 +85,7 @@ struct CodexShim: Sendable, Hashable {
             # The folder the link leads to now: the link moves on when the flow changes.
             flow=$(cd -P "${\(CodexVariables.flowPlugins):-/nonexistent}/\(FlowPluginLayout.pluginName)" 2>/dev/null && pwd -P)
             socket=\(sockets)$(printf '%s' "$\(shell.paneID)" | tr 'A-Z' 'a-z' | tr -cd 'a-z0-9' | cut -c1-16).sock
-            set -- \(quote(files.tab.path(percentEncoded: false))) "$real" "$socket" "$flow" "${flow:+$flow/\(FlowPlace.Kind.skill.folder)}" "${server[@]}" -- "${window[@]}"
+            set -- \(quote(files.tab.path(percentEncoded: false))) "$real" "$socket" "$flow" "$PWD" "${server[@]}" -- "${window[@]}"
             \(ShellShim.startWithSecrets)
 
             """

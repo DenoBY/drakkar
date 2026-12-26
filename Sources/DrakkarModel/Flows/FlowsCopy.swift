@@ -99,7 +99,7 @@ package struct FlowsCopy: Sendable, Hashable, Codable {
 
     /// The Always rules an agent gets in a project that names `assigned` (``running(assigned:)``), for a starting
     /// session of `agent` that takes `limit` characters; `nil` when no line of its runs there.
-    package func rulesContext(assigned: String?, agent: AgentKind, limit: Int) -> FlowRulesContext? {
+    package func rulesContext(assigned: String?, agent: AgentKind, limit: Int?) -> FlowRulesContext? {
         running(assigned: assigned).flatMap { FlowRulesContext(flow: $0, agent: agent, limit: limit) }
     }
 

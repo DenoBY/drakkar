@@ -30,6 +30,9 @@ ROLE_KEYS = {"name", "description", "developer_instructions", "model", "model_re
 HANDLER_TYPES = ("command", "mcp_tool", "prompt", "agent")
 PROMPT = "› "
 ESC = "\x1b"
+CONTEXT_WINDOW = 258400
+REQUEST_TOKENS = 30000
+COMPACTED_TOKENS = 20000
 HIGH_DEMAND = "We’re currently experiencing high demand, which may cause temporary errors."
 USAGE_LIMIT = "You’ve hit your usage limit. Try again later."
 
@@ -365,9 +368,12 @@ class Server:
                     if "=" not in file.read():
                         raise Refused(-32603, "failed to read configuration layers")
             roots = self.settings.get("sandbox_workspace_write.writable_roots", [])
+            limit = self.users_document_limit()
+            origins = {} if limit is None else {"project_doc_max_bytes": {"name": {"type": "user"}, "version": "1"}}
             return {"config": {"projects": {folder: {"trust_level": level} for folder, level in self.trust.items()},
                                "mcp_servers": {"own": {"env": {"KEY": "users-own-key"}}},
-                               "sandbox_workspace_write": {"writable_roots": roots}}, "origins": {}, "layers": None}
+                               "sandbox_workspace_write": {"writable_roots": roots},
+                               "project_doc_max_bytes": limit or 32768}, "origins": origins, "layers": None}
         if method == "config/value/write":
             key = re.fullmatch(r'projects\.("(?:[^"\\]|\\.)*")\.trust_level', params["keyPath"])
             told = dict(self.trust, **{json.loads(key.group(1)): params["value"]})
@@ -420,6 +426,8 @@ class Server:
         if method == "skills/extraRoots/set":
             self.extra_roots = list(params.get("extraRoots") or [])
             return {}
+        if method == "skills/list":
+            return {"data": [{"cwd": cwd, "skills": self.skills(cwd), "errors": []} for cwd in params["cwds"]]}
         if method == "account/read":
             return {"account": account(), "requiresOpenaiAuth": True}
         if method == "account/rateLimits/read":
@@ -452,6 +460,28 @@ class Server:
             session.enqueue(params["text"])
             return {"id": str(uuid.uuid4())}
         raise Refused(-32601, "Method not found: %s" % method)
+
+    def users_document_limit(self):
+        path = os.path.join(self.home, "config.toml")
+        if not self.keeps or not os.path.exists(path):
+            return None
+        with open(path, encoding="utf-8") as file:
+            found = re.search(r"^project_doc_max_bytes *= *(\d+)", file.read(), re.M)
+        return int(found.group(1)) if found else None
+
+    def skills(self, cwd):
+        """Those of the given folders and of the project's own `.agents/skills`, each file once."""
+        found = {}
+        for root in self.extra_roots + [os.path.join(cwd, ".agents", "skills")]:
+            for folder, folders, files in os.walk(os.path.realpath(root), followlinks=True):
+                folders[:] = [name for name in folders if not name.startswith(".")]
+                if "SKILL.md" in files:
+                    path = os.path.realpath(os.path.join(folder, "SKILL.md"))
+                    with open(path, encoding="utf-8") as file:
+                        name = re.search(r"^name: *(.+)$", file.read(), re.M)
+                    found[path] = {"name": name.group(1) if name else os.path.basename(folder), "path": path,
+                                   "description": "", "scope": "user", "enabled": True, "pluginId": None}
+        return list(found.values())
 
     def trust_file(self):
         return os.path.join(self.home, "fake-trust.json")
@@ -633,6 +663,7 @@ class Session:
         self.changed = threading.Condition()
         self.turn = None
         self.child = None
+        self.context_tokens = 0
         self.source = "startup"
         if params.get("resume"):
             self.source = "resume"
@@ -813,6 +844,7 @@ class Session:
             self.server.sessions[self.thread["id"]] = self
             self.source = source
             self.is_titled = False
+            self.context_tokens = 0
             self.client.send({"method": "fake/thread", "params": {"threadId": self.thread["id"]}})
             self.announce()
 
@@ -834,9 +866,16 @@ class Session:
             self.thread["preview"] = self.thread["preview"] or text
             self.thread["turns"].append({"id": self.turn, "status": "inProgress", "items": [], "itemsView": "full",
                                          "error": None, "startedAt": int(time.time()), "completedAt": None})
+            self.server.keep(self.thread)
         self.note("userMessage", content=[{"type": "text", "text": text, "text_elements": []}])
         self.title()
-        if text == "work":
+        if text == "compact":
+            self.context_tokens = COMPACTED_TOKENS
+            self.write_context()
+            self.end_turn("completed")
+            self.server.set_status(self.thread, "idle")
+            self.print("Compacted.\n")
+        elif text == "work":
             self.print("Working.\n")
             self.wait_for("done")
             self.finish("Done.")
@@ -870,12 +909,30 @@ class Session:
         while True:
             self.print(text + "\n")
             self.note("agentMessage", text=text, phase="final_answer")
+            self.context_tokens += REQUEST_TOKENS
+            self.hook("PostModelRequest", kind="sampling", request_id=str(uuid.uuid4()), attempt_number=1,
+                      thread_id=self.thread["id"], status="completed", error=None, response_id="r1",
+                      token_usage={"input_tokens": self.context_tokens - 100, "cached_input_tokens": 0,
+                                   "cache_write_input_tokens": 0, "output_tokens": 100, "reasoning_output_tokens": 0,
+                                   "total_tokens": self.context_tokens})
+            self.write_context()
             reason = self.hook("Stop", stop_hook_active=is_again, last_assistant_message=text).refusal
             if not reason:
                 break
             text, is_again = "Fake codex: " + reason, True
         self.end_turn("completed")
         self.server.set_status(self.thread, "idle")
+
+    def write_context(self):
+        """Writes what Codex does after a request: the last one beside the sum of the session's."""
+        path = self.thread["path"]
+        if not os.path.exists(path):
+            return
+        event = {"type": "token_count", "info": {"total_token_usage": {"total_tokens": 10 * self.context_tokens},
+                                                 "last_token_usage": {"total_tokens": self.context_tokens},
+                                                 "model_context_window": CONTEXT_WINDOW}}
+        with open(path, "a", encoding="utf-8") as file:
+            file.write(compact({"timestamp": "", "type": "event_msg", "payload": event}) + "\n")
 
     def fail(self, error):
         self.hook("PostModelRequest", kind="sampling", request_id=str(uuid.uuid4()), attempt_number=1,

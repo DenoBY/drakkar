@@ -11,10 +11,12 @@ final class CodexTold: Sendable {
         var failure: String?
         var subagents: Set<String> = []
         var model: String?
+        var contextTokens: Int?
         var handed: Set<String> = []
     }
 
     private let sessions = Mutex<[String: Session]>([:])
+    private let listeners = Mutex<[String: AsyncStream<Void>.Continuation]>([:])
 
     func note(_ event: CodexHookEvent) {
         sessions.withLock { sessions in
@@ -24,6 +26,19 @@ final class CodexTold: Sendable {
                 Self.note(event, in: &sessions[event.sessionID, default: Session()])
             }
         }
+        guard event.contextTokens != nil, let pane = event.agentID else { return }
+        _ = listeners.withLock { $0[pane]?.yield() }
+    }
+
+    /// For one listener of a pane at a time: a new one ends the stream of the last.
+    func contextChanges(ofPane pane: String) -> AsyncStream<Void> {
+        let (changes, listener) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        listeners.withLock { $0.updateValue(listener, forKey: pane) }?.finish()
+        return changes
+    }
+
+    func contextTokens(ofSession session: String) -> Int? {
+        sessions.withLock { $0[session]?.contextTokens }
     }
 
     /// What the thread last asked leave for, until it goes on; Codex may not have put it to the user.
@@ -82,6 +97,7 @@ final class CodexTold: Sendable {
 
     private static func noteMain(_ event: CodexHookEvent, in session: inout Session) {
         if let model = event.model { session.model = model }
+        if let tokens = event.contextTokens { session.contextTokens = tokens }
         switch event.name {
         case .preToolUse where event.toolName == CodexTools.questionPastTurn: session.question = event.ask
         case .userPromptSubmit, .interrupt: session.question = nil

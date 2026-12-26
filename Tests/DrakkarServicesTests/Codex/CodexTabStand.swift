@@ -18,7 +18,7 @@ final class CodexTabStand: Sendable {
     let pane: String
     let sockets: CodexSockets
 
-    init(proxy: [String: String] = [:], refusingEdits reason: String? = nil) async throws {
+    init(proxy: [String: String] = [:], refusingEdits reason: String? = nil, rules: String = "Rule") async throws {
         let pane = UUID().uuidString
         self.pane = pane
         folder = try TempFolder()
@@ -43,7 +43,7 @@ final class CodexTabStand: Sendable {
         if let reason {
             receiver.editAnswers.withLock { $0[pane] = Data(CodexHookReader.editRefusal(reason)) }
         }
-        receiver.contextAnswers.withLock { $0[pane] = Data(CodexHookReader.contextOutput("Rule", at: .sessionStart)) }
+        receiver.contextAnswers.withLock { $0[pane] = Data(CodexHookReader.contextOutput(rules, at: .sessionStart)) }
         server = LocalHookServer(receiver: receiver, token: "t0k")
         let endpoint = try await server.start()
         let files = try CodexAgentSupport.write(
@@ -82,19 +82,23 @@ final class CodexTabStand: Sendable {
         in directory: URL? = nil,
         asksTrust: Bool = false,
         environment: [String: String] = [:],
-        inTerminal: Bool = false
+        inTerminal: Bool = false,
+        program: URL? = nil
     ) async throws -> CodexTabRun {
-        let program = URL(filePath: #filePath).deletingLastPathComponent()
+        let fake = URL(filePath: #filePath).deletingLastPathComponent()
             .appending(path: "../../../Scripts/fake-codex.sh").standardizedFileURL
         var launch = try await launcher.launch(
             start,
-            program: program,
+            program: program ?? fake,
             agentID: pane,
             in: AgentLaunchPlace(directory: directory ?? folder.url, flowFolders: flows, asksTrust: asksTrust)
         )
         launch.environment.merge(environment) { _, given in given }
         if inTerminal {
-            launch.arguments = ["-q", "/dev/null", launch.executable.path(percentEncoded: false)] + launch.arguments
+            // `script` gives its terminal the size of its own input, which is a pipe here.
+            launch.arguments =
+                ["-q", "/dev/null", "/bin/sh", "-c", #"stty rows 40 cols 120; exec "$@""#, "sh"]
+                + [launch.executable.path(percentEncoded: false)] + launch.arguments
             launch.executable = URL(filePath: "/usr/bin/script")
         }
         let address = try #require(launch.liveSourceAddress)

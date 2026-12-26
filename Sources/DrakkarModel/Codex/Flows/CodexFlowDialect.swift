@@ -15,7 +15,8 @@
 package struct CodexFlowDialect: FlowDialect {
     package init() {}
 
-    package var rulesLimit: Int { 10_000 }
+    /// Drakkar's hooks turn off the limit Codex has for the text of a hook.
+    package var rulesLimit: Int? { nil }
     package var reservedNames: [String] { [] }
     package var subagentFileExtension: String { "toml" }
 
@@ -74,8 +75,8 @@ package struct CodexFlowDialect: FlowDialect {
     package func runs(of line: FlowLine) -> [String] {
         switch (line.kind, line.agent) {
         case (.subagent, .codex): [CodexRunningFiles.subagent(line)]
-        case (.skill, nil): CodexRunningFiles.skillSettings(line)
-        case (.skill, .codex): CodexRunningFiles.header(line) + CodexRunningFiles.skillSettings(line)
+        case (.skill, nil): CodexRunningFiles.skillSettings(line.files)
+        case (.skill, .codex): CodexRunningFiles.header(line) + CodexRunningFiles.skillSettings(line.files)
         default: []
         }
     }
