@@ -21,19 +21,26 @@ package struct CodexModelProvider: Sendable, Hashable {
         return id == "gcp" ? ["GOOGLE_APPLICATION_CREDENTIALS"] : []
     }
 
+    package static let addressKeys = ["openai_base_url", "chatgpt_base_url"]
+
     package let model: String?
     package private(set) var variables: [String: String] = [:]
     package private(set) var hiddenVariables: [String]
     package private(set) var tokenScript: String?
-    private let id: String
+    private let id: String?
+    private var addresses: [String: String] = [:]
     private var settings: [String: JSONValue] = [:]
 
     package init?(config: JSONValue, environment: [String: String]) throws(AgentHeadlessRefusal) {
-        guard let id = Self.chosen(in: config) else { return nil }
-        self.id = id
+        id = Self.chosen(in: config)
         model = config["model"]?.stringValue
         hiddenVariables = Self.variables(namedIn: config)
         for name in hiddenVariables { variables[name] = environment[name] }
+        try takeAddresses(from: config)
+        guard let id else {
+            if addresses.isEmpty { return nil }
+            return
+        }
         let table = Self.table(of: id, in: config)
         for (field, value) in table.sorted(by: { $0.key < $1.key }) { try take(field, value) }
         if let headers = table["http_headers"]?.objectValue { try takeHeaders(headers) }
@@ -52,8 +59,13 @@ package struct CodexModelProvider: Sendable, Hashable {
         return named + signInVariables(ofBuiltIn: id)
     }
 
+    package var hasOwnAddress: Bool { id != nil || addresses["openai_base_url"] != nil }
+
     package var options: [String] {
-        let chosen = CodexConfig.option("model_provider", CodexConfig.text(id))
+        let addressed = addresses.sorted { $0.key < $1.key }
+            .flatMap { CodexConfig.option($0.key, CodexConfig.text($0.value)) }
+        guard let id else { return addressed }
+        let chosen = addressed + CodexConfig.option("model_provider", CodexConfig.text(id))
         guard !settings.isEmpty else { return chosen }
         return chosen
             + CodexConfig.option("model_providers", "{\(CodexConfig.text(id))=\(CodexConfig.value(.object(settings)))}")
@@ -71,6 +83,15 @@ package struct CodexModelProvider: Sendable, Hashable {
 
     private static func table(of id: String, in config: JSONValue) -> [String: JSONValue] {
         (config["model_providers"]?[id]?.objectValue ?? [:]).filter { !$0.value.isNull }
+    }
+
+    private mutating func takeAddresses(from config: JSONValue) throws(AgentHeadlessRefusal) {
+        let onlyForBuiltIn = "openai_base_url"
+        for key in Self.addressKeys where key != onlyForBuiltIn || id == nil {
+            guard let url = config[key]?.stringValue, !url.isEmpty else { continue }
+            guard !Self.holdsSecret(url: url) else { throw secret(in: key) }
+            addresses[key] = url
+        }
     }
 
     private mutating func take(_ field: String, _ value: JSONValue) throws(AgentHeadlessRefusal) {
@@ -104,7 +125,7 @@ package struct CodexModelProvider: Sendable, Hashable {
     /// Codex lets a header from a variable win over the same one written out, unless that variable is empty.
     private mutating func takeHeaders(_ written: [String: JSONValue]) throws(AgentHeadlessRefusal) {
         guard !written.isEmpty else { return }
-        guard !Self.bedrock.contains(id) else { throw notCarried("http_headers") }
+        guard !Self.bedrock.contains(id ?? "") else { throw notCarried("http_headers") }
         var named = settings["env_http_headers"]?.objectValue ?? [:]
         for (index, header) in written.sorted(by: { $0.key < $1.key }).enumerated() {
             guard let value = header.value.stringValue else { continue }
@@ -147,9 +168,9 @@ package struct CodexModelProvider: Sendable, Hashable {
         AgentHeadlessRefusal(
             cause: .unusableValue,
             description:
-                "Your Codex model provider \(id) keeps a secret in \(place). Without a terminal Codex takes it "
-                + "only on its command line, where other programs could read it, so Drakkar didn't start it. Move the "
-                + "secret to env_key or env_http_headers in ~/.codex/config.toml, or use a Codex tab."
+                "Your Codex model provider \(id ?? Self.builtIn) keeps a secret in \(place). Without a terminal Codex takes it "
+                + "only on its command line, where other programs could read it, so Drakkar didn't start it. Use a "
+                + "Codex tab, or a provider in ~/.codex/config.toml with the secret in env_key or env_http_headers."
         )
     }
 
@@ -157,7 +178,7 @@ package struct CodexModelProvider: Sendable, Hashable {
         AgentHeadlessRefusal(
             cause: .unusableValue,
             description:
-                "Your Codex model provider \(id) uses \(place), which Drakkar can't pass on to Codex without a "
+                "Your Codex model provider \(id ?? Self.builtIn) uses \(place), which Drakkar can't pass on to Codex without a "
                 + "terminal yet. Use a Codex tab, or choose another provider in ~/.codex/config.toml."
         )
     }

@@ -39,6 +39,35 @@ struct CodexModelProviderTests {
         #expect(provider.hiddenVariables == ["AZURE_KEY"] && provider.tokenScript == nil)
     }
 
+    private static func addressed(_ text: String) throws -> CodexModelProvider? {
+        try CodexModelProvider(
+            config: try JSONDecoder().decode(JSONValue.self, from: Data(text.utf8)),
+            environment: [:]
+        )
+    }
+
+    @Test("An address in place of OpenAI's goes on without a provider, and only where Codex uses it")
+    func address() throws {
+        let work = try #require(try Self.addressed(#"{"model":"own","openai_base_url":"https://work/v1"}"#))
+        #expect(work.options == ["-c", #"openai_base_url="https://work/v1""#])
+        #expect(work.model == "own" && work.hasOwnAddress && work.hiddenVariables.isEmpty)
+        let backend = try Self.addressed(#"{"model_provider":"openai","chatgpt_base_url":"https://work/api/"}"#)
+        #expect(
+            backend?.options == ["-c", #"chatgpt_base_url="https://work/api/""#] && backend?.hasOwnAddress == false
+        )
+        let unused = try Self.addressed(#"{"model_provider":"ollama","openai_base_url":"https://me:hush@work"}"#)
+        #expect(unused?.options == ["-c", #"model_provider="ollama""#])
+        #expect(try Self.addressed(#"{"model":"own","openai_base_url":""}"#) == nil)
+        for key in CodexModelProvider.addressKeys {
+            let refusal = #expect(throws: AgentHeadlessRefusal.self) {
+                try Self.addressed(#"{"\#(key)":"https://work/v1?key=hush"}"#)
+            }
+            #expect(refusal?.description.contains(" \(key)") == true && refusal?.description.contains("hush") == false)
+            #expect(CodexUserConfig.mayChooseProvider(toml: "\(key) = \"https://work\""))
+        }
+        #expect(!CodexUserConfig.mayChooseProvider(toml: "model = \"own\""))
+    }
+
     @Test("A provider built into Codex goes by its name, with the sign-in a run is not given")
     func builtIn() throws {
         #expect(try Self.provider("{}", id: "ollama")?.options == ["-c", #"model_provider="ollama""#])

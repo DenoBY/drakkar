@@ -153,6 +153,22 @@ struct LiveCodexFrameTests {
             return (try JSONDecoder().decode([String].self, from: outputs), result)
         }
 
+        mutating func startBareCodexRecordingItsWords(settings: String) throws -> URL {
+            let config = temp.url.appending(path: "home/.codex/config.toml")
+            let planted = try String(contentsOf: config, encoding: .utf8)
+            try temp.write(
+                planted.replacing("[mcp_servers", with: settings + "\n[mcp_servers"),
+                to: "home/.codex/config.toml"
+            )
+            let codex = try #require(ProcessInfo.processInfo.environment["DRAKKAR_LIVE_CODEX"])
+            let words = temp.url.appending(path: "words")
+            program = try temp.writeProgram(
+                "#!/bin/sh\nprintf '%s\\n' \"$@\" >>'\(words.path(percentEncoded: false))'\nexec '\(codex)' \"$@\"\n",
+                to: "fake/codex"
+            )
+            return words
+        }
+
         var left: [String] {
             get throws {
                 try FileManager.default.contentsOfDirectory(atPath: outside.path(percentEncoded: false))
@@ -198,7 +214,6 @@ struct LiveCodexFrameTests {
     func ownProvider(signIn: String) async throws {
         var fixture = try await Fixture()
         defer { fixture.model.terminate() }
-        let config = fixture.temp.url.appending(path: "home/.codex/config.toml")
         let gate = """
             model = "gate-model"
             model_provider = "my gate"
@@ -209,19 +224,8 @@ struct LiveCodexFrameTests {
             http_headers = { X-Gate = "hush-header" }
             env_http_headers = { X-Team = "GATE_TEAM" }
             \(signIn)
-
             """
-        let planted = try String(contentsOf: config, encoding: .utf8)
-        try fixture.temp.write(
-            planted.replacing("[mcp_servers", with: gate + "[mcp_servers"),
-            to: "home/.codex/config.toml"
-        )
-        let codex = try #require(ProcessInfo.processInfo.environment["DRAKKAR_LIVE_CODEX"])
-        let said = fixture.temp.url.appending(path: "said")
-        fixture.program = try fixture.temp.writeProgram(
-            "#!/bin/sh\nprintf '%s\\n' \"$@\" >>'\(said.path(percentEncoded: false))'\nexec '\(codex)' \"$@\"\n",
-            to: "fake/codex"
-        )
+        let words = try fixture.startBareCodexRecordingItsWords(settings: gate)
         fixture.added = ["GATE_API_KEY": "hush-key", "GATE_TEAM": "hush-team"]
         let request = fixture.temp.url.appending(path: "request")
         var session = AskSession.new("")
@@ -235,7 +239,7 @@ struct LiveCodexFrameTests {
             try FileManager.default.removeItem(at: request)
             session = .resume(try #require(result.sessionID))
         }
-        #expect(!(try String(contentsOf: said, encoding: .utf8)).contains("hush"))
+        #expect(!(try String(contentsOf: words, encoding: .utf8)).contains("hush"))
 
         guard case .resume(let id) = session else { return }
         let program = CodexProgram(executable: fixture.program, environment: fixture.environment)
@@ -247,6 +251,27 @@ struct LiveCodexFrameTests {
         let resume = CodexQuestion(method: "thread/resume", parameters: ["threadId": .string(id)])
         let thread = try await tab.answer(to: resume, with: TestProcesses())
         #expect(thread["modelProvider"]?.stringValue == "my gate" && thread["model"]?.stringValue == "gate-model")
+    }
+
+    @Test("An address of the user's own in place of OpenAI's answers, a resumed question too")
+    func ownAddress() async throws {
+        var fixture = try await Fixture()
+        defer { fixture.model.terminate() }
+        let words = try fixture.startBareCodexRecordingItsWords(
+            settings: "model = \"gate-model\"\nopenai_base_url = \"http://127.0.0.1:\(fixture.port)/work/v1\""
+        )
+        fixture.added = ["CODEX_API_KEY": "hush-key"]
+        let request = fixture.temp.url.appending(path: "request")
+        var session = AskSession.new("")
+        for _ in ["first", "resumed"] {
+            let (outputs, result) = try await fixture.run(["env; echo end"], session: session)
+            #expect(!result.isError && outputs.first?.contains("hush") == false, "\(result)")
+            let received = try String(contentsOf: request, encoding: .utf8)
+            #expect(received.hasPrefix("/work/v1/responses\ngate-model\n") && received.contains("Bearer hush-key"))
+            try FileManager.default.removeItem(at: request)
+            session = .resume(try #require(result.sessionID))
+        }
+        #expect(!(try String(contentsOf: words, encoding: .utf8)).contains("hush"))
     }
 
     @Test("A question reads its copy and the user's skills, and nothing else of theirs; its session opens in a tab")

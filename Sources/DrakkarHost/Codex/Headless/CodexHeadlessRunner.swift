@@ -94,7 +94,7 @@ package struct CodexHeadlessRunner: AgentHeadlessRunning, AgentAskRunning {
         process.inheritsEnvironment = false
         process.stopsProcessGroup = true
         process.stop = request.stop
-        let reader = CodexRunReader(tellsReads: true, hasOwnProvider: provider != nil)
+        let reader = CodexRunReader(tellsReads: true, hasOwnProvider: provider?.hasOwnAddress == true)
         try await runs.follow(process, reader: reader, outputsStdout: false, emit: emit)
     }
 
@@ -144,7 +144,10 @@ package struct CodexHeadlessRunner: AgentHeadlessRunning, AgentAskRunning {
         process.inheritsEnvironment = false
         // The stdio servers go with it, whatever stops the run.
         process.stopsProcessGroup = true
-        let reader = CodexRunReader(servers: request.mcpServers.map(\.name), hasOwnProvider: provider != nil)
+        let reader = CodexRunReader(
+            servers: request.mcpServers.map(\.name),
+            hasOwnProvider: provider?.hasOwnAddress == true
+        )
         try await runs.follow(process, reader: reader, emit: emit)
     }
 
