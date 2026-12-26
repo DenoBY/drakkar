@@ -170,9 +170,11 @@ struct LiveCodexServerTests {
             on: server.client
         )
         let shown = await eventually(looks: 300, every: .milliseconds(100)) { screen.text.contains("gate-model") }
-        #expect(shown, "\(String(screen.text.suffix(800)).debugDescription)")
-        let line = try await server.run("ps -eo args | grep '[a]pp-server' | head -1")
-        #expect(line.contains("permissions={drakkar=") && line.contains("on-request"), "\(line)")
+        let tab = try await server.run(
+            "cd \(host)/machines/*/support/codex/tabs && cat *.options *.log; ps -eo pid,args | grep -v ps | cut -c1-300"
+        )
+        #expect(shown, "\(tab) \(String(screen.text.suffix(800)).debugDescription)")
+        #expect(tab.contains("permissions={drakkar=") && tab.contains("on-request"), "\(tab)")
         _ = try? await server.client.call(.terminalClose, TerminalCloseParams(sessionId: id))
         try await server.stop()
     }

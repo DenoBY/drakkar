@@ -182,31 +182,38 @@ enum CodexScripts {
                   }'
               )
             }
-            # The awk of Debian and Ubuntu, mawk, keeps what it reads until its buffer is full: the server's answers would
-            # come only with its end.
-            live_awk=(awk)
-            case $(awk -W version 2>&1 </dev/null) in mawk*) live_awk=(awk -W interactive) ;; esac
+            # The user's config holds keys of their servers: only the list and the answer about the folder are kept.
+            without_keys() {
+              TRUST_KEYS=$trust_keys awk '
+              /"id":3[,}]/ && !/"result":/ { $0 = "{\"id\":3,\"error\":{}}" }
+              /"id":3[,}]/ && /"result":/ {
+                kept = match($0, /"writable_roots":\[("([^"\\]|\\.)*",?)*\]/) ? substr($0, RSTART, RLENGTH) "," : ""
+                level = ""
+                n = split(ENVIRON["TRUST_KEYS"], keys, "\n")
+                for (i = 1; i <= n && level == ""; i++) {
+                  if (keys[i] == "" || !(at = index($0, keys[i]))) continue
+                  rest = substr($0, at + length(keys[i]))
+                  level = rest ~ /^trusted"/ ? "trusted" : rest ~ /^untrusted"/ ? "untrusted" : ""
+                }
+                $0 = "{\"id\":3,\"result\":{" kept "\"trust\":\"" level "\"}}"
+              }
+              { print; fflush() }'
+            }
+            # The awk of Debian and Ubuntu, mawk, holds what it reads until its buffer is full, and Ubuntu's a line longer
+            # than the buffer until the end even with `-W interactive`: there each answer has an awk of its own.
+            kept_answers() {
+              case $(awk -W version 2>&1 </dev/null) in
+                mawk*) while IFS= read -r reply; do printf '%s\n' "$reply" | without_keys; done ;;
+                *) without_keys ;;
+              esac
+            }
             # Asks a server with the options given the requests of `requests`, $1 of them; `told` is what it answers, `said`
             # its last words.
             converse() {
               replies=$1 told= said=
               shift
               asking=$(mktemp -d "${here}ask.XXXXXX") && mkfifo "$asking/in" || return 1
-              # The user's config holds keys of their servers: only the list and the answer about the folder are kept.
-              "$program" "$@" app-server <"$asking/in" 2>"$asking/err" > >(TRUST_KEYS=$trust_keys "${live_awk[@]}" '
-                /"id":3[,}]/ && !/"result":/ { $0 = "{\"id\":3,\"error\":{}}" }
-                /"id":3[,}]/ && /"result":/ {
-                  kept = match($0, /"writable_roots":\[("([^"\\]|\\.)*",?)*\]/) ? substr($0, RSTART, RLENGTH) "," : ""
-                  level = ""
-                  n = split(ENVIRON["TRUST_KEYS"], keys, "\n")
-                  for (i = 1; i <= n && level == ""; i++) {
-                    if (keys[i] == "" || !(at = index($0, keys[i]))) continue
-                    rest = substr($0, at + length(keys[i]))
-                    level = rest ~ /^trusted"/ ? "trusted" : rest ~ /^untrusted"/ ? "untrusted" : ""
-                  }
-                  $0 = "{\"id\":3,\"result\":{" kept "\"trust\":\"" level "\"}}"
-                }
-                { print; fflush() }' >"$asking/out") &
+              "$program" "$@" app-server <"$asking/in" 2>"$asking/err" > >(kept_answers >"$asking/out") &
               asked=$!
               # Open both ways, so a Codex that ended at once neither blocks nor kills this script.
               exec 4<>"$asking/in"
