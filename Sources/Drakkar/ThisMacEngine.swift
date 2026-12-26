@@ -22,13 +22,15 @@ enum ThisMacEngine {
             storage: ThisMacHost.storage(in: folder),
             adapters: HostAgentAdapters(
                 agents.map { kind, parts in
-                    parts.hostAdapter(path: { [settingsStore] in await settingsStore.load().agentPaths[kind] }) {
-                        [settingsStore] in
-                        await MacAgentProxy.proxy(
-                            settings: settingsStore.load(),
-                            keychain: environment.proxyKeychain.refusingDialogs()
-                        )
-                    }
+                    parts.hostAdapter(
+                        path: { await settingsStore.load().agentPaths[kind] },
+                        proxy: {
+                            await MacAgentProxy.proxy(
+                                settings: settingsStore.load(),
+                                keychain: environment.proxyKeychain.refusingDialogs()
+                            )
+                        }
+                    )
                 }
             ),
             home: environment.home,

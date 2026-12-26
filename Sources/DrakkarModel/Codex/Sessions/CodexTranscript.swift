@@ -5,7 +5,6 @@
 #endif
 
 package enum CodexTranscript {
-    /// - Parameter turns: The `turns` of a thread read whole. An item of an unknown kind is left out.
     package static func items(ofTurns turns: [JSONValue]) -> [TranscriptItem] {
         var items: [TranscriptItem] = []
         for (index, turn) in turns.enumerated() {
@@ -31,16 +30,28 @@ package enum CodexTranscript {
 
     private static func items(of item: JSONValue) -> [TranscriptItem] {
         guard let type = item["type"]?.stringValue, let id = item["id"]?.stringValue else { return [] }
+        return said(item, ofType: type, id: id) ?? work(item, ofType: type, id: id)
+    }
+
+    private static func said(_ item: JSONValue, ofType type: String, id: String) -> [TranscriptItem]? {
         switch type {
         case "userMessage": return prompt(item)
         case "agentMessage": return answer(item["text"])
         case "exitedReviewMode": return answer(item["review"])
         case "enteredReviewMode": return [.notice(text: "Review started", isError: false)]
         case "contextCompaction": return [.notice(text: "Conversation compacted", isError: false)]
-        case "commandExecution": return [.toolCall(command(item, id: id))]
-        case "fileChange": return changes(item, id: id)
         case "plan":
             return [call(id, "plan", argument: item["text"], in: item, title: "Proposed plan", role: .plan)]
+        case "imageGeneration":
+            return [.attachment(label: "[Generated image]")]
+        default: return nil
+        }
+    }
+
+    private static func work(_ item: JSONValue, ofType type: String, id: String) -> [TranscriptItem] {
+        switch type {
+        case "commandExecution": return [.toolCall(command(item, id: id))]
+        case "fileChange": return changes(item, id: id)
         case "mcpToolCall":
             let tool = item["tool"]?.stringValue ?? ""
             let title = MCPToolName(server: item["server"]?.stringValue ?? "", tool: tool).title
@@ -58,10 +69,7 @@ package enum CodexTranscript {
             return [call(id, "web_search", argument: item["query"], in: item, category: .search)]
         case "imageView":
             return [call(id, "view_image", argument: item["path"], in: item, category: .read)]
-        case "imageGeneration":
-            return [.attachment(label: "[Generated image]")]
-        default:
-            return []
+        default: return []
         }
     }
 

@@ -43,7 +43,7 @@ struct AgentContractTests {
         if let model = definition.newAutomationModel { #expect(definition.models.map(\.id).contains(model)) }
     }
 
-    @Test("It names an MCP tool by its server, and a tool it does not know by its own name", arguments: AgentUnderTest.all)
+    @Test("It names an MCP tool by its server, an unknown one by its name", arguments: AgentUnderTest.all)
     func toolTitles(agent: AgentUnderTest) throws {
         let definition = try adapter(of: agent, in: TempFolder()).agent
         #expect(definition.toolTitle("mcp__drakkar__backlog_add") == "drakkar › backlog_add")

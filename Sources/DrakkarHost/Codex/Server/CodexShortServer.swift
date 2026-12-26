@@ -158,6 +158,7 @@ private final class CodexStdioLink: Sendable {
         request.streamedInput = link.input
         request.stop = link.stop
         let events = processes.stream(request)
+        // swiftlint:disable:next unowned_task - reads one connection, which ends it
         Task { await link.read(events) }
         do throws(CodexQuestionError) {
             let hello = CodexQuestion(
@@ -192,6 +193,7 @@ private final class CodexStdioLink: Sendable {
                 return !state.hasEnded
             }
             guard isListening else { return continuation.resume(returning: .failure(.ended)) }
+            // swiftlint:disable:next unowned_task - writes one question of the connection
             Task {
                 await send([
                     "id": .number(Double(id)), "method": .string(question.method), "params": question.parameters,
@@ -203,6 +205,7 @@ private final class CodexStdioLink: Sendable {
     func close() {
         end()
         input.close()
+        // swiftlint:disable:next unowned_task - the closed connection's own timer
         Task {
             try? await Task.sleep(for: .seconds(2))
             stop.stop()

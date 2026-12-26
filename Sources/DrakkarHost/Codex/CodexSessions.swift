@@ -147,7 +147,7 @@ actor CodexThreads {
             }
             listed = threads
         } catch {
-            if error != .noProgram { log?.notice("Codex did not list its sessions", detail: error.sentence) }
+            if error != .noProgram { log?.error("Codex did not list its sessions", error: error) }
         }
         return listed
     }
@@ -161,7 +161,7 @@ actor CodexThreads {
             let answer = try await server.ask(.thread(id, withTurns: true))
             return CodexTranscript.items(ofTurns: answer["thread"]?["turns"]?.arrayValue ?? [])
         } catch {
-            throw .readFailed(path: path, reason: error.sentence)
+            throw .readFailed(path: path, reason: ErrorText.of(error))
         }
     }
 
@@ -174,7 +174,7 @@ actor CodexThreads {
         do throws(CodexQuestionError) {
             _ = try await server.ask(.rename(session.id, to: name))
         } catch {
-            throw .writeFailed(path: session.transcript.path(percentEncoded: false), reason: error.sentence)
+            throw .writeFailed(path: session.transcript.path(percentEncoded: false), reason: ErrorText.of(error))
         }
     }
 }
