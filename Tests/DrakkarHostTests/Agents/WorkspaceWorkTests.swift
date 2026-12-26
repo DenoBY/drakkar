@@ -166,11 +166,11 @@ struct WorkspaceWorkTests {
         )
         _ = count(&work, child(), ["creator": creator, "child": limited], at: 3)
         let turns = ["creator": creator, "child": limited]
-        #expect(work.pending(for: "creator", among: turns, waking: true).isEmpty)
+        #expect(work.pending(for: "creator", among: turns, waking: .claude).isEmpty)
         #expect(work.pending(for: "creator", among: turns) == ["/repo/ws-1"])
         var prompted = creator
         prompted.hold.userPromptedAt = now.addingTimeInterval(10)
-        #expect(work.pending(for: "creator", among: ["creator": prompted], waking: true) == ["/repo/ws-1"])
+        #expect(work.pending(for: "creator", among: ["creator": prompted], waking: .claude) == ["/repo/ws-1"])
     }
 
     @Test("A report goes to the agent on the session its child names, a starting one too, and outlives its child")

@@ -16,6 +16,7 @@ struct ChildPlan: Sendable {
     var branch: String
     var base = ""
     var backlogTask: Int?
+    var agent: AgentKind?
     /// Why its name is refused, `nil` when it goes on.
     var refusal: String?
 }
@@ -131,6 +132,34 @@ final class WorkspaceCreations {
         return made.answer
     }
 
+    private func taskRefusal(
+        of tasks: [WorkspaceTaskArguments],
+        in project: ToolProject,
+        askedBy agentID: String,
+        on engine: isolated some CreationsEngine
+    ) async -> String? {
+        if let refusal = await backlogRefusal(of: tasks, in: project, on: engine) { return refusal }
+        return await agentRefusal(of: tasks, askedBy: agentID, on: engine)
+    }
+
+    /// Why an agent `tasks` name cannot start on this server, `nil` when each can; the caller's own runs here.
+    func agentRefusal(
+        of tasks: [WorkspaceTaskArguments],
+        askedBy agentID: String,
+        on engine: isolated some CreationsEngine
+    ) async -> String? {
+        let named = Set(tasks.compactMap(\.agent)).subtracting([engine.followedAgent(of: agentID)])
+        for adapter in engine.adapters.all where named.contains(adapter.kind) {
+            guard let setup = adapter.setup, setup.program() != nil else {
+                return WorkspaceCreationWords.unavailable(adapter.agent, .notInstalled)
+            }
+            if await setup.isSignedIn() == false {
+                return WorkspaceCreationWords.unavailable(adapter.agent, .notSignedIn)
+            }
+        }
+        return nil
+    }
+
     /// Makes the children `tasks` ask for, once the call's checks pass.
     private func create(  // swiftlint:disable:this function_parameter_count
         _ tasks: [WorkspaceTaskArguments],
@@ -148,7 +177,9 @@ final class WorkspaceCreations {
             return refuse(WorkspaceCreationWords.projectSettingsNotTold(project.name))
         }
         guard let layout = project.layout else { return refuse(Self.notLaidOutForCreation(project)) }
-        if let refusal = await backlogRefusal(of: tasks, in: project, on: engine) { return refuse(refusal) }
+        if let refusal = await taskRefusal(of: tasks, in: project, askedBy: agentID, on: engine) {
+            return refuse(refusal)
+        }
         if project.rootProjects != nil {
             return await createGroups(
                 tasks,
@@ -427,7 +458,9 @@ final class WorkspaceCreations {
                     ChildWorkspaceNaming.readsMainCheckout(ref, mainBranch: project.main.branch, branches: taken.local)
                         ? mainBase : ref
                 }
-            return ChildPlan(task: task.task, name: name, branch: branch, base: base, backlogTask: task.backlogTask)
+            return ChildPlan(task: task.task, name: name, branch: branch, base: base, backlogTask: task.backlogTask,
+                agent: task.agent
+            )
         }
     }
 
@@ -647,7 +680,7 @@ final class WorkspaceCreations {
             ports: prepared.ports,
             markerID: markerID,
             task: plan.task,
-            agent: engine.followedAgent(of: creation.requester),
+            agent: plan.agent ?? engine.followedAgent(of: creation.requester),
             requester: creation.requester
         )
         await setUp(start, on: engine)

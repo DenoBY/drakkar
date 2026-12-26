@@ -64,11 +64,19 @@ protocol AgentWorkspaceApp: AgentToolsApp {
     var settings: Settings { get }
     var allStores: [ProjectStore] { get }
     var toolNotices: any AgentWorkspaceNotices { get }
+
+    func unavailable(_ kind: AgentKind) async -> AgentUnavailable?
 }
 
 extension AppStore: AgentWorkspaceApp {
     var allStores: [ProjectStore] { appWindows.allStores }
     var toolNotices: any AgentWorkspaceNotices { appNotices }
+
+    func unavailable(_ kind: AgentKind) async -> AgentUnavailable? {
+        guard case .found = await locateAgent(kind) else { return .notInstalled }
+        let isSignedIn = try? await serverPlaces.thisMacMoveAgent(kind)?.isSignedIn()
+        return isSignedIn == false ? .notSignedIn : nil
+    }
 }
 
 @MainActor

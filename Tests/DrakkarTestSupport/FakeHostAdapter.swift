@@ -3,24 +3,33 @@
     import DrakkarModel
     import DrakkarProtocol
     import Foundation
+    import Synchronization
 
     package struct FakeHostAdapter: HostAgentAdapter {
         package let agent: any AgentDefinition = FakeAgent()
         package let setup: (any HostAgentSetup)?
         private let live: AsyncStream<AgentLiveNews>?
         private let summaries: [SessionSummary]
+        private let inbox: FakeInbox?
 
         package init(
             setup: (any HostAgentSetup)? = nil,
             live: AsyncStream<AgentLiveNews>? = nil,
-            summaries: [SessionSummary] = []
+            summaries: [SessionSummary] = [],
+            inbox: FakeInbox? = nil
         ) {
+            self.inbox = inbox
             self.setup = setup
             self.live = live
             self.summaries = summaries
         }
 
         package func liveSource(over sessions: AgentSessions) -> AsyncStream<AgentLiveNews>? { live }
+
+        package func courier(to recipient: AgentRecipient) -> AgentCourier? {
+            guard let inbox else { return nil }
+            return { inbox.take($0, for: recipient.seat) }
+        }
 
         package var hookReader: any AgentHookReader.Type { FakeHookReader.self }
         package var alwaysWritable: [URL] { [] }
@@ -54,6 +63,25 @@
         ) throws(AgentFileFailure) -> (files: AgentLaunchFiles, leftOut: [AgentFileFailure]) {
             let hooks = folders.support.appending(path: "fake-hooks.json", directoryHint: .notDirectory)
             return (AgentLaunchFiles(hookURL: hookURL, token: token, settings: hooks, mcpConfig: nil), [])
+        }
+    }
+
+    /// The queue of Fake Agent's own server, which takes a text without a hook that waits for it.
+    package final class FakeInbox: Sendable {
+        private let state = Mutex<(texts: [String: [String]], refuses: Bool)>(([:], false))
+
+        package init() {}
+
+        package func refuse(_ refuses: Bool) { state.withLock { $0.refuses = refuses } }
+
+        package func texts(of pane: String) -> [String] { state.withLock { $0.texts[pane] ?? [] } }
+
+        func take(_ text: String, for seat: AgentSeat) -> Bool {
+            state.withLock { state in
+                guard !state.refuses else { return false }
+                state.texts[seat.pane, default: []].append(text)
+                return true
+            }
         }
     }
 

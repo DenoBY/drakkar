@@ -211,6 +211,15 @@ package struct TrashedBranchHolder: Sendable, Equatable {
 
 /// What `create_workspaces` tells the agent that asks, the same from the Mac's window and from a server's host.
 package enum WorkspaceCreationWords {
+    package static func unavailable(_ agent: any AgentDefinition, _ reason: AgentUnavailable) -> String {
+        let why =
+            switch reason {
+            case .notInstalled: "\(agent.productName) is not installed on this machine"
+            case .notSignedIn: "\(agent.productName) is not signed in on this machine (`\(agent.signInCommand)`)"
+            }
+        return "\(why), so no workspace was created. Tell the user, or omit agent to give the tasks to your own."
+    }
+
     /// Why no workspace is made: the user's Settings say agents may not create them.
     package static let creationOff = "Creating workspaces is turned off in Drakkar Settings."
 

@@ -37,6 +37,8 @@ package struct WorkspaceTaskArguments: Codable, Sendable, Hashable {
     package var projects: [Project]
     /// The number of the backlog task the workspace is for; `nil` for none.
     package var backlogTask: Int?
+    /// The agent that works on it; `nil` for the caller's own.
+    package var agent: AgentKind?
 
     package init(
         task: String,
@@ -44,7 +46,8 @@ package struct WorkspaceTaskArguments: Codable, Sendable, Hashable {
         type: String? = nil,
         base: Base = .parent,
         projects: [Project] = [],
-        backlogTask: Int? = nil
+        backlogTask: Int? = nil,
+        agent: AgentKind? = nil
     ) {
         self.task = task
         self.name = name
@@ -52,6 +55,7 @@ package struct WorkspaceTaskArguments: Codable, Sendable, Hashable {
         self.base = base
         self.projects = projects
         self.backlogTask = backlogTask
+        self.agent = agent
     }
 
     /// Reads the `tasks` of a `create_workspaces` call.
@@ -63,10 +67,12 @@ package struct WorkspaceTaskArguments: Codable, Sendable, Hashable {
     ///   - arguments: The call's `arguments` as the agent sent them.
     ///   - rootProjects: The names of the projects of a folder of several repositories, the root first when
     ///     it is one; `nil` in a single repository.
+    ///   - offered: The agents a task may name.
     /// - Returns: The tasks in order, or what is wrong with them.
     package static func parse(
         _ arguments: [String: JSONValue],
-        rootProjects: [String]? = nil
+        rootProjects: [String]? = nil,
+        offered: [AgentKind] = AgentKind.offered
     ) -> Result<[WorkspaceTaskArguments], ParseError> {
         guard let tasks = arguments["tasks"]?.arrayValue else {
             return .failure(ParseError("`tasks` must be an array with one object per task."))
@@ -74,7 +80,7 @@ package struct WorkspaceTaskArguments: Codable, Sendable, Hashable {
         guard !tasks.isEmpty else { return .failure(ParseError("`tasks` is empty: pass at least one task.")) }
         var parsed: [WorkspaceTaskArguments] = []
         for (index, entry) in tasks.enumerated() {
-            switch parse(entry, place: "tasks[\(index)]", rootProjects: rootProjects) {
+            switch parse(entry, place: "tasks[\(index)]", rootProjects: rootProjects, offered: offered) {
             case .success(let task): parsed.append(task)
             case .failure(let error): return .failure(error)
             }
@@ -85,7 +91,8 @@ package struct WorkspaceTaskArguments: Codable, Sendable, Hashable {
     private static func parse(
         _ entry: JSONValue,
         place: String,
-        rootProjects: [String]?
+        rootProjects: [String]?,
+        offered: [AgentKind]
     ) -> Result<WorkspaceTaskArguments, ParseError> {
         guard let object = entry.objectValue else { return .failure(ParseError("\(place) must be an object.")) }
         guard let task = text(object["task"]) else {
@@ -94,7 +101,7 @@ package struct WorkspaceTaskArguments: Codable, Sendable, Hashable {
         guard let name = text(object["name"]) else {
             return .failure(ParseError("\(place).name is required: a short kebab-case name such as login-form."))
         }
-        for key in ["type", "base"] {
+        for key in ["type", "base", "agent"] {
             if let value = object[key], value.stringValue == nil, !value.isNull {
                 return .failure(ParseError("\(place).\(key) must be a string."))
             }
@@ -104,12 +111,10 @@ package struct WorkspaceTaskArguments: Codable, Sendable, Hashable {
             return .failure(ParseError("\(place).base must be a branch or commit, not an option."))
         }
         let base = base(text(object["base"]))
-        var backlogTask: Int?
-        if let value = object["backlog_task"], !value.isNull {
-            guard let number = value.intValue, number > 0 else {
-                return .failure(ParseError("\(place).backlog_task must be a task number, 12 for task #12."))
-            }
-            backlogTask = number
+        let handedTo: (backlogTask: Int?, agent: AgentKind?)
+        switch handOff(of: object, place: place, offered: offered) {
+        case .success(let read): handedTo = read
+        case .failure(let error): return .failure(error)
         }
         let projects: [Project]
         switch taskProjects(of: object, from: base, place: place, rootProjects: rootProjects) {
@@ -123,9 +128,42 @@ package struct WorkspaceTaskArguments: Codable, Sendable, Hashable {
                 type: text(object["type"]),
                 base: base,
                 projects: projects,
-                backlogTask: backlogTask
+                backlogTask: handedTo.backlogTask,
+                agent: handedTo.agent
             )
         )
+    }
+
+    private static func handOff(
+        of object: [String: JSONValue],
+        place: String,
+        offered: [AgentKind]
+    ) -> Result<(backlogTask: Int?, agent: AgentKind?), ParseError> {
+        var backlogTask: Int?
+        if let value = object["backlog_task"], !value.isNull {
+            guard let number = value.intValue, number > 0 else {
+                return .failure(ParseError("\(place).backlog_task must be a task number, 12 for task #12."))
+            }
+            backlogTask = number
+        }
+        guard let name = text(object["agent"]) else { return .success((backlogTask, nil)) }
+        guard let agent = agent(named: name, of: offered) else {
+            let names = offered.map(\.name).joined(separator: ", ")
+            return .failure(ParseError("\(place).agent must be one of: \(names); omit it for your own."))
+        }
+        return .success((backlogTask, agent))
+    }
+
+    private static func agent(named name: String, of offered: [AgentKind]) -> AgentKind? {
+        offered.first { $0.name == name.lowercased() }
+    }
+
+    package static func agents(
+        namedIn arguments: [String: JSONValue],
+        offered: [AgentKind] = AgentKind.offered
+    ) -> Set<AgentKind> {
+        let names = arguments["tasks"]?.arrayValue?.compactMap { text($0["agent"]) } ?? []
+        return Set(names.compactMap { agent(named: $0, of: offered) })
     }
 
     /// Reads a task's projects: required in a folder of several repositories, refused in a single repository.

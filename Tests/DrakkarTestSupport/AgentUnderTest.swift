@@ -108,7 +108,8 @@ extension AgentUnderTest {
 
         package static func fake(
             live: AsyncStream<AgentLiveNews>? = nil,
-            summaries: [SessionSummary] = []
+            summaries: [SessionSummary] = [],
+            inbox: FakeInbox? = nil
         ) -> AgentUnderTest {
             AgentUnderTest(
                 kind: .fake,
@@ -135,7 +136,7 @@ extension AgentUnderTest {
                     return (try? JSONValue(encoding: line)) ?? .null
                 },
                 refusal: "refused",
-                ownAdapters: { [FakeHostAdapter(live: live, summaries: summaries)] }
+                ownAdapters: { [FakeHostAdapter(live: live, summaries: summaries, inbox: inbox)] }
             )
         }
 

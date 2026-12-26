@@ -53,6 +53,8 @@ package struct LiveSession: Sendable, Hashable {
     package var kind: Kind
     /// Short name Claude Code gives the session, such as `drakkar-12`.
     package var name: String?
+    /// Where the session takes messages of the user's other sessions; older Claude Code versions do not write it.
+    package var messagingSocketPath: String?
     package var entrypoint: String?
     /// Short id of a background session, for `claude attach`.
     package var jobID: String?
@@ -72,6 +74,7 @@ package struct LiveSession: Sendable, Hashable {
         waitingFor: String? = nil,
         kind: Kind = .interactive,
         name: String? = nil,
+        messagingSocketPath: String? = nil,
         entrypoint: String? = nil,
         jobID: String? = nil,
         startedAt: Date? = nil,
@@ -86,6 +89,7 @@ package struct LiveSession: Sendable, Hashable {
         self.waitingFor = waitingFor
         self.kind = kind
         self.name = name
+        self.messagingSocketPath = messagingSocketPath
         self.entrypoint = entrypoint
         self.jobID = jobID
         self.startedAt = startedAt
@@ -115,6 +119,7 @@ package struct LiveSession: Sendable, Hashable {
             waitingFor: raw.waitingFor,
             kind: Kind(raw.kind),
             name: raw.name,
+            messagingSocketPath: raw.messagingSocketPath,
             entrypoint: raw.entrypoint,
             jobID: raw.jobID,
             startedAt: startedAt,
@@ -179,6 +184,7 @@ package struct LiveSession: Sendable, Hashable {
         var waitingFor: String?
         var kind: String?
         var name: String?
+        var messagingSocketPath: String?
         var entrypoint: String?
         var jobID: String?
         var startedAt: Double?
@@ -195,6 +201,7 @@ package struct LiveSession: Sendable, Hashable {
             waitingFor = file.lenient(String.self, "waitingFor")
             kind = file.lenient(String.self, "kind")
             name = file.lenient(String.self, "name")
+            messagingSocketPath = file.lenient(String.self, "messagingSocketPath")
             entrypoint = file.lenient(String.self, "entrypoint")
             jobID = file.lenient(String.self, "jobId")
             startedAt = file.lenient(Double.self, "startedAt")
@@ -220,7 +227,8 @@ extension LiveSession {
             sessionID: sessionID,
             status: status,
             statusUpdatedAt: statusUpdatedAt,
-            name: name
+            name: name,
+            address: messagingSocketPath.flatMap { $0.isEmpty ? nil : "uds:\($0)" }
         )
     }
 }

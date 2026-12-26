@@ -25,18 +25,22 @@ package struct AgentPresence: Codable, Sendable, Hashable {
     /// When ``status`` last changed; `nil` when the agent does not tell.
     package var statusUpdatedAt: Date?
     package var name: String?
+    /// Where the agent's own message tool reaches exactly this process, which no other shares as it may a name.
+    package var address: String?
 
     package init(
         pid: Int32,
         sessionID: String,
         status: Status = .idle,
         statusUpdatedAt: Date? = nil,
-        name: String? = nil
+        name: String? = nil,
+        address: String? = nil
     ) {
         self.pid = pid
         self.sessionID = sessionID
         self.status = status
         self.statusUpdatedAt = statusUpdatedAt
         self.name = name
+        self.address = address
     }
 }

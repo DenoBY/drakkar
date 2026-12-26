@@ -497,20 +497,19 @@ final class EngineTurns {
     func sessionAddress(among agentIDs: [String], from sender: String) -> AgentSessionAddress? {
         let kind = kind(of: sender)
         guard let tool = adapters[kind]?.agent.sessionMessageTool else { return nil }
-        let reachable = agentIDs.compactMap { agentID -> (name: String, ended: Date)? in
+        let reachable = agentIDs.compactMap { agentID -> (address: AgentSessionAddress, ended: Date)? in
             guard agentID != sender, self.kind(of: agentID) == kind, let turn = kept[agentID]?.turn, turn.exit == nil,
-                let session = turn.sessionID, let name = sessionName(of: session, by: kind)
+                let session = turn.sessionID, let process = onlyProcess(of: session, by: kind),
+                let address = AgentSessionAddress(address: process.address, name: process.name, tool: tool)
             else { return nil }
-            return (name, turn.lastTurnEnd?.date ?? .distantPast)
+            return (address, turn.lastTurnEnd?.date ?? .distantPast)
         }
-        let lastToEndTurn = reachable.max { $0.ended < $1.ended }
-        return lastToEndTurn.map { AgentSessionAddress(name: $0.name, tool: tool) }
+        return reachable.max { $0.ended < $1.ended }?.address
     }
 
-    private func sessionName(of sessionID: String, by kind: AgentKind) -> String? {
+    private func onlyProcess(of sessionID: String, by kind: AgentKind) -> AgentPresence? {
         let processes = (waits.live[kind] ?? []).filter { $0.sessionID == sessionID }
-        guard processes.count == 1, let name = processes[0].name, !name.isEmpty else { return nil }
-        return name
+        return processes.count == 1 ? processes[0] : nil
     }
 
     /// Lets the registry's idle stand once no event came within the agent's grace: the registry may tell of the end

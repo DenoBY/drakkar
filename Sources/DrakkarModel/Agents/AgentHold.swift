@@ -98,7 +98,7 @@ package struct AgentHold: Sendable, Hashable, Codable {
     package var childLimitInTurn: UsageLimit?
     /// When the user last prompted the agent; `nil` before the first prompt.
     package var userPromptedAt: Date?
-    /// True while the agent's end of turn waits for reports of the workspaces it created.
+    /// True while the agent's end of turn waits for reports of the workspaces it created and messages of other agents.
     package var waitOpen = false
     /// True while the agent's end of turn waits for reports of the workspaces it created, or is about to after it:
     /// only then can their reports wake it, and only then, or while ``awaitedWake``, do they hold it.
@@ -106,6 +106,9 @@ package struct AgentHold: Sendable, Hashable, Codable {
     /// The answer that sent the agent's end of turn reports of its workspaces, while the agent is not woken with
     /// them yet: their release keeps it waiting meanwhile instead of done.
     package var awaitedWake: UUID?
+    /// ``awaitedWake`` when it brings reports, not only messages: the turn it starts is no news of its own, as each
+    /// workspace told the user of its end. A turn that only answers another agent's message is.
+    package var awaitedReports: UUID?
     /// Set when the wake ``awaitedWake`` waited for did not come, until the release it held back or the agent's
     /// next event: it waits until then, and that release ends its turn.
     package var wakeLapsed = false
@@ -116,6 +119,10 @@ package struct AgentHold: Sendable, Hashable, Codable {
     package var wakesForReports: Bool {
         wakeOpen || awaitedWake != nil || wakeLapsed
     }
+
+    package var canWake: Bool { wakeOpen || awaitedWake != nil }
+
+    package var wakesWithReports: Bool { awaitedWake != nil && awaitedReports == awaitedWake }
 }
 
 /// What a count of the workspaces an agent created changed of its turn (``AgentTurn/takeChildren(_:now:)``).
@@ -134,7 +141,9 @@ extension AgentTurnFact {
     /// True for a fact of what the workspaces the agent created hold of its turn (``AgentHold``).
     package var isOfHold: Bool {
         switch self {
-        case .children, .reportWaitOpened, .reportWaitEnded, .reportWakeClosed, .reportsSent, .reportWakeLapsed: true
+        case .children, .reportWaitOpened, .reportWaitEnded, .reportWakeClosed, .reportsSent, .messagesSent,
+            .reportWakeLapsed:
+            true
         default: false
         }
     }
@@ -246,16 +255,18 @@ extension AgentTurn {
         hold.wakeOpen = false
     }
 
-    /// The agent's end of turn has nothing to wait for: no workspace it created is left.
+    /// The agent's end of turn has nothing to wait for: no workspace it created is left, nor the agent that created its
+    /// own.
     package mutating func closeReportWake() {
         hold.wakeOpen = false
     }
 
-    /// The answer `id` sends the agent's end of turn reports: until the wake turns it working, its workspaces'
-    /// release does not make it done.
-    package mutating func sendReports(_ id: UUID) {
+    /// The answer `id` sends the agent reports of its workspaces, or only messages of other agents: until the wake
+    /// turns it working, its workspaces' release does not make it done.
+    package mutating func sendReports(_ id: UUID, onlyMessages: Bool = false) {
         hold.waitOpen = false
         hold.awaitedWake = id
+        hold.awaitedReports = onlyMessages ? nil : id
         // The answer ends the wait: the wake, or the next end of turn, opens another.
         hold.wakeOpen = false
     }

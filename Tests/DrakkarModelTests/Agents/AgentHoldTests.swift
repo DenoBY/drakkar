@@ -145,12 +145,22 @@ struct AgentHoldTests {
                     limited: ["r/ws-2": UsageLimit(resetsAt: now)]
                 )
             ),
-            .reportWaitOpened, .reportWaitEnded, .reportWakeClosed, .reportsSent(UUID()), .reportWakeLapsed(UUID()),
+            .reportWaitOpened, .reportWaitEnded, .reportWakeClosed, .reportsSent(UUID()), .messagesSent(UUID()),
+            .reportWakeLapsed(UUID()),
         ]
         for fact in facts {
             let decoded = try JSONDecoder().decode(AgentTurnFact.self, from: JSONEncoder().encode(fact))
             #expect(decoded == fact)
         }
+    }
+
+    @Test("Only a wake with reports is no news of its own; one with another agent's message is")
+    func wakeWithMessages() {
+        var turn = ended()
+        turn.take(.messagesSent(UUID()), now: now)
+        #expect(turn.hold.awaitedWake != nil && !turn.hold.wakesWithReports)
+        turn.take(.reportsSent(UUID()), now: now)
+        #expect(turn.hold.wakesWithReports)
     }
 
     @Test("The Delete an agent deferred to the end of its turn runs once the turn is over, and drops at an error")
@@ -194,5 +204,18 @@ struct AgentHoldTests {
         // While workspaces it created hold it, their release ends the turn.
         _ = turn.takeChildren(held(["root/ws-1"]), now: now)
         #expect(turn.deferredDeleteStep(afterWait: .wakeLapsed(since: nil), outcome: .done) == .waits)
+    }
+
+    @Test("The Delete an agent deferred waits too when a notice of ended work is about to wake the agent")
+    func deferredDeleteWaitsForTheWake() {
+        var turn = AgentTurn()
+        let work = BackgroundWork(agents: [], wakeExpected: true)
+        let stop = event(.turnEnded(lastMessage: "Merged.", work: work), at: 1)
+        for event in [event(.promptSubmitted(by: .user, title: nil)), stop] {
+            turn.apply(event, ask: nil, limitResetsAt: nil, now: now)
+            turn.followHold(event, now: now)
+        }
+        #expect(turn.deferredDeleteStep(after: stop, outcome: .goesOn) == .waits)
+        #expect(turn.deferredDeleteStep(afterWait: .wakeLapsed(since: nil), outcome: .done) == .runs)
     }
 }

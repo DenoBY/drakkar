@@ -16,6 +16,9 @@ package protocol HostAgentSetup: Sendable {
     /// The program new agents start: the newest installed, `nil` before one is.
     func program() -> URL?
 
+    /// Tells whether new agents start signed in; `nil` when it cannot be told.
+    func isSignedIn() async -> Bool?
+
     /// The proxy Drakkar's own programs reach the network by: the one the client gave, else the host's own.
     func proxy() -> [String: String]
 

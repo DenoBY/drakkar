@@ -18,6 +18,9 @@ protocol WorkspaceToolsEngine: ToolProjectEngine {
     func busyStatuses(in folders: Set<String>, besides: String?) -> [AgentStatus]
     func readReport(ofWorkspace path: String, by caller: String) -> WorkspaceReport?
     func creator(ofWorkspace key: String) -> String?
+    func countWorkNow() async
+    func send(_ text: String, to reader: MessageReader, from sender: String, in workspace: String)
+        -> WorkspaceMessageAnswer
 
     var macSettings: MacAgentSettings? { get }
     var waitingStarts: [String: WaitingChild] { get }
@@ -61,6 +64,12 @@ extension HostEngine: WorkspaceToolsEngine {
     }
 
     func creator(ofWorkspace key: String) -> String? { work.creator(ofWorkspace: key, on: self) }
+
+    func send(_ text: String, to reader: MessageReader, from sender: String, in workspace: String)
+        -> WorkspaceMessageAnswer
+    {
+        work.send(text, to: reader, from: sender, in: workspace, on: self)
+    }
 
     func addWorkspaceProject(
         _ arguments: [String: JSONValue],

@@ -177,8 +177,10 @@ package struct WorkspaceToolInstructions: Sendable, Hashable {
 
     /// The line that keeps an agent from reporting twice: its message tool tells it to answer a message with a message.
     package static let reportLine =
-        "Another agent created this workspace; you may message each other while you work. When you end your turn, "
-        + "Drakkar brings it your final message by itself: do not send the same with a message tool."
+        "Another agent created this workspace; workspace_info names it (creator). You may message each other while you "
+        + "work, with your own tool for messaging sessions when creator has a session, else with "
+        + "\(DrakkarMCPTools.messageWorkspace). \(WorkspaceMessage.noAllow) When you end your turn, Drakkar brings it your final message by itself: do not send the same "
+        + "with a message tool."
 
     /// The line on the workspaces the agent creates; the reports that wake it say themselves what follows them.
     package static let workspacesLine =

@@ -191,7 +191,8 @@ struct WorkspaceReportsTests {
         creator.send(.stop)
         let wait = await creator.waitForReports()
         let session = try #require(child.pane.sessionID)
-        let running = AgentPresence(pid: 4321, sessionID: session, status: .busy, name: "form-3a")
+        let address = "uds:/tmp/cc-socks/4321.sock"
+        let running = AgentPresence(pid: 4321, sessionID: session, status: .busy, name: "form-3a", address: address)
         #expect(await creator.harness.list([running]))
         #expect(await eventually { child.pane.processID == 4321 })
 
@@ -200,7 +201,7 @@ struct WorkspaceReportsTests {
             creator.sent(await wait.value)
                 == report(
                     "Workspace \(child.name) finished:\nUse v1 or v2?\n\n"
-                        + "To answer or correct it, message \"form-3a\" with SendMessage.\n\n"
+                        + "To answer or correct it, message \"\(address)\" (session form-3a) with SendMessage.\n\n"
                         + "Don't reply only to acknowledge. If you don't know what the user wants, ask them."
                 )
         )
@@ -212,6 +213,7 @@ struct WorkspaceReportsTests {
             ).text
         }
         #expect(await status().contains(#""session":"form-3a""#))
+        #expect(await status().contains(#""session_address":""#))
 
         #expect(await creator.harness.list([]))
         #expect(await eventually { await !status().contains(#""session""#) })

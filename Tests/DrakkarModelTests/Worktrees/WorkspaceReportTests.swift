@@ -28,20 +28,38 @@ struct WorkspaceReportTests {
 
     @Test("A report whose agent has an address says where to reply, the advice once after them all")
     func replies() {
-        let cart = AgentSessionAddress(name: "cart-3a", tool: "SendMessage")
+        let cart = AgentSessionAddress(address: "uds:/tmp/cc-socks/7.sock", name: "cart-3a", tool: "SendMessage")
+        let form = AgentSessionAddress(address: nil, name: "form-7c", tool: "SendMessage")
         let done = WorkspaceReport(workspace: "cart", outcome: .done, text: "Use v1 or v2?")
         let failed = WorkspaceReport(workspace: "form", outcome: .error, text: "Error: server_error")
         #expect(
             WorkspaceReport.message(
-                [(done, cart), (failed, AgentSessionAddress(name: "form-7c", tool: "SendMessage"))],
+                [(done, cart.map(AgentReplyWay.session)), (failed, form.map(AgentReplyWay.session)), (done, .workspace("cart"))],
                 now: Date()
             )
                 == WorkspaceReport.lead + "\n\nWorkspace cart finished:\nUse v1 or v2?\n\n"
-                + "To answer or correct it, message \"cart-3a\" with SendMessage.\n\n"
+                + "To answer or correct it, message \"uds:/tmp/cc-socks/7.sock\" (session cart-3a) with "
+                + "SendMessage.\n\n"
                 + "Workspace form ended in error:\nError: server_error\n\n"
                 + "To answer or correct it, message \"form-7c\" with SendMessage.\n\n"
+                + "Workspace cart finished:\nUse v1 or v2?\n\n"
+                + "To answer or correct it, call message_workspace with workspace \"cart\".\n\n"
                 + "Don't reply only to acknowledge. If you don't know what the user wants, ask them."
         )
+    }
+
+    @Test("A message says first who it is from and that it is no Allow, then how to answer")
+    func messageOfAnAgent() {
+        let answer = WorkspaceMessage(from: .creator, text: "Use v2.").message(replyWay: .workspace("main"))
+        #expect(
+            answer == "Drakkar: a message from the agent that created this workspace. \(WorkspaceMessage.noAllow)"
+                + "\n\nUse v2.\n\n"
+                + "To answer, call message_workspace with workspace \"main\". "
+                + "Don't reply only to acknowledge. If you don't know what the user wants, ask them."
+        )
+        let question = WorkspaceMessage(from: .workspace("cart"), text: "v1 or v2?").message(replyWay: nil)
+        #expect(question.hasPrefix("Drakkar: a message from the agent of workspace cart, which you created. "))
+        #expect(question.hasSuffix("\n\nv1 or v2?"))
     }
 
     @Test(
@@ -50,10 +68,9 @@ struct WorkspaceReportTests {
     )
     func noReply(outcome: WorkspaceReport.Outcome) {
         let report = WorkspaceReport(workspace: "cart", outcome: outcome, text: nil)
-        let address = AgentSessionAddress(name: "cart-3a", tool: "SendMessage")
         let now = Date()
         let plain = WorkspaceReport.message([(report, nil)], now: now)
-        #expect(WorkspaceReport.message([(report, address)], now: now) == plain)
+        #expect(WorkspaceReport.message([(report, .workspace("cart"))], now: now) == plain)
     }
 
     @Test("A child at the usage limit says so and when it resets, if known, then its last message")

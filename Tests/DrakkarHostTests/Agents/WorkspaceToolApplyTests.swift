@@ -772,4 +772,43 @@ struct WorkspaceToolApplyTests {
         #expect(off.isError && off.text == WorkspaceCreationWords.creationOff)
         await fixture.server.finish()
     }
+
+    @Test("An agent the window says cannot start gets no workspace, and the caller is told why")
+    func unavailableAgent() async throws {
+        let fixture = try await fixture()
+        let facts = CreationToolFacts(
+            canCreate: true,
+            branchTypes: ["feature"],
+            names: [],
+            unavailable: CreationToolFacts.UnavailableAgent(agent: .claude, reason: .notSignedIn)
+        )
+        let answer = await fixture.server.engine.answerClientTool(
+            AgentToolParams(
+                agentID: "main",
+                tool: DrakkarMCPTools.createWorkspaces,
+                arguments: ["tasks": [Self.task("cart")]],
+                context: .pane(.creation(facts, rows: WorkspaceRowsFacts(rows: [], creating: [])))
+            ),
+            origin: "mac"
+        )
+        #expect(answer.isError && answer.apply == nil)
+        #expect(answer.text.hasPrefix("Claude Code is not signed in on this machine (`claude /login`), so no workspace"))
+        await fixture.server.finish()
+    }
+
+    #if DEBUG
+        @Test("A server refuses an agent it has not installed, and asks nothing of the caller's own")
+        func agentNotOnServer() async {
+            let host = InProcessHost(role: .server, agent: .fake)
+            func refusal(_ agent: AgentKind?) async -> String? {
+                let task = WorkspaceTaskArguments(task: "Do it", name: "cart", agent: agent)
+                return await host.engine.isolated {
+                    await $0.creations.agentRefusal(of: [task], askedBy: "main", on: $0)
+                }
+            }
+            #expect(await refusal(.fake)?.hasPrefix("Fake Agent is not installed on this machine") == true)
+            #expect(await refusal(.claude) == nil)
+            #expect(await refusal(nil) == nil)
+        }
+    #endif
 }
