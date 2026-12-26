@@ -16,15 +16,43 @@ extension AgentCopies {
     }
 
     func nameMaker(ofUnmarked copy: WorkspaceModel) {
-        guard case .agent = copy.kind, copy.record.requester == AgentRequester(), let app else { return }
-        let key = PathKey.normalized(copy.path)
-        if let session = app.preferencesApp.preferences(for: model.project.root).copySessions?[key] {
+        guard case .agent = copy.kind, copy.record.requester == AgentRequester() else { return }
+        if let session = keptSession(ofUnmarkedAt: copy.path) {
             copy.record.requester = AgentRequester(session: session)
-        } else if let added = watch.madeAt(of: copy.path),
-            let maker = app.subagentsApp.subagentActivity.worktreeAdds.onlyMaker(ofWorktreeAddedAt: added)
-        {
+        } else if let maker = heardMaker(ofUnmarkedAt: copy.path) {
             name(maker, asMakerOfUnmarked: copy)
         }
+    }
+
+    private func keptSession(ofUnmarkedAt path: URL) -> String? {
+        app?.preferencesApp.preferences(for: model.project.root).copySessions?[PathKey.normalized(path)]
+    }
+
+    private func heardMaker(ofUnmarkedAt path: URL) -> AgentRequester? {
+        guard let app, let added = watch.madeAt(of: path) else { return nil }
+        return app.subagentsApp.subagentActivity.worktreeAdds.onlyMaker(ofWorktreeAddedAt: added)
+    }
+
+    func claimByHeardCommand(_ entry: ClassifiedWorktree, known copy: WorkspaceModel?) -> (kind: WorktreeKind, parent: URL)? {
+        guard entry.kind == .external, entry.marker == nil else { return nil }
+        if let copy, case .agent = copy.kind, let parent = copy.parentPath { return (copy.kind, parent) }
+        let path = entry.worktree.path
+        guard
+            let maker = keptSession(ofUnmarkedAt: path).map({ AgentRequester(session: $0) })
+                ?? heardMaker(ofUnmarkedAt: path)
+        else { return nil }
+        let tabs = model.tabs.filter { $0.content == .panes }
+        guard let holder = maker.holder(among: tabs.flatMap(\.orderedPanes).map(\.openAgent)),
+            let tab = tabs.first(where: { $0.orderedPanes.contains { $0.agentID == holder } }),
+            let pane = tab.orderedPanes.first(where: { $0.agentID == holder }),
+            let convention = model.services.agents[pane.kind]?.worktrees
+        else { return nil }
+        let owner = AgentWorktreeOwner(
+            agent: convention.id,
+            displayName: convention.displayName,
+            locksCopies: convention.locksCopies
+        )
+        return (.agent(owner), tab.workspacePath)
     }
 
     func followSession(ofPane pane: String, from old: String, to session: String, among open: [OpenAgent]) {

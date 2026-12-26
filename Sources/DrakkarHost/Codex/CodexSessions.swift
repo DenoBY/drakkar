@@ -41,8 +41,9 @@ struct CodexSessions: SessionStore {
         AsyncThrowingStream(bufferingPolicy: .bufferingNewest(1)) { continuation in
             let follow = Task {
                 do {
+                    let sizeBeforeReading = Self.size(of: file)
                     continuation.yield(try await threads.transcript(at: file))
-                    for await _ in appends(to: file) {
+                    for await _ in appends(to: file, from: sizeBeforeReading) {
                         continuation.yield(try await threads.transcript(at: file))
                         // A turn at work writes several times a second, and each reading is of the whole conversation.
                         try await Task.sleep(for: .seconds(1))
@@ -56,11 +57,14 @@ struct CodexSessions: SessionStore {
         }
     }
 
-    private func appends(to file: URL) -> AsyncStream<Void> {
+    private static func size(of file: URL) -> UInt64 {
+        let attributes = try? FileManager.default.attributesOfItem(atPath: file.path(percentEncoded: false))
+        return attributes?[.size] as? UInt64 ?? 0
+    }
+
+    private func appends(to file: URL, from size: UInt64) -> AsyncStream<Void> {
         AsyncStream(bufferingPolicy: .bufferingNewest(1)) { continuation in
             let reading = Task {
-                let path = file.path(percentEncoded: false)
-                let size = (try? FileManager.default.attributesOfItem(atPath: path)[.size] as? UInt64) ?? 0
                 do {
                     for try await _ in follower.appends(to: file, from: size) { continuation.yield() }
                 } catch {
@@ -91,10 +95,7 @@ struct CodexSessions: SessionStore {
         var found: [String: AgentProject] = [:]
         for thread in await threads.all() {
             let path = PathKey.plain(thread.folder)
-            var isFolder: ObjCBool = false
-            guard !workspaces.hold(path), FileManager.default.fileExists(atPath: path, isDirectory: &isFolder),
-                isFolder.boolValue
-            else { continue }
+            guard !workspaces.hold(path), PathKey.realIfPresent(path) != nil else { continue }
             found[PathKey.standard(path), default: AgentProject(thread)].add(thread)
         }
         return found.values.sorted { $0.lastActivity > $1.lastActivity }

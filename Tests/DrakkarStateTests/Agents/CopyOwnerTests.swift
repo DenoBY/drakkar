@@ -136,8 +136,13 @@ struct CopyOwnerTests {
         )
     }
 
-    private func addByHand(_ name: String, _ fixture: Fixture) async throws -> URL {
-        let path = fixture.disk.repo().appending(path: ".claude/worktrees/\(name)", directoryHint: .isDirectory)
+    private func addByHand(
+        _ name: String,
+        in folder: String = ".claude/worktrees",
+        _ fixture: Fixture
+    ) async throws -> URL {
+        let path = fixture.disk.repo().appending(path: "\(folder)/\(name)", directoryHint: .isDirectory)
+            .standardizedFileURL
         let added = try await fixture.disk.runner.run(
             ProcessRequest(
                 executable: "/usr/bin/git",
@@ -174,6 +179,22 @@ struct CopyOwnerTests {
         #expect(kept.map { Array($0.values) } == [cleared])
     }
 
+    @Test("A copy an agent adds beside the repository stands under its tab")
+    func addedOutsideAgentsFolders() async throws {
+        let fixture = try await fixture()
+        let git = "git worktree add -b beside ../beside"
+        try command(.preToolUse, git, in: fixture.second, fixture)
+        let path = try await addByHand("beside", in: "..", fixture)
+        try command(.postToolUse, git, in: fixture.second, fixture)
+        await fixture.project.refreshGit()
+        #expect(names(under: fixture.second, fixture) == ["beside"])
+        #expect(fixture.project.externalWorktrees.isEmpty)
+        await fixture.project.refreshGit()
+        #expect(names(under: fixture.second, fixture) == ["beside"])
+        let kept = fixture.disk.app.preferences.preferences(for: fixture.project.project.root).copySessions
+        #expect(kept == [PathKey.normalized(path): Self.secondSession])
+    }
+
     @Test("After a relaunch the copy finds its tab by the session kept, forgotten once the copy is gone")
     func addedBeforeRelaunch() async throws {
         let fixture = try await fixture()
@@ -202,8 +223,10 @@ struct CopyOwnerTests {
         let fixture = try await fixture()
         try command(.preToolUse, "git status", in: fixture.first, fixture)
         _ = try await addByHand("by-user", fixture)
+        _ = try await addByHand("beside-by-user", in: "..", fixture)
         await fixture.project.refreshGit()
         #expect(names(under: nil, fixture) == ["by-user"])
+        #expect(fixture.project.externalWorktrees.map(\.folderName) == ["beside-by-user"])
 
         let git = "git worktree add x"
         try command(.preToolUse, git, in: fixture.first, fixture)
