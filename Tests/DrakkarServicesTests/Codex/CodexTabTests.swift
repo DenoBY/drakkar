@@ -14,7 +14,7 @@ struct CodexTabTests {
     @Test("The tab's own source names the session, its question, the answer and the interrupted turn")
     func tells() async throws {
         let tab = try await CodexTabStand()
-        let run = try tab.start()
+        let run = try await tab.start()
         let session = try #require(await run.session)
 
         run.type("run git push")
@@ -48,7 +48,7 @@ struct CodexTabTests {
     @Test("Codex trusts Drakkar's hooks by the hashes it tells, and refuses what they refuse")
     func trust() async throws {
         let tab = try await CodexTabStand(refusingEdits: "That file is another workspace's.")
-        let first = try tab.start()
+        let first = try await tab.start()
         _ = try #require(await first.session)
         first.type("patch /elsewhere/a.txt /elsewhere/b.txt")
         #expect(await first.prints("Edit refused: That file is another workspace's."))
@@ -60,7 +60,7 @@ struct CodexTabTests {
     @Test("Neither a killed window nor a killed tab leaves a process or a socket", arguments: ["window", "tab"])
     func killed(what: String) async throws {
         let tab = try await CodexTabStand()
-        let run = try tab.start()
+        let run = try await tab.start()
         _ = try #require(await run.session)
         let window = try #require(await run.windowProcess)
         kill(what == "tab" ? run.processID : window, SIGKILL)
@@ -71,7 +71,7 @@ struct CodexTabTests {
     @Test("A server that died ends the tab with its reason, and a new start resumes the session")
     func crashed() async throws {
         let tab = try await CodexTabStand()
-        let run = try tab.start()
+        let run = try await tab.start()
         let session = try #require(await run.session)
         run.type("crash")
         #expect(await run.ends() == 1)
@@ -79,7 +79,7 @@ struct CodexTabTests {
         #expect(!run.output.contains("Terminated"))
         #expect(await run.leavesNothing())
 
-        let again = try tab.start(.resume(sessionID: session))
+        let again = try await tab.start(.resume(sessionID: session))
         #expect(await again.session == session)
         again.type("hello")
         #expect(await again.prints("Fake codex: hello"))
@@ -90,7 +90,7 @@ struct CodexTabTests {
     @Test("A text of Drakkar starts a turn of the session, and is not taken once the tab is gone")
     func courier() async throws {
         let tab = try await CodexTabStand()
-        let run = try tab.start()
+        let run = try await tab.start()
         let session = try #require(await run.session)
         run.type("work")
         #expect(await run.prints("Working."))
@@ -112,7 +112,7 @@ struct CodexTabTests {
     func settings() async throws {
         let tab = try await CodexTabStand(proxy: ["HTTPS_PROXY": "http://me:pw@proxy.example:8080"])
         let skills = try tab.folder.folder("flow/skills")
-        let run = try tab.start(flows: [skills.deletingLastPathComponent()])
+        let run = try await tab.start(flows: [skills.deletingLastPathComponent()])
         _ = try #require(await run.session)
 
         run.type("args \(tab.folder.url.path(percentEncoded: false))args")
@@ -121,6 +121,7 @@ struct CodexTabTests {
         #expect(!words.contains("t0k") && !words.contains("pw@"))
         #expect(!words.contains("sandbox_mode"))
         #expect(words.contains("features.default_mode_request_user_input=true"))
+        #expect(words.contains("suppress_unstable_features_warning=true"))
         run.type("env DRAKKAR_PLANS")
         #expect(await run.prints("DRAKKAR_PLANS="))
         let plans = try #require(run.output.split(separator: "DRAKKAR_PLANS=").last?.split(separator: "\n").first)
@@ -135,6 +136,55 @@ struct CodexTabTests {
         _ = await run.ends()
     }
 
+    @Test("Codex goes on warning of an unfinished feature the user turned on")
+    func usersUnfinishedFeature() async throws {
+        let tab = try await CodexTabStand()
+        let run = try await tab.start(environment: ["FAKE_CODEX_UNFINISHED": "code_mode"])
+        _ = try #require(await run.session)
+        run.type("args \(tab.folder.url.path(percentEncoded: false))args")
+        #expect(await run.prints("Arguments written."))
+        let words = try String(contentsOf: tab.folder.url.appending(path: "args"), encoding: .utf8)
+        #expect(words.contains("features.default_mode_request_user_input=true"))
+        #expect(!words.contains("suppress_unstable_features_warning"))
+        run.type("/exit")
+        _ = await run.ends()
+    }
+
+    @Test("A session that began as a question goes on with what it needs, and no other start asks for it")
+    func question() async throws {
+        let continuation = CodexContinuation(program: "/real/codex", options: ["-c", "a=1"], environment: [:])
+        let launcher = CodexLauncher(
+            endpoint: HookEndpoint(url: try #require(URL(string: "http://127.0.0.1:1/hook")), token: "t0k"),
+            files: CodexLaunchFiles(
+                tab: URL(filePath: "/tab"),
+                sockets: CodexSockets(temporary: URL(filePath: "/t"), support: URL(filePath: "/s"))
+            ),
+            question: { session, copy, folders, _ in
+                #expect(copy.path == "/copy" && folders.map(\.path) == ["/left-out", "/flow"])
+                return session == "asked" ? continuation : nil
+            }
+        )
+        func arguments(_ start: AgentStart, _ profile: AgentLaunchProfile = .regular) async throws -> [String] {
+            let place = AgentLaunchPlace(
+                directory: URL(filePath: "/copy"),
+                additionalDirectories: [URL(filePath: "/left-out")],
+                flowFolders: [URL(filePath: "/flow")],
+                profile: profile
+            )
+            return try await launcher.launch(start, program: URL(filePath: "/link"), agentID: "p", in: place).arguments
+        }
+        for start in [AgentStart.resume(sessionID: "asked"), .fork(sessionID: "asked")] {
+            let words = try await arguments(start)
+            #expect(words.first == "/real/codex" && words.contains("a=1"))
+        }
+        for start in [AgentStart.resume(sessionID: "other"), .new()] {
+            let words = try await arguments(start)
+            #expect(words.first == "/link" && !words.contains("a=1"))
+        }
+        let clean = try await arguments(.resume(sessionID: "asked"), .clean(permissionMode: .manual))
+        #expect(!clean.contains("a=1"))
+    }
+
     @Test("The hooks and subagents of the flow run beside Drakkar's, from the flow's own folder")
     func flow() async throws {
         let tab = try await CodexTabStand()
@@ -144,7 +194,7 @@ struct CodexTabTests {
             script: "#!/bin/sh\necho \"Not now, from ${DRAKKAR_FLOW##*/}.\" >&2\nexit 2\n"
         )
         let folder = try tab.build([gate, Self.subagent("reviewer", "developer_instructions = \"Review.\"")])
-        let run = try tab.start(flows: [folder])
+        let run = try await tab.start(flows: [folder])
         _ = try #require(await run.session)
         run.type("patch a.txt")
         #expect(await run.prints("Edit refused: Not now, from flow."))
@@ -176,7 +226,7 @@ struct CodexTabTests {
         let good = Self.hook("gate", ["PreToolUse": Self.command("echo no >&2; exit 2")])
         let bad = FlowLine(FlowPlace(agent: .codex, kind: .hook, name: "new"), text: "{\"hooks\": {\(events)}}")
         let role = Self.subagent("reviewer", "brand_new = 1")
-        let run = try tab.start(flows: [try tab.build([good, bad, role])])
+        let run = try await tab.start(flows: [try tab.build([good, bad, role])])
         _ = try #require(await run.session)
         run.type("patch a.txt")
         #expect(await run.prints("Edit refused: no"))
@@ -199,7 +249,7 @@ struct CodexTabTests {
     func refusedTogether() async throws {
         let tab = try await CodexTabStand()
         let hooks = ["gate", "ring"].map { Self.hook($0, ["PreToolUse": Self.command("exit 2")]) }
-        let run = try tab.start(flows: [try tab.build(hooks)], environment: ["FAKE_CODEX_MOST_HOOKS": "12"])
+        let run = try await tab.start(flows: [try tab.build(hooks)], environment: ["FAKE_CODEX_MOST_HOOKS": "12"])
         _ = try #require(await run.session)
         run.type("patch a.txt")
         #expect(await run.prints("Edit allowed."))
@@ -216,7 +266,7 @@ struct CodexTabTests {
         let quiet = Self.hook("quiet", ["Stop": Self.command("true"), "PreCompact": "[]"])
         let loud = Self.hook("loud", ["PreCompact": Self.command("true")])
         let roles = ["enabled", "reviewer"].map { Self.subagent($0, "") }
-        let run = try tab.start(flows: [try tab.build([gate, quiet, loud] + roles)])
+        let run = try await tab.start(flows: [try tab.build([gate, quiet, loud] + roles)])
         _ = try #require(await run.session)
         run.type("patch a.txt")
         #expect(await run.prints("Edit refused: no"))

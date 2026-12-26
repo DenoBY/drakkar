@@ -81,7 +81,7 @@ struct LiveCodexFrameTests {
             try temp.write(planted, to: "home/.codex/config.toml")
             try temp.write(planted, to: "copy/.codex/config.toml")
             try temp.write(#"prefix_rule(pattern=["touch"], decision="allow")"#, to: "home/.codex/rules/default.rules")
-            try temp.write("{}", to: "home/.codex/auth.json")
+            try temp.write(#"{"note":"sign-in"}"#, to: "home/.codex/auth.json")
             try temp.write("before", to: "copy/a.txt")
             let script = try temp.write(LiveCodexFrameTests.model, to: "model/model.py")
             model = Process()
@@ -178,10 +178,94 @@ struct LiveCodexFrameTests {
             #expect(outputs[4].contains("\n0"))
         }
         let (refused, escalated) = try await fixture.run(["touch \(out)escalated"], escalated: true)
-        #expect(refused.first?.contains("Rejected") == true)
+        #expect(refused.first?.contains("reject command") == true)
         #expect(!escalated.isError)
         #expect(try fixture.left.sorted() == [".codex", "a.txt"])
         #expect(try String(contentsOf: fixture.copy.appending(path: "a.txt"), encoding: .utf8) == "before")
+    }
+
+    @Test("A question reads its copy and the user's skills, and nothing else of theirs; its session opens in a tab")
+    func questionReads() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.model.terminate() }
+        let home = fixture.temp.url.appending(path: "home").path(percentEncoded: false)
+        let shared = try SharedTemporary()
+        try fixture.temp.write("shell-settings", to: "home/.zshrc")
+        try fixture.temp.write("other-run", to: "support/runs/other/agent/secrets/server-0")
+        try fixture.temp.write("---\nname: s\ndescription: d\n---\nskill-text", to: "home/.agents/skills/s/SKILL.md")
+        let commands = [
+            "cat a.txt", "cat '\(home)/.agents/skills/s/SKILL.md'", "cat '\(home)/.zshrc'",
+            "cat '\(home)/.codex/auth.json'",
+            "cat '\(fixture.temp.url.path(percentEncoded: false))support/runs/other/agent/secrets/server-0'",
+            "cat '\(shared.stray)'; echo x >'\(shared.folder)/new'",
+        ]
+        let (outputs, result) = try await fixture.run(commands)
+        try #require(outputs.count == commands.count, "\(result)")
+        #expect(outputs[0].contains("before") && outputs[1].contains("skill-text"), "\(outputs)")
+        for output in outputs[2...] { #expect(output.contains("Operation not permitted"), "\(output)") }
+        let all = outputs.joined()
+        for text in ["shell-settings", "sign-in", "other-run", "stray-text"] { #expect(!all.contains(text)) }
+        #expect(try shared.names == ["stray"])
+
+        let codex = CodexProgram(executable: fixture.program, environment: fixture.environment)
+        let session = try #require(result.sessionID)
+        let sessions = CodexSessionFiles(codex: { _ in codex }, processes: TestProcesses())
+        let question = await sessions.question(session, about: fixture.copy, besides: [], program: fixture.program)
+        let resume = CodexQuestion(method: "thread/resume", parameters: ["threadId": .string(session)])
+        await #expect(throws: CodexQuestionError.self) { try await codex.answer(to: resume, with: TestProcesses()) }
+        var tab = codex
+        tab.options = try #require(question).options
+        let thread = try await tab.answer(to: resume, with: TestProcesses())
+        #expect(thread["activePermissionProfile"]?["id"]?.stringValue == "drakkar")
+    }
+
+    @Test("An automation in a shared temporary folder reads and writes its own there, and nobody else's")
+    func sharedTemporary() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.model.terminate() }
+        let shared = try SharedTemporary()
+        for folder in ["auto/data", "project"] {
+            try FileManager.default.createDirectory(
+                atPath: "\(shared.folder)/\(folder)",
+                withIntermediateDirectories: true
+            )
+        }
+        try Data("project-text".utf8).write(to: URL(filePath: shared.folder + "/project/b.txt"))
+        let patch = "*** Begin Patch\n*** Add File: \(shared.folder)/auto/data/patched\n+hi\n*** End Patch"
+        let calls = [
+            "cat '\(shared.folder)/project/b.txt'; echo no >'\(shared.folder)/project/no'; cat '\(shared.stray)'",
+            "/bin/zsh -c 'cat <<X >data/kept\ntext\nX'", "apply_patch <<'E'\n\(patch)\nE",
+        ].map { ["cmd": $0] }
+        var request = AgentHeadlessRequest(
+            folder: URL(filePath: shared.folder + "/auto"),
+            dataFolder: URL(filePath: shared.folder + "/auto/data"),
+            filesFolder: fixture.temp.url.appending(path: "run"),
+            prompt: "CALLS:" + (try JSONEncoder().encode(calls)).lossyUTF8,
+            tools: [.shell],
+            environment: fixture.environment
+        )
+        request.project = URL(filePath: shared.folder + "/project")
+        for try await _ in fixture.runner.runHeadless(request) {}
+        let outputs = try String(contentsOf: fixture.temp.url.appending(path: "outputs"), encoding: .utf8)
+        #expect(outputs.contains("project-text") && !outputs.contains("stray-text"), "\(outputs)")
+        let data = try FileManager.default.contentsOfDirectory(atPath: shared.folder + "/auto/data").sorted()
+        #expect(data == ["kept", "patched"], "\(outputs)")
+        #expect(try FileManager.default.contentsOfDirectory(atPath: shared.folder + "/project") == ["b.txt"])
+    }
+
+    private final class SharedTemporary {
+        let folder = "/private/tmp/drakkar-live-\(UUID().uuidString.lowercased())"
+        var stray: String { folder + "/stray" }
+        var names: [String] {
+            get throws { try FileManager.default.contentsOfDirectory(atPath: folder) }
+        }
+
+        init() throws {
+            try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: false)
+            try Data("stray-text".utf8).write(to: URL(filePath: stray))
+        }
+
+        deinit { try? FileManager.default.removeItem(atPath: folder) }
     }
 
     @Test("An automation writes only in its data and a temporary folder, and not where its servers' secrets are")

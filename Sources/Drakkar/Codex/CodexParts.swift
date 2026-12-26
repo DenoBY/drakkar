@@ -158,6 +158,8 @@ struct CodexParts: AgentParts {
         }
         return CodexAdapter(locator: locator, writeFiles: writeFiles) { session throws(AgentHeadlessRefusal) in
             try await sessions.write(session)
+        } question: { session, copy, folders, program in
+            await sessions.question(session, about: copy, besides: folders, program: program)
         }
     }
 

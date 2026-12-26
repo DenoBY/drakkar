@@ -9,6 +9,7 @@ package struct CodexLaunchFiles: Sendable, Hashable {
     /// Runs the tab's server and its window together.
     package var tab: URL
     package var sockets: CodexSockets
+    package var question: CodexContinuation?
 
     package init(tab: URL, sockets: CodexSockets) {
         self.tab = tab

@@ -6,6 +6,7 @@
 #
 # `login status` exits with 1 while FAKE_CODEX_SIGNED_OUT is set; `account/read` then needs an OpenAI account.
 # With FAKE_CODEX_REFUSES_HOOKS set no hook is trusted, whatever hashes it gets.
+# FAKE_CODEX_UNFINISHED=<name> is an under-development feature the user turned on.
 # With FAKE_CODEX_MOST_HOOKS=<n> it does not start with more hooks than that.
 # Every folder is trusted, unless CODEX_HOME has a `fake-trust.json`: that holds the answers by folder, `{}` for none, and
 # takes those of `config/value/write` while it can be written. `config/read` fails for a trusted folder whose
@@ -16,7 +17,8 @@
 # below.
 #
 # Conversations with a prompt are kept in `sessions/` of CODEX_HOME, else `$HOME/.codex`, never in the user's own
-# folder: `rollout-<time>-<id>.jsonl`, each line the whole thread as thread/read tells it, the last one counts.
+# folder: `rollout-<time>-<id>.jsonl`, each line the whole thread as thread/read tells it, the last one counts;
+# a line without a `source`, such as the settings the real one keeps, is no thread.
 # thread/list, thread/read and thread/name/set work on them.
 #
 # `[-c k=v]... app-server --listen unix://<path>` speaks the same over WebSocket to any number of clients:
