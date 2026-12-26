@@ -7,11 +7,18 @@ import SwiftUI
 /// server with the server's own fields.
 struct SetupProxyChoice: View {
     var proxy: SetupProxy
+    /// The note under the box; `nil` tells what goes through the proxy.
+    var note: String?
+    var isDivided = true
 
     var body: some View {
-        Theme.Color.borderDivider.color.frame(height: 1)
+        if isDivided { Theme.Color.borderDivider.color.frame(height: 1) }
         VStack(alignment: .leading, spacing: DesignTokens.Space.s8) {
-            CheckLine(title: "Use This Mac’s proxy", note: proxy.note, isOn: proxy.usesMac) { proxy.toggleUseMac() }
+            if proxy.offersChoice {
+                CheckLine(title: "Use This Mac’s proxy", note: note ?? proxy.note, isOn: proxy.usesMac) {
+                    proxy.toggleUseMac()
+                }
+            }
             Group {
                 if let warning = proxy.loopbackWarning {
                     ProxyWarning(title: warning.title, text: warning.text, width: SetupProxyMetrics.warningWidth)

@@ -15,19 +15,20 @@ import DrakkarProtocol
     import Musl
 #endif
 
-/// Takes the Mac's instructions and settings of Claude Code into the agents' `CLAUDE_CONFIG_DIR` on a server.
+/// Takes the Mac's instructions of an agent into the folder the server's agents of that kind have for their own.
 ///
-/// It touches only what the client sent: a file of the instructions the server's Claude Code or user made stays,
-/// as does a key of `settings.json` the Mac never carried. One sync at a time.
-package actor ClaudeConfigSync {
-    private let folders: ClaudeSetupFolders
+/// It touches only what the client sent: a file the server's agent or user made stays. One sync at a time.
+package actor AgentInstructionsSync {
+    private let folders: AgentSetupFolders
+    private let holds: @Sendable (String) -> Bool
 
-    package init(folders: ClaudeSetupFolders) {
+    package init(folders: AgentSetupFolders, holds: @escaping @Sendable (String) -> Bool) {
         self.folders = folders
+        self.holds = holds
     }
 
     /// The instructions the client sent before, path → SHA-256.
-    package func instructions() -> [String: String] {
+    package func listed() -> [String: String] {
         instructionsList.read().content ?? [:]
     }
 
@@ -35,23 +36,7 @@ package actor ClaudeConfigSync {
         folders.stored(folders.instructionsList, versions: InstructionsListVersions.self)
     }
 
-    var carriedSettings: VersionedFile<[String]> {
-        folders.stored(folders.carriedSettings, versions: CarriedSettingsVersions.self)
-    }
-
     private enum InstructionsListVersions: Int, DataFileVersions {
-        case v1 = 1
-
-        static let kind = DataFileKind.cache
-
-        func upgraded(_ file: JSONValue) -> JSONValue? {
-            switch self {
-            case .v1: nil
-            }
-        }
-    }
-
-    private enum CarriedSettingsVersions: Int, DataFileVersions {
         case v1 = 1
 
         static let kind = DataFileKind.cache
@@ -67,14 +52,14 @@ package actor ClaudeConfigSync {
     ///
     /// - Throws: `AgentSetupFailure.diskFailed` when the list of what was sent cannot be kept, or does not read and
     ///   is not broken; a file that could not be written is missing in the result, and sent again.
-    package func syncInstructions(_ files: [AgentInstructionFile]) throws(AgentSetupFailure)
+    package func sync(_ files: [AgentInstructionFile]) throws(AgentSetupFailure)
         -> AgentInstructionsSyncResult
     {
-        let before = try Self.contentToChange(instructionsList) ?? [:]
+        let before = try instructionsList.forSync() ?? [:]
         var after: [String: String] = [:]
         var result = AgentInstructionsSyncResult(written: 0, removed: 0, missing: [], refused: [])
         for file in files {
-            guard ClaudeInstructions.holds(file.path) else {
+            guard holds(file.path) else {
                 result.refused.append(file.path)
                 continue
             }
@@ -134,61 +119,6 @@ package actor ClaudeConfigSync {
         }
     }
 
-    /// Takes what of the Mac's `settings.json` a server takes into the agents' own.
-    ///
-    /// - Parameter mac: The Mac's file, a JSON object.
-    /// - Returns: What was taken and what was skipped.
-    /// - Throws: `AgentSetupFailure.diskFailed` when the file cannot be written; `programFailed` when the agents'
-    ///   file is not a JSON object, which is left as it is.
-    package func syncSettings(_ mac: JSONValue) throws(AgentSetupFailure) -> AgentSettingsSyncResult {
-        let carried = ClaudeSettingsTransfer.carried(from: mac.objectValue ?? [:])
-        let server: [String: JSONValue]
-        do {
-            server = try settings()
-        } catch {
-            throw .programFailed("The settings.json of the agents does not read as JSON.")
-        }
-        let before = Set(try Self.contentToChange(carriedSettings) ?? [])
-        let merged = ClaudeSettingsTransfer.merged(server, carrying: carried.settings, carriedBefore: before)
-        do {
-            try writeAgentsSettings(merged)
-            try carriedSettings.write(Set(carried.settings.keys).sorted())
-        } catch {
-            throw .diskFailed(ErrorText.of(error))
-        }
-        return AgentSettingsSyncResult(skipped: carried.skipped)
-    }
-
-    /// What `file` holds before a sync replaces it, a broken one set aside (``VersionedFile/contentToChange()``).
-    private static func contentToChange<Content>(_ file: VersionedFile<Content>) throws(AgentSetupFailure)
-        -> Content?
-    {
-        do throws(VersionedFileError) {
-            return try file.contentToChange()
-        } catch {
-            throw .diskFailed(ErrorText.of(error))
-        }
-    }
-
-    /// The agents' `settings.json`, empty when there is none.
-    ///
-    /// - Throws: When it is there and not a JSON object.
-    package nonisolated func settings() throws -> [String: JSONValue] {
-        guard let data = try StoredFile.read(folders.settings) else { return [:] }
-        guard case .object(let object) = try JSONDecoder().decode(JSONValue.self, from: data) else {
-            throw StoredFile.Failure(reason: "not a JSON object")
-        }
-        return object
-    }
-
-    /// Replaces the agents' `settings.json`, Claude Code's own format, which is not versioned: indented, keys sorted.
-    private func writeAgentsSettings(_ settings: [String: JSONValue]) throws {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        let data = try encoder.encode(JSONValue.object(settings))
-        try StoredFile.write(data, to: folders.settings)
-    }
-
     private static func sha256(of file: URL) -> String? {
         guard let data = try? StoredFile.read(file) else { return nil }
         return SHA256Digest.hex(of: data)
@@ -213,6 +143,17 @@ package actor ClaudeConfigSync {
         let top = root.path(percentEncoded: false)
         while folder.path(percentEncoded: false).count > top.count, rmdir(folder.path(percentEncoded: false)) == 0 {
             folder = folder.deletingLastPathComponent()
+        }
+    }
+}
+
+extension VersionedFile {
+    /// What the file holds before a sync replaces it, a broken one set aside (``contentToChange()``).
+    func forSync() throws(AgentSetupFailure) -> Content? {
+        do throws(VersionedFileError) {
+            return try contentToChange()
+        } catch {
+            throw .diskFailed(ErrorText.of(error))
         }
     }
 }

@@ -39,7 +39,7 @@ extension ScratchTab {
         stopProgram()
         lastRequest = request
         startFailure = nil
-        if kind == .agent, let machine, store?.signIns?.isSignInExpired(on: machine) == true {
+        if kind == .agent, let machine, store?.signIns?.isSignInExpired(of: agent, on: machine) == true {
             preparingID = nil
             startFailure = .signInExpired
             return

@@ -212,11 +212,16 @@ struct MachineStoreServerTests {
             syncConnections: true,
             setupFinished: true
         )
-        server.signInMethod = "token"
-        server.tokenSince = Date()
+        server[.claude]?.signInMethod = .token
+        server[.claude]?.tokenSince = Date()
+        server[.codex] = SavedServerAgent(signInMethod: .account, syncsInstructions: false)
         server.setupCardDone = true
         server.setupStep = "git"
-        server.known = ServerFacts(system: "Ubuntu 24.04", account: "me@example.com", hasGitKey: true)
+        server.known = ServerFacts(
+            system: "Ubuntu 24.04",
+            agents: [.claude: ServerAgentFacts(account: "me@example.com")],
+            hasGitKey: true
+        )
         machines.add(server, link: CountingLink())
         var replaced: [HostID] = []
         let events = MachineEvents()
@@ -229,11 +234,12 @@ struct MachineStoreServerTests {
         #expect(taken.hostId == "new-install")
         #expect(taken.address == "root@203.0.113.148")
         #expect(taken.keyFile == "~/.ssh/hardbox")
-        #expect(taken.syncConnections && !taken.syncInstructions)
+        #expect(taken.syncConnections && !taken.syncsInstructions)
         // The setup goes again: the sign-in and what the old host told lived there.
         #expect(!taken.setupFinished)
         #expect(taken.setupStep == nil && taken.setupCardDone == nil)
-        #expect(taken.signInMethod == nil && taken.tokenSince == nil)
+        #expect(taken.agents == [.claude, .codex])
+        #expect(taken.agents.allSatisfy { taken[$0]?.signInMethod == nil && taken[$0]?.tokenSince == nil })
         #expect(taken.known == nil)
         #expect(replaced == [HostID(rawValue: "old-install")])
         #expect(machines.serverName(of: HostID(rawValue: "new-install")) == "HardBox")

@@ -82,16 +82,7 @@ package final class MachineBell {
 
     private static func row(_ name: String, _ failure: MachineFailure) -> Row {
         switch failure {
-        case .signInExpired:
-            Row(
-                machine: name,
-                kind: .problem,
-                title: MachineFailure.signInExpiredTitle(on: name),
-                text: "\(name) · Agents and automations there wait.",
-                link: "Sign in again…",
-                request: .signIn(name),
-                key: "\(name):signIn"
-            )
+        case .signInExpired(let agents): signInRow(name, agents, waiting: "Agents and automations")
         case .host(let problem):
             Row(
                 machine: name,
@@ -113,6 +104,19 @@ package final class MachineBell {
         }
     }
 
+    /// An expired sign-in; it signs in the first of several.
+    private static func signInRow(_ name: String, _ agents: [AgentKind], waiting: String) -> Row {
+        Row(
+            machine: name,
+            kind: .problem,
+            title: MachineFailure.signInExpiredTitle(of: agents, on: name),
+            text: "\(name) · \(waiting) there wait.",
+            link: "Sign in again…",
+            request: agents.first.map { .signIn(name, $0) },
+            key: "\(name):signIn"
+        )
+    }
+
     private static func row(_ name: String, _ attention: MachineAttention, detail: MachineDetail?) -> Row {
         switch attention {
         case .noGitAccess:
@@ -129,16 +133,18 @@ package final class MachineBell {
                 request: .showKey(name),
                 key: "\(name):git"
             )
-        case .signInExpiring(let days, let method):
-            let until = detail?.signIn?.until.map { ", until \($0)" } ?? ""
+        case .signInExpired(let agents):
+            return signInRow(name, agents, waiting: "\(agents.displayNames) agents")
+        case .signInExpiring(let agent, let days, let method):
+            let until = detail?.agents[agent]?.signIn?.until.map { ", until \($0)" } ?? ""
             return Row(
                 machine: name,
                 kind: .attention,
-                title: "\(AgentKind.serverAgent.displayName) sign-in on \(name) expires in "
+                title: "\(agent.displayName) sign-in on \(name) expires in "
                     + plural(days, "day"),
-                text: "\(name) · \(method == .token ? "setup-token" : method.title)\(until)",
+                text: "\(name) · \(method == .token ? "setup-token" : agent.title(of: method))\(until)",
                 link: "Sign in again…",
-                request: .signIn(name),
+                request: .signIn(name, agent),
                 key: "\(name):expiring"
             )
         case .lowDisk, .setupUnfinished, .noSandbox:

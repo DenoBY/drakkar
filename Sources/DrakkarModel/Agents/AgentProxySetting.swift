@@ -58,15 +58,25 @@ package struct AgentProxyFields: Codable, Hashable, Sendable {
 }
 
 /// Where the proxy a server's agents get comes from, as Settings › Proxy and Machines tell it.
-package enum AgentProxySource: String, Codable, Hashable, Sendable {
+package enum AgentProxySource: Hashable, Sendable {
     /// Same as This Mac, whose Custom it is.
     case macCustom
     /// Same as This Mac, whose agent's own settings have it while This Mac is on None.
-    case agentSettings
+    case agentSettings(AgentKind)
     /// The server's own Custom.
     case serverCustom
     /// Drakkar sets none.
     case none
+}
+
+package struct AgentOwnProxy: Hashable, Sendable {
+    package var agent: AgentKind
+    package var proxy: AgentProxy
+
+    package init(agent: AgentKind, proxy: AgentProxy) {
+        self.agent = agent
+        self.proxy = proxy
+    }
 }
 
 /// The proxy Drakkar gives a machine's agents and where it comes from.
@@ -115,7 +125,7 @@ package enum AgentProxyResolution {
         custom: AgentProxy,
         macMode: MacProxyMode,
         macCustom: AgentProxy,
-        agentSettings: AgentProxy?
+        agentSettings: AgentOwnProxy?
     ) -> ResolvedAgentProxy {
         switch mode {
         case .none:
@@ -128,8 +138,8 @@ package enum AgentProxyResolution {
                 guard let proxy = mac(mode: macMode, custom: macCustom) else { return .none }
                 return ResolvedAgentProxy(proxy: proxy, source: .macCustom)
             case .none:
-                guard let agentSettings, agentSettings.problem == nil else { return .none }
-                return ResolvedAgentProxy(proxy: agentSettings, source: .agentSettings)
+                guard let agentSettings, agentSettings.proxy.problem == nil else { return .none }
+                return ResolvedAgentProxy(proxy: agentSettings.proxy, source: .agentSettings(agentSettings.agent))
             }
         }
     }

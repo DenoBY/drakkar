@@ -4,8 +4,13 @@ import Foundation
 
 /// The troubles each server's standing `machine` notices tell, as its host posts and dismisses them.
 final class TroubleNotices {
-    private var known: [String: [UUID: MachineTrouble]] = [:]
-    private var signedOutAt: [String: Date] = [:]
+    private struct Told {
+        var trouble: MachineTrouble
+        var agent: AgentKind
+    }
+
+    private var known: [String: [UUID: Told]] = [:]
+    private var signedOutAt: [String: [AgentKind: Date]] = [:]
 
     /// - Returns: The troubles that stand now.
     func changed(of name: String, posted: [HostNotice], dismissed: [HostNotice]) -> Set<MachineTrouble> {
@@ -13,7 +18,7 @@ final class TroubleNotices {
         for notice in dismissed { notices[notice.id] = nil }
         note(posted, of: name, into: &notices)
         known[name] = notices
-        return Set(notices.values)
+        return Set(notices.values.map(\.trouble))
     }
 
     /// Takes every notice standing on the server: the feed tells only of what comes after the place this Mac read
@@ -21,21 +26,28 @@ final class TroubleNotices {
     ///
     /// - Returns: The troubles that stand now.
     func read(_ standing: [HostNotice], of name: String) -> Set<MachineTrouble> {
-        var notices: [UUID: MachineTrouble] = [:]
+        var notices: [UUID: Told] = [:]
         note(standing, of: name, into: &notices)
         known[name] = notices
-        return Set(notices.values)
+        return Set(notices.values.map(\.trouble))
     }
 
-    private func note(_ posted: [HostNotice], of name: String, into notices: inout [UUID: MachineTrouble]) {
+    private func note(_ posted: [HostNotice], of name: String, into notices: inout [UUID: Told]) {
         for notice in posted where notice.kind == .machine {
-            if let trouble = notice.trouble { notices[notice.id] = trouble }
-            if notice.trouble == .agentLogin { signedOutAt[name] = notice.at.date }
+            guard let trouble = notice.trouble else { continue }
+            // swiftlint:disable:next default_agent_fallback - a notice of an older host names no agent
+            let agent = notice.agent ?? .impliedAgent
+            notices[notice.id] = Told(trouble: trouble, agent: agent)
+            if trouble == .agentLogin { signedOutAt[name, default: [:]][agent] = notice.at.date }
         }
     }
 
-    func signedOut(_ name: String) -> Date? {
-        signedOutAt[name]
+    func signedOut(_ name: String, _ agent: AgentKind) -> Date? {
+        signedOutAt[name]?[agent]
+    }
+
+    func signedOutNow(_ name: String) -> Set<AgentKind> {
+        Set((known[name] ?? [:]).values.filter { $0.trouble == .agentLogin }.map(\.agent))
     }
 
     func forget(_ name: String) {

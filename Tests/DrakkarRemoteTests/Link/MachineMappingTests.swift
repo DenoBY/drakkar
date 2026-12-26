@@ -86,24 +86,26 @@ struct MachineMappingTests {
         #expect(link(.offline(since: Self.now - 600)) == .detached(since: "07:50"))
         #expect(link(.updating) == .updating)
         #expect(link(Self.online) == nil)
-        #expect(link(Self.online, MachineConcerns(troubles: [.agentLogin])) == .signInExpired)
+        #expect(link(Self.online, MachineConcerns(signedOut: [.claude])) == .signInExpired([.claude]))
     }
 
     @Test func whatTheHostTellsTurnsAnOnlineMachineYellowOrRed() {
         let day: TimeInterval = 86_400
         let token = AgentAuthStatus(method: .oauthToken, signedIn: true)
-        let soon = MachineConcerns(claude: token, tokenSince: Self.now - 363 * day)
-        #expect(health(Self.online, soon) == .attention(.signInExpiring(days: 2, method: .token)))
-        let gone = MachineConcerns(claude: token, tokenSince: Self.now - 366 * day)
-        #expect(health(Self.online, gone) == .failed(.signInExpired))
+        let soon = MachineConcerns(signIns: [.claude: token], tokenSince: [.claude: Self.now - 363 * day])
+        #expect(health(Self.online, soon) == .attention(.signInExpiring(.claude, days: 2, method: .token)))
+        let gone = MachineConcerns(signIns: [.claude: token], tokenSince: [.claude: Self.now - 366 * day])
+        #expect(health(Self.online, gone) == .failed(.signInExpired([.claude])))
         let account = AgentAuthStatus(method: .account, signedIn: true, expiresAt: Self.now + day / 2)
         #expect(
-            health(Self.online, MachineConcerns(claude: account))
-                == .attention(.signInExpiring(days: 1, method: .account))
+            health(Self.online, MachineConcerns(signIns: [.claude: account]))
+                == .attention(.signInExpiring(.claude, days: 1, method: .account))
         )
         #expect(
-            health(Self.online, MachineConcerns(claude: AgentAuthStatus(method: .none, signedIn: false)))
-                == .failed(.signInExpired)
+            health(
+                Self.online,
+                MachineConcerns(signIns: [.claude: AgentAuthStatus(method: .none, signedIn: false)])
+            ) == .failed(.signInExpired([.claude]))
         )
         #expect(health(Self.online, MachineConcerns(troubles: [.gitAccess, .diskSpace])) == .attention(.noGitAccess))
         #expect(health(Self.online, MachineConcerns(troubles: [.diskSpace])) == .attention(.lowDisk))
@@ -113,6 +115,25 @@ struct MachineMappingTests {
             HostNotice(at: Timestamp(rawValue: 0), kind: .done, subject: "a"),
         ]
         #expect(MachineConcerns.troubles(of: notices) == [.gitAccess])
+    }
+
+    @Test("One of two agents signed out leaves the machine at work, both fail it; one never signed in does not count")
+    func anExpiredSignInFailsTheMachineOnceNoAgentThereWorks() {
+        let works = AgentAuthStatus(method: .account, signedIn: true)
+        let out = AgentAuthStatus(method: .none, signedIn: false)
+        let one = MachineConcerns(signIns: [.claude: works, .codex: out])
+        #expect(health(Self.online, one) == .attention(.signInExpired([.codex])))
+        #expect(MachineState.link(of: Self.online, concerns: one, now: Self.now) == .signInExpired([.codex]))
+        let failedTurn = MachineConcerns(signIns: [.claude: works, .codex: works], signedOut: [.codex])
+        #expect(health(Self.online, failedTurn) == .attention(.signInExpired([.codex])))
+
+        let both = MachineConcerns(signIns: [.claude: out, .codex: out])
+        #expect(health(Self.online, both) == .failed(.signInExpired([.claude, .codex])))
+
+        let skipped = MachineConcerns(signIns: [.claude: works, .codex: out], unsigned: [.codex])
+        #expect(health(Self.online, skipped) == .online)
+        let onlyOne = MachineConcerns(signIns: [.claude: out, .codex: out], unsigned: [.codex])
+        #expect(health(Self.online, onlyOne) == .failed(.signInExpired([.claude])))
     }
 
     @Test func noticesAndPowerReadAsTheBellAndTheAwakeLine() {
@@ -188,7 +209,7 @@ struct MachineMappingTests {
         alpine.systemd = true
         alpine.memoryBytes = 2 << 30
         for tool in ["ssh", "git", "bash", "curl", "rg", "bwrap"] { alpine.tools[tool] = nil }
-        let requirements = ServerRequirements(alpine)
+        let requirements = ServerRequirements(alpine, agents: [.claude])
         let lines = requirements.lines
         #expect(lines.map(\.kind) == [.system, .disk, .memory, .tools, .ssh, .git, .linger, .sandbox])
         #expect(lines.map(\.verdict) == [.met, .met, .warning, .warning, .warning, .warning, .warning, .warning])
@@ -205,20 +226,20 @@ struct MachineMappingTests {
         var ubuntu = alpine
         ubuntu.cLibrary = .glibc
         ubuntu.tools["gzip"] = nil
-        let blocking = ServerRequirements(ubuntu).lines.filter { $0.verdict == .blocking }
+        let blocking = ServerRequirements(ubuntu, agents: [.claude]).lines.filter { $0.verdict == .blocking }
         #expect(blocking.map(\.kind) == [.installTools])
         #expect(blocking.first?.command == "sudo apt-get update && sudo apt-get install -y gzip coreutils")
-        let curl = try #require(ServerRequirements(ubuntu).fix(.tools))
+        let curl = try #require(ServerRequirements(ubuntu, agents: [.claude]).fix(.tools))
         #expect(curl.shown == "sudo apt-get update && sudo apt-get install -y curl")
         // The package lists come first on a fresh image; the packages are the Mac's words, never the server's.
         #expect(curl.runs == ["/bin/sh", "-c", "apt-get update && exec apt-get install -y \"$@\"", "sh", "curl"])
 
         var unknown = alpine
         unknown.cLibrary = nil
-        #expect(ServerRequirements(unknown).fix(.git) == nil)
+        #expect(ServerRequirements(unknown, agents: [.claude]).fix(.git) == nil)
         var other = ServerCheck.ready
         other.architecture = "riscv64"
-        #expect(ServerRequirements(other).lines.first?.verdict == .blocking)
+        #expect(ServerRequirements(other, agents: [.claude]).lines.first?.verdict == .blocking)
     }
 
     @Test func theMovesProgressReadsAsTheSheetsSteps() throws {

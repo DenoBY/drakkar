@@ -84,6 +84,11 @@ package struct ClaudeInstallation: Sendable {
         return AgentVersion(result.stdoutText)
     }
 
+    package func installed() async -> MacAgentProgram? {
+        guard let program = await program(), let version = await version() else { return nil }
+        return MacAgentProgram(version: version, folder: program.deletingLastPathComponent())
+    }
+
     /// True when the agents are signed in, as `claude auth status --json` tells.
     package func isSignedIn() async throws(ClaudeInstallationError) -> Bool {
         guard let program = await program() else { throw .notInstalled }

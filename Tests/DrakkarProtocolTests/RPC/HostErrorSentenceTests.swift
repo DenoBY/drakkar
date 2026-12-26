@@ -31,6 +31,10 @@ struct HostErrorSentenceTests {
                 == "Claude Code is not installed on the server yet."
         )
         #expect(
+            ErrorText.of(HostError.agentSetup(.codex, .refusedByMaker(status: 403)))
+                == "OpenAI refused this server (403)"
+        )
+        #expect(
             ErrorText.of(HostError.rollback(.missingBase(path: "a.txt", revision: "HEAD")))
                 == "a.txt is not in the version it goes back to"
         )

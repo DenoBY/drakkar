@@ -291,7 +291,7 @@ extension ProjectTrash {
         do {
             return try await HostProjectFinder(client: client).agents(in: folders)
         } catch {
-            return machine == nil ? agentPrograms.installed : [.serverAgent]
+            return machine == nil ? agentPrograms.installed : AgentKind.offered(for: .servers)
         }
     }
 

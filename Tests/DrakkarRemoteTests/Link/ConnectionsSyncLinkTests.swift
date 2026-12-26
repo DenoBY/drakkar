@@ -112,7 +112,7 @@ struct ConnectionsSyncLinkTests {
         try await setup.host.answer("connection.secret.list", with: [StoredSecret]())
         await setup.host.tell(home: "/home/me")
         var saved = server("dev-1", syncs: true)
-        saved.signInMethod = "account"
+        saved[.claude]?.signInMethod = .account
         let list = MemoryList(MachineList(client: "mac-1", servers: [saved]))
         let source = CountingSource()
         let (machines, store) = setup.machines(list, syncing: source)

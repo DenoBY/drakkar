@@ -290,7 +290,7 @@ struct ScratchMachineTests {
         #expect(ScratchMachineModel.link(whileRunningOn: .offline(since: "14:02")) == .detached(since: "14:02"))
         #expect(ScratchMachineModel.link(whileRunningOn: .updating) == .updating)
         #expect(ScratchMachineModel.link(whileRunningOn: .online) == nil)
-        #expect(ScratchMachineModel.link(whileRunningOn: .failed(.signInExpired)) == nil)
+        #expect(ScratchMachineModel.link(whileRunningOn: .failed(.signInExpired([.claude]))) == nil)
     }
 }
 
@@ -305,5 +305,5 @@ private final class ScratchRequests: ScratchMachineDelegate {
 private final class PlayedSignIns: ScratchSignIns {
     var isExpired = true
 
-    func isSignInExpired(on host: HostID) -> Bool { isExpired }
+    func isSignInExpired(of agent: AgentKind, on host: HostID) -> Bool { isExpired }
 }

@@ -54,13 +54,15 @@ struct CodexAgentTests {
         #expect(try CodexAgent().command(for: scratch).arguments[2] == "/notes/.claude/skills")
     }
 
-    @Test("Codex is offered in tabs, Ask and Scratch of this Mac, and nowhere it does not work yet")
+    @Test("Codex is offered in tabs, Ask and Scratch of this Mac, in tabs of servers, and nowhere it does not work yet")
     func offered() {
         #expect(AgentKind.offered.contains(.codex))
-        let able: Set<AgentAbility> = [.ask, .scratch, .flows]
+        let able: Set<AgentAbility> = [.ask, .scratch, .flows, .servers]
+        let ableOnServers: Set<AgentAbility> = [.flows, .servers]
         for ability in AgentAbility.allCases {
             #expect(AgentKind.offered(for: ability) == (able.contains(ability) ? [.claude, .codex] : [.claude]))
-            #expect(AgentKind.offered(for: ability, onServer: true) == [.claude])
+            let onServer = AgentKind.offered(for: ability, onServer: true)
+            #expect(onServer == (ableOnServers.contains(ability) ? [.claude, .codex] : [.claude]))
         }
         #expect(AgentDefinitions.known.flowAgents == [.claude, .codex])
         #expect(AgentDefinitions.known.packedAgents.contains(.codex))

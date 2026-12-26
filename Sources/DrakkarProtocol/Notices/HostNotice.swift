@@ -125,6 +125,12 @@ package struct HostNotice: Codable, Hashable, Sendable {
     /// The subject of the machine's `trouble`: one notice each.
     package static func subject(of trouble: MachineTrouble) -> String { "machine:\(trouble.rawValue)" }
 
+    /// The subject of the lost sign-in of `agent`: each agent has its own, and a turn of one does not end another's.
+    package static func subject(ofSignInOf agent: AgentKind) -> String {
+        let subject = subject(of: .agentLogin)
+        return agent == .impliedAgent ? subject : "\(subject).\(agent.rawValue)"
+    }
+
     /// The subject of an Inbox record.
     package static func subject(ofInboxItem id: UUID) -> String { "inbox:\(id.uuidString.lowercased())" }
 

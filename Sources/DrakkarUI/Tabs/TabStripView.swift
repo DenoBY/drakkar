@@ -145,7 +145,12 @@ package final class TabStripView: Surface {
         let path = tab.workspacePath
         let isMain = path == project.main.path
         let root = project.project.root.path
-        if let link = marks.link(ofCopy: path.path, place: root, onServer: project.isServerPlace) {
+        if let link = marks.link(
+            ofCopy: path.path,
+            place: root,
+            onServer: project.isServerPlace,
+            running: tab.agentPane?.kind
+        ) {
             switch link {
             case .lost, .signInExpired: return .error
             case .detached: return .quiet

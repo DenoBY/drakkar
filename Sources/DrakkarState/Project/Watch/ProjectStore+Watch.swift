@@ -6,12 +6,15 @@ import Foundation
 extension ProjectStore: ProjectWatchDelegate {
     var appSettings: Settings { app?.settings ?? Settings() }
     /// The agent that starts where nothing names one, of those that run on the project's machine.
-    package var mainAgent: AgentKind { appSettings.mainAgent(onServer: isServerPlace) }
+    package var mainAgent: AgentKind { appSettings.mainAgent(among: serverAgents) }
+
+    /// The agents that can start on the server of the project's place; `nil` for a project of this Mac.
+    var serverAgents: [AgentKind]? { app?.agents(onServerOf: model) }
 
     /// The agents a new tab or workspace on the project's machine may start, the main one first.
     package var agentChoices: [AgentKind] {
         guard let programs = app?.agentPrograms else { return [mainAgent] }
-        return isServerPlace ? programs.choices(for: .servers) : programs.choices
+        return serverAgents.map { $0.leading(with: mainAgent) } ?? programs.choices
     }
 
     /// The agent words about `workspace` name: the one of its open tabs, else the one its tab would start.
@@ -19,10 +22,10 @@ extension ProjectStore: ProjectWatchDelegate {
         tabs(for: workspace).lazy.compactMap { $0.agentPane?.kind }.first ?? tabState.agentToResume(in: workspace)
     }
 
-    /// The agent that keeps `workspace` off the servers: one of its open tabs, or the one it ran last.
+    /// The agent that keeps `workspace` on its machine: one of its open tabs, or the one it ran last.
     package func agentStayingHere(in workspace: WorkspaceModel) -> AgentKind? {
         let open = tabs(for: workspace).flatMap(\.orderedPanes).map(\.kind)
-        return (open + [workspace.ownAgent].compactMap(\.self)).first { $0.isAgent && !$0.isAble(to: .servers) }
+        return (open + [workspace.ownAgent].compactMap(\.self)).first { $0.isAgent && !$0.isAble(to: .moves) }
     }
 
     var isMember: Bool { owner != nil }

@@ -71,6 +71,18 @@ struct SettingsDecodingTests {
         #expect(unpicked?["mainAgent"] == nil)
     }
 
+    @Test("A server starts the main agent when it has it, else its first one; this Mac the main one")
+    func mainAgentOfAServer() {
+        var settings = Settings()
+        settings.chosenMainAgent = .codex
+        #expect(settings.mainAgent(among: nil) == .codex)
+        #expect(settings.mainAgent(among: [.claude, .codex]) == .codex)
+        #expect(settings.mainAgent(among: [.claude]) == .claude)
+        #expect(settings.mainAgent(among: []) == .claude)
+        settings.chosenMainAgent = .claude
+        #expect(settings.mainAgent(among: [.codex]) == .codex)
+    }
+
     @Test("Missing keys, wrong types and unknown cases keep their defaults; the rest is read")
     func tolerant() throws {
         let settings = try decode(

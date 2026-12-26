@@ -120,7 +120,7 @@ package final class SettingsAutomationMachines: AutomationMachinesDelegate, Mach
         facts.targetWithoutSystemd = machines.model.details[target]?.noSystemd == true
         let blockerNow: @MainActor () -> MoveBlocker? = { [weak self, weak app, weak machines] in
             guard let self, let app, let machines else { return nil }
-            return Self.blocker(of: machines.model.machine(named: target)?.health)
+            return Self.blocker(of: machines.model.machine(named: target)?.health, for: automation.agent)
                 ?? self.connectionsBlocker(of: automation, to: target, app)
         }
         facts.blocker = blockerNow()
@@ -205,12 +205,9 @@ package final class SettingsAutomationMachines: AutomationMachinesDelegate, Mach
         return .connectionsOff
     }
 
-    /// What keeps a move to a machine of `health` from starting.
-    static func blocker(of health: MachineHealth?) -> MoveBlocker? {
-        switch health {
-        case .offline(let since)?: .offline(since: since)
-        case .failed(.signInExpired)?: .signedOut(.serverAgent)
-        default: nil
-        }
+    static func blocker(of health: MachineHealth?, for agent: AgentKind) -> MoveBlocker? {
+        if health?.signedOut.contains(agent) == true { return .signedOut(agent) }
+        guard case .offline(let since)? = health else { return nil }
+        return .offline(since: since)
     }
 }

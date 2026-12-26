@@ -3,7 +3,7 @@ import DrakkarModel
 import Observation
 
 /// The server's proxy in its setup: Use This Mac's proxy, the server's own fields under Another proxy for this
-/// server, and Change… of an install whose download of Claude Code failed.
+/// server, and Change… of an install whose download failed.
 ///
 /// Every choice goes straight to the proxy's settings, as in Settings › Proxy: the setup gives the server its proxy
 /// before installing, and installs again when a failed download's proxy changes.
@@ -12,6 +12,8 @@ import Observation
 package final class SetupProxy: ProxyEditorDelegate {
     /// The server set up.
     package let server: String
+    /// The agents the server gets, whose downloads and sign-ins go through it.
+    @ObservationIgnored package var agents: [AgentKind]
     /// The server's own fields.
     package let editor: ProxyEditor
     /// Whether the server's own fields are open.
@@ -23,8 +25,10 @@ package final class SetupProxy: ProxyEditorDelegate {
     /// - Parameters:
     ///   - source: The proxy's settings.
     ///   - server: The server set up.
+    ///   - agents: The agents the server gets.
     ///   - isNew: A setup from its first step: a proxy of This Mac on its loopback is not the server's to begin with.
-    package init(source: any AgentProxyEditing, server: String, isNew: Bool) {
+    package init(source: any AgentProxyEditing, server: String, agents: [AgentKind], isNew: Bool) {
+        self.agents = agents
         self.source = source
         self.server = server
         editor = ProxyEditor(machine: .server(server), source: source)
@@ -87,9 +91,18 @@ package final class SetupProxy: ProxyEditorDelegate {
     /// it.
     package var note: String {
         guard let proxy = same.proxy else { return "" }
-        let product = AgentKind.serverAgent.productName
-        let from = same.source == .agentSettings ? " · from \(product) settings" : ""
-        return "`\(proxy.shownAddress)`\(from) · downloading \(product) and the sign-in go through it"
+        return "`\(proxy.shownAddress)`\(from) · downloading \(agents.productNames) and the sign-in go through it"
+    }
+
+    /// The note under Use This Mac's proxy where a refused sign-in offers it.
+    package var noteAtSignIn: String {
+        guard let proxy = same.proxy else { return "" }
+        return "`\(proxy.shownAddress)` · for every agent on this server"
+    }
+
+    private var from: String {
+        guard case .agentSettings(let agent) = same.source else { return "" }
+        return " · from \(agent.productName) settings"
     }
 
     /// The warning when This Mac's proxy listens on its loopback; `nil` for another.

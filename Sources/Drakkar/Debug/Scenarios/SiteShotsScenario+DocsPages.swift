@@ -446,7 +446,7 @@ extension SiteShotsScenario {
             try s.user.press(try s.ui.accessibleButton("Check", in: settings))
         } expect: {
             let state = store.checkState(of: .thisMac)
-            guard case .checked(let result, _) = state else {
+            guard case .checked(let results, _) = state, let result = AgentProxyCheck.summary(results) else {
                 throw ScenarioCheckFailure(expected: "the check over", actual: String(describing: state))
             }
             s.note("settings-proxy: Check says “\(result.words())”")

@@ -267,7 +267,7 @@ enum SettingsKey: String, CaseIterable {
                 nil,
                 "Machines",
                 words: [
-                    "Connect a server", "server", "ssh", "drakkar-host", AgentKind.serverAgent.productName, "sign-in",
+                    "Connect a server", "server", "ssh", "drakkar-host", AgentKind.offered(for: .servers).productNames, "sign-in",
                     "Git access", SettingsWords.removeMachine, SettingsWords.syncConnections,
                     SettingsWords.syncInstructions, "Logs", "Restart host",
                 ]
@@ -279,7 +279,7 @@ enum SettingsKey: String, CaseIterable {
                 "Proxy",
                 words: [
                     "This Mac", "server", "None", "Custom", "Same as This Mac", "HTTPS_PROXY", "HTTP_PROXY", "agents",
-                    "network", "\(AgentKind.serverAgent.productName) settings", "settings.json", "loopback",
+                    "network", "\(AgentKind.offered.productNames) settings", "settings.json", "loopback",
                 ]
             )
         case .proxyAddress:

@@ -4,14 +4,17 @@ import DrakkarRemote
 import DrakkarState
 import Foundation
 
-/// What a server's host tells beyond its connection: the troubles it keeps as notices, its Claude sign-in, the setup.
+/// What a server's host tells beyond its connection: the troubles it keeps as notices, its agents' sign-ins, the setup.
 package struct MachineConcerns: Hashable, Sendable {
     /// The troubles of the host's `machine` notices that were not dismissed.
     package var troubles: Set<MachineTrouble>
-    /// How the host's Claude Code is signed in, `nil` before it was asked.
-    package var claude: AgentAuthStatus?
-    /// When the setup-token was given: it lasts a year.
-    package var tokenSince: Date?
+    package var signIns: [AgentKind: AgentAuthStatus]
+    /// When a token was given: it lasts a year.
+    package var tokenSince: [AgentKind: Date]
+    /// The agents whose turn failed for their sign-in there since it last worked.
+    package var signedOut: Set<AgentKind>
+    /// The agents the user left without a sign-in there: that they have none is no trouble.
+    package var unsigned: Set<AgentKind>
     /// The setup went to its end.
     package var setupFinished: Bool
     /// Whether automations' commands can run in Claude Code's sandbox there, as `host.check` told; `nil` before it
@@ -20,16 +23,35 @@ package struct MachineConcerns: Hashable, Sendable {
 
     package init(
         troubles: Set<MachineTrouble> = [],
-        claude: AgentAuthStatus? = nil,
-        tokenSince: Date? = nil,
+        signIns: [AgentKind: AgentAuthStatus] = [:],
+        tokenSince: [AgentKind: Date] = [:],
+        signedOut: Set<AgentKind> = [],
+        unsigned: Set<AgentKind> = [],
         setupFinished: Bool = true,
         sandbox: SandboxCheck? = nil
     ) {
         self.troubles = troubles
-        self.claude = claude
+        self.signIns = signIns
         self.tokenSince = tokenSince
+        self.signedOut = signedOut
+        self.unsigned = unsigned
         self.setupFinished = setupFinished
         self.sandbox = sandbox
+    }
+
+    var signing: [AgentKind] {
+        AgentKind.agents.filter { (signIns[$0] != nil || signedOut.contains($0)) && !unsigned.contains($0) }
+    }
+
+    func signInEnd(of agent: AgentKind) -> Date? {
+        guard let signIn = signIns[agent] else { return nil }
+        return MachineState.method(of: signIn.method) == .token
+            ? tokenSince[agent]?.addingTimeInterval(MachineState.tokenLifetime) : signIn.expiresAt
+    }
+
+    func isExpired(_ agent: AgentKind, now: Date) -> Bool {
+        signedOut.contains(agent) || signIns[agent]?.signedIn == false
+            || signInEnd(of: agent).map { MachineState.daysLeft(until: $0, now: now) <= 0 } == true
     }
 
     /// The troubles of `notices`: those of the host's `machine` notices.
@@ -76,19 +98,26 @@ package enum MachineState {
         }
     }
 
-    /// The health of a server that answers, by what its host tells.
+    static func daysLeft(until end: Date, now: Date) -> Int {
+        Int((end.timeIntervalSince(now) / 86_400).rounded(.up))
+    }
+
+    /// The health of a server that answers, by what its host tells: an expired sign-in fails it once none of its agents
+    /// can work.
     static func health(of concerns: MachineConcerns, now: Date) -> MachineHealth {
         guard concerns.setupFinished else { return .attention(.setupUnfinished) }
-        if concerns.troubles.contains(.agentLogin) || concerns.claude.map({ !$0.signedIn }) == true {
-            return .failed(.signInExpired)
+        let expired = concerns.signing.filter { concerns.isExpired($0, now: now) }
+        guard expired.isEmpty else {
+            return expired == concerns.signing ? .failed(.signInExpired(expired)) : .attention(.signInExpired(expired))
         }
-        if let claude = concerns.claude, let method = method(of: claude.method),
-            let end = method == .token ? concerns.tokenSince?.addingTimeInterval(tokenLifetime) : claude.expiresAt
-        {
-            let days = Int((end.timeIntervalSince(now) / 86_400).rounded(.up))
-            if days <= 0 { return .failed(.signInExpired) }
-            if days <= expiryWarningDays { return .attention(.signInExpiring(days: days, method: method)) }
+        let endings = concerns.signing.compactMap { agent -> (days: Int, attention: MachineAttention)? in
+            guard let method = concerns.signIns[agent].flatMap({ method(of: $0.method) }),
+                let end = concerns.signInEnd(of: agent), case let days = daysLeft(until: end, now: now),
+                days <= expiryWarningDays
+            else { return nil }
+            return (days, .signInExpiring(agent, days: days, method: method))
         }
+        if let first = endings.min(by: { $0.days < $1.days }) { return .attention(first.attention) }
         if concerns.troubles.contains(.gitAccess) { return .attention(.noGitAccess) }
         if concerns.troubles.contains(.diskSpace) { return .attention(.lowDisk) }
         if let reason = concerns.sandbox.flatMap(SandboxWords.reason) { return .attention(.noSandbox(reason: reason)) }
@@ -112,8 +141,8 @@ package enum MachineState {
         case .stopped, .needsAttention: return .detached(since: since)
         case .updating: return .updating
         case .online:
-            guard case .failed(.signInExpired) = health(of: concerns, now: now) else { return nil }
-            return .signInExpired
+            let agents = health(of: concerns, now: now).signedOut
+            return agents.isEmpty ? nil : .signInExpired(agents)
         }
     }
 
@@ -237,7 +266,7 @@ package enum MachineState {
     }
 
     /// The way of signing in the screens name for the host's.
-    package static func method(of method: AgentAuthStatus.Method) -> ClaudeSignInMethod? {
+    package static func method(of method: AgentAuthStatus.Method) -> AgentSignInMethod? {
         switch method {
         case .account: .account
         case .oauthToken: .token

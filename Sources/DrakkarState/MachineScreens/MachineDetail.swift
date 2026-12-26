@@ -25,8 +25,9 @@ package struct MachineDetail: Hashable, Sendable {
     package var restarting = false
     /// What ssh said last, for an offline machine.
     package var lastError: String?
-    package var claude: ClaudeFacts?
-    package var signIn: SignInFacts?
+    package var agents: [AgentKind: MachineAgentFacts] = [:]
+    /// The agents of this Mac that run on servers: the panel offers to install those the server lacks.
+    package var offeredAgents: [AgentKind] = []
     package var git: GitFacts?
     /// `name · email` of the commits made there.
     package var commits: String?
@@ -84,28 +85,41 @@ package struct HostUpdate: Hashable, Sendable {
     }
 }
 
-/// Claude Code on a machine.
-package struct ClaudeFacts: Hashable, Sendable {
-    package var version: String
+/// An agent on a machine: its program and its sign-in.
+package struct MachineAgentFacts: Hashable, Sendable {
+    /// `nil` while it is not known, or not installed.
+    package var version: String?
     /// Whether it is the version this Mac runs; `false` while that is not known.
-    package var sameAsThisMac = true
-    /// The version this Mac runs: the same, or the one the server is brought up to.
+    package var sameAsThisMac = false
+    /// The version this Mac runs, which the server is brought up to.
     package var updatingTo: String?
-    /// The user's own claude on this Mac, where it is, such as `~/.local/bin`.
+    /// Where the user's own is on this Mac, such as `~/.local/bin`.
     package var ownPath: String?
+    package var signIn: SignInFacts?
+    /// Whether the server told that it has no such agent.
+    package var isMissing = false
 
-    package init(version: String, sameAsThisMac: Bool = true, updatingTo: String? = nil, ownPath: String? = nil) {
+    package init(
+        version: String? = nil,
+        sameAsThisMac: Bool = false,
+        updatingTo: String? = nil,
+        ownPath: String? = nil,
+        signIn: SignInFacts? = nil,
+        isMissing: Bool = false
+    ) {
         self.version = version
         self.sameAsThisMac = sameAsThisMac
         self.updatingTo = updatingTo
         self.ownPath = ownPath
+        self.signIn = signIn
+        self.isMissing = isMissing
     }
 }
 
-/// The Claude sign-in of a machine's agents.
+/// The sign-in of a machine's agents of a kind.
 package struct SignInFacts: Hashable, Sendable {
-    package var method: ClaudeSignInMethod
-    /// The account, for the Claude account.
+    package var method: AgentSignInMethod
+    /// The account, for a way that signs in with one.
     package var account: String?
     /// The end of a setup-token, such as `3 Sep 2027`.
     package var until: String?
@@ -115,7 +129,7 @@ package struct SignInFacts: Hashable, Sendable {
     package var expiredOn: String?
 
     package init(
-        method: ClaudeSignInMethod,
+        method: AgentSignInMethod,
         account: String? = nil,
         until: String? = nil,
         daysLeft: Int? = nil,
@@ -174,11 +188,22 @@ package struct SyncFacts: Hashable, Sendable {
     /// How many connections are there; `nil` until a sync tells.
     package var synced: Int?
     package var instructions: Bool
+    package var instructed: [AgentKind]
 
-    package init(connections: Bool, synced: Int? = nil, instructions: Bool) {
+    package init(connections: Bool, synced: Int? = nil, instructions: Bool, instructed: [AgentKind]) {
         self.connections = connections
         self.synced = synced
         self.instructions = instructions
+        self.instructed = instructed
+    }
+
+    /// What of this Mac goes with the instructions: `Your CLAUDE.md, skills, agents and commands on this Mac reach the
+    /// server.`, or whose each file is.
+    package var instructionsNote: String {
+        guard instructed.count > 1 else {
+            return "Your \(instructed.first?.instructionFiles ?? "instructions") on this Mac reach the server."
+        }
+        return instructed.map { "\($0.displayName): \($0.instructionFiles ?? "instructions")." }.joined(separator: " ")
     }
 }
 
@@ -217,20 +242,25 @@ package struct MachineFactRow: Identifiable, Hashable, Sendable {
     package struct Link: Hashable, Sendable {
         package var title: String
         package var action: MachineAction
+        /// The tooltip, where the title leaves open what changes.
+        package var tip: String?
 
-        package init(_ title: String, _ action: MachineAction) {
+        package init(_ title: String, _ action: MachineAction, tip: String? = nil) {
             self.title = title
             self.action = action
+            self.tip = tip
         }
     }
 
     package var label: String
+    /// The agent the line is about: its mark stands before the label.
+    package var agent: AgentKind?
     package var lines: [[Span]]
     package var links: [Link]
     /// A link after each value line, by the line's index; none for a line without one.
     package var lineLinks: [Link?] = []
-    /// A status line under the value lines, a dot and words, such as the last check of the proxy.
-    package var status: ProxyStatus?
+    /// Status lines under the value lines, a dot and words each, such as the last check of the proxy.
+    package var statuses: [ProxyStatus] = []
 
     package var id: String { label }
 
@@ -238,6 +268,11 @@ package struct MachineFactRow: Identifiable, Hashable, Sendable {
         self.label = label
         self.lines = lines
         self.links = links
+    }
+
+    package init(_ agent: AgentKind, lines: [[Span]], links: [Link] = []) {
+        self.init(agent.productName, lines: lines, links: links)
+        self.agent = agent
     }
 
     /// The row as a machine that is not connected shows it: its values as last known, muted.
@@ -272,7 +307,28 @@ package struct MachineBanner: Hashable, Sendable {
     package var isStrip = false
 }
 
+extension MachineDetail {
+    /// The agents there, in the order the interface lists them.
+    var agentsInOrder: [(agent: AgentKind, facts: MachineAgentFacts)] {
+        AgentKind.agents.compactMap { agent in agents[agent].map { (agent, $0) } }
+    }
+
+    var signedInAgents: [AgentKind] { agentsInOrder.filter { $0.facts.signIn != nil }.map(\.agent) }
+
+    /// The day the sign-in of `agents` ended, when it is one day known of all.
+    func expiredOn(_ agents: [AgentKind]) -> String? {
+        let days = Set(agents.map { self.agents[$0]?.signIn?.expiredOn })
+        return days.count == 1 ? days.first ?? nil : nil
+    }
+}
+
 extension MachineSummary {
+    /// What stands in place of its address in the list, in red: the sign-in of some of its agents expired.
+    package var alert: String? {
+        guard case .attention(.signInExpired(let agents)) = health else { return nil }
+        return MachineFailure.signInExpiredTitle(of: agents)
+    }
+
     /// Whether the links and switches of the machine's panel work now: the host they go through is connected.
     package var takesActions: Bool { kind == .thisMac || health.isConnected }
 
@@ -301,8 +357,10 @@ extension MachineSummary {
         case .updating:
             let updating = "Updating Drakkar on the server"
             return detail.updating.map { "\(updating) to \($0.to)" } ?? updating
-        case .failed(.signInExpired):
-            return MachineFailure.signInExpiredTitle(on: detail.signIn?.expiredOn)
+        case .failed(.signInExpired(let agents)):
+            return MachineFailure.signInExpiredTitle(of: agents, on: detail.expiredOn(agents))
+        case .attention(.signInExpired(let agents)):
+            return "Online · \(MachineFailure.signInExpiredTitle(of: agents))"
         case .failed(.reinstalled):
             return reinstalledTitle
         case .attention, .failed:
@@ -326,13 +384,11 @@ extension MachineSummary {
                     + "changes. Agents on the server keep running.",
                 action: .init("Reconnect", .reconnect(name))
             )
-        case .failed(.signInExpired):
-            return MachineBanner(
-                look: .error,
-                title: MachineFailure.signInExpiredTitle(on: detail.signIn?.expiredOn),
-                text: "Agents on the server wait until you sign in again; their sessions are kept.",
-                action: .init("Sign in again…", .signIn(name))
-            )
+        case .failed(.signInExpired(let agents)):
+            return signInBanner(detail, of: agents, waiting: "Agents", working: [])
+        case .attention(.signInExpired(let agents)):
+            let working = detail.signedInAgents.filter { !agents.contains($0) }
+            return signInBanner(detail, of: agents, waiting: "\(agents.displayNames) agents", working: working)
         case .failed(.reinstalled):
             return MachineBanner(
                 look: .error,
@@ -369,6 +425,22 @@ extension MachineSummary {
         case .connecting:
             return nil
         }
+    }
+
+    /// The red box of an expired sign-in: who waits, and who goes on. It signs in the first of several.
+    private func signInBanner(
+        _ detail: MachineDetail,
+        of agents: [AgentKind],
+        waiting: String,
+        working: [AgentKind]
+    ) -> MachineBanner {
+        MachineBanner(
+            look: .error,
+            title: MachineFailure.signInExpiredTitle(of: agents, on: detail.expiredOn(agents)),
+            text: "\(waiting) on the server wait until you sign in again; their sessions are kept."
+                + (working.isEmpty ? "" : " \(working.displayNames) agents keep working."),
+            action: agents.first.map { .init("Sign in again…", .signIn(name, $0)) }
+        )
     }
 
     /// The box of a host that does not work: the reason and what to do in the red box, or, with what the server
@@ -409,7 +481,7 @@ extension MachineSummary {
     ///
     /// - Parameters:
     ///   - detail: What is known of the machine.
-    ///   - proxy: A server's Proxy row, after Claude sign-in: This Mac's setting, so as it is now, not as last known.
+    ///   - proxy: A server's Proxy row, after its agents: This Mac's setting, so as it is now, not as last known.
     /// - Returns: The rows.
     package func rows(_ detail: MachineDetail, proxy: MachineFactRow? = nil) -> [MachineFactRow] {
         kind == .thisMac ? macRows(detail) : serverRows(detail, proxy: proxy)
@@ -418,10 +490,11 @@ extension MachineSummary {
     private func macRows(_ detail: MachineDetail) -> [MachineFactRow] {
         var rows: [MachineFactRow] = []
         if let version = detail.hostVersion { rows.append(MachineFactRow("Drakkar", lines: [[.init(version)]])) }
-        if let claude = detail.claude {
-            var line: [MachineFactRow.Span] = [.init("yours · \(claude.version)")]
-            if let path = claude.ownPath { line += [.init(" in "), .init(path, .mono)] }
-            rows.append(MachineFactRow("Claude Code", lines: [line]))
+        for (agent, facts) in detail.agentsInOrder {
+            guard let version = facts.version else { continue }
+            var line: [MachineFactRow.Span] = [.init("yours · \(version)")]
+            if let path = facts.ownPath { line += [.init(" in "), .init(path, .mono)] }
+            rows.append(MachineFactRow(agent, lines: [line]))
         }
         rows.append(
             MachineFactRow(
@@ -437,16 +510,7 @@ extension MachineSummary {
         var rows: [MachineFactRow] = []
         let failed = health.tone == .error
         if let host = hostRow(detail) { rows.append(host) }
-        if let claude = detail.claude, !failed {
-            var lines: [[MachineFactRow.Span]] = [claudeLine(claude)]
-            if let next = claude.updatingTo {
-                lines.append([.init("Updating to \(next), the version on this Mac…", .muted)])
-            }
-            rows.append(MachineFactRow("Claude Code", lines: lines))
-        }
-        if let signIn = detail.signIn, signIn.expiredOn == nil {
-            rows.append(signInRow(signIn))
-        }
+        rows += agentRows(detail)
         if let git = detail.git { rows.append(gitRow(git)) }
         if let sandbox = detail.sandbox, !failed {
             rows.append(
@@ -471,14 +535,12 @@ extension MachineSummary {
         return Self.inserting(proxy, into: health.isConnected ? rows : rows.map(\.asLastKnown))
     }
 
-    /// `rows` with the Proxy row after Claude sign-in, else after what stands before it.
+    /// `rows` with the Proxy row after the agents, else after the host.
     private static func inserting(_ proxy: MachineFactRow?, into rows: [MachineFactRow]) -> [MachineFactRow] {
         guard let proxy else { return rows }
-        let before = ["Claude sign-in", "Claude Code", "Drakkar host"].compactMap { label in
-            rows.firstIndex { $0.label == label }
-        }
+        let before = rows.lastIndex { $0.agent != nil } ?? rows.firstIndex { $0.label == hostLabel }
         var rows = rows
-        rows.insert(proxy, at: before.first.map { $0 + 1 } ?? 0)
+        rows.insert(proxy, at: before.map { $0 + 1 } ?? 0)
         return rows
     }
 
@@ -515,10 +577,7 @@ extension MachineSummary {
     private func unfinishedRows(_ detail: MachineDetail) -> [MachineFactRow] {
         var rows: [MachineFactRow] = []
         if let host = hostRow(detail) { rows.append(host) }
-        if let claude = detail.claude { rows.append(MachineFactRow("Claude Code", lines: [claudeLine(claude)])) }
-        rows.append(
-            detail.signIn.map(signInRow) ?? MachineFactRow("Claude sign-in", lines: [[.init("not yet", .muted)]])
-        )
+        rows += agentRows(detail, isUnfinished: true)
         rows.append(
             detail.git.map(gitRow) ?? MachineFactRow("Git access", lines: [[.init("not yet", .muted)]])
         )
@@ -529,9 +588,39 @@ extension MachineSummary {
         return rows
     }
 
-    /// `2.1.96 · same as this Mac`.
-    private func claudeLine(_ claude: ClaudeFacts) -> [MachineFactRow.Span] {
-        claude.sameAsThisMac ? [.init(claude.version), .init(" · same as this Mac", .muted)] : [.init(claude.version)]
+    private static let hostLabel = "Drakkar host"
+
+    /// A row for each agent there, its version and its sign-in together, and for each the server could get.
+    private func agentRows(_ detail: MachineDetail, isUnfinished: Bool = false) -> [MachineFactRow] {
+        detail.agentsInOrder.compactMap { agent, facts in
+            guard facts.version != nil || facts.signIn != nil else {
+                if isUnfinished { return MachineFactRow(agent, lines: [[.init("not yet", .muted)]]) }
+                guard facts.isMissing, detail.offeredAgents.contains(agent) else { return nil }
+                return MachineFactRow(
+                    agent,
+                    lines: [[.init("Not installed", .muted)]],
+                    links: [.init("Install…", .installAgent(name, agent))]
+                )
+            }
+            var row = MachineFactRow(agent, lines: [])
+            if let version = facts.version {
+                row.lines.append([.init(version)] + (facts.sameAsThisMac ? [.init(" · same as this Mac", .muted)] : []))
+            }
+            if let next = facts.updatingTo {
+                row.lines.append([.init("Updating to \(next), the version on this Mac…", .muted)])
+            }
+            if let signIn = facts.signIn {
+                let (line, link) = signInLine(signIn, of: agent)
+                row.lines.append(line)
+                row.links = link.map { [$0] } ?? []
+            } else if isUnfinished {
+                row.lines.append([.init("not signed in yet", .muted)])
+            } else {
+                row.lines.append([.init("Not signed in", .muted)])
+                row.links = [.init("Sign in…", .signIn(name, agent))]
+            }
+            return row
+        }
     }
 
     private func hostRow(_ detail: MachineDetail) -> MachineFactRow? {
@@ -548,16 +637,23 @@ extension MachineSummary {
             }
         }
         return MachineFactRow(
-            "Drakkar host",
+            Self.hostLabel,
             lines: [line],
             links: (detail.restarting ? [] : [.init("Restart host", .restartHost(name))]) + [.init("Logs", .logs(name))]
         )
     }
 
-    private func signInRow(_ signIn: SignInFacts) -> MachineFactRow {
-        var line = [MachineFactRow.Span(signIn.method.title)]
+    /// The sign-in of `agent` in a line, and the link that changes it; the red box has the one of an expired sign-in.
+    private func signInLine(_ signIn: SignInFacts, of agent: AgentKind)
+        -> (line: [MachineFactRow.Span], link: MachineFactRow.Link?)
+    {
+        if health.signedOut.contains(agent) {
+            return ([.init("Sign-in expired" + (signIn.expiredOn.map { " on \($0)" } ?? ""), .bad)], nil)
+        }
+        let title = agent.title(of: signIn.method)
+        var line = [MachineFactRow.Span(title)]
         var link = "Change…"
-        if let account = signIn.account { line.append(.init(" · \(account)")) }
+        if let account = signIn.account, account != title { line.append(.init(" · \(account)")) }
         if let days = signIn.daysLeft {
             line.append(.init(" · ", .muted))
             line.append(.init("expires in \(plural(days, "day"))", .attention))
@@ -565,7 +661,7 @@ extension MachineSummary {
         } else if let until = signIn.until {
             line.append(.init(" · until \(until)"))
         }
-        return MachineFactRow("Claude sign-in", lines: [line], links: [.init(link, .signIn(name))])
+        return (line, .init(link, .signIn(name, agent), tip: "Change the sign-in"))
     }
 
     private func gitRow(_ git: GitFacts) -> MachineFactRow {

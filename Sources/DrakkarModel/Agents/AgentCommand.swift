@@ -71,16 +71,29 @@ package struct AgentCommandRequest: Sendable, Hashable {
 
 /// What starts an agent after its program.
 package struct AgentCommand: Sendable, Hashable {
+    /// The script that starts the agent's program, whose path is its first argument; `nil` when the program starts
+    /// itself.
+    package var starter: String?
     package var arguments: [String]
     /// What the start sets on top of the environment the machine gives the agent: where its hooks reach Drakkar,
     /// over what the files of a session of an automation hold.
     package var environment: [String: String]
     package var liveSourceAddress: String?
 
-    package init(arguments: [String], environment: [String: String], liveSourceAddress: String? = nil) {
+    package init(
+        starter: String? = nil,
+        arguments: [String],
+        environment: [String: String],
+        liveSourceAddress: String? = nil
+    ) {
+        self.starter = starter
         self.arguments = arguments
         self.environment = environment
         self.liveSourceAddress = liveSourceAddress
+    }
+
+    package func line(of program: URL) -> [String] {
+        (starter.map { [$0] } ?? []) + [program.path(percentEncoded: false)] + arguments
     }
 }
 

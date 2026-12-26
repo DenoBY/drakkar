@@ -36,16 +36,17 @@ package final class ScratchMachines: ScratchMachineDelegate, ScratchSignIns {
             }
             guard let host = app.machines.server(named: name)?.hostId else { return }
             app.scratch.newTab(running: program, on: HostID(rawValue: host))
-        case .signIn(let name):
-            machines.model.perform(.signIn(name))
+        case .signIn(let name, let agent):
+            machines.model.perform(.signIn(name, agent))
         }
     }
 
     // MARK: - From the store and the machines
 
-    package func isSignInExpired(on host: HostID) -> Bool {
+    package func isSignInExpired(of agent: AgentKind, on host: HostID) -> Bool {
         let name = app?.machines.serverName(of: host)
-        return Self.isSignInExpired(name.flatMap { machines?.model.machine(named: $0) }?.health)
+        let machine = name.flatMap { machines?.model.machine(named: $0) }
+        return machine?.health.signedOut.contains(agent) == true
     }
 
     /// Shows what the store and the machines tell now, and again whenever that changes.
@@ -74,7 +75,7 @@ package final class ScratchMachines: ScratchMachineDelegate, ScratchSignIns {
                 let health = tabs[tab.id].flatMap { server in summaries.first { $0.name == server.name } }?.health
                 // A server gone from the list signs in no more: the tab starts on this Mac.
                 let isGone = tab.machine.map { names[$0] == nil } ?? true
-                if isGone || (health?.isReachable == true && !Self.isSignInExpired(health)) { startOnceFollowed(tab) }
+                if isGone || (health?.isReachable == true && health?.signedOut.contains(tab.agent) == false) { startOnceFollowed(tab) }
             }
             if model.names != names { model.names = names }
             if model.tabs != tabs { model.tabs = tabs }
@@ -100,10 +101,6 @@ package final class ScratchMachines: ScratchMachineDelegate, ScratchSignIns {
 
     private func startOnceFollowed(_ tab: ScratchTab) {
         Task { if tab.waitsForSignIn { tab.retry() } }
-    }
-
-    private static func isSignInExpired(_ health: MachineHealth?) -> Bool {
-        if case .failed(.signInExpired)? = health { true } else { false }
     }
 
     /// How the window reaches the program of a tab on a server of `health`, `nil` for this Mac: while it runs, as the

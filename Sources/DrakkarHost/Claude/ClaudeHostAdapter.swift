@@ -23,7 +23,7 @@ package struct ClaudeHostAdapter: HostAgentAdapter {
     /// Claude Code as a server's host installs and signs it in for its agents with `setup`, whose config folder holds
     /// their sessions.
     package init(setup: ClaudeSetup) {
-        folders = setup.folders.claudeFolders
+        folders = setup.claude.claudeFolders
         claudeSetup = setup
     }
 
@@ -40,12 +40,7 @@ package struct ClaudeHostAdapter: HostAgentAdapter {
         platform: any HostPlatform,
         hostEnvironment: [String: String]
     ) -> ServerAgent {
-        let folders = ClaudeSetupFolders(
-            root: host.root.appending(path: ClaudeHostFolder.name, directoryHint: .isDirectory),
-            secrets: host.secrets,
-            home: host.home,
-            machine: host.machine
-        )
+        let folders = ClaudeSetupFolders(AgentSetupFolders(AgentKind.claude.hostFolder, in: host))
         let setup = ClaudeSetup(folders: folders, platform: platform, hostEnvironment: hostEnvironment)
         return ServerAgent(adapter: ClaudeHostAdapter(setup: setup), setup: setup)
     }

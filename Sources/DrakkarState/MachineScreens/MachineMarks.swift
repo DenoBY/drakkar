@@ -39,8 +39,15 @@ package enum PaneLink: Hashable, Sendable {
     case updating
     /// The machine restarted at a time and the session ended: Resume or Open shell here.
     case lost(at: String)
-    /// Claude's sign-in there expired; the agent waits.
-    case signInExpired
+    /// The sign-in of these agents there expired: they wait, the others go on.
+    case signInExpired([AgentKind])
+
+    /// How a pane that runs `kind` is reached: another agent's expired sign-in is not its business, nor any a shell's.
+    package func of(_ kind: AgentKind?) -> PaneLink? {
+        guard case .signInExpired(let agents) = self else { return self }
+        guard let kind, agents.contains(kind) else { return nil }
+        return .signInExpired([kind])
+    }
 
     /// True when nothing is to be done: the strip is grey, without buttons, and goes by itself.
     package var isQuiet: Bool {
@@ -77,9 +84,9 @@ package enum PaneLink: Hashable, Sendable {
             )
         case .updating: ("Updating Drakkar on \(machine).", "The \(isAgent ? "agent" : "shell") keeps running.")
         case .lost(let at): ("\(machine) restarted at \(at).", "Its last output is above.")
-        case .signInExpired:
+        case .signInExpired(let agents):
             (
-                "\(AgentKind.serverAgent.displayName)'s sign-in on \(machine) expired.",
+                "\(agents.displayNames)'s sign-in on \(machine) expired.",
                 "The agent waits; nothing is lost."
             )
         }
@@ -127,7 +134,7 @@ package struct MachineProblem: Hashable, Sendable {
         case offline
         /// The user's Reconnect is under way: a spinner, no link.
         case reconnecting
-        case signInExpired
+        case signInExpired(AgentKind)
     }
 
     package var machine: String
@@ -144,7 +151,9 @@ package struct MachineProblem: Hashable, Sendable {
     }
 
     /// Whether the machine does not answer: offline, or the user's attempt is under way.
-    package var isOffline: Bool { kind != .signInExpired }
+    package var isOffline: Bool {
+        if case .signInExpired = kind { false } else { true }
+    }
 
     /// The link's title: `Reconnect`, `Sign in…`; `nil` while the user's attempt is under way.
     package var action: String? {
@@ -157,7 +166,7 @@ package struct MachineProblem: Hashable, Sendable {
 
     /// What the link asks of the machine.
     package var request: MachineAction {
-        kind == .signInExpired ? .signIn(machine) : .reconnect(machine)
+        if case .signInExpired(let agent) = kind { .signIn(machine, agent) } else { .reconnect(machine) }
     }
 
     /// The muted lines under the text, one per line: the reason and the time line, or what the user's attempt waits
@@ -261,8 +270,8 @@ package final class MachineMarks {
 
     /// How the panes of the copy at `path` of the place at `root` reach their server, one rule for every pane there:
     /// `nil` when plainly, and on this Mac.
-    package func link(ofCopy path: String, place root: String, onServer: Bool) -> PaneLink? {
-        machine(ofCopy: path, place: root, onServer: onServer).flatMap { links[$0.name] }
+    package func link(ofCopy path: String, place root: String, onServer: Bool, running kind: AgentKind?) -> PaneLink? {
+        machine(ofCopy: path, place: root, onServer: onServer).flatMap { links[$0.name]?.of(kind) }
     }
 
     /// The problems of the machines of `things`, once each: offline machines first, then expired sign-ins.
@@ -283,13 +292,13 @@ package final class MachineMarks {
                         retry: machine.retry
                     )
                 )
-            case .failed(.signInExpired):
+            case .failed(.signInExpired(let agents)), .attention(.signInExpired(let agents)):
+                guard let first = agents.first else { break }
                 signIn.append(
                     MachineProblem(
                         machine: machine.name,
-                        kind: .signInExpired,
-                        text: "\(AgentKind.serverAgent.displayName)'s sign-in on \(machine.name) expired; "
-                            + "its agents wait."
+                        kind: .signInExpired(first),
+                        text: "\(agents.displayNames)'s sign-in on \(machine.name) expired; its agents wait."
                     )
                 )
             default: break

@@ -31,10 +31,12 @@ struct AgentRunTests {
             let platform = RecordingPlatform()
             setup = ClaudeSetup(
                 folders: ClaudeSetupFolders(
-                    root: root.appending(path: "claude", directoryHint: .isDirectory),
-                    secrets: root.appending(path: "secrets", directoryHint: .isDirectory),
-                    home: "/home/dev",
-                    machine: "m1"
+                    AgentSetupFolders(
+                        root: root.appending(path: "claude", directoryHint: .isDirectory),
+                        secrets: root.appending(path: "secrets", directoryHint: .isDirectory),
+                        home: "/home/dev",
+                        machine: "m1"
+                    )
                 ),
                 platform: platform,
                 hostEnvironment: ["HTTPS_PROXY": "http://proxy:3128", "LANG": "en_US.UTF-8"]
@@ -202,7 +204,7 @@ struct AgentRunTests {
         #expect(started.settings == loopback && started.clean == loopback)
 
         let given = AgentProxy(address: "http://p.example:3128", user: "u", password: "s3cret", bypass: "corp")
-        try await server.setup.setProxy(given)
+        try server.setup.agentProxy.keep(given)
         started = try await launch()
         let carried = JSONValue.object(given.variables.mapValues(JSONValue.string))
         #expect(started.settings == carried && started.clean == carried)
@@ -216,7 +218,7 @@ struct AgentRunTests {
             #expect(try FileManager.default.attributesOfItem(atPath: path)[.posixPermissions] as? Int == 0o600)
         }
 
-        try await server.setup.setProxy(nil)
+        try server.setup.agentProxy.keep(nil)
         started = try await launch()
         #expect(started.settings == loopback && started.clean == loopback)
         #expect(started.environment["HTTPS_PROXY"] == "http://proxy:3128")

@@ -58,7 +58,11 @@ enum CodexScripts {
             record=${here}tabs/${name%.sock}
             drop_records() { rm -f "$socket" "$record".*; }
 
-            is_ours() { [ -n "$1" ] && ps -ww -o command= -p "$1" 2>/dev/null | grep -qF "unix://$socket"; }
+            # The `ps` of small Linux systems takes no `-p`, and some have none.
+            words_of() {
+              if [ -d /proc/self ]; then tr '\\0' ' ' <"/proc/$1/cmdline"; else ps -ww -o command= -p "$1"; fi 2>/dev/null
+            }
+            is_ours() { [ -n "$1" ] && words_of "$1" | grep -qF "unix://$socket"; }
             stop_ours() {
               is_ours "$1" || return 0
               kill "$1" 2>/dev/null
@@ -178,6 +182,10 @@ enum CodexScripts {
                   }'
               )
             }
+            # The awk of Debian and Ubuntu, mawk, keeps what it reads until its buffer is full: the server's answers would
+            # come only with its end.
+            live_awk=(awk)
+            case $(awk -W version 2>&1 </dev/null) in mawk*) live_awk=(awk -W interactive) ;; esac
             # Asks a server with the options given the requests of `requests`, $1 of them; `told` is what it answers, `said`
             # its last words.
             converse() {
@@ -185,7 +193,7 @@ enum CodexScripts {
               shift
               asking=$(mktemp -d "${here}ask.XXXXXX") && mkfifo "$asking/in" || return 1
               # The user's config holds keys of their servers: only the list and the answer about the folder are kept.
-              "$program" "$@" app-server <"$asking/in" 2>"$asking/err" > >(TRUST_KEYS=$trust_keys awk '
+              "$program" "$@" app-server <"$asking/in" 2>"$asking/err" > >(TRUST_KEYS=$trust_keys "${live_awk[@]}" '
                 /"id":3[,}]/ && !/"result":/ { $0 = "{\"id\":3,\"error\":{}}" }
                 /"id":3[,}]/ && /"result":/ {
                   kept = match($0, /"writable_roots":\[("([^"\\]|\\.)*",?)*\]/) ? substr($0, RSTART, RLENGTH) "," : ""

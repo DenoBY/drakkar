@@ -118,10 +118,12 @@ struct ToolServer {
         self.platform = platform
         let setup = ClaudeSetup(
             folders: ClaudeSetupFolders(
-                root: root.appending(path: "claude", directoryHint: .isDirectory),
-                secrets: root.appending(path: "secrets", directoryHint: .isDirectory),
-                home: root.path(percentEncoded: false),
-                machine: "m1"
+                AgentSetupFolders(
+                    root: root.appending(path: "claude", directoryHint: .isDirectory),
+                    secrets: root.appending(path: "secrets", directoryHint: .isDirectory),
+                    home: root.path(percentEncoded: false),
+                    machine: "m1"
+                )
             ),
             platform: platform,
             hostEnvironment: [:]

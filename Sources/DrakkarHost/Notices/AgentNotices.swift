@@ -113,7 +113,7 @@ enum AgentNotices {
     /// trouble, and a turn done ends it.
     static func machineOutcome(of event: AgentEvent, at now: Date) -> Outcome {
         guard event.subagentID == nil else { return Outcome() }
-        let login = HostNotice.subject(of: .agentLogin)
+        let login = HostNotice.subject(ofSignInOf: event.agent)
         switch event.kind {
         case .turnEnded(_, let work):
             // The agent still waits for its background work: its turn is not over.

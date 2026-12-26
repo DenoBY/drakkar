@@ -126,7 +126,8 @@ extension ServerAgents {
             cwd: pane.directory.path(percentEncoded: false),
             environment: store.worktrees.workspaceEnvironment(of: tab),
             size: size,
-            placement: placement
+            placement: placement,
+            asksTrust: store.workspace(of: tab).record.createdBy == .user
         )
         serverPlacements(of: host, client: client).started(placement)
         pane.launch.unlaunched = nil
@@ -303,10 +304,12 @@ extension ServerAgents {
 
     /// What tells the host of `pane` where its agent works: its server's for a pane of a server's place or a Scratch tab there.
     func placements(of pane: PaneModel) -> AgentPlacements {
-        let server =
-            scratch.tab(of: pane)?.server ?? delegate?.owner(of: pane)?.0.services.server.map { ($0.id, $0.client) }
-        guard let (host, client) = server else { return agentPlacements }
+        guard let (host, client) = server(of: pane) else { return agentPlacements }
         return serverPlacements(of: host, client: client)
+    }
+
+    func server(of pane: PaneModel) -> (id: HostID, client: HostClient)? {
+        scratch.tab(of: pane)?.server ?? delegate?.owner(of: pane)?.0.services.server.map { ($0.id, $0.client) }
     }
 
     /// Moves the panes of Scratch's tabs and the Inbox's on servers onto the client the link of their server keeps now.

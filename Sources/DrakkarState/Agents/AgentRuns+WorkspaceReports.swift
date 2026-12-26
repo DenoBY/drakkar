@@ -16,9 +16,10 @@ extension AgentRuns {
     func hand(_ text: String, to pane: PaneModel) async -> Bool {
         do {
             let params = AgentHandParams(agentID: pane.agentID, text: text)
-            return try await machines.thisMac.client.call(.agentHand, params).isTaken
+            let client = serverAgents.server(of: pane)?.client ?? machines.thisMac.client
+            return try await client.call(.agentHand, params).isTaken
         } catch {
-            log.error("This Mac's host handed an agent no text", error: error)
+            log.error("The host of an agent handed it no text", error: error)
             return false
         }
     }

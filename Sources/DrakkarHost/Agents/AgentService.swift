@@ -77,7 +77,9 @@ struct AgentService: CallService {
             await queue(AgentTurnParams(agentID: placement.agentID, fact: launched), of: params.agent, call)
             return .value(try await terminals.open(launch.terminal))
         case RPCMethod.agentPlace.name:
-            places.place(try call.params(AgentPlacement.self))
+            let placement = try call.params(AgentPlacement.self)
+            places.place(placement)
+            await (try engine()).followLiveSource(leftInPane: placement.agentID)
             await queue(.placed)
             return .value(Empty())
         case RPCMethod.agentChildSetup.name:

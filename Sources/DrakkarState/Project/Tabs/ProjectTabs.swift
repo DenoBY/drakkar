@@ -7,7 +7,7 @@ import Observation
 /// What the tabs of a project take from the app: the settings of the questions before closing, the save of the
 /// layout, and what follows the agents of the tabs that close.
 @MainActor
-protocol ProjectTabsApp: AnyObject {
+protocol ProjectTabsApp: ProjectMachineAgents {
     var settings: Settings { get }
     var inbox: InboxStore { get }
     func scheduleSave()

@@ -237,7 +237,7 @@ package final class ScratchWindowController: NSWindowController, NSWindowDelegat
         if let server, kind.isAgent, failure.isServersRefusal {
             let reason =
                 failure == .signInExpired
-                ? "\(MachineFailure.signInExpiredTitle(on: server))." : failure.reason
+                ? "\(MachineFailure.signInExpiredTitle(of: [kind], on: server))." : failure.reason
             return EmptyStateView(
                 glyph: (kind.mark, kind.markColor),
                 dot: .error,

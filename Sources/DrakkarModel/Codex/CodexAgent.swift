@@ -58,7 +58,8 @@ package struct CodexAgent: AgentDefinition {
     package var takesTypedText: Bool { false }
     package var minimumVersion: AgentVersion? { AgentVersion("0.180.0") }
     package var updateCommand: String { "codex update" }
-    package var abilities: Set<AgentAbility> { [.ask, .scratch, .flows] }
+    package var abilities: Set<AgentAbility> { [.ask, .scratch, .flows, .servers] }
+    package var serverAbilities: Set<AgentAbility> { [.servers, .flows] }
     package var instructionFiles: String { "AGENTS.md and skills" }
     package var profile: AgentProfile { Self.profile }
     package var flowDialect: (any FlowDialect)? { CodexFlowDialect() }
@@ -72,7 +73,9 @@ package struct CodexAgent: AgentDefinition {
         ]
     }
     package var newAutomationModel: String? { nil }
-    package var proxyProbe: AgentProxyProbe { AgentProxyProbe(host: "api.openai.com") }
+    package var proxyProbe: AgentProxyProbe {
+        AgentProxyProbe(host: "api.openai.com", refusal: .init(maker: maker, program: kind.name))
+    }
     package var shellCommand: ShellCommand? { Self.shellCommand }
     package var sessionVariables: SessionVariables {
         SessionVariables(names: CodexVariables.ofSessions, prefix: "CODEX_SANDBOX")
@@ -127,6 +130,7 @@ package struct CodexAgent: AgentDefinition {
             case .automationSession: nil
             }
         return AgentCommand(
+            starter: files.tab.path(percentEncoded: false),
             arguments: [socket, flow ?? "", skills ?? ""] + server + ["--"] + session + prompt,
             environment: [
                 DrakkarEnvironment.agentID: request.agentID,

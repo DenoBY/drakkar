@@ -1232,8 +1232,8 @@ extension SiteShotsScenario {
         }
         try await s.prepare("The setup of \(server) is finished, Claude signed in with the token from this Mac") {
             machines.update(server) { saved in
-                saved.signInMethod = ClaudeSignInMethod.token.rawValue
-                saved.tokenSince = Date()
+                saved[.claude]?.signInMethod = .token
+                saved[.claude]?.tokenSince = Date()
                 saved.setupFinished = true
                 saved.setupStep = nil
                 saved.setupCardDone = true

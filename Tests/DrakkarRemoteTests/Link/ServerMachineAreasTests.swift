@@ -67,15 +67,17 @@ struct ServerMachineAreasTests {
         let done = HostNotice(at: Timestamp(rawValue: 0), kind: .done, subject: "a", trouble: .gitAccess)
         let standing = troubles.changed(of: "dev-1", posted: [disk, login, done], dismissed: [])
         #expect(standing == [.diskSpace, .agentLogin])
-        #expect(troubles.signedOut("dev-1") == login.at.date)
+        #expect(troubles.signedOut("dev-1", .claude) == login.at.date)
+        #expect(troubles.signedOutNow("dev-1") == [.claude])
         #expect(troubles.changed(of: "dev-1", posted: [], dismissed: [login]) == [.diskSpace])
+        #expect(troubles.signedOutNow("dev-1").isEmpty)
 
         #expect(troubles.read([Self.notice(.gitAccess)], of: "dev-1") == [.gitAccess])
         troubles.renamed("dev-1", to: "prod")
-        #expect(troubles.signedOut("prod") == login.at.date)
+        #expect(troubles.signedOut("prod", .claude) == login.at.date)
         #expect(troubles.changed(of: "prod", posted: [], dismissed: []) == [.gitAccess])
         troubles.forget("prod")
-        #expect(troubles.signedOut("prod") == nil)
+        #expect(troubles.signedOut("prod", .claude) == nil)
         #expect(troubles.changed(of: "prod", posted: [], dismissed: []).isEmpty)
     }
 

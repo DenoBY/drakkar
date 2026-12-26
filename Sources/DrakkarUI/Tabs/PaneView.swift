@@ -618,7 +618,7 @@ extension PaneView {
             project.panePrograms.restart(pane)
             return
         }
-        hooks.machines?.machines.perform(.installAgent(machine.name))
+        hooks.machines?.machines.perform(.installAgent(machine.name, pane.kind))
     }
 
     /// The header's status: a calm status says its word here too, as the header has the room the rows lack.
@@ -655,7 +655,7 @@ extension PaneView {
         let root = project.project.root.path
         let onServer = project.isServerPlace
         let machine = marks?.machine(ofCopy: path, place: root, onServer: onServer)
-        var link = marks?.link(ofCopy: path, place: root, onServer: onServer)
+        var link = marks?.link(ofCopy: path, place: root, onServer: onServer, running: pane.kind)
         // The agent's own session ended with its server: Lost, whatever the server does now.
         if let ended = pane.launch.endedWithMachine, pane.exit != nil {
             link = .lost(at: Self.lostTime(ended))
@@ -682,7 +682,7 @@ extension PaneView {
         strip.onPrimary = { [weak self] in
             guard let self else { return }
             if case .signInExpired = link {
-                marks?.machines.perform(.signIn(machine.name))
+                marks?.machines.perform(.signIn(machine.name, self.pane.kind))
             } else {
                 self.project?.panePrograms.restart(self.pane)
             }

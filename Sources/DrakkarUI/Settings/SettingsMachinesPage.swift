@@ -228,9 +228,12 @@ private struct MachineListRow: View {
                 VStack(alignment: .leading, spacing: ConnectionsMetrics.rowLineGap) {
                     Text(machine.name).font(fonts.font(DesignTokens.Text.bodyStrong))
                         .foregroundStyle((isSelected ? Theme.Color.textPrimary : Theme.Color.textBody).color)
-                    Text(machine.address)
-                        .font(machine.kind == .server ? fonts.monoSmall : fonts.font(DesignTokens.Text.caption))
-                        .foregroundStyle(Theme.Color.textMuted.color)
+                    Text(machine.alert ?? machine.address)
+                        .font(
+                            machine.kind == .server && machine.alert == nil
+                                ? fonts.monoSmall : fonts.font(DesignTokens.Text.caption)
+                        )
+                        .foregroundStyle((machine.alert == nil ? Theme.Color.textMuted : Theme.Color.statusError).color)
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }
@@ -259,7 +262,7 @@ private struct MachineListRow: View {
 private struct MachinePane: View {
     var machines: MachinesModel
     var machine: MachineSummary
-    /// A server's Proxy row, after Claude sign-in.
+    /// A server's Proxy row, after its agents.
     var proxy: MachineFactRow?
     /// Change… of the Proxy row: Settings › Proxy with the server picked.
     var openProxy: (String) -> Void
@@ -437,8 +440,11 @@ private struct MachinePane: View {
 
     private func factRow(_ row: MachineFactRow, divided: Bool) -> some View {
         HStack(alignment: .top, spacing: 0) {
-            Text(row.label).font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
-                .frame(width: MachinesSettingsMetrics.labelWidth, alignment: .leading)
+            HStack(spacing: DesignTokens.Space.s6) {
+                if let agent = row.agent { Text.agentMark(agent, font: fonts.nsFont(DesignTokens.Text.body)) }
+                Text(row.label).font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
+            }
+            .frame(width: MachinesSettingsMetrics.labelWidth, alignment: .leading)
             VStack(alignment: .leading, spacing: DesignTokens.Space.s2) {
                 ForEach(Array(row.lines.enumerated()), id: \.offset) { index, line in
                     if let link = row.lineLinks.indices.contains(index) ? row.lineLinks[index] : nil {
@@ -450,7 +456,7 @@ private struct MachinePane: View {
                         spans(line)
                     }
                 }
-                if let status = row.status { ProxyStatusLine(status: status) }
+                ForEach(row.statuses, id: \.self) { status in ProxyStatusLine(status: status) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if !row.links.isEmpty {
@@ -544,10 +550,8 @@ private struct MachinePane: View {
                     ) {
                         machines.perform(.setSyncInstructions(machine.name, !sync.instructions))
                     }
-                    if let files = AgentKind.serverAgent.instructionFiles {
-                        Text("Your \(files) on this Mac reach the server.")
-                            .font(fonts.small).foregroundStyle(Theme.Color.textMuted.color)
-                    }
+                    Text(sync.instructionsNote)
+                        .font(fonts.small).foregroundStyle(Theme.Color.textMuted.color)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

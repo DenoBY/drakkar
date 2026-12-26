@@ -6,8 +6,8 @@ import Observation
 /// What the Scratch window asks of the machines.
 package enum ScratchMachineRequest: Hashable, Sendable {
     case newTab(AgentKind, on: String)
-    /// Sign in again… on the machine named.
-    case signIn(String)
+    /// Sign in again… of an agent on the machine named.
+    case signIn(String, AgentKind)
 }
 
 @MainActor
@@ -66,7 +66,7 @@ package final class ScratchMachineModel {
 
     package func signIn(for tab: ScratchTab) {
         guard let name = tabs[tab.id]?.name else { return }
-        delegate?.perform(.signIn(name))
+        delegate?.perform(.signIn(name, tab.agent))
     }
 
     /// How a program that runs on a server of `health` is reached: reconnecting, detached while the server is offline,

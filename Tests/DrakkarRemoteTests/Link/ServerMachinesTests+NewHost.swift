@@ -22,14 +22,13 @@ extension ServerMachinesTests {
             syncConnections: true,
             setupFinished: true
         )
-        saved.signInMethod = "account"
+        saved[.claude]?.signInMethod = .account
         saved.setupCardDone = true
         saved.known = ServerFacts(
             system: "Ubuntu 24.04",
             architecture: "aarch64",
             hostBuild: "0.0.0+2c7ef7f",
-            agentVersion: "2.1.96",
-            account: "me@example.com",
+            agents: [.claude: ServerAgentFacts(version: "2.1.96", account: "me@example.com")],
             hasGitKey: true,
             commits: "Me · me@example.com"
         )
@@ -41,8 +40,8 @@ extension ServerMachinesTests {
         // What the old install told is not the server's any more: only the build of the host that answers.
         let detail = try #require(machines.model.details["HardBox"])
         #expect(detail.hostVersion == "100")
-        #expect(detail.system == nil && detail.architecture == nil && detail.claude == nil)
-        #expect(detail.signIn == nil && detail.git == nil && detail.commits == nil)
+        #expect(detail.system == nil && detail.architecture == nil && detail.agents.isEmpty)
+        #expect(detail.git == nil && detail.commits == nil)
         #expect(server.rows(detail).map(\.label) == ["Drakkar host"])
         #expect(!server.headline(detail).contains("Ubuntu") && !server.headline(detail).contains("aarch64"))
         #expect(!server.takesActions)
@@ -71,7 +70,7 @@ extension ServerMachinesTests {
         let taken = try #require(store.server(named: "HardBox"))
         #expect(taken.hostId == "server-1")
         #expect(taken.syncConnections)
-        #expect(!taken.setupFinished && taken.signInMethod == nil && taken.setupCardDone == nil)
+        #expect(!taken.setupFinished && taken[.claude]?.signInMethod == nil && taken.setupCardDone == nil)
         #expect(await eventually { store.reached["HardBox"]?.hostId == HostID(rawValue: "server-1") })
         #expect(machines.bell.rows.allSatisfy { $0.kind != .problem })
         #expect(await eventually { machines.setup != nil })
@@ -88,7 +87,7 @@ extension ServerMachinesTests {
         kept.system = "Ubuntu 24.04"
         kept.uptime = "3 days"
         kept.git = .noKey
-        kept.sync = SyncFacts(connections: true, synced: nil, instructions: true)
+        kept.sync = SyncFacts(connections: true, synced: nil, instructions: true, instructed: [.claude])
         let shown = ServerMachines.facts(of: .init(id: nil), keeping: kept)
         #expect(shown.hostVersion == nil && shown.system == nil && shown.uptime == nil && shown.git == nil)
         #expect(shown.port == 2200 && shown.sync == kept.sync)

@@ -20,7 +20,7 @@ package struct AgentSetupStatus: Codable, Hashable, Sendable {
 
 /// A line of `agentSetup.install`.
 package enum AgentInstallLine: Codable, Hashable, Sendable {
-    /// The binary of `version` comes: `received` of `total` bytes.
+    /// The binary of `version` comes: `received` of `total` bytes, `total` 0 when the release does not tell.
     case downloading(version: AgentVersion, received: Int, total: Int)
     /// It is in, and new agents start with it once it is the newest; the stream ends after it.
     case installed(AgentVersion)
@@ -48,23 +48,39 @@ package enum AgentSetupFailure: Error, Codable, Hashable, Sendable {
     case notInstalled
     /// A sign-in that is not under way, or ended.
     case noSignIn
+    /// The code of the sign-in ran out before it was entered.
+    case codeExpired
+    /// The agent's maker refused the machine itself, whoever signs in, with an HTTP status: its country or network.
+    case refusedByMaker(status: Int)
 }
 
 extension AgentSetupFailure: UserFacingError {
-    package var sentence: String { sentence(of: .serverAgent) }
+    /// The words for a failure that names no agent; those of a call name theirs (`HostError.agentSetup`).
+    package var sentence: String { sentence(of: .impliedAgent) }
 
-    func sentence(of agent: AgentKind) -> String {
+    package func sentence(of agent: AgentKind) -> String {
         let program = agent.productName
         return switch self {
-        case .missingProgram(let program): "The server lacks \(program)."
         case .unsupportedPlatform(let platform): "\(program) has no build for \(platform)."
-        case .downloadFailed(let words): "The download failed: \(words)"
         case .unknownVersion(let version): "\(program) \(version) is not released."
+        case .notInstalled: "\(program) is not installed on the server yet."
+        case .refusedByMaker(let status): "\(agent.definition?.maker ?? program) refused this server (\(status))"
+        case .missingProgram, .downloadFailed, .checksumMismatch, .diskFailed, .programFailed, .noSignIn, .codeExpired:
+            serverWords
+        }
+    }
+
+    /// The words of a failure that is the same whichever agent it is.
+    private var serverWords: String {
+        switch self {
+        case .missingProgram(let program): "The server lacks \(program)."
+        case .downloadFailed(let words): "The download failed: \(words)"
         case .checksumMismatch: "The download is not the release's binary."
         case .diskFailed(let words): "The server's disk refused: \(words)"
         case .programFailed(let words): words
-        case .notInstalled: "\(program) is not installed on the server yet."
         case .noSignIn: "The sign-in ended; start it again."
+        case .codeExpired: "The code expired before it was entered."
+        case .unsupportedPlatform, .unknownVersion, .notInstalled, .refusedByMaker: ""
         }
     }
 }
@@ -145,6 +161,8 @@ package enum AgentLoginLine: Codable, Hashable, Sendable {
     case signInPage(String)
     /// The sign-in waits for the code the page shows.
     case waitingForCode
+    /// The sign-in waits until the user enters `code` on `page`, which it takes until `expiresAt`.
+    case enterCode(String, page: String, expiresAt: Date)
     /// Signed in; the stream ends after it.
     case signedIn
     /// The sign-in failed; the stream ends after it.

@@ -31,7 +31,7 @@ struct MachineSetupOpeningView: View {
         } else {
             VStack(alignment: .leading, spacing: 0) {
                 SetupCardHeader(subtitle: opening.subtitle)
-                SetupCardBody(model: nil) {
+                SetupCardBody(model: nil, agents: opening.agents) {
                     state
                         // The setup's least height, less in a window too short for it.
                         .frame(minHeight: 0, idealHeight: MachineSetupMetrics.bodyMinHeight)

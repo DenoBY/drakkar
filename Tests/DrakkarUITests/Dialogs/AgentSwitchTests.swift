@@ -32,10 +32,10 @@ struct AgentSwitchTests {
     @Test("An agent the machine cannot run is grey and says why, and takes no press")
     func notOnServers() {
         let control = AgentSwitch([.codex, .claude])
-        control.show(.claude) { $0 == .claude }
+        control.show(.claude, on: "dev-1") { $0 == .claude }
         let segments = Self.segments(of: control)
         #expect(segments.map(\.isEnabled) == [false, true])
-        #expect(segments.map(\.toolTip) == ["Not on servers yet", nil])
+        #expect(segments.map(\.toolTip) == ["Not on dev-1", nil])
         #expect(segments.map(\.isSelected) == [false, true])
         #expect(!segments[0].accessibilityPerformPress())
         control.show(.codex)

@@ -18,6 +18,22 @@ package struct CodexAdapter: AgentAdapter {
         self.writeFiles = writeFiles
     }
 
+    /// The Codex the tabs of this Mac start, with its version; `nil` without one, or when it does not tell.
+    package static func installed(configuredPath: String?, by locator: any AgentLocator, _ runner: any ProcessRunner)
+        async -> MacAgentProgram?
+    {
+        guard case .found(let program) = await locator.locate(configuredPath: configuredPath) else { return nil }
+        let request = ProcessRequest(
+            executable: program.path(percentEncoded: false),
+            arguments: ["--version"],
+            timeout: .seconds(10)
+        )
+        guard let result = try? await runner.run(request), result.succeeded,
+            let version = CodexAgent.version(in: result.stdoutText).flatMap(AgentVersion.init)
+        else { return nil }
+        return MacAgentProgram(version: version, folder: program.deletingLastPathComponent())
+    }
+
     /// Codex takes a proxy only from its environment, so the scripts it starts with read it from an owner-only file:
     /// the password stays out of the panes' shells and off command lines.
     package func launcher(
@@ -56,7 +72,7 @@ struct CodexLauncher: AgentLauncher {
         let secrets = place.secrets.filter { !$0.key.hasPrefix("DRAKKAR_") }
         return AgentLaunch(
             executable: files.tab,
-            arguments: [program.path(percentEncoded: false)] + command.arguments,
+            arguments: Array(command.line(of: program).dropFirst()),
             environment: secrets.merging(command.environment) { _, own in own },
             workingDirectory: place.directory,
             sessionID: start.runningSession,

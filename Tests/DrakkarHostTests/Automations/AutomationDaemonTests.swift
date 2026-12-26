@@ -213,7 +213,7 @@ extension FreshHome {
     ///
     /// The fake answers in stream-json as `claude -p` does, after it waits for `hold` in the home to go.
     func withFakeClaude() async throws -> FreshHome {
-        let home = with(environment: ["DRAKKAR_HOST_NO_CLAUDE_UPDATES": "1"])
+        let home = with(environment: ["DRAKKAR_HOST_NO_AGENT_UPDATES": "1"])
         let script = """
             #!/bin/sh
             for argument in "$@"; do

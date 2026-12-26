@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 extension ServerMachines {
@@ -9,8 +10,7 @@ extension ServerMachines {
             system: detail.system,
             architecture: detail.architecture,
             hostBuild: detail.hostVersion,
-            agentVersion: detail.claude?.version,
-            account: detail.signIn?.account,
+            agents: detail.agents.mapValues { ServerAgentFacts(version: $0.version, account: $0.signIn?.account) },
             hasGitKey: detail.git?.hasKey,
             commits: detail.commits
         )
@@ -26,7 +26,10 @@ extension ServerMachines {
         detail.architecture = detail.architecture ?? known.architecture
         detail.hostVersion = detail.hostVersion ?? known.hostBuild
         // Whether it is this Mac's version is told once it answers.
-        detail.claude = detail.claude ?? known.agentVersion.map { ClaudeFacts(version: $0, sameAsThisMac: false) }
+        for agent in AgentKind.agents where detail.agents[agent]?.version == nil {
+            guard let version = known[agent]?.version else { continue }
+            detail.agents[agent, default: MachineAgentFacts()].version = version
+        }
         detail.commits = detail.commits ?? known.commits
         if detail.git == nil, let hasKey = known.hasGitKey {
             detail.git = hasKey ? GitFacts() : .noKey

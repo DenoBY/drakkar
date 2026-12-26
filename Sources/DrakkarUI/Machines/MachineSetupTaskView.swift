@@ -50,28 +50,17 @@ struct MachineSetupTaskView: View {
         }
     }
 
-    // MARK: - Claude sign-in
+    // MARK: - Sign-in
 
     @ViewBuilder private var signIn: some View {
-        if let signedIn = model.signedIn {
-            HStack(spacing: DesignTokens.Space.s8) {
-                Text.agentMark(.claude, font: fonts.nsFont(DesignTokens.Text.body)).frame(width: MachineMetrics.icon)
-                MachineText.spans(
-                    [
-                        .init(text: "\(signedIn.method.title) · \(signedIn.account)", color: Theme.Color.textPrimary),
-                        .init(
-                            text: model.signedInNow ? "  · signed in just now" : "  · signed in",
-                            color: Theme.Color.textMuted
-                        ),
-                    ],
-                    font: fonts.field
-                )
-            }
-            .frame(minHeight: MachineSetupMetrics.rowHeight)
+        if let signIn = model.shownSignIn {
+            AgentSignInCard(
+                model: signIn,
+                proxy: model.proxy,
+                confirm: model.confirm,
+                openInTab: model.openInTab
+            )
         }
-        Text(model.signedIn == nil ? "How Claude agents on the server sign in" : "Sign in again")
-            .font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
-        SetupSignInWays(model: model, signsInBeside: true)
     }
 
     // MARK: - Commits as

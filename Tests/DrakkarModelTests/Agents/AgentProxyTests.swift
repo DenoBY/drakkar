@@ -163,13 +163,13 @@ struct AgentProxyTests {
     func serverResolution() {
         let own = AgentProxy(address: "http://server:2")
         let mac = AgentProxy(address: "http://mac:1")
-        let settings = AgentProxy(address: "http://settings:3")
+        let settings = AgentOwnProxy(agent: .claude, proxy: AgentProxy(address: "http://settings:3"))
         func resolve(
             _ mode: ServerProxyMode,
             own: AgentProxy = own,
             mac macMode: MacProxyMode,
             macCustom: AgentProxy = mac,
-            settings: AgentProxy?
+            settings: AgentOwnProxy?
         ) -> ResolvedAgentProxy {
             AgentProxyResolution.server(
                 mode: mode,
@@ -200,7 +200,7 @@ struct AgentProxyTests {
         }
         #expect(
             resolve(.same, mac: .none, settings: settings)
-                == ResolvedAgentProxy(proxy: settings, source: .agentSettings)
+                == ResolvedAgentProxy(proxy: settings.proxy, source: .agentSettings(.claude))
         )
         #expect(resolve(.same, mac: .none, settings: nil) == .none)
     }
@@ -259,6 +259,27 @@ struct AgentProxyTests {
         )
         #expect(AgentProxyCheck.proxyRefusedSignIn.words() == "Proxy refused the sign-in (407)")
         #expect(AgentProxyCheck.unreachable(endpoint: "p:1").words() == "Can't reach p:1")
+    }
+
+    @Test("A 403 of a maker that does not serve every machine is its refusal; of any other host, an answer like all")
+    func refusedByTheMaker() {
+        let refused = CodexAgent().proxyProbe.result(status: 0, output: "000 403 0.2", errorOutput: "", proxy: nil)
+        #expect(refused == .refused(maker: "OpenAI", program: "codex", status: 403))
+        #expect(!refused.isReached)
+        #expect(refused.words(isServer: true) == "OpenAI refuses this server (403): codex may need a proxy")
+        #expect(refused.words(from: "dev-1") == "OpenAI refuses dev-1 (403): codex may need a proxy")
+        #expect(refused.words() == "OpenAI refuses this Mac (403): codex may need a proxy")
+        let codex = CodexAgent().proxyProbe.result(status: 0, output: "000 401 0.2", errorOutput: "", proxy: nil)
+        #expect(codex == .reached(host: "api.openai.com", milliseconds: 200, throughProxy: false))
+        let claude = AgentProxyProbe.claude.result(status: 0, output: "000 403 0.1", errorOutput: "", proxy: nil)
+        #expect(claude == .reached(host: "api.anthropic.com", milliseconds: 100, throughProxy: false))
+
+        #expect(AgentProxyCheck.summary([claude, refused]) == refused)
+        #expect(
+            AgentProxyCheck.summary([claude, codex])
+                == .reached(host: "api.anthropic.com and api.openai.com", milliseconds: 200, throughProxy: false)
+        )
+        #expect(AgentProxyCheck.summary([]) == nil)
     }
 
     @Test("The check's curl gets the proxy only by its environment, with nothing else but PATH")

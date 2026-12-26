@@ -4,14 +4,37 @@ import DrakkarRemote
 import DrakkarState
 import Foundation
 
+nonisolated package struct MacAgent: Sendable {
+    /// What of its settings goes to a server, in the agent's own format, and what stays with why.
+    nonisolated package struct Settings: Sendable {
+        package var carried: JSONValue
+        package var left: [AgentSettingsSkip]
+
+        package init(carried: JSONValue, left: [AgentSettingsSkip]) {
+            self.carried = carried
+            self.left = left
+        }
+    }
+
+    package var version: AgentVersion?
+    package var instructions: @Sendable () async throws -> [AgentInstructionFile]
+    /// `nil` for an agent whose settings all stay on the Mac.
+    package var settings: @Sendable () async throws -> Settings?
+
+    package init(
+        version: AgentVersion?,
+        instructions: @escaping @Sendable () async throws -> [AgentInstructionFile],
+        settings: @escaping @Sendable () async throws -> Settings? = { nil }
+    ) {
+        self.version = version
+        self.instructions = instructions
+        self.settings = settings
+    }
+}
+
 /// What the setup of a server takes from this Mac.
 package struct MacSide: Sendable {
-    /// This Mac's Claude Code: the server gets the same; `nil` gives it the newest released.
-    package var claudeVersion: AgentVersion?
-    /// The user's instructions in `~/.claude`, with their bytes.
-    package var instructions: @Sendable () async throws -> [AgentInstructionFile]
-    /// The user's `settings.json` of Claude Code, `nil` without one.
-    package var settings: @Sendable () async throws -> JSONValue?
+    package var agents: [AgentKind: MacAgent]
     /// Gives the server of the name, through its client, the proxy it gets from Drakkar (Settings › Proxy), after any
     /// send under way to it; returns once its host took it or refused.
     package var giveProxy: @Sendable (_ server: String, _ client: HostClient) async -> Void
@@ -24,18 +47,14 @@ package struct MacSide: Sendable {
     package var commitEmail: String
 
     package init(
-        claudeVersion: AgentVersion?,
-        instructions: @escaping @Sendable () async throws -> [AgentInstructionFile],
-        settings: @escaping @Sendable () async throws -> JSONValue?,
+        agents: [AgentKind: MacAgent],
         giveProxy: @escaping @Sendable (_ server: String, _ client: HostClient) async -> Void = { _, _ in },
         origins: [ProjectOrigin] = [],
         projects: [SetupProjectChoice] = [],
         commitName: String = "",
         commitEmail: String = ""
     ) {
-        self.claudeVersion = claudeVersion
-        self.instructions = instructions
-        self.settings = settings
+        self.agents = agents
         self.giveProxy = giveProxy
         self.origins = origins
         self.projects = projects
@@ -50,10 +69,11 @@ package protocol ServerSetterDelegate: AnyObject {
     /// The name the server of `setter` goes by now, which a rename during the setup changes; `nil` once it left the
     /// list.
     func currentName(of setter: ServerSetter) -> String?
-    /// Takes a sign-in that took: the machine keeps how, and since when for a setup-token.
-    func setter(_ setter: ServerSetter, signedIn method: ClaudeSignInMethod, at date: Date)
-    /// Takes the sign-in step left forward: the machine keeps the user's consents.
-    func setter(_ setter: ServerSetter, keptSync instructions: Bool, connections: Bool)
+    func setter(_ setter: ServerSetter, puts agents: [AgentKind])
+    /// Takes a sign-in that took: the machine keeps how, and since when for a token.
+    func setter(_ setter: ServerSetter, signedIn agent: AgentKind, _ method: AgentSignInMethod, at date: Date)
+    /// Takes the step of an agent signed in left forward: the machine keeps the user's consents, and is set up.
+    func setter(_ setter: ServerSetter, keptSyncOf agent: AgentKind, instructions: Bool, connections: Bool)
     /// Add <project>… of the first project.
     func setter(_ setter: ServerSetter, addsProject project: String)
     /// Takes an install that put the agent on the server, or found it there.
@@ -65,8 +85,7 @@ package protocol ServerSetterDelegate: AnyObject {
 }
 
 /// The setup of a server after Connect a server, over its ssh and its host: the requirements and their fixes, the
-/// install of `drakkar-host` and Claude Code, the Claude sign-in, the instructions and `settings.json` from this
-/// Mac, the server's git key and access.
+/// install of `drakkar-host` and the agents, their sign-ins, instructions and settings from this Mac, the server's git key and access.
 ///
 /// It holds the card's model weakly: whoever shows the card holds both, and holds the setter alone while an install
 /// goes on after its card closed.
@@ -86,20 +105,16 @@ package final class ServerSetter: MachineSetting {
     private let installer: any HostInstalling & ServerChecking
     private let build: String
     private let mac: MacSide
-    private let claude: HostAgentSetupClient
     private let git: HostGitAccess
     private var installing: Task<Void, Never>?
     /// What the install did so far, kept here for a card opened again while it runs.
     private var installItems: [InstallItem] = [] {
         didSet { model?.installItems = installItems }
     }
-    /// Whether the last install of Claude Code failed to download it, which a new proxy may fix.
-    private var claudeDownloadFailed = false {
-        didSet { model?.claudeDownloadFailed = claudeDownloadFailed }
-    }
-    private var login: (id: UUID, task: Task<Void, Never>)?
-    /// What of this Mac's `settings.json` stayed on the Mac at the last sync, by key, with why.
-    package private(set) var settingsLeft: [AgentSettingsSkip] = []
+    private var agents: [AgentKind] = []
+    private var logins: [AgentKind: (id: UUID, task: Task<Void, Never>)] = [:]
+    /// What of this Mac's settings of each agent stayed on the Mac at the last sync, by key, with why.
+    package private(set) var settingsLeft: [AgentKind: [AgentSettingsSkip]] = [:]
     /// How long the host may take to answer after the install: it may install itself too.
     static let onlineLimit: Duration = .seconds(180)
     private static let log = DrakkarLog(.machines)
@@ -127,17 +142,32 @@ package final class ServerSetter: MachineSetting {
         self.installer = installer
         self.build = build
         self.mac = mac
-        claude = HostAgentSetupClient(client: remote.client, kind: .serverAgent)
         git = HostGitAccess(client: remote.client)
     }
 
+    private func client(of agent: AgentKind) -> HostAgentSetupClient {
+        HostAgentSetupClient(client: remote.client, kind: agent)
+    }
+
+    /// The agents a server can get: this Mac's, or the one there always was when it has none, in its newest version.
+    private var offeredAgents: [AgentKind] {
+        let offered = AgentKind.agents.filter { mac.agents[$0] != nil }
+        return offered.isEmpty ? [.impliedAgent] : offered
+    }
+
     /// The card's model, its requirements from the first look and what comes from this Mac filled in.
-    package func makeModel() -> MachineSetupModel {
-        let requirements = ServerRequirements(server.check, machine: server.target.name)
+    ///
+    /// - Parameter chosen: The agents the server was given; `nil` offers all of this Mac's.
+    package func makeModel(chosen: [AgentKind]? = nil) -> MachineSetupModel {
+        // One the server has goes on there though this Mac no longer has it.
+        let offered = AgentKind.agents.filter { offeredAgents.contains($0) || chosen?.contains($0) == true }
+        let requirements = requirements(for: chosen ?? offered)
         let model = MachineSetupModel(
             machine: server.target.name,
             subtitle: requirements.subtitle(address: server.target.address),
             requirements: requirements.lines,
+            agents: offered,
+            chosen: chosen,
             setting: self
         )
         model.hostings = GitHostings.of(mac.origins)
@@ -145,15 +175,18 @@ package final class ServerSetter: MachineSetting {
         model.commitEmail = mac.commitEmail
         model.projects = mac.projects
         model.installItems = installItems
-        model.claudeDownloadFailed = claudeDownloadFailed
         self.model = model
         return model
     }
 
     // MARK: - Requirements
 
+    private func requirements(for agents: [AgentKind]) -> ServerRequirements {
+        ServerRequirements(server.check, machine: server.target.name, agents: agents)
+    }
+
     package func fix(_ requirement: ServerRequirement.Kind, sudoPassword: String) {
-        guard let command = ServerRequirements(server.check).fix(requirement) else {
+        guard let command = requirements(for: model?.agents ?? offeredAgents).fix(requirement) else {
             model?.fixed(requirement, failure: "No command fixes it on this server.")
             return
         }
@@ -189,7 +222,7 @@ package final class ServerSetter: MachineSetting {
             do {
                 let check = try await installer.check()
                 server.check = check
-                model?.requirements = ServerRequirements(check).lines
+                model?.requirements = requirements(for: model?.agents ?? offeredAgents).lines
             } catch {
                 Self.log.error("check again failed", error: error)
             }
@@ -198,31 +231,55 @@ package final class ServerSetter: MachineSetting {
 
     // MARK: - Install
 
-    /// True while the install, or the install of Claude Code again after a new proxy, runs, and Cancel setup did not
+    /// True while the install, or the install of an agent again after a new proxy, runs, and Cancel setup did not
     /// stop it.
     var isInstalling: Bool { installing.map { !$0.isCancelled } ?? false }
 
-    package func install() {
+    package func install(_ agents: [AgentKind]) {
         guard installing == nil else { return }
+        self.agents = agents
+        delegate?.setter(self, puts: agents)
         installing = Task {
             await runInstall()
             installing = nil
         }
     }
 
-    private enum Item: Int {
-        case upload, start, claude
+    private enum Item: Hashable {
+        case upload, start
+        case agent(AgentKind)
+    }
+
+    private func index(of item: Item) -> Int? {
+        switch item {
+        case .upload: installItems.indices.first
+        case .start: installItems.indices.dropFirst().first
+        case .agent(let agent): installItems.firstIndex { $0.agent == agent }
+        }
+    }
+
+    private func makeItems(_ progress: InstallItem.Progress = .waiting, version: (AgentKind) -> AgentVersion?)
+        -> [InstallItem]
+    {
+        [
+            InstallItem("Install Drakkar on the server", detail: build, progress: progress),
+            InstallItem(
+                "Start Drakkar on the server",
+                detail: server.check.systemd ? "keeps running after you log out" : "until the server restarts",
+                progress: progress
+            ),
+        ]
+            + agents.map { agent in
+                InstallItem(Self.title(of: agent, version(agent)), progress: progress, agent: agent)
+            }
+    }
+
+    private static func title(of agent: AgentKind, _ version: AgentVersion?) -> String {
+        ["Install", agent.productName, version?.description].compactMap(\.self).joined(separator: " ")
     }
 
     private func runInstall() async {
-        installItems = [
-            InstallItem("Install Drakkar on the server", detail: build),
-            InstallItem(
-                "Start Drakkar on the server",
-                detail: server.check.systemd ? "keeps running after you log out" : "until the server restarts"
-            ),
-            InstallItem("Install Claude Code \(mac.claudeVersion.map(String.init(describing:)) ?? "")"),
-        ]
+        installItems = makeItems { mac.agents[$0]?.version }
         set(.upload, .running(0))
         do {
             try await installer.install()
@@ -237,31 +294,41 @@ package final class ServerSetter: MachineSetting {
             return
         }
         set(.start, .done)
-        do {
-            try await syncSettings()
-        } catch {
-            Self.log.error("settings.json to a server", error: error)
+        for agent in agents {
+            do {
+                try await syncSettings(of: agent)
+            } catch {
+                Self.log.error("settings of \(agent.productName) to a server", error: error)
+            }
         }
-        await installClaudeAndGoOn()
+        await installAndGoOn(agents)
     }
 
-    /// Gives the server its proxy, installs Claude Code through it, and goes on to the sign-in and git once it is in.
-    private func installClaudeAndGoOn() async {
-        // The download of Claude Code and the sign-in go through the server's proxy.
-        await mac.giveProxy(delegate?.currentName(of: self) ?? server.target.name, remote.client)
-        guard await installClaude() else { return }
+    /// Gives the server its proxy, installs `agents` through it one after another, and goes on to the sign-ins and git
+    /// once one is in.
+    private func installAndGoOn(_ agents: [AgentKind]) async {
+        // The downloads and the sign-ins go through the server's proxy.
+        await giveProxy()
+        var isAnyIn = false
+        for agent in agents where await install(agent) { isAnyIn = true }
+        guard isAnyIn, !Task.isCancelled else { return }
         delegate?.agentInstalled(by: self)
-        await lookAtSignIn()
+        await lookAtSignIns()
         await prepareGit()
     }
 
-    /// Installs Claude Code again after the server's proxy changed, when its install failed to download.
+    private func giveProxy() async {
+        await mac.giveProxy(delegate?.currentName(of: self) ?? server.target.name, remote.client)
+    }
+
+    /// Installs again, after the server's proxy changed, the agents whose install failed to download.
     ///
-    /// The proxy is what likely failed it. Nothing while an install runs or once it went.
+    /// The proxy is what likely failed them. Nothing while an install runs or once they are in.
     package func proxyChanged() {
-        guard installing == nil, claudeDownloadFailed else { return }
+        let failed = installItems.filter(\.downloadFailed).compactMap(\.agent)
+        guard installing == nil, !failed.isEmpty else { return }
         installing = Task {
-            await installClaudeAndGoOn()
+            await installAndGoOn(failed)
             installing = nil
         }
     }
@@ -296,144 +363,174 @@ package final class ServerSetter: MachineSetting {
         }
     }
 
-    /// Installs this Mac's Claude Code version on the server, unless it has it.
+    /// Installs this Mac's version of `agent` on the server, unless it has it.
     ///
     /// - Returns: Whether the server has it now.
-    private func installClaude() async -> Bool {
-        claudeDownloadFailed = false
-        set(.claude, .running(0))
-        if let wanted = mac.claudeVersion, let current = try? await claude.status().current, current >= wanted {
-            set(.claude, .done, detail: "already there")
+    private func install(_ agent: AgentKind) async -> Bool {
+        set(.agent(agent), .running(0))
+        let client = client(of: agent)
+        let wanted = mac.agents[agent]?.version
+        if let wanted, let current = try? await client.status().current, current >= wanted {
+            set(.agent(agent), .done, detail: "already there")
             return true
         }
-        for await line in claude.install(mac.claudeVersion) {
+        for await line in client.install(wanted) {
             switch line {
             case .downloading(let version, let received, let total):
-                installItems[Item.claude.rawValue].title = "Install Claude Code \(version)"
-                set(.claude, .running(total > 0 ? Double(received) / Double(total) : 0))
+                rename(agent, version)
+                set(.agent(agent), .running(total > 0 ? Double(received) / Double(total) : 0))
             case .installed(let version):
-                installItems[Item.claude.rawValue].title = "Install Claude Code \(version)"
-                set(.claude, .done)
+                rename(agent, version)
+                set(.agent(agent), .done)
                 return true
             case .failed(let failure):
-                if case .downloadFailed = failure {
-                    claudeDownloadFailed = true
+                set(.agent(agent), .failed(failure.sentence(of: agent)))
+                if case .downloadFailed = failure, let index = index(of: .agent(agent)) {
+                    installItems[index].downloadFailed = true
                 }
-                set(.claude, .failed(ErrorText.of(failure)))
                 return false
             }
         }
-        set(.claude, .interrupted("connection lost"))
+        set(.agent(agent), .interrupted("connection lost"))
         return false
     }
 
+    private func rename(_ agent: AgentKind, _ version: AgentVersion) {
+        guard let index = index(of: .agent(agent)) else { return }
+        installItems[index].title = Self.title(of: agent, version)
+    }
+
     private func set(_ item: Item, _ progress: InstallItem.Progress, detail: String? = nil) {
-        guard installItems.indices.contains(item.rawValue) else { return }
-        installItems[item.rawValue].progress = progress
-        if let detail { installItems[item.rawValue].detail = detail }
+        guard let index = index(of: item) else { return }
+        installItems[index].progress = progress
+        installItems[index].downloadFailed = false
+        if let detail { installItems[index].detail = detail }
     }
 
     // MARK: - Sign-in
 
-    /// Shows the sign-in the server has; without one, asks the account's page ahead.
-    private func lookAtSignIn() async {
-        if let status = try? await claude.authStatus(), status.signedIn {
-            model?.signedIn = Self.signedIn(status)
-        } else if model?.method == .account {
-            startLogin()
-        }
+    /// Shows the sign-ins the server has; without one, asks the account's page of the first ahead.
+    private func lookAtSignIns() async {
+        for agent in agents { await lookAtSignIn(of: agent) }
+        guard let first = model?.steps.lazy.compactMap(\.signInAgent).first, let signIn = model?.signIn(of: first), signIn.choosesWay,
+            signIn.way?.paste != nil
+        else { return }
+        prepareSignIn(of: first, signIn.method)
     }
 
-    package func prepareSignIn(_ method: ClaudeSignInMethod?) {
-        if method == .account { startLogin() } else { stopLogin() }
+    private func lookAtSignIn(of agent: AgentKind) async {
+        guard let status = try? await client(of: agent).authStatus(), status.signedIn else { return }
+        model?.signIn(of: agent)?.signedIn = Self.signedIn(agent, status)
     }
 
-    package func signIn(_ method: ClaudeSignInMethod, secret: String) {
+    package func prepareSignIn(of agent: AgentKind, _ method: AgentSignInMethod?) {
+        if method == .account { startLogin(of: agent) } else { stopLogin(of: agent) }
+    }
+
+    package func signIn(_ agent: AgentKind, _ method: AgentSignInMethod, secret: String) {
+        let client = client(of: agent)
         Task {
-            do {
+            do throws(HostError) {
                 switch method {
                 case .account:
-                    guard let login else {
-                        startLogin()
-                        model?.signInFailed(AgentSetupFailure.noSignIn.sentence)
+                    guard let login = logins[agent] else {
+                        startLogin(of: agent)
+                        model?.signInFailed(agent, .words(AgentSetupFailure.noSignIn.sentence(of: agent)))
                         return
                     }
                     // The login's lines tell the end.
-                    try await claude.submit(secret, to: login.id)
+                    try await client.submit(secret, to: login.id)
                 case .token:
-                    try await claude.setToken(.oauthToken, secret)
-                    await tookSignIn(.token)
+                    try await client.setToken(.oauthToken, secret)
+                    await tookSignIn(of: agent, .token)
                 case .apiKey:
-                    try await claude.setToken(.apiKey, secret)
-                    await tookSignIn(.apiKey)
+                    try await client.setToken(.apiKey, secret)
+                    await tookSignIn(of: agent, .apiKey)
                 }
             } catch {
-                model?.signInFailed(ErrorText.of(error))
+                model?.signInFailed(agent, .words(ErrorText.of(error)))
             }
         }
     }
 
-    private func startLogin() {
-        guard login == nil, model?.signedIn == nil || model?.choosesSignIn == true else { return }
-        let (id, lines) = claude.login()
+    private func startLogin(of agent: AgentKind) {
+        guard logins[agent] == nil, model?.signIn(of: agent)?.choosesWay != false else { return }
+        let asksForCode = model?.signIn(of: agent)?.way?.paste == nil
+        let id = UUID()
         let task = Task { [weak self] in
-            for await line in lines {
+            // A sign-in the server was refused goes again once its proxy changed: the change first.
+            if asksForCode { await self?.giveProxy() }
+            guard !Task.isCancelled, let self else { return }
+            let login = client(of: agent).login(id)
+            for await line in login {
                 switch line {
-                case .signInPage(let page): self?.model?.signInURL = page
+                case .signInPage(let page): model?.signIn(of: agent)?.page = page
                 case .waitingForCode: break
-                case .signedIn: await self?.tookSignIn(.account)
-                case .failed(let failure): self?.model?.signInFailed(ErrorText.of(failure))
+                case .enterCode(let code, let page, let expiresAt):
+                    model?.signIn(of: agent)?.code = AgentSignInCode(code, page: page, expiresAt: expiresAt)
+                case .signedIn: await tookSignIn(of: agent, .account)
+                case .failed(let failure): model?.signInFailed(agent, Self.told(failure, of: agent))
                 }
             }
-            if self?.login?.id == id { self?.login = nil }
+            if logins[agent]?.id == id { logins[agent] = nil }
         }
-        login = (id, task)
+        logins[agent] = (id, task)
     }
 
-    private func stopLogin() {
-        login?.task.cancel()
-        login = nil
-        model?.signInURL = nil
+    private static func told(_ failure: AgentSetupFailure, of agent: AgentKind) -> AgentSignInFailure {
+        let words = failure.sentence(of: agent)
+        if case .refusedByMaker = failure { return .refusedServer(words) }
+        return .words(words)
     }
 
-    private func tookSignIn(_ method: ClaudeSignInMethod) async {
-        guard let status = try? await claude.authStatus(), status.signedIn else {
-            model?.signInFailed("Claude Code on \(server.target.name) is still not signed in.")
+    private func stopLogin(of agent: AgentKind) {
+        logins.removeValue(forKey: agent)?.task.cancel()
+        model?.signIn(of: agent)?.page = nil
+        model?.signIn(of: agent)?.code = nil
+    }
+
+    private func tookSignIn(of agent: AgentKind, _ method: AgentSignInMethod) async {
+        guard let status = try? await client(of: agent).authStatus(), status.signedIn else {
+            model?.signInFailed(
+                agent,
+                .words("\(agent.productName) on \(server.target.name) is still not signed in.")
+            )
             return
         }
-        delegate?.setter(self, signedIn: method, at: Date())
-        model?.signedIn(Self.signedIn(status))
+        delegate?.setter(self, signedIn: agent, method, at: Date())
+        model?.signedIn(agent, Self.signedIn(agent, status))
     }
 
-    static func signedIn(_ status: AgentAuthStatus) -> ClaudeSignedIn {
+    static func signedIn(_ agent: AgentKind, _ status: AgentAuthStatus) -> AgentSignedIn {
         let method = MachineState.method(of: status.method) ?? .account
-        return ClaudeSignedIn(account: status.email ?? method.title, method: method)
+        return AgentSignedIn(account: status.email ?? agent.title(of: method), method: method)
     }
 
     // MARK: - Sync
 
-    package func keepSync(instructions: Bool, connections: Bool) {
-        delegate?.setter(self, keptSync: instructions, connections: connections)
+    package func keepSync(of agent: AgentKind, instructions: Bool, connections: Bool) {
+        delegate?.setter(self, keptSyncOf: agent, instructions: instructions, connections: connections)
         guard instructions else { return }
         Task {
             do {
-                try await syncInstructions()
+                try await syncInstructions(of: agent)
             } catch {
-                Self.log.error("instructions to a server", error: error)
+                Self.log.error("instructions of \(agent.productName) to a server", error: error)
             }
         }
     }
 
-    /// Makes the server's instructions this Mac's: the bytes go only for what the server lacks.
-    private func syncInstructions() async throws {
-        let files = try await mac.instructions()
-        let have = try await claude.instructions().files
+    /// Makes the server's instructions of `agent` this Mac's: the bytes go only for what the server lacks.
+    private func syncInstructions(of agent: AgentKind) async throws {
+        guard let files = try await mac.agents[agent]?.instructions() else { return }
+        let client = client(of: agent)
+        let have = try await client.instructions().files
         var sent = files.map { file in
             var file = file
             if have[file.path] == file.sha256 { file.content = nil }
             return file
         }
-        let result = try await claude.syncInstructions(sent)
+        let result = try await client.syncInstructions(sent)
         guard !result.missing.isEmpty else { return }
         let missing = Set(result.missing)
         sent = files.map { file in
@@ -441,20 +538,20 @@ package final class ServerSetter: MachineSetting {
             if !missing.contains(file.path), have[file.path] == file.sha256 { file.content = nil }
             return file
         }
-        _ = try await claude.syncInstructions(sent)
+        _ = try await client.syncInstructions(sent)
     }
 
-    /// Gives the server what of this Mac's `settings.json` a server takes: the rest never leaves the Mac.
-    private func syncSettings() async throws {
-        guard let settings = try await mac.settings() else { return }
-        let carried = ClaudeSettingsTransfer.carried(from: settings.objectValue ?? [:])
-        let refused = try await claude.syncSettings(.object(carried.settings)).skipped
-        let kept = Set(carried.skipped.map(\.key))
-        settingsLeft = carried.skipped + refused.filter { !kept.contains($0.key) }
-        guard !settingsLeft.isEmpty else { return }
+    /// Gives the server what of this Mac's settings of `agent` a server takes: the rest never leaves the Mac.
+    private func syncSettings(of agent: AgentKind) async throws {
+        guard let settings = try await mac.agents[agent]?.settings() else { return }
+        let refused = try await client(of: agent).syncSettings(settings.carried).skipped
+        let kept = Set(settings.left.map(\.key))
+        let left = settings.left + refused.filter { !kept.contains($0.key) }
+        settingsLeft[agent] = left
+        guard !left.isEmpty else { return }
         Self.log.notice(
-            "settings.json: \(settingsLeft.count) keys stayed on the Mac",
-            detail: settingsLeft.map { "\($0.key) (\($0.reason.rawValue))" }.joined(separator: ", ")
+            "settings of \(agent.productName): \(left.count) keys stayed on the Mac",
+            detail: left.map { "\($0.key) (\($0.reason.rawValue))" }.joined(separator: ", ")
         )
     }
 
@@ -527,31 +624,25 @@ package final class ServerSetter: MachineSetting {
     /// - Parameter step: The step the card opens at.
     package func resume(at step: SetupStep) async {
         replacesIdentity = true
-        if step > .install, !isInstalling {
-            let claudeVersion = try? await claude.status().current
-            installItems = [
-                InstallItem("Install Drakkar on the server", detail: build, progress: .done),
-                InstallItem(
-                    "Start Drakkar on the server",
-                    detail: server.check.systemd ? "keeps running after you log out" : "until the server restarts",
-                    progress: .done
-                ),
-                InstallItem(
-                    "Install Claude Code \(claudeVersion.map(String.init(describing:)) ?? "")",
-                    progress: .done
-                ),
-            ]
+        agents = model?.agents ?? []
+        let isPastInstall = step != .requirements && step != .install
+        if isPastInstall, !isInstalling {
+            var versions: [AgentKind: AgentVersion] = [:]
+            for agent in agents { versions[agent] = try? await client(of: agent).status().current }
+            // An agent the server was given and does not have is not signed in either: Install… puts it there.
+            agents = agents.filter { versions[$0] != nil || agents.count == 1 }
+            installItems = makeItems(.done) { versions[$0] }
         }
-        if step > .signIn, let status = try? await claude.authStatus(), status.signedIn {
-            model?.signedIn = Self.signedIn(status)
+        if isPastInstall {
+            for agent in agents { await lookAtSignIn(of: agent) }
+            // A setup taken up before Git access still reaches it: its key is there to show once the sign-in is done.
+            await prepareGit()
         }
-        // A setup taken up before Git access still reaches it: its key is there to show once the sign-in is done.
-        if step >= .signIn { await prepareGit() }
         model?.resume(at: step)
     }
 
     /// Opens the card of `task` of a server set up before, as a link of its page does: Git access shows the server's
-    /// key, made when it has none, Commits as the name and email the server's git has, Claude sign-in the sign-in
+    /// key, made when it has none, Commits as the name and email the server's git has, a sign-in the one
     /// found.
     func openCard(_ task: SetupTask) async {
         replacesIdentity = true
@@ -560,8 +651,8 @@ package final class ServerSetter: MachineSetting {
             await prepareGit()
         case .commits:
             await prepareGit(makingKey: false)
-        case .signIn:
-            if let status = try? await claude.authStatus(), status.signedIn { model?.signedIn = Self.signedIn(status) }
+        case .signIn(let agent):
+            await lookAtSignIn(of: agent)
         case .addProject, .fix:
             break
         }
@@ -575,8 +666,8 @@ package final class ServerSetter: MachineSetting {
     }
 
     package func close() {
-        // `claude auth login` on the server waits for its code with no end of its own.
-        stopLogin()
+        // A sign-in on the server waits for its code with no end of its own.
+        for agent in Array(logins.keys) { stopLogin(of: agent) }
     }
 
     /// Cancel setup: the install under way stops, and so does a sign-in waiting for its code.
@@ -586,7 +677,7 @@ package final class ServerSetter: MachineSetting {
     func stop() -> Bool {
         let installed = installing != nil || !installItems.isEmpty
         installing?.cancel()
-        stopLogin()
+        for agent in Array(logins.keys) { stopLogin(of: agent) }
         return !installed && server.check.installedBuilds.isEmpty
     }
 

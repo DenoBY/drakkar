@@ -1,4 +1,5 @@
 import DrakkarHost
+import DrakkarMachineLink
 import DrakkarModel
 import DrakkarProtocol
 import DrakkarServices
@@ -58,6 +59,20 @@ struct ClaudeParts: AgentParts {
     var proxySettings: AgentProxySettings? { .claude(folders) }
 
     var oldFlows: (any OldFlows)? { ClaudeOldFlows() }
+
+    var onServers: ServerAgentParts? {
+        ServerAgentParts(
+            program: { [program] path, proxy in
+                await program.installation(configuredPath: path, proxy: proxy).installed()
+            },
+            instructions: { [folders] in try await folders.instructionFiles() },
+            settings: { [folders] in
+                guard let settings = try await folders.settings() else { return nil }
+                let carried = ClaudeSettingsTransfer.carried(from: settings.objectValue ?? [:])
+                return MacAgent.Settings(carried: .object(carried.settings), left: carried.skipped)
+            }
+        )
+    }
 
     var moveAgent: (@Sendable (_ configuredPath: String?, _ proxy: AgentProxy?) -> any MoveAgent)? {
         { [program] path, proxy in LocalClaude(program.installation(configuredPath: path, proxy: proxy)) }

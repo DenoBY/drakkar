@@ -138,8 +138,8 @@ struct LiveMachineSetupTests {
         let settingsFile =
             environment["DRAKKAR_LIVE_SETUP_SETTINGS"].map { URL(filePath: $0) }
             ?? FileManager.default.homeDirectoryForCurrentUser.appending(path: ".claude/settings.json")
-        let mac = MacSide(
-            claudeVersion: environment["DRAKKAR_LIVE_SETUP_CLAUDE"].flatMap(AgentVersion.init),
+        let claudeHere = MacAgent(
+            version: environment["DRAKKAR_LIVE_SETUP_CLAUDE"].flatMap(AgentVersion.init),
             instructions: {
                 let text = Data("Answer in one line.\n".utf8)
                 return [
@@ -151,7 +151,14 @@ struct LiveMachineSetupTests {
                     )
                 ]
             },
-            settings: { try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: settingsFile)) },
+            settings: {
+                let settings = try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: settingsFile))
+                let carried = ClaudeSettingsTransfer.carried(from: settings.objectValue ?? [:])
+                return MacAgent.Settings(carried: .object(carried.settings), left: carried.skipped)
+            }
+        )
+        let mac = MacSide(
+            agents: [.claude: claudeHere],
             origins: [ProjectOrigin(project: "Hello-World", origin: "https://github.com/octocat/Hello-World.git")],
             commitName: "Drakkar Live",
             commitEmail: "live@example.com"
@@ -182,17 +189,20 @@ struct LiveMachineSetupTests {
         #expect(setup.installItems.map(\.progress) == [.done, .done, .done])
 
         // Not signed in in its own home: the account's page is asked for ahead.
-        #expect(await eventually(looks: 600, every: .milliseconds(100)) { setup.signInURL != nil })
-        print("live: sign-in page \(setup.signInURL?.prefix(40) ?? "none")…")
-        #expect(setup.signInURL?.hasPrefix("https://") == true)
+        let signIn = try #require(setup.signIn(of: .claude))
+        #expect(await eventually(looks: 600, every: .milliseconds(100)) { signIn.page != nil })
+        print("live: sign-in page \(signIn.page?.prefix(40) ?? "none")…")
+        #expect(signIn.page?.hasPrefix("https://") == true)
         #expect(await eventually(looks: 600, every: .milliseconds(100)) { !setup.serverKey.isEmpty })
         print(
             "live: key \(setup.serverKey.split(separator: " ").first ?? "") … commits \(setup.commitName) \(setup.commitEmail)"
         )
 
-        setup.method = .token
-        #expect(setup.signInURL == nil)
-        setter.keepSync(instructions: true, connections: false)
+        setup.confirm()
+        #expect(setup.step == .signIn(.claude))
+        signIn.method = .token
+        #expect(signIn.page == nil)
+        setter.keepSync(of: .claude, instructions: true, connections: false)
         let claude = HostAgentSetupClient(client: remote.client, kind: .claude)
         #expect(
             await eventually(looks: 600, every: .milliseconds(100)) {
@@ -205,9 +215,10 @@ struct LiveMachineSetupTests {
         #expect(setup.hostings.first?.access == .fetchAndPush)
 
         let auth = try? await claude.authStatus()
-        let health = MachineState.health(of: await remote.status, concerns: MachineConcerns(claude: auth))
+        let concerns = MachineConcerns(signIns: auth.map { [.claude: $0] } ?? [:])
+        let health = MachineState.health(of: await remote.status, concerns: concerns)
         print("live: health \(health) · link \(String(describing: MachineState.link(of: await remote.status)))")
-        #expect(health == .failed(.signInExpired))
+        #expect(health == .failed(.signInExpired([.claude])))
         await remote.stop()
     }
 

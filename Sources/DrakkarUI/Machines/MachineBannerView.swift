@@ -38,7 +38,7 @@ final class MachineBannerView: Surface {
     func show(_ banner: MachineProblem, text words: String? = nil) {
         self.banner = banner
         let reconnecting = banner.kind == .reconnecting
-        dot.style = banner.kind == .signInExpired ? .error : .quiet
+        dot.style = banner.isOffline ? .quiet : .error
         dot.isHidden = reconnecting
         spinner.isHidden = !reconnecting
         spinner.isSpinning = reconnecting

@@ -26,10 +26,12 @@ struct HostDataFileSamplesTests {
 
     private static func claudeFolders(in folder: URL) -> ClaudeSetupFolders {
         ClaudeSetupFolders(
-            root: folder.appending(path: "claude"),
-            secrets: folder.appending(path: "secrets"),
-            home: folder.path(percentEncoded: false),
-            machine: "m"
+            AgentSetupFolders(
+                root: folder.appending(path: "claude"),
+                secrets: folder.appending(path: "secrets"),
+                home: folder.path(percentEncoded: false),
+                machine: "m"
+            )
         )
     }
 
@@ -94,11 +96,11 @@ struct HostDataFileSamplesTests {
         },
         .of("claude-token.json") { folder -> VersionedFile<ClaudeAuth.KeptToken> in
             let folders = claudeFolders(in: folder)
-            return folders.stored(folders.token, versions: ClaudeAuth.KeptTokenVersions.self)
+            return folders.agent.stored(folders.token, versions: ClaudeAuth.KeptTokenVersions.self)
         },
-        .of("instructions.json") { await ClaudeConfigSync(folders: claudeFolders(in: $0)).instructionsList },
-        .of("settings-carried.json") { await ClaudeConfigSync(folders: claudeFolders(in: $0)).carriedSettings },
-        .of("claude-proxy.json") { ClaudeProxy(folders: claudeFolders(in: $0)).stored },
+        .of("instructions.json") { await AgentInstructionsSync(folders: claudeFolders(in: $0).agent) { _ in true }.instructionsList },
+        .of("settings-carried.json") { await ClaudeSettingsSync(folders: claudeFolders(in: $0)).carriedSettings },
+        .of("claude-proxy.json") { HostAgentProxy(secrets: claudeFolders(in: $0).agent.secrets, hostEnvironment: [:]).stored },
     ]
 
     private static let connectionsSamples: [DataFileSamples] = [

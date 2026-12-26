@@ -28,6 +28,10 @@ protocol TurnsEngine: AreaEngine {
 }
 
 extension HostEngine: TurnsEngine {
+    func followLiveSource(leftInPane agentID: String) {
+        turns.followLiveSource(leftInPane: agentID, on: self)
+    }
+
     func followLiveSource(at address: String?, ofPane agentID: String, kind: AgentKind) {
         turns.followLiveSource(at: address, ofPane: agentID, kind: kind, on: self)
     }

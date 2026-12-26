@@ -3,6 +3,7 @@ import DrakkarProtocol
 
 protocol AgentServiceEngine: AreaEngine {
     func agentTerminal(for params: AgentRunParams) async throws(HostError) -> AgentTerminal
+    func followLiveSource(leftInPane agentID: String)
     func followLiveSource(at address: String?, ofPane agentID: String, kind: AgentKind)
     func answerClientTool(_ params: AgentToolParams, origin: String) async -> AgentToolAnswer
     func toolList(_ params: AgentToolListParams) async -> AgentToolList

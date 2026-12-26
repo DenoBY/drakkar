@@ -211,7 +211,8 @@ struct CodexTabFollower {
                 error: why ?? "Codex could not finish its turn.",
                 details: nil,
                 lastMessage: nil,
-                work: nil
+                work: nil,
+                signedOut: why.map(CodexSignInText.saysSignInIsOver) == true ? true : nil
             )
         return [event(kind, at: now)].compactMap(\.self)
     }

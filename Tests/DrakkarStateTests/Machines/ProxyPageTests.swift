@@ -9,7 +9,7 @@ import Testing
 private final class FakeProxy: AgentProxyEditing {
     var mac = MacProxySetting()
     var macPassword = ""
-    var agentSettingsProxy: AgentProxy?
+    var agentSettingsProxy: AgentOwnProxy?
     var servers: [String: ServerProxySetting] = [:]
     var passwords: [String: String] = [:]
     var states: [ProxyMachine: AgentProxyCheckState] = [:]
@@ -17,7 +17,7 @@ private final class FakeProxy: AgentProxyEditing {
 
     var macAgentsProxy: AgentProxy? {
         let custom = mac.fields.proxy(password: macPassword)
-        return mac.mode == .none ? agentSettingsProxy : AgentProxyResolution.mac(mode: mac.mode, custom: custom)
+        return mac.mode == .none ? agentSettingsProxy?.proxy : AgentProxyResolution.mac(mode: mac.mode, custom: custom)
     }
 
     func setting(ofServer name: String) -> ServerProxySetting { servers[name] ?? ServerProxySetting() }
@@ -86,13 +86,18 @@ struct ProxyPageTests {
         let custom = ServerProxySetting(mode: .custom, fields: AgentProxyFields(address: "10.1.0.5:3128"))
         #expect(ProxyWords.listLine(server: custom, same: proxy.sameAsMac).text == "Custom · 10.1.0.5:3128")
         #expect(ProxyWords.listLine(server: ServerProxySetting(mode: .none), same: proxy.sameAsMac).text == "None")
-        // This Mac on None hands its servers the proxy of its Claude Code settings.
+        // This Mac on None hands its servers the proxy of its agent's own settings.
         let none = FakeProxy()
-        none.agentSettingsProxy = AgentProxy(address: "http://proxy.example.com:3128")
-        #expect(
-            ProxyWords.listLine(server: ServerProxySetting(), same: none.sameAsMac).text
-                == "Same as This Mac · from Claude Code settings: proxy.example.com:3128"
-        )
+        for agent in AgentKind.agents {
+            none.agentSettingsProxy = AgentOwnProxy(
+                agent: agent,
+                proxy: AgentProxy(address: "http://proxy.example.com:3128")
+            )
+            #expect(
+                ProxyWords.listLine(server: ServerProxySetting(), same: none.sameAsMac).text
+                    == "Same as This Mac · from \(agent.productName) settings: proxy.example.com:3128"
+            )
+        }
         none.agentSettingsProxy = nil
         let nothing = ProxyWords.listLine(server: ServerProxySetting(), same: none.sameAsMac)
         #expect(nothing.text == "Same as This Mac · no proxy")
@@ -163,7 +168,10 @@ struct ProxyPageTests {
     @Test func machinesTellsTheServersProxyAndItsLastCheck() {
         let proxy = macOnCustom()
         proxy.states[.server("dev-1")] = .checked(
-            .reached(host: "api.anthropic.com", milliseconds: 310, throughProxy: true),
+            [
+                .reached(host: "api.anthropic.com", milliseconds: 310, throughProxy: true),
+                .refused(maker: "OpenAI", program: "codex", status: 403),
+            ],
             at: Date()
         )
         let row = ProxyWords.factRow(
@@ -173,7 +181,12 @@ struct ProxyPageTests {
             check: proxy.checkState(of: .server("dev-1"))
         )
         #expect(row.lines.first?.map(\.text) == ["Same as This Mac · ", "Custom: ", "http://proxy.example.com:3128"])
-        #expect(row.status == ProxyStatus(.ok, "Reaches api.anthropic.com"))
+        #expect(
+            row.statuses == [
+                ProxyStatus(.ok, "Reaches api.anthropic.com"),
+                ProxyStatus(.error, "OpenAI refuses this server (403): codex may need a proxy"),
+            ]
+        )
         #expect(row.links.first?.action == .changeProxy("dev-1"))
         let offline = ProxyWords.factRow(
             "dev-1",
@@ -182,7 +195,7 @@ struct ProxyPageTests {
             check: .waitsForConnection
         )
         #expect(offline.lines.first?.map(\.text) == ["None"])
-        #expect(offline.status == ProxyStatus(.idle, "Checked when dev-1 is back"))
+        #expect(offline.statuses == [ProxyStatus(.idle, "Checked when dev-1 is back")])
     }
 
     @Test func aProxyTheServerRefusedIsToldInPlaceOfItsCheck() {
@@ -197,7 +210,7 @@ struct ProxyPageTests {
             resolved: .none,
             check: refused
         )
-        #expect(row.status == ProxyStatus(.error, "Not applied: The server's disk refused: full."))
+        #expect(row.statuses == [ProxyStatus(.error, "Not applied: The server's disk refused: full.")])
     }
 
     @Test func noLineShowsAUserOrPasswordTypedIntoTheAddress() {
@@ -211,16 +224,18 @@ struct ProxyPageTests {
         #expect(row.lines.first?.map(\.text) == ["Custom · ", "socks5://p:1"])
     }
 
-    @Test func theProxyRowStandsAfterTheSignInAndIsNotMutedOffline() {
+    @Test func theProxyRowStandsAfterTheAgentsAndIsNotMutedOffline() {
         var detail = MachineDetail()
         detail.hostVersion = "0.1.0"
-        detail.signIn = SignInFacts(method: .account, account: "me@example.com")
+        for agent in [AgentKind.claude, .codex] {
+            detail.agents[agent] = MachineAgentFacts(signIn: SignInFacts(method: .account, account: "me@example.com"))
+        }
         detail.git = GitFacts()
         let proxyRow = MachineFactRow("Proxy", lines: [[.init("None")]])
         let online = MachineSummary(name: "dev-1", address: "deploy@dev-1")
         #expect(
             online.rows(detail, proxy: proxyRow).map(\.label)
-                == ["Drakkar host", "Claude sign-in", "Proxy", "Git access", "Projects"]
+                == ["Drakkar host", "Claude Code", "Codex", "Proxy", "Git access", "Projects"]
         )
         let offline = MachineSummary(name: "dev-1", address: "deploy@dev-1", health: .offline(since: "14:02"))
         let rows = offline.rows(detail, proxy: proxyRow)
@@ -239,13 +254,13 @@ struct SetupProxyTests {
     }
 
     @Test func noProxyOnThisMacOffersNoChoice() {
-        let setup = SetupProxy(source: proxy(nil), server: "dev-4", isNew: true)
+        let setup = SetupProxy(source: proxy(nil), server: "dev-4", agents: [.claude], isNew: true)
         #expect(!setup.offersChoice)
     }
 
     @Test func thisMacsProxyIsTickedAndAnotherOneOpensTheFieldsAndUnticksIt() {
         let source = proxy("http://deno:pw@10.1.0.5:3128")
-        let setup = SetupProxy(source: source, server: "dev-4", isNew: true)
+        let setup = SetupProxy(source: source, server: "dev-4", agents: [.claude], isNew: true)
         #expect(setup.offersChoice && setup.usesMac)
         #expect(
             setup.note == "`http://deno:••••@10.1.0.5:3128` · downloading Claude Code and the sign-in go through it"
@@ -267,24 +282,34 @@ struct SetupProxyTests {
 
     @Test func aLoopbackOfThisMacStartsUnticked() {
         let source = proxy("http://127.0.0.1:7890")
-        let setup = SetupProxy(source: source, server: "dev-4", isNew: true)
+        let setup = SetupProxy(source: source, server: "dev-4", agents: [.claude], isNew: true)
         #expect(!setup.usesMac)
         #expect(setup.loopbackWarning?.title == "127.0.0.1 on the server is the server itself")
         // A setup resumed keeps what the server has.
-        let resumed = SetupProxy(source: proxy("http://127.0.0.1:7890"), server: "dev-4", isNew: false)
+        let resumed = SetupProxy(
+            source: proxy("http://127.0.0.1:7890"),
+            server: "dev-4",
+            agents: [.claude],
+            isNew: false
+        )
         #expect(resumed.usesMac)
     }
 
     @Test func theFromClaudeCodeSettingsProxyIsNamed() {
         let source = FakeProxy()
-        source.agentSettingsProxy = AgentProxy(address: "http://proxy.example.com:3128")
-        let setup = SetupProxy(source: source, server: "dev-4", isNew: true)
+        source.agentSettingsProxy = AgentOwnProxy(
+            agent: .claude,
+            proxy: AgentProxy(address: "http://proxy.example.com:3128")
+        )
+        let setup = SetupProxy(source: source, server: "dev-4", agents: [.claude], isNew: true)
         #expect(setup.note.contains(" · from Claude Code settings · "))
+        setup.agents = [.claude, .codex]
+        #expect(setup.note.hasSuffix(" · downloading Claude Code and Codex and the sign-in go through it"))
     }
 
     @Test func changeOfAFailedDownloadMakesTheServersOwnProxyOnceAnAddressIsSaved() {
         let source = proxy("http://10.1.0.5:3128")
-        let setup = SetupProxy(source: source, server: "dev-4", isNew: true)
+        let setup = SetupProxy(source: source, server: "dev-4", agents: [.claude], isNew: true)
         #expect(setup.installLine == "Downloads go through This Mac’s proxy `http://10.1.0.5:3128`")
         setup.toggleFieldsAtInstall()
         #expect(setup.isOpen && setup.mode == .same)
@@ -300,12 +325,12 @@ struct SetupProxyTests {
     @Test func checkWaitsForDrakkarOnTheServer() {
         let source = proxy("http://10.1.0.5:3128")
         source.states[.server("dev-4")] = .waitsForConnection
-        let setup = SetupProxy(source: source, server: "dev-4", isNew: true)
+        let setup = SetupProxy(source: source, server: "dev-4", agents: [.claude], isNew: true)
         setup.toggleFields()
         setup.editor.type("http://10.2.0.7:3128", into: \.address)
         #expect(setup.checkBlocker == "Drakkar checks it from dev-4 once it’s installed there.")
         #expect(setup.status == nil)
-        source.states[.server("dev-4")] = .checked(.proxyRefusedSignIn, at: Date())
+        source.states[.server("dev-4")] = .checked([.proxyRefusedSignIn], at: Date())
         #expect(setup.checkBlocker == nil)
         #expect(setup.status == ProxyStatus(.error, "Proxy refused the sign-in (407)", meta: "check User and Password"))
     }

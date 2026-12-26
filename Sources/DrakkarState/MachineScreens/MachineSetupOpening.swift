@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarModel
 import Observation
 
 /// What the setup card asks before its setup came.
@@ -29,6 +30,8 @@ package final class MachineSetupOpening {
     package let subtitle: String
     /// The one thing the card changes, as a link of the server's page opened it; `nil` for the setup with its steps.
     package let task: SetupTask?
+    /// The agents whose sign-ins its steps name until the setup brings its own.
+    package let agents: [AgentKind]
     package private(set) var phase: Phase
     /// Close, Esc and Try again before the setup came.
     @ObservationIgnored private weak var delegate: (any MachineSetupOpeningDelegate)?
@@ -38,11 +41,13 @@ package final class MachineSetupOpening {
         machine: String,
         subtitle: String,
         task: SetupTask? = nil,
+        agents: [AgentKind] = [.impliedAgent],
         delegate: any MachineSetupOpeningDelegate
     ) {
         self.machine = machine
         self.subtitle = subtitle
         self.task = task
+        self.agents = agents
         self.delegate = delegate
         phase = .loading
     }
@@ -52,6 +57,7 @@ package final class MachineSetupOpening {
         machine = model.machine
         subtitle = model.subtitle
         task = model.task
+        agents = model.agents
         phase = .ready(model)
     }
 

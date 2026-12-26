@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 import SwiftUI
 
@@ -190,6 +191,7 @@ struct CheckLine: View {
     var note: String?
     var isOn: Bool
     var isEnabled = true
+    var agent: AgentKind?
     var toggle: () -> Void
     @Environment(\.settingsFonts) private var fonts
 
@@ -198,6 +200,7 @@ struct CheckLine: View {
             KitCheckbox(isOn: isOn, isEnabled: isEnabled, toggle: toggle)
                 .accessibilityLabel(title)
                 .padding(.top, DesignTokens.Space.s2)
+            if let agent { Text.agentMark(agent, font: fonts.nsFont(DesignTokens.Text.body)) }
             VStack(alignment: .leading, spacing: DesignTokens.Space.s2) {
                 MachineText.rich(title, fonts: fonts).foregroundStyle(
                     (isEnabled ? Theme.Color.textBody : Theme.Color.textDisabled).color

@@ -1,5 +1,7 @@
+import DrakkarModel
 import DrakkarState
 import DrakkarTestSupport
+import Foundation
 import Testing
 
 @MainActor
@@ -20,10 +22,18 @@ private final class RecordingSetting: MachineSetting {
         calls.append("fix \(requirement.rawValue) \(sudoPassword)")
     }
     func checkAgain() { calls.append("check") }
-    func install() { calls.append("install") }
-    func prepareSignIn(_ method: ClaudeSignInMethod?) { calls.append("prepare \(method?.rawValue ?? "none")") }
-    func signIn(_ method: ClaudeSignInMethod, secret: String) { calls.append("signIn \(method.rawValue) \(secret)") }
-    func keepSync(instructions: Bool, connections: Bool) { calls.append("sync \(instructions) \(connections)") }
+    func install(_ agents: [AgentKind]) {
+        calls.append("install " + agents.map(\.rawValue).joined(separator: " "))
+    }
+    func prepareSignIn(of agent: AgentKind, _ method: AgentSignInMethod?) {
+        calls.append("prepare \(agent.rawValue) \(method?.rawValue ?? "none")")
+    }
+    func signIn(_ agent: AgentKind, _ method: AgentSignInMethod, secret: String) {
+        calls.append("signIn \(agent.rawValue) \(method.rawValue) \(secret)")
+    }
+    func keepSync(of agent: AgentKind, instructions: Bool, connections: Bool) {
+        calls.append("sync \(agent.rawValue) \(instructions) \(connections)")
+    }
     func checkAccess(_ hosting: String) { calls.append("access \(hosting)") }
     func setIdentity(name: String, email: String) { calls.append("identity \(name) \(email)") }
     func addProject(_ name: String) { calls.append("add \(name)") }
@@ -48,7 +58,7 @@ struct MachineSetupModelTests {
     fileprivate let setting = RecordingSetting()
     fileprivate let card = RecordingCard()
 
-    func model(blocking: Bool = false) -> MachineSetupModel {
+    func model(blocking: Bool = false, agents: [AgentKind] = [.claude]) -> MachineSetupModel {
         let model = MachineSetupModel(
             machine: "dev-4",
             subtitle: "deploy@dev-4 · Ubuntu 24.04 · x86_64",
@@ -63,9 +73,12 @@ struct MachineSetupModelTests {
                     fixedTitle: "Linger is on"
                 ),
             ],
+            agents: agents,
             setting: setting
         )
-        model.installItems = [InstallItem("Install Drakkar on the server", detail: "0.1.0", progress: .done)]
+        model.installItems =
+            [InstallItem("Install Drakkar on the server", detail: "0.1.0", progress: .done)]
+            + agents.map { InstallItem("Install \($0.productName)", progress: .done, agent: $0) }
         model.hostings = [GitHosting(host: "github.com", projects: ["drakkar", "meridian"])]
         model.projects = [SetupProjectChoice(name: "drakkar", origin: "github.com:me/drakkar", note: "")]
         return model
@@ -96,9 +109,10 @@ struct MachineSetupModelTests {
 
     @Test func resumedAtGitAccessTheEarlierStepsArePassedAndContinueGoesOn() {
         let model = model()
+        model.signIn(of: .claude)?.signedIn = AgentSignedIn(account: "me", method: .account)
         model.resume(at: .git)
         #expect(model.step == .git)
-        #expect(SetupStep.listed.filter(model.isPassed) == [.requirements, .install, .signIn])
+        #expect(model.steps.filter(model.isPassed) == [.requirements, .install, .signIn(.claude)])
         #expect(model.canOpen(.requirements) && model.canOpen(.project) && model.canOpen(.done))
         model.commitName = "Novak.J"
         model.commitEmail = "deno@example.com"
@@ -117,15 +131,15 @@ struct MachineSetupModelTests {
 
     @Test func installRunsOnceAndContinueWaitsForIt() {
         let model = model()
-        model.installItems = [InstallItem("Install Claude Code", progress: .running(0.5))]
+        model.installItems = [InstallItem("Install Claude Code", progress: .running(0.5), agent: .claude)]
         model.confirm()
         #expect(model.step == .install)
-        #expect(setting.calls == ["install"])
+        #expect(setting.calls == ["install claude"])
         #expect(!model.canConfirm)
         #expect(KeyHint.line(model.hints) == "Esc close")
         model.installItems[0].progress = .done
         model.confirm()
-        #expect(model.step == .signIn)
+        #expect(model.step == .signIn(.claude))
     }
 
     @Test func fixAsksTheSudoPasswordOnceRunsAndTicksTheLine() {
@@ -150,28 +164,29 @@ struct MachineSetupModelTests {
         #expect(model.requirements[2].fix == .failed("not in sudoers"))
     }
 
-    @Test func signInNeedsTheSecretAndMovesOnOnceSignedIn() {
+    @Test func signInNeedsTheSecretAndMovesOnOnceSignedIn() throws {
         let model = model()
+        let signIn = try #require(model.signIn(of: .claude))
         model.confirm()
         model.confirm()
         #expect(model.actionTitle == "Sign in")
         #expect(!model.canConfirm)
-        model.method = .token
-        #expect(setting.calls.last == "prepare token")
-        model.signInSecret = " sk-ant-oat01-x "
+        signIn.method = .token
+        #expect(setting.calls.last == "prepare claude token")
+        signIn.secret = " sk-ant-oat01-x "
         model.confirm()
-        #expect(setting.calls.last == "signIn token sk-ant-oat01-x")
-        #expect(model.step == .signIn)
+        #expect(setting.calls.last == "signIn claude token sk-ant-oat01-x")
+        #expect(model.step == .signIn(.claude))
         // The pasted token stays while the server answers; the button waits.
-        #expect(model.signInSecret == " sk-ant-oat01-x " && model.signingIn)
+        #expect(signIn.secret == " sk-ant-oat01-x " && signIn.isSigningIn)
         #expect(model.actionTitle == "Signing in…" && !model.canConfirm)
-        model.signInFailed("Invalid token")
-        #expect(model.signInFailure == "Invalid token")
-        #expect(!model.signingIn && model.canConfirm && model.signInSecret == " sk-ant-oat01-x ")
+        model.signInFailed(.claude, .words("Invalid token"))
+        #expect(signIn.failure == .words("Invalid token"))
+        #expect(!signIn.isSigningIn && model.canConfirm && signIn.secret == " sk-ant-oat01-x ")
         model.syncConnections = false
-        model.signedIn(ClaudeSignedIn(account: "me@example.com", method: .token))
-        #expect(model.signInFailure == nil && model.signInSecret.isEmpty && !model.signingIn)
-        #expect(setting.calls.last == "sync true false")
+        model.signedIn(.claude, AgentSignedIn(account: "me@example.com", method: .token))
+        #expect(signIn.failure == nil && signIn.secret.isEmpty && !signIn.isSigningIn)
+        #expect(setting.calls.suffix(2) == ["sync claude true false", "prepare claude none"])
         #expect(model.step == .git)
         model.commitName = " Me "
         model.commitEmail = "me@example.com"
@@ -181,17 +196,18 @@ struct MachineSetupModelTests {
         #expect(setting.calls.last == "close")
     }
 
-    @Test func aSignInFoundIsKeptOrChanged() {
+    @Test func aSignInFoundIsKeptOrChanged() throws {
         let model = model()
-        model.signedIn = ClaudeSignedIn(account: "me@example.com", method: .account)
+        let signIn = try #require(model.signIn(of: .claude))
+        signIn.signedIn = AgentSignedIn(account: "me@example.com", method: .account)
         model.confirm()
         model.confirm()
-        #expect(!model.choosesSignIn)
+        #expect(!signIn.choosesWay)
         #expect(model.actionTitle == "Continue")
-        model.changeSignIn()
-        #expect(model.choosesSignIn)
+        signIn.change()
+        #expect(signIn.choosesWay)
         #expect(model.actionTitle == "Sign in")
-        model.keepSignIn()
+        signIn.keep()
         model.confirm()
         #expect(model.step == .git)
     }
@@ -199,7 +215,7 @@ struct MachineSetupModelTests {
     @Test func stepsReachedOpenByAClickAndBackGoesBack() {
         let model = model()
         #expect(!model.canOpen(.install))
-        model.signedIn = ClaudeSignedIn(account: "me", method: .account)
+        model.signIn(of: .claude)?.signedIn = AgentSignedIn(account: "me", method: .account)
         model.confirm()
         model.confirm()
         model.confirm()
@@ -211,12 +227,12 @@ struct MachineSetupModelTests {
         #expect(model.canOpen(.git))
         model.open(.git)
         model.back()
-        #expect(model.step == .signIn)
+        #expect(model.step == .signIn(.claude))
     }
 
     @Test func gitAccessIsCheckedPerHostingAndCanWait() {
         let model = model()
-        model.signedIn = ClaudeSignedIn(account: "me", method: .account)
+        model.signIn(of: .claude)?.signedIn = AgentSignedIn(account: "me", method: .account)
         model.confirm()
         model.confirm()
         model.confirm()
@@ -232,7 +248,7 @@ struct MachineSetupModelTests {
     @Test("Continue on Git access checks the hostings not checked yet: a key added there ticks the step")
     func continueChecksTheHostings() {
         let model = model()
-        model.signedIn = ClaudeSignedIn(account: "me", method: .account)
+        model.signIn(of: .claude)?.signedIn = AgentSignedIn(account: "me", method: .account)
         for _ in 0..<3 { model.confirm() }
         #expect(model.step == .git)
         model.confirm()
@@ -247,7 +263,7 @@ struct MachineSetupModelTests {
 
     @Test func theFirstProjectGoesOnAndTheSetupIsDone() {
         let model = model()
-        model.signedIn = ClaudeSignedIn(account: "me", method: .account)
+        model.signIn(of: .claude)?.signedIn = AgentSignedIn(account: "me", method: .account)
         for _ in 0..<4 { model.confirm() }
         #expect(model.step == .project)
         #expect(!model.canConfirm)
@@ -260,9 +276,9 @@ struct MachineSetupModelTests {
         #expect(model.actionTitle == "Done")
         #expect(model.hints.map(\.action) == ["done", "close"])
         // Git access was left unchecked: no hosting took the key, so it has no tick.
-        #expect(SetupStep.listed.filter(model.isPassed) == [.requirements, .install, .signIn, .project])
+        #expect(model.steps.filter(model.isPassed) == [.requirements, .install, .signIn(.claude), .project])
         model.accessChecked("github.com", .keyAccepted)
-        #expect(SetupStep.listed.filter(model.isPassed) == [.requirements, .install, .signIn, .git, .project])
+        #expect(model.steps.filter(model.isPassed) == [.requirements, .install, .signIn(.claude), .git, .project])
         model.delegate = card
         model.confirm()
         #expect(setting.calls.last == "close")
@@ -271,7 +287,7 @@ struct MachineSetupModelTests {
 
     @Test func skippingTheProjectEndsTheSetup() {
         let model = model()
-        model.signedIn = ClaudeSignedIn(account: "me", method: .account)
+        model.signIn(of: .claude)?.signedIn = AgentSignedIn(account: "me", method: .account)
         for _ in 0..<4 { model.confirm() }
         model.skip()
         #expect(model.step == .done)
@@ -279,7 +295,7 @@ struct MachineSetupModelTests {
 
     @Test func skippedOptionalStepsHaveNoTick() {
         let model = model()
-        model.signedIn = ClaudeSignedIn(account: "me", method: .account)
+        model.signIn(of: .claude)?.signedIn = AgentSignedIn(account: "me", method: .account)
         model.confirm()
         model.confirm()
         model.confirm()
@@ -287,7 +303,7 @@ struct MachineSetupModelTests {
         model.skip()
         model.skip()
         #expect(model.step == .done)
-        #expect(SetupStep.listed.filter(model.isPassed) == [.requirements, .install, .signIn])
+        #expect(model.steps.filter(model.isPassed) == [.requirements, .install, .signIn(.claude)])
         #expect(!model.isDone(.git) && !model.isDone(.project))
         // A project the server had before the card opened counts.
         model.projectsThere = ["drakkar"]
@@ -297,7 +313,7 @@ struct MachineSetupModelTests {
     @Test func anotherProjectEndsTheSetupAndShowsWelcome() {
         let model = model()
         model.delegate = card
-        model.signedIn = ClaudeSignedIn(account: "me", method: .account)
+        model.signIn(of: .claude)?.signedIn = AgentSignedIn(account: "me", method: .account)
         for _ in 0..<4 { model.confirm() }
         model.pickedProject = MachineSetupModel.anotherProject
         #expect(model.actionTitle == "Continue")
@@ -315,7 +331,7 @@ struct MachineSetupModelTests {
         model.cancelSetup()
         #expect(card.asked.isEmpty)
         model.offersCancel = true
-        for step in SetupStep.listed where step != .done {
+        for step in model.steps where step != .done {
             model.resume(at: step)
             #expect(model.hasCancelSetup, "\(step)")
         }
@@ -323,15 +339,16 @@ struct MachineSetupModelTests {
         #expect(card.asked == ["setup cancelled"])
         model.resume(at: .done)
         #expect(!model.hasCancelSetup)
-        #expect(setting.calls.isEmpty)
+        #expect(setting.calls == ["prepare claude account", "prepare claude none"])
     }
 
-    @Test func aSecretPastedForOneWayIsDroppedWhenTheWayChanges() {
-        let model = model()
-        model.method = .apiKey
-        model.signInSecret = "sk-ant-api03-x"
-        model.method = .account
-        #expect(model.signInSecret.isEmpty)
+    @Test(arguments: AgentKind.agents)
+    func aSecretPastedForOneWayIsDroppedWhenTheWayChanges(agent: AgentKind) throws {
+        let signIn = try #require(model(agents: [agent]).signIn(of: agent))
+        signIn.method = .apiKey
+        signIn.secret = "sk-x"
+        signIn.method = .account
+        #expect(signIn.secret.isEmpty)
     }
 
     @Test func oneSudoPromptIsOpenAtATime() {
@@ -344,22 +361,22 @@ struct MachineSetupModelTests {
 
     @Test func gitProjectAndTheLastStepOpenOnlyOnceTheRequiredStepsAreDone() {
         let model = model()
-        model.signedIn = ClaudeSignedIn(account: "me", method: .account)
+        model.signIn(of: .claude)?.signedIn = AgentSignedIn(account: "me", method: .account)
         model.confirm()
         model.confirm()
         // At Claude sign-in: the steps passed open, the rest are greyed.
-        #expect(model.step == .signIn)
+        #expect(model.step == .signIn(.claude))
         #expect(model.canOpen(.requirements) && model.canOpen(.install))
         for step in [SetupStep.git, .project, .done] {
             #expect(!model.canOpen(step) && model.isLocked(step), "\(step)")
         }
         model.open(.done)
-        #expect(model.step == .signIn)
+        #expect(model.step == .signIn(.claude))
         model.confirm()
         // Signed in: any of them opens, The server is ready too.
         #expect(model.step == .git)
         #expect(model.canOpen(.project) && model.canOpen(.done))
-        #expect(SetupStep.listed.allSatisfy { !model.isLocked($0) })
+        #expect(model.steps.allSatisfy { !model.isLocked($0) })
         model.open(.done)
         #expect(model.step == .done)
         #expect(model.actionTitle == "Done" && !model.hasBack && model.skipTitle == nil)
@@ -367,7 +384,7 @@ struct MachineSetupModelTests {
 
     @Test func onlyWhatIsDoneIsTickedAndAnOptionalStepLeftUndoneIsSkipped() {
         let model = model()
-        model.signedIn = ClaudeSignedIn(account: "me", method: .account)
+        model.signIn(of: .claude)?.signedIn = AgentSignedIn(account: "me", method: .account)
         for _ in 0..<3 { model.confirm() }
         #expect(model.step == .git)
         #expect(!model.isSkipped(.git) && !model.isSkipped(.project))
@@ -384,9 +401,10 @@ struct MachineSetupModelTests {
         #expect(model.isPassed(.git) && !model.isSkipped(.git))
         // Continue setup… at First project: Git access, not done, counts as skipped.
         let resumed = self.model()
+        resumed.signIn(of: .claude)?.signedIn = AgentSignedIn(account: "me", method: .account)
         resumed.resume(at: .project)
         #expect(resumed.isSkipped(.git) && !resumed.isSkipped(.project))
-        #expect(SetupStep.listed.filter(resumed.isPassed) == [.requirements, .install, .signIn])
+        #expect(resumed.steps.filter(resumed.isPassed) == [.requirements, .install, .signIn(.claude)])
     }
 
     @Test func aCardOfOneTaskHasNoStepsAndDoneOnlyCloses() {
@@ -394,12 +412,13 @@ struct MachineSetupModelTests {
         model.delegate = card
         model.openCard(.gitAccess)
         #expect(model.task == .gitAccess)
-        #expect(SetupStep.listed.allSatisfy { !model.canOpen($0) })
+        #expect(model.steps.allSatisfy { !model.canOpen($0) })
         #expect(KeyHint.line(model.taskHints) == "Esc close")
         model.finish()
         #expect(card.asked == ["setup closed"] && setting.calls == ["close"])
         #expect(SetupTask.gitAccess.title(on: "dev-1") == "Git access")
         #expect(SetupTask.gitAccess.subtitle(on: "dev-1") == "dev-1")
+        #expect(SetupTask.signIn(.codex).title(on: "dev-1") == "Codex sign-in")
         #expect(SetupTask.addProject.title(on: "dev-1") == "Add a project to dev-1")
         #expect(SetupTask.fix(.sandbox).title(on: "dev-1") == "Fix on dev-1")
         #expect(SetupTask.fix(.sandbox).subtitle(on: "dev-1") == nil)
@@ -425,19 +444,20 @@ struct MachineSetupModelTests {
         #expect(setting.calls == ["close", "identity Other o@example.com", "close"])
     }
 
-    @Test func theSignInCardShowsTheWaysSignsInAndStays() {
+    @Test func theSignInCardShowsTheWaysSignsInAndStays() throws {
         let model = model()
-        model.signedIn = ClaudeSignedIn(account: "me@example.com", method: .token)
-        model.openCard(.signIn)
-        #expect(model.choosesSignIn && model.method == .token)
-        #expect(setting.calls.last == "prepare token")
-        model.signInSecret = " sk-ant-oat01-y "
+        let signIn = try #require(model.signIn(of: .claude))
+        signIn.signedIn = AgentSignedIn(account: "me@example.com", method: .token)
+        model.openCard(.signIn(.claude))
+        #expect(signIn.choosesWay && signIn.method == .token)
+        #expect(setting.calls.last == "prepare claude token")
+        signIn.secret = " sk-ant-oat01-y "
         model.confirm()
-        #expect(setting.calls.last == "signIn token sk-ant-oat01-y")
-        model.signedIn(ClaudeSignedIn(account: "me@example.com", method: .token))
+        #expect(setting.calls.last == "signIn claude token sk-ant-oat01-y")
+        model.signedIn(.claude, AgentSignedIn(account: "me@example.com", method: .token))
         // No setup moves on, nothing synced: the card stays, saying so.
-        #expect(model.task == .signIn && model.step == .requirements)
-        #expect(model.signedInNow && model.choosesSignIn)
+        #expect(model.task == .signIn(.claude) && model.step == .requirements)
+        #expect(signIn.signedInNow && signIn.choosesWay)
         #expect(!setting.calls.contains { $0.hasPrefix("sync") })
     }
 
@@ -465,5 +485,85 @@ struct MachineSetupModelTests {
         let met = self.model()
         met.openCard(.fix(.system))
         #expect(met.requirements[0].fix == .none)
+    }
+
+    @Test("Each agent chosen has its own sign-in step; the last one chosen cannot be unticked")
+    func stepsOfSeveralAgents() {
+        let model = model(agents: [.claude, .codex])
+        let both: [SetupStep] = [
+            .requirements, .install, .signIn(.claude), .signIn(.codex), .git, .project, .done,
+        ]
+        #expect(model.steps == both)
+        // The one question of the server is asked where the user first signs in, and moves on with a skipped sign-in.
+        #expect(model.asksToSyncConnections(at: .claude) && model.asksToSyncConnections(at: .codex))
+        model.signIn(of: .claude)?.signedIn = AgentSignedIn(account: "me@example.com", method: .account)
+        #expect(model.asksToSyncConnections(at: .claude) && !model.asksToSyncConnections(at: .codex))
+        model.toggle(.claude)
+        #expect(model.agents == [.codex])
+        #expect(model.steps == [.requirements, .install, .signIn(.codex), .git, .project, .done])
+        #expect(model.asksToSyncConnections(at: .codex))
+        model.toggle(.codex)
+        #expect(model.agents == [.codex])
+        model.toggle(.claude)
+        #expect(model.agents == [.claude, .codex] && model.steps == both)
+    }
+
+    @Test("An agent whose install failed has no sign-in step and does not hold the others")
+    func failedInstallOfOneAgent() {
+        let model = model(agents: [.claude, .codex])
+        model.installItems[2].progress = .failed("npm did not answer")
+        #expect(model.isInstalled)
+        #expect(model.steps == [.requirements, .install, .signIn(.claude), .git, .project, .done])
+        model.installItems[1].progress = .failed("claude.ai did not answer")
+        #expect(!model.isInstalled)
+    }
+
+    @Test("Skip of a sign-in shows while another agent is signed in or still to come, and not on the last chance")
+    func skipOfASignIn() {
+        let model = model(agents: [.claude, .codex])
+        model.resume(at: .signIn(.claude))
+        #expect(model.skipTitle == "Skip" && model.skipTip == nil)
+        model.skip()
+        #expect(model.step == .signIn(.codex))
+        #expect(model.isSkipped(.signIn(.claude)) && !model.isPassed(.signIn(.claude)))
+        #expect(model.skipTitle == nil)
+        model.skip()
+        #expect(model.step == .signIn(.codex))
+
+        model.signIn(of: .claude)?.signedIn = AgentSignedIn(account: "me", method: .account)
+        #expect(model.skipTitle == "Skip")
+        #expect(model.skipTip == "Claude is signed in: the server works without Codex")
+        model.skip()
+        #expect(model.step == .git)
+        #expect(model.isSkipped(.signIn(.codex)) && model.isPassed(.signIn(.claude)))
+    }
+
+    @Test(
+        "A sign-in that shows a code has no button until it fails, then Try again asks again; signed in, it goes on",
+        arguments: AgentKind.agents.filter { $0 != .claude }
+    )
+    func signInWithACode(agent: AgentKind) throws {
+        let model = model(agents: [.claude, agent])
+        let signIn = try #require(model.signIn(of: agent))
+        model.resume(at: .signIn(agent))
+        let asks = "prepare \(agent.rawValue) account"
+        #expect(setting.calls == [asks])
+        #expect(!model.canConfirm)
+        model.confirm()
+        #expect(setting.calls == [asks])
+
+        signIn.code = AgentSignInCode("ABCD-1234", page: "https://example.com/device", expiresAt: .distantFuture)
+        model.signInFailed(agent, .refusedServer("The maker refused this server (403)"))
+        #expect(signIn.isRefused && signIn.code == nil)
+        #expect(model.actionTitle == "Try again" && model.canConfirm)
+        model.confirm()
+        #expect(setting.calls == [asks, asks])
+        #expect(signIn.failure == nil && !model.canConfirm)
+
+        model.signedIn(agent, AgentSignedIn(account: "me@example.com", method: .account))
+        #expect(model.step == .git)
+        #expect(
+            setting.calls.suffix(2) == ["sync \(agent.rawValue) true true", "prepare \(agent.rawValue) none"]
+        )
     }
 }

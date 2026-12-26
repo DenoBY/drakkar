@@ -1,34 +1,47 @@
 import DrakkarCore
+import DrakkarModel
 import Foundation
 import Observation
 
-/// A step of setting a server up, in order; The server is ready is the last.
-package enum SetupStep: Int, CaseIterable, Comparable, Sendable {
-    case requirements, install, signIn, git, project, done
+/// A step of setting a server up; The server is ready is the last.
+package enum SetupStep: Hashable, Sendable {
+    case requirements, install
+    /// The sign-in of one agent: each agent put on the server has its own.
+    case signIn(AgentKind)
+    case git, project, done
 
-    /// The steps listed on the left, the last among them.
-    package static let listed: [SetupStep] = allCases
+    /// The steps of a server with `agents`, in order, as listed on the left.
+    package static func listed(for agents: [AgentKind]) -> [SetupStep] {
+        [.requirements, .install] + agents.map(SetupStep.signIn) + [.git, .project, .done]
+    }
 
     package var title: String {
         switch self {
         case .requirements: "Requirements"
         case .install: "Install"
-        case .signIn: "Claude sign-in"
+        case .signIn(let agent): "\(agent.displayName) sign-in"
         case .git: "Git access"
         case .project: "First project"
         case .done: "The server is ready"
         }
     }
 
-    /// Whether the server works without it: the setup counts as finished after Claude sign-in, these may stay undone.
+    /// Whether the server works without it: the setup counts as finished after a sign-in, these may stay undone.
     package var isOptional: Bool { self == .git || self == .project }
 
-    /// The step's name as the machine list keeps it: `requirements`, `signIn`.
+    package var signInAgent: AgentKind? {
+        if case .signIn(let agent) = self { agent } else { nil }
+    }
+
+    private static let signInKey = "signIn"
+
+    /// The step's name as the machine list keeps it: `requirements`, `signIn`, `signIn.` and an agent's id.
     package var key: String {
         switch self {
         case .requirements: "requirements"
         case .install: "install"
-        case .signIn: "signIn"
+        case .signIn(.impliedAgent): Self.signInKey
+        case .signIn(let agent): "\(Self.signInKey).\(agent.rawValue)"
         case .git: "git"
         case .project: "project"
         case .done: "done"
@@ -37,11 +50,9 @@ package enum SetupStep: Int, CaseIterable, Comparable, Sendable {
 
     /// The step named `key`; `nil` for a name no step has.
     package init?(key: String) {
-        guard let step = Self.allCases.first(where: { $0.key == key }) else { return nil }
+        guard let step = Self.listed(for: AgentKind.agents).first(where: { $0.key == key }) else { return nil }
         self = step
     }
-
-    package static func < (lhs: Self, rhs: Self) -> Bool { lhs.rawValue < rhs.rawValue }
 }
 
 /// One thing to change on a server set up before, as a link of its page opens it: a card of its own, without the
@@ -49,8 +60,8 @@ package enum SetupStep: Int, CaseIterable, Comparable, Sendable {
 package enum SetupTask: Hashable, Sendable {
     /// Show key and Set up git access…: the server's key and the hostings of the user's projects.
     case gitAccess
-    /// Change…, Replace token… and Sign in again… of the Claude sign-in.
-    case signIn
+    /// Change…, Replace token… and Sign in again… of an agent's sign-in.
+    case signIn(AgentKind)
     /// Change… of Commits as: the name and email of the server's commits.
     case commits
     /// Add a project…: the projects of Welcome with an origin.
@@ -62,7 +73,7 @@ package enum SetupTask: Hashable, Sendable {
     package func title(on machine: String) -> String {
         switch self {
         case .gitAccess: "Git access"
-        case .signIn: "Claude sign-in"
+        case .signIn(let agent): SetupStep.signIn(agent).title
         case .commits: "Commits as"
         case .addProject: "Add a project to \(machine)"
         case .fix: "Fix on \(machine)"
@@ -164,55 +175,28 @@ package struct InstallItem: Identifiable, Hashable, Sendable {
         case interrupted(String)
         /// Waits for the user's answer elsewhere, such as "Run this setup?" in the window.
         case asking
+
+        package var isFailed: Bool {
+            if case .failed = self { true } else { false }
+        }
     }
 
+    /// The agent it installs; `nil` for Drakkar itself.
+    package var agent: AgentKind?
     package var title: String
     /// On the right: a size and digest once done, such as `4.1 MB · sha256 ok`.
     package var detail: String
     package var progress: Progress
+    /// Its download failed, which another proxy may fix: the line offers to change it.
+    package var downloadFailed = false
 
-    package var id: String { title }
+    package var id: String { agent?.rawValue ?? title }
 
-    package init(_ title: String, detail: String = "", progress: Progress = .waiting) {
+    package init(_ title: String, detail: String = "", progress: Progress = .waiting, agent: AgentKind? = nil) {
+        self.agent = agent
         self.title = title
         self.detail = detail
         self.progress = progress
-    }
-}
-
-/// How Claude agents on the server sign in.
-package enum ClaudeSignInMethod: String, CaseIterable, Hashable, Sendable {
-    case account, token, apiKey
-
-    package var title: String {
-        switch self {
-        case .account: "Claude account"
-        case .token: "Token from this Mac"
-        case .apiKey: "API key"
-        }
-    }
-
-    package var note: String {
-        switch self {
-        case .account:
-            "Sign in to claude.ai on this Mac, paste the code. Everything works, Remote Control and connectors "
-                + "too. Claude Code keeps the sign-in fresh by itself."
-        case .token:
-            "claude setup-token: a year without signing in; Drakkar warns before it ends. Model requests only — "
-                + "no Remote Control, no claude.ai connectors."
-        case .apiKey: "Billed per use in the Console, even if you have a subscription."
-        }
-    }
-}
-
-/// The Claude sign-in found on the server.
-package struct ClaudeSignedIn: Hashable, Sendable {
-    package var account: String
-    package var method: ClaudeSignInMethod
-
-    package init(account: String, method: ClaudeSignInMethod) {
-        self.account = account
-        self.method = method
     }
 }
 
@@ -295,14 +279,15 @@ package protocol MachineSetting: AnyObject {
     func fixWithoutPassword(_ requirement: ServerRequirement.Kind) async -> Bool
     /// Looks at the server again.
     func checkAgain()
-    /// Uploads and starts the host, installs Claude Code.
-    func install()
-    /// The way to sign in shown changed: the account's page is asked for ahead; `nil` while no way is shown.
-    func prepareSignIn(_ method: ClaudeSignInMethod?)
-    /// Signs Claude in on the server the way chosen, with the code, token or key pasted.
-    func signIn(_ method: ClaudeSignInMethod, secret: String)
-    /// The sign-in step is left forward: what the user chose to sync to the server.
-    func keepSync(instructions: Bool, connections: Bool)
+    /// Uploads and starts the host, installs `agents`.
+    func install(_ agents: [AgentKind])
+    /// The way to sign `agent` in shown changed: the account's page or code is asked for ahead; `nil` while no way is
+    /// shown.
+    func prepareSignIn(of agent: AgentKind, _ method: AgentSignInMethod?)
+    /// Signs `agent` in on the server the way chosen, with the code, token or key pasted.
+    func signIn(_ agent: AgentKind, _ method: AgentSignInMethod, secret: String)
+    /// The step of the agent signed in is left forward: what the user chose to sync to the server.
+    func keepSync(of agent: AgentKind, instructions: Bool, connections: Bool)
     /// Asks the hosting from the server with git, as Check access does.
     func checkAccess(_ hosting: String)
     /// Gives the server's git the commits' name and email where it has none.
@@ -313,14 +298,20 @@ package protocol MachineSetting: AnyObject {
     func close()
 }
 
+extension SetupTask {
+    package var signInAgent: AgentKind? {
+        if case .signIn(let agent) = self { agent } else { nil }
+    }
+}
+
 extension MachineSetting {
     package var looksAtSudo: Bool { false }
 
     package func fixWithoutPassword(_ requirement: ServerRequirement.Kind) async -> Bool { false }
 }
 
-/// The setup of a server after Connect a server: requirements, install, Claude sign-in, git access, the first
-/// project.
+/// The setup of a server after Connect a server: requirements, install, the sign-in of each agent, git access, the
+/// first project.
 @Observable
 @MainActor
 package final class MachineSetupModel {
@@ -328,6 +319,10 @@ package final class MachineSetupModel {
     package let machine: String
     /// `deploy@dev-4.example.net · Ubuntu 24.04 · x86_64`.
     package let subtitle: String
+    /// The agents of this Mac that run on servers, which Requirements offers when there is more than one.
+    package let offeredAgents: [AgentKind]
+    package private(set) var agents: [AgentKind]
+    private let signIns: [AgentKind: AgentSignInModel]
     package private(set) var step: SetupStep = .requirements
     /// The furthest step reached: a click goes back to any step up to it.
     package private(set) var reached: SetupStep = .requirements
@@ -340,42 +335,12 @@ package final class MachineSetupModel {
     /// The requirement whose fix asks for the sudo password.
     package var sudoPassword = ""
     package var installItems: [InstallItem] = []
-    /// The last install of Claude Code failed to download it: its line offers to change the proxy it went through.
-    package var claudeDownloadFailed = false
     /// The server's proxy: Use This Mac's proxy on Requirements, Change… of a failed download; `nil` without the
     /// proxy's settings.
     package var proxy: SetupProxy?
     /// Where everything goes on the server.
     package var hostFolder = "~/.drakkar-host"
 
-    /// The sign-in found on the server, `nil` while there is none.
-    package var signedIn: ClaudeSignedIn?
-    /// Whether the sign-in shown took in this card: Claude sign-in says `signed in just now`.
-    package private(set) var signedInNow = false
-    /// The user asked to sign in another way though a sign-in is there.
-    package private(set) var changingSignIn = false
-    package var method: ClaudeSignInMethod = .account {
-        didSet {
-            guard method != oldValue else { return }
-            signingIn = false
-            signInSecret = ""
-            if choosesSignIn { setting?.prepareSignIn(method) }
-        }
-    }
-    /// The page claude.ai signs in on, for the account.
-    package var signInURL: String?
-    /// The code claude.ai shows, the token or the key pasted.
-    package var signInSecret = "" {
-        didSet { if signInSecret.isEmpty, !oldValue.isEmpty { secretFieldID += 1 } }
-    }
-    /// Changes as the pasted secret is taken away, so the field is made anew: an emptied field keeps the scroll of
-    /// a long code, and its prompt shows cut, `i shows`.
-    package private(set) var secretFieldID = 0
-    /// Why the last sign-in did not take, in the words of the server's Claude Code; `nil` once one is under way.
-    package private(set) var signInFailure: String?
-    /// A sign-in is under way: the pasted secret stays in its field, which waits with its button for the answer.
-    package private(set) var signingIn = false
-    package var syncInstructions = true
     package var syncConnections = true
 
     /// The server's key for git hostings.
@@ -409,25 +374,82 @@ package final class MachineSetupModel {
         machine: String,
         subtitle: String,
         requirements: [ServerRequirement],
+        agents: [AgentKind],
+        chosen: [AgentKind]? = nil,
         setting: any MachineSetting
     ) {
         self.machine = machine
         self.subtitle = subtitle
         self.requirements = requirements
+        offeredAgents = agents
+        self.agents = chosen ?? agents
+        signIns = Dictionary(uniqueKeysWithValues: agents.map { ($0, AgentSignInModel($0, setting: setting)) })
         self.setting = setting
+    }
+
+    // MARK: - Agents
+
+    package func signIn(of agent: AgentKind) -> AgentSignInModel? { signIns[agent] }
+
+    package var shownSignIn: AgentSignInModel? {
+        if let task { return task.signInAgent.flatMap(signIn(of:)) }
+        return step.signInAgent.flatMap(signIn(of:))
+    }
+
+    /// Ticks or unticks an agent on Requirements; the last one stays.
+    package func toggle(_ agent: AgentKind) {
+        guard agents.contains(agent) else {
+            agents = offeredAgents.filter { agents.contains($0) || $0 == agent }
+            return
+        }
+        guard agents.count > 1 else { return }
+        agents.removeAll { $0 == agent }
+    }
+
+    /// Whether the step of `agent` asks to sync the connections: one for the server, on its first sign-in that is not
+    /// skipped, so that the user sees the question whose answer the step leaves.
+    package func asksToSyncConnections(at agent: AgentKind) -> Bool {
+        steps.compactMap(\.signInAgent).first { $0 == agent || signIn(of: $0)?.signedIn != nil } == agent
+    }
+
+    /// Where the agents download from: `Claude Code downloads from claude.ai, Codex from npmjs.org.`
+    package var downloadsNote: String {
+        let sources = agents.compactMap { agent in agent.serverSetup.map { (agent.productName, $0.source) } }
+        guard let first = sources.first else { return "" }
+        return (["\(first.0) downloads from \(first.1)"]
+            + sources.dropFirst().map { "\($0.0) from \($0.1)" }).joined(separator: ", ") + "."
     }
 
     // MARK: - Steps
 
-    /// Whether a click on `step` in the list opens it: a step reached; Git access, First project and The server is
-    /// ready too once Requirements, Install and Claude sign-in are done.
-    package func canOpen(_ step: SetupStep) -> Bool {
-        guard task == nil, step != self.step else { return false }
-        return step <= reached || ((step.isOptional || step == .done) && requiredDone)
+    /// The steps of the setup, in order: an agent whose install failed has none of its own.
+    package var steps: [SetupStep] {
+        SetupStep.listed(
+            for: agents.filter { agent in
+                !installItems.contains { $0.agent == agent && $0.progress.isFailed }
+            }
+        )
     }
 
-    /// Whether Requirements, Install and Claude sign-in are behind: the server works.
-    private var requiredDone: Bool { reached > .signIn }
+    private func isBefore(_ one: SetupStep, _ other: SetupStep) -> Bool {
+        let order = SetupStep.listed(for: AgentKind.agents)
+        guard let first = order.firstIndex(of: one), let second = order.firstIndex(of: other) else { return false }
+        return first < second
+    }
+
+    private func step(after step: SetupStep) -> SetupStep {
+        steps.first { isBefore(step, $0) } ?? .done
+    }
+
+    /// Whether a click on `step` in the list opens it: a step reached; Git access, First project and The server is
+    /// ready too once Requirements, Install and the sign-ins are done.
+    package func canOpen(_ step: SetupStep) -> Bool {
+        guard task == nil, step != self.step else { return false }
+        return !isBefore(reached, step) || ((step.isOptional || step == .done) && requiredDone)
+    }
+
+    /// Whether Requirements, Install and the sign-ins are behind: the server works.
+    private var requiredDone: Bool { isBefore(reached, .git) == false }
 
     /// Opens a step of the list.
     package func open(_ step: SetupStep) {
@@ -438,16 +460,20 @@ package final class MachineSetupModel {
     /// Opens the setup at `step`, as Continue setup… does: the steps before it count as passed, the optional ones
     /// among them not done as skipped.
     package func resume(at step: SetupStep) {
-        leftUndone.formUnion(SetupStep.listed.filter { $0 < step && $0.isOptional })
+        leftUndone.formUnion(steps.filter { isBefore($0, step) && $0.isOptional })
         advance(to: step)
     }
 
-    /// Opens the card of `task` alone, as a link of the server's page does: Claude sign-in shows the ways to sign in,
-    /// Fix on runs the fix, or asks the sudo password for it.
+    /// Opens the card of `task` alone, as a link of the server's page does: a sign-in shows the ways to sign in, Fix
+    /// on runs the fix, or asks the sudo password for it.
     package func openCard(_ task: SetupTask) {
         self.task = task
         switch task {
-        case .signIn: changeSignIn()
+        case .signIn(let agent):
+            let signIn = signIn(of: agent)
+            signIn?.keepsChoosing = true
+            if let method = signIn?.signedIn?.method { signIn?.method = method }
+            signIn?.shown()
         case .fix(let kind): if unmet.contains(where: { $0.kind == kind }) { askToFix(kind) }
         case .gitAccess, .commits, .addProject: break
         }
@@ -458,13 +484,16 @@ package final class MachineSetupModel {
     package func isPassed(_ step: SetupStep) -> Bool {
         switch step {
         case .git, .project: isDone(step)
+        case .signIn(let agent): isBefore(step, reached) && signIn(of: agent)?.signedIn != nil
         case .done: false
-        default: step < reached
+        case .requirements, .install: isBefore(step, reached)
         }
     }
 
-    /// Whether an optional step was left undone: its circle stays empty and it says `skipped`.
+    /// Whether an optional step, or the sign-in of one of several agents, was left undone: its circle stays empty and it
+    /// says `skipped`.
     package func isSkipped(_ step: SetupStep) -> Bool {
+        if let agent = step.signInAgent { return isBefore(step, reached) && signIn(of: agent)?.signedIn == nil }
         // Git access whose checks still run is not skipped yet: an answer may tick it.
         let checking = step == .git && hostings.contains { $0.access == .checking }
         return step.isOptional && leftUndone.contains(step) && !isDone(step) && !checking
@@ -472,7 +501,7 @@ package final class MachineSetupModel {
 
     /// Whether a step is out of reach yet: greyed in the list, with no hover.
     package func isLocked(_ step: SetupStep) -> Bool {
-        step != self.step && !canOpen(step) && step > reached
+        step != self.step && !canOpen(step) && isBefore(reached, step)
     }
 
     /// Whether an optional step did its job: Git access once a hosting takes the server's key, First project once the
@@ -481,16 +510,18 @@ package final class MachineSetupModel {
         switch step {
         case .git: hostings.contains { $0.access.isReached }
         case .project: placedProject != nil || hadProject
-        default: step < reached
+        default: isBefore(step, reached)
         }
     }
 
     /// Shows `next`: an optional step left undone counts as skipped, and so do all of them once the last step shows.
     private func advance(to next: SetupStep) {
         if step.isOptional, next != step, !isDone(step) { leftUndone.insert(step) }
+        if next != step { shownSignIn?.hidden() }
         step = next
-        if next > reached { reached = next }
-        if next == .done { leftUndone.formUnion(SetupStep.listed.filter(\.isOptional)) }
+        if isBefore(reached, next) { reached = next }
+        if next == .done { leftUndone.formUnion(steps.filter(\.isOptional)) }
+        shownSignIn?.shown()
     }
 
     /// Whether a requirement still keeps the host from installing.
@@ -498,14 +529,13 @@ package final class MachineSetupModel {
         requirements.contains { $0.verdict == .blocking && $0.fix != .fixed }
     }
 
-    /// Whether the install finished.
+    /// Whether the install finished: the host works and has an agent. One that failed to install does not hold the
+    /// others.
     package var isInstalled: Bool {
-        !installItems.isEmpty && installItems.allSatisfy { $0.progress == .done }
+        !installItems.isEmpty
+            && installItems.allSatisfy { $0.progress == .done || ($0.agent != nil && $0.progress.isFailed) }
+            && installItems.contains { $0.agent != nil && $0.progress == .done }
     }
-
-    /// Whether the sign-in step shows the ways to sign in rather than the sign-in found; the card of Claude sign-in
-    /// always does.
-    package var choosesSignIn: Bool { signedIn == nil || changingSignIn || task == .signIn }
 
     // MARK: - Footer
 
@@ -514,7 +544,7 @@ package final class MachineSetupModel {
         switch step {
         case .requirements: "Install"
         case .install, .git: "Continue"
-        case .signIn: choosesSignIn ? (signingIn ? "Signing in…" : "Sign in") : "Continue"
+        case .signIn: shownSignIn.flatMap { $0.choosesWay ? $0.actionTitle : nil } ?? "Continue"
         case .project: pickedProject == Self.anotherProject ? "Continue" : "Add \(pickedProject ?? "project")…"
         case .done: "Done"
         }
@@ -525,17 +555,35 @@ package final class MachineSetupModel {
         // A fix still running on the server, such as apt-get, would race the install.
         case .requirements: !isBlocked && !requirements.contains { $0.fix == .running }
         case .install: isInstalled
-        case .signIn: !choosesSignIn || (!signingIn && !signInSecret.trimmingCharacters(in: .whitespaces).isEmpty)
+        case .signIn: shownSignIn.map { !$0.choosesWay || $0.canSignIn } ?? true
         case .git, .done: true
         case .project: pickedProject != nil
         }
     }
 
-    /// Skip of the optional steps.
-    package var skipTitle: String? { step.isOptional ? "Skip" : nil }
+    /// Skip of the optional steps, and of a sign-in the server works without.
+    package var skipTitle: String? { step.isOptional || canSkipSignIn ? "Skip" : nil }
+
+    /// Why Skip of a sign-in is safe: `Claude is signed in: the server works without Codex`.
+    package var skipTip: String? {
+        guard canSkipSignIn, let agent = step.signInAgent, case let others = signedInAgents.filter({ $0 != agent }),
+            !others.isEmpty
+        else { return nil }
+        return "\(others.displayNames) \(others.count == 1 ? "is" : "are") signed in: the server works without "
+            + agent.displayName
+    }
+
+    private var signedInAgents: [AgentKind] { agents.filter { signIn(of: $0)?.signedIn != nil } }
+
+    /// Whether the sign-in shown may be left for later: the server needs one agent signed in, there already or by a
+    /// step still to come.
+    private var canSkipSignIn: Bool {
+        guard let agent = step.signInAgent, shownSignIn?.choosesWay == true else { return false }
+        return signedInAgents.contains { $0 != agent } || self.step(after: step).signInAgent != nil
+    }
 
     /// Back on the steps after the install; the install itself runs on.
-    package var hasBack: Bool { step == .signIn || step.isOptional }
+    package var hasBack: Bool { step.signInAgent != nil || step.isOptional }
 
     /// Whether the footer shows Cancel setup: on every step but Done.
     package var hasCancelSetup: Bool { offersCancel && step != .done }
@@ -545,16 +593,18 @@ package final class MachineSetupModel {
         switch step {
         case .requirements: return [KeyHint("↵", "install"), close]
         case .install: return [close]
-        case .signIn: return [KeyHint("↵", choosesSignIn ? "sign in" : "continue"), close]
+        case .signIn:
+            guard let signIn = shownSignIn, signIn.choosesWay else { return [KeyHint("↵", "continue"), close] }
+            return (signIn.actionTitle.map { [KeyHint("↵", $0 == "Try again" ? "try again" : "sign in")] } ?? []) + [close]
         case .git, .project: return [KeyHint("↵", "continue"), close]
         case .done: return [KeyHint("↵", "done"), close]
         }
     }
 
-    /// ↵ and the default button; in a card of one task, Sign in of Claude sign-in, else Done.
+    /// ↵ and the default button; in a card of one task, Sign in of a sign-in, else Done.
     package func confirm() {
-        if let task {
-            if task == .signIn { signInNow() } else { finish() }
+        if task != nil {
+            if let signIn = shownSignIn { signIn.signIn() } else { finish() }
             return
         }
         guard canConfirm, let setting else { return }
@@ -562,9 +612,9 @@ package final class MachineSetupModel {
         case .requirements:
             startInstall(setting)
         case .install:
-            advance(to: .signIn)
+            advance(to: step(after: .install))
         case .signIn:
-            if choosesSignIn { signInNow() } else { leaveSignIn() }
+            if let signIn = shownSignIn, signIn.choosesWay { signIn.signIn() } else { leaveSignIn() }
         case .git:
             leaveGit(setting)
         case .project:
@@ -577,7 +627,8 @@ package final class MachineSetupModel {
     /// Install of Requirements: the install starts, unless it ran.
     private func startInstall(_ setting: any MachineSetting) {
         advance(to: .install)
-        if installItems.isEmpty || !isInstalled { setting.install() }
+        let wanted = Set(agents).subtracting(installItems.filter { $0.progress == .done }.compactMap(\.agent))
+        if !isInstalled || !wanted.isEmpty { setting.install(agents) }
     }
 
     /// Add <project>… on First project; Another project or folder… ends the setup and shows Welcome.
@@ -603,7 +654,7 @@ package final class MachineSetupModel {
 
     /// Back: the step before.
     package func back() {
-        guard hasBack, let previous = SetupStep(rawValue: step.rawValue - 1) else { return }
+        guard hasBack, let previous = steps.last(where: { isBefore($0, step) }) else { return }
         advance(to: previous)
     }
 
@@ -612,6 +663,7 @@ package final class MachineSetupModel {
         switch step {
         case .git: advance(to: .project)
         case .project: advance(to: .done)
+        case .signIn where canSkipSignIn: advance(to: step(after: step))
         default: break
         }
     }
@@ -683,46 +735,20 @@ package final class MachineSetupModel {
 
     // MARK: - Sign-in
 
-    /// Change: the ways to sign in, the sign-in found kept until another one works.
-    package func changeSignIn() {
-        changingSignIn = true
-        method = signedIn?.method ?? .account
-        setting?.prepareSignIn(method)
+    /// The server signed `agent` in: its step can move on; the card of its sign-in stays, saying so.
+    package func signedIn(_ agent: AgentKind, _ signIn: AgentSignedIn) {
+        self.signIn(of: agent)?.took(signIn)
+        if task == nil, step == .signIn(agent) { leaveSignIn() }
     }
 
-    /// Keep this sign-in.
-    package func keepSignIn() {
-        changingSignIn = false
-        signingIn = false
-        signInSecret = ""
-        signInFailure = nil
-        setting?.prepareSignIn(nil)
-    }
-
-    /// The server signed in: the sign-in step can move on; the card of Claude sign-in stays, saying so.
-    package func signedIn(_ signIn: ClaudeSignedIn) {
-        signedIn = signIn
-        changingSignIn = false
-        signingIn = false
-        signInFailure = nil
-        signInURL = nil
-        signInSecret = ""
-        guard task == nil else {
-            signedInNow = true
-            return
-        }
-        if step == .signIn { leaveSignIn() }
-    }
-
-    /// The sign-in did not take: why, in the words of the server's Claude Code.
-    package func signInFailed(_ reason: String) {
-        signingIn = false
-        signInFailure = reason
+    package func signInFailed(_ agent: AgentKind, _ failure: AgentSignInFailure) {
+        signIn(of: agent)?.failed(failure)
     }
 
     private func leaveSignIn() {
-        setting?.keepSync(instructions: syncInstructions, connections: syncConnections)
-        advance(to: .git)
+        guard let signIn = shownSignIn else { return }
+        setting?.keepSync(of: signIn.agent, instructions: signIn.syncsInstructions, connections: syncConnections)
+        advance(to: step(after: step))
     }
 
     // MARK: - Git
@@ -741,16 +767,6 @@ package final class MachineSetupModel {
     }
 
     // MARK: - A card of one task
-
-    /// Sign in of the card of Claude sign-in, by its button or ↵ in its field.
-    package func signInNow() {
-        let secret = signInSecret.trimmingCharacters(in: .whitespaces)
-        guard !secret.isEmpty, !signingIn, let setting else { return }
-        signInFailure = nil
-        // The secret stays in its field until the server answers: signed in clears it, a failure leaves it to fix.
-        signingIn = true
-        setting.signIn(method, secret: secret)
-    }
 
     /// Whether Done of the card can be clicked: Commits as wants both a name and an email.
     package var canFinish: Bool {

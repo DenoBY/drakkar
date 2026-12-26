@@ -1,4 +1,5 @@
 import DrakkarHost
+import DrakkarMachineLink
 import DrakkarModel
 import DrakkarProtocol
 import DrakkarServices
@@ -88,6 +89,22 @@ struct CodexParts: AgentParts {
                 shim: typed
             )
         }
+    }
+
+    var onServers: ServerAgentParts? {
+        ServerAgentParts(
+            program: { [locator] path, _ in
+                guard AgentKind.offered.contains(.codex) else { return nil }
+                return await CodexAdapter.installed(configuredPath: path, by: locator, SystemProcessRunner())
+            },
+            instructions: { [folders] in
+                try await AgentInstructionFiles.read(
+                    in: folders.root,
+                    roots: CodexInstructions.roots,
+                    holds: CodexInstructions.holds
+                )
+            }
+        )
     }
 
     var proxySettings: AgentProxySettings? { nil }

@@ -1,3 +1,4 @@
+import DrakkarModel
 import Foundation
 import Testing
 
@@ -34,10 +35,10 @@ struct MachinesModelTests {
         #expect(MachineHealth.updating.tone == .normal)
         #expect(MachineHealth.offline(since: "14:02").tone == .offline)
         #expect(MachineHealth.offline(since: "14:02").word == "offline since 14:02")
-        #expect(MachineHealth.attention(.signInExpiring(days: 12, method: .token)).tone == .attention)
-        #expect(MachineHealth.failed(.signInExpired).tone == .error)
+        #expect(MachineHealth.attention(.signInExpiring(.claude, days: 12, method: .token)).tone == .attention)
+        #expect(MachineHealth.failed(.signInExpired([.claude])).tone == .error)
         #expect(!MachineHealth.offline(since: "14:02").isReachable)
-        #expect(MachineHealth.failed(.signInExpired).isReachable)
+        #expect(MachineHealth.failed(.signInExpired([.claude])).isReachable)
     }
 
     @Test func welcomeListsTheProjectsOfTheMachinePickedAndAgainAllOnASecondClick() {
@@ -225,7 +226,7 @@ struct MachinesModelTests {
         detail.lastError = "ssh: Operation timed out."
         detail.hostVersion = "0.1.0 (1842)"
         detail.asOf = "14:02"
-        detail.sync = SyncFacts(connections: true, instructions: false)
+        detail.sync = SyncFacts(connections: true, instructions: false, instructed: [.claude])
         let banner = Self.home.banner(detail)
         #expect(banner?.title == "No connection since 14:02")
         #expect(banner?.text.hasPrefix("ssh: Operation timed out. Drakkar retries") == true)
@@ -248,18 +249,16 @@ struct MachinesModelTests {
         detail.architecture = "x86_64"
         detail.port = 22
         detail.hostVersion = "0.1.0 (1842)"
-        detail.claude = ClaudeFacts(version: "2.1.96")
-        detail.signIn = SignInFacts(method: .account, account: "me@example.com")
+        detail.agents[.claude] = MachineAgentFacts(
+            version: "2.1.96",
+            signIn: SignInFacts(method: .account, account: "me@example.com")
+        )
         detail.git = GitFacts()
         detail.commits = "Novak.J · deno@example.com"
         detail.projects = [MachineProject(name: "drakkar", path: "~/projects/drakkar", workspaces: 2)]
         let online = MachineSummary(name: "5.6.7.8", address: "root@5.6.7.8")
         let shown = online.rows(detail)
-        #expect(
-            shown.map(\.label) == [
-                "Drakkar host", "Claude Code", "Claude sign-in", "Git access", "Commits as", "Projects",
-            ]
-        )
+        #expect(shown.map(\.label) == ["Drakkar host", "Claude Code", "Git access", "Commits as", "Projects"])
         for health: MachineHealth in [.updating, .offline(since: "14:02"), .connecting] {
             let server = MachineSummary(name: "5.6.7.8", address: "root@5.6.7.8", health: health)
             var during = detail
@@ -268,15 +267,19 @@ struct MachinesModelTests {
             #expect(rows.map(\.label) == shown.map(\.label), "\(health)")
             #expect(rows.map(\.links) == shown.map(\.links), "\(health)")
             #expect(rows.flatMap { $0.lines.joined() }.allSatisfy { [.muted, .mono].contains($0.look) }, "\(health)")
-            let signIn = rows.first { $0.label == "Claude sign-in" }
-            #expect(signIn?.lines[0].map(\.text).joined() == "Claude account · me@example.com", "\(health)")
+            let claude = rows.first { $0.label == "Claude Code" }
+            #expect(
+                claude?.lines.map { $0.map(\.text).joined() } == ["2.1.96", "Claude account · me@example.com"],
+                "\(health)"
+            )
             #expect(server.headline(during) == "\(health.word) · Ubuntu 24.04.5 LTS · x86_64 · root@5.6.7.8:22")
         }
     }
 
     @Test func linksAndSwitchesWorkOnlyWhileTheHostIsConnected() {
         let connected: [MachineHealth] = [
-            .online, .attention(.noGitAccess), .attention(.setupUnfinished), .failed(.signInExpired),
+            .online, .attention(.noGitAccess), .attention(.setupUnfinished), .attention(.signInExpired([.codex])),
+            .failed(.signInExpired([.claude])),
         ]
         let notConnected: [MachineHealth] = [
             .updating, .offline(since: "14:02"), .connecting, .failed(.host(MachineHostProblem("crashed"))),
@@ -290,16 +293,68 @@ struct MachinesModelTests {
         #expect(Self.thisMac.takesActions)
     }
 
-    @Test func anExpiredSignInIsTheBoxNotARow() {
-        let failed = MachineSummary(name: "dev-2", address: "me@dev-2", health: .failed(.signInExpired))
+    @Test func anExpiredSignInIsTheBoxAndItsRowSaysSoWithoutALink() {
+        let failed = MachineSummary(name: "dev-2", address: "me@dev-2", health: .failed(.signInExpired([.claude])))
         var detail = MachineDetail()
-        detail.signIn = SignInFacts(method: .account, account: "me@example.com", expiredOn: "6 Nov")
-        detail.claude = ClaudeFacts(version: "2.1.96")
+        detail.agents[.claude] = MachineAgentFacts(
+            version: "2.1.96",
+            signIn: SignInFacts(method: .account, account: "me@example.com", expiredOn: "6 Nov")
+        )
         #expect(failed.banner(detail)?.title == "Claude sign-in expired on 6 Nov")
         #expect(failed.banner(detail)?.look == .error)
         let waiting = "Agents on the server wait until you sign in again; their sessions are kept."
         #expect(failed.banner(detail)?.text == waiting)
-        #expect(failed.rows(detail).isEmpty)
+        #expect(failed.banner(detail)?.action == MachineFactRow.Link("Sign in again…", .signIn("dev-2", .claude)))
+        let rows = failed.rows(detail)
+        #expect(rows.map(\.label) == ["Claude Code"])
+        #expect(
+            rows.first?.lines == [
+                [MachineFactRow.Span("2.1.96")], [MachineFactRow.Span("Sign-in expired on 6 Nov", .bad)],
+            ]
+        )
+        #expect(rows.first?.links.isEmpty == true)
+    }
+
+    @Test(
+        "One agent's expired sign-in is a red box naming who waits and who works; the machine itself is well",
+        arguments: AgentKind.agents.filter { $0 != .claude }
+    )
+    func oneAgentsExpiredSignIn(agent: AgentKind) {
+        let health = MachineHealth.attention(.signInExpired([agent]))
+        #expect(health.isConnected && health.tone == .normal)
+        let server = MachineSummary(name: "dev-1", address: "me@dev-1", health: health)
+        #expect(server.takesActions)
+        #expect(server.alert == "\(agent.displayName) sign-in expired")
+        var detail = MachineDetail()
+        detail.agents = [
+            .claude: MachineAgentFacts(version: "2.1.96", signIn: SignInFacts(method: .account)),
+            agent: MachineAgentFacts(version: "0.180.0", signIn: SignInFacts(method: .account, expiredOn: "6 Nov")),
+        ]
+        let banner = server.banner(detail)
+        #expect(banner?.look == .error)
+        #expect(banner?.title == "\(agent.displayName) sign-in expired on 6 Nov")
+        #expect(
+            banner?.text == "\(agent.displayName) agents on the server wait until you sign in again; their sessions "
+                + "are kept. Claude agents keep working."
+        )
+        #expect(banner?.action == MachineFactRow.Link("Sign in again…", .signIn("dev-1", agent)))
+        let rows = server.rows(detail)
+        #expect(rows.first { $0.agent == .claude }?.links.map(\.title) == ["Change…"])
+        let expired = rows.first { $0.agent == agent }
+        #expect(expired?.lines.last == [MachineFactRow.Span("Sign-in expired on 6 Nov", .bad)])
+        #expect(expired?.links.isEmpty == true)
+    }
+
+    @Test("An agent the server lacks has a row that installs it, once this Mac offers it", arguments: AgentKind.agents)
+    func anAgentNotInstalled(agent: AgentKind) {
+        var detail = MachineDetail()
+        detail.agents[agent] = MachineAgentFacts(isMissing: true)
+        #expect(!Self.dev1.rows(detail).contains { $0.agent == agent })
+        detail.offeredAgents = [agent]
+        let row = Self.dev1.rows(detail).first { $0.agent == agent }
+        #expect(row?.label == agent.productName)
+        #expect(row?.lines == [[MachineFactRow.Span("Not installed", .muted)]])
+        #expect(row?.links == [MachineFactRow.Link("Install…", .installAgent("dev-1", agent))])
     }
 
     @Test("A host that fails says why and what to do in the red box; with what the server printed, a red line over it")
@@ -332,9 +387,9 @@ struct MachinesModelTests {
         let updating = MachineSummary(name: "dev-3", address: "me@dev-3", health: .updating)
         detail.updating = HostUpdate(from: "0.1.0", to: "0.1.1")
         #expect(updating.tooltip(detail) == "Updating Drakkar on the server to 0.1.1")
-        let expired = MachineSummary(name: "dev-2", address: "me@dev-2", health: .failed(.signInExpired))
+        let expired = MachineSummary(name: "dev-2", address: "me@dev-2", health: .failed(.signInExpired([.claude])))
         #expect(expired.tooltip(detail) == "Claude sign-in expired")
-        detail.signIn = SignInFacts(method: .account, expiredOn: "3 Nov")
+        detail.agents[.claude] = MachineAgentFacts(signIn: SignInFacts(method: .account, expiredOn: "3 Nov"))
         #expect(expired.tooltip(detail) == "Claude sign-in expired on 3 Nov")
         let noAccess = MachineSummary(name: "dev-5", address: "me@dev-5", health: .attention(.noGitAccess))
         #expect(noAccess.tooltip(detail) == "No git access")
@@ -351,7 +406,7 @@ struct MachinesModelTests {
     }
 
     @Test func anExpiredSignInWithoutItsDayStillHasItsBox() {
-        let failed = MachineSummary(name: "dev-2", address: "me@dev-2", health: .failed(.signInExpired))
+        let failed = MachineSummary(name: "dev-2", address: "me@dev-2", health: .failed(.signInExpired([.claude])))
         #expect(failed.banner(MachineDetail())?.title == "Claude sign-in expired")
     }
 
@@ -373,7 +428,7 @@ struct MachinesModelTests {
 
     @Test func aTokenCloseToItsEndIsReplacedInYellow() {
         var detail = MachineDetail()
-        detail.signIn = SignInFacts(method: .token, daysLeft: 12)
+        detail.agents[.claude] = MachineAgentFacts(signIn: SignInFacts(method: .token, daysLeft: 12))
         let row = Self.dev1.rows(detail)[0]
         #expect(row.lines[0].contains(MachineFactRow.Span("expires in 12 days", .attention)))
         #expect(row.links.map(\.title) == ["Replace token…"])
@@ -395,10 +450,10 @@ struct MachinesModelTests {
     @Test func anUnfinishedSetupSaysWhereItStoppedAndWhatIsNotDoneYet() {
         let dev4 = MachineSummary(name: "dev-4", address: "deploy@dev-4", health: .attention(.setupUnfinished))
         var detail = MachineDetail()
-        detail.setupStep = .signIn
+        detail.setupStep = .signIn(.claude)
         detail.hostVersion = "0.1.0 (1842)"
         detail.uptime = "2 hours"
-        detail.claude = ClaudeFacts(version: "2.1.96")
+        detail.agents[.claude] = MachineAgentFacts(version: "2.1.96")
         let banner = dev4.banner(detail)
         #expect(banner?.title == nil)
         #expect(
@@ -409,13 +464,20 @@ struct MachinesModelTests {
         #expect(banner?.action == MachineFactRow.Link("Continue setup…", .continueSetup("dev-4")))
         #expect(banner?.leads == true)
         let rows = dev4.rows(detail)
-        #expect(rows.map(\.label) == ["Drakkar host", "Claude Code", "Claude sign-in", "Git access", "Projects"])
+        #expect(rows.map(\.label) == ["Drakkar host", "Claude Code", "Git access", "Projects"])
+        #expect(
+            rows[1].lines == [[MachineFactRow.Span("2.1.96")], [MachineFactRow.Span("not signed in yet", .muted)]]
+        )
         #expect(rows[2].lines == [[MachineFactRow.Span("not yet", .muted)]])
-        #expect(rows[3].lines == [[MachineFactRow.Span("not yet", .muted)]])
-        #expect(rows[4].lines == [[MachineFactRow.Span("none yet", .muted)]])
-        #expect(rows[2...].allSatisfy { $0.links.isEmpty })
-        // Closed before the host was there: neither the host nor Claude Code has a line.
-        #expect(dev4.rows(MachineDetail()).map(\.label) == ["Claude sign-in", "Git access", "Projects"])
+        #expect(rows[3].lines == [[MachineFactRow.Span("none yet", .muted)]])
+        #expect(rows[1...].allSatisfy { $0.links.isEmpty })
+        // Closed before the host was there: the host has no line, and Claude Code none of its own words.
+        var early = MachineDetail()
+        early.agents[.claude] = MachineAgentFacts()
+        let bare = dev4.rows(early)
+        #expect(bare.map(\.label) == ["Claude Code", "Git access", "Projects"])
+        #expect(bare[0].lines == [[MachineFactRow.Span("not yet", .muted)]])
+        #expect(bare[0].links.isEmpty)
     }
 
     @Test func eachProjectOfAServerHasRemove() {
@@ -492,7 +554,7 @@ struct MachinesModelTests {
         detail.system = "macOS 27"
         detail.architecture = "arm64"
         detail.hostVersion = "0.1.0 (1842)"
-        detail.claude = ClaudeFacts(version: "2.1.89", ownPath: "~/.local/bin")
+        detail.agents[.claude] = MachineAgentFacts(version: "2.1.89", ownPath: "~/.local/bin")
         detail.projects = (1...6).map { MachineProject(name: "p\($0)", path: "", workspaces: nil) }
         #expect(Self.thisMac.headline(detail) == "always on · macOS 27 · arm64")
         let rows = Self.thisMac.rows(detail)
@@ -514,7 +576,8 @@ struct NewWorkspaceMachinesTests {
         machine: MachinesModelTests.dev1,
         path: "~/projects/drakkar",
         workspacesFolder: "~/projects/drakkar/.worktrees",
-        branches: ["main"]
+        branches: ["main"],
+        agents: [.claude]
     )
     static let home = NewWorkspacePlace(machine: MachinesModelTests.home, path: "~/drakkar", workspacesFolder: "~/w")
 

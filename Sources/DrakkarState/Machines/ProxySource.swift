@@ -11,7 +11,7 @@ package protocol AgentProxyEditing: AnyObject {
     var mac: MacProxySetting { get }
     var macPassword: String { get }
     /// The HTTP or HTTPS proxy of This Mac's Claude Code settings, `nil` without one.
-    var agentSettingsProxy: AgentProxy? { get }
+    var agentSettingsProxy: AgentOwnProxy? { get }
     /// What This Mac's agents use, and what its check goes through.
     var macAgentsProxy: AgentProxy? { get }
     func setting(ofServer name: String) -> ServerProxySetting
@@ -179,9 +179,9 @@ package enum ProxyWords {
     package static let bypassPlaceholder = "example.internal, 10.0.0.0/8"
     package static let keychain = "Kept in Keychain on this Mac."
     /// The note under This Mac's mode the first time the page shows the proxy imported from the settings of the agent
-    /// whose proxy This Mac followed.
+    /// whose proxy This Mac followed: the one there was before Drakkar kept a proxy of its own.
     package static var imported: String {
-        guard let file = AgentKind.serverAgent.definition?.profile.program?.settingsFile else {
+        guard let file = AgentKind.impliedAgent.definition?.profile.program?.settingsFile else {
             return "Imported from the agent's settings"
         }
         return "Imported from `\(file)`"
@@ -210,7 +210,7 @@ package enum ProxyWords {
         guard same.proxy != nil else { return nil }
         switch same.source {
         case .macCustom: return "Custom"
-        case .agentSettings: return "from \(AgentKind.serverAgent.productName) settings"
+        case .agentSettings(let agent): return "from \(agent.productName) settings"
         case .serverCustom, .none: return nil
         }
     }
@@ -315,9 +315,13 @@ package enum ProxyWords {
         case .waitsForConnection: return ProxyStatus(.idle, "Checked when \(server ?? "the server") is back")
         case .notApplied(let reason):
             return ProxyStatus(.error, "Not applied" + (server.map { " on \($0)" } ?? "") + ": " + reason)
-        case .checked(let check, _):
-            return ProxyStatus(check.isReached ? .ok : .error, check.words(from: server), meta: check.meta)
+        case .checked(let checks, _):
+            return AgentProxyCheck.summary(checks).map { status(of: $0, server: server) }
         }
+    }
+
+    private static func status(of check: AgentProxyCheck, server: String?) -> ProxyStatus {
+        ProxyStatus(check.isReached ? .ok : .error, check.words(from: server), meta: check.meta)
     }
 
     /// The Proxy row of a server's panel in Settings › Machines: where its proxy comes from and the address, the last
@@ -355,12 +359,13 @@ package enum ProxyWords {
         }
         var row = MachineFactRow("Proxy", lines: [line], links: [.init("Change…", .changeProxy(name))])
         // Words without the server's name: the panel is the server's.
-        row.status = status(check, server: name).map { status in
-            switch check {
-            case .checked(let result, _): ProxyStatus(status.dot, result.words(), meta: nil)
-            case .notApplied: self.status(check, server: nil) ?? status
-            default: status
+        switch check {
+        case .checked(let checks, _):
+            row.statuses = checks.map { check in
+                ProxyStatus(status(of: check, server: nil).dot, check.words(isServer: true))
             }
+        case .notApplied: row.statuses = [status(check, server: nil)].compactMap(\.self)
+        default: row.statuses = [status(check, server: name)].compactMap(\.self)
         }
         return row
     }

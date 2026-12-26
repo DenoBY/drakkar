@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarModel
 import Foundation
 import Observation
 
@@ -15,6 +16,8 @@ package struct NewWorkspacePlace: Hashable, Sendable {
     package var mainNote: String?
     /// The branches there; `nil` while they are not known.
     package var branches: Set<String>?
+    /// The agents that can start there; `nil` for this Mac, whose agents the form knows.
+    package var agents: [AgentKind]?
 
     package init(
         machine: MachineSummary,
@@ -22,7 +25,8 @@ package struct NewWorkspacePlace: Hashable, Sendable {
         workspacesFolder: String,
         setup: String? = nil,
         mainNote: String? = nil,
-        branches: Set<String>? = nil
+        branches: Set<String>? = nil,
+        agents: [AgentKind]? = nil
     ) {
         self.machine = machine
         self.path = path
@@ -30,6 +34,7 @@ package struct NewWorkspacePlace: Hashable, Sendable {
         self.setup = setup
         self.mainNote = mainNote
         self.branches = branches
+        self.agents = agents
     }
 }
 

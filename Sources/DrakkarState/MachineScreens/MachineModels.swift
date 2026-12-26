@@ -20,7 +20,8 @@ package enum MachineHealth: Hashable, Sendable {
     /// The colour family of the machine's label.
     package var tone: MachineTone {
         switch self {
-        case .online, .connecting, .updating: .normal
+        // Its agents work but those of one: the panel says whose, the machine is well.
+        case .online, .connecting, .updating, .attention(.signInExpired): .normal
         case .offline: .offline
         case .attention: .attention
         case .failed: .error
@@ -54,10 +55,22 @@ package enum MachineHealth: Hashable, Sendable {
     }
 }
 
+extension MachineHealth {
+    /// The agents there whose sign-in expired, all of them or some.
+    package var signedOut: [AgentKind] {
+        switch self {
+        case .failed(.signInExpired(let agents)), .attention(.signInExpired(let agents)): agents
+        case .online, .connecting, .offline, .updating, .attention, .failed: []
+        }
+    }
+}
+
 /// What needs the user on a machine whose agents work.
 package enum MachineAttention: Hashable, Sendable {
-    /// The Claude sign-in there runs out in `days` days.
-    case signInExpiring(days: Int, method: ClaudeSignInMethod)
+    /// The sign-in of these agents there expired or is gone; those of the others work.
+    case signInExpired([AgentKind])
+    /// The sign-in of an agent there runs out in `days` days.
+    case signInExpiring(AgentKind, days: Int, method: AgentSignInMethod)
     /// The server's git does not reach a project's origin: agents work, push and clone do not.
     case noGitAccess
     /// The server's disk is nearly full.
@@ -70,7 +83,8 @@ package enum MachineAttention: Hashable, Sendable {
     /// The reason in a few words, such as `setup-token expires in 3 days`.
     package var word: String {
         switch self {
-        case .signInExpiring(let days, let method):
+        case .signInExpired: "online"
+        case .signInExpiring(_, let days, let method):
             "\(method == .token ? "setup-token" : "sign-in") expires in \(plural(days, "day"))"
         case .noGitAccess: "no git access"
         case .lowDisk: "low on disk space"
@@ -82,8 +96,8 @@ package enum MachineAttention: Hashable, Sendable {
 
 /// Why a machine's agents do not work.
 package enum MachineFailure: Hashable, Sendable {
-    /// The Claude sign-in there expired or is gone.
-    case signInExpired
+    /// The sign-in of every agent there, these, expired or is gone.
+    case signInExpired([AgentKind])
     /// `drakkar-host` there does not work: it refused, or it could not be installed.
     case host(MachineHostProblem)
     /// Another `drakkar-host` answers at the address, reached with the machine's own ssh access: Drakkar was
@@ -101,10 +115,12 @@ package enum MachineFailure: Hashable, Sendable {
 
     /// ``signInExpired`` in a title, such as `Claude sign-in expired on dev-1`.
     ///
-    /// - Parameter end: The machine or the date it ends with; `nil` for none.
+    /// - Parameters:
+    ///   - agents: Whose sign-in it is.
+    ///   - end: The machine or the date it ends with; `nil` for none.
     /// - Returns: The title.
-    package static func signInExpiredTitle(on end: String? = nil) -> String {
-        let title = "\(AgentKind.serverAgent.displayName) sign-in expired"
+    package static func signInExpiredTitle(of agents: [AgentKind], on end: String? = nil) -> String {
+        let title = "\(agents.displayNames) sign-in expired"
         return end.map { "\(title) on \($0)" } ?? title
     }
 }
@@ -260,8 +276,8 @@ package enum MachineAction: Hashable, Sendable {
     case restartHost(String)
     /// Opens the host's logs in a terminal on the machine.
     case logs(String)
-    /// Change… of the Claude sign-in, Sign in again…, Replace token….
-    case signIn(String)
+    /// Change… of an agent's sign-in, Sign in again…, Replace token….
+    case signIn(String, AgentKind)
     /// Picks up the setup where it was closed.
     case continueSetup(String)
     /// Shows the key the server reaches git hostings with.
@@ -276,8 +292,8 @@ package enum MachineAction: Hashable, Sendable {
     case fixSandbox(String)
     /// Change… of the server's proxy: Settings › Proxy with the server picked.
     case changeProxy(String)
-    /// Set up… of a server pane that did not start as its agent is not installed: the setup at Install.
-    case installAgent(String)
+    /// Install… of an agent the server lacks, and Set up… of a pane that did not start for it: the setup at Install.
+    case installAgent(String, AgentKind)
     case remove(String, RemoveMachineChoice)
     /// Remove machine… of a server's page: the sheet that asks what goes with it.
     case askToRemove(String)

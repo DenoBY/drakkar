@@ -86,12 +86,15 @@ package final class NewWorkspaceForm {
 
     /// What the workspace starts: the agent chosen, or while the chosen machine cannot run it, the first that it can.
     package var agent: AgentKind {
-        isAble(chosenAgent) ? chosenAgent : agents.first(where: isAble) ?? .serverAgent
+        isAble(chosenAgent) ? chosenAgent : agents.first(where: isAble) ?? chosenAgent
     }
 
     package func choose(agent: AgentKind) { chosenAgent = agent }
 
-    package func isAble(_ agent: AgentKind) -> Bool { server == nil || agent.isAble(to: .servers) }
+    package func isAble(_ agent: AgentKind) -> Bool {
+        guard server != nil, let there = machines?.current?.agents else { return true }
+        return there.contains(agent)
+    }
 
     // MARK: - Branch
 

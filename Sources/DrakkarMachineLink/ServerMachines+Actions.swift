@@ -8,8 +8,8 @@ import Foundation
 /// Where the setup card of a server in the list opens: the setup at a step, or the card of one task.
 enum SetupResume: Equatable {
     /// The setup with its steps at `step`, as Continue setup… opens it; with `installs`, the install starts at once,
-    /// as Set up… of a pane whose server lacks Claude Code asks.
-    case step(SetupStep, installs: Bool = false)
+    /// as Set up… of a pane whose server lacks its agent asks, `adding` that agent to those there.
+    case step(SetupStep, installs: Bool = false, adding: AgentKind? = nil)
     /// The card of one task, as the links of the server's page open it.
     case card(SetupTask)
 
@@ -21,7 +21,7 @@ enum SetupResume: Equatable {
         case .changeCommitIdentity: .card(.commits)
         case .addProject: .card(.addProject)
         case .fixSandbox: .card(.fix(.sandbox))
-        case .signIn: .card(.signIn)
+        case .signIn(_, let agent): .card(.signIn(agent))
         default: nil
         }
     }
@@ -39,7 +39,7 @@ extension ServerMachines {
     func resumeOfSetup(_ name: String) -> SetupResume? {
         guard let saved = store.server(named: name) else { return nil }
         let step = saved.setupStep.flatMap(SetupStep.init(key:))
-        guard saved.setupFinished else { return step.flatMap { $0 > .install ? .step($0) : nil } }
+        guard saved.setupFinished else { return step.flatMap { $0 == .requirements || $0 == .install ? nil : .step($0) } }
         return .step(step ?? (git.hasKey(name) ? .project : .git))
     }
 
@@ -287,16 +287,16 @@ extension ServerMachines {
         }
     }
 
-    // MARK: - Claude Code
+    // MARK: - Agents
 
-    /// Brings the server's Claude Code up to this Mac's version in the background, once a run for each version: the
+    /// Brings an agent of the server up to this Mac's version in the background, once a run for each version: the
     /// panel says `updating to …` meanwhile.
-    func bringClaudeUp(_ name: String, to version: AgentVersion, remote: RemoteHostClient) {
-        guard claudeUpdates[name] == nil, claudeUpdatesTried[name] != version else { return }
-        claudeUpdatesTried[name] = version
-        claudeUpdates[name] = version
+    func bringUp(_ agent: AgentKind, on name: String, to version: AgentVersion, remote: RemoteHostClient) {
+        guard agentUpdates[name]?[agent] == nil, agentUpdatesTried[name]?[agent] != version else { return }
+        agentUpdatesTried[name, default: [:]][agent] = version
+        agentUpdates[name, default: [:]][agent] = version
         refresh()
-        let lines = HostAgentSetupClient(client: remote.client, kind: .serverAgent).install(version)
+        let lines = HostAgentSetupClient(client: remote.client, kind: agent).install(version)
         Task {
             var failure: AgentSetupFailure?
             for await line in lines {
@@ -304,12 +304,12 @@ extension ServerMachines {
             }
             // Re-check after await: the server may have gone, or been renamed.
             guard let name = currentName(of: remote) else { return }
-            claudeUpdates[name] = nil
+            agentUpdates[name]?[agent] = nil
             if let failure {
-                Self.log.error("Claude Code of a server not brought up", error: failure)
+                Self.log.error("\(agent.productName) of a server not brought up", error: failure)
             }
             refresh()
-            lookAtClaudeVersion(name)
+            lookAtAgentVersions(name)
         }
     }
 

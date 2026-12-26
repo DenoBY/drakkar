@@ -230,8 +230,10 @@ package final class MachineStore: Service {
         let old = server.hostId.map(HostID.init(rawValue:))
         update(name) { server in
             server.hostId = host?.rawValue
-            server.signInMethod = nil
-            server.tokenSince = nil
+            for agent in server.agents {
+                server[agent]?.signInMethod = nil
+                server[agent]?.tokenSince = nil
+            }
             server.setupFinished = false
             server.setupStep = nil
             server.setupCardDone = nil

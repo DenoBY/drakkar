@@ -559,11 +559,6 @@ custom_rules:
       - "Sources/Drakkar(Host|LocalFiles|Model|Protocol|Services|State)/Claude/"
       # The harnesses and scenarios drive Claude as tests do, and name the steps and the texts they check.
       - "Sources/Drakkar/Debug/"
-      # Setting up a server and the machine cards install Claude Code and sign it in: one agent's screens until a
-      # second one sets up on a machine (as in agent_outside_adapter).
-      - "Sources/DrakkarMachineLink/(ServerSetter|ServerMachines(\\+(Actions|Cards|Known))?|ServerRequirements|MachineState)\\.swift"
-      - "Sources/DrakkarUI/Machines/(MachineSetupView|MachineSetupTaskView|SetupStepParts)\\.swift"
-      - "Sources/DrakkarState/MachineScreens/(MachineSetupModel|MachineModels|MachineDetail)\\.swift"
     regex: "\"[^\"\\n]*\\b([Cc]laude (tabs?|panes?|is working|works|waits)|Claude( Code)?)\\b"
     excluded_match_kinds: [comment, doccomment]
     message: "A line about every agent says agent or agents (2 agent tabs); a line about one agent takes its words from its definition: kind.displayName, kind.productName, kind.signInCommand"
@@ -642,19 +637,13 @@ custom_rules:
     included: "Sources/.*\\.swift"
     excluded:
       # The agent's adapter in each layer, and what the app wires of it.
-      - "Sources/Drakkar(Host|LocalFiles|Model|Protocol|Services|State)?/(Claude|Codex)/"
+      - "Sources/Drakkar(Host|HostLinux|LocalFiles|Model|Protocol|Services|State)?/(Claude|Codex)/"
       # The composition roots list the agents; the Debug harnesses drive Claude as tests do.
       - "Sources/Drakkar/(AgentParts\\.swift|Debug/)"
       - "Sources/drakkar-host/DrakkarHostCommand\\.swift"
       # What a new agent joins: its kind, the list of the agents, the drawing and the colour of its mark.
       - "Sources/DrakkarModel/Agents/(AgentKind|KnownAgents)\\.swift"
       - "Sources/DrakkarUI/(Components/AgentMark|Theme/Theme)\\.swift"
-      # Setting up a server and the machine cards install Claude Code, sign it in and read its version: one agent's
-      # screens until a second one sets up on a machine.
-      - "Sources/Drakkar/(ServerWiring|ThisMacFacts)\\.swift"
-      - "Sources/DrakkarMachineLink/(ServerSetter|ServerMachines(\\+(Actions|Cards|Known))?|ServerRequirements|MachineState)\\.swift"
-      - "Sources/DrakkarUI/Machines/(MachineSetupView|MachineSetupTaskView|SetupStepParts)\\.swift"
-      - "Sources/DrakkarState/MachineScreens/(MachineSetupModel|MachineModels|MachineDetail)\\.swift"
     # `codeX` is a column of code in a diff.
     regex: "\\w*([Cc]laude|[Cc]odex)\\w*|\\.fake\\b"
     excluded_match_kinds: [comment, doccomment, string]

@@ -46,7 +46,7 @@ extension ServerMachinesTests {
             )
         )
         var saved = SavedServer(name: "dev-1", address: "me@dev-1", setupFinished: true)
-        saved.signInMethod = "account"
+        saved[.claude]?.signInMethod = .account
         // Waits long enough between reads again for the test to answer in between.
         let (machines, store) = machines(
             MemoryList(MachineList(client: "mac-1", servers: [saved])),
