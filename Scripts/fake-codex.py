@@ -154,6 +154,9 @@ def role_warnings(settings):
     for name, role in settings.items():
         if not name.startswith("agents."):
             continue
+        if name in ("agents.enabled", "agents.max_threads", "agents.max_depth"):
+            fail("unknown configuration field `%s.config_file` for -c/--config. "
+                 "Use a dedicated flag or set the key in config.toml." % name)
         path = role["config_file"]
         why = None
         if not os.path.exists(path):
@@ -297,6 +300,7 @@ class Server:
     def __init__(self, settings):
         self.settings = settings
         self.hooks = read_hooks(settings)
+        self.role_warnings = list(role_warnings(settings))
         self.model = settings.get("model", "gpt-6-luna")
         self.effort = settings.get("model_reasoning_effort", "low")
         self.home = os.environ.get("CODEX_HOME") or os.path.expanduser("~/.codex")
@@ -328,7 +332,7 @@ class Server:
                 client.send({"id": message["id"], "result": result})
                 if message["method"] == "initialize":
                     self.clients.append(client)
-                    for warning in role_warnings(self.settings):
+                    for warning in self.role_warnings:
                         client.send({"method": "configWarning", "params": {"summary": warning, "details": None}})
                 elif message["method"] == "fake/open":
                     client.session.announce()

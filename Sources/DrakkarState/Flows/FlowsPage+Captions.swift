@@ -74,6 +74,10 @@ extension FlowsPage {
             : "\(agent) refused this \(kindLabel(of: line).lowercased()), so its tabs start without it"
     }
 
+    package static func refusedHooksReason(of agent: AgentKind) -> String {
+        "\(agent.displayName) refused the hooks of this flow, so its tabs start without them"
+    }
+
     package static func cutNote(_ cut: FlowRulesCut) -> String {
         "\(cut.agent.displayName) takes at most \(cut.limit.formatted(.number.locale(english))) characters of rules, and a "
             + "session gets more than that here: the last \(cut.omitted.formatted(.number.locale(english))) are left out."

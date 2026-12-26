@@ -18,10 +18,14 @@ enum CodexFlowRefusals {
         }
     }
 
+    private static let commandLinePrefix = "Error: "
+
     private static func answer(_ said: String) -> String {
         let text = said.trimming(.whitespacesAndNewlines)
         guard let message = try? JSONDecoder().decode(JSONValue.self, from: Data(text.utf8)) else {
-            return text.isEmpty ? "Codex did not answer." : text
+            return text.isEmpty
+                ? "Codex did not answer."
+                : text.hasPrefix(commandLinePrefix) ? String(text.dropFirst(commandLinePrefix.count)) : text
         }
         if let summary = message["params"]?["summary"]?.stringValue { return summary.trimming(.whitespacesAndNewlines) }
         let told = (message["result"]?["data"]?.arrayValue ?? []).flatMap { folder in

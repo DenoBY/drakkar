@@ -71,9 +71,12 @@ enum CodexScripts {
 
             [ -d "$flow" ] || flow=
             if [ -n "$flow" ]; then export \(CodexVariables.flow)="$flow"; else unset \(CodexVariables.flow); fi
+            find "$here" -maxdepth 1 -name 'ask.*' -mmin +5 -exec rm -rf {} + 2>/dev/null
             place=${PWD##*/}-$(printf '%s' "$PWD" | cksum | cut -d ' ' -f 1)
             export \(CodexVariables.plans)="${here}plans/$place"
             (umask 077 && mkdir -p "$\(CodexVariables.plans)")
+            # Codex takes no path with links in it.
+            plans_folder=$(cd -P "$\(CodexVariables.plans)" && pwd -P)
 
             \(trust)
 
@@ -83,7 +86,7 @@ enum CodexScripts {
             echo "$server" >"$record.pid"
             printf '%s' "$program" >"$record.program"
             printf '%s' "$count" >"$record.hooks"
-            if [ -d "$flow/skills" ]; then printf '%s\\n' "$flow/skills" >"$record.skills"; fi
+            if [ -n "$flow" ] && [ -d "$flow/skills" ]; then printf '%s\\n' "$flow/skills" >"$record.skills"; fi
             # Once this tab is gone, the next one of the pane may already have its own records there.
             is_current() { [ "$(cat "$record.pid" 2>/dev/null)" = "$server" ]; }
             tab=$$
@@ -155,7 +158,7 @@ enum CodexScripts {
                 printf '%s\n' "$own_hooks" "$1" | awk -F '\t' '
                   NF < 2 { next }
                   $2 ~ /^=/ { alone[$1] = substr($2, 2) }
-                  $1 in groups { groups[$1] = groups[$1] "," $2; next }
+                  $1 in groups { groups[$1] = groups[$1] (groups[$1] != "" && $2 != "" ? "," : "") $2; next }
                   { events[++n] = $1; groups[$1] = $2 }
                   END {
                     for (i = 1; i <= n; i++) {
@@ -169,7 +172,13 @@ enum CodexScripts {
             ask() {
               told= said=
               asking=$(mktemp -d "${here}ask.XXXXXX") && mkfifo "$asking/in" || return 1
-              "$program" "${hooks[@]}" "$@" app-server <"$asking/in" >"$asking/out" 2>"$asking/err" &
+              # The user's config holds keys of their servers: only the list asked for is kept.
+              "$program" "${hooks[@]}" "$@" app-server <"$asking/in" 2>"$asking/err" > >(awk '
+                /"id":3[,}]/ {
+                  has = match($0, /"writable_roots":\[("([^"\\]|\\.)*",?)*\]/)
+                  $0 = "{\"id\":3,\"result\":{" (has ? substr($0, RSTART, RLENGTH) : "") "}}"
+                }
+                { print; fflush() }' >"$asking/out") &
               asked=$!
               # Open both ways, so a Codex that ended at once neither blocks nor kills this script.
               exec 4<>"$asking/in"
@@ -183,6 +192,8 @@ enum CodexScripts {
               done
               exec 4>&-
               kill "$asked" 2>/dev/null
+              for _ in $(seq 40); do kill -0 "$asked" 2>/dev/null || break; sleep 0.025; done
+              kill -9 "$asked" 2>/dev/null
               wait "$asked" 2>/dev/null
               told=$(cat "$asking/out") said=$(cat "$asking/err")
               rm -rf "$asking"
@@ -206,26 +217,40 @@ enum CodexScripts {
                 roles+=(-c "agents.${role_name%.toml}={config_file=$(quote "$role")}")
               done
             fi
-            take_hooks "$rows"
-            ask "${roles[@]}"
-            if ! takes "$rows" && [ -n "$rows" ]; then
-              whole=$(why)
+            # Leaves out what Codex does not start with: each subagent, and all hooks for one of them.
+            find_refused() {
+              whole=$(why) began=$SECONDS
+              every_role=("${roles[@]}") roles=()
+              take_hooks ''
+              ask
+              takes '' || return
+              for role in "${every_role[@]}"; do
+                [ "$role" != -c ] && [ $((SECONDS - began)) -lt \#(searchSeconds) ] || continue
+                ask -c "$role"
+                role_name=${role#agents.}
+                if takes ''; then roles+=(-c "$role"); else refuse "\#(subagents)/${role_name%%=*}.toml" "$(why)"; fi
+              done
+              is_whole=1
+              while IFS= read -r line <&3; do
+                [ $((SECONDS - began)) -lt \#(searchSeconds) ] || break
+                these=$(printf '%s\n' "$rows" | grep -F "$tab_key$line$tab_key")
+                take_hooks "$these"
+                ask
+                takes "$these" || { is_whole= && refuse "$line" "$(why)"; }
+              done 3< <(printf '%s\n' "$rows" | cut -f 3 | sort -u)
+              take_hooks "$rows"
+              if [ -n "$is_whole" ]; then
+                ask "${roles[@]}"
+                if takes "$rows"; then return; fi
+                refuse '' "$whole"
+              fi
               take_hooks ''
               ask "${roles[@]}"
-              if takes ''; then
-                all_told=$told
-                while IFS= read -r line <&3; do
-                  these=$(printf '%s\n' "$rows" | grep -F "$tab_key$line$tab_key")
-                  take_hooks "$these"
-                  ask
-                  takes "$these" || refuse "$line" "$(why)"
-                done 3< <(printf '%s\n' "$rows" | cut -f 3 | sort -u)
-                [ -s "$record.refused" ] || refuse '' "$whole"
-                take_hooks ''
-                told=$all_told
-                takes ''
-              fi
-            fi
+              takes ''
+            }
+            take_hooks "$rows"
+            ask "${roles[@]}"
+            takes "$rows" || find_refused
             trusted=$(answer 2 | grep -oE '"(key|currentHash)":"[^"]*"' | awk -F'"' '
               $2 == "key" { key = index($4, "/<session-flags>/") == 1 ? $4 : "" }
               $2 == "currentHash" && key != "" {
@@ -242,11 +267,11 @@ enum CodexScripts {
             case "${own[*]}" in
               *writable_roots*) ;;
               *)
-                if [ -n "$(answer 3)" ]; then
+                if [ -n "$plans_folder" ] && [ ! -L "$\#(CodexVariables.plans)" ] && [ -n "$(answer 3)" ]; then
                   roots=$(answer 3 | grep -oE '"writable_roots":\[("([^"\\]|\\.)*",?)*\]' | head -n 1)
                   roots=${roots#*:[}
                   roots=${roots%]}
-                  added+=(-c "sandbox_workspace_write.writable_roots=[$roots${roots:+,}$(quote "$\#(CodexVariables.plans)")]")
+                  added+=(-c "sandbox_workspace_write.writable_roots=[$roots${roots:+,}$(quote "$plans_folder")]")
                 fi
                 ;;
             esac
@@ -254,6 +279,8 @@ enum CodexScripts {
             if answer 4 | grep -q '"name":"\#(questionWindow)"'; then added+=(-c features.\#(questionWindow)=true); fi
             """#
     }
+
+    private static let searchSeconds = 15
 
     /// Lets Codex ask in its own window outside of its plan mode, in the version that has it.
     private static let questionWindow = "default_mode_request_user_input"

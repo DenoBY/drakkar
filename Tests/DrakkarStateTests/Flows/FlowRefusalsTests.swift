@@ -50,6 +50,15 @@ struct FlowRefusalsTests {
         #expect(flows.refusal(of: Self.gate.id, in: Flow.firstSlug) == nil)
     }
 
+    @Test("A refusal of all hooks that names none is told of the flow, until the agent starts with them")
+    func wholeRefusal() async {
+        let flows = await Self.store([Self.gate])
+        flows.take([FlowRefusal(line: nil, answer: "no")], of: .fake, inProject: Self.project)
+        #expect(flows.refusedHooks[Flow.firstSlug] == [.fake: "no"])
+        flows.take([], of: .fake, inProject: Self.project)
+        #expect(flows.refusedHooks[Flow.firstSlug]?[.fake] == nil)
+    }
+
     @Test("Rules longer than an agent takes are told for that agent, by its own limit")
     func cutRules() async throws {
         let flows = await Self.store([Self.rule])

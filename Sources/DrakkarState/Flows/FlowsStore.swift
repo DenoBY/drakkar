@@ -33,6 +33,7 @@ package final class FlowsStore {
     /// The programs scripts of lines need that a machine lacks, by the machine's host.
     var missingPrograms: [FlowsHost: [FlowMissingProgram]] = [:]
     var refused: [FlowLineRef: RefusedFlowLine] = [:]
+    package internal(set) var refusedHooks: [String: [AgentKind: String]] = [:]
     /// The changes agents made through the flow tools that Undo can revert, oldest first, each for
     /// ``undoWindow``.
     @ObservationIgnored var agentChanges: [AgentFlowChange] = []

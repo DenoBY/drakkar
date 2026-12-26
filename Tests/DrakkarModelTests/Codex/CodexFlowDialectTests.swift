@@ -106,8 +106,15 @@ struct CodexFlowDialectTests {
     func unknownSkillParts() {
         let loading = AgentDefinitions.known.flowLoadCommands
         let place = FlowPlace(agent: .codex, kind: .skill, name: "plan")
-        let other = FlowLineFile(path: "Agents/new.yaml", data: Data("interface:".utf8), executable: false)
-        #expect(FlowLine(place, text: "Text", files: [other]).needsApproval(loading: loading))
+        for path in [
+            "Agents/new.yaml", "agent\u{17F}/new.yaml", "inner/agents/openai.yaml", "inner/SKILL.md",
+            "a/b/s\u{212A}ill.md",
+        ] {
+            let other = FlowLineFile(path: path, data: Data("interface:".utf8), executable: false)
+            #expect(FlowLine(place, text: "Text", files: [other]).needsApproval(loading: loading), "\(path)")
+        }
+        let notes = FlowLineFile(path: "references/agents.md", data: Data("x".utf8), executable: false)
+        #expect(!FlowLine(place, text: "Text", files: [notes]).needsApproval(loading: loading))
         #expect(FlowLine(place, text: "---\nname: plan\nhooks: x\n---\n").needsApproval(loading: loading))
         #expect(!FlowLine(place, text: "---\nname: plan\n---\nStatus: !`git status`").needsApproval(loading: loading))
     }

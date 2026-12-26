@@ -147,6 +147,8 @@ struct CodexTabFollowerTests {
                 return
             }
             #expect(told == refusals)
+            let again = tab.connect(CodexTabFollower.Tab(processID: 1, hooks: 11, refusals: refusals))
+            #expect(!again.contains { if case .tell = $0 { true } else { false } })
             #expect(tab.answer(to: .hooks, answer(11)).cautions == [caution])
         }
         var tab = Tab(showing: Self.session)

@@ -192,6 +192,29 @@ struct CodexTabTests {
         #expect(await run.leavesNothing())
     }
 
+    @Test("A subagent its server does not start with is left out alone; an event without hooks harms none")
+    func refusedSubagent() async throws {
+        let tab = try await CodexTabStand()
+        let gate = Self.hook("gate", ["PreToolUse": Self.command("echo no >&2; exit 2"), "Stop": "[]"])
+        let quiet = Self.hook("quiet", ["Stop": Self.command("true"), "PreCompact": "[]"])
+        let loud = Self.hook("loud", ["PreCompact": Self.command("true")])
+        let roles = ["enabled", "reviewer"].map { Self.subagent($0, "") }
+        let run = try tab.start(flows: [try tab.build([gate, quiet, loud] + roles)])
+        _ = try #require(await run.session)
+        run.type("patch a.txt")
+        #expect(await run.prints("Edit refused: no"))
+        #expect(run.refusals.first?.map(\.line) == ["codex/agents/enabled.toml"])
+        #expect(await eventually { run.cautions == [nil] })
+        run.type("args \(tab.folder.url.path(percentEncoded: false))args")
+        #expect(await run.prints("Arguments written."))
+        let words = try String(contentsOf: tab.folder.url.appending(path: "args"), encoding: .utf8)
+        #expect(words.contains("agents.reviewer=") && !words.contains("agents.enabled="))
+        let left = try FileManager.default.contentsOfDirectory(atPath: tab.folder.url.appending(path: "codex").path)
+        #expect(!left.contains { $0.hasPrefix("ask.") })
+        run.type("/exit")
+        _ = await run.ends()
+    }
+
     private static func command(_ command: String) -> String {
         #"[{"hooks": [{"type": "command", "command": \#(JSONText.quoted(command))}]}]"#
     }

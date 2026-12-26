@@ -53,10 +53,11 @@ enum CodexFlowScenario {
         let settings = try await openFlows(s: s, over: window)
         try await s.step("Look at the hook that waits") {
         } expect: {
-            for text in ["CODEX", "waits for Allow"] {
+            for text in ["Codex, CODEX, codex/", "waits for Allow"] {
                 try s.check(s.ui.showsText(text, in: settings), text, got: s.ui.accessibilityDump(of: settings))
             }
         }
+        _ = try s.ui.accessibleButton("All agents", in: settings)
         await s.shot("codex-flow-allow", of: settings)
         try await s.prepare("The user allows the hook as it is") {
             try await flows.saveLine(ring(at: "Notification"), in: slug, approvedByUser: true)
@@ -64,7 +65,6 @@ enum CodexFlowScenario {
 
         window.makeKeyAndOrderFront(nil)
         let second = try await newTab(window: window, project: project, s: s)
-        try await edit("b.txt", answer: "Edit allowed.", in: second, window: window, s: s)
         try await s.step("Look at the strip under the tab") {
         } expect: {
             guard case .flowRefused(let answer)? = second.launch.caution else {
@@ -75,8 +75,10 @@ enum CodexFlowScenario {
             }
             try s.check(answer.contains("`hooks.Notification`"), "the event Codex does not know", got: answer)
             _ = try s.ui.label("The flow’s checks are off here", in: window)
+            _ = try s.ui.label("Codex refused them: \(answer)", in: window)
         }
         await s.shot("codex-flow-strip", of: window)
+        try await edit("b.txt", answer: "Edit allowed.", in: second, window: window, s: s)
         try await s.step("Look at the hook on the page") {
             settings.makeKeyAndOrderFront(nil)
         } expect: {

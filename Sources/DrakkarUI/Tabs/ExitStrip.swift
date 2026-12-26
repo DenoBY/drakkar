@@ -222,8 +222,10 @@ final class ExitStrip: Surface {
     private let cancelWaiting = ChromeButton("Cancel", style: .link)
     /// A quiet strip without a dot starts with its words.
     private var isLeadless = false
+    private let cutsNote: Bool
 
     init(_ kind: Kind) {
+        cutsNote = kind == .flowRefused
         note = kind.note.map { TextLabel($0, style: DesignTokens.Text.small, color: Theme.Color.textMuted) }
         key = KeyHintLine(kind.key.map { [$0] } ?? [])
         primary = kind.primary.map { ChromeButton($0, style: .primary) }
@@ -317,7 +319,8 @@ final class ExitStrip: Surface {
             right -= width + DesignTokens.Space.s10
         }
         let detailWidth = detail.stringValue.isEmpty ? 0 : detail.fittingWidth + gap
-        let noteWidth = note.map { $0.fittingWidth + gap } ?? 0
+        let widest = cutsNote ? max(right - x, 0) : .infinity
+        let noteWidth = min(note.map { $0.fittingWidth + gap } ?? 0, widest)
         let keyWidth = key.fittingWidth
         let fit = Fit(room: right - x, note: noteWidth, detail: detailWidth, key: keyWidth)
         detail.isHidden = !fit.showsDetail || detailWidth == 0

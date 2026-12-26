@@ -15,6 +15,8 @@ extension FlowsStore {
         for ref in refused.keys where loaded.contains(where: { $0.slug == ref.flow }) {
             if refused[ref]?.line.agent == agent { refused[ref] = nil }
         }
+        let whole = refusals.first { $0.line == nil }?.answer
+        if let session = loaded.first { refusedHooks[session.slug, default: [:]][agent] = whole }
         for refusal in refusals {
             guard let id = refusal.line,
                 let flow = loaded.first(where: { runnable($0).line(id)?.enabled == true }), let line = flow.line(id)
@@ -26,7 +28,8 @@ extension FlowsStore {
     /// What the agent of line `id` of `flow` said as it refused the line, `nil` for a line it took, one that is off and
     /// one changed since.
     package func refusal(of id: String, in flow: String) -> String? {
-        guard let seen = refused[FlowLineRef(flow: flow, line: id)], let line = self.flow(flow)?.line(id), line.enabled,
+        guard let seen = refused[FlowLineRef(flow: flow, line: id)], let line = self.flow(flow).map(runnable)?.line(id),
+            line.enabled,
             line.text == seen.line.text, line.files == seen.line.files
         else { return nil }
         return seen.answer

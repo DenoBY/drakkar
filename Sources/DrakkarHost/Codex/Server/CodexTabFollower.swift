@@ -78,10 +78,12 @@ struct CodexTabFollower {
     }
 
     mutating func connect(to tab: Tab) -> [Step] {
+        // A tab connected again tells what it started with, while its flow may have changed since.
+        let isFirst = self.tab.processID == 0
         self.tab = tab
         let setup: [CodexRequest] = tab.skills.isEmpty ? [] : [.skills(tab.skills)]
-        return [.tell(.notice(.flowRefusals(agentID: pane, tab.refusals)))]
-            + (setup + [.hooks, .loadedThreads, .limits]).map(Step.ask)
+        let refusals = isFirst ? [Step.tell(.notice(.flowRefusals(agentID: pane, tab.refusals)))] : []
+        return refusals + (setup + [.hooks, .loadedThreads, .limits]).map(Step.ask)
     }
 
     // MARK: - What the server tells
