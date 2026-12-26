@@ -88,10 +88,10 @@ enum AgentUnreadyScenario {
             try ScenarioCheckFailure.requireEqual(codex.statusWord, "idle", "its status")
         }
         await s.shot("restarted", of: window)
-        try await makeMain(in: window, s: s)
+        try await makeMain(in: window, project: project, s: s)
     }
 
-    private static func makeMain(in window: NSWindow, s: ScenarioContext) async throws {
+    private static func makeMain(in window: NSWindow, project: ProjectStore, s: ScenarioContext) async throws {
         var opened: NSWindow?
         try await s.step("Press ⌘, (Settings…)") {
             try s.user.press(",", .command, in: window)
@@ -122,6 +122,27 @@ enum AgentUnreadyScenario {
             try ScenarioCheckFailure.requireEqual(rows, ["Codex", "Claude", "Shell"], "the menu's rows")
         }
         await s.shot("menu-codex-first", of: window)
+        try await s.step("Press Esc, then ⇧⌘N (New workspace with options)") {
+            s.user.pressInFocus("\u{1b}", [], in: window)
+            try s.user.press("N", .command, in: window)
+        } expect: {
+            let dialog = try s.ui.requireDialog("New workspace", in: window)
+            _ = try s.ui.label("Agent", in: window, inside: dialog)
+            try s.check(s.ui.labels("Shell", in: window).isEmpty, "only agents to choose from", got: "a shell")
+        }
+        await s.shot("new-workspace", of: window)
+        try await s.step("Press Esc, then close every tab") {
+            s.user.pressInFocus("\u{1b}", [], in: window)
+            var settings = s.app.store.settings
+            settings.askBeforeClosingWorkingAgent = false
+            settings.askBeforeClosingRunningPane = false
+            await s.app.store.appSettings.save(settings)
+            for tab in project.openTabs { project.tabState.requestClose(tab) }
+        } expect: {
+            _ = try s.ui.label("No tab open", in: window)
+            _ = try s.ui.button("New Codex tab", in: window)
+        }
+        await s.shot("no-tab-open", of: window)
     }
 
     private static func openUnready(

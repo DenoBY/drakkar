@@ -88,6 +88,10 @@ enum NewTabPlaceScenario {
             try s.user.press("}", .command, in: window)
         } expect: {
             try s.check(project.activeTab === claude, "claude in front", got: "another tab")
+            let terminal = s.app.pool.existingTerminal(for: pane.id)
+            let isShown = terminal.map { $0.window != nil && !$0.isHiddenOrHasHiddenAncestor } == true
+            try s.check(isShown, "claude's terminal on screen", got: "hidden")
+            try s.check(window.firstResponder === terminal, "the keyboard in claude", got: "elsewhere")
         }
         try await openMenu(in: window, s: s) {}
         let before = Set(project.openTabs.map(\.id))
