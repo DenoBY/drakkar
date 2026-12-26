@@ -171,7 +171,7 @@ struct SettingsDecodingTests {
             SavedServer.self,
             from: Data(
                 #"""
-                {"name": "dev-1", "address": "a@b", "port": 22, "syncInstructions": true, "syncConnections": false,
+                {"name": "dev-1", "address": "a@b", "port": 22, "setUpAgents": {}, "syncConnections": false,
                  "setupFinished": true, "proxy": {"mode": "later"}}
                 """#.utf8
             )

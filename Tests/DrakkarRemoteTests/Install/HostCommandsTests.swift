@@ -84,8 +84,12 @@ struct HostCommandsTests {
 
     @Test func scriptCountsAndRemovesMarksInEveryFolderOfMarks() {
         let script = HostCommands.removeScript
-        #expect(script.contains(#"find "$root/marks" "$root/claude/marks" -type f -name "*@?*" -mmin -1440"#))
-        #expect(script.contains(#"rm -f "$root"/marks/*@"$key" "$root"/claude/marks/*@"$key"; echo"#))
+        for folder in ["marks", "claude/marks", "codex/marks"] {
+            let find = script.split(separator: "\n").first { $0.contains("find ") }
+            #expect(find?.contains(#" "$root/\#(folder)" "#) == true, "\(folder)")
+            let remove = script.split(separator: ";").first { $0.contains("rm -f ") }
+            #expect(remove?.contains(#" "$root"/\#(folder)/*@"$key""#) == true, "\(folder)")
+        }
     }
 
     @Test func buildThatNamesNoFolderIsRefused() {
