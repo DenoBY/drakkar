@@ -7,16 +7,22 @@ struct CodexServerOptions: Sendable, Hashable {
         "SessionStart", "SessionEnd", "UserPromptSubmit", "PreToolUse", "PermissionRequest", "PostToolUse",
         "PostModelRequest", "SubagentStart", "SubagentStop", "Stop", "Interrupt",
     ]
-    /// Longer than the hook script waits for Drakkar, and named for all: Codex gives some events one second.
+    /// Longer than the hook script waits for Drakkar.
     static let hookSeconds = 15
+    /// The most Codex gives the hooks of an ending, with a warning in its window for more; it gives one second unasked.
+    private static let endingSeconds = 3
+    private static let endings: Set<String> = ["SessionEnd", "Interrupt"]
 
     var hookCommand: String
     var mcpURL: String
     var user: CodexUserConfig
 
     var hooks: [String] {
-        let handler = #"type="command",command=\#(CodexConfig.text(hookCommand)),timeout=\#(Self.hookSeconds)"#
-        return Self.events.flatMap { CodexConfig.option("hooks.\($0)", "[{hooks=[{\(handler)}]}]") }
+        Self.events.flatMap { event in
+            let seconds = Self.endings.contains(event) ? Self.endingSeconds : Self.hookSeconds
+            let handler = #"type="command",command=\#(CodexConfig.text(hookCommand)),timeout=\#(seconds)"#
+            return CodexConfig.option("hooks.\(event)", "[{hooks=[{\(handler)}]}]")
+        }
     }
 
     var others: [String] {
