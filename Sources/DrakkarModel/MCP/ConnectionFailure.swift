@@ -363,13 +363,13 @@ extension ConnectionFailure: CustomStringConvertible, LogKindNaming {
 }
 
 extension ConnectionCaller {
-    /// Who calls, as the box of a failed call names them: `claude in radar-reports`, `an automation`.
+    /// Who calls, as the box of a failed call names them: `Claude in radar-reports`, `an automation`.
     package var label: String {
         switch self {
         case .agent(.project(let root), _, let kind):
             let name = root.split(separator: "/").last.map(String.init) ?? root
-            return "\(kind?.name ?? "an agent") in \(name)"
-        case .agent(.scratch, _, let kind): return "\(kind?.name ?? "an agent") in Scratch"
+            return "\(kind?.displayName ?? "an agent") in \(name)"
+        case .agent(.scratch, _, let kind): return "\(kind?.displayName ?? "an agent") in Scratch"
         case .automation: return "an automation"
         }
     }
@@ -383,7 +383,7 @@ package struct ConnectionCallRecord: Sendable, Hashable, Codable {
     package var failure: ConnectionFailure?
     /// When the calls began to fail without one reaching it since: a failure after a success starts anew.
     package var failingSince: Date?
-    /// Who called, such as `claude in radar-reports`; `nil` when unknown.
+    /// Who called, such as `Claude in radar-reports`; `nil` when unknown.
     package var caller: String?
 
     package init(at: Date, failure: ConnectionFailure?, failingSince: Date? = nil, caller: String? = nil) {

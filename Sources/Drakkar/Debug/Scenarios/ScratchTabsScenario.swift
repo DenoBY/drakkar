@@ -316,11 +316,11 @@ enum ScratchTabsScenario {
                 inside: content
             )
             _ = try s.ui.button("New shell tab", in: window, inside: content)
-            _ = try s.ui.button("New claude tab", in: window, inside: content)
+            _ = try s.ui.button("New Claude tab", in: window, inside: content)
             try run.requireKeyboardInContent()
         }
         await s.shot("empty", of: window)
-        try await run.requireWholeAtSmallest(["New shell tab", "New claude tab"], shot: "empty-at-smallest")
+        try await run.requireWholeAtSmallest(["New shell tab", "New Claude tab"], shot: "empty-at-smallest")
 
         try await s.step("Press ⌘W without tabs: the window hides") {
             try s.user.press("w", .command, in: window)

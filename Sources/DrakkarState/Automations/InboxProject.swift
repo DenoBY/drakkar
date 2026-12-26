@@ -7,6 +7,7 @@ import Foundation
 @MainActor
 protocol InboxProject: InboxProjectWorkspaces, InboxProjectPanes, InboxProjectStarts {
     var project: Project { get }
+    var mainAgent: AgentKind { get }
     var isClosed: Bool { get }
     var services: StoreServices { get }
     var sessionScope: SessionScope { get }

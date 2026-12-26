@@ -70,7 +70,7 @@ struct AutomationFileTests {
         #expect(automation.missedWithinHours == 12)
         #expect(automation.missedWindow == .seconds(43_200))
         #expect(automation.showInInbox == .whenSomethingToDo)
-        #expect(automation.agent == .defaultAgent)
+        #expect(automation.agent == .impliedAgent)
         #expect(automation.model == nil)
         #expect(automation.tools.isEmpty)
         #expect(automation.tasksAtOnce == Automation.defaultTasksAtOnce)

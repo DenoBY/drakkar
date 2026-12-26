@@ -314,7 +314,7 @@ struct ConnectionsStoreTests {
         try await save("http://127.0.0.1:2/mcp")
         #expect(await eventually { requests(fixture).count == 1 })
         let first = try #require(requests(fixture).first)
-        #expect(first.title == "claude wants to change a connection · tracker" && !first.isWhole)
+        #expect(first.title == "Claude wants to change a connection · tracker" && !first.isWhole)
         #expect(store.entry(named: "tracker")?.allowed == Self.tracker)
 
         try await save("http://127.0.0.1:3/mcp")
@@ -381,7 +381,7 @@ struct ConnectionsStoreTests {
         try await agentCalls(AutomationMCPTools.connectionSave, ["name": "NEW", "kind": "secret"], of: fixture)
         #expect(await eventually { requests(fixture).count == 1 })
         let notice = try #require(requests(fixture).first)
-        #expect(notice.title == "claude wants to add a connection · NEW")
+        #expect(notice.title == "Claude wants to add a connection · NEW")
         await fixture.app.decline(notice)
         #expect(store.entry(named: "NEW") == nil && deletions(fixture) == ["NEW"])
         try await store.undoDelete("NEW")

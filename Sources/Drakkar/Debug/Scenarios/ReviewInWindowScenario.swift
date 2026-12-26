@@ -406,7 +406,7 @@ private struct Run {
             try ScenarioCheckFailure.requireEqual(titles.first, "Abort", "the first item")
             try ScenarioCheckFailure.requireEqual(
                 Array(titles.dropFirst()),
-                ["Send 1 note to claude", "Copy as markdown", "Clear notes", "Delete workspace…"],
+                ["Send 1 note to Claude", "Copy as markdown", "Clear notes", "Delete workspace…"],
                 "the others"
             )
         }

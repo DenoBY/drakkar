@@ -5,6 +5,13 @@ import Foundation
 
 extension ProjectStore: ProjectWatchDelegate {
     var appSettings: Settings { app?.settings ?? Settings() }
+    /// The agent that starts where nothing names one (``Settings/mainAgent``).
+    package var mainAgent: AgentKind { appSettings.mainAgent }
+
+    /// The agent words about `workspace` name: the one of its open tabs, else the one its tab would start.
+    package func agent(of workspace: WorkspaceModel) -> AgentKind {
+        tabs(for: workspace).lazy.compactMap { $0.agentPane?.kind }.first ?? tabState.agentToResume(in: workspace)
+    }
 
     var isMember: Bool { owner != nil }
 

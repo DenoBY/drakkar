@@ -26,6 +26,7 @@ protocol ReviewNotebookDelegate: AnyObject {
 @MainActor
 protocol ReviewNotebookProject: AnyObject {
     var project: Project { get }
+    func agent(of workspace: WorkspaceModel) -> AgentKind
     var main: WorkspaceModel { get }
     var workspaces: [WorkspaceModel] { get }
     var services: StoreServices { get }
@@ -372,7 +373,8 @@ package final class ReviewNotebook {
 
     /// Says nothing was sent to `copy`, as no agent runs there to take the notes.
     func refuseNotRunning(in copy: WorkspaceModel) {
-        let agent = AgentKind.defaultAgent.name
+        guard let project else { return }
+        let agent = project.agent(of: copy).displayName
         let name = delegate?.name(of: copy) ?? copy.name
         delegate?.notice = .failure(
             title: "\(agent) is not running",

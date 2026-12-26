@@ -305,7 +305,7 @@ package enum WorkspaceSettingsWords {
 
     private static func author(_ author: PendingWorkspaceCommands.Author) -> String {
         switch author {
-        case .agent(let agent): "\(agent.name), with \(WorkspaceSettingsMCPTools.saveWorkspaceSettings)"
+        case .agent(let agent): "\(agent.displayName), with \(WorkspaceSettingsMCPTools.saveWorkspaceSettings)"
         case .projectFile: "moved from \(WorkspaceConfig.relativePath) before the user allowed them"
         }
     }

@@ -387,7 +387,8 @@ extension ReviewFinish {
                     deleted: merged.deleted,
                     stash: merged.stash,
                     agentFiles: merged.agentFiles,
-                    deletesAfterTurn: Self.deletesAfterTurn(facts, asker: asker),
+                    deletesAfterTurnOf: Self.deletesAfterTurn(facts, asker: asker)
+                        ? project.agent(of: facts.workspace) : nil,
                     commit: went.commit ?? went.tip
                 )
             } else if let stash = merged.stash {
@@ -499,7 +500,7 @@ extension ReviewFinish {
         deleted: Bool,
         stash: String?,
         agentFiles: Int,
-        deletesAfterTurn: Bool = false,
+        deletesAfterTurnOf: AgentKind? = nil,
         commit: String?
     ) {
         if deleted, case .deleted(let title, let detail, let teardownFailed, let output, let undo)? = notice,
@@ -527,7 +528,7 @@ extension ReviewFinish {
             stash: stash,
             undo: undo,
             agentFiles: agentFiles,
-            deletesAfterTurn: deletesAfterTurn,
+            deletesAfterTurnOf: deletesAfterTurnOf,
             commit: commit
         )
     }

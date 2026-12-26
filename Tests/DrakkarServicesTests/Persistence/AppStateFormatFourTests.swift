@@ -62,6 +62,7 @@ struct AppStateFormatFourTests {
             sessions: [
                 ScratchSessionRecord(
                     id: "s-9",
+                    agent: .claude,
                     folder: URL(filePath: "/Users/dev/scratch/", directoryHint: .isDirectory)
                 )
             ]
@@ -276,6 +277,15 @@ struct AppStateFormatFourTests {
                     "folder": .string("file:///Users/dev/scratch/"),
                 ])
             ])
+            if case .array(let sessions)? = scratch["sessions"] {
+                scratch["sessions"] = .array(
+                    sessions.map { session in
+                        guard case .object(var fields) = session else { return session }
+                        fields["agent"] = .string("claude")
+                        return .object(fields)
+                    }
+                )
+            }
             expected["scratch"] = .object(scratch)
         }
         #expect(try Self.json(Self.stateText(in: folder)) == .object(expected))

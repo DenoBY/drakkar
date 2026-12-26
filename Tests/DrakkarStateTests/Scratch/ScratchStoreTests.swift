@@ -98,7 +98,7 @@ struct ScratchStoreTests {
     }
 
     private func record(_ id: String, in folder: URL = Self.notes) -> ScratchSessionRecord {
-        ScratchSessionRecord(id: id, folder: folder)
+        ScratchSessionRecord(id: id, agent: .claude, folder: folder)
     }
 
     /// A saved window with one tab, on `session`.
@@ -702,7 +702,7 @@ struct ScratchStoreTests {
         #expect(fixture.scratch.activeTab?.pane == nil)
         #expect(fixture.scratch.status == .error)
         #expect(fixture.scratch.activeTab?.statusWord == "error")
-        #expect(fixture.scratch.activeTab?.didNotStartTitle == "claude didn't start")
+        #expect(fixture.scratch.activeTab?.didNotStartTitle == "Claude didn't start")
         #expect(ScratchStartFailure.folderNotFound(gone, home: .homeDirectory).reason == "folder not found: /gone")
 
         fixture.harness.files.add(gone, .folder)

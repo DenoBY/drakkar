@@ -654,7 +654,7 @@ enum ConnectionsSettingsScenario {
             await ConnectionServices.callJournal(of: support).note(
                 "prod-logs",
                 failure: .timedOut(place, seconds: 15),
-                caller: "claude in shop",
+                caller: "Claude in shop",
                 at: Date(timeIntervalSinceNow: -300)
             )
         }
@@ -679,7 +679,7 @@ enum ConnectionsSettingsScenario {
             let line = "Last call failed · 5 min ago — Timed out after 15 s"
             try s.check(s.ui.showsText(line, in: settings), "“\(line)”", got: "not shown")
             try s.check(
-                s.ui.showsText(startingWith: "claude in shop called it at ", in: settings),
+                s.ui.showsText(startingWith: "Claude in shop called it at ", in: settings),
                 "who called, in the box",
                 got: "not shown"
             )

@@ -132,7 +132,7 @@ struct AutomationMachinesTests {
             fixture.app.noticeCenter.firstNotice { content in
                 guard case .agentRequest(let notice) = content else { return false }
                 return notice.id == request.id && notice.machine == "dev-1"
-                    && notice.title == "claude wants to change an automation · Disk watch"
+                    && notice.title == "Claude wants to change an automation · Disk watch"
             } != nil
         }
         #expect(told)

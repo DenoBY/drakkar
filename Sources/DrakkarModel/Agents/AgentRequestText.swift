@@ -12,11 +12,11 @@ package struct AgentRequestText: Sendable, Hashable {
         self.isPlural = isPlural
     }
 
-    /// `claude wants to change an automation · Morning logs`.
+    /// `Claude wants to change an automation · Morning logs`.
     package func title(by agent: AgentKind, of name: String) -> String {
         let article = noun.first.map { "aeiou".contains($0) } == true ? "an" : "a"
         let what = isPlural ? "\(noun)s" : "\(article) \(noun)"
-        return "\(agent.name) wants to \(verb.rawValue) \(what) · \(name)"
+        return "\(agent.displayName) wants to \(verb.rawValue) \(what) · \(name)"
     }
 
     package static func notYet(_ change: String = "the change", of subject: String, in place: String) -> String {

@@ -67,7 +67,7 @@ enum WorkspaceSettingsSharedAskScenario {
         }
     }
 
-    /// The two machines as the runner knows them, then New claude tab on this Mac.
+    /// The two machines as the runner knows them, then New Claude tab on this Mac.
     private static func startClaude(_ repos: Checkouts, in window: NSWindow, s: ScenarioContext) async throws
         -> PaneModel
     {
@@ -81,8 +81,8 @@ enum WorkspaceSettingsSharedAskScenario {
         }
         let project = try s.ui.project(at: repos.mac)
         var started: PaneModel?
-        try await s.step("Click New claude tab", within: .seconds(30)) {
-            try s.user.press(try s.ui.button("New claude tab", in: window))
+        try await s.step("Click New Claude tab", within: .seconds(30)) {
+            try s.user.press(try s.ui.button("New Claude tab", in: window))
         } expect: {
             let pane = try s.runningClaude(in: project)
             try s.requireTyping(into: pane, in: window)

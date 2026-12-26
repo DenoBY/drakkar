@@ -87,7 +87,7 @@ enum FlowChangeText {
         } else {
             verb = "created"
         }
-        return "\(agent.name) \(verb) a group · \(group.name)"
+        return "\(agent.displayName) \(verb) a group · \(group.name)"
     }
 
     /// The line's title, or its file's name without one.

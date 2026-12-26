@@ -13,6 +13,12 @@ enum ReviewDialogs {
         var commit: (URL, @escaping (Bool) -> Void) -> Void
     }
 
+    /// The agent the words about `workspace` name: the one running in it, else the one it ran or would start.
+    static func agent(of workspace: WorkspaceModel, in store: ReviewStore?) -> AgentKind {
+        store?.agent(of: workspace)?.kind ?? store?.reviewedProject?.agent(of: workspace)
+            ?? DrakkarCore.Settings().mainAgent
+    }
+
     /// Builds the dialog for `dialog`; keep `owner` while it is shown, it holds the dialog's state.
     static func make(_ dialog: ReviewDialog, store: ReviewStore, links: Links) -> (view: DialogView, owner: AnyObject?)
     {
@@ -184,9 +190,13 @@ private final class MergeDialog {
         ])
     }
 
-    /// The parent's folder, `ws-3`, where a merge into it runs.
-    private static func folderName(of facts: MergeFacts, store: ReviewStore?) -> String {
-        store?.reviewedProject?.workspace(at: facts.into.folder)?.folderName ?? facts.into.folder.lastPathComponent
+    /// The parent's folder, where a merge into it runs, with its agent: `ws-3, where its Claude works`.
+    private static func parentWords(of facts: MergeFacts, store: ReviewStore?) -> String {
+        let parent = store?.reviewedProject?.workspace(at: facts.into.folder)
+        let agent =
+            parent.map { ReviewDialogs.agent(of: $0, in: store) } ?? store?.reviewedProject?.mainAgent
+            ?? DrakkarCore.Settings().mainAgent
+        return "\(parent?.folderName ?? facts.into.folder.lastPathComponent), where its \(agent.displayName) works"
     }
 
     /// The note under the message: why the merge cannot run, else what it does to the target.
@@ -195,8 +205,7 @@ private final class MergeDialog {
             refusal.reason + "."
         } else if facts.into.isParent {
             "Checked for conflicts first, \(facts.target) is not touched until it is clean. The merge "
-                + "happens in \(folderName(of: facts, store: store)), where its "
-                + "\(AgentKind.defaultAgent.name) works."
+                + "happens in \(parentWords(of: facts, store: store))."
         } else if facts.into.checkout == .nowhere {
             "Checked for conflicts first, \(facts.target) is not touched until it is clean. \(facts.target) is "
                 + "not checked out anywhere, so the merge is written without a folder."
@@ -239,7 +248,7 @@ private final class MergeDialog {
             losses.append(facts.uncommittedInWorkspace.joined(separator: ", ") + " (uncommitted)")
         }
         let name = facts.workspace.name
-        let agent = AgentKind.defaultAgent
+        let agent = ReviewDialogs.agent(of: facts.workspace, in: store)
         if deleteAfter {
             guard let last = losses.last else {
                 return (
@@ -253,7 +262,7 @@ private final class MergeDialog {
         // Drakkar removes an agent's workspace whose branch is wholly merged once nothing there can be
         // lost (SEC-5); a squash leaves the branch's own commits outside the target.
         if facts.workspace.record.createdBy == .agent, way != .squash {
-            let removal = "Off: Drakkar removes it once it is clean and its \(agent.name) is idle, with Undo."
+            let removal = "Off: Drakkar removes it once it is clean and its \(agent.displayName) is idle, with Undo."
             return (removal, Theme.Color.textMuted)
         }
         return ("Off: the workspace and \(agent.mark) \(name) stay; the branch is merged.", Theme.Color.textMuted)

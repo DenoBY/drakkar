@@ -78,7 +78,7 @@ package final class TabStripView: Surface {
         strip = project.strip
         row.show(strip.tabs.map { face(of: $0, in: project) }, activeID: project.activeTabID)
         let keymap = project.windowApp?.settings.keymap ?? [:]
-        let folder = ": a shell or \(AgentKind.defaultAgent.name) in this tab's folder"
+        let folder = ": a shell or \(project.mainAgent.displayName) in this tab's folder"
         row.newButton.toolTip = Keymap.tip("New tab", command: "newTab", in: keymap)
         splitRightButton.toolTip = Keymap.tip("Split right", command: "splitr", in: keymap) + folder
         splitDownButton.toolTip = Keymap.tip("Split down", command: "splitd", in: keymap) + folder
@@ -316,7 +316,7 @@ package final class TabStripView: Surface {
     static func agentRows(pick: @escaping (AgentKind) -> Void) -> [MenuEntry] {
         (AgentKind.offered + [.shell]).enumerated().map { index, kind in
             let key = Character(String(index + 1))
-            var item = MenuItem(kind.name.capitalized, glyph: kind.mark, key: String(key)) { pick(kind) }
+            var item = MenuItem(kind.menuTitle, glyph: kind.mark, key: String(key)) { pick(kind) }
             item.iconColor = kind.markColor
             item.accessKey = key
             item.isReturnDefault = !kind.isAgent

@@ -1,3 +1,4 @@
+import DrakkarCore
 import DrakkarModel
 import DrakkarProtocol
 import DrakkarServices
@@ -273,8 +274,7 @@ extension WorkspaceSetups {
         default: return
         }
         guard !runsCommand(at: path) else { return }
-        // A skip happens only when the agent starts, and it starts only the default agent.
-        let agent = AgentKind.defaultAgent
+        let agent = delegate?.workspace(at: path)?.ownAgent ?? mainAgent
         let settings = settings.snapshot()
         let setup = settings.start(.setup)
         // Run setup now is not "Run this setup?": commands the user did not type are asked about again.
@@ -372,16 +372,17 @@ extension WorkspaceSetups {
     }
 
     /// The agent a setup of `workspace` waits for: its last one.
-    static func nextAgent(of workspace: WorkspaceModel?) -> AgentKind {
-        // swiftlint:disable:next default_agent_fallback - no tab ran in it yet, or it is gone
-        workspace?.lastRan ?? .defaultAgent
+    func nextAgent(of workspace: WorkspaceModel?) -> AgentKind {
+        workspace?.ownProgram ?? mainAgent
     }
+
+    private var mainAgent: AgentKind { (app?.settings ?? Settings()).mainAgent }
 
     /// Runs the setup again in a workspace already marked as running it (``markRunning(at:)``), as
     /// ``startSetupAgain(in:)`` does once it marked it; with `asksApproval` false, as a project of a workspace
     /// of several repositories, a setup that needs approval is not asked about here: the folder asks.
     func setupAgain(in path: URL, asksApproval: Bool = true) -> Task<WorkspaceCommandRun?, Never> {
-        var agent = Self.nextAgent(of: delegate?.workspace(at: path))
+        var agent = nextAgent(of: delegate?.workspace(at: path))
         var agentRuns = true
         switch status(at: path) {
         case .failed(let failure), .stopped(let failure):

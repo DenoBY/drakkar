@@ -101,7 +101,7 @@ final class ExitStrip: Surface {
         static func exited(_ exit: PaneExit, of agent: AgentKind) -> Shown {
             Shown(
                 lead: .mark(agent),
-                title: "\(agent.name) exited",
+                title: "\(agent.displayName) exited",
                 detail: exit.code == 0 ? "" : "(code \(exit.code)) · \(time(exit.date))"
             )
         }
@@ -137,7 +137,7 @@ final class ExitStrip: Surface {
                 lead: .dot(.quiet),
                 title: "Reconnecting to \(machine)…",
                 detail: "",
-                note: "\(agent.name) keeps running there",
+                note: "\(agent.displayName) keeps running there",
                 isQuiet: true
             )
         }

@@ -181,6 +181,7 @@ package final class ScratchWindowController: NSWindowController, NSWindowDelegat
         let newTab = Keymap.keys(ofCommand: "newTab", in: store.settings.keymap).map { " or \($0)" } ?? ""
         return NoTabMessage(
             text: "Open a tab with +\(newTab), or resume an earlier session.",
+            agent: store.scratch.mainAgent,
             open: { [weak strip] kind in strip?.openTab(kind) }
         )
     }
@@ -245,7 +246,7 @@ package final class ScratchWindowController: NSWindowController, NSWindowDelegat
             return EmptyStateView(
                 glyph: (kind.mark, kind.markColor),
                 dot: .error,
-                title: "\(kind.name) can't start on \(server)",
+                title: "\(kind.displayName) can't start on \(server)",
                 detail: reason,
                 actions: [
                     ChromeButton("Sign in again…", style: .primary) { [weak machine, weak tab] in
@@ -446,12 +447,13 @@ private enum ScratchWindowKeys {
 
 struct NoTabMessage {
     var text: String
+    var agent: AgentKind
     var open: (ScratchTabKind) -> Void
 
     fileprivate func makeView() -> EmptyStateView {
         let shell = ChromeButton("New shell tab", style: .secondary) { open(.shell) }
-        let agent = ChromeButton("New \(AgentKind.defaultAgent.name) tab", style: .primary) { open(.agent) }
-        return EmptyStateView(icon: .terminal, title: "No tab open", message: text, actions: [shell, agent])
+        let agentTab = ChromeButton("New \(agent.displayName) tab", style: .primary) { open(.agent) }
+        return EmptyStateView(icon: .terminal, title: "No tab open", message: text, actions: [shell, agentTab])
     }
 }
 
@@ -459,7 +461,7 @@ final class ScratchWindowContent: FlippedView {
     let header = ScratchWindowHeader()
     let body = ScratchWindowBody()
     let statusBar = ScratchStatusBar()
-    private var empty: (text: String, view: EmptyStateView)?
+    private var empty: (message: NoTabMessage, view: EmptyStateView)?
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -476,9 +478,9 @@ final class ScratchWindowContent: FlippedView {
 
     func show(empty message: NoTabMessage?) {
         body.isHidden = message != nil
-        guard empty?.text != message?.text else { return }
+        guard empty?.message.text != message?.text || empty?.message.agent != message?.agent else { return }
         empty?.view.removeFromSuperview()
-        empty = message.map { ($0.text, $0.makeView()) }
+        empty = message.map { ($0, $0.makeView()) }
         if let view = empty?.view { addSubview(view) }
         // The terminal of the last tab closed is let go.
         if message != nil { body.show(.caret) }

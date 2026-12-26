@@ -664,15 +664,22 @@ custom_rules:
     # `codeX` is a column of code in a diff.
     regex: "\\w*([Cc]laude|[Cc]odex)\\w*|\\.fake\\b"
     excluded_match_kinds: [comment, doccomment, string]
-    message: "ARCH-10: an agent's code lives in its adapter (a folder named after it in each layer); elsewhere speak of the agent of a kind: adapters[kind], kind.productName; the pane's, the call's or the turn's kind when one is known, AgentKind.defaultAgent only when nothing chose the agent"
+    message: "ARCH-10: an agent's code lives in its adapter (a folder named after it in each layer); elsewhere speak of the agent of a kind: adapters[kind], kind.productName; the pane's, the call's or the turn's kind when one is known, settings.mainAgent when nothing chose the agent"
     severity: error
-  # `.defaultAgent` is for a place nothing chose the agent in: a fallback or a default argument hides a caller that
-  # knows the agent of its pane, call, turn or files and does not pass it.
+  # What starts an agent asks Settings.mainAgent, so that the user's choice reaches every place; .defaultAgent stands
+  # for it only until there is a choice. A fallback to .impliedAgent would hide a caller that knows its agent.
   default_agent_fallback:
     included: "Sources/.*\\.swift"
-    regex: "\\?\\?\\s*(AgentKind)?\\.defaultAgent\\b|:\\s*AgentKind\\s*=\\s*(AgentKind)?\\.defaultAgent\\s*[,)]"
+    excluded:
+      - "Sources/DrakkarModel/Project/Project\\.swift"
+      - "Sources/DrakkarCore/Settings/Settings\\.swift"
+      # The sets of the agents' definitions and adapters, and the engine that moves the sessions of one agent.
+      - "Sources/DrakkarModel/Agents/AgentDefinition\\.swift"
+      - "Sources/DrakkarServices/AgentAdapter\\.swift"
+      - "Sources/DrakkarHost/(Agents/HostAgentAdapter|HostEngine\\+Parts)\\.swift"
+    regex: "\\bdefaultAgent\\b|\\?\\?\\s*(AgentKind)?\\.impliedAgent\\b|:\\s*AgentKind\\s*=\\s*(AgentKind)?\\.impliedAgent\\b"
     excluded_match_kinds: [comment, doccomment, string]
-    message: "The agent of a pane, a call, a turn or a file is the one it names (turns.kind(of:), pane.kind, automation.agent); .defaultAgent is only for a place nothing chose the agent in, and is passed by the caller, not as a fallback or a default argument"
+    message: "Take the agent the pane, call, session or automation names, else settings.mainAgent (project.mainAgent, project.agent(of:)); saved data and calls that name none are .impliedAgent, a fallback to it says why in a directive"
     severity: error
   # An area's type reaches its project and the app through a narrow protocol of what it uses (ARCH-22): with the
   # whole store in hand it can read and change the state of every other area.

@@ -193,7 +193,7 @@ private final class SessionsStatusBar: SessionsBarView {
         show(
             left: (row.branch == project.mainName ? [] : [StatusText.make(row.branch, mark: "⎇")]) + [
                 StatusText.make(
-                    "\(agent.name) · session \(viewer.shortID)",
+                    "\(agent.displayName) · session \(viewer.shortID)",
                     mark: agent.mark,
                     markColor: agent.markColor
                 ),

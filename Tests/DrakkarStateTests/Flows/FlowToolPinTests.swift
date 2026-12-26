@@ -151,8 +151,8 @@ struct FlowToolPinTests {
         ]
         pin(await fixture.call(FlowMCPTools.flowFileSave, rule), Self.added("rules/use-tabs.md"))
         let added = try #require(fixture.flows.requestNotices.last)
-        #expect(added.title == "claude wants to add a rule · Use tabs" && !added.isWhole)
-        #expect(added.place == "claude in project · \(fixture.project.mainName)")
+        #expect(added.title == "Claude wants to add a rule · Use tabs" && !added.isWhole)
+        #expect(added.place == "Claude in project · \(fixture.project.mainName)")
         pin(
             await fixture.call(FlowMCPTools.flowFileSave, rule),
             #"{"flow":"mine","line":"rules/use-tabs.md","note":"Nothing changed."}"#
@@ -166,7 +166,7 @@ struct FlowToolPinTests {
             "text": .string(FlowLine.hookText(at: "Stop", "sh hi.sh")),
         ]
         pin(await fixture.call(FlowMCPTools.flowFileSave, hook), Self.added("claude/hooks/say-hi"))
-        #expect(fixture.flows.requestNotices.last?.title == "claude wants to add a hook · Say hi")
+        #expect(fixture.flows.requestNotices.last?.title == "Claude wants to add a hook · Say hi")
         pin(
             await fixture.call(FlowMCPTools.flowFileSave, ["path": "claude/hooks/say-hi/hi.sh", "text": "echo hi"]),
             Self.added("claude/hooks/say-hi").replacing(#""created":true"#, with: #""created":false"#)
@@ -188,7 +188,7 @@ struct FlowToolPinTests {
             Self.asked(Self.reviewer.id)
         )
         let removed = try #require(fixture.flows.requestNotices.last)
-        #expect(removed.title == "claude wants to remove a subagent · Reviewer")
+        #expect(removed.title == "Claude wants to remove a subagent · Reviewer")
         await fixture.harness.store.decline(removed)
         #expect(fixture.flows.flow("mine")?.line(Self.reviewer.id) == Self.reviewer)
 
@@ -307,19 +307,19 @@ struct FlowToolPinTests {
             #"{"flow":"docs-only","name":"Docs only","this_project":true}"#
         )
         let created = try #require(fixture.flows.notices.last)
-        #expect(created.title == "claude created a flow · Docs only")
+        #expect(created.title == "Claude created a flow · Docs only")
         #expect(fixture.flows.assignedFlow(forProject: fixture.project.project.root) == "docs-only")
         pin(
             await fixture.call(FlowMCPTools.flowSave, ["action": "rename", "flow": "docs-only", "name": "Careful"]),
             #"{"flow":"docs-only","name":"Careful"}"#
         )
-        #expect(fixture.flows.notices.last?.title == "claude renamed a flow · Careful")
+        #expect(fixture.flows.notices.last?.title == "Claude renamed a flow · Careful")
         pin(
             await fixture.call(FlowMCPTools.flowSave, ["action": "duplicate", "flow": "Careful", "name": "Copy"]),
             #"{"flow":"copy","name":"Copy","note":"The copy is no project's flow, and you,"#
                 + #" the agent, don't see it: only the user gives it to a project, in Settings › Flows."}"#
         )
-        #expect(fixture.flows.notices.last?.title == "claude duplicated a flow · Copy")
+        #expect(fixture.flows.notices.last?.title == "Claude duplicated a flow · Copy")
         #expect(fixture.flows.assignedFlow(forProject: fixture.project.project.root) == "docs-only")
 
         await fixture.flows.undo(created)
@@ -338,7 +338,7 @@ struct FlowToolPinTests {
             await fixture.call(FlowMCPTools.flowGroupSave, ["name": "Planning", "about": "Plan first."]),
             created("planning", true)
         )
-        #expect(fixture.flows.notices.last?.title == "claude created a group · Planning")
+        #expect(fixture.flows.notices.last?.title == "Claude created a group · Planning")
         pin(await fixture.call(FlowMCPTools.flowGroupSave, ["name": "Ревью"]), created("rev-u", true))
         pin(
             await fixture.call(FlowMCPTools.flowGroupSave, ["group": "planning", "name": "Plan"]),
@@ -412,7 +412,7 @@ struct FlowToolPinTests {
             Self.added("rules/tabs.md", in: "default")
         )
         let notice = try #require(fixture.flows.requestNotices.last)
-        #expect(notice.place == "claude in Scratch · New session" && !notice.isWhole)
+        #expect(notice.place == "Claude in Scratch · New session" && !notice.isWhole)
         pin(
             await fixture.call(
                 FlowMCPTools.flowFileSave,

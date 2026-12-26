@@ -160,7 +160,7 @@ struct AutomationLiveOutput: View {
             HStack(spacing: DesignTokens.Space.s8) {
                 if let agent = entry.automation?.agent {
                     Text.agentMark(agent, font: fonts.nsFont(DesignTokens.Text.small)).font(fonts.small)
-                    Text(agent.name).font(fonts.small).foregroundStyle(Theme.Color.textPrimary.color)
+                    Text(agent.displayName).font(fonts.small).foregroundStyle(Theme.Color.textPrimary.color)
                 }
                 Text(path)
                     .font(fonts.monoSmall)

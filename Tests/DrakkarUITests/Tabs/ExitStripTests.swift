@@ -44,7 +44,7 @@ struct ExitStripShownTests {
     @Test("An agent that exited with code 0 shows no code and no time")
     func quietExit() {
         let shown = ExitStrip.Shown.exited(PaneExit(code: 0, date: date), of: .claude)
-        #expect(shown == ExitStrip.Shown(lead: .mark(.claude), title: "claude exited", detail: ""))
+        #expect(shown == ExitStrip.Shown(lead: .mark(.claude), title: "Claude exited", detail: ""))
     }
 
     @Test("An agent that exited with another code shows the code and the time")
@@ -61,7 +61,7 @@ struct ExitStripShownTests {
                     lead: .dot(.quiet),
                     title: "Reconnecting to dev-1…",
                     detail: "",
-                    note: "claude keeps running there",
+                    note: "Claude keeps running there",
                     isQuiet: true
                 )
         )

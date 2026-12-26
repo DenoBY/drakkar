@@ -53,18 +53,18 @@ enum AgentStatusScenario {
         ).adding(Scenarios.tabs, Scenarios.agentNotices),
         summary:
             "A claude tab out of sight stops with two background agents: 2 agents ● waiting, a blue ring, "
-            + "no notice; one agent asks three questions — needs you at once, the notice says claude asks you · the first +2; "
+            + "no notice; one agent asks three questions — needs you at once, the notice says Claude asks you · the first +2; "
             + "it ends its turn waiting for its own tests in a background shell, and the agent stops with only that shell "
             + "listed — 1 agent ● waiting, no Finished; "
             + "the last one done, the agent stops with a background shell — 1 shell ● waiting, a blue ring, "
             + "no Finished; the shell done — one Finished that rings its tab in the strip and its row, not the Workspaces item, × keeps "
             + "the rings, a click on the tab takes them off; tab 1 stops with a session cron due — 1 cron ● waiting, no "
-            + "Finished; the cron fires and the agent stops with none listed — done; a failure gives claude failed · server error, Go to tab takes its "
+            + "Finished; the cron fires and the agent stops with none listed — done; a failure gives Claude failed · server error, Go to tab takes its "
             + "rings off; the claude in sight asks to run cd <repo> && swift test — its header says needs you, "
             + "without the command; tab 1 fails on a server error out of sight and works again — its rings go by themselves; "
             + "a background copy its claude forked starts, asks, stops and ends with tab 1's id — tab 1 works on in its own "
             + "session, no ring, no notice; "
-            + "tab 1 runs into the usage limit out of sight — a grey dot, limit · HH:mm, claude hit the usage limit · "
+            + "tab 1 runs into the usage limit out of sight — a grey dot, limit · HH:mm, Claude hit the usage limit · "
             + "resets at HH:mm, grey rings, which its next work takes off; a limit that starts over in 3 s turns "
             + "its dot idle on time, with no notice of that; ⇧⌘[ "
             + "goes back to tab 1; tab 2 stops with only a dev server running in the background, a real process "
@@ -75,7 +75,7 @@ enum AgentStatusScenario {
             + "goes though nobody answered or looked; ⇧⌘[ back to tab 1, and the claude of tab 2 ends with /exit out "
             + "of sight — "
             + "the idle ring on its tab with no unseen ring, exited, no failure in the status bar; ⇧⌘] shows its pane: "
-            + "exited by an idle dot, claude exited over Restart, no code"
+            + "exited by an idle dot, Claude exited over Restart, no code"
     ) { s in
         let tabs = try await QuitBusyScenario.twoClaudeTabs(in: "backend", s: s)
         let (repo, window, project, claudes) = (tabs.repo, tabs.window, tabs.project, tabs.claudes)
@@ -122,7 +122,7 @@ enum AgentStatusScenario {
         try await s.step("Look at the notice") {
         } expect: {
             _ = try s.notice(
-                "claude asks you",
+                "Claude asks you",
                 saying: "backend · main · tab 1 · Which port should the dev server use? +2",
                 in: window
             )
@@ -155,7 +155,7 @@ enum AgentStatusScenario {
             try await requireNoServerCheck(ofAgent: agent.agentID, s: s)
             try tabRow(says: "1 agent", in: window, s: s)
             try ScenarioCheckFailure.requireEqual(agent.status, AgentStatus.waiting(agents: 1), "the agent's status")
-            let finished = s.ui.labels("claude finished", in: window)
+            let finished = s.ui.labels("Claude finished", in: window)
             try s.check(finished.isEmpty, "no Finished while a2 waits", got: "\(finished.count) notices")
         }
 
@@ -178,7 +178,7 @@ enum AgentStatusScenario {
             )
             let rings = s.ui.views(in: window).compactMap { $0 as? StatusDotView }.filter { $0.style == .workingRing }
             try ScenarioCheckFailure.requireEqual(rings.count, 4, "blue rings")
-            let finished = s.ui.labels("claude finished", in: window)
+            let finished = s.ui.labels("Claude finished", in: window)
             try s.check(finished.isEmpty, "no Finished while the shell runs", got: "\(finished.count) notices")
             let unseen = project.unseenEvent(of: first)
             try s.check(unseen == nil, "no unseen event", got: "\(String(describing: unseen))")
@@ -194,9 +194,9 @@ enum AgentStatusScenario {
         try await s.step("Look at the notice and the tab row") {
         } expect: {
             if !sawFinished {
-                _ = try s.notice("claude finished", saying: "backend · main · tab 1", in: window)
+                _ = try s.notice("Claude finished", saying: "backend · main · tab 1", in: window)
                 try ScenarioCheckFailure.requireEqual(
-                    s.ui.labels("claude finished", in: window).count,
+                    s.ui.labels("Claude finished", in: window).count,
                     1,
                     "Finished notices"
                 )
@@ -214,11 +214,11 @@ enum AgentStatusScenario {
         await s.shot("finished-unseen", of: window)
 
         try await s.step("Click × on the notice") {
-            let notice = try s.notice("claude finished", saying: "backend · main · tab 1", in: window)
+            let notice = try s.notice("Claude finished", saying: "backend · main · tab 1", in: window)
             try s.user.press(try s.noticeCloseButton(of: notice))
         } expect: {
             try s.check(
-                (try? s.notice("claude finished", saying: "backend · main · tab 1", in: window)) == nil,
+                (try? s.notice("Claude finished", saying: "backend · main · tab 1", in: window)) == nil,
                 "the notice gone",
                 got: "still on screen"
             )
@@ -260,7 +260,7 @@ enum AgentStatusScenario {
                 AgentStatus.waiting(agents: 0, tasks: BackgroundTaskCounts(crons: 1)),
                 "the agent's status"
             )
-            let finished = s.ui.labels("claude finished", in: window)
+            let finished = s.ui.labels("Claude finished", in: window)
             try s.check(finished.isEmpty, "no Finished while the cron is due", got: "\(finished.count) notices")
         }
         await s.shot("waiting-cron", of: window)
@@ -281,7 +281,7 @@ enum AgentStatusScenario {
         }
         try await s.step("Look at the red notice") {
         } expect: {
-            _ = try s.notice("claude failed", saying: "backend · main · tab 2 · server error", in: window)
+            _ = try s.notice("Claude failed", saying: "backend · main · tab 2 · server error", in: window)
             try ScenarioCheckFailure.requireEqual(
                 project.unseenEvent(of: second),
                 AgentStatus.error,
@@ -298,7 +298,7 @@ enum AgentStatusScenario {
         await s.shot("failed-unseen", of: window)
 
         try await s.step("Click Go to tab") {
-            let notice = try s.notice("claude failed", saying: "backend · main · tab 2 · server error", in: window)
+            let notice = try s.notice("Claude failed", saying: "backend · main · tab 2 · server error", in: window)
             try s.user.press(try s.ui.button("Go to tab", in: window, inside: notice))
         } expect: {
             try s.check(
@@ -419,9 +419,9 @@ enum AgentStatusScenario {
         try await s.step("Look at the notice and tab 2 once the server listens", within: .seconds(30)) {
         } expect: {
             if !sawServerFinished {
-                _ = try s.notice("claude finished", saying: "backend · main · tab 2", in: window)
+                _ = try s.notice("Claude finished", saying: "backend · main · tab 2", in: window)
                 try ScenarioCheckFailure.requireEqual(
-                    s.ui.labels("claude finished", in: window).count,
+                    s.ui.labels("Claude finished", in: window).count,
                     1,
                     "Finished notices"
                 )
@@ -479,7 +479,7 @@ enum AgentStatusScenario {
         try await s.step("Look at the notice and tab 1 past the monitor's deadline", within: .seconds(20)) {
         } expect: {
             if !sawDeadlineFinished {
-                _ = try s.notice("claude finished", saying: "backend · main · tab 1", in: window)
+                _ = try s.notice("Claude finished", saying: "backend · main · tab 1", in: window)
                 let finished = s.app.store.notices.filter { $0.tabID == first.id && $0.body == "Finished" }
                 try ScenarioCheckFailure.requireEqual(finished.count, 1, "Finished notices of tab 1")
                 sawDeadlineFinished = true
@@ -586,7 +586,7 @@ enum AgentStatusScenario {
             let dot = try s.found(UIProbe.subtree(word).compactMap { $0 as? StatusDotView }.first, "its dot")
             try ScenarioCheckFailure.requireEqual(dot.style, DotStyle.idle, "the dot in the pane's header")
             try s.check(!dot.showsUnseenRing, "no unseen ring in the header", got: "a ring")
-            _ = try s.ui.label("claude exited", in: window, inside: view)
+            _ = try s.ui.label("Claude exited", in: window, inside: view)
             _ = try s.ui.button("Restart", in: window, inside: view)
             let texts = UIProbe.subtree(view).compactMap { ($0 as? NSTextField)?.stringValue }
             try s.check(!texts.contains { $0.contains("code") }, "no code on the strip", got: "\(texts)")
@@ -619,7 +619,7 @@ enum AgentStatusScenario {
         try await s.step("Look at the grey notice and tab 1") {
         } expect: {
             let saying = "\(project.noticeTitle(of: tab)) · resets at \(time)"
-            _ = try s.notice("claude hit the usage limit", saying: saying, in: window)
+            _ = try s.notice("Claude hit the usage limit", saying: saying, in: window)
             try ScenarioCheckFailure.requireEqual(agent.statusWord, "limit · \(time)", "the word of tab 1")
             _ = try s.ui.label("limit · \(time)", in: window)
             try ScenarioCheckFailure.requireEqual(

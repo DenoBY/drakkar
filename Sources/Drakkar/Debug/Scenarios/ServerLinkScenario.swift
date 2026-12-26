@@ -9,7 +9,7 @@ import Foundation
 
 /// A claude tab in the main checkout of a server's place while the server does not answer.
 ///
-/// sundial has a place on the server; New claude tab of its main row starts the agent there, which answers what is
+/// sundial has a place on the server; New Claude tab of its main row starts the agent there, which answers what is
 /// typed, and the pane's header shows the round trip to the server before its status. The server then refuses the
 /// app's key and drops its connections: the pane keeps its last screen under the grey strip naming the server, its
 /// header keeps the agent's status without a word of the link or the round trip, the row of main says it in its note
@@ -81,7 +81,7 @@ enum ServerLinkScenario {
         } expect: {
             _ = try ServerPlaceScenario.mainRow(on: server.name, in: window)
         }
-        let newAgent = "New \(AgentKind.defaultAgent.name) tab"
+        let newAgent = "New \(AgentKind.claude.displayName) tab"
         try await s.step("Click main on \(server.name)") {
             try ServerPlaceScenario.clickMain(on: server.name, in: window, s: s)
         } expect: {

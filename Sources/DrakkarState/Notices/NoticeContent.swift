@@ -89,7 +89,7 @@ package struct NoticeMessage: Sendable, Hashable {
     }
 }
 
-/// Several changes of one agent's tab folded into one notice: `claude made changes ×6`.
+/// Several changes of one agent's tab folded into one notice: `Claude made changes ×6`.
 package struct NoticeBurst: Sendable, Hashable {
     /// The notices folded in, oldest first; each goes to the history as its own row.
     package var members: [Notice]

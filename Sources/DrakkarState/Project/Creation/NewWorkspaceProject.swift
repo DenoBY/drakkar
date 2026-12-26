@@ -23,6 +23,7 @@ package protocol NewWorkspaceFormProject: NewWorkspaceProject {
     /// The branch of the main folder, `nil` while it is detached.
     var mainFolderBranch: String? { get }
     var newBranchTypes: [String] { get }
+    var mainAgent: AgentKind { get }
     func shownPath(_ path: URL) -> String
     func dismissSharedDatabaseWarning()
 }

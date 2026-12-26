@@ -13,7 +13,7 @@ struct WorkspaceWorkTests {
         var turn = AgentTurn()
         for (offset, kind) in kinds.enumerated() {
             let event = AgentEvent(
-                agent: .defaultAgent,
+                agent: .impliedAgent,
                 paneID: "p",
                 sessionID: session,
                 receivedAt: now.addingTimeInterval(start + Double(offset)),
@@ -130,7 +130,7 @@ struct WorkspaceWorkTests {
         ]
         for (subagent, kind) in steps {
             let event = AgentEvent(
-                agent: .defaultAgent,
+                agent: .impliedAgent,
                 paneID: "p",
                 sessionID: "s2",
                 subagentID: subagent,

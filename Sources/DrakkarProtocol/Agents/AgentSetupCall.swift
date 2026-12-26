@@ -86,7 +86,7 @@ package enum AgentSetupCall: Codable, Hashable, Sendable {
 /// The params of an `agentSetup.*` call: the call's own keys, as ``AgentSetupCall`` codes them, and `agent`.
 package struct AgentSetupParams: Codable, Hashable, Sendable {
     package var call: AgentSetupCall
-    /// The agent the call is for; a client that names none means ``AgentKind/defaultAgent``.
+    /// The agent the call is for; a client that names none means ``AgentKind/impliedAgent``.
     package var agent: AgentKind
 
     package init(_ call: AgentSetupCall, agent: AgentKind) {
@@ -102,7 +102,7 @@ package struct AgentSetupParams: Codable, Hashable, Sendable {
         call = try AgentSetupCall(from: decoder)
         let container = try decoder.container(keyedBy: CodingKeys.self)
         // swiftlint:disable:next default_agent_fallback - an older peer names no agent
-        agent = try container.decodeIfPresent(AgentKind.self, forKey: .agent) ?? .defaultAgent
+        agent = try container.decodeIfPresent(AgentKind.self, forKey: .agent) ?? .impliedAgent
     }
 
     package func encode(to encoder: any Encoder) throws {

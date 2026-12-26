@@ -11,7 +11,6 @@ import Observation
 @MainActor
 @Observable
 package final class AskStore {
-    package static let newConversationAgent = AgentKind.defaultAgent
     /// Every conversation of the place's copies, finished ones too, in the order they began.
     package private(set) var conversations: [AskConversation] = []
     /// True once the conversations kept from the last launch are in, or their host could not be asked.
@@ -178,7 +177,7 @@ package final class AskStore {
     @discardableResult
     package func send(_ question: String, in copy: URL) -> Bool {
         let question = question.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !question.isEmpty, canSend(in: copy) else { return false }
+        guard let project, !question.isEmpty, canSend(in: copy) else { return false }
         let code = liveCode(in: copy)
         let message = AskMessage(question: question, chips: code.map { [$0.chip] } ?? [])
         var conversation: AskConversation
@@ -196,7 +195,7 @@ package final class AskStore {
             let id = Self.newSessionID()
             conversation = AskConversation(
                 sessionID: id,
-                agent: Self.newConversationAgent,
+                agent: project.mainAgent,
                 copy: copy.path(percentEncoded: false),
                 title: Self.title(of: question),
                 isStarted: false,

@@ -191,7 +191,7 @@ extension WorkspaceSetups {
             }
             return
         }
-        var question = GroupSetupApproval(workspace: folder, agent: .defaultAgent, projects: [asked])
+        var question = GroupSetupApproval(workspace: folder, agent: .serverAgent, projects: [asked])
         question.startsOnHost = true
         groupApprovals.append(question)
     }

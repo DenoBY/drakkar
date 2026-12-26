@@ -61,6 +61,6 @@ enum AskPanelText {
 
     /// The red box of an agent whose program is not on the copy's machine.
     static func notFound(_ agent: AgentKind) -> String {
-        "\(agent.name) not found in your PATH"
+        "\(agent.displayName) not found in your PATH"
     }
 }

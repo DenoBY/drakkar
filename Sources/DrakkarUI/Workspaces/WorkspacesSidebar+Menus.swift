@@ -26,7 +26,7 @@ extension WorkspacesSidebar {
         let keymap = project.windowApp?.settings.keymap ?? [:]
         let newKey = Keymap.keys(ofCommand: "newWorkspace", in: keymap)
         let kinds: [MenuEntry] = (AgentKind.offered + [.shell]).map { kind in
-            var item = MenuItem(kind.name.capitalized, glyph: kind.mark, key: kind == .defaultAgent ? newKey : nil) {
+            var item = MenuItem(kind.menuTitle, glyph: kind.mark, key: kind == project.mainAgent ? newKey : nil) {
                 create?(kind)
             }
             item.iconColor = kind.markColor

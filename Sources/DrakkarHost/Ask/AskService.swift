@@ -78,7 +78,7 @@ struct AskService: CallService {
         let lines = LineWriter(stream: stream)
         defer { stream.finish() }
         guard let agent = parts.agents[question.agent] else {
-            await lines.write(.failed(reason: "\(question.agent.name) can't answer questions here.", output: ""))
+            await lines.write(.failed(reason: "\(question.agent.displayName) can't answer questions here.", output: ""))
             return true
         }
         let request = AgentAskRequest(
@@ -105,12 +105,12 @@ struct AskService: CallService {
             await lines.write(line)
         } catch let error where !stop.isStopped {
             answer.ended = true
-            await lines.write(answer.failure("\(question.agent.name) stopped: \(ErrorText.of(error))"))
+            await lines.write(answer.failure("\(question.agent.displayName) stopped: \(ErrorText.of(error))"))
         } catch {
             // Stopped: what the program did since is no failure.
         }
         if !answer.ended, !stop.isStopped {
-            await lines.write(answer.failure("\(question.agent.name) ended without a result."))
+            await lines.write(answer.failure("\(question.agent.displayName) ended without a result."))
         }
         return !Task.isCancelled
     }
@@ -136,7 +136,7 @@ struct AskService: CallService {
             case .finished(let result):
                 ended = true
                 guard result.isError else { return .finished }
-                return failure(result.failureReason ?? "\(agent.name) ended with status \(result.exitStatus).")
+                return failure(result.failureReason ?? "\(agent.displayName) ended with status \(result.exitStatus).")
             case .readingFiles: return .readingFiles
             case .readingEnded: return .notReading
             case .toolUse, .toolRefused: return nil

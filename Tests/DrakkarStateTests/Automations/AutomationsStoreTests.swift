@@ -348,7 +348,7 @@ struct AutomationsStoreTests {
         #expect(title == "Network blocked before Anthropic’s API (HTTP 403)")
         // The automation is gone: the default agent explains its codes.
         let orphan = try failure("network_edge_blocked", UUID())
-        #expect(automations.agent(of: orphan) == .defaultAgent)
+        #expect(automations.agent(of: orphan) == .impliedAgent)
         #expect(automations.failureExplanation(of: orphan)?.link?.title == "Supported regions")
 
         let timeout = try failure(RunFailureCode.timeout, id)

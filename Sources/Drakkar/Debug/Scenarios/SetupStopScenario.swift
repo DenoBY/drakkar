@@ -12,7 +12,7 @@ import Foundation
 /// "setup stopped". Run again shows "setting up · …" with the × and Stop setup first in the full menu;
 /// Stop setup stops it again. Run again: the setup shows in the right corner of the status bar, and Cancel in its
 /// list stops it, with a reply that says so. Run again once more, then Delete workspace… names the running setup and
-/// Delete anyway stops it and deletes the workspace. Then a setup that fails: Ask ✻ claude to fix on the
+/// Delete anyway stops it and deletes the workspace. Then a setup that fails: Ask ✻ Claude to fix on the
 /// Setup failed strip opens a workspace setup tab in the main checkout with the failure in its request.
 enum SetupStopScenario {
     static let command = "echo dev server ready on :$PORT; sleep 600"
@@ -41,7 +41,7 @@ enum SetupStopScenario {
             + "stopped and no claude; Run again shows setting up · … with the × and Stop setup first in its menu; "
             + "the setup in the status bar's corner, Cancel in its list stops it; "
             + "Delete workspace… during the setup names it, stops it and deletes ws-1; a failing setup's Ask ✻ "
-            + "claude to fix opens a workspace setup tab in the main checkout naming the failure"
+            + "Claude to fix opens a workspace setup tab in the main checkout naming the failure"
     ) { s in
         let repo = try await s.prepare("Make the repository shop on main") {
             try await s.disk.makeRepository("shop")
@@ -200,7 +200,7 @@ enum SetupStopScenario {
         try await askToFix(repo: repo, project: project, window: window, s: s)
     }
 
-    /// A setup that fails holds the next workspace's claude behind Setup failed; Ask ✻ claude to fix opens a
+    /// A setup that fails holds the next workspace's claude behind Setup failed; Ask ✻ Claude to fix opens a
     /// workspace setup tab of its own in the main checkout with the failure in its request, the strip kept.
     private static func askToFix(repo: URL, project: ProjectStore, window: NSWindow, s: ScenarioContext) async throws {
         try await s.prepare("shop's setup now fails: \(failing)") {
@@ -223,14 +223,14 @@ enum SetupStopScenario {
                 )
             }
             _ = try s.ui.label("Setup failed", in: window)
-            _ = try s.ui.button("Ask ✻ claude to fix", in: window)
+            _ = try s.ui.button("Ask ✻ Claude to fix", in: window)
             made = workspace
         }
         await s.shot("setup-failed", of: window)
         let workspace = try s.found(made, "the new workspace")
 
-        try await s.step("Click Ask ✻ claude to fix", within: .seconds(30)) {
-            try s.user.press(try s.ui.button("Ask ✻ claude to fix", in: window))
+        try await s.step("Click Ask ✻ Claude to fix", within: .seconds(30)) {
+            try s.user.press(try s.ui.button("Ask ✻ Claude to fix", in: window))
         } expect: {
             let tab = try s.found(project.activeTab, "an active tab")
             try ScenarioCheckFailure.requireEqual(
@@ -292,8 +292,8 @@ enum SetupStopScenario {
         let kinds = project.tabs(for: workspace).flatMap(\.orderedPanes).map(\.kind)
         try s.check(kinds == [.shell], "a shell in place of claude", got: "\(kinds)")
         _ = try s.ui.label("Setup stopped", in: window)
-        _ = try s.ui.label("claude was not started.", in: window)
-        for title in ["Show output", "Edit settings…", "Start claude anyway", "Run again"] {
+        _ = try s.ui.label("Claude was not started.", in: window)
+        for title in ["Show output", "Edit settings…", "Start Claude anyway", "Run again"] {
             _ = try s.ui.button(title, in: window)
         }
         _ = try s.ui.label("setup stopped", in: window)

@@ -1,3 +1,4 @@
+import DrakkarCore
 import DrakkarModel
 import DrakkarServices
 import Foundation
@@ -87,7 +88,7 @@ package final class WelcomeStore {
     package private(set) var renamingGroup: String?
     @ObservationIgnored let app: any WelcomeApp
     /// The agent whose folders and program the first run tells of.
-    @ObservationIgnored package let agent = AgentKind.defaultAgent
+    package var agent: AgentKind { app.settings.mainAgent }
     @ObservationIgnored private let finder: any AgentProjectFinder
     @ObservationIgnored private let home: String
     private var expanded: Set<String> = []
@@ -360,7 +361,8 @@ package final class WelcomeStore {
                     status: .idle,
                     panes: panes.count,
                     activity: resumes
-                        ? "\(kind.name) resumes its session" : (kind.isAgent ? "starts \(kind.name)" : "shell"),
+                        ? "\(kind.displayName) resumes its session"
+                        : (kind.isAgent ? "starts \(kind.displayName)" : "shell"),
                     lastActivity: panes.compactMap(\.lastActivity).max()
                 )
             }
@@ -449,6 +451,7 @@ package final class WelcomeStore {
 
 @MainActor
 protocol WelcomeApp: ProjectPurgesApp {
+    var settings: Settings { get }
     var knownProjects: KnownProjects { get }
     var machines: MachineStore { get }
     var noticeCenter: NoticeCenter { get }

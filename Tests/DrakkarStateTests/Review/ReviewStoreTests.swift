@@ -178,7 +178,7 @@ struct ReviewStoreTests {
             Issue.record("expected a failure notice")
             return
         }
-        #expect(title == "claude is not running")
+        #expect(title == "Claude is not running")
     }
 
     @Test("Every git read of a copy moves its revision, which Review reads the changes again on")
@@ -351,7 +351,7 @@ struct ReviewStoreTests {
             Issue.record("expected a notice")
             return
         }
-        #expect(title == "claude is not running")
+        #expect(title == "Claude is not running")
     }
 
     @Test("Notes go to a running claude as one message and are cleared")

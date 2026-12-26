@@ -302,7 +302,7 @@ package final class AskLiveLine: FlippedView {
     }
 }
 
-/// `claude not found in your PATH` in a red box, `How to install · Choose…` under it: the agent's program is not
+/// `Claude not found in your PATH` in a red box, `How to install · Choose…` under it: the agent's program is not
 /// on the copy's machine.
 package final class AskNotFoundBox: Surface {
     var onChoose: (() -> Void)?
@@ -310,7 +310,7 @@ package final class AskNotFoundBox: Surface {
     private let install = ChromeButton("How to install", style: .link)
     private let separator = TextLabel(" · ", font: Typography.row, color: Theme.Color.textBody)
     private let choose = ChromeButton("Choose…", style: .link)
-    private var agent = AgentKind.defaultAgent
+    private var agent: AgentKind?
 
     init() {
         super.init(
@@ -321,7 +321,7 @@ package final class AskNotFoundBox: Surface {
         install.textFont = Typography.row
         choose.textFont = Typography.row
         install.onPress = { [weak self] in
-            if let guide = self?.agent.installGuide { NSWorkspace.shared.open(guide) }
+            if let guide = self?.agent?.installGuide { NSWorkspace.shared.open(guide) }
         }
         choose.onPress = { [weak self] in self?.onChoose?() }
         [message, install, separator, choose].forEach(addSubview)

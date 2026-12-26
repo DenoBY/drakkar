@@ -46,7 +46,7 @@ struct FlowProposalsTests {
         #expect(flows.isAwaitingApproval(Self.branch.id, in: "default"))
         #expect(await eventually { await noneWaiting(on: harness) })
         let notice = try #require(flows.requestNotices.first)
-        #expect(notice.title == "claude wants to add a hook · Branch")
+        #expect(notice.title == "Claude wants to add a hook · Branch")
     }
 
     @Test(

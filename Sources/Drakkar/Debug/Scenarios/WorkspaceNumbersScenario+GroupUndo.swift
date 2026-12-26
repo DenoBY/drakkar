@@ -37,8 +37,8 @@ extension WorkspaceNumbersScenario {
         let window = try s.found(opened, "the window of ivroshe")
         let project = try s.ui.project(at: root)
         var mainClaude: PaneModel?
-        try await s.step("Click New claude tab", within: .seconds(30)) {
-            try s.user.press(try s.ui.button("New claude tab", in: window))
+        try await s.step("Click New Claude tab", within: .seconds(30)) {
+            try s.user.press(try s.ui.button("New Claude tab", in: window))
         } expect: {
             let pane = try s.runningClaude(in: project)
             try s.requireTyping(into: pane, in: window)

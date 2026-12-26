@@ -34,7 +34,7 @@ struct ReviewMainAgentTests {
         review.notebook.addNote(path: "a.py", line: 1, onRemovedLine: false, code: "x", text: "Note")
     }
 
-    @Test("Without claude in the main tabs there is no agent and the notes stay")
+    @Test("Without Claude in the main tabs there is no agent and the notes stay")
     func noClaude() async throws {
         let setup = await reviewedMain()
         let harness = setup.harness
@@ -50,10 +50,10 @@ struct ReviewMainAgentTests {
             Issue.record("expected a failure notice")
             return
         }
-        #expect(title == "claude is not running")
+        #expect(title == "Claude is not running")
     }
 
-    @Test("One claude in the main tabs gets the notes; its tab comes forward and the notes clear")
+    @Test("One Claude in the main tabs gets the notes; its tab comes forward and the notes clear")
     func oneClaude() async throws {
         let setup = await reviewedMain()
         let harness = setup.harness

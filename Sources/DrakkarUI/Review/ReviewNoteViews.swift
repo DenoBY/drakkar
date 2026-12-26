@@ -120,8 +120,8 @@ struct NoteCommit: Equatable {
     var hash: String
 }
 
-/// The note being written below its line: a growing text box, `✻ claude · line 53` (or
-/// `lines 47–49` for a range; `✻ claude in main · line 17 of a41c9e2` on a commit), Cancel and Save.
+/// The note being written below its line: a growing text box, `✻ Claude · line 53` (or
+/// `lines 47–49` for a range; `✻ Claude in main · line 17 of a41c9e2` on a commit), Cancel and Save.
 ///
 /// Editing an outdated note keeps its ring, caption and quote above the box (``showChanged(_:)``).
 ///
@@ -166,10 +166,10 @@ package final class NoteEditorView: Surface, NSTextViewDelegate {
     ///
     /// - Parameters:
     ///   - text: Text of the note being edited, empty for a new one.
-    ///   - agent: Who reads it, such as claude; `nil` for your own branch without an agent.
+    ///   - agent: Who reads it, such as Claude; `nil` for your own branch without an agent.
     ///   - lines: What the note is on, as the caption says it: `line 53`, `lines 47–49`.
     ///   - commit: The commit a note on a commit is written on: the caption reads
-    ///     `claude in main · line 17 of a41c9e2`.
+    ///     `Claude in main · line 17 of a41c9e2`.
     ///   - inset: Where the box starts.
     ///   - right: Room kept clear at the right end.
     init(
@@ -236,7 +236,7 @@ package final class NoteEditorView: Surface, NSTextViewDelegate {
         let font = DesignTokens.Text.hint.nsFont
         let rich = RichText()
         if let agent {
-            let reader = commit.map { "\(agent.name) in \($0.copy)" } ?? agent.name
+            let reader = commit.map { "\(agent.displayName) in \($0.copy)" } ?? agent.displayName
             rich.add("\(agent.mark) ", font, agent.markColor).add("\(reader) · ", font, Theme.Color.textMuted)
         }
         rich.add(lines, font, Theme.Color.textMuted)

@@ -1191,7 +1191,7 @@ enum SiteShotsScenario {
     private static func startMainAgent(project: ProjectStore, window: NSWindow, s: ScenarioContext) async throws
         -> PaneModel
     {
-        let newAgentTab = "New \(AgentKind.defaultAgent.name.capitalized) Tab"
+        let newAgentTab = "New \(AgentKind.claude.displayName) Tab"
         var agent: PaneModel?
         try await s.step("Choose File › \(newAgentTab)", within: .seconds(30)) {
             try s.user.choose("File", newAgentTab, in: window)
@@ -1465,7 +1465,7 @@ enum SiteShotsScenario {
         }
         var made: TabModel?
         try await s.step("Choose File › New Claude Tab in main", within: .seconds(30)) {
-            try s.user.choose("File", "New \(AgentKind.defaultAgent.name.capitalized) Tab", in: site.window)
+            try s.user.choose("File", "New \(AgentKind.claude.displayName) Tab", in: site.window)
         } expect: {
             let tab = try s.found(project.activeTab, "an active tab")
             try s.check(tab !== main && tab.agentPane != nil, "a new claude tab in main", got: "the same tab")
@@ -1936,7 +1936,7 @@ enum SiteShotsScenario {
         let health = try s.found(site.workspaces[.health], "health-endpoint")
         let tab = try s.found(project.tabState.tab(for: health), "the tab of health-endpoint")
         let pane = try s.found(tab.agentPane, "its claude")
-        try await s.step("Click Send to ✻ claude", within: .seconds(20)) {
+        try await s.step("Click Send to ✻ Claude", within: .seconds(20)) {
             let send = try s.ui.finishButton(in: window).main
             try s.check(send.title.hasPrefix("Send to"), "Send in the Changes panel", got: send.title)
             try s.user.press(send)

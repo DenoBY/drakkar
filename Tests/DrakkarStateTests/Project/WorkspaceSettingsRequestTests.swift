@@ -338,7 +338,7 @@ extension WorkspaceSettingsTests {
         let settings = project.settings.snapshot()
         #expect(settings.pending == nil && settings.setup == "make up" && settings.runsWithoutAsking)
         #expect(settings.asked?.commands.setup == "npm ci")
-        #expect(AgentRequestText.author(try asked(project).request.author, now: .now) == "claude")
+        #expect(AgentRequestText.author(try asked(project).request.author, now: .now) == "Claude")
     }
 
     // MARK: - Words
@@ -352,7 +352,7 @@ extension WorkspaceSettingsTests {
         var entry = ProjectPreferences(root: URL(filePath: "/p"))
         entry.ask([.setup: "npm ci"])
         let one = try #require(asked(entry))
-        #expect(one.text.title(by: .claude, of: one.names) == "claude wants to change a command · Setup")
+        #expect(one.text.title(by: .claude, of: one.names) == "Claude wants to change a command · Setup")
         #expect(
             one.text.head(hasRows: true)
                 == "The agent wants to change this command. It works as it is until you allow it:"
@@ -362,7 +362,7 @@ extension WorkspaceSettingsTests {
 
         entry.ask([.setup: nil, .teardown: nil])
         let two = try #require(asked(entry))
-        #expect(two.text.title(by: .claude, of: two.names) == "claude wants to remove commands · Setup and teardown")
+        #expect(two.text.title(by: .claude, of: two.names) == "Claude wants to remove commands · Setup and teardown")
         #expect(
             two.text.head(hasRows: true)
                 == "The agent wants to remove these commands. They work as they are until you allow them:"

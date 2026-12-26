@@ -85,7 +85,9 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         var create: ((AgentKind) -> Void)?
         newWorkspace = SplitChromeButton(
             "New workspace",
-            onMain: { create?(.defaultAgent) },
+            onMain: { [weak project] in
+                if let project { create?(project.mainAgent) }
+            },
             onMore: { showMenu?($0) }
         )
         super.init(frame: .zero)
@@ -164,7 +166,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         ownTitle.text = isGit && rootRow == nil ? "YOUR BRANCH" : "YOUR FOLDER"
         newWorkspace.main.toolTip = Keymap.tip(
             rootRow == nil
-                ? "\(AgentKind.defaultAgent.name.capitalized) in a new workspace from \(project.mainName)"
+                ? "\(project.mainAgent.displayName) in a new workspace from \(project.mainName)"
                     + (placeMachine(of: project).map { " on \($0.name)" } ?? "")
                 : "Choose the projects of a new workspace",
             command: "newWorkspace",

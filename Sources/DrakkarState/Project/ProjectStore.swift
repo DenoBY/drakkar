@@ -376,7 +376,7 @@ package final class ProjectStore: Identifiable {
     }
 
     /// The second line of a workspace row with the agent its words are about, for a line that names it:
-    /// `claude in backend · working`.
+    /// `Claude in backend · working`.
     package func noteNamingAgent(for workspace: WorkspaceModel) -> WorkspaceNote {
         noteNamingAgent(for: workspace, inRow: false)
     }

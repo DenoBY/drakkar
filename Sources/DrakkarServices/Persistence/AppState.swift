@@ -139,6 +139,7 @@ package struct ScratchTabRecord: Sendable, Hashable, Codable, Identifiable {
 /// A session of the Scratch agent and the folder it runs in.
 package struct ScratchSessionRecord: Sendable, Hashable, Codable {
     package var id: String
+    package var agent: AgentKind
     package var folder: URL
     /// The machine the session ran on, where it resumes; `nil` for this Mac.
     package var machine: HostID?
@@ -148,11 +149,28 @@ package struct ScratchSessionRecord: Sendable, Hashable, Codable {
     /// Added without a new version: an older Drakkar drops it.
     package var known: ScratchSessionTitle?
 
-    package init(id: String, folder: URL, machine: HostID? = nil, known: ScratchSessionTitle? = nil) {
+    package init(
+        id: String,
+        agent: AgentKind,
+        folder: URL,
+        machine: HostID? = nil,
+        known: ScratchSessionTitle? = nil
+    ) {
         self.id = id
+        self.agent = agent
         self.folder = folder
         self.machine = machine
         self.known = known
+    }
+
+    package init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decode(String.self, forKey: .id)
+        // swiftlint:disable:next default_agent_fallback - saved before the record had an agent
+        agent = try values.decodeIfPresent(AgentKind.self, forKey: .agent) ?? .impliedAgent
+        folder = try values.decode(URL.self, forKey: .folder)
+        machine = try values.decodeIfPresent(HostID.self, forKey: .machine)
+        known = try values.decodeIfPresent(ScratchSessionTitle.self, forKey: .known)
     }
 }
 

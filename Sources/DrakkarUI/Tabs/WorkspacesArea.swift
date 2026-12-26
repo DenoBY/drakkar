@@ -19,6 +19,7 @@ package final class WorkspacesArea: FlippedView {
     private var empty: EmptyStateView?
     /// The message of ``empty``: it names New tab's shortcut, which Settings › Keymap may change.
     private var emptyMessage = ""
+    private var emptyAgent: AgentKind?
     private var loop: ObservationLoop?
     private var shownTabID: UUID?
     /// Lights the drop zones of the shown panes while a pane header is dragged.
@@ -139,14 +140,16 @@ package final class WorkspacesArea: FlippedView {
         }
         let newTab = Keymap.keys(ofCommand: "newTab", in: project.windowApp?.settings.keymap ?? [:]).map { " or \($0)" }
         let message = "Open a tab with +\(newTab ?? ""), or click a workspace in the sidebar."
-        guard empty == nil || message != emptyMessage else { return }
+        let mainAgent = project.mainAgent
+        guard empty == nil || message != emptyMessage || mainAgent != emptyAgent else { return }
         empty?.removeFromSuperview()
         emptyMessage = message
+        emptyAgent = mainAgent
         let shell = ChromeButton("New shell tab", style: .secondary) { [weak project] in
             project?.tabState.newTab(.shell)
         }
-        let agent = ChromeButton("New \(AgentKind.defaultAgent.name) tab", style: .primary) { [weak project] in
-            project?.tabState.newTab(.defaultAgent)
+        let agent = ChromeButton("New \(mainAgent.displayName) tab", style: .primary) { [weak project] in
+            project?.tabState.newTab(mainAgent)
         }
         // The empty state shows right after a project opens, under the pointer that opened it.
         [shell, agent].forEach { $0.ignoresRepeatClicks = true }

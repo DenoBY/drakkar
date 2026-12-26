@@ -1,3 +1,4 @@
+import DrakkarCore
 import DrakkarModel
 import DrakkarProtocol
 import DrakkarServices
@@ -8,6 +9,7 @@ import Observation
 /// setups a server runs itself.
 @MainActor
 protocol WorkspaceSetupsApp: AnyObject {
+    var settings: Settings { get }
     /// What is kept about each project.
     var preferencesApp: any SavedPreferencesApp { get }
     /// The setups a server runs itself.
@@ -481,7 +483,7 @@ package final class WorkspaceSetups {
                 code: failure.code,
                 date: Date(),
                 output: failure.output,
-                agent: Self.nextAgent(of: workspace),
+                agent: nextAgent(of: workspace),
                 agentRuns: true
             )
             let stopped = if case .cancelled = outcome { true } else { false }
@@ -491,7 +493,7 @@ package final class WorkspaceSetups {
         if case .needsApproval(let command, let commands, let origin) = outcome, asksApproval {
             let waiter = SetupWaiter(
                 workspace: path,
-                agent: Self.nextAgent(of: workspace),
+                agent: nextAgent(of: workspace),
                 startsAgent: false,
                 runs: .fullSetup
             )

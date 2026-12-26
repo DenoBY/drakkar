@@ -62,13 +62,13 @@ enum WorkspaceScenario {
         ).adding(Scenarios.tabs, Scenarios.newWorkspace, Scenarios.deleteWorkspace),
         summary:
             "Open a repository: this Mac online; + lists it in OPEN PROJECTS, a search shows Esc clear, Esc "
-            + "clears it and Esc again closes; New claude tab runs the stand-in claude, branch main; New workspace "
+            + "clears it and Esc again closes; New Claude tab runs the stand-in claude, branch main; New workspace "
             + "fix-login from the form, ↵ in its name field: Set up workspaces for shop? answered Nothing to set up; worktree, branch, "
             + "row, tab; the lit row, no tooltip; an agent's workspace listed in WORKSPACES; claude deletes another "
             + "with delete_workspace, refused while its agent starts; claude in fix-login leaves tail | ugrep running; "
             + "Delete asks nothing for it, ↵ does not confirm, ⌘↵ stops it, moves fix-login to the trash, closes "
             + "claude's tab and ends claude; Undo in the notice opens the tab again with claude stopped; the next ⌘N "
-            + "does not ask; its workspace's row without its tab offers Resume claude first, which resumes the "
+            + "does not ask; its workspace's row without its tab offers Resume Claude first, which resumes the "
             + "folder's past session"
     ) { s in
         let repo = try await s.prepare("Make the repository shop on main") {
@@ -90,8 +90,8 @@ enum WorkspaceScenario {
         try await projectPicker(window: window, s: s)
 
         var claude: PaneModel?
-        try await s.step("Click New claude tab") {
-            try s.user.press(try s.ui.button("New claude tab", in: window))
+        try await s.step("Click New Claude tab") {
+            try s.user.press(try s.ui.button("New Claude tab", in: window))
         } expect: {
             let pane = try s.runningClaude(in: project)
             try s.requireTyping(into: pane, in: window)
@@ -278,8 +278,8 @@ enum WorkspaceScenario {
             try s.check(front, "your branch still in front", got: "another tab")
             let row = try s.ui.workspaceRow(agentMade, in: window)
             let texts = UIProbe.subtree(row).compactMap { ($0 as? NSTextField)?.stringValue }
-            // Who made a workspace is not shown: no "by claude", and the note has no agent's name.
-            let namesAgent = texts.contains { $0.contains("by claude") || $0.hasPrefix("claude · ") }
+            // Who made a workspace is not shown: no "by Claude", and the note has no agent's name.
+            let namesAgent = texts.contains { $0.contains("by Claude") || $0.hasPrefix("Claude · ") }
             try s.check(!namesAgent, "no agent's name on the row", got: texts.joined(separator: ", "))
             // Listed in WORKSPACES like fix-login, not under YOUR BRANCH.
             let title = try s.found(sectionTitle("WORKSPACES", in: window, s: s), "the WORKSPACES title")
@@ -442,13 +442,13 @@ enum WorkspaceScenario {
             let titles = s.ui.menuItems(in: window).compactMap { $0.accessibilityLabel() }
             try ScenarioCheckFailure.requireEqual(
                 titles,
-                ["Resume claude", "New claude tab", "New shell tab"],
+                ["Resume Claude", "New Claude tab", "New shell tab"],
                 "the items of the row's menu"
             )
         }
         await s.shot("row-menu-resume", of: window)
-        try await s.step("Click Resume claude", within: .seconds(30)) {
-            try s.user.press(try s.ui.menuItem("Resume claude", in: window))
+        try await s.step("Click Resume Claude", within: .seconds(30)) {
+            try s.user.press(try s.ui.menuItem("Resume Claude", in: window))
         } expect: {
             let tab = try s.found(project.tabState.tab(for: workspace), "a tab of \(workspace.name)")
             try s.check(project.activeTab === tab, "its tab in front", got: "another tab")
@@ -639,8 +639,8 @@ enum WorkspaceScenario {
             try s.check(asked || gone, "the Forget dialog or the row gone", got: "the row, no dialog")
         }
         if let dialog = s.ui.dialog("Forget", in: window) {
-            try await s.step("Click Stop claude") {
-                try s.user.press(try s.ui.button("Stop claude", in: window, inside: dialog))
+            try await s.step("Click Stop Claude") {
+                try s.user.press(try s.ui.button("Stop Claude", in: window, inside: dialog))
             } expect: {
                 try s.check(s.ui.dialog("Forget", in: window) == nil, "the dialog closed", got: "still open")
             }

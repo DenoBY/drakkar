@@ -3,6 +3,12 @@ import DrakkarCore
 import DrakkarModel
 import SwiftUI
 
+extension AgentKind {
+    package var menuTitle: String { isAgent ? displayName : name.capitalized }
+
+    package var newTabTitle: String { "New \(menuTitle) Tab" }
+}
+
 /// Agents' marks drawn as shapes, such as claude's starburst in place of its text mark `✻`.
 ///
 /// `AgentKind.mark` stays text for words that leave the interface; labels draw it with
@@ -43,7 +49,7 @@ package enum AgentMark {
             context.fillPath()
             return true
         }
-        image.accessibilityDescription = kind.name.capitalized
+        image.accessibilityDescription = kind.displayName
         images[key] = image
         return image
     }
@@ -87,11 +93,11 @@ package enum AgentMark {
     }
 
     /// `text` as VoiceOver says it: the drawn marks and the spaces after them left out, as in
-    /// `Ask claude to fix`; a mark alone is its agent's name.
+    /// `Ask Claude to fix`; a mark alone is its agent's name.
     package static func spoken(_ text: String) -> String {
         var spoken = text
         for kind in drawn {
-            if text == kind.mark { return kind.name.capitalized }
+            if text == kind.mark { return kind.displayName }
             spoken = spoken.replacing(kind.mark + " ", with: "").replacing(kind.mark, with: "")
         }
         return spoken
@@ -237,7 +243,7 @@ extension Text {
             return Text(kind.mark).foregroundStyle(kind.markColor.color)
         }
         return Text(Image(nsImage: image)).baselineOffset(attachment.bounds.minY)
-            .accessibilityLabel(kind.name.capitalized)
+            .accessibilityLabel(kind.displayName)
     }
 
     /// `text` with each drawn agent mark in it, such as claude's `✻`, as its image sitting on the capitals of `font`:

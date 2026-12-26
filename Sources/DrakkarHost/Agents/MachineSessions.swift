@@ -103,7 +103,7 @@ struct MachineSessions: SessionStore {
     }
 
     private static func noStore(of agent: AgentKind, for file: URL) -> SessionStoreError {
-        .readFailed(path: file.path(percentEncoded: false), reason: "This machine runs no \(agent.name).")
+        .readFailed(path: file.path(percentEncoded: false), reason: "This machine runs no \(agent.displayName).")
     }
 
     /// Nothing comes before every stream told its first value: a list without one agent's sessions would look as if

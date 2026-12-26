@@ -73,7 +73,7 @@ package final class ConflictBanner: Surface {
     private let star = TextLabel("", style: DesignTokens.Text.body, color: Theme.Color.accent)
     private let message = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textPrimary)
     private let show = ChromeButton("Show difference", style: .secondary)
-    private let take = ChromeButton("Take \(AgentKind.defaultAgent.name)'s", style: .secondary)
+    private let take = ChromeButton("Take the disk version", style: .secondary)
     private let keep = ChromeButton("Keep mine", style: .secondary)
     private let close = ChromeButton("Close tab", style: .secondary)
     private var conflict: ExternalChange?
@@ -116,7 +116,7 @@ package final class ConflictBanner: Surface {
         take.isHidden = gone
         close.isHidden = !gone
         keep.isHidden = !conflict.canKeepMine
-        take.title = conflict.agent.map { "Take \($0.name)'s" } ?? "Take the disk version"
+        take.title = conflict.agent.map { "Take \($0.displayName)'s" } ?? "Take the disk version"
         star.isHidden = conflict.agent == nil
         if let agent = conflict.agent {
             star.showMark(of: agent)
@@ -133,12 +133,12 @@ package final class ConflictBanner: Surface {
         switch conflict.kind {
         case .changed:
             if let agent = conflict.agent {
-                return "\(agent.name) changed this file \(ago), while you were editing it."
+                return "\(agent.displayName) changed this file \(ago), while you were editing it."
             }
             return "This file changed on disk \(ago), while you were editing it."
         case .deleted:
             if let agent = conflict.agent {
-                return "\(agent.name) deleted or moved this file \(ago). Your text is only in this tab."
+                return "\(agent.displayName) deleted or moved this file \(ago). Your text is only in this tab."
             }
             return "This file was deleted or moved \(ago). Your text is only in this tab."
         case .unreadable(let reason):

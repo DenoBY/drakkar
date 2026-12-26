@@ -61,7 +61,7 @@ enum WorkspaceWaitScenario {
             + "cart's last message, the wake turns it working with no ring, and the end of that turn is done with a "
             + "ring; next turn the user's question to the waiting creator is answered with Finished while it still "
             + "says waiting · 1 workspace; Close tab "
-            + "on the waiting creator asks: claude is waiting for 1 workspace (cart), Reports of its workspaces "
+            + "on the waiting creator asks: Claude is waiting for 1 workspace (cart), Reports of its workspaces "
             + "still reach it; Cancel; cart's claude fails (StopFailure) — the creator says error with a ring and no "
             + "notice of its own; its next Stop hook wakes it at once with Workspace cart ended in error, and "
             + "workspace_status shows the report as result; cart's claude ends its next turn while check.sh runs in "
@@ -650,11 +650,11 @@ enum WorkspaceWaitScenario {
                 [AgentStateNotice.Kind.finished],
                 "the notices of the creator"
             )
-            _ = try s.notice("claude finished", saying: title, in: window)
+            _ = try s.notice("Claude finished", saying: title, in: window)
         }
         await s.shot("answer-while-waiting", of: window)
         try await s.step("Click × on the notice") {
-            try s.user.press(try s.noticeCloseButton(of: try s.notice("claude finished", saying: title, in: window)))
+            try s.user.press(try s.noticeCloseButton(of: try s.notice("Claude finished", saying: title, in: window)))
         } expect: {
             let own = s.app.store.notices.filter { $0.tabID == tab.id }
             try s.check(own.isEmpty, "no notice of the creator", got: "\(own.map(\.body))")
@@ -676,7 +676,7 @@ enum WorkspaceWaitScenario {
             try s.user.press(try s.ui.menuItem("Close tab", in: window))
         } expect: {
             let dialog = try s.ui.requireDialog("Close", in: window)
-            _ = try s.ui.label("claude is waiting for 1 workspace", in: window, inside: dialog)
+            _ = try s.ui.label("Claude is waiting for 1 workspace", in: window, inside: dialog)
             _ = try s.ui.label("(cart)", in: window, inside: dialog)
             let hint = UIProbe.subtree(dialog).compactMap { $0 as? NSTextField }.first {
                 $0.stringValue.hasSuffix("Reports of its workspaces still reach it.")

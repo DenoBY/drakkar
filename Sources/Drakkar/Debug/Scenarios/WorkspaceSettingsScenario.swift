@@ -92,7 +92,7 @@ enum WorkspaceSettingsScenario {
             + "save_workspace_settings shows a notice, Show has the box with Allow, Allow makes it the setup; "
             + "claude reads workspace_settings and reruns it with run_workspace_setup; "
             + ".drakkar/workspace/serve.sh is a grey scripts row kept out of git, Project asks Move settings to the project?, "
-            + "Only me keeps it out again; CLAUDE.md and .claude/ git ignores show sync with claude, docs/ "
+            + "Only me keeps it out again; CLAUDE.md and .claude/ git ignores show sync with Claude, docs/ "
             + "switched to sync stays so in project-preferences.json, × on CLAUDE.md and Done remember it removed, "
             + "SUGGESTED "
             + "in Add file or folder brings it back as sync, its Choose file or folder… opens in shop; "
@@ -472,7 +472,7 @@ enum WorkspaceSettingsScenario {
 
         try await s.step("Look at the window") {
         } expect: {
-            let notice = try s.notice("claude wants to add a command · Setup", in: window)
+            let notice = try s.notice("Claude wants to add a command · Setup", in: window)
             _ = try s.ui.button("Show", in: window, inside: notice)
             _ = try s.ui.button("Decline", in: window, inside: notice)
             let asked = try s.found(project.settings.snapshot().asked, "a request waiting for Allow")
@@ -803,7 +803,7 @@ enum WorkspaceSettingsScenario {
     /// The sheet's Ask ✻ claude button (``isAskClaude(_:)``).
     static func askClaude(in window: NSWindow, s: ScenarioContext) throws(ScenarioCheckFailure) -> AccessibleElement {
         guard let ask = s.ui.accessibleElements(in: window).first(where: isAskClaude) else {
-            throw ScenarioCheckFailure(expected: "an “Ask ✻ claude” button", actual: s.ui.buttonSummary(in: window))
+            throw ScenarioCheckFailure(expected: "an “Ask ✻ Claude” button", actual: s.ui.buttonSummary(in: window))
         }
         return ask
     }

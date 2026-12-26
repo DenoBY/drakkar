@@ -51,7 +51,7 @@ extension WorkspaceSettingsScenario {
             _ = try s.ui.accessibleButton("Reload", in: window)
             _ = try s.ui.accessibleButton("Cancel", in: window)
             let asks = s.ui.accessibleElements(in: window).filter(isAskClaude)
-            try s.check(asks.isEmpty, "no Ask claude", got: asks.map(\.name).joined(separator: " | "))
+            try s.check(asks.isEmpty, "no Ask Claude", got: asks.map(\.name).joined(separator: " | "))
             // The fields can't change now: the edit stays in view as text.
             let shown = s.ui.accessibleElements(in: window).map(\.name).filter { $0.contains(typed) }
             try s.check(!shown.isEmpty, "the edit still in view", got: "gone")
@@ -92,7 +92,7 @@ extension WorkspaceSettingsScenario {
         }
     }
 
-    /// True for the sheet's `Ask ✻ claude to set up…` button, which reads `Ask claude to set up…`: the right rail's
+    /// True for the sheet's `Ask ✻ Claude to set up…` button, which reads `Ask Claude to set up…`: the right rail's
     /// Ask button reads `Ask` alone.
     static func isAskClaude(_ element: AccessibleElement) -> Bool {
         element.role == .button && element.name.hasPrefix("Ask ") && element.name.contains(" to set up")

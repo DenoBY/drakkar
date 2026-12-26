@@ -47,13 +47,10 @@ final class SetupStrip: Surface {
     private let close = ChromeButton(icon: .close, style: .toolbar)
     private let showOutput = ChromeButton("Show output", style: .plain)
     private let edit = ChromeButton("Edit settings…", style: .plain)
-    private let startAnyway = ChromeButton("Start \(AgentKind.defaultAgent.name) anyway", style: .secondary)
+    private let startAnyway = ChromeButton("", style: .secondary)
     private let runAgain = ChromeButton("Run again", style: .primary)
-    private let askAgent = ChromeButton("Ask \(AgentKind.defaultAgent.name) to set up", style: .link)
-    private let askToFix = ChromeButton(
-        "Ask \(AgentKind.defaultAgent.mark) \(AgentKind.defaultAgent.name) to fix",
-        style: .secondary
-    )
+    private let askAgent = ChromeButton("", style: .link)
+    private let askToFix = ChromeButton("", style: .secondary)
     private let dontShow = ChromeButton("Don't show again", style: .link)
     private var status: WorkspaceSetupStatus?
 
@@ -86,8 +83,11 @@ final class SetupStrip: Surface {
         fatalError("init(coder:) is not supported")
     }
 
-    func show(_ status: WorkspaceSetupStatus) {
+    /// Shows `status`; the Ask buttons name `mainAgent`, which they start, and the rest the agent of the setup.
+    func show(_ status: WorkspaceSetupStatus, mainAgent: AgentKind) {
         self.status = status
+        askAgent.title = "Ask \(mainAgent.displayName) to set up"
+        askToFix.title = "Ask \(mainAgent.mark) \(mainAgent.displayName) to fix"
         let isWarning = status == .sharedDatabase
         title.use(isWarning ? DesignTokens.Text.small : DesignTokens.Text.bodyStrong)
         title.color = isWarning ? Theme.Color.textBody : Theme.Color.textPrimary
@@ -154,7 +154,8 @@ final class SetupStrip: Surface {
             failure.isRunning
             ? "running again…"
             : failure.agentRuns
-                ? "\(AgentKind.defaultAgent.name) runs without it." : "\(AgentKind.defaultAgent.name) was not started."
+                ? "\(failure.agent.displayName) runs without it." : "\(failure.agent.displayName) was not started."
+        startAnyway.title = "Start \(failure.agent.displayName) anyway"
         startAnyway.isHidden = failure.agentRuns
         askToFix.isHidden = stopped
         [runAgain, startAnyway, showOutput, askToFix].forEach { $0.isEnabled = !failure.isRunning }

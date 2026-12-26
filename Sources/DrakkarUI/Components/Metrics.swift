@@ -40,7 +40,7 @@ package enum Metrics {
     }
     /// Top of a side panel's content: its first row, `size-panel-header` tall, on the tab strip's line.
     package static var panelContentTop: CGFloat { tabStripLineTop(height: DesignTokens.Size.panelHeader) }
-    /// Height of a pane header (`✻ claude  path  ● status`).
+    /// Height of a pane header (`✻ Claude  path  ● status`).
     package static let paneHeaderHeight: CGFloat = DesignTokens.Size.paneHeader
     /// Height of the status bar at the bottom of the window.
     package static let statusBarHeight: CGFloat = DesignTokens.Size.statusBar

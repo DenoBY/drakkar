@@ -54,6 +54,8 @@ package struct AutomationFolderEdits {
             id: UUID(),
             name: automations.newAutomationName,
             schedule: .manual,
+            // Its model is one of Claude's, so the main agent does not take it over.
+            agent: .impliedAgent,
             model: AgentModelChoice.sonnet.rawValue
         )
         return try await automations.create(automation, prompt: "What should the agent do on each run?", on: machine)

@@ -44,7 +44,7 @@ package final class NewWorkspaceForm {
     package let suggestedName: String
     package let refs: [BranchRef]
     package let branchTypes: [String]
-    package var agent: AgentKind = .defaultAgent
+    package var agent: AgentKind
     package var base: String
     package private(set) var branchType: String?
     package private(set) var name = ""
@@ -67,11 +67,11 @@ package final class NewWorkspaceForm {
         self.suggestedName = suggestedName
         self.refs = refs
         self.machines = machines
+        agent = request?.agent ?? project.mainAgent
         base = project.mainFolderBranch ?? "HEAD"
         branchTypes = project.newBranchTypes
         branchType = project.creations.firstBranchType(of: project.newBranchTypes)
         guard let request else { return }
-        agent = request.agent
         if let requested = request.base { base = requested }
         branchType = request.branchType
         name = request.branchName ?? ""
@@ -157,7 +157,7 @@ package final class NewWorkspaceForm {
             let start = Run(text: "Starts at the last commit of \(base). ")
             let count = project.uncommittedInMainFolder
             guard count > 0 else { return [start] }
-            let opener = "\(AgentKind.defaultAgent.mark) \(AgentKind.defaultAgent.name.capitalized)"
+            let opener = "\(project.mainAgent.mark) \(project.mainAgent.displayName)"
             return [
                 start,
                 Run(

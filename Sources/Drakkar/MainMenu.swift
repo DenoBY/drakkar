@@ -1,4 +1,5 @@
 import AppKit
+import DrakkarCore
 import DrakkarModel
 import DrakkarTerminal
 import DrakkarUI
@@ -54,10 +55,7 @@ enum MainMenu {
             [
                 item("New Tab…", #selector(ProjectWindowController.newTab(_:))),
                 item("New Shell Tab", #selector(ProjectWindowController.newShellTab(_:))),
-                item(
-                    "New \(AgentKind.defaultAgent.name.capitalized) Tab",
-                    #selector(ProjectWindowController.newAgentTab(_:))
-                ),
+                item(Settings().mainAgent.newTabTitle, #selector(ProjectWindowController.newAgentTab(_:))),
                 item("Reopen Closed Tab", #selector(ProjectWindowController.reopenClosedTab(_:))),
                 .separator(),
                 item("New Workspace", #selector(ProjectWindowController.newWorkspace(_:))),

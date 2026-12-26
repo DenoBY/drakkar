@@ -47,7 +47,7 @@ struct WorkspacesCreatedNoticeTests {
         let notice = try #require(harness.store.notices.first)
         #expect(notice.kind == .workspacesCreated)
         #expect(notice.tabID == tab.id)
-        #expect(notice.body == "claude created 3 workspaces · form, api, docs")
+        #expect(notice.body == "Claude created 3 workspaces · form, api, docs")
         harness.store.openNotice(notice)
         #expect(project.activeTabID == tab.id)
     }

@@ -9,7 +9,7 @@ import Foundation
 
 /// A claude tab on a server's place keeps its terminal while another project of the window is in front.
 ///
-/// After Connect a server, sundial has a place on it and shares a window with harbor. New claude tab of the server's
+/// After Connect a server, sundial has a place on it and shares a window with harbor. New Claude tab of the server's
 /// main row starts the agent there, and a click on harbor's project tab hides it at once, before it drew; harbor opens
 /// a shell tab meanwhile. Back on sundial, the agent's terminal is in the window with what the agent printed, at the
 /// pane's size, and answers what is typed. Its turn that ends while its tab is in front leaves no unseen ring on the
@@ -25,7 +25,7 @@ enum ServerTabSwitchScenario {
             "Sources/DrakkarState/App/AppWindows.swift",
         ),
         summary:
-            "A claude tab on a Docker server's place, hidden right after New claude tab by a click on another "
+            "A claude tab on a Docker server's place, hidden right after New Claude tab by a click on another "
             + "project's tab, where a shell tab opens: back on it, its terminal shows what the agent printed, at the "
             + "pane's size, and answers what is typed; its turn ending in front leaves no unseen ring on the row of "
             + "main on the server, one ending behind harbor rings sundial's project tab until sundial is shown",
@@ -79,7 +79,7 @@ enum ServerTabSwitchScenario {
         } expect: {
             _ = try ServerPlaceScenario.mainRow(on: server.name, in: window)
         }
-        let newAgent = "New \(AgentKind.defaultAgent.name) tab"
+        let newAgent = "New \(AgentKind.claude.displayName) tab"
         try await s.step("Click main on \(server.name)") {
             try ServerPlaceScenario.clickMain(on: server.name, in: window, s: s)
         } expect: {

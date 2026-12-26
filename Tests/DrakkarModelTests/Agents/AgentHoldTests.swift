@@ -8,7 +8,7 @@ struct AgentHoldTests {
 
     private func event(_ kind: AgentEvent.Kind, at seconds: Double = 0) -> AgentEvent {
         AgentEvent(
-            agent: .defaultAgent,
+            agent: .impliedAgent,
             paneID: "p1",
             sessionID: "s1",
             receivedAt: now.addingTimeInterval(seconds),

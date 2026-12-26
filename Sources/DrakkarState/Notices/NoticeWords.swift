@@ -34,7 +34,7 @@ package struct NoticeWords: Sendable, Hashable {
 extension NoticeSource {
     package var changesAgent: AgentKind {
         // swiftlint:disable:next default_agent_fallback - the source names no agent
-        agent ?? .defaultAgent
+        agent ?? .impliedAgent
     }
 }
 
@@ -90,7 +90,7 @@ extension NoticeContent {
     }
 
     private static func words(of state: AgentStateNotice) -> NoticeWords {
-        let name = state.agent.name
+        let name = state.agent.displayName
         // The body is `Failed · server error`, `Usage limit · resets at 20:20`, `claude created 3 workspaces · a, b`:
         // the title says its first part in the notice's own words, the text the rest.
         let parts = state.body.split(separator: " · ", maxSplits: 1).map(String.init)
@@ -126,7 +126,7 @@ extension NoticeContent {
         switch kind {
         case .lost(let agent):
             return NoticeWords(
-                "Drakkar lost touch with \(agent?.name ?? "agents")",
+                "Drakkar lost touch with \(agent?.displayName ?? "agents")",
                 "The hook server stopped; statuses pause."
             )
         case .listeningAgain:
@@ -137,7 +137,7 @@ extension NoticeContent {
         case .toolsUnreachable(let agent, let version):
             let program = version.map { "\(agent.productName) \($0)" } ?? "This \(agent.productName)"
             return NoticeWords(
-                "\(agent.name) can’t use Drakkar’s tools",
+                "\(agent.displayName) can’t use Drakkar’s tools",
                 "\(program) stopped filling in Drakkar’s settings for its tools. "
                     + "Agents can’t create or merge workspaces until Drakkar is updated."
             )
@@ -193,6 +193,6 @@ extension NoticeContent {
                 }
             return member.count > 1 ? "\(words) ×\(member.count)" : words
         }
-        return NoticeWords("\(agent.name) made changes", kinds.joined(separator: " · "))
+        return NoticeWords("\(agent.displayName) made changes", kinds.joined(separator: " · "))
     }
 }

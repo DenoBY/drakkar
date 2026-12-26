@@ -8,8 +8,8 @@ import DrakkarUI
 import Foundation
 
 extension ScratchScenario {
-    private static let didNotStart = "claude didn't start"
-    private static let exitedTitle = "claude exited"
+    private static let didNotStart = "Claude didn't start"
+    private static let exitedTitle = "Claude exited"
 
     /// `/exit` after the agent started: quiet, its last screen over the strip.
     ///
@@ -184,7 +184,7 @@ extension ScratchScenario {
             try run.pickNewTab("1")
         } expect: {
             let content = try run.content()
-            _ = try s.ui.label("claude not found", in: window, inside: content)
+            _ = try s.ui.label("Claude not found", in: window, inside: content)
             _ = try s.ui.button("Open Settings › Agents", in: window, inside: content)
             _ = try s.ui.button("How to install", in: window, inside: content)
             try run.requireStatus("not found", .error)
@@ -192,7 +192,7 @@ extension ScratchScenario {
         }
         await s.shot("not-found", of: window)
         try await run.requireWholeAtSmallest(
-            ["Choose claude…", "How to install", "Open Settings › Agents"],
+            ["Choose Claude…", "How to install", "Open Settings › Agents"],
             shot: "not-found-at-smallest"
         )
 
@@ -233,7 +233,7 @@ extension ScratchScenario {
             let fresh = try run.agent()
             try run.requireOpen()
             try s.requireTyping(into: fresh, in: window)
-            try s.check(s.ui.labels("claude not found", in: window).isEmpty, "the message gone", got: "still there")
+            try s.check(s.ui.labels("Claude not found", in: window).isEmpty, "the message gone", got: "still there")
         }
     }
 
@@ -300,7 +300,7 @@ extension ScratchRun {
             s.user.type("/exit\n", in: scratchWindow)
         } expect: {
             let content = try content()
-            _ = try s.ui.label("claude exited", in: scratchWindow, inside: content)
+            _ = try s.ui.label("Claude exited", in: scratchWindow, inside: content)
             _ = try s.ui.button(ScratchStore.newSessionTitle, in: scratchWindow, inside: content)
             _ = try s.ui.button("Resume", in: scratchWindow, inside: content)
             try ScenarioCheckFailure.requireEqual(scratch.activeTab?.screen, .ended, "what the window shows")
@@ -336,7 +336,7 @@ extension ScratchRun {
         let fresh = try agent()
         try s.check(fresh !== old, "a new agent", got: "the same")
         try s.requireTyping(into: fresh, in: scratchWindow)
-        try s.check(s.ui.labels("claude exited", in: scratchWindow).isEmpty, "the strip gone", got: "still there")
+        try s.check(s.ui.labels("Claude exited", in: scratchWindow).isEmpty, "the strip gone", got: "still there")
         return fresh
     }
 }

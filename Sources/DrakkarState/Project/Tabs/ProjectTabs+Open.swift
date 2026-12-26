@@ -86,8 +86,8 @@ extension ProjectTabs {
             activate(tab)
             return
         }
-        // swiftlint:disable:next default_agent_fallback - no agent ran in it yet
-        let agent = workspace.lastRan ?? workspace.stoppedAgent ?? .defaultAgent
+        let own = workspace.ownProgram
+        let agent = own ?? mainAgent
         workspace.markStopped(nil)
         guard agent.isAgent else {
             addTab(in: workspace.path, kind: .shell, start: nil)
@@ -100,7 +100,8 @@ extension ProjectTabs {
         let tab = addTab(in: workspace.path, kind: agent, start: nil)
         Task { [weak self] in
             guard let self, let pane = tab.orderedPanes.first else { return }
-            let session = await self.programs.latestSession(in: workspace.path, of: agent)
+            let session = await self.programs.latestSession(in: workspace.path, of: own)
+            if let session { pane.kind = session.agent }
             let start = session.map { AgentStart.resume(sessionID: $0.id) } ?? .new()
             self.programs.launch(pane, start: start)
         }
@@ -290,13 +291,13 @@ extension ProjectTabs {
         return path == model.main.path || model.workspaces.contains(where: { $0.path == path }) ? path : nil
     }
 
-    /// Opens a new tab of the default agent in the main checkout that starts with `prompt` already sent.
+    /// Opens a new tab of the main agent in the main checkout that starts with `prompt` already sent.
     ///
     /// - Returns: The pane of the new tab.
     @discardableResult
     package func startSetupAssistant(prompt: String) -> PaneModel {
         viewState.mode = .workspaces
-        let tab = addTab(in: model.main.path, kind: .defaultAgent, start: .request(prompt: prompt))
+        let tab = addTab(in: model.main.path, kind: mainAgent, start: .request(prompt: prompt))
         tab.rename("workspace setup")
         // `addTab` always puts one pane in the new tab.
         return tab.orderedPanes[0]

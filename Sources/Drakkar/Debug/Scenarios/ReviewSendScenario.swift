@@ -128,7 +128,7 @@ enum ReviewSendScenario {
         }
     }
 
-    private static let sendTitle = "Send to \(AgentKind.claude.mark) \(AgentKind.claude.name)"
+    private static let sendTitle = "Send to \(AgentKind.claude.mark) \(AgentKind.claude.displayName)"
 
     /// Clicks the line number of the changed line, types `text` in the note's editor and saves it.
     private static func writeNote(_ text: String, in window: NSWindow, s: ScenarioContext) async throws {
