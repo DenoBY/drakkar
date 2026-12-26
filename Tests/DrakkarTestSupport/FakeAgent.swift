@@ -40,6 +40,16 @@
             )
         }
 
+        package var permissionModes: [AgentPermissionMode] {
+            [
+                AgentPermissionMode(id: .manual, label: "Manual", explanation: "Asks first."),
+                AgentPermissionMode(id: Self.free, label: "Free", explanation: "Never asks.", isUnsafe: true),
+            ]
+        }
+        package static let free = AgentPermissionMode.ID(rawValue: "free")
+        package var models: [AgentModel] { [AgentModel(id: "fake-1", label: "Fake 1")] }
+        package var newAutomationModel: String? { nil }
+
         package func newSessionID() -> String? { nil }
 
         package func ownsVariable(_ name: String) -> Bool { name.hasPrefix("FAKE_") }

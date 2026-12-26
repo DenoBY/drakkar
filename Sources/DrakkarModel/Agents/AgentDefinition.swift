@@ -34,6 +34,9 @@ package protocol AgentDefinition: Sendable {
     var flowLoadCommands: any FlowLoadCommands { get }
     /// How soon the agent follows up its own events.
     var timings: AgentTimings { get }
+    var permissionModes: [AgentPermissionMode] { get }
+    var models: [AgentModel] { get }
+    var newAutomationModel: String? { get }
     /// The command the agent puts in Drakkar's shells, whose runs report to their pane; `nil` for none.
     var shellCommand: ShellCommand? { get }
     /// The agent's own tool that messages another running session of it by name; `nil` for none.

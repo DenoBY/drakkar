@@ -44,7 +44,7 @@ struct ClaudeLauncherTests {
             let place = AgentLaunchPlace(
                 directory: directory,
                 pluginFolders: [URL(filePath: "/Users/dev/plugins/")],
-                profile: .clean(permissionMode: .acceptEdits)
+                profile: .clean(permissionMode: ClaudePermissionMode.acceptEdits.id)
             )
             let arguments = try launcher.launch(start, program: claude, agentID: "p", in: place).arguments
             #expect(!arguments.contains("--plugin-dir"))
@@ -217,13 +217,13 @@ struct ClaudeLauncherTests {
             cleanSettingsFile: URL(filePath: "/clean.json"),
             environment: [:]
         )
-        let expected: [(AgentPermissionMode, String)] = [
+        let expected: [(ClaudePermissionMode, String)] = [
             (.manual, "default"), (.acceptEdits, "acceptEdits"), (.auto, "auto"), (.dontAsk, "dontAsk"),
             (.plan, "plan"), (.bypassPermissions, "bypassPermissions"),
         ]
-        #expect(expected.count == AgentPermissionMode.allCases.count)
+        #expect(expected.count == ClaudePermissionMode.allCases.count)
         for (mode, value) in expected {
-            let place = AgentLaunchPlace(directory: directory, profile: .clean(permissionMode: mode))
+            let place = AgentLaunchPlace(directory: directory, profile: .clean(permissionMode: mode.id))
             let arguments = try launcher.launch(.new(sessionID: sessionID), program: claude, agentID: "p", in: place)
                 .arguments
             let index = try #require(arguments.firstIndex(of: "--permission-mode"))

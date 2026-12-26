@@ -25,6 +25,14 @@ extension ClaudeAgent {
     package var sessionVariables: SessionVariables { Self.sessionVariables }
     package var flowDialect: (any FlowDialect)? { ClaudeFlowDialect() }
     package var timings: AgentTimings { .claude }
+    package var permissionModes: [AgentPermissionMode] { ClaudePermissionMode.allCases.map(\.mode) }
+    package var models: [AgentModel] {
+        [
+            AgentModel(id: "opus", label: "Opus"), AgentModel(id: "sonnet", label: "Sonnet"),
+            AgentModel(id: "haiku", label: "Haiku"),
+        ]
+    }
+    package var newAutomationModel: String? { "sonnet" }
     package var shellCommand: ShellCommand? { Self.shellCommand }
     package var sessionMessageTool: String? { "SendMessage" }
 

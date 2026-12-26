@@ -200,7 +200,9 @@ enum SettingsKey: String, CaseIterable {
                 .scratch,
                 nil,
                 "Permission mode",
-                words: AgentPermissionMode.allCases.flatMap { [$0.label, $0.explanation] } + [SettingsWords.unsafeMode]
+                words: AgentKind.defaultAgent.permissionModes.flatMap { [$0.label, $0.explanation] } + [
+                    SettingsWords.unsafeMode
+                ]
             )
         case .notifyNeedsYou: notice(.needsYou)
         case .notifyFinished: notice(.finished)

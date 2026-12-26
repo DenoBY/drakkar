@@ -23,7 +23,7 @@ extension ClaudeAgent {
             if let mcp = request.mcpConfig { tools += [ClaudeCommandLine.mcpConfigOption, mcp] }
         case .clean(let mode):
             folders = []
-            tools = [ClaudeCommandLine.permissionModeOption, ClaudeCommandLine.permissionModeArgument(mode)]
+            tools = [ClaudeCommandLine.permissionModeOption, ClaudePermissionMode(mode).argument]
             // On the command line: the clean settings file also serves sessions of automations, where a connection
             // may go by the name of Drakkar's server.
             if let mcp = request.mcpConfig {

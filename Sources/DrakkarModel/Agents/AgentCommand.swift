@@ -5,7 +5,7 @@ package enum AgentLaunchProfile: Sendable, Hashable {
     /// What reports its status to Drakkar and Drakkar's tools, which for this agent hold no workspaces, in
     /// `permissionMode`: no flows, no copies, no folders besides its own, and otherwise the agent runs as the user's
     /// own.
-    case clean(permissionMode: AgentPermissionMode)
+    case clean(permissionMode: AgentPermissionMode.ID)
     /// What a run of an automation had and what reports its status, in the agent's usual permission mode: the session
     /// goes on in a terminal, with the automation's model; `nil` for the agent's default.
     case automationSession(tools: [AgentHeadlessTool], files: AgentSessionFiles, model: String?)

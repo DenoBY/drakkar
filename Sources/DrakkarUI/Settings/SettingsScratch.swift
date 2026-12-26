@@ -9,35 +9,6 @@ private enum ScratchSettingsMetrics {
     static let warningTop: CGFloat = DesignTokens.Space.s3
 }
 
-extension AgentPermissionMode {
-    /// The mode's name in the list.
-    var label: String {
-        switch self {
-        case .manual: "Manual"
-        case .acceptEdits: "Accept edits"
-        case .auto: "Auto"
-        case .dontAsk: "Don't ask"
-        case .plan: "Plan"
-        case .bypassPermissions: "Bypass permissions"
-        }
-    }
-
-    /// What the mode does, under the list.
-    var explanation: String {
-        switch self {
-        case .manual: "Asks before edits and commands."
-        case .acceptEdits: "Edits files and runs common file commands without asking; asks before other commands."
-        case .auto: "A safety check reviews each action and blocks risky ones. Needs a supported model and plan."
-        case .dontAsk: "Never asks. Anything not already allowed is refused."
-        case .plan: "Reads and proposes changes; edits nothing until you approve."
-        case .bypassPermissions: "Skips prompts and safety checks. Use only in an isolated environment."
-        }
-    }
-
-    /// True for the mode that goes last in the list, behind a divider, and warns under it.
-    var isUnsafe: Bool { self == .bypassPermissions }
-}
-
 extension SettingsModel {
     /// The folder new Scratch sessions start in, `~/…` for one in the home folder.
     var scratchFolderText: String {
@@ -95,45 +66,56 @@ struct ScratchFolderControl: View {
 /// The permission mode's dropdown and what the mode does, as a warning for the unsafe one.
 struct ScratchModeControl: View {
     /// The modes in the order of the list, the unsafe one behind a divider, with its note.
-    static let options: [SettingsOption] = {
-        let safe = AgentPermissionMode.allCases.filter { !$0.isUnsafe }
-        return (safe + AgentPermissionMode.allCases.filter(\.isUnsafe)).map { mode in
+    static func options(_ modes: [AgentPermissionMode]) -> [SettingsOption] {
+        let safe = modes.filter { !$0.isUnsafe }
+        return (safe + modes.filter(\.isUnsafe)).map { mode in
             SettingsOption(
-                id: mode.rawValue,
+                id: mode.id.rawValue,
                 label: mode.label,
                 note: mode.isUnsafe ? SettingsWords.unsafeMode : nil,
                 noteColor: mode.isUnsafe ? Theme.Color.statusWaiting : nil,
                 isSeparated: mode == safe.last
             )
         }
-    }()
+    }
 
     var model: SettingsModel
     @Binding var isOpen: Bool
     @Environment(\.settingsFonts) private var fonts
 
-    private var mode: AgentPermissionMode { model.settings.scratch.permissionMode }
+    private var modes: [AgentPermissionMode] { AgentKind.defaultAgent.permissionModes }
+    private var selected: AgentPermissionMode.ID { model.settings.scratch.permissionMode }
+    private var mode: AgentPermissionMode? {
+        modes.first { $0.id == selected } ?? modes.first { $0.id == .manual }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: DesignTokens.Space.s6) {
-            SettingsSelect(options: Self.options, selected: mode.rawValue, isOpen: $isOpen) { id in
-                guard let picked = AgentPermissionMode(rawValue: id) else { return }
-                model.update { $0.scratch.permissionMode = picked }
+            SettingsSelect(
+                options: Self.options(modes),
+                selected: (mode?.id ?? selected).rawValue,
+                isOpen: $isOpen
+            ) { id in
+                model.update { $0.scratch.permissionMode = AgentPermissionMode.ID(rawValue: id) }
             }
             // The open list covers the hint under it.
             .zIndex(1)
-            HStack(alignment: .top, spacing: DesignTokens.Space.s6) {
-                if mode.isUnsafe {
-                    SettingsIcon(.warning)
-                        .icon(size: ScratchSettingsMetrics.warningIcon, color: Theme.Color.statusWaiting.color)
-                        .padding(.top, ScratchSettingsMetrics.warningTop)
-                }
-                Text(mode.explanation)
-                    .font(fonts.small)
-                    .foregroundStyle((mode.isUnsafe ? Theme.Color.statusWaiting : Theme.Color.textMuted).color)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .frame(maxWidth: SettingsMetrics.hintWidth, alignment: .leading)
+            if let mode { explanation(of: mode) }
         }
+    }
+
+    private func explanation(of mode: AgentPermissionMode) -> some View {
+        HStack(alignment: .top, spacing: DesignTokens.Space.s6) {
+            if mode.isUnsafe {
+                SettingsIcon(.warning)
+                    .icon(size: ScratchSettingsMetrics.warningIcon, color: Theme.Color.statusWaiting.color)
+                    .padding(.top, ScratchSettingsMetrics.warningTop)
+            }
+            Text(mode.explanation)
+                .font(fonts.small)
+                .foregroundStyle((mode.isUnsafe ? Theme.Color.statusWaiting : Theme.Color.textMuted).color)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: SettingsMetrics.hintWidth, alignment: .leading)
     }
 }

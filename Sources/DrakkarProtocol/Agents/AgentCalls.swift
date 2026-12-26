@@ -191,7 +191,7 @@ package enum AgentRunProfile: Codable, Hashable, Sendable {
     case regular
     /// What reports its status to Drakkar and Drakkar's tools, which for a pane outside every project hold no
     /// workspaces, in `permissionMode`: no flows and no folders besides its own, as Scratch's agent runs.
-    case clean(permissionMode: AgentPermissionMode)
+    case clean(permissionMode: AgentPermissionMode.ID)
     /// What the run of the Inbox item `item` had, as `Continue in terminal` goes on with its session in the
     /// automation's folder: its tools, its connections, its model and its project to read, without a sandbox; the
     /// host checks the item, the session and the automation first.

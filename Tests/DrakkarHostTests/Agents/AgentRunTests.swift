@@ -266,7 +266,7 @@ struct AgentRunTests {
             environment: [:],
             size: TerminalSize(cols: 100, rows: 30),
             placement: AgentPlacement(agentID: "pane-scratch", workspace: nil),
-            profile: .clean(permissionMode: .acceptEdits)
+            profile: .clean(permissionMode: ClaudePermissionMode.acceptEdits.id)
         )
         guard case .direct(let direct) = try await client.call(.agentRun, params) else {
             Issue.record("Not a direct launch")
@@ -355,7 +355,7 @@ struct AgentRunTests {
                 environment: [:],
                 size: TerminalSize(cols: 100, rows: 30),
                 placement: AgentPlacement(agentID: agentID, workspace: nil),
-                profile: .clean(permissionMode: .acceptEdits)
+                profile: .clean(permissionMode: ClaudePermissionMode.acceptEdits.id)
             )
         }
         let scratch = server.setup.folders.scratch
