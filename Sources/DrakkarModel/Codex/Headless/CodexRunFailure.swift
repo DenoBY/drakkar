@@ -10,14 +10,15 @@ package enum CodexRunFailure: String, Sendable, CaseIterable {
     case offline
     case sessionGone = "session_gone"
 
-    /// `nil` for a failure Codex's own words tell best, such as a usage limit.
-    package init?(_ words: String) {
+    /// `nil` for a failure Codex's own words tell best, such as a usage limit or what a provider of the user's own says.
+    package init?(_ words: String, hasOwnProvider: Bool = false) {
         let known: [(String, Self)] = [
             ("Not logged in", .notSignedIn), ("401 Unauthorized", .notSignedIn),
             ("Country, region, or territory not supported", .regionBlocked), ("403 Forbidden", .regionBlocked),
             ("waiting for network", .offline), ("no rollout found", .sessionGone),
         ]
-        guard let found = known.first(where: { words.contains($0.0) }) else { return nil }
+        guard let found = known.first(where: { words.contains($0.0) }), !hasOwnProvider || found.1 == .sessionGone
+        else { return nil }
         self = found.1
     }
 

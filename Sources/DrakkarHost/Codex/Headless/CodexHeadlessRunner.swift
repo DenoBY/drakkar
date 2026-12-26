@@ -76,21 +76,26 @@ package struct CodexHeadlessRunner: AgentHeadlessRunning, AgentAskRunning {
         let codex = CodexInstallation(program: program)
         let (copy, files) = try HeadlessAgentRuns.place(of: request)
         defer { try? FileManager.default.removeItem(atPath: files) }
+        let provider = try await provider(
+            of: CodexProgram(executable: URL(filePath: codex.program), environment: variables),
+            environment: request.environment,
+            files: files
+        )
+        var frame = CodexRunFrame.question(about: copy, by: codex, environment: variables)
+        frame.hiddenVariables += provider?.hiddenVariables ?? []
         var process = ProcessRequest(
             executable: codex.program,
-            arguments: try CodexHeadlessCommand.arguments(
-                session: request.session,
-                frame: CodexRunFrame.question(about: copy, by: codex, environment: variables)
-            ),
+            arguments: try CodexHeadlessCommand.arguments(session: request.session, frame: frame, provider: provider),
             currentDirectory: URL(filePath: copy, directoryHint: .isDirectory),
-            environment: variables,
+            environment: variables.merging(provider?.variables ?? [:]) { _, providers in providers },
             input: Data(request.question.utf8),
             terminationGrace: request.terminationGrace
         )
         process.inheritsEnvironment = false
         process.stopsProcessGroup = true
         process.stop = request.stop
-        try await runs.follow(process, reader: CodexRunReader(tellsReads: true), outputsStdout: false, emit: emit)
+        let reader = CodexRunReader(tellsReads: true, hasOwnProvider: provider?.hasOwnAddress == true)
+        try await runs.follow(process, reader: reader, outputsStdout: false, emit: emit)
     }
 
     private func run(_ request: AgentHeadlessRequest, emit: @Sendable (AgentHeadlessEvent) -> Void) async throws {
@@ -111,16 +116,16 @@ package struct CodexHeadlessRunner: AgentHeadlessRunning, AgentAskRunning {
         )
         variables.merge(files.variables) { _, own in own }
         variables.merge(Self.noPagers) { _, own in own }
+        let asked = CodexProgram(executable: URL(filePath: codex.program), environment: variables)
+        let provider = try await provider(of: asked, environment: request.environment, files: place.files)
         let frame = CodexRunFrame(
             readable: try CodexRunFrame.readable(by: codex, at: place, environment: variables),
             writable: [place.data, files.temporary],
             hidden: [Self.signIn(of: variables)],
             reachesNetwork: request.reachesNetwork,
-            hiddenVariables: Self.hiddenVariables(reachesNetwork: request.reachesNetwork) + files.headerVariables,
-            commandCheck: try await commandCheck(
-                of: request.tools,
-                on: CodexProgram(executable: URL(filePath: codex.program), environment: variables)
-            )
+            hiddenVariables: Self.hiddenVariables(reachesNetwork: request.reachesNetwork) + files.headerVariables
+                + (provider?.hiddenVariables ?? []),
+            commandCheck: try await commandCheck(of: request.tools, on: asked)
         )
         var process = ProcessRequest(
             executable: codex.program,
@@ -128,17 +133,56 @@ package struct CodexHeadlessRunner: AgentHeadlessRunning, AgentAskRunning {
                 for: request,
                 frame: frame,
                 servers: files.servers,
-                skills: CodexRunFiles.skills(ofAutomation: place.folder)
+                skills: CodexRunFiles.skills(ofAutomation: place.folder),
+                provider: provider
             ),
             currentDirectory: URL(filePath: place.folder, directoryHint: .isDirectory),
-            environment: variables,
+            environment: variables.merging(provider?.variables ?? [:]) { _, providers in providers },
             input: Data(request.prompt.utf8),
             timeout: request.timeout
         )
         process.inheritsEnvironment = false
         // The stdio servers go with it, whatever stops the run.
         process.stopsProcessGroup = true
-        try await runs.follow(process, reader: CodexRunReader(servers: request.mcpServers.map(\.name)), emit: emit)
+        let reader = CodexRunReader(
+            servers: request.mcpServers.map(\.name),
+            hasOwnProvider: provider?.hasOwnAddress == true
+        )
+        try await runs.follow(process, reader: reader, emit: emit)
+    }
+
+    private func provider(of codex: CodexProgram, environment: [String: String], files: String)
+        async throws(AgentHeadlessRefusal) -> CodexModelProvider?
+    {
+        guard let settings = try? StoredFile.read(Self.folders(of: codex.environment).config),
+            CodexUserConfig.mayChooseProvider(toml: settings.lossyUTF8)
+        else { return nil }
+        let answer: JSONValue
+        do throws(CodexQuestionError) {
+            answer = try await codex.answer(to: .config(in: "/"), with: runs.runner)
+        } catch {
+            throw Self.untoldProvider(ErrorText.of(error))
+        }
+        guard let config = answer["config"], !config.isNull else { throw Self.untoldProvider("") }
+        guard var provider = try CodexModelProvider(config: config, environment: environment) else { return nil }
+        if let text = provider.tokenScript {
+            let script = PathText.appending("provider-token", to: files)
+            do throws(AgentFileFailure) {
+                try AgentFileFailure.write(Data(text.utf8), to: URL(filePath: script), mode: 0o700)
+            } catch {
+                throw HeadlessAgentRuns.notWritten(error)
+            }
+            provider.takeToken(from: script)
+        }
+        return provider
+    }
+
+    private static func untoldProvider(_ reason: String) -> AgentHeadlessRefusal {
+        AgentHeadlessRefusal(
+            cause: .filesNotWritten,
+            description: "Codex did not tell which model provider your ~/.codex/config.toml chooses, so Drakkar can't "
+                + "send this to the right one. \(reason)"
+        )
     }
 
     private func commandCheck(of tools: [AgentHeadlessTool], on codex: CodexProgram)

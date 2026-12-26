@@ -25,8 +25,6 @@ package enum ConnectionProposal {
         + "value in Settings › Connections."
     /// The longest word before a reference, as in `Bearer ${KEY}`.
     private static let schemeLimit = 16
-    /// The shortest word that reads as a token by its look alone.
-    private static let tokenLength = 20
 
     /// Reads the arguments.
     ///
@@ -113,10 +111,12 @@ package enum ConnectionProposal {
     private static func argumentHoldingValue(in args: [String]) -> Int? {
         for (index, argument) in args.enumerated() {
             let parts = argument.split(separator: "=", maxSplits: 1).map(String.init)
-            if parts.count == 2, argument.hasPrefix("-"), namesSecret(parts[0]), isPlain(parts[1]) { return index }
-            if isPlain(argument), looksLikeToken(parts.last ?? argument) { return index }
+            if parts.count == 2, argument.hasPrefix("-"), SecretLook.isName(parts[0]), isPlain(parts[1]) {
+                return index
+            }
+            if isPlain(argument), SecretLook.isToken(parts.last ?? argument) { return index }
             let next = args.indices.contains(index + 1) ? args[index + 1] : nil
-            if argument.hasPrefix("-"), parts.count == 1, namesSecret(argument), let next, !next.hasPrefix("-"),
+            if argument.hasPrefix("-"), parts.count == 1, SecretLook.isName(argument), let next, !next.hasPrefix("-"),
                 isPlain(next)
             {
                 return index + 1
@@ -132,30 +132,18 @@ package enum ConnectionProposal {
         let address = parts.first ?? ""
         let authority = address.split(separator: "/", maxSplits: 1).first.map(String.init) ?? ""
         if authority.contains("@"), isPlain(authority) { return true }
-        if address.split(separator: "/").contains(where: { isPlain(String($0)) && looksLikeToken(String($0)) }) {
+        if address.split(separator: "/").contains(where: { isPlain(String($0)) && SecretLook.isToken(String($0)) }) {
             return true
         }
         guard parts.count == 2 else { return false }
         return parts[1].split(separator: "&").contains { item in
             let pair = item.split(separator: "=", maxSplits: 1).map(String.init)
             guard pair.count == 2, isPlain(pair[1]) else { return false }
-            return namesSecret(pair[0]) || looksLikeToken(pair[1])
+            return SecretLook.isName(pair[0]) || SecretLook.isToken(pair[1])
         }
     }
 
     private static func isPlain(_ text: String) -> Bool {
         SecretReference.names(in: text).isEmpty
-    }
-
-    private static func namesSecret(_ flag: String) -> Bool {
-        let name = flag.drop { $0 == "-" }.replacing("-", with: "_").uppercased()
-        return name == "KEY" || name == "AUTH" || SecretVariableName.matches(name)
-    }
-
-    /// True for a long word of letters and digits with no path or version in it.
-    private static func looksLikeToken(_ word: String) -> Bool {
-        guard word.count >= tokenLength else { return false }
-        let isWord = word.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || "-_+=".contains($0)) }
-        return isWord && word.contains(where: \.isLetter) && word.contains(where: \.isNumber)
     }
 }

@@ -10,6 +10,10 @@ package struct CodexUserConfig: Sendable, Hashable {
         projectDocuments = Self.strings(of: "project_doc_fallback_filenames", toml: toml)
     }
 
+    package static func mayChooseProvider(toml: String) -> Bool {
+        (["model_provider"] + CodexModelProvider.addressKeys).contains { toml.contains($0) }
+    }
+
     private static func strings(of key: String, toml: String) -> [String] {
         var lines = toml.split(separator: "\n", omittingEmptySubsequences: false)[...]
         while let line = lines.popFirst() {

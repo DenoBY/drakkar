@@ -15,6 +15,7 @@ package struct CodexRunReader: Sendable {
 
     private let servers: [String: String]
     private let tellsReads: Bool
+    private let hasOwnProvider: Bool
     private var pending = Data()
     private var sessionID: String?
     private var lastText: String?
@@ -25,9 +26,10 @@ package struct CodexRunReader: Sendable {
     private var refusals: [String] = []
     private var waits = 0
 
-    package init(servers: [String] = [], tellsReads: Bool = false) {
+    package init(servers: [String] = [], tellsReads: Bool = false, hasOwnProvider: Bool = false) {
         self.servers = AgentMCPServer.names(of: servers)
         self.tellsReads = tellsReads
+        self.hasOwnProvider = hasOwnProvider
     }
 
     package var hasGivenUp: Bool { waits >= Self.networkWaits }
@@ -49,7 +51,7 @@ package struct CodexRunReader: Sendable {
         _ = read(line: pending)
         pending = Data()
         let words = failureWords(exitStatus: exitStatus, errorOutput: errorOutput)
-        let known = words.flatMap { CodexRunFailure($0) }
+        let known = words.flatMap { CodexRunFailure($0, hasOwnProvider: hasOwnProvider) }
         return AgentHeadlessResult(
             sessionID: sessionID,
             isError: words != nil,
