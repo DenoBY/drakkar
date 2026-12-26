@@ -556,10 +556,10 @@ custom_rules:
     included: "Sources/.*\\.swift"
     excluded:
       # The agent's adapter in each layer, where its definition says its words.
-      - "Sources/Drakkar(Host|LocalFiles|Model|Protocol|Services|State)/Claude/"
-      # The harnesses and scenarios drive Claude as tests do, and name the steps and the texts they check.
+      - "Sources/Drakkar(Host|HostLinux|LocalFiles|Model|Protocol|Services|State)?/(Claude|Codex)/"
+      # The harnesses and scenarios drive the agents as tests do, and name the steps and the texts they check.
       - "Sources/Drakkar/Debug/"
-    regex: "\"[^\"\\n]*\\b([Cc]laude (tabs?|panes?|is working|works|waits)|Claude( Code)?)\\b"
+    regex: "\"[^\"\\n]*\\b(([Cc]laude|[Cc]odex) (tabs?|panes?|is working|works|waits)|Claude( Code)?|Codex)\\b"
     excluded_match_kinds: [comment, doccomment]
     message: "A line about every agent says agent or agents (2 agent tabs); a line about one agent takes its words from its definition: kind.displayName, kind.productName, kind.signInCommand"
     severity: error

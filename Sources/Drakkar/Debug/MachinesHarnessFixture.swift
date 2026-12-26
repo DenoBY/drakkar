@@ -409,7 +409,7 @@ enum MachinesHarnessFixture {
                 why: (
                     "Sandbox for commands.",
                     "Automations run their commands in bubblewrap. Without it automations with commands don't start; "
-                        + "agents work."
+                        + "tabs work."
                 ),
                 command: "sudo apt-get update && sudo apt-get install -y bubblewrap",
                 fixedTitle: "Sandbox for commands works"

@@ -81,7 +81,7 @@ package struct CodexCommandGate: Sendable, Hashable {
 private enum CodexReadingCommands {
     private static let any: Set<String> = [
         "basename", "cat", "cmp", "comm", "cut", "date", "df", "diff", "dirname", "du", "echo", "false", "file", "head",
-        "jq", "ls", "nl", "paste", "pwd", "realpath", "seq", "shasum", "stat", "tail", "tr", "true", "uname", "uniq",
+        "jq", "ls", "nl", "paste", "pwd", "realpath", "seq", "shasum", "stat", "tail", "tr", "true", "uname",
         "wc",
         "which",
     ]
@@ -113,11 +113,16 @@ private enum CodexReadingCommands {
         let rest = words.dropFirst()
         if any.contains(name.text) { return true }
         if name.text == "sed" { return isPrinting(rest) }
+        if name.text == "uniq" { return hasNoOutputFile(rest) }
         guard takes(name.text, option: "-") != nil else { return false }
         return rest.allSatisfy { word in
             // A pattern of the shell or a variable may stand for any word.
             word.isLiteral && (!word.text.hasPrefix("-") || takes(name.text, option: word.text) == true)
         }
+    }
+
+    private static func hasNoOutputFile(_ words: ArraySlice<ShellCommands.Word>) -> Bool {
+        words.allSatisfy(\.isLiteral) && words.count { !$0.text.hasPrefix("-") } <= 1
     }
 
     /// Of `sed` only `sed -n 1,20p`: its scripts write files and start programs.

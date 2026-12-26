@@ -340,7 +340,7 @@ struct MachineMappingTests {
         #expect(SandboxWords.isFixable(missing))
         #expect(
             SandboxWords.why(missing).hasSuffix(
-                "Without them automations with commands don't start; agents work."
+                "Without them automations with commands and any automation or Ask of Codex don't start; tabs work."
             )
         )
         let profile = SandboxCheck(bwrap: true, socat: true, userNamespaces: .deniedByAppArmor)

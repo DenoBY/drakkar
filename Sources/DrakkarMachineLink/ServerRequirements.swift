@@ -153,17 +153,25 @@ package enum SandboxWords {
             text += ". Ubuntu lets it make namespaces only with an AppArmor profile; this one is for bwrap alone."
         case (true, false): text += "."
         }
-        return text + " Without \(needs > 1 ? "them" : "it") automations with commands don't start; agents work."
+        return text + " Without \(needs > 1 ? "them" : "it") \(stopped(by: sandbox)) don't start; tabs work."
+    }
+
+    private static func stopped(by sandbox: SandboxCheck) -> String {
+        let commands = "automations with commands"
+        let alwaysSandboxed = AgentDefinitions.known.all.filter { $0.bringsSandbox && $0.abilities.contains(.servers) }
+        guard sandbox.userNamespaces != .allowed, !alwaysSandboxed.isEmpty else { return commands }
+        let names = alwaysSandboxed.map(\.displayName).joined(separator: ", ")
+        return "\(commands) and any automation or Ask of \(names)"
     }
 
     /// What Settings › Machines says under the cause.
     package static func note(_ sandbox: SandboxCheck) -> String {
-        guard sandbox.missingPackages.isEmpty else {
-            return "Automations with commands don't start on the server; agents work."
-        }
+        let stopped = stopped(by: sandbox)
+        let note = "\(stopped.prefix(1).uppercased())\(stopped.dropFirst()) don't start on the server; tabs work."
+        guard sandbox.missingPackages.isEmpty else { return note }
         switch sandbox.userNamespaces {
         case .deniedBySysctl, .denied: return why(sandbox)
-        case .allowed, .deniedByAppArmor: return "Automations with commands don't start on the server; agents work."
+        case .allowed, .deniedByAppArmor: return note
         }
     }
 }

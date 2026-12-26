@@ -27,9 +27,8 @@ See who needs you, review every change like a pull request, and merge when you'r
 
 More features and how each one works are in the [docs](https://drakkar.run/docs/).
 
-Drakkar works with Claude Code and with Codex. Codex runs in tabs and workspaces on your Mac; Ask, Scratch, Inbox
-tasks, automations and servers are Claude Code's for now. OpenCode is next. An iPhone and iPad app is planned, to keep
-an eye on your agents from your phone.
+Drakkar works with Claude Code and with Codex, on your Mac and on your servers. OpenCode is next. An iPhone and iPad
+app is planned, to keep an eye on your agents from your phone.
 
 ## Install
 

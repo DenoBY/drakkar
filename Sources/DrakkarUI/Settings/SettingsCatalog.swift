@@ -290,7 +290,12 @@ enum SettingsKey: String, CaseIterable {
         case .proxyBypass:
             row(.proxy, nil, "Bypass", words: ["NO_PROXY", "exceptions", "localhost", "127.0.0.1"])
         case .proxyCheck:
-            row(.proxy, nil, "Check", words: ["api.anthropic.com", "reach", "test"])
+            row(
+                .proxy,
+                nil,
+                "Check",
+                words: ["reach", "test"] + AgentKind.offered.compactMap { $0.definition?.proxyProbe.host }
+            )
         case .automationMode:
             row(
                 .automations,

@@ -22,8 +22,7 @@ extension AgentKind {
     }
 
     package func isAble(to ability: AgentAbility, onServer: Bool) -> Bool {
-        guard onServer, let definition else { return isAble(to: ability) }
-        return definition.serverAbilities.contains(ability)
+        isAble(to: ability) && (!onServer || isAble(to: .servers))
     }
 }
 

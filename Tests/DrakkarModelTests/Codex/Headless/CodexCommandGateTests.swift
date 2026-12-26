@@ -33,7 +33,7 @@ struct CodexCommandGateTests {
             "\"$X\" a", "$X", "g\"$X\" log", "ls ${X:-$(rm a)}", "(rm a)", "{ rm a; }", "! rm a",
             "for i in a; do rm $i; done",
             "find . -exec rm {} +", "find . -exec rm '{}' +", "find . -delete", "find . $X", "find *", "find . -ok rm",
-            "rg --pre=sh x", "rg --pre sh x", "rg -z x", "rg -nz x", "sort -o PROMPT.md a",
+            "rg --pre=sh x", "rg --pre sh x", "rg -z x", "rg -nz x", "sort -o PROMPT.md a", "uniq a PROMPT.md",
             "sort --compress-program=sh a",
             "sed -i s/a/b/ a", "sed -n '1e rm a' a", "sed -n '1p' -i a", "sed -n '1w x' a", "sed p a",
             "grep --filter='*:rm' x",

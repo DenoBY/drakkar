@@ -104,10 +104,7 @@ struct CodexParts: AgentParts {
             dialer: UnixSocketDialer(),
             processes: SystemProcessRunner(),
             program: {
-                // A Codex still being built stays out of the lists of those who are not offered it.
-                guard AgentKind.offered.contains(.codex),
-                    case .found(let program) = await locator.locate(configuredPath: path())
-                else { return nil }
+                guard case .found(let program) = await locator.locate(configuredPath: path()) else { return nil }
                 let environment = SessionEnvironment.current.merging(await proxy()?.variables ?? [:]) { $1 }
                     .merging(scenarioHome) { $1 }
                 return CodexProgram(executable: program, environment: environment)
@@ -129,14 +126,11 @@ struct CodexParts: AgentParts {
     func adapter(shim: ShellIntegration) -> any AgentAdapter {
         let (folders, sockets, support, home, standIn) = (folders, sockets, support, home, standIn)
         let scenarioHome = scenarioHome
-        // A Codex still being built stays out of the shells of those who are not offered it.
-        let typed =
-            AgentKind.offered.contains(.codex)
-            ? CodexAgentSupport.Shim(
-                file: shim.shim(of: CodexAgent.shellCommand),
-                fallbacks: LoginShellAgentLocator.codexPaths(home: home),
-                program: standIn
-            ) : nil
+        let typed = CodexAgentSupport.Shim(
+            file: shim.shim(of: CodexAgent.shellCommand),
+            fallbacks: LoginShellAgentLocator.codexPaths(home: home),
+            program: standIn
+        )
         let sessions = CodexSessionFiles(
             codex: { [locator] path in
                 guard case .found(let program) = await locator.locate(configuredPath: path) else { return nil }
@@ -167,8 +161,7 @@ struct CodexParts: AgentParts {
     var onServers: ServerAgentParts? {
         ServerAgentParts(
             program: { [locator] path, _ in
-                guard AgentKind.offered.contains(.codex) else { return nil }
-                return await CodexAdapter.installed(configuredPath: path, by: locator, SystemProcessRunner())
+                await CodexAdapter.installed(configuredPath: path, by: locator, SystemProcessRunner())
             },
             instructions: { [folders] in
                 try await AgentInstructionFiles.read(
