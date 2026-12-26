@@ -3,7 +3,7 @@
     import Foundation
 
     /// Unlike Claude Code wherever an agent may differ: it picks its session's id itself, names several files in one
-    /// hook, lists no processes, runs no flows and makes no copies.
+    /// hook, lists no processes, packs a flow its own way and makes no copies.
     package struct FakeAgent: AgentDefinition {
         package init() {}
 
@@ -21,7 +21,7 @@
         package var updateCommand: String { "fake update" }
         package var abilities: Set<AgentAbility> { Set(AgentAbility.allCases) }
         package var instructionFiles: String { "FAKE.md" }
-        package var flowDialect: (any FlowDialect)? { nil }
+        package var flowDialect: (any FlowDialect)? { FakeFlowDialect() }
         package var sessionVariables: SessionVariables {
             SessionVariables(names: ["FAKE_SESSION"], prefix: "FAKE_SESSION_")
         }
@@ -109,5 +109,17 @@
         var folder: String?
         var text: String?
         var files: [String]?
+    }
+
+    /// Takes less rules than any real agent, and nothing of a flow runs by itself in it.
+    package struct FakeFlowDialect: FlowDialect {
+        package init() {}
+
+        package var rulesLimit: Int { 300 }
+        package var reservedNames: [String] { [] }
+        package func hookFolder(_ name: String) -> String { "fake/\(name)" }
+        package func files(of flow: Flow, log: DrakkarLog?) -> [String: FlowPluginFile] { [:] }
+        package func loadCommands(in text: String) -> [String] { [] }
+        package func runs(of line: FlowLine) -> [String] { [] }
     }
 #endif

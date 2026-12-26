@@ -27,7 +27,7 @@ struct CodexTabFollowerTests {
     func rights() throws {
         func resumed(_ options: [String]) throws -> [CodexRequest] {
             var follower = CodexTabFollower(pane: "pane-1", told: CodexTold())
-            _ = follower.connect(to: 42, skills: [], options: options)
+            _ = follower.connect(to: CodexTabFollower.Tab(processID: 42, options: options))
             var asked: [CodexRequest] = []
             for id in [Self.session, Self.other] {
                 let json = Data(#"{"thread":\#(Self.thread(id))}"#.utf8)
@@ -59,7 +59,9 @@ struct CodexTabFollowerTests {
         let options = CodexPermissionMode.manual.serverOptions
         let rights = try #require(CodexTabRights(options: options))
         var follower = CodexTabFollower(pane: "pane-1", told: CodexTold())
-        func connect() -> [CodexRequest] { follower.connect(to: 42, skills: [], options: options).asked }
+        func connect() -> [CodexRequest] {
+            follower.connect(to: CodexTabFollower.Tab(processID: 42, options: options)).asked
+        }
         #expect(!connect().contains(.rights(rights, thread: Self.session)))
         let json = Data(#"{"thread":\#(Self.thread(Self.session))}"#.utf8)
         let answer = try JSONDecoder().decode(JSONValue.self, from: json)
@@ -179,6 +181,45 @@ struct CodexTabFollowerTests {
         #expect(tab.answer(to: .hooks, #"{"data":[{"hooks":[\#(trusted.joined(separator: ","))]}]}"#).cautions == [nil])
     }
 
+    @Test("Lines of the flow Codex did not take are told as the tab connects, and a hook among them is a caution")
+    func refusedFlow() {
+        let hook = FlowRefusal(line: "codex/hooks/gate", answer: "unknown configuration field")
+        let role = FlowRefusal(line: "codex/agents/r.toml", answer: "malformed")
+        let trusted = (0..<12).map { #"{"key":"/<session-flags>/x:\#($0):0","trustStatus":"trusted"}"# }
+        let answer = { (count: Int) in #"{"data":[{"hooks":[\#(trusted.prefix(count).joined(separator: ","))]}]}"# }
+        for (refusals, caution) in [
+            ([hook, role], AgentCaution.flowRefused(hook.answer)), ([role], nil), ([], nil),
+        ] {
+            var tab = Tab(showing: Self.session)
+            let steps = tab.connect(CodexTabFollower.Tab(processID: 1, hooks: 11, refusals: refusals))
+            guard case .tell(.notice(.flowRefusals(_, let told)))? = steps.first else {
+                Issue.record("Nothing told of the flow")
+                return
+            }
+            #expect(told == refusals)
+            let again = tab.connect(CodexTabFollower.Tab(processID: 1, hooks: 11, refusals: refusals))
+            #expect(!again.contains { if case .tell = $0 { true } else { false } })
+            #expect(tab.answer(to: .hooks, answer(11)).cautions == [caution])
+        }
+        var tab = Tab(showing: Self.session)
+        _ = tab.connect(CodexTabFollower.Tab(processID: 1, hooks: 12))
+        #expect(tab.answer(to: .hooks, answer(11)).cautions == [.hooksRefused])
+        #expect(tab.answer(to: .hooks, answer(12)).cautions == [nil])
+    }
+
+    @Test("A thread idle with a question in its window is not told idle")
+    func idleWithQuestion() throws {
+        var tab = Tab(showing: Self.session)
+        let hook = { (name: String) in
+            #"{"hook_event_name":"\#(name)","session_id":"\#(Self.session)","tool_name":"request_user_input_async","tool_input":{"questions":[{"title":"Tea?"}]}}"#
+        }
+        let idle = Self.status(Self.session, #"{"type":"idle"}"#)
+        try tab.hook(hook("PreToolUse"))
+        #expect(tab.notify("thread/status/changed", idle).presences.isEmpty)
+        try tab.hook(hook("UserPromptSubmit"))
+        #expect(tab.notify("thread/status/changed", idle).presences.map(\.status) == [.idle])
+    }
+
     // MARK: - Messages
 
     private static func thread(
@@ -219,6 +260,8 @@ struct CodexTabFollowerTests {
         func hook(_ sample: String) throws {
             told.note(try CodexHookEvent(json: Data(sample.utf8), agentID: "pane-1"))
         }
+
+        mutating func connect(_ tab: CodexTabFollower.Tab) -> [CodexTabFollower.Step] { follower.connect(to: tab) }
 
         mutating func notify(_ method: String, _ json: String) -> [CodexTabFollower.Step] {
             follower.take(notification: method, Self.value(json), at: now)

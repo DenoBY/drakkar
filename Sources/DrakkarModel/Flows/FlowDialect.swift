@@ -17,10 +17,28 @@ package protocol FlowDialect: FlowLoadCommands {
     /// `<word>-`.
     var reservedNames: [String] { get }
 
+    var subagentFileExtension: String { get }
+
+    func blankSubagent(named name: String) -> String
+
+    /// The file `text` of a subagent whose own name follows its file's, from `old` to `name`; as it is when it says
+    /// another.
+    func subagent(_ text: String, renamedFrom old: String, to name: String) -> String
+
     /// How a command of a hook names the folder of the hook `name`, wherever the agent loads the flow from.
     func hookFolder(_ name: String) -> String
 
     /// What the agent loads of `flow`, whose lines that may not run are already off: the files of its folder, by path
     /// in it.
     func files(of flow: Flow, log: DrakkarLog?) -> [String: FlowPluginFile]
+}
+
+extension FlowDialect {
+    package var subagentFileExtension: String { "md" }
+
+    package func blankSubagent(named name: String) -> String { "---\nname: \(name)\ndescription: \n---\n" }
+
+    package func subagent(_ text: String, renamedFrom old: String, to name: String) -> String {
+        Frontmatter.renamed(text, from: old, to: name)
+    }
 }

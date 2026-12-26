@@ -46,7 +46,7 @@ struct CodexTabTests {
         #expect(await run.leavesNothing())
     }
 
-    @Test("Codex trusts Drakkar's hooks by the hashes it told once, and refuses what they refuse")
+    @Test("Codex trusts Drakkar's hooks by the hashes it tells, and refuses what they refuse")
     func trust() async throws {
         let tab = try await CodexTabStand(refusingEdits: "That file is another workspace's.")
         let first = try tab.start()
@@ -56,14 +56,6 @@ struct CodexTabTests {
         #expect(!first.news.contains { $0.event?.status == .error })
         first.type("/exit")
         _ = await first.ends()
-
-        let known = try String(contentsOf: tab.trustFile, encoding: .utf8)
-        #expect(known.hasPrefix("codex-cli 0.180.0 "))
-        let second = try tab.start()
-        _ = try #require(await second.session)
-        second.type("/exit")
-        _ = await second.ends()
-        #expect(try String(contentsOf: tab.trustFile, encoding: .utf8) == known)
     }
 
     @Test("Neither a killed window nor a killed tab leaves a process or a socket", arguments: ["window", "tab"])
@@ -128,7 +120,13 @@ struct CodexTabTests {
         #expect(await run.prints("Arguments written."))
         let words = try String(contentsOf: tab.folder.url.appending(path: "args"), encoding: .utf8)
         #expect(!words.contains("t0k") && !words.contains("pw@"))
-        #expect(!words.contains("writable_roots") && !words.contains("sandbox_mode"))
+        #expect(!words.contains("sandbox_mode"))
+        #expect(words.contains("features.default_mode_request_user_input=true"))
+        run.type("env DRAKKAR_PLANS")
+        #expect(await run.prints("DRAKKAR_PLANS="))
+        let plans = try #require(run.output.split(separator: "DRAKKAR_PLANS=").last?.split(separator: "\n").first)
+        #expect(words.contains(#"sandbox_workspace_write.writable_roots=["\#(plans)"]"#))
+        #expect(plans.contains("/codex/plans/") && FileManager.default.fileExists(atPath: String(plans)))
 
         run.type("env HTTPS_PROXY")
         #expect(await run.prints("HTTPS_PROXY=http://me:pw@proxy.example:8080"))
@@ -136,6 +134,102 @@ struct CodexTabTests {
         #expect(await run.prints(skills.path(percentEncoded: false).trimmingCharacters(in: ["/"])))
         run.type("/exit")
         _ = await run.ends()
+    }
+
+    @Test("The hooks and subagents of the flow run beside Drakkar's, from the flow's own folder")
+    func flow() async throws {
+        let tab = try await CodexTabStand()
+        let gate = Self.hook(
+            "gate",
+            ["PreToolUse": Self.command(#""$DRAKKAR_FLOW/hooks/gate/check.sh""#)],
+            script: "#!/bin/sh\necho \"Not now, from ${DRAKKAR_FLOW##*/}.\" >&2\nexit 2\n"
+        )
+        let folder = try tab.build([gate, Self.subagent("reviewer", "developer_instructions = \"Review.\"")])
+        let run = try tab.start(flows: [folder])
+        _ = try #require(await run.session)
+        run.type("patch a.txt")
+        #expect(await run.prints("Edit refused: Not now, from flow."))
+        #expect(await eventually { tab.hooks.all.contains { $0.contains(#""Stop""#) } })
+        #expect(await eventually { run.cautions == [nil] })
+        #expect(run.refusals == [[]])
+        run.type("args \(tab.folder.url.path(percentEncoded: false))args")
+        #expect(await run.prints("Arguments written."))
+        let words = try String(contentsOf: tab.folder.url.appending(path: "args"), encoding: .utf8)
+        #expect(words.contains("agents.reviewer={config_file="))
+        run.type("/exit")
+        _ = await run.ends()
+    }
+
+    @Test(
+        "A hook Codex does not know leaves the tab without the flow's hooks, with Drakkar's, and its words",
+        arguments: [
+            (#""Notification": [{"hooks": [{"type": "command", "command": "true"}]}]"#, "`hooks.Notification`"),
+            (
+                #""Stop": [{"hooks": [{"type": "command", "command": "true", "brandNew": 1}]}]"#,
+                "`hooks.Stop.hooks.brandNew`"
+            ),
+            (#""Stop": [{"hooks": [{"type": "dance"}]}]"#, "unknown variant `dance`"),
+            (#""Stop": {"hooks": []}"#, "expected a sequence"),
+        ]
+    )
+    func refusedFlow(events: String, words: String) async throws {
+        let tab = try await CodexTabStand()
+        let good = Self.hook("gate", ["PreToolUse": Self.command("exit 2")])
+        let bad = FlowLine(FlowPlace(agent: .codex, kind: .hook, name: "new"), text: "{\"hooks\": {\(events)}}")
+        let role = Self.subagent("reviewer", "brand_new = 1")
+        let run = try tab.start(flows: [try tab.build([good, bad, role])])
+        _ = try #require(await run.session)
+        run.type("patch a.txt")
+        #expect(await run.prints("Edit allowed."))
+        #expect(await eventually { tab.hooks.all.contains { $0.contains(#""Stop""#) } })
+        let refusals = try #require(run.refusals.first)
+        #expect(refusals.map(\.line) == ["codex/hooks/new", "codex/agents/reviewer.toml"])
+        #expect(refusals.first?.answer.contains(words) == true)
+        #expect(refusals.last?.answer.hasSuffix("unknown field `brand_new`") == true)
+        #expect(await eventually { run.cautions == [refusals.first.map { .flowRefused($0.answer) }] })
+        run.type("/exit")
+        _ = await run.ends()
+        #expect(await run.leavesNothing())
+    }
+
+    @Test("A subagent its server does not start with is left out alone; an event without hooks harms none")
+    func refusedSubagent() async throws {
+        let tab = try await CodexTabStand()
+        let gate = Self.hook("gate", ["PreToolUse": Self.command("echo no >&2; exit 2"), "Stop": "[]"])
+        let quiet = Self.hook("quiet", ["Stop": Self.command("true"), "PreCompact": "[]"])
+        let loud = Self.hook("loud", ["PreCompact": Self.command("true")])
+        let roles = ["enabled", "reviewer"].map { Self.subagent($0, "") }
+        let run = try tab.start(flows: [try tab.build([gate, quiet, loud] + roles)])
+        _ = try #require(await run.session)
+        run.type("patch a.txt")
+        #expect(await run.prints("Edit refused: no"))
+        #expect(run.refusals.first?.map(\.line) == ["codex/agents/enabled.toml"])
+        #expect(await eventually { run.cautions == [nil] })
+        run.type("args \(tab.folder.url.path(percentEncoded: false))args")
+        #expect(await run.prints("Arguments written."))
+        let words = try String(contentsOf: tab.folder.url.appending(path: "args"), encoding: .utf8)
+        #expect(words.contains("agents.reviewer=") && !words.contains("agents.enabled="))
+        let left = try FileManager.default.contentsOfDirectory(atPath: tab.folder.url.appending(path: "codex").path)
+        #expect(!left.contains { $0.hasPrefix("ask.") })
+        run.type("/exit")
+        _ = await run.ends()
+    }
+
+    private static func command(_ command: String) -> String {
+        #"[{"hooks": [{"type": "command", "command": \#(JSONText.quoted(command))}]}]"#
+    }
+
+    private static func hook(_ name: String, _ events: [String: String], script: String? = nil) -> FlowLine {
+        let events = events.map { "\"\($0.key)\": \($0.value)" }.joined(separator: ",")
+        return FlowLine(
+            FlowPlace(agent: .codex, kind: .hook, name: name),
+            text: "{\"hooks\": {\(events)}}",
+            files: script.map { [FlowLineFile(path: "check.sh", data: Data($0.utf8), executable: true)] } ?? []
+        )
+    }
+
+    private static func subagent(_ name: String, _ text: String) -> FlowLine {
+        FlowLine(FlowPlace(agent: .codex, kind: .subagent, name: name), text: "name = \"\(name)\"\n\(text)\n")
     }
 }
 
@@ -190,7 +284,22 @@ private final class CodexTabStand: Sendable {
         host.courier(to: AgentRecipient(seat: AgentSeat(pane: pane, session: session), isFromUser: isFromUser))
     }
 
-    var trustFile: URL { folder.url.appending(path: "codex/trust") }
+    /// The folder a flow of `lines` is built into; its path has a space, as the data folder's does.
+    func build(_ lines: [FlowLine]) throws -> URL {
+        let built = folder.url.appending(path: "my data/flow", directoryHint: .isDirectory)
+        for (path, file) in CodexFlowDialect().files(of: Flow(slug: "f", name: "F", lines: lines), log: nil) {
+            let target = built.appending(path: path)
+            try FileManager.default.createDirectory(
+                at: target.deletingLastPathComponent(),
+                withIntermediateDirectories: true
+            )
+            try file.data.write(to: target)
+            if file.executable {
+                try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: target.path)
+            }
+        }
+        return built
+    }
 
     func start(
         _ start: AgentStart = .new(),
@@ -256,6 +365,12 @@ private final class CodexTabRun: Sendable {
 
     var output: String { printed.all.joined() }
     var news: [AgentLiveNews] { told.all }
+    var cautions: [AgentCaution?] {
+        news.compactMap { if case .notice(.caution(_, let caution)) = $0 { .some(caution) } else { nil } }
+    }
+    var refusals: [[FlowRefusal]] {
+        news.compactMap { if case .notice(.flowRefusals(_, let refusals)) = $0 { refusals } else { nil } }
+    }
     var processID: Int32 { process.processIdentifier }
 
     var session: String? {

@@ -900,10 +900,10 @@ enum FlowSetsScenario {
 
     /// Fails unless the open menu lists what each section can get, under the section's name.
     private static func requireKindsToAdd(in window: NSWindow, s: ScenarioContext) throws(ScenarioCheckFailure) {
-        for head in ["SHARED", "CLAUDE"] {
+        for head in ["SHARED", "CLAUDE", "CODEX"] {
             try s.check(s.ui.showsText(head, in: window), "the head \(head)", got: s.ui.accessibilityDump(of: window))
         }
-        for (kind, count) in [("Rule", 2), ("Skill", 2), ("Subagent", 1), ("Hook", 1)] {
+        for (kind, count) in [("Rule", 3), ("Skill", 3), ("Subagent", 2), ("Hook", 2)] {
             let items = s.ui.accessibleButtons(kind, in: window).count
             try ScenarioCheckFailure.requireEqual(items, count, "the items \(kind)")
         }

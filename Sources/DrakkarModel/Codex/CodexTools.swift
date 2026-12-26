@@ -1,6 +1,8 @@
 package enum CodexTools {
     static let shell = "Bash"
     package static let patch = "apply_patch"
+    /// Its question stays in the window while the turn ends; `request_user_input` keeps the thread waiting instead.
+    package static let questionPastTurn = "request_user_input_async"
 
     private static let titles = [
         patch: "Edit",
@@ -8,6 +10,7 @@ package enum CodexTools {
         "view_image": "View image",
         "web_search": "Web search",
         "request_user_input": "Question",
+        questionPastTurn: "Question",
         "spawn_agent": "Start subagent",
         "send_input": "Message subagent",
         "send_message": "Message subagent",

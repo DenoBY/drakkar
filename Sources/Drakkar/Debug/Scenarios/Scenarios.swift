@@ -49,6 +49,7 @@ enum Scenarios {
         ("tabs", TabsScenario.scenario),
         ("new-tab-place", NewTabPlaceScenario.scenario),
         ("codex-tab", CodexTabScenario.scenario),
+        ("codex-flow", CodexFlowScenario.scenario),
         ("codex-sessions", CodexSessionsScenario.scenario),
         ("second-agent", SecondAgentScenario.scenario),
         ("agent-unready", AgentUnreadyScenario.scenario),
@@ -452,11 +453,12 @@ enum Scenarios {
     /// Runs that go only by name.
     ///
     /// Never in a full run, `--block` or `--changed`: two film the window for minutes and check nothing, site-shots needs
-    /// Docker and the network, and codex-live spends turns of the user's account. Listed with ``manual`` in the fifth column.
+    /// Docker and the network, and the codex-…live ones spend turns of the user's account. Listed with ``manual`` in the fifth column.
     static let tools = ScenarioCatalog<Scenario>([
         ("site-shots", SiteShotsScenario.scenario),
         ("promo", PromoScenario.scenario),
         ("codex-live", CodexLiveScenario.scenario),
+        ("codex-flow-live", CodexFlowLiveScenario.scenario),
     ])
 
     /// The fifth column of ``listing`` for a run of ``tools``.

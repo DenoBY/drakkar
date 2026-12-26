@@ -67,6 +67,24 @@ extension FlowsPage {
         }
     }
 
+    package static func refusalReason(of line: FlowLine) -> String {
+        let agent = line.agent?.displayName ?? "The agent"
+        return line.kind == .hook
+            ? "\(agent) refused this hook, so its tabs start without any \(agent) hooks of this flow"
+            : "\(agent) refused this \(kindLabel(of: line).lowercased()), so its tabs start without it"
+    }
+
+    package static func refusedHooksReason(of agent: AgentKind) -> String {
+        "\(agent.displayName) refused the hooks of this flow, so its tabs start without them"
+    }
+
+    package static func cutNote(_ cut: FlowRulesCut) -> String {
+        "\(cut.agent.displayName) takes at most \(cut.limit.formatted(.number.locale(english))) characters of rules, and a "
+            + "session gets more than that here: the last \(cut.omitted.formatted(.number.locale(english))) are left out."
+    }
+
+    private static let english = Locale(identifier: "en_US")
+
     /// What Ask agent to change… types for the agent, which the user finishes: `In my flow Default, rules/tone.md: `.
     package static func question(about line: FlowLine, in flow: Flow) -> String {
         // A name from someone else's flow.json: a line break in it would send the prompt.
@@ -83,7 +101,7 @@ extension FlowsPage {
 
     /// Whether the line's own text reads as prose, with the Markdown preview in its editor.
     package static func hasMarkdownPreview(_ line: FlowLine) -> Bool {
-        line.kind != .hook
+        line.place.mainFileName.hasSuffix(".md")
     }
 
     /// The text of a file of a line's folder for the editor; `nil` when it can't be shown, not UTF-8

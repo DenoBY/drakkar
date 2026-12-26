@@ -58,9 +58,19 @@ struct CodexTabFollower {
         case tell(AgentLiveNews)
     }
 
+    struct Tab: Sendable {
+        var processID: Int32
+        var skills: [String] = []
+        /// How many hooks Codex was given, Drakkar's among them.
+        var hooks = 0
+        /// The options of its server besides Drakkar's.
+        var options: [String] = []
+        var refusals: [FlowRefusal] = []
+    }
+
     private let pane: String
     private let told: CodexTold
-    private var processID: Int32 = 0
+    private var tab = Tab(processID: 0)
     private var session: Thread?
     private var rights: CodexTabRights?
     private var usage = AgentUsage()
@@ -73,12 +83,15 @@ struct CodexTabFollower {
         self.told = told
     }
 
-    mutating func connect(to processID: Int32, skills: [String], options: [String] = []) -> [Step] {
-        self.processID = processID
-        if session == nil { rights = CodexTabRights(options: options) }
-        var setup: [CodexRequest] = skills.isEmpty ? [] : [.skills(skills)]
+    mutating func connect(to tab: Tab) -> [Step] {
+        // A tab connected again tells what it started with, while its flow may have changed since.
+        let isFirst = self.tab.processID == 0
+        self.tab = tab
+        if session == nil { rights = CodexTabRights(options: tab.options) }
+        var setup: [CodexRequest] = tab.skills.isEmpty ? [] : [.skills(tab.skills)]
         if let rights, let session { setup.append(.rights(rights, thread: session.id)) }
-        return (setup + [.hooks, .loadedThreads, .limits]).map(Step.ask)
+        let refusals = isFirst ? [Step.tell(.notice(.flowRefusals(agentID: pane, tab.refusals)))] : []
+        return refusals + (setup + [.hooks, .loadedThreads, .limits]).map(Step.ask)
     }
 
     // MARK: - What the server tells
@@ -110,8 +123,8 @@ struct CodexTabFollower {
             if answer != nil { rights = nil }
             return []
         case .hooks:
-            let caution = Self.acceptsHooks(answer) ? nil : AgentCaution.hooksRefused
-            return [.tell(.notice(.caution(agentID: pane, caution)))]
+            let refused = tab.refusals.first(where: \.isOfHooks).map { AgentCaution.flowRefused($0.answer) }
+            return [.tell(.notice(.caution(agentID: pane, trustsHooks(answer) ? refused : .hooksRefused)))]
         case .loadedThreads:
             return (answer?["data"]?.arrayValue ?? []).compactMap(\.stringValue).map { .ask(.thread($0)) }
         case .thread:
@@ -162,7 +175,8 @@ struct CodexTabFollower {
         case .active:
             return [presence(.busy, at: now)].compactMap(\.self)
         case .idle:
-            return [presence(.idle, at: now)].compactMap(\.self) + [.ask(.thread(id)), .ask(.limits)]
+            let idle = told.question(ofSession: id) == nil ? presence(.idle, at: now) : nil
+            return [idle].compactMap(\.self) + [.ask(.thread(id)), .ask(.limits)]
         case .failed:
             isFailing = true
             return [.ask(.limits)]
@@ -204,14 +218,14 @@ struct CodexTabFollower {
 
     // MARK: - Hooks
 
-    /// Whether every hook of Drakkar's runs: Codex skips one it does not trust, and the tab would show no status.
-    private static func acceptsHooks(_ answer: JSONValue?) -> Bool {
+    /// Whether every hook the tab gave runs: Codex skips one it does not trust, and the tab would show no status.
+    private func trustsHooks(_ answer: JSONValue?) -> Bool {
         let hooks = (answer?["data"]?.arrayValue ?? []).flatMap { $0["hooks"]?.arrayValue ?? [] }
         let trusted = hooks.filter {
             $0["key"]?.stringValue?.hasPrefix("/<session-flags>/") == true
                 && $0["trustStatus"]?.stringValue == "trusted"
         }
-        return trusted.count >= CodexServerOptions.events.count
+        return trusted.count >= max(CodexServerOptions.events.count, tab.hooks)
     }
 
     // MARK: - Model and limits
@@ -261,7 +275,7 @@ struct CodexTabFollower {
 
     private func presence(_ status: AgentPresence.Status, at now: Date) -> Step? {
         session.map {
-            .tell(.running([AgentPresence(pid: processID, sessionID: $0.id, status: status, statusUpdatedAt: now)]))
+            .tell(.running([AgentPresence(pid: tab.processID, sessionID: $0.id, status: status, statusUpdatedAt: now)]))
         }
     }
 }

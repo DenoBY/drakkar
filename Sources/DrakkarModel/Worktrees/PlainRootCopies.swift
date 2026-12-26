@@ -75,7 +75,7 @@ package struct PlainRootCopies: Sendable, Hashable {
         for pattern in patterns where pattern.path.contains("/") && !pattern.negated {
             let top = Self.top(of: pattern.path)
             if syncedTops.contains(top) {
-                let neverCarried = agents.fileSets.contains { $0.neverCarried.contains(pattern.path) }
+                let neverCarried = agents.fileSets.contains { $0.neverCarries(pattern.path) }
                 if neverCarried, exists(pattern.path) { copiedInside.append(pattern.path) }
             } else if !wholes.contains(top) {
                 refused.append(pattern.line)

@@ -768,7 +768,10 @@ package enum WorktreeHooks {
     /// `find` operands that match the agent files never compared: the never-carried paths and names.
     private static var neverCompared: String {
         let files = AgentDefinitions.known.registry.fileSets
-        let paths = files.flatMap(\.neverCarried).map { "-path '\($0)'" }
+        let paths = files.flatMap(\.neverCarried).map { path in
+            guard path.contains("*"), let slash = path.lastIndex(of: "/") else { return "-path '\(path)'" }
+            return "-path '\(path)' ! -path '\(path[..<slash])/*/*'"
+        }
         let names = Set(files.flatMap(\.ignoredNames)).sorted().map { "-name '\($0)'" }
         return (paths + names).joined(separator: " -o ")
     }

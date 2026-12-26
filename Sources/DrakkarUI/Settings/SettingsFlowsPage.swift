@@ -313,7 +313,12 @@ private struct FlowsPageHead: View {
             .foregroundStyle(Theme.Color.textMuted.color)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: SettingsMetrics.leadWidth, alignment: .leading)
-            if let flow { notes(flow) }
+            if let flow {
+                VStack(alignment: .leading, spacing: DesignTokens.Space.s8) { notes(flow) }.padding(
+                    .top,
+                    DesignTokens.Space.s6
+                )
+            }
         }
         .padding(FlowsSettingsMetrics.headInsets)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -513,6 +518,14 @@ private struct FlowsPageHead: View {
                 .font(fonts.small)
                 .foregroundStyle((note.isProblem ? Theme.Color.statusError : Theme.Color.textMuted).color)
                 .fixedSize(horizontal: false, vertical: true)
+        }
+        ForEach(flows.sectionAgents(of: flow), id: \.self) { agent in
+            if let answer = flows.refusedHooks[flow.slug]?[agent] {
+                ProblemBox(reason: FlowsPage.refusedHooksReason(of: agent), detail: answer)
+            }
+        }
+        ForEach(flows.cutRules(of: flow), id: \.self) { cut in
+            KitWarning(text: AttributedString(FlowsPage.cutNote(cut)))
         }
         ForEach(FlowsPage.issues(flows.issues, of: flow.slug, flows: flows.flows), id: \.self) { issue in
             HStack(spacing: DesignTokens.Space.s10) {

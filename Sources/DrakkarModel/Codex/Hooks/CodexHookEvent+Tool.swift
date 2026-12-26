@@ -16,6 +16,9 @@ extension CodexHookEvent {
                 patchedFiles.count == 1 ? .path(file) : .text(plural(patchedFiles.count, "file"))
             return AgentAsk.Draft(verb: .edit, subject: subject)
         }
+        if let question = questions.first {
+            return AgentAsk.Draft(verb: .answer, subject: .text(question), moreQuestions: questions.count - 1)
+        }
         return AgentAsk.Draft(verb: .use, subject: .text(CodexAgent().toolTitle(toolName)))
     }
 

@@ -85,10 +85,12 @@ package enum FlowsPage {
     }
 
     /// The one field of the open line that shows all a line runs, its own file; `nil` when part of it is in another file.
-    private static func runningField(of line: FlowLine) -> String? {
+    private static func runningField(of line: FlowLine, loading: any FlowLoadCommands) -> String? {
         switch line.kind {
         case .hook: line.files.isEmpty ? line.text : nil
-        case .skill, .subagent: line.files.contains(where: \.executable) ? nil : line.text
+        case .skill, .subagent:
+            line.runsByItself(loading: loading) == FlowLine(line.place, text: line.text).runsByItself(loading: loading)
+                ? line.text : nil
         case .rule: nil
         }
     }
@@ -101,11 +103,14 @@ package enum FlowsPage {
         let text =
             switch addition.kind {
             case .rule: ""
-            case .skill, .subagent: "---\nname: \(name)\ndescription: \n---\n"
+            case .subagent: addition.agent?.definition?.flowDialect?.blankSubagent(named: name) ?? markdown(named: name)
+            case .skill: markdown(named: name)
             case .hook: "{\n  \"hooks\": {}\n}\n"
             }
         return FlowLine(place, title: "", text: text)
     }
+
+    private static func markdown(named name: String) -> String { "---\nname: \(name)\ndescription: \n---\n" }
 
     /// The new line `draft` with its file name: made from its title, unique in `flow`.
     package static func named(_ draft: FlowLine, in flow: Flow, reserved: [String]) -> FlowLine {
@@ -126,12 +131,12 @@ package enum FlowsPage {
     package static func renamed(_ line: FlowLine, to name: String) -> FlowLine {
         var renamed = line
         renamed.place.name = name
-        guard line.kind == .skill || line.kind == .subagent,
-            Frontmatter.split(line.text).0.value("name") == line.place.name
-        else { return renamed }
-        var lines = line.text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
-        if let index = lines.firstIndex(where: { $0.hasPrefix("name:") }) { lines[index] = "name: \(name)" }
-        renamed.text = lines.joined(separator: "\n")
+        if line.kind == .subagent, let dialect = line.agent?.definition?.flowDialect {
+            renamed.text = dialect.subagent(line.text, renamedFrom: line.place.name, to: name)
+            return renamed
+        }
+        guard line.kind == .skill || line.kind == .subagent else { return renamed }
+        renamed.text = Frontmatter.renamed(line.text, from: line.place.name, to: name)
         return renamed
     }
 
@@ -159,8 +164,8 @@ package enum FlowsPage {
         guard old.approvalText(inFlow: flow, loading: loading) != line.approvalText(inFlow: flow, loading: loading)
         else { return false }
         guard wasWaiting else { return true }
-        guard let field = runningField(of: line) else { return false }
-        return field != runningField(of: old)
+        guard let field = runningField(of: line, loading: loading) else { return false }
+        return field != runningField(of: old, loading: loading)
     }
 
     /// Whether Revert allows `line`, the line as it was when opened, to run: as a save does, but never

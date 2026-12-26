@@ -26,6 +26,8 @@ HANDLER_KEYS = {"type", "command", "commandWindows", "timeout", "async", "status
 VALUE_FLAGS = {"-c", "--config", "-m", "--model", "-p", "--profile", "-s", "--sandbox", "-a", "--ask-for-approval",
                "-C", "--cd", "-i", "--image", "--add-dir", "--enable", "--disable", "--remote", "--listen",
                "--thread", "--message", "--web-search"}
+ROLE_KEYS = {"name", "description", "developer_instructions", "model", "model_reasoning_effort", "sandbox_mode"}
+HANDLER_TYPES = ("command", "mcp_tool", "prompt", "agent")
 PROMPT = "› "
 ESC = "\x1b"
 HIGH_DEMAND = "We’re currently experiencing high demand, which may cause temporary errors."
@@ -138,10 +140,36 @@ def read_hooks(settings):
             for key in set(group) - {"matcher", "hooks"}:
                 unknown("%s.%s" % (event, key))
             for index, handler in enumerate(group.get("hooks", [])):
+                if handler.get("type") not in HANDLER_TYPES:
+                    fail("unknown variant `%s`, expected one of %s\nin `hooks`"
+                         % (handler.get("type"), ", ".join("`%s`" % kind for kind in HANDLER_TYPES)))
                 for key in set(handler) - HANDLER_KEYS:
                     unknown("%s.hooks.%s" % (event, key))
                 hooks.append(Hook(event, group_index, index, group, handler, trusted))
     return sorted(hooks, key=lambda hook: EVENTS.index(hook.event))
+
+
+def role_warnings(settings):
+    """What codex says of the files of subagents it leaves out: it starts without them."""
+    for name, role in settings.items():
+        if not name.startswith("agents."):
+            continue
+        if name in ("agents.enabled", "agents.max_threads", "agents.max_depth"):
+            fail("unknown configuration field `%s.config_file` for -c/--config. "
+                 "Use a dedicated flag or set the key in config.toml." % name)
+        path = role["config_file"]
+        why = None
+        if not os.path.exists(path):
+            why = "%s.config_file must point to an existing file at %s: No such file or directory (os error 2)" % (
+                name, path)
+        else:
+            with open(path, encoding="utf-8") as file:
+                keys = re.findall(r"^(\w+) *=", re.sub(r'""".*?"""', '""', file.read(), flags=re.S), flags=re.M)
+            unknown = [key for key in keys if key not in ROLE_KEYS]
+            if unknown:
+                why = "failed to deserialize agent role file at %s: unknown field `%s`\n" % (path, unknown[0])
+        if why:
+            yield "Ignoring malformed agent role definition: " + why
 
 
 class Channel:
@@ -270,7 +298,9 @@ class Client:
 
 class Server:
     def __init__(self, settings):
+        self.settings = settings
         self.hooks = read_hooks(settings)
+        self.role_warnings = list(role_warnings(settings))
         self.model = settings.get("model", "gpt-6-luna")
         self.effort = settings.get("model_reasoning_effort", "low")
         self.home = os.environ.get("CODEX_HOME") or os.path.expanduser("~/.codex")
@@ -303,6 +333,8 @@ class Server:
                 client.send({"id": message["id"], "result": result})
                 if message["method"] == "initialize":
                     self.clients.append(client)
+                    for warning in self.role_warnings:
+                        client.send({"method": "configWarning", "params": {"summary": warning, "details": None}})
                 elif message["method"] == "fake/open":
                     client.session.announce()
         except Refused as error:
@@ -321,6 +353,12 @@ class Server:
             listed = [hook.listed() for hook in self.hooks]
             return {"data": [{"cwd": cwd, "hooks": listed, "warnings": [], "errors": []}
                              for cwd in params.get("cwds") or [os.getcwd()]]}
+        if method == "config/read":
+            roots = self.settings.get("sandbox_workspace_write.writable_roots", [])
+            return {"config": {"sandbox_workspace_write": {"writable_roots": roots}}, "origins": {}, "layers": None}
+        if method == "experimentalFeature/list":
+            names = ("default_mode_request_user_input", "omit_skill_descriptions")
+            return {"data": [{"name": name, "enabled": False} for name in names], "nextCursor": None}
         if method == "thread/loaded/list":
             return {"data": list(self.threads), "nextCursor": None}
         if method == "thread/read":
