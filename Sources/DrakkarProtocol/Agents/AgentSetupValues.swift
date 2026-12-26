@@ -51,18 +51,19 @@ package enum AgentSetupFailure: Error, Codable, Hashable, Sendable {
 }
 
 extension AgentSetupFailure: UserFacingError {
-    private static var program: String { AgentKind.serverAgent.productName }
+    package var sentence: String { sentence(of: .serverAgent) }
 
-    package var sentence: String {
-        switch self {
+    func sentence(of agent: AgentKind) -> String {
+        let program = agent.productName
+        return switch self {
         case .missingProgram(let program): "The server lacks \(program)."
-        case .unsupportedPlatform(let platform): "\(Self.program) has no build for \(platform)."
+        case .unsupportedPlatform(let platform): "\(program) has no build for \(platform)."
         case .downloadFailed(let words): "The download failed: \(words)"
-        case .unknownVersion(let version): "\(Self.program) \(version) is not released."
+        case .unknownVersion(let version): "\(program) \(version) is not released."
         case .checksumMismatch: "The download is not the release's binary."
         case .diskFailed(let words): "The server's disk refused: \(words)"
         case .programFailed(let words): words
-        case .notInstalled: "\(Self.program) is not installed on the server yet."
+        case .notInstalled: "\(program) is not installed on the server yet."
         case .noSignIn: "The sign-in ended; start it again."
         }
     }
@@ -107,9 +108,7 @@ package struct AgentSettingsSyncResult: Codable, Hashable, Sendable {
 
 /// What kind of secret `agentSetup.auth.setToken` keeps.
 package enum AgentTokenKind: String, Codable, Hashable, Sendable {
-    /// A token of `claude setup-token`, a year of a subscription: `CLAUDE_CODE_OAUTH_TOKEN`.
     case oauthToken
-    /// A Console API key, paid by use: `ANTHROPIC_API_KEY`.
     case apiKey
 }
 
@@ -117,11 +116,8 @@ package enum AgentTokenKind: String, Codable, Hashable, Sendable {
 package struct AgentAuthStatus: Codable, Hashable, Sendable {
     /// The way it signs in.
     package enum Method: String, Codable, Hashable, Sendable {
-        /// A claude.ai account, signed in on the machine.
         case account
-        /// A token of `claude setup-token`.
         case oauthToken
-        /// A Console API key.
         case apiKey
         case none
     }

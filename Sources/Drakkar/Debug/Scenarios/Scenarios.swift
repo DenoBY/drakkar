@@ -187,6 +187,8 @@ enum Scenarios {
         "Sources/Drakkar/AppBuild.swift",
         "Sources/Drakkar/SettingsFollowers.swift",
         "Sources/Drakkar/StoreAssembly.swift",
+        "Sources/Drakkar/AgentParts.swift",
+        "Sources/Drakkar/Claude/",
         "Sources/Drakkar/SupportFolderHold.swift",
         "Sources/Drakkar/ThisMacEngine.swift",
         "Sources/Drakkar/LaunchEnvironment.swift",

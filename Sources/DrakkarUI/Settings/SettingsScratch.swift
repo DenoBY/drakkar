@@ -1,6 +1,7 @@
 import AppKit
 import DrakkarCore
 import DrakkarModel
+import DrakkarState
 import SwiftUI
 
 /// Sizes of Settings › Scratch: the warning sign on the first line of the hint.
@@ -83,7 +84,7 @@ struct ScratchModeControl: View {
     @Binding var isOpen: Bool
     @Environment(\.settingsFonts) private var fonts
 
-    private var modes: [AgentPermissionMode] { AgentKind.defaultAgent.permissionModes }
+    private var modes: [AgentPermissionMode] { ScratchTab.newSessionAgent.permissionModes }
     private var selected: AgentPermissionMode.Name { model.settings.scratch.permissionMode }
     private var mode: AgentPermissionMode? {
         modes.first { $0.id == selected } ?? modes.first { $0.id == .manual }

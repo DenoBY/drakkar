@@ -200,7 +200,7 @@ enum SettingsKey: String, CaseIterable {
                 .scratch,
                 nil,
                 "Permission mode",
-                words: AgentKind.defaultAgent.permissionModes.flatMap { [$0.label, $0.explanation] } + [
+                words: ScratchTab.newSessionAgent.permissionModes.flatMap { [$0.label, $0.explanation] } + [
                     SettingsWords.unsafeMode
                 ]
             )

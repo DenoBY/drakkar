@@ -34,6 +34,7 @@ package protocol HostAgentAdapter: Sendable {
     /// for an agent with nothing else to tell.
     func liveSource(over sessions: AgentSessions) -> AsyncStream<AgentLiveNews>?
 
+    /// The address came with a call of a client: the adapter follows none but a place its own start could have made.
     func liveSource(at address: String, ofPane agentID: String) -> AsyncStream<AgentNotice>?
 
     /// Writes the files a session of an automation goes on with in a terminal: the servers of its run and the skills

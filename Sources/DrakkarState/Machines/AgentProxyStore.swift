@@ -708,19 +708,25 @@ package final class AgentProxyStore {
     /// Follows This Mac's agents' own settings: a proxy there that changed goes to the servers it reaches.
     private func follow() {
         guard watching.isEmpty, let watcher else { return }
-        watching = services.settings.values.map { settings in
+        // One reader: of two reads at once, the earlier could end last and put its proxy over the newer one.
+        let (changes, changed) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
+        let reader = Task { [weak self] in
+            for await _ in changes { await self?.agentSettingsChanged() }
+        }
+        let watchers = services.settings.values.map { settings in
             let suffix = "/" + settings.file.lastPathComponent
             let folder = settings.file.deletingLastPathComponent()
             let events = watcher.changes(under: folder, latency: .seconds(1), depth: .levels(1))
-            return Task { [weak self] in
+            return Task {
                 for await batch in events {
                     guard batch.contains(where: { $0.path.hasSuffix(suffix) || $0.flags.contains(.mustRescan) }) else {
                         continue
                     }
-                    await self?.agentSettingsChanged()
+                    changed.yield()
                 }
             }
         }
+        watching = watchers + [reader]
     }
 
     private func agentSettingsChanged() async {

@@ -102,7 +102,7 @@ package final class ScratchTab: Identifiable {
     /// The window the tab is in; `nil` once it closed.
     @ObservationIgnored weak var store: ScratchStore?
 
-    static let newSessionAgent = AgentKind.defaultAgent
+    package static let newSessionAgent = AgentKind.defaultAgent
 
     enum Request {
         /// ``ScratchTab/session`` when it has a transcript, else a new one.

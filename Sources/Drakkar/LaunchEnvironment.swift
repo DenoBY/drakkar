@@ -9,7 +9,7 @@ import Foundation
 /// Where one launch of the app keeps its data and which outside world it talks to.
 ///
 /// The user's launch (``user(folder:)``) works on the user's own folders, claude and Notification
-/// Center. An end-to-end scenario launches the same app with ``scenario(root:fakeClaude:)``: everything
+/// Center. An end-to-end scenario launches the same app with ``scenario(root:standIns:)``: everything
 /// under its root, its shells on its own home folder, a stand-in claude, no notifications, no sounds, no update
 /// check, and it never comes in front of the user's apps. Nothing else differs.
 struct LaunchEnvironment {
