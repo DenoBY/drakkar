@@ -248,8 +248,10 @@ enum SecondAgentScenario {
         try await s.step("Ask it something") {
             s.user.type(prompt + "\n", in: window)
         } expect: {
-            let screen = try s.ui.screen(of: try codex(run))
+            let pane = try codex(run)
+            let screen = try s.ui.screen(of: pane)
             try s.check(screen.contains("Fake codex: " + prompt), "its answer", got: s.tail(screen))
+            try ScenarioCheckFailure.requireEqual(pane.displayStatus, .done, "its status")
         }
         let session = try s.found(run.scratch.activeTab?.session, "its session")
         try await s.step("Press ⌘W") {
