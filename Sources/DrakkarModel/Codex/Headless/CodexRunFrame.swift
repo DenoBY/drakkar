@@ -5,8 +5,7 @@ package struct CodexRunFrame: Sendable, Hashable {
     private static let hooks = "hooks"
     #if canImport(Darwin)
         /// Codex opens them to every command of a profile with `:minimal`, for writing too (`seatbelt_scratch.rs`).
-        private static let sharedTemporary = ["/private/tmp", "/private/var/tmp"]
-        // swiftlint:disable:previous path_private - the sandbox takes real paths
+        private static let sharedTemporary = ["/private/tmp", "/private/var/tmp"]  // swiftlint:disable:this path_private - real paths
     #else
         private static let sharedTemporary: [String] = []
     #endif
