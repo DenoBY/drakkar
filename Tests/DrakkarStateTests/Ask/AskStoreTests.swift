@@ -336,8 +336,11 @@ struct AskStoreTests {
         #expect(store.conversations.first?.messages.first?.answer == "Because it is held.")
         #expect(store.unseen == [held])
 
-        store.open(held)
-        #expect(store.unseen.isEmpty)
+        store.startNew(in: main)
+        store.show(nil)
+        #expect(store.hasUnseenAnswer)
+        store.show(main)
+        #expect(!store.hasUnseenAnswer && store.unseen.isEmpty)
         #expect(store.openConversation(of: main)?.sessionID == held)
     }
 

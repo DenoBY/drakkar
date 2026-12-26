@@ -96,14 +96,23 @@ package final class AskStore {
         return answerState(of: open.sessionID) != .running
     }
 
-    /// Whether an answer ended that the panel did not show: the dot on its button.
+    /// Whether the panel would open on an answer it did not show yet: the dot on its button.
     package var hasUnseenAnswer: Bool {
-        !unseen.isEmpty
+        copy.flatMap(unseenConversation) != nil
+    }
+
+    private func unseenConversation(of copy: URL) -> AskConversation? {
+        conversations(of: copy).last { unseen.contains($0.sessionID) }
     }
 
     /// Tells which copy's conversation the panel shows, `nil` once it closes: the answers it shows are seen.
+    ///
+    /// It opens on the conversation with an answer not seen, whichever was picked before.
     package func show(_ copy: URL?) {
-        if shownCopy != copy { shownCopy = copy }
+        if shownCopy != copy {
+            shownCopy = copy
+            if let copy, let answered = unseenConversation(of: copy) { open(answered.sessionID) }
+        }
         markShownSeen()
     }
 

@@ -213,7 +213,7 @@ package final class PanelRail: Surface {
         let isShown = project.viewState.isAskPanelShown && !isCovered
         ask.selection = isShown ? .on : .off
         ask.toolTip = Keymap.tip(ask.name, command: ask.command, in: keymap)
-        let hasUnseen = !isShown && project.placeGroup.contains { $0.ask.hasUnseenAnswer }
+        let hasUnseen = !isShown && project.shownStore.ask.hasUnseenAnswer
         ask.show(dot: hasUnseen ? .done : .hidden, unseen: nil)
     }
 
