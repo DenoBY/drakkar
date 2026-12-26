@@ -899,7 +899,7 @@ final class FakeEntryDropper: Sendable {
 }
 
 final class FakeLocator: AgentLocator, Sendable {
-    let lookupDescription = LoginShellClaudeLocator.lookupDescription()
+    let lookupDescription = LoginShellAgentLocator.lookupDescription(of: "claude")
     let missing = Mutex(false)
     /// Runs before each answer, so a test can hold a start of claude in the middle.
     let pause = Mutex<(@Sendable () async -> Void)?>(nil)

@@ -69,7 +69,7 @@ final class GitHarness {
                 ),
                 adapters: AgentAdapterSet([
                     ClaudeAdapter(
-                        locator: LoginShellClaudeLocator(runner: runner),
+                        locator: LoginShellAgentLocator.claude(runner: runner),
                         writeHookFiles: { endpoint, _ in
                             ClaudeLaunchFiles(
                                 settings: try ClaudeParts.writeAgentFiles(for: endpoint, in: folder, shim: nil).settings

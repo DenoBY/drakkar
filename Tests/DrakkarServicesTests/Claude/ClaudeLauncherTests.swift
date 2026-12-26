@@ -152,7 +152,7 @@ struct ClaudeLauncherTests {
         let written = Mutex<[[String: String]]>([])
         let clean = URL(filePath: "/Users/dev/claude-hooks-clean.json")
         let adapter = ClaudeAdapter(
-            locator: LoginShellClaudeLocator(runner: FakeProcessRunner()),
+            locator: LoginShellAgentLocator.claude(runner: FakeProcessRunner()),
             writeHookFiles: { [settingsFile] _, env in
                 written.withLock { $0.append(env) }
                 return ClaudeLaunchFiles(settings: settingsFile, cleanSettings: clean)
@@ -504,7 +504,7 @@ struct ClaudeLauncherTests {
     @Test("A session in a terminal refuses a model that could read as an option")
     func sessionModel() async throws {
         let adapter = ClaudeAdapter(
-            locator: LoginShellClaudeLocator(runner: FakeProcessRunner()),
+            locator: LoginShellAgentLocator.claude(runner: FakeProcessRunner()),
             writeHookFiles: { [settingsFile] _, _ in ClaudeLaunchFiles(settings: settingsFile) }
         )
         let session = AgentSessionRequest(

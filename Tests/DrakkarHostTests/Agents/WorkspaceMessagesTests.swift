@@ -16,8 +16,11 @@
 
             var testDescription: String { "\(creator.kind.name) → \(helper.kind.name)" }
 
-            static let all = AgentUnderTest.all.flatMap { creator in
-                AgentUnderTest.all.map { Pair(creator: creator, helper: $0) }
+            static let all = pairs(of: AgentUnderTest.all)
+            static let withCodex = pairs(of: AgentUnderTest.all + [.codex()])
+
+            private static func pairs(of agents: [AgentUnderTest]) -> [Pair] {
+                agents.flatMap { creator in agents.map { Pair(creator: creator, helper: $0) } }
             }
         }
 
@@ -121,8 +124,12 @@
             liveSessions: (@Sendable () -> AsyncStream<[AgentPresence]>)? = nil
         ) async throws -> Team {
             let inbox = FakeInbox()
+            let queue = try CodexQueue(
+                inbox: inbox,
+                panes: [Team.session(of: "creator"): "creator", Team.session(of: "helper"): "helper"]
+            )
             let host = InProcessHost(
-                agent: liveSessions == nil ? .fake(inbox: inbox) : .claude,
+                agent: liveSessions == nil ? .codex(queue: queue) : .claude,
                 liveSessions: liveSessions
             )
             let longerThanABusyMachineTakes = Duration.seconds(600)
@@ -165,7 +172,7 @@
             await team.host.engine.isolated { $0.work.waits.count.children.first?.child.name ?? "" }
         }
 
-        @Test("A helper asks, its creator wakes and answers, the helper wakes and finishes", arguments: Pair.all)
+        @Test("A helper asks, its creator wakes and answers, the helper wakes and finishes", arguments: Pair.withCodex)
         func talk(_ pair: Pair) async throws {
             let team = try await team(pair)
             let cart = await name(of: team)
@@ -173,7 +180,7 @@
             let toHelper = await team.endTurn(of: "helper", saying: "v1 or v2?")
             let question = try #require(await toCreator.text())
             #expect(question.hasPrefix(WorkspaceReport.lead + "\n\nWorkspace \(cart) finished:\nv1 or v2?"))
-            let hasNoCommonTool = pair.creator.kind != pair.helper.kind || pair.creator.kind == .fake
+            let hasNoCommonTool = pair.creator.kind != pair.helper.kind || pair.creator.kind != .claude
             #expect(question.contains("call message_workspace with workspace \"\(cart)\"") == hasNoCommonTool)
 
             await team.post(.prompt("Woken"), by: "creator")
@@ -195,7 +202,7 @@
             await team.client.disconnect()
         }
 
-        @Test("A helper messages its creator first, which gets it once its turn ends", arguments: Pair.all)
+        @Test("A helper messages its creator first, which gets it once its turn ends", arguments: Pair.withCodex)
         func helperFirst(_ pair: Pair) async throws {
             let team = try await team(pair)
             let cart = await name(of: team)
@@ -210,7 +217,7 @@
             await team.client.disconnect()
         }
 
-        @Test("A message that never went out comes with the next end of turn, once", arguments: AgentUnderTest.all)
+        @Test("A message that never went out comes with the next end of turn, once", arguments: AgentUnderTest.all + [.codex()])
         func messageNotTaken(_ helper: AgentUnderTest) async throws {
             let team = try await team(Pair(creator: .claude, helper: helper))
             let cart = await name(of: team)

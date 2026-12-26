@@ -133,7 +133,7 @@ final class AppScreensHarness {
         let git = HostGitClient(client: thisMac.client)
         let watcher = SystemFileWatcher(folders: FSEventsWatcher())
         let locator: any AgentLocator =
-            state == "firstrun-missing" ? MissingClaude() : LoginShellClaudeLocator(runner: runner)
+            state == "firstrun-missing" ? MissingClaude() : LoginShellAgentLocator.claude(runner: runner)
         store = AppStore(
             services: StoreServices(
                 git: MachineGit(git: git, workspaceSettings: HostWorkspaceSettings(client: thisMac.client)),
@@ -753,7 +753,7 @@ final class AppScreensHarness {
 
 /// Finds no claude, as on a Mac without Claude Code.
 struct MissingClaude: AgentLocator {
-    let lookupDescription = LoginShellClaudeLocator.lookupDescription()
+    let lookupDescription = LoginShellAgentLocator.lookupDescription(of: "claude")
     func locate(configuredPath: String?) async -> AgentLocation { .notFound(configuredPath: nil) }
     func forget() async {}
 }

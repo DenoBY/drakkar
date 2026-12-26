@@ -540,7 +540,7 @@ struct LiveClaudeTests {
             address: fixture.endpoint.address,
             settingsFile: fixture.settingsFile,
             mcpConfigFile: fixture.mcpFile,
-            fallbacks: LoginShellClaudeLocator.knownPaths(home: FileManager.default.homeDirectoryForCurrentUser)
+            fallbacks: LoginShellAgentLocator.claudePaths(home: FileManager.default.homeDirectoryForCurrentUser)
         )
         let shim = fixture.support.appending(path: "bin/claude").path(percentEncoded: false)
         #expect(FileManager.default.isExecutableFile(atPath: shim))
@@ -594,7 +594,7 @@ struct LiveClaudeTests {
     }
 
     private func headless(_ request: AgentHeadlessRequest) async throws -> (AgentHeadlessResult, [AgentHeadlessEvent]) {
-        let locator = LoginShellClaudeLocator(runner: SystemProcessRunner())
+        let locator = LoginShellAgentLocator.claude(runner: SystemProcessRunner())
         let runner = ClaudeHeadlessRunner(runner: SystemProcessRunner()) { await locator.locate(configuredPath: $0) }
         var events: [AgentHeadlessEvent] = []
         var result: AgentHeadlessResult?

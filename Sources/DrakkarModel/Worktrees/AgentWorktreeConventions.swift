@@ -71,14 +71,6 @@ package enum AgentWorktreeConventions {
     /// The agents in the order a path rule is tried, after the ones Drakkar runs.
     package static let recognized: [AgentWorktreeConvention] = [
         AgentWorktreeConvention(
-            id: "codex",
-            displayName: "Codex",
-            // `~/.codex/worktrees/<hash>/<repo>`.
-            pathRules: [.underHome(".codex/worktrees")],
-            gitdirMarkers: ["codex-thread.json"],
-            branchPrefixes: ["codex/"]
-        ),
-        AgentWorktreeConvention(
             id: "copilot",
             displayName: "Copilot",
             pathRules: [.besideRepository(suffix: ".worktrees")],

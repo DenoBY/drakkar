@@ -109,7 +109,8 @@ extension AgentUnderTest {
 
         package static func fake(
             live: AsyncStream<AgentLiveNews>? = nil,
-            liveStart: @escaping @Sendable (String, String) -> AsyncStream<AgentNotice>? = { _, _ in nil },
+            liveStart: @escaping @Sendable (String, String) -> AsyncStream<AgentLiveNews>? = { _, _ in nil },
+            typedAddress: @escaping @Sendable (String) -> String? = { _ in nil },
             summaries: [SessionSummary] = [],
             inbox: FakeInbox? = nil
         ) -> AgentUnderTest {
@@ -139,8 +140,41 @@ extension AgentUnderTest {
                 },
                 refusal: "refused",
                 ownAdapters: {
-                    [FakeHostAdapter(live: live, liveStart: liveStart, summaries: summaries, inbox: inbox)]
+                    [
+                        FakeHostAdapter(
+                            live: live,
+                            liveStart: liveStart,
+                            typedAddress: typedAddress,
+                            summaries: summaries,
+                            inbox: inbox
+                        )
+                    ]
                 }
+            )
+        }
+
+        /// Codex beside Fake Agent, each with a queue of its own; without one, only its hooks.
+        package static func codex(queue: CodexQueue? = nil) -> AgentUnderTest {
+            AgentUnderTest(
+                kind: .codex,
+                hook: { moment, session in
+                    var fields: [String: JSONValue] =
+                        switch moment {
+                        case .sessionStarted: ["hook_event_name": "SessionStart", "source": "startup"]
+                        case .prompt(let text): ["hook_event_name": "UserPromptSubmit", "prompt": .string(text)]
+                        case .turnEnded(let message):
+                            ["hook_event_name": "Stop", "last_assistant_message": .string(message)]
+                        case .sessionEnded: ["hook_event_name": "SessionEnd"]
+                        case .asksUser, .hitLimit, .edits:
+                            fatalError("Codex tells it otherwise than Claude Code's hooks do")
+                        }
+                    fields["session_id"] = .string(session)
+                    fields["cwd"] = "/p"
+                    return .object(fields)
+                },
+                line: { _ in .null },
+                refusal: "",
+                ownAdapters: { queue.map { [FakeHostAdapter(inbox: $0.inbox), $0.adapter] } ?? [] }
             )
         }
 

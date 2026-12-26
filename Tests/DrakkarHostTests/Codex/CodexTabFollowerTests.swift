@@ -1,0 +1,202 @@
+import DrakkarModel
+import DrakkarProtocol
+import DrakkarTestSupport
+import Foundation
+import Testing
+
+@testable import DrakkarHost
+
+@Suite("What the server of a Codex tab tells")
+struct CodexTabFollowerTests {
+    private static let session = CodexHookSamples.session
+    private static let other = "01a2afad-3f0d-7a90-8d7e-c0c5ab575e6a"
+    private static let title = "01a2afab-6f3b-7d21-bbd6-65a5df91173b"
+
+    @Test("The conversation the window opens is the pane's session before its first prompt, with its model and effort")
+    func opens() {
+        var tab = Tab()
+        let news = tab.notify("thread/started", Self.started(Self.session))
+        #expect(news.events.map(\.kind) == [.sessionStarted(reason: .startup, title: nil)])
+        #expect(news.events.first?.sessionID == Self.session)
+        #expect(news.events.first?.paneID == "pane-1")
+        #expect(news.usages.last?.model == "gpt-6-luna")
+        #expect(news.usages.last?.effort == "low")
+    }
+
+    @Test("A thread Codex starts for itself is no conversation")
+    func titleThread() {
+        var tab = Tab(showing: Self.session)
+        #expect(tab.notify("thread/started", Self.started(Self.title, ephemeral: true)).isEmpty)
+        let news = tab.notify("thread/status/changed", Self.status(Self.title, #"{"type":"active","activeFlags":[]}"#))
+        #expect(news.events.isEmpty)
+        #expect(
+            tab.answer(to: .thread(Self.title), #"{"thread":\#(Self.thread(Self.title, ephemeral: true))}"#).isEmpty
+        )
+    }
+
+    @Test("The window waits for the user by its status alone, says what the hook asked, and goes on after the answer")
+    func approval() throws {
+        var tab = Tab(showing: Self.session)
+        try tab.hook(CodexHookSamples.permissionRequestBash)
+        let asked = tab.notify("thread/status/changed", Self.waiting(Self.session))
+        guard case .needsUser(nil, let ask?) = asked.events.first?.kind else {
+            Issue.record("Not a question: \(asked)")
+            return
+        }
+        #expect(ask.verb == .run)
+        let answered = tab.notify("thread/status/changed", Self.active(Self.session))
+        #expect(answered.presences.map(\.status) == [.busy])
+        #expect(answered.events.isEmpty)
+    }
+
+    @Test("Idle tells the end no hook tells, and asks for the limits and the model again")
+    func idle() {
+        var tab = Tab(showing: Self.session)
+        let news = tab.notify("thread/status/changed", Self.status(Self.session, #"{"type":"idle"}"#))
+        #expect(news.presences.map(\.status) == [.idle])
+        #expect(news.asked == [.thread(Self.session), .limits])
+    }
+
+    @Test("Another conversation in the window takes the pane over", arguments: ["/new", "/resume"])
+    func otherConversation(command: String) {
+        var tab = Tab(showing: Self.session)
+        let news: [CodexTabFollower.Step]
+        if command == "/new" {
+            news = tab.notify("thread/started", Self.started(Self.other))
+        } else {
+            #expect(tab.notify("thread/status/changed", Self.active(Self.other)).asked == [.thread(Self.other)])
+            let older = Self.thread(Self.other, createdAt: 1, status: #"{"type":"active","activeFlags":[]}"#)
+            news = tab.answer(to: .thread(Self.other), #"{"thread":\#(older)}"#)
+        }
+        let reason: SessionStartReason = command == "/new" ? .clear : .resume
+        #expect(news.events.map(\.kind) == [.sessionStarted(reason: reason, title: nil)])
+        #expect(news.events.first?.sessionID == Self.other)
+    }
+
+    @Test("A resumed conversation, which no notification names, is found among the loaded ones")
+    func resumed() {
+        var tab = Tab()
+        #expect(tab.answer(to: .loadedThreads, #"{"data":["\#(Self.session)"]}"#).asked == [.thread(Self.session)])
+        let news = tab.answer(to: .thread(Self.session), #"{"thread":\#(Self.thread(Self.session))}"#)
+        #expect(news.events.first?.sessionID == Self.session)
+
+        var early = Tab()
+        #expect(early.answer(to: .loadedThreads, #"{"data":[]}"#).isEmpty)
+        let status = Self.status(Self.session, #"{"type":"idle"}"#)
+        #expect(early.notify("thread/status/changed", status).asked == [.thread(Self.session)])
+    }
+
+    @Test("A subagent's question shows on the pane as its own")
+    func subagentAsks() throws {
+        var tab = Tab(showing: Self.session)
+        try tab.hook(CodexHookSamples.subagentStart)
+        let asked = tab.notify("thread/status/changed", Self.waiting(CodexHookSamples.subagent)).events.first
+        #expect(asked?.status == .needsYou)
+        #expect(asked?.subagentID == CodexHookSamples.subagent)
+        #expect(asked?.sessionID == Self.session)
+        let answered = tab.notify("thread/status/changed", Self.active(CodexHookSamples.subagent)).events.first
+        #expect(answered?.kind == .working(activity: nil))
+        #expect(tab.notify("thread/status/changed", Self.active(CodexHookSamples.subagent)).isEmpty)
+    }
+
+    @Test("A failed turn tells the error the hook of the model's request gave, and a used up limit as a limit")
+    func failures() throws {
+        var tab = Tab(showing: Self.session)
+        let failed = #"{"type":"systemError"}"#
+        #expect(tab.notify("thread/status/changed", Self.status(Self.session, failed)).asked == [.limits])
+        let free = #"{"rateLimits":{"primary":{"usedPercent":12.4,"windowDurationMins":300,"resetsAt":1798257147}}}"#
+        let news = tab.answer(to: .limits, free)
+        #expect(news.events.first?.status == .error)
+        #expect(news.usages.last?.fiveHour?.percent == 12)
+        #expect(news.usages.last?.week == nil)
+
+        _ = tab.notify("thread/status/changed", Self.status(Self.session, failed))
+        let full = #"""
+            {"rateLimits":{"primary":{"usedPercent":3,"windowDurationMins":300,"resetsAt":1798257147},
+            "secondary":{"usedPercent":100,"windowDurationMins":10080,"resetsAt":1798843947}}}
+            """#
+        let limited = tab.answer(to: .limits, full)
+        #expect(limited.events.first?.status?.isLimit == true)
+        #expect(limited.usages.last?.week?.percent == 100)
+    }
+
+    @Test("Hooks Codex does not trust show on the tab")
+    func refusedHooks() {
+        var tab = Tab(showing: Self.session)
+        let hook = #"{"key":"/<session-flags>/config.toml:stop:0:0","trustStatus":"modified"}"#
+        #expect(tab.answer(to: .hooks, #"{"data":[{"hooks":[\#(hook)]}]}"#).events.first?.status == .error)
+        let trusted = CodexServerOptions.events.map {
+            #"{"key":"/<session-flags>/config.toml:\#($0):0:0","trustStatus":"trusted"}"#
+        }
+        #expect(tab.answer(to: .hooks, #"{"data":[{"hooks":[\#(trusted.joined(separator: ","))]}]}"#).isEmpty)
+    }
+
+    // MARK: - Messages
+
+    private static func thread(
+        _ id: String,
+        ephemeral: Bool = false,
+        createdAt: Int = 1_798_243_575,
+        status: String = #"{"type":"idle"}"#
+    ) -> String {
+        #"""
+        {"id":"\#(id)","sessionId":"\#(id)","forkedFromId":null,"parentThreadId":null,"ephemeral":\#(ephemeral),
+        "model":"gpt-6-luna","reasoningEffort":"low","createdAt":\#(createdAt),"status":\#(status)}
+        """#
+    }
+
+    private static func started(_ id: String, ephemeral: Bool = false) -> String {
+        #"{"thread":\#(thread(id, ephemeral: ephemeral))}"#
+    }
+
+    private static func status(_ id: String, _ status: String) -> String {
+        #"{"threadId":"\#(id)","status":\#(status)}"#
+    }
+
+    private static func active(_ id: String) -> String { status(id, #"{"type":"active","activeFlags":[]}"#) }
+    private static func waiting(_ id: String) -> String {
+        status(id, #"{"type":"active","activeFlags":["waitingOnApproval"]}"#)
+    }
+
+    private struct Tab {
+        private let told = CodexTold()
+        private var follower: CodexTabFollower
+        private let now = Date(timeIntervalSince1970: 1_798_243_600)
+
+        init(showing session: String? = nil) {
+            follower = CodexTabFollower(pane: "pane-1", told: told)
+            if let session { _ = notify("thread/started", CodexTabFollowerTests.started(session)) }
+        }
+
+        func hook(_ sample: String) throws {
+            told.note(try CodexHookEvent(json: Data(sample.utf8), agentID: "pane-1"))
+        }
+
+        mutating func notify(_ method: String, _ json: String) -> [CodexTabFollower.Step] {
+            follower.take(notification: method, Self.value(json), at: now)
+        }
+
+        mutating func answer(to request: CodexRequest, _ json: String) -> [CodexTabFollower.Step] {
+            follower.take(Self.value(json), to: request, at: now)
+        }
+
+        private static func value(_ json: String) -> JSONValue {
+            (try? JSONDecoder().decode(JSONValue.self, from: Data(json.utf8))) ?? .null
+        }
+    }
+}
+
+extension [CodexTabFollower.Step] {
+    fileprivate var asked: [CodexRequest] {
+        compactMap { if case .ask(let request) = $0 { request } else { nil } }
+    }
+    fileprivate var events: [AgentEvent] {
+        compactMap { if case .tell(.notice(.event(let event))) = $0 { event } else { nil } }
+    }
+    fileprivate var usages: [AgentUsage] {
+        compactMap { if case .tell(.notice(.usage(_, _, let usage))) = $0 { usage } else { nil } }
+    }
+    fileprivate var presences: [AgentPresence] {
+        flatMap { step -> [AgentPresence] in if case .tell(.running(let live)) = step { live } else { [] } }
+    }
+}

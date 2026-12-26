@@ -11,11 +11,6 @@ import DrakkarModel
 package struct ClaudeShim: Sendable, Hashable {
     /// Set by Claude Code for the commands it runs, such as its Bash tool's shells.
     static let insideClaude = ClaudeCommandLine.insideClaude
-    /// Seconds the shim waits for the secrets of the pane before it runs `claude` without them.
-    static let environmentWaitSeconds = 10
-    /// What the shim tells a `claude` started outside the pane's terminal session, such as in tmux, which Drakkar
-    /// gives no secrets.
-    static let secretsRefused = "Drakkar: no connection secrets outside the pane's own terminal (tmux, screen)."
     /// The file of the proxy variables beside the settings file, which the runs without those settings take.
     package static let proxyFileName = "proxy.env"
     /// The commands of `claude` that start no session: they take no settings of the command line.
@@ -97,10 +92,10 @@ package struct ClaudeShim: Sendable, Hashable {
             mcpConfigFile.map {
                 "\(ClaudeCommandLine.mcpConfigOption) \(quote($0.path(percentEncoded: false))) "
             } ?? ""
-        let loopback = NoProxy.loopbackHosts.joined(separator: ",")
         let addDir = ClaudeCommandLine.addDirOption
         let lookup =
-            claude.map { "real=\(quote($0.path(percentEncoded: false)))" } ?? Self.pathLookup(fallbacks: fallbacks)
+            claude.map { "real=\(quote($0.path(percentEncoded: false)))" }
+            ?? ShellShim.programLookup("claude", fallbacks: fallbacks)
         let shell = ShellVariables.self
         let loadProxy =
             proxyFile.map {
@@ -145,23 +140,10 @@ package struct ClaudeShim: Sendable, Hashable {
             export \(DrakkarEnvironment.token)=\(quote(address.token))
             export \(DrakkarEnvironment.hookURL)=\(quote(address.hookURL))
             # Claude Code sends http hooks through HTTPS_PROXY unless loopback is excepted.
-            no_proxy_hosts=${NO_PROXY:-${no_proxy-}}
-            no_proxy_hosts=${no_proxy_hosts:+$no_proxy_hosts,}\(loopback)
-            export NO_PROXY="$no_proxy_hosts" no_proxy="$no_proxy_hosts"
+            \(ShellShim.loopbackExceptions)
             # The plain secrets bound to the pane's project, as `export NAME='value'` lines; the token stays off
             # the command line.
-            answer=$(curl -s -m \(Self.environmentWaitSeconds) -d '' -w '\\n%{http_code}' -K /dev/fd/3 \\
-              "${\(DrakkarEnvironment.hookURL)%\(HookRoute.hook.rawValue)}\(HookRoute.env.rawValue)" 2>/dev/null 3<<DRAKKAR_HEADERS
-            header = "\(HookHeader.token): $\(DrakkarEnvironment.token)"
-            header = "\(HookHeader.agent): $\(DrakkarEnvironment.agentID)"
-            DRAKKAR_HEADERS
-            ) || answer=
-            nl='\n'
-            case $answer in
-              *"$nl"200) secrets=${answer%"$nl"200} ;;
-              *"$nl"403) secrets=; printf '%s\\n' \(quote(Self.secretsRefused)) >&2 ;;
-              *) secrets= ;;
-            esac
+            \(ShellShim.secretsRequest)
             set -- \(mcpConfig)--settings \(quote(settingsFile.path(percentEncoded: false))) "$@"
             flow_plugins=${\(shell.flowPlugins)-}
             if [ -n "$flow_plugins" ]; then
@@ -183,57 +165,9 @@ package struct ClaudeShim: Sendable, Hashable {
               # The folders go first: --add-dir takes several values, and the option after them ends the list.
               while [ "$kept" -gt 0 ]; do set -- "$@" "$1"; shift; kept=$((kept - 1)); done
             fi
-            if [ -n "$secrets" ]; then
-              # Set where they can't change the shim's own variables.
-              exec /bin/sh -c 'eval "$1"; shift; exec "$@"' sh "$secrets" "$real" "$@"
-            fi
-            exec "$real" "$@"
+            set -- "$real" "$@"
+            \(ShellShim.startWithSecrets)
 
             """
-    }
-
-    /// Writes the proxy variables of the settings file as `export` lines into `file`, 0600, or removes it for none.
-    ///
-    /// - Parameters:
-    ///   - variables: The variables, a proxy's password in its URL.
-    ///   - file: The file the shim reads, ``proxyFileName`` beside the settings file.
-    /// - Throws: ``AgentFileFailure`` when it cannot be written or removed: a file left would give the proxy before.
-    package static func writeProxy(_ variables: [String: String], to file: URL) throws(AgentFileFailure) {
-        guard !variables.isEmpty else {
-            do {
-                try StoredFile.remove(file)
-            } catch {
-                throw AgentFileFailure(path: file.path(percentEncoded: false), reason: error.reason)
-            }
-            return
-        }
-        let lines = variables.sorted { $0.key < $1.key }.map { "export \($0.key)=\(ShellQuote.word($0.value))\n" }
-        try AgentFileFailure.write(Data(lines.joined().utf8), to: file, mode: 0o600)
-    }
-
-    /// The part of the shim that sets `real` to the first `claude` on `PATH` that is not a Drakkar shim,
-    /// else to the first of `fallbacks` there is.
-    private static func pathLookup(fallbacks: [String]) -> String {
-        """
-        real=
-        set -f
-        IFS=:
-        for candidate in $PATH; do
-          candidate=${candidate:-.}/claude
-          [ -f "$candidate" ] && [ -x "$candidate" ] || continue
-          for seen in $shims; do
-            if [ "$candidate" -ef "$seen" ]; then continue 2; fi
-          done
-          real=$candidate
-          break
-        done
-        IFS=$old_ifs
-        set +f
-        if [ -z "$real" ]; then
-          for candidate in \(fallbacks.map(ShellQuote.word).joined(separator: " ")); do
-            if [ -f "$candidate" ] && [ -x "$candidate" ]; then real=$candidate; break; fi
-          done
-        fi
-        """
     }
 }

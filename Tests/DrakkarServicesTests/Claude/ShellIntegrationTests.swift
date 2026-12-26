@@ -102,7 +102,7 @@ struct ShellIntegrationTests {
         let run = try await setup.run(["--model", "opus"])
         #expect(run.arguments == ["--settings", setup.settingsFile, "--model", "opus"])
         #expect(run.environment["DB_PASSWORD"] == nil)
-        #expect(run.errors == ClaudeShim.secretsRefused + "\n")
+        #expect(run.errors == ShellShim.secretsRefused + "\n")
         await server.stop()
     }
 
@@ -175,7 +175,7 @@ struct ShellIntegrationTests {
         let inside = try await setup.run(["-p", "hi"], environment: blank.merging(["CLAUDECODE": "1"]) { $1 })
         #expect(inside.environment["HTTPS_PROXY"] == nil)
 
-        try ClaudeShim.writeProxy([:], to: file)
+        try ShellShim.writeProxy([:], to: file)
         #expect(!FileManager.default.fileExists(atPath: file.path(percentEncoded: false)))
         let print = try await setup.run(["-p", "hi"], environment: blank)
         #expect(print.environment["HTTPS_PROXY"] == nil && print.environment["NO_PROXY"] == "corp.example")
@@ -319,7 +319,7 @@ struct ShellIntegrationTests {
         try ClaudeShim(file: other.shim(of: ClaudeAgent.shellCommand)).write(
             address: setup.endpoint.address,
             settingsFile: URL(filePath: "/other.json"),
-            fallbacks: LoginShellClaudeLocator.knownPaths(home: setup.home)
+            fallbacks: LoginShellAgentLocator.claudePaths(home: setup.home)
         )
         let path = [
             setup.integration.binDirectory.path(percentEncoded: false),
@@ -484,13 +484,13 @@ private struct ShimSetup {
         home = try temp.folder("home")
         realBin = try temp.folder("real bin")
         let proxyFile = temp.url.appending(path: "support/\(ClaudeShim.proxyFileName)")
-        if let proxy { try ClaudeShim.writeProxy(proxy, to: proxyFile) }
+        if let proxy { try ShellShim.writeProxy(proxy, to: proxyFile) }
         try ClaudeShim(file: integration.shim(of: ClaudeAgent.shellCommand)).write(
             address: self.endpoint.address,
             settingsFile: URL(filePath: settingsFile),
             mcpConfigFile: mcpConfig.map { URL(filePath: $0) },
             proxyFile: proxy == nil ? nil : proxyFile,
-            fallbacks: LoginShellClaudeLocator.knownPaths(home: home),
+            fallbacks: LoginShellAgentLocator.claudePaths(home: home),
             claude: claude.map { fake(at: $0) }
         )
     }

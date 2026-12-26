@@ -22,6 +22,7 @@ extension EngineTurns {
         let events = reading.notices.compactMap { notice -> AgentEvent? in
             if case .event(let event) = notice { event } else { nil }
         }
+        if let event = events.first { followLiveSource(ofPaneThatTold: event, on: engine) }
         return HookReceipt(answer: reading.answer, events: events, reply: reading.reply)
     }
 

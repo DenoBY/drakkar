@@ -9,14 +9,16 @@
         package let agent: any AgentDefinition = FakeAgent()
         package let setup: (any HostAgentSetup)?
         private let live: AsyncStream<AgentLiveNews>?
-        private let liveStart: @Sendable (_ address: String, _ agentID: String) -> AsyncStream<AgentNotice>?
+        private let liveStart: @Sendable (_ address: String, _ agentID: String) -> AsyncStream<AgentLiveNews>?
+        private let typedAddress: @Sendable (_ agentID: String) -> String?
         private let summaries: [SessionSummary]
         private let inbox: FakeInbox?
 
         package init(
             setup: (any HostAgentSetup)? = nil,
             live: AsyncStream<AgentLiveNews>? = nil,
-            liveStart: @escaping @Sendable (String, String) -> AsyncStream<AgentNotice>? = { _, _ in nil },
+            liveStart: @escaping @Sendable (String, String) -> AsyncStream<AgentLiveNews>? = { _, _ in nil },
+            typedAddress: @escaping @Sendable (String) -> String? = { _ in nil },
             summaries: [SessionSummary] = [],
             inbox: FakeInbox? = nil
         ) {
@@ -24,6 +26,7 @@
             self.setup = setup
             self.live = live
             self.liveStart = liveStart
+            self.typedAddress = typedAddress
             self.summaries = summaries
         }
 
@@ -34,9 +37,11 @@
             return { inbox.take($0, for: recipient.seat) }
         }
 
-        package func liveSource(at address: String, ofPane agentID: String) -> AsyncStream<AgentNotice>? {
+        package func liveSource(at address: String, ofPane agentID: String) -> AsyncStream<AgentLiveNews>? {
             liveStart(address, agentID)
         }
+
+        package func liveSourceAddress(ofPane agentID: String) -> String? { typedAddress(agentID) }
 
         package var hookReader: any AgentHookReader.Type { FakeHookReader.self }
         package var alwaysWritable: [URL] { [] }
@@ -80,7 +85,7 @@
 
         package func texts(of pane: String) -> [String] { state.withLock { $0.texts[pane] ?? [] } }
 
-        func take(_ text: String, for seat: AgentSeat) -> Bool {
+        package func take(_ text: String, for seat: AgentSeat) -> Bool {
             state.withLock { state in
                 guard !state.refuses else { return false }
                 state.texts[seat.pane, default: []].append(text)

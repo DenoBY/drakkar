@@ -3,6 +3,7 @@
 /// Only which one: what an agent is comes from its ``AgentDefinition`` (``AgentKind/definition``).
 package enum AgentKind: String, Sendable, Hashable, Codable, CaseIterable {
     case claude
+    case codex
     #if DEBUG
         case fake
     #endif

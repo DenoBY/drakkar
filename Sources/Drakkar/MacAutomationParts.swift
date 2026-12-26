@@ -34,7 +34,7 @@ enum MacAutomationParts {
         let program = BackgroundCommands.program
         return AutomationRunnerParts(
             folder: folder.url,
-            agents: agents.mapValues { parts in
+            agents: agents.compactMapValues { parts in
                 parts.headlessRunner(processes) {
                     await MacAgentProxy.proxy(settings: settings(), keychain: proxyKeychain)
                 }
