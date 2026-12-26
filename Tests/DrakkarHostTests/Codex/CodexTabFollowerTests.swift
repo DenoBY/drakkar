@@ -170,6 +170,17 @@ struct CodexTabFollowerTests {
         #expect(limited.usages.last?.week?.percent == 100)
     }
 
+    @Test("A window that is neither five hours nor a week is not told as one", arguments: [1440, 43200, 525_600])
+    func otherLimitWindows(minutes: Int) throws {
+        var tab = Tab(showing: Self.session)
+        _ = tab.notify("thread/status/changed", Self.status(Self.session, #"{"type":"systemError"}"#))
+        let limits =
+            #"{"rateLimits":{"primary":{"usedPercent":40,"windowDurationMins":\#(minutes),"resetsAt":1798257147}}}"#
+        let usage = try #require(tab.answer(to: .limits, limits).usages.last)
+        #expect(usage.fiveHour == nil)
+        #expect(usage.week == nil)
+    }
+
     @Test("Hooks Codex does not trust are a caution, not a failed turn; trusted ones take it back")
     func refusedHooks() {
         var tab = Tab(showing: Self.session)

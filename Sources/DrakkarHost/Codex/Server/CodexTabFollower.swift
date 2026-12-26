@@ -291,9 +291,14 @@ struct CodexTabFollower {
                 )
             }
         }
-        let dayMinutes = 24.0 * 60
-        usage.fiveHour = windows.first { $0.minutes <= dayMinutes }?.limit
-        usage.week = windows.first { $0.minutes > dayMinutes }?.limit
+        // Codex has daily, monthly and annual windows too, which these two names would misstate.
+        usage.fiveHour = windows.first { Self.isWindow($0.minutes, ofHours: 5) }?.limit
+        usage.week = windows.first { Self.isWindow($0.minutes, ofHours: 7 * 24) }?.limit
+    }
+
+    /// Codex names a window by its length within 5% of it.
+    private static func isWindow(_ minutes: Double, ofHours hours: Double) -> Bool {
+        abs(minutes - hours * 60) <= hours * 60 * 0.05
     }
 
     private func tellUsage() -> [Step] {
