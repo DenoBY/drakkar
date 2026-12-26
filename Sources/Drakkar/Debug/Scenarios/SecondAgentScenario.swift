@@ -10,6 +10,7 @@ import Foundation
 enum SecondAgentScenario {
     private static let question = "Who clears the cache?"
     private static let followUp = "And who fills it?"
+    private static let prompt = "Sum up the news"
     private static let flowText = "In my flow checks, the rule tests:"
 
     static let scenario = Scenario(
@@ -230,14 +231,43 @@ enum SecondAgentScenario {
             try s.check(!screen.contains("Fake codex: " + flowText), "nothing sent", got: s.tail(screen))
         }
         await s.shot("scratch-from-flows", of: window)
-        let session = try s.found(run.scratch.activeTab?.session, "the session of the tab in front")
-        try await s.prepare("Codex keeps the session on disk, as the real one does from the start") {
-            let day = s.root.home.appending(path: ".codex/sessions/2026/12/26", directoryHint: .isDirectory)
-            try FileManager.default.createDirectory(at: day, withIntermediateDirectories: true)
-            try Data().write(to: day.appending(path: "rollout-2026-12-26T10-00-00-\(session).jsonl"))
-        }
+        try await history(run)
         try await s.prepare("Claude is the main agent again") { await makeMain(.claude, s) }
         try await s.quitForNextLaunch(from: run.window)
+    }
+
+    private static func history(_ run: ScratchRun) async throws {
+        let (s, window) = (run.s, run.scratchWindow)
+        let last = run.scratch.activeTab
+        try await s.step("Press ⇧⌘[: the first Codex") {
+            try s.user.press("{", .command, in: window)
+        } expect: {
+            try s.check(run.scratch.activeTab !== last, "another tab in front", got: "the same")
+            try s.requireTyping(into: try codex(run), in: window)
+        }
+        try await s.step("Ask it something") {
+            s.user.type(prompt + "\n", in: window)
+        } expect: {
+            let screen = try s.ui.screen(of: try codex(run))
+            try s.check(screen.contains("Fake codex: " + prompt), "its answer", got: s.tail(screen))
+        }
+        let session = try s.found(run.scratch.activeTab?.session, "its session")
+        try await s.step("Press ⌘W") {
+            try s.user.press("w", .command, in: window)
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(run.scratch.tabs.count, 2, "the tabs")
+        }
+        try await s.step("Click the earlier sessions") {
+            try s.user.press(try run.historyButton())
+        } expect: {
+            _ = try s.ui.menuItem(prompt, in: window)
+        }
+        await s.shot("scratch-history", of: window)
+        try await s.step("Click it: Codex goes on with it in a new tab", within: .seconds(30)) {
+            try s.user.press(try s.ui.menuItem(prompt, in: window))
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(try codex(run).sessionID, session, "its session")
+        }
     }
 
     private static func makeMain(_ agent: AgentKind, _ s: ScenarioContext) async {
