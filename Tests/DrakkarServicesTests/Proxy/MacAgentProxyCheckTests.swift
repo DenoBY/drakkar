@@ -23,7 +23,7 @@ import Testing
         @Test("Each agent's host is asked; the first one not reached is the answer")
         func everyAgentsHost() async {
             let (reached, asked) = await check { _ in 0 }
-            #expect(reached.isReached)
+            #expect(reached.words() == "Reaches api.anthropic.com and fake.example directly")
             #expect(asked == ["https://api.anthropic.com/", "https://fake.example/"])
 
             let (second, _) = await check { $0.contains("fake.example") ? 7 : 0 }

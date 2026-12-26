@@ -177,8 +177,8 @@ enum SecondAgentScenario {
         } expect: {
             try s.ui.requireSettingsPage("Agents", in: settings)
             let hint =
-                "Opens with ⌘N, in a new tab, Ask, Scratch and tasks from the Inbox; you can pick another one there. "
-                + "Automations and conversations you have keep their agent."
+                "Opens with ⌘N, in a new tab, Ask and Scratch; you can pick another one there. "
+                + "Tasks from the Inbox start it too. Automations and conversations you have keep their agent."
             try s.check(s.ui.showsText(hint, in: settings), "“\(hint)”", got: "missing")
         }
         await s.shot("settings-agents", of: settings)
