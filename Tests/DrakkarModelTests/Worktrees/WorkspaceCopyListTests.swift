@@ -41,7 +41,7 @@ struct WorkspaceCopyListTests {
         #expect(list.copied == [".env*", ".claude/settings.local.json"])
         #expect(list.synced.isEmpty)
         #expect(list.implicitPresets.map(\.path) == ["CLAUDE.md", ".claude", "CLAUDE.local.md"])
-        #expect(list.implicitPresets.allSatisfy { $0.agent == "claude" })
+        #expect(list.implicitPresets.allSatisfy { $0.agents == ["claude"] })
     }
 
     @Test("With a synced list a preset in copy is copied, a removed one is not synced, the rest are")
@@ -114,7 +114,7 @@ struct WorkspaceCopyListTests {
     )
     func presetTexts() throws {
         let folder = try #require(agents.preset(named: ".claude"))
-        #expect(folder.reader == "Claude Code")
+        #expect(folder.readers.first == "Claude Code")
         #expect(folder.shownPath == ".claude/")
         #expect(agents.preset(named: "CLAUDE.md")?.shownPath == "CLAUDE.md")
         #expect(agents.presetExamples == ".claude/ and CLAUDE.md")

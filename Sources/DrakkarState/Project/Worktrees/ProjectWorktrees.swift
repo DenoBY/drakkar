@@ -183,6 +183,7 @@ extension ProjectWorktrees {
                 awaitingMarker[key] = since
                 if .now < since + agentCopies.markerWait { continue }
             }
+            let entry = agentCopies.claimByHeardCommand(entry, known: known[key]) ?? entry
             let parent = displayParent(of: entry, in: inventory, workspaces: lists.workspaces)
             let shownParent: URL? = if case .agent = entry.kind { parent } else { nil }
             if let model = listedModel(for: entry, parent: shownParent, known: known, savedNames: savedNames) {

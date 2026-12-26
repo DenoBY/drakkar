@@ -767,9 +767,9 @@ package enum WorktreeHooks {
 
     /// `find` operands that match the agent files never compared: the never-carried paths and names.
     private static var neverCompared: String {
-        let files = ClaudeAgent.files
-        let paths = files.neverCarried.map { "-path '\($0)'" }
-        let names = files.ignoredNames.sorted().map { "-name '\($0)'" }
+        let files = AgentDefinitions.known.registry.fileSets
+        let paths = files.flatMap(\.neverCarried).map { "-path '\($0)'" }
+        let names = Set(files.flatMap(\.ignoredNames)).sorted().map { "-name '\($0)'" }
         return (paths + names).joined(separator: " -o ")
     }
 }

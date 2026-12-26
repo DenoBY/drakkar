@@ -132,8 +132,8 @@ package struct HostSessionStore: SessionStore {
         }
     }
 
-    package func title(ofSession sessionID: String, in directory: URL) async -> SessionTitle? {
-        let call = SessionsCall.title(sessionID: sessionID, directory: directory)
+    package func title(of session: AgentSession, in directory: URL) async -> SessionTitle? {
+        let call = SessionsCall.title(session: session, directory: directory)
         do throws(HostError) {
             return try await client.call(RPCMethod<SessionsCall, SessionTitle?>(call.method, changesState: false), call)
         } catch {

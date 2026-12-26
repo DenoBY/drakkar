@@ -92,6 +92,7 @@ package protocol AgentDefinition: Sendable {
     /// The id for a new conversation, which its start names; `nil` for an agent that picks one itself and tells it with
     /// its first event.
     func newSessionID() -> String?
+    func toolTitle(_ tool: String) -> String
     /// Where else a renamed session's title shows, under the rename field; `nil` for an agent that shows none.
     var sessionRenameNote: String? { get }
 }
@@ -108,6 +109,8 @@ extension AgentDefinition {
     package var sessionMessageTool: String? { nil }
 
     package var sessionRenameNote: String? { nil }
+
+    package func toolTitle(_ tool: String) -> String { MCPToolName(tool)?.title ?? tool }
 
     /// An agent with no format of its own prints for people.
     package func readableHeadlessLines(of line: Data, servers: Set<String>) -> [RunOutputLine] {

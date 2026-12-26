@@ -179,7 +179,8 @@ final class SessionScreen: Panel, TranscriptViewDelegate, NSTextFieldDelegate {
         let promptCount = viewer.outline.count
         let branch = row.branch
         info.attributedStringValue = StatusText.make(
-            "\(branch) · \(plural(promptCount, "prompt")) · \(plural(summary.messageCount, "message"))",
+            ([branch, plural(promptCount, "prompt")] + (summary.messageCount.map { [plural($0, "message")] } ?? []))
+                .joined(separator: " · "),
             mark: "⎇"
         )
         if let live = row.liveness.status {

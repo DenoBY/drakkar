@@ -174,6 +174,9 @@
             throw Self.nothing(at: session.transcript)
         }
         func hasTranscript(ofSession sessionID: String) async -> Bool? { summaries.contains { $0.id == sessionID } }
+        func title(of session: AgentSession, in directory: URL) async -> SessionTitle? {
+            summaries.first { $0.id == session.id }.map { SessionTitle(text: $0.title, source: $0.titleSource) }
+        }
 
         private static func nothing(at file: URL) -> SessionStoreError {
             .readFailed(path: file.path(percentEncoded: false), reason: "Fake Agent keeps no transcripts")

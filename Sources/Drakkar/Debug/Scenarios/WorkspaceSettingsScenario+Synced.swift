@@ -16,17 +16,19 @@ extension WorkspaceSettingsScenario {
     static let notesText = "# Notes\n- Ask before you migrate.\n"
     static let notesEdited = "# Notes\n- Migrate on a copy first.\n"
 
-    /// A project that keeps `CLAUDE.md`, `.claude/` and `docs/` out of git: the presets show synced with
-    /// the `Claude` tag; `docs/`, added copied, is switched to synced, and Done keeps it so, on this Mac.
+    /// A project that keeps its agent files and `docs/` out of git: the presets show synced with
+    /// the tags of who reads them; `docs/`, added copied, is switched to synced, and Done keeps it so, on this Mac.
     static func syncedRows(project: ProjectStore, repo: URL, window: NSWindow, s: ScenarioContext) async throws {
-        try await s.prepare("shop keeps CLAUDE.md, .claude/ and docs/ out of git, and has each") {
+        try await s.prepare("shop keeps CLAUDE.md, .claude/, AGENTS.md, .codex/ and docs/ out of git, and has each") {
             try await s.disk.commit(
                 "Ignore agent files and docs",
-                writing: [".gitignore": "vendor/\nCLAUDE.md\n.claude/\ndocs/\n"],
+                writing: [".gitignore": "vendor/\nCLAUDE.md\n.claude/\nAGENTS.md\n.codex/\ndocs/\n"],
                 in: repo
             )
             try s.disk.write("# Shop\n", to: "CLAUDE.md", in: repo)
             try s.disk.write("Build it.\n", to: ".claude/skills/build/SKILL.md", in: repo)
+            try s.disk.write("# Shop\n", to: "AGENTS.md", in: repo)
+            try s.disk.write("model = \"gpt-6-luna\"\n", to: ".codex/config.toml", in: repo)
             try s.disk.write(notesText, to: notes, in: repo)
         }
         try await s.prepare("Add docs/ with Add file or folder: the system's open panel is beyond a scenario") {
@@ -41,11 +43,19 @@ extension WorkspaceSettingsScenario {
         }
 
         try await openSheet(window: window, s: s) {
-            for preset in [".claude/", "CLAUDE.md"] {
+            let presets = [
+                ".claude/": "Claude", "CLAUDE.md": "Claude", "AGENTS.md": "Claude, Codex", ".codex/": "Codex",
+            ]
+            for (preset, tag) in presets {
                 let row = try copyRow(preset, in: window, s: s)
-                try ScenarioCheckFailure.requireEqual(row.tag, "Claude", "the tag of \(preset)")
+                try ScenarioCheckFailure.requireEqual(row.tag, tag, "the tag of \(preset)")
                 try requireMode(.sync, of: row, preset)
             }
+            try s.check(
+                (try? copyRow(".agents/", in: window, s: s)) == nil,
+                "no row for .agents/, which shop has not",
+                got: "a row"
+            )
             try requireMode(.copy, of: try copyRow("docs/", in: window, s: s), "docs/")
         }
 

@@ -91,11 +91,8 @@ struct MachineSessions: SessionStore {
         return isKnown ? false : nil
     }
 
-    func title(ofSession sessionID: String, in directory: URL) async -> SessionTitle? {
-        for store in stores {
-            if let title = await store.title(ofSession: sessionID, in: directory) { return title }
-        }
-        return nil
+    func title(of session: AgentSession, in directory: URL) async -> SessionTitle? {
+        await store(of: session.agent)?.title(of: session, in: directory)
     }
 
     func saveIndex() async {

@@ -94,9 +94,12 @@ struct WorkspaceSettingsReadToolTests {
             ]
         )
         let presets = settings["presets"]?.arrayValue ?? []
-        #expect(presets.map { $0["path"] } == [".claude", "CLAUDE.local.md"])
-        #expect(presets.first?["state"]?.stringValue?.hasPrefix("synced without an entry") == true)
-        #expect(presets.last?["state"]?.stringValue?.hasPrefix("removed by the user") == true)
+        #expect(presets.map { $0["path"] } == [".claude", "CLAUDE.local.md", "AGENTS.md"])
+        #expect(presets.map { $0["agent"] } == ["claude", "claude", "claude"])
+        for preset in presets {
+            let state = preset["path"] == "CLAUDE.local.md" ? "removed by the user" : "synced without an entry"
+            #expect(preset["state"]?.stringValue?.hasPrefix(state) == true, "\(preset)")
+        }
         #expect(settings["copy_read_from"] == "this Mac")
         #expect(settings["brought_by_drakkar"] == [])
         #expect(settings["commands"] == "the user's own: they run without asking")

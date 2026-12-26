@@ -10,7 +10,17 @@ package struct CodexAgent: AgentDefinition {
 
     package static let profile = AgentProfile(
         kind: .codex,
-        files: AgentFileSet(agent: AgentKind.codex.rawValue, reader: "Codex", roots: [], neverCarried: []),
+        files: AgentFileSet(
+            agent: AgentKind.codex.rawValue,
+            reader: "Codex",
+            roots: ["AGENTS.md", ".codex", ".agents", "AGENTS.override.md"],
+            folders: [".codex", ".agents"],
+            // Codex writes nothing into a project's `.codex`; these are there when `CODEX_HOME` names it.
+            neverCarried: [
+                "auth.json", ".credentials.json", "sessions", "archived_sessions", "history.jsonl",
+                "session_index.jsonl", "log", "worktrees", "packages", "cache", "tmp", ".tmp", "shell_snapshots",
+            ].map { ".codex/\($0)" }
+        ),
         worktrees: AgentWorktreeConvention(
             id: AgentKind.codex.rawValue,
             displayName: "Codex",
@@ -83,6 +93,10 @@ package struct CodexAgent: AgentDefinition {
         output.split(whereSeparator: \.isWhitespace).map(String.init).first {
             $0.wholeMatch(of: /\d+(\.\d+)+.*/.asciiOnlyDigits()) != nil
         }
+    }
+
+    package func toolTitle(_ tool: String) -> String {
+        CodexTools.title(tool) ?? MCPToolName(tool)?.title ?? tool
     }
 
     /// The words after `codex` of the tab script: the options of the tab's server, `--`, and the window's own.

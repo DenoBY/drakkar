@@ -117,7 +117,7 @@ extension SessionIndexFile {
         var title: String
         var titleSource: String
         var branch: String?
-        var messageCount: Int
+        var messageCount: Int?
         var startedAt: Date?
         var updatedAt: Date
         var headless: Bool

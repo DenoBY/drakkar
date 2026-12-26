@@ -20,7 +20,19 @@ enum ThisMacEngine {
             build: AppBuild.build,
             trash: environment.gitTrash,
             storage: ThisMacHost.storage(in: folder),
-            adapters: HostAgentAdapters(agents.values.map(\.hostAdapter)),
+            adapters: HostAgentAdapters(
+                agents.map { kind, parts in
+                    parts.hostAdapter(
+                        path: { await settingsStore.load().agentPaths[kind] },
+                        proxy: {
+                            await MacAgentProxy.proxy(
+                                settings: settingsStore.load(),
+                                keychain: environment.proxyKeychain.refusingDialogs()
+                            )
+                        }
+                    )
+                }
+            ),
             home: environment.home,
             parts: MacEngineParts(
                 languageServers: languageServerSetup(environment.languageServerLocator),

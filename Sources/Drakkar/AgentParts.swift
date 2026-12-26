@@ -5,10 +5,11 @@ import DrakkarServices
 import DrakkarState
 import Foundation
 
+typealias AgentPathReading = @Sendable () async -> String?
 typealias AgentProxyReading = @Sendable () async -> AgentProxy?
 
 protocol BackgroundAgentParts {
-    var hostAdapter: any HostAgentAdapter { get }
+    func hostAdapter(path: @escaping AgentPathReading, proxy: @escaping AgentProxyReading) -> any HostAgentAdapter
     /// Runs the agent without a terminal; `nil` for an agent that has no such runs.
     func headlessRunner(_ processes: any ProcessRunner, proxy: @escaping AgentProxyReading)
         -> (any AgentHeadlessRunning)?

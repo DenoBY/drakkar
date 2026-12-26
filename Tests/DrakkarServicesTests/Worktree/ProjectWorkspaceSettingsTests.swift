@@ -10,6 +10,8 @@ import Testing
 /// place they are kept.
 @Suite("Workspace settings: copied and synced lines, full setup")
 struct ProjectWorkspaceSettingsTests {
+    private static let codexToo = ["AGENTS.md", ".codex", ".agents", "AGENTS.override.md"]
+
     @Test("Settings kept before modes sync every preset, CLAUDE.local.md of the list included, unasked")
     func legacyPreferences() throws {
         let folder = try TempFolder()
@@ -17,12 +19,12 @@ struct ProjectWorkspaceSettingsTests {
         let settings = ProjectWorkspaceSettings.onDisk(project: folder.url, preferences: old)
         #expect(settings.copy == [".env", "vendor/"])
         #expect(settings.sync == ["CLAUDE.local.md"])
-        #expect(settings.syncedRoots == ["CLAUDE.local.md", "CLAUDE.md", ".claude"])
+        #expect(settings.syncedRoots == ["CLAUDE.local.md", "CLAUDE.md", ".claude"] + Self.codexToo)
 
         let fresh = ProjectPreferences(root: folder.url)
         let never = ProjectWorkspaceSettings.onDisk(project: folder.url, preferences: fresh)
         #expect(never.copy == AgentDefinitions.known.registry.defaultCopy)
-        #expect(never.syncedRoots == ["CLAUDE.md", ".claude", "CLAUDE.local.md"])
+        #expect(never.syncedRoots == ["CLAUDE.md", ".claude", "CLAUDE.local.md"] + Self.codexToo)
     }
 
     @Test("Synced lines and removed presets on this Mac decide the roots; a removed preset is not synced")
@@ -38,7 +40,7 @@ struct ProjectWorkspaceSettingsTests {
         #expect(settings.copy == [".env", ".claude/"])
         #expect(settings.sync == ["notes"])
         #expect(settings.removedPresets == ["CLAUDE.md"])
-        #expect(settings.syncedRoots == ["notes", "CLAUDE.local.md"])
+        #expect(settings.syncedRoots == ["notes", "CLAUDE.local.md"] + Self.codexToo)
         #expect(ProjectWorkspaceSettings.isSetUpOnDisk(project: folder.url, preferences: entry))
         let removedOnly = ProjectPreferences(root: folder.url, removedPresets: [".claude"])
         #expect(ProjectWorkspaceSettings.isSetUpOnDisk(project: folder.url, preferences: removedOnly))
@@ -55,7 +57,7 @@ struct ProjectWorkspaceSettingsTests {
         let settings = ProjectWorkspaceSettings.onDisk(project: folder.url, preferences: entry)
         #expect(settings.copyFromRepository)
         #expect(settings.copy == [".env"] && settings.sync == ["docs/private"])
-        #expect(settings.syncedRoots == ["docs/private", "CLAUDE.md", ".claude"])
+        #expect(settings.syncedRoots == ["docs/private", "CLAUDE.md", ".claude"] + Self.codexToo)
 
         try folder.write(#"{"copy": [".env", "CLAUDE.md"]}"#, to: WorkspaceConfig.relativePath)
         let legacy = ProjectWorkspaceSettings.onDisk(project: folder.url, preferences: entry)
@@ -71,7 +73,7 @@ struct ProjectWorkspaceSettingsTests {
         #expect(settings.copyFromRepository)
         #expect(settings.copy == ["vendor/", ".claude/settings.local.json"])
         #expect(settings.sync == [".claude"])
-        #expect(settings.syncedRoots == [".claude", "CLAUDE.md", "CLAUDE.local.md"])
+        #expect(settings.syncedRoots == [".claude", "CLAUDE.md", "CLAUDE.local.md"] + Self.codexToo)
     }
 
     @Test("The full setup comes from the file, from a waiting one, from the user's checked or typed own")

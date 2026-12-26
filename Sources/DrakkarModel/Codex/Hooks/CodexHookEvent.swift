@@ -68,8 +68,8 @@ package struct CodexHookEvent: Sendable, Hashable {
         model = raw.fields["model"]
         toolName = raw.fields["tool_name"]
         switch toolName {
-        case Self.shellTool: command = raw.toolCommand
-        case Self.patchTool: patchedFiles = raw.toolCommand.map(CodexPatch.files) ?? []
+        case CodexTools.shell: command = raw.toolCommand
+        case CodexTools.patch: patchedFiles = raw.toolCommand.map(CodexPatch.files) ?? []
         default: break
         }
         source = raw.fields["source"]
@@ -78,9 +78,6 @@ package struct CodexHookEvent: Sendable, Hashable {
         status = raw.fields["status"]
         error = raw.fields["error"]
     }
-
-    package static let shellTool = "Bash"
-    package static let patchTool = "apply_patch"
 
     private struct Raw: Decodable {
         /// The top-level fields that are strings.

@@ -14,17 +14,22 @@ struct WorkspaceSettingsCopyListTests {
         syncable: ["Vendor/", "docs"],
         presets: [
             PresetFacts(
-                preset: SyncPreset(path: "CLAUDE.md", agent: "claude", reader: "Claude Code", isFolder: false),
+                preset: SyncPreset(path: "CLAUDE.md", agents: ["claude"], readers: ["Claude Code"], isFolder: false),
                 exists: true,
                 isIgnored: true
             ),
             PresetFacts(
-                preset: SyncPreset(path: ".claude", agent: "claude", reader: "Claude Code", isFolder: true),
+                preset: SyncPreset(path: ".claude", agents: ["claude"], readers: ["Claude Code"], isFolder: true),
                 exists: true,
                 isIgnored: true
             ),
             PresetFacts(
-                preset: SyncPreset(path: "CLAUDE.local.md", agent: "claude", reader: "Claude Code", isFolder: false),
+                preset: SyncPreset(
+                    path: "CLAUDE.local.md",
+                    agents: ["claude"],
+                    readers: ["Claude Code"],
+                    isFolder: false
+                ),
                 exists: false,
                 isIgnored: false
             ),
@@ -91,7 +96,7 @@ struct WorkspaceSettingsCopyListTests {
         let rows = Self.rows([Self.copied("Vendor/")])
         #expect(rows.map(\.title) == [".claude/", "Vendor/", "CLAUDE.md"])
         #expect(rows.map(\.mode) == [.sync, .copy, .sync])
-        #expect(rows.map { $0.preset?.agent } == ["claude", nil, "claude"])
+        #expect(rows.map { $0.preset?.agents.first } == ["claude", nil, "claude"])
         #expect(rows.map(\.meta) == ["", "folder", ""])
         #expect(rows.map(\.canSync) == [true, true, true])
     }
@@ -286,7 +291,7 @@ struct WorkspaceSettingsCopyListTests {
         #expect(Self.rows(draft.rows, removed: draft.removedPresets).map(\.title) == ["Vendor/"])
         let suggested = WorkspaceSettingsForm.suggestions(disk: Self.disk, list: draft.list)
         #expect(suggested.map(\.title) == ["CLAUDE.md", ".claude/"])
-        #expect(suggested.map { $0.preset?.agent } == ["claude", "claude"])
+        #expect(suggested.map { $0.preset?.agents.first } == ["claude", "claude"])
         // A preset the project lacks is not suggested.
         #expect(!suggested.contains { $0.title == "CLAUDE.local.md" })
 
@@ -419,7 +424,7 @@ struct WorkspaceSettingsCopyListTests {
         )
         #expect(
             WorkspaceSettingsForm.tagHint(
-                SyncPreset(path: "CLAUDE.md", agent: "claude", reader: "Claude Code", isFolder: false)
+                SyncPreset(path: "CLAUDE.md", agents: ["claude"], readers: ["Claude Code"], isFolder: false)
             ) == "Claude Code reads it"
         )
         let rows = Self.rows([Self.copied("Vendor/")])

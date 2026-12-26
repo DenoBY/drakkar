@@ -167,7 +167,7 @@ struct SharePartsTests {
         #expect(await eventually { card.form.sharedRows.count == 2 })
         // hooks/ is on HardBox only, yet shows as the folder it is.
         #expect(card.form.sharedRows.map(\.title) == [".claude/hooks/", ".claude/settings.json"])
-        #expect(card.form.sharedRows.allSatisfy { $0.preset?.agent == "claude" })
+        #expect(card.form.sharedRows.allSatisfy { $0.preset?.agents.first == "claude" })
     }
 
     @Test("Share with all machines of .claude/ asks which folders, skills/ ticked; Share takes them, .claude/ stays")
@@ -213,7 +213,7 @@ struct SharePartsTests {
         #expect(await eventually { card.form.sharedRows.count == 2 })
         let shared = card.form.sharedRows
         #expect(shared.map(\.title) == [".claude/skills/", ".claude/commands/"])
-        #expect(shared.allSatisfy { $0.mode == .sync && $0.preset?.agent == "claude" })
+        #expect(shared.allSatisfy { $0.mode == .sync && $0.preset?.agents.first == "claude" })
         #expect(card.pendingParts == nil && card.pendingQuestion == nil)
         #expect(card.partsToShare(of: row)?.map(\.name) == ["agents"])
 
@@ -268,7 +268,7 @@ struct SharePartsTests {
         defer { fixture.remove() }
         let card = await fixture.card()
         #expect(card.sharedSuggestions.map(\.title) == [".claude/skills/", ".claude/agents/", ".claude/commands/"])
-        #expect(card.sharedSuggestions.allSatisfy { $0.mode == .sync && $0.preset?.agent == "claude" })
+        #expect(card.sharedSuggestions.allSatisfy { $0.mode == .sync && $0.preset?.agents.first == "claude" })
         card.form.sharePart(".claude/skills")
         #expect(card.sharedSuggestions.map(\.title) == [".claude/agents/", ".claude/commands/"])
         // On one machine: the folders it has.

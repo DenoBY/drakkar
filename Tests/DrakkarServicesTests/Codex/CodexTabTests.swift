@@ -160,7 +160,8 @@ private final class CodexTabStand: Sendable {
             folders: CodexFolders(root: folder.url),
             sockets: sockets,
             dialer: TestDialer(),
-            processes: SystemProcessRunner()
+            processes: SystemProcessRunner(),
+            program: { nil }
         )
         let reader = Mutex(host.newHookReader())
         let receiver = RecordingHookReceiver { [hooks, prompts] body, agentID in

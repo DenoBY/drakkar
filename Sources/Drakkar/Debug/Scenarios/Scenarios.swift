@@ -49,6 +49,7 @@ enum Scenarios {
         ("tabs", TabsScenario.scenario),
         ("new-tab-place", NewTabPlaceScenario.scenario),
         ("codex-tab", CodexTabScenario.scenario),
+        ("codex-sessions", CodexSessionsScenario.scenario),
         ("agent-unready", AgentUnreadyScenario.scenario),
         ("project-switch-focus", ProjectSwitchFocusScenario.scenario),
         ("flow-sets", FlowSetsScenario.scenario),

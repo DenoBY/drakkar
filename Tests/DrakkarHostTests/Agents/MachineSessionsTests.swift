@@ -47,6 +47,15 @@
             #expect(await machine.hasTranscript(ofSession: "gone") == false)
         }
 
+        @Test("A title is read from the agent whose session it is, no other is asked")
+        func titles() async {
+            let machine = MachineSessions([
+                (.claude, sessions([summary("c", of: .claude, updated: 1)])), (.fake, sessions([])),
+            ])
+            #expect(await machine.title(of: AgentSession(agent: .claude, id: "c"), in: folder)?.text == "c")
+            #expect(await machine.title(of: AgentSession(agent: .fake, id: "c"), in: folder) == nil)
+        }
+
         @Test("A folder two agents worked in is one project that knows whose sessions are whose")
         func projects() async throws {
             let shop = try TempFolder()

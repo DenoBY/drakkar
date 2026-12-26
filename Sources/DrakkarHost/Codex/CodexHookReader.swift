@@ -24,7 +24,7 @@ struct CodexHookReader: AgentHookReader {
         switch hook.name {
         case .sessionStart:
             return ParsedHook(reply: .context, input: hook)
-        case .preToolUse where hook.toolName == CodexHookEvent.patchTool:
+        case .preToolUse where hook.toolName == CodexTools.patch:
             let cwd = hook.cwd?.path(percentEncoded: false)
             let edits = hook.patchedFiles.map { EditedFile(path: $0, cwd: cwd) }
             return ParsedHook(reply: .editCheck, input: hook, edits: edits)

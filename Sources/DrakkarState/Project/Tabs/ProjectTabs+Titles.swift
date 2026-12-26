@@ -85,9 +85,9 @@ extension PaneModel {
         guard kind.isAgent, names.title == nil, names.transcriptTitle == nil, hasTranscript,
             let session = sessionID, let sessions = sessions()
         else { return }
-        let directory = directory
+        let (directory, named) = (directory, AgentSession(agent: kind, id: session))
         Task { [weak self] in
-            let title = await sessions.title(ofSession: session, in: directory)
+            let title = await sessions.title(of: named, in: directory)
             // Re-check after await: the pane may have closed or gone on in another session.
             guard let self, sessionID == session else { return }
             noteTitle(title)

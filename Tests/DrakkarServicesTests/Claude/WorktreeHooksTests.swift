@@ -516,8 +516,9 @@ struct WorktreeHooksTests {
     @Test("An agent copy links the parent's ignored files, has no record, stays clean and prints only its path")
     func linksClaudeFiles() async throws {
         let setup = try await Setup()
-        try await Self.ignoreClaudeFiles(in: setup, patterns: "CLAUDE.md\n.claude\nCLAUDE.local.md\n")
+        try await Self.ignoreClaudeFiles(in: setup, patterns: "CLAUDE.md\n.claude\nCLAUDE.local.md\nAGENTS.md\n")
         try setup.temp.write("Local rules\n", to: "my repo/CLAUDE.local.md")
+        try setup.temp.write("Shared rules\n", to: "my repo/AGENTS.md")
         let folder = setup.temp.url.appending(path: "agents/main", directoryHint: .isDirectory)
         let made = try await setup.create(name: "agent-l1", agentWorktrees: folder)
         #expect(made.succeeded, "\(made.stderrText)")

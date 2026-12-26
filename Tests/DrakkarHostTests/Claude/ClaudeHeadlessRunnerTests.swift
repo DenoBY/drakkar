@@ -320,7 +320,9 @@ struct ClaudeHeadlessRunnerTests {
         #expect(try fixture.sandbox() == nil)
 
         let folder = PathKey.real(fixture.folder)
-        let denied = [".claude", ".mcp.json", "CLAUDE.md", "PROMPT.md", "automation.json", "hooks", "skills"]
+        let denied = [
+            ".claude", ".mcp.json", "AGENTS.md", "CLAUDE.md", "PROMPT.md", "automation.json", "hooks", "skills",
+        ]
         let expected: JSONValue = [
             "enabled": true,
             "failIfUnavailable": true,

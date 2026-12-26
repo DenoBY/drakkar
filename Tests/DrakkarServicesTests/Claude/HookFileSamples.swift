@@ -1009,7 +1009,7 @@ finish_member() {
   path=$(member_copy "$1")
   mark || printf 'drakkar worktree-create: marker not written\n' >&2
   if ! copy_workspace_files; then
-    link_agent_files "$top" "$path" 'CLAUDE.md' '.claude' 'CLAUDE.local.md' >/dev/null
+    link_agent_files "$top" "$path" 'CLAUDE.md' '.claude' 'CLAUDE.local.md' 'AGENTS.md' >/dev/null
   fi
   path=$fm_copy
   return 0
@@ -1049,7 +1049,7 @@ if [ -z "$made" ]; then
 fi
 mark || printf 'drakkar worktree-create: marker not written\n' >&2
 if ! copy_workspace_files; then
-  link_agent_files "$top" "$path" 'CLAUDE.md' '.claude' 'CLAUDE.local.md' >/dev/null
+  link_agent_files "$top" "$path" 'CLAUDE.md' '.claude' 'CLAUDE.local.md' 'AGENTS.md' >/dev/null
 fi
 printf '%s\n' "$path"
 
@@ -1100,7 +1100,7 @@ agent_files_in() (
 '
   for root in $roots; do
     [ -e "$root" ] || [ -L "$root" ] || continue
-    found=$(/usr/bin/find "$root" \( -path '.claude/worktrees' -o -path '.claude/settings.local.json' -o -path '.claude/scheduled_tasks.lock' -o -path '.claude/scheduled_tasks.json' -o -path '.claude/routines/.state' -o -path '.claude/checkpoints' -o -path '.claude/mailbox' -o -path '.claude/agent-registry.json' -o -path '.claude/agent-memory-local' -o -path '.claude/first-run' -o -path '.claude/assistant-daemon-state.json' -o -name '.DS_Store' \) -prune -o "$@" -print) || exit 1
+    found=$(/usr/bin/find "$root" \( -path '.claude/worktrees' -o -path '.claude/settings.local.json' -o -path '.claude/scheduled_tasks.lock' -o -path '.claude/scheduled_tasks.json' -o -path '.claude/routines/.state' -o -path '.claude/checkpoints' -o -path '.claude/mailbox' -o -path '.claude/agent-registry.json' -o -path '.claude/agent-memory-local' -o -path '.claude/first-run' -o -path '.claude/assistant-daemon-state.json' -o -path '.codex/auth.json' -o -path '.codex/.credentials.json' -o -path '.codex/sessions' -o -path '.codex/archived_sessions' -o -path '.codex/history.jsonl' -o -path '.codex/session_index.jsonl' -o -path '.codex/log' -o -path '.codex/worktrees' -o -path '.codex/packages' -o -path '.codex/cache' -o -path '.codex/tmp' -o -path '.codex/.tmp' -o -path '.codex/shell_snapshots' -o -name '.DS_Store' \) -prune -o "$@" -print) || exit 1
     [ -z "$found" ] || printf '%s\n' "$found" | /usr/bin/sort
   done
 )

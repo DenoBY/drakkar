@@ -81,4 +81,27 @@ func syncedFilesRules() throws {
     #expect(set.neverCarried == registry.fileSets.flatMap(\.neverCarried))
     #expect(!set.with(roots: [".claude"]).carries(".claude/worktrees/a/file"))
     #expect(set.with(roots: [".claude"]).carries(".claude/skills/build/SKILL.md"))
+    #expect(!set.with(roots: [".codex"]).carries(".codex/auth.json"))
+    #expect(!set.with(roots: [".codex"]).carries(".codex/sessions/2026/a.jsonl"))
+    #expect(set.with(roots: [".codex"]).carries(".codex/config.toml"))
 }
+
+#if DEBUG
+    @Test("The answer of workspace_settings names everyone who reads a preset")
+    func sharedPresetInWords() {
+        let list = WorkspaceCopyList(copied: [], synced: [], presets: AgentDefinitions.known.registry.presets)
+        let told = WorkspaceSettingsWords.presets(of: list).first { $0["path"] == "AGENTS.md" }
+        #expect(told?["agent"] == "claude, codex")
+    }
+
+    @Test("A file several agents read is one preset, theirs together")
+    func sharedPreset() throws {
+        var other = FakeAgent().profile
+        other.files.roots = ["AGENTS.md", "FAKE.md"]
+        let registry = AgentRegistry([ClaudeAgent.profile, other])
+        #expect(registry.presets.map(\.path) == ClaudeAgent.files.roots + ["FAKE.md"])
+        let shared = try #require(registry.preset(named: "/AGENTS.md"))
+        #expect(shared.agents == [ClaudeAgent.files.agent, other.files.agent])
+        #expect(registry.presetExamples == ".claude/, CLAUDE.md and AGENTS.md")
+    }
+#endif

@@ -231,7 +231,8 @@ struct WorkspaceSettingsToolTests {
         #expect(saved.copyPaths == [".claude/settings.local.json", "vendor/"])
         #expect(saved.syncPaths == ["notes"])
         let roots = fixture.project.settings.snapshot().copyList.syncedRoots
-        #expect(roots == ["notes", "CLAUDE.md", ".claude", "CLAUDE.local.md"])
+        let claude = ["CLAUDE.md", ".claude", "CLAUDE.local.md", "AGENTS.md"]
+        #expect(roots == ["notes"] + claude + [".codex", ".agents", "AGENTS.override.md"])
     }
 
     @Test("A synced path git sees is saved and waits for Allow; one git tracks is refused; one git ignores syncs")

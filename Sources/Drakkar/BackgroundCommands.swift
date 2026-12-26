@@ -100,7 +100,9 @@ enum BackgroundCommands {
             identity: HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: HostBuildName.app()),
             platform: platform,
             adapters: HostAgentAdapters(
-                AgentAssembly.background(environment: environment).values.map(\.hostAdapter)
+                AgentAssembly.background(environment: environment).map { kind, parts in
+                    parts.hostAdapter(path: { await settings().agentPaths[kind] }, proxy: { nil })
+                }
             ),
             keepAwake: await settings().keepAwakeWhileWorking
         )

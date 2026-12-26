@@ -9,7 +9,7 @@
 package struct ClaudeAgent: AgentDefinition {
     package init() {}
 
-    /// Claude Code's files: `CLAUDE.md`, `.claude/` and `CLAUDE.local.md`, without the per-workspace
+    /// Claude Code's files: `CLAUDE.md`, `.claude/`, `CLAUDE.local.md` and `AGENTS.md`, without the per-workspace
     /// `settings.local.json` and the runtime state Claude Code keeps there.
     ///
     /// That state is what Claude Code 2.1.302 adds to `info/exclude` under `# claude-code-runtime`
@@ -18,7 +18,7 @@ package struct ClaudeAgent: AgentDefinition {
     package static let files = AgentFileSet(
         agent: AgentKind.claude.rawValue,
         reader: "Claude Code",
-        roots: ["CLAUDE.md", ".claude", "CLAUDE.local.md"],
+        roots: ["CLAUDE.md", ".claude", "CLAUDE.local.md", "AGENTS.md"],
         folders: [".claude"],
         neverCarried: [
             ".claude/worktrees", ".claude/settings.local.json", ".claude/scheduled_tasks.lock",

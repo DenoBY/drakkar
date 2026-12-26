@@ -16,7 +16,7 @@ extension CodexHookEvent {
                 patchedFiles.count == 1 ? .path(file) : .text(plural(patchedFiles.count, "file"))
             return AgentAsk.Draft(verb: .edit, subject: subject)
         }
-        return AgentAsk.Draft(verb: .use, subject: .text(Self.toolTitle(toolName)))
+        return AgentAsk.Draft(verb: .use, subject: .text(CodexAgent().toolTitle(toolName)))
     }
 
     /// What the tool runs, on one line; `nil` for an event without a tool.
@@ -27,17 +27,11 @@ extension CodexHookEvent {
             let count = patchedFiles.count
             return "Edit \(count == 1 ? URL(filePath: file).lastPathComponent : plural(count, "file"))"
         }
-        return Self.toolTitle(toolName)
+        return CodexAgent().toolTitle(toolName)
     }
 
     /// The shell command, `nil` when it has nothing to show.
     private var shownCommand: String? {
         command.flatMap { $0.allSatisfy(\.isWhitespace) ? nil : $0 }
-    }
-
-    /// `drakkar › workspace_info` for an MCP tool's `mcp__drakkar__workspace_info`; other tools by name.
-    private static func toolTitle(_ tool: String) -> String {
-        guard let match = tool.wholeMatch(of: /mcp__(.+?)__(.+)/) else { return tool }
-        return "\(match.1) › \(match.2)"
     }
 }
