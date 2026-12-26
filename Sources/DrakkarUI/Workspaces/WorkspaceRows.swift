@@ -151,6 +151,7 @@ struct WorkspaceRowContent: Equatable {
 /// A row of YOUR BRANCH or WORKSPACES: dot, name, note, `+a −d` chip, or × while its setup runs; the menu
 /// opens on right-click.
 package final class WorkspaceRowView: Surface {
+    package var hasMenu: Bool { onMenu != nil }
     var onOpen: (() -> Void)?
     var onReview: (() -> Void)?
     /// Stops the setup the row's × shows running.

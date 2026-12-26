@@ -79,6 +79,7 @@ final class FakeGit: GitClient, Sendable {
     let numstatRuns = Mutex<[URL]>([])
     /// Makes the repository check fail, as git does without an accepted Xcode license.
     let failsRepositoryCheck = Mutex(false)
+    let folderDeletedAfterStatus = Mutex<String?>(nil)
     /// Makes `status` fail, as on a lock held by another process.
     let failsStatus = Mutex(false)
     /// Holds `deleteBranch` while closed, as a slow git would.
@@ -141,7 +142,12 @@ final class FakeGit: GitClient, Sendable {
     func mergeBase(_ first: String, _ second: String, in repository: URL) async throws -> String? {
         self.repository.withLock { $0.mergeBase }
     }
-    func commitCount(_ revisions: String, in repository: URL) async throws -> Int { 0 }
+    func commitCount(_ revisions: String, in repository: URL) async throws -> Int {
+        if folderDeletedAfterStatus.withLock({ $0 }) == repository.lastPathComponent {
+            throw CocoaError(.fileNoSuchFile)
+        }
+        return 0
+    }
     func log(_ query: LogQuery, in repository: URL) async throws -> [Commit] {
         self.repository.withLock {
             $0.logLimits.append(query.limit)

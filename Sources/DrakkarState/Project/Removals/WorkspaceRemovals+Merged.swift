@@ -12,7 +12,7 @@ extension WorkspaceRemovals {
             var lost = false
             if head == tip, let commit {
                 do {
-                    lost = try await git.commitCount("\(target)..\(commit)", in: workspace.path) > 0
+                    lost = try await git.commitCount("\(target)..\(commit)", in: model.project.root) > 0
                 } catch {
                     // The commit was collected after a reset, or the target branch is gone: nothing holds it.
                     lost = true
