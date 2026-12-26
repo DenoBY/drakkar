@@ -52,7 +52,7 @@ extension WorkspaceTools {
             among: agentsToMessage(in: workspace, of: project, from: agentID, on: engine),
             from: agentID
         ) {
-            object["session"] = .string(address.name)
+            object.merge(WorkspaceToolFacts.session(address)) { _, session in session }
         }
         object.merge(setupFacts(of: workspace, row: row, shown: shown, on: engine)) { _, setup in setup }
         if let branch = workspace.branch { object["branch"] = .string(branch) }
@@ -216,9 +216,13 @@ extension WorkspaceTools {
         on engine: isolated some WorkspaceToolsEngine
     ) -> [String] {
         let placed = runningAgents(in: workspace, of: project, on: engine).map(\.agentID)
-        guard let place = engine.toolPlace(of: sender) else { return placed }
+        guard let place = engine.toolPlace(of: sender) else { return workspace.isMain ? [] : placed }
         let own = project.workspace(holding: URL(filePath: place.folder, directoryHint: .isDirectory))
-        guard own.createdBy == .agent, !own.isMain, project.parent(of: own).key == workspace.key else { return placed }
+        guard own.key != workspace.key else { return [] }
+        // The conversations of the folder that made the sender's workspace, and of the main checkout, are the user's:
+        // only its creator among them is the sender's to message.
+        let isParent = own.createdBy == .agent && !own.isMain && project.parent(of: own).key == workspace.key
+        guard isParent || workspace.isMain else { return placed }
         let creator = engine.creator(ofWorkspace: own.key)
         return placed.filter { $0 == creator }
     }

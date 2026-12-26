@@ -51,7 +51,13 @@ struct CodexHookReader: AgentHookReader {
         guard var input = hook.input as? CodexHookEvent else { return nil }
         input.receivedAt = now
         told.note(input)
-        return translator.translate(input)
+        var event = translator.translate(input)
+        if input.name == .userPromptSubmit, input.subagentID == nil, let prompt = input.prompt,
+            told.takesHanded(prompt, ofSession: input.sessionID)
+        {
+            event?.kind = .promptSubmitted(by: .wake, title: nil)
+        }
+        return event
     }
 
     mutating func forget(session: String) {

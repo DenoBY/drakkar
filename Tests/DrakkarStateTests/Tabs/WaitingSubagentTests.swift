@@ -177,6 +177,7 @@ struct WaitingSubagentTests {
         try agent.post(Hook.prompt())
         try agent.post(Hook.subagentStart("a1"))
         try agent.post(Hook.subagentStop("a1", tasks: "[\(Hook.subagent("a1"))]"))
+        try agent.post(Hook.answered("a1"))
         try agent.post(Hook.stop("[]"))
         #expect(agent.pane.status == .done)
 

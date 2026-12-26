@@ -14,6 +14,7 @@ private struct GroupChildPlan: Sendable {
     var branch: String
     var task: String
     var backlogTask: Int?
+    var agent: AgentKind?
     /// The projects it takes, `nil` with ``refusal``.
     var options: GroupWorkspaceOptions?
     /// Why it gets no workspace, `nil` when it goes on.
@@ -158,7 +159,13 @@ extension WorkspaceCreations {
         let name = ChildWorkspaceNaming.name(task.name, task: task.task, slug: BranchName.asciiSlug(of:maxLength:))
         let type = ChildWorkspaceNaming.branchType(task.type, offered: settings.branchTypes)
         let branch = type.map { "\($0)/\(name)" } ?? name
-        var plan = GroupChildPlan(name: name, branch: branch, task: task.task, backlogTask: task.backlogTask)
+        var plan = GroupChildPlan(
+            name: name,
+            branch: branch,
+            task: task.task,
+            backlogTask: task.backlogTask,
+            agent: task.agent
+        )
         let rootProjects = project.rootProjects ?? []
         let named = Dictionary(task.projects.map { ($0.name, $0.base) }) { first, _ in first }
         var projects: [GroupProjectOptions] = []
@@ -384,7 +391,7 @@ extension WorkspaceCreations {
             ports: prepared.ports,
             markerID: await engine.maker.markerID(of: folder),
             task: plan.task,
-            agent: engine.followedAgent(of: creation.requester),
+            agent: plan.agent ?? engine.followedAgent(of: creation.requester),
             requester: creation.requester,
             group: ChildGroup(
                 id: group.id,

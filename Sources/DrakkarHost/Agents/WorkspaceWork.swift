@@ -41,6 +41,7 @@ struct WorkspaceWork {
     struct Count {
         var agents: [String: ChildHolds] = [:]
         var children: [ChildState] = []
+        var helpers: Set<String> = []
     }
 
     /// One child as just counted.
@@ -58,6 +59,7 @@ struct WorkspaceWork {
         var requester: AgentRequester
         /// When its work ended or paused.
         var date: Date
+        var agents: Set<AgentKind> = []
         var delivery = Delivery.pending
 
         /// Whether the agent that created the workspace got the report.
@@ -108,10 +110,12 @@ struct WorkspaceWork {
 
     // MARK: - Holds
 
-    /// Counts the children of each agent of `turns`, the open agent panes of the machine by id.
-    static func count(_ children: [Child], turns: [String: AgentTurn]) -> Count {
-        var counter = Counter(children: children, turns: turns)
+    /// Counts the children of each agent of `turns`, the open agent panes of the machine by id, whose agents `kinds`
+    /// tells.
+    static func count(_ children: [Child], turns: [String: AgentTurn], kinds: [String: AgentKind] = [:]) -> Count {
+        var counter = Counter(children: children, turns: turns, kinds: kinds)
         var count = Count()
+        count.helpers = Set(counter.byHolder.values.joined().flatMap(\.agents))
         for id in counter.byHolder.keys {
             let holding = counter.holding(id)
             count.agents[id] = ChildHolds(
@@ -130,9 +134,10 @@ struct WorkspaceWork {
         return count
     }
 
-    /// Counts what holds each agent, as ``count(_:turns:)`` does for one count.
+    /// Counts what holds each agent, as ``count(_:turns:kinds:)`` does for one count.
     private struct Counter {
         let turns: [String: AgentTurn]
+        let kinds: [String: AgentKind]
         /// The children of each agent, by its pane id.
         var byHolder: [String: [Child]] = [:]
         /// The children that hold each agent, as counted so far.
@@ -140,8 +145,9 @@ struct WorkspaceWork {
         /// Agents being counted: a child that names its own ancestor does not hold it twice over.
         var counting: Set<String> = []
 
-        init(children: [Child], turns: [String: AgentTurn]) {
+        init(children: [Child], turns: [String: AgentTurn], kinds: [String: AgentKind]) {
             self.turns = turns
+            self.kinds = kinds
             let open = turns.openAgents
             for child in children {
                 guard let holder = child.requester.holder(among: open)
@@ -174,12 +180,15 @@ struct WorkspaceWork {
             return failed
         }
 
-        /// The children of agent `id` that hold it no more because their agent is at the usage limit, with it.
+        /// The children of agent `id` that hold it no more because their agent is at the usage limit, with it: only
+        /// those of its own kind, as another agent's limit does not stop it.
         mutating func limited(of id: String) -> [String: UsageLimit] {
             let holding = Set(holding(id).map(\.key))
             var limited: [String: UsageLimit] = [:]
             for child in byHolder[id] ?? [] where !holding.contains(child.key) {
-                let limits = child.agents.compactMap { turns[$0].flatMap { UsageLimit(of: $0.ownStatus) } }
+                let limits = child.agents.filter { kinds[$0] == kinds[id] }.compactMap {
+                    turns[$0].flatMap { UsageLimit(of: $0.ownStatus) }
+                }
                 if let latest = UsageLimit.latest(limits) { limited[child.key] = latest }
             }
             return limited
@@ -223,6 +232,7 @@ struct WorkspaceWork {
     /// - Parameters:
     ///   - count: The count just made.
     ///   - turns: The agents' turns by pane id.
+    ///   - kinds: The agents by pane id.
     ///   - now: When the count was made.
     ///   - stillThere: The keys of the children among ``missed(by:)`` whose folders still hold them.
     ///   - deleted: The keys of the children among ``missed(by:)`` whose folders are gone: each reports it was deleted.
@@ -230,6 +240,7 @@ struct WorkspaceWork {
     mutating func takeReports(
         of count: Count,
         turns: [String: AgentTurn],
+        kinds: [String: AgentKind] = [:],
         now: Date,
         stillThere: Set<String> = [],
         deleted: Set<String> = []
@@ -262,7 +273,12 @@ struct WorkspaceWork {
                 if !agents.isEmpty { self.busy[child.key] = busy }
                 continue
             }
-            reports[child.key] = Report(report: report, requester: child.requester, date: now)
+            reports[child.key] = Report(
+                report: report,
+                requester: child.requester,
+                date: now,
+                agents: Set(child.agents.compactMap { kinds[$0] })
+            )
             if report.outcome == .error, !agents.isEmpty { failed.insert(child.key) }
         }
         for (key, gone) in busy where deleted.contains(key) && !present.contains(key) {
@@ -351,26 +367,32 @@ struct WorkspaceWork {
     ///   - agentID: The agent.
     ///   - turns: The open agent panes.
     ///   - session: The session `agentID` starts on, which its turn may not show yet.
-    ///   - waking: True for the reports that wake the agent at its end of turn: a usage limit's waits for the user's
-    ///     next prompt to it, as the woken agent would run into the same limit of the account.
+    ///   - waking: The agent's kind for the reports that wake it at its end of turn, `nil` for all: the usage limit of
+    ///     a workspace of its own kind waits for the user's next prompt to it, as the woken agent would run into the
+    ///     same limit of the account.
     /// - Returns: The keys, oldest first.
     func pending(
         for agentID: String,
         among turns: [String: AgentTurn],
         startingOn session: String? = nil,
-        waking: Bool = false
+        waking: AgentKind? = nil
     ) -> [String] {
-        var open = turns.openAgents
-        if let session {
-            open = open.filter { $0.seat.pane != agentID } + [OpenAgent(pane: agentID, session: session)]
-        }
+        let open = session.map { turns.openAgents(agentID, on: $0) } ?? turns.openAgents
+        guard hasPending else { return [] }
         let promptedAt = turns[agentID]?.hold.userPromptedAt
         return reports.filter { _, entry in
             entry.delivery == .pending
-                && (!waking || entry.report.outcome != .limit || promptedAt.map { $0 > entry.date } == true)
+                && (entry.report.outcome != .limit || waking.map { sharesLimit($0, entry) } != true
+                    || promptedAt.map { $0 > entry.date } == true)
                 && entry.requester.holder(among: open) == agentID
         }
         .sorted { $0.value.date < $1.value.date }.map(\.key)
+    }
+
+    var hasPending: Bool { reports.values.contains { $0.delivery == .pending } }
+
+    private func sharesLimit(_ agent: AgentKind, _ entry: Report) -> Bool {
+        entry.agents.isEmpty || entry.agents.contains(agent)
     }
 
     /// Marks the reports `keys` given, or on their way in the answer `id`.
@@ -386,8 +408,8 @@ struct WorkspaceWork {
     }
 
     /// The text of the reports `keys` for the agent at `now`, `nil` for none.
-    func message(_ keys: [String], replyTo addresses: [String: AgentSessionAddress] = [:], now: Date) -> String? {
-        let told = keys.compactMap { key in reports[key].map { (report: $0.report, replyTo: addresses[key]) } }
+    func message(_ keys: [String], replyWays: [String: AgentReplyWay] = [:], now: Date) -> String? {
+        let told = keys.compactMap { key in reports[key].map { (report: $0.report, replyWay: replyWays[key]) } }
         return WorkspaceReport.message(told, now: now)
     }
 }
@@ -395,5 +417,10 @@ struct WorkspaceWork {
 extension [String: AgentTurn] {
     var openAgents: [OpenAgent] {
         map { OpenAgent(pane: $0.key, session: $0.value.sessionID, hasExited: $0.value.exit != nil) }
+    }
+
+    /// The open agents once `agentID` starts on `session`, which its turn may not show yet.
+    func openAgents(_ agentID: String, on session: String) -> [OpenAgent] {
+        openAgents.filter { $0.seat.pane != agentID } + [OpenAgent(pane: agentID, session: session)]
     }
 }

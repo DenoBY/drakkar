@@ -50,6 +50,7 @@ final class EngineWork {
     /// What holds each agent, and the reports of the workspaces it created.
     private(set) var kept = WorkspaceWork()
     private(set) var waits = WorkspaceWorkWaits()
+    private(set) var mail = AgentMail()
 
     /// The connection the engine follows its own lists as.
     static let workOrigin = "host:work"
@@ -67,7 +68,7 @@ final class EngineWork {
         guard event.isPrompt else { return }
         if event.isUserPrompt {
             waits.wokenByReports.remove(agentID)
-        } else if hold.awaitedWake != nil {
+        } else if hold.wakesWithReports {
             waits.wokenByReports.insert(agentID)
         }
     }
@@ -172,7 +173,8 @@ final class EngineWork {
         waits.countQueued = false
         let children = await gatherChildren(on: engine)
         let open = engine.openTurns
-        let count = WorkspaceWork.count(children, turns: open)
+        let kinds = engine.turnEntries.mapValues(\.kind)
+        let count = WorkspaceWork.count(children, turns: open, kinds: kinds)
         // A busy child this count misses is read afresh from its folder: one read of its project's list may miss it,
         // and only one gone from disk is let go of with its work.
         let missed = kept.missed(by: count)
@@ -181,12 +183,14 @@ final class EngineWork {
         let failed = kept.takeReports(
             of: count,
             turns: engine.turnEntries.mapValues(\.turn),
+            kinds: kinds,
             now: engine.turnNow(),
             stillThere: Set(stillThere.keys),
             deleted: Set(deleted.keys)
         )
         waits.count = count
-        serveReportWaits(on: engine)
+        mail.follow(children, deleted: Set(deleted.keys))
+        servePost(on: engine)
         // A change of a turn counts again: a release changes whether its agent holds the agent that created its own
         // workspace.
         for agentID in engine.turnEntries.keys.sorted() {
@@ -475,10 +479,10 @@ extension EngineWork {
     /// Waits for reports of the workspaces the agent in the pane `agentID` created, for its end of turn, after the
     /// hooks read before.
     ///
-    /// Answers at once with the reports not given to it yet, or with nothing when it has no workspace; else once a
-    /// report is in, its last workspace is gone, its next turn starts or its pane closes. A new wait of the same agent
-    /// ends the one before with nothing; so does the cancellation of the caller, and an answer it can no longer take
-    /// is settled as never sent.
+    /// Answers at once with the reports and messages not given to it yet, or with nothing when it has no workspace and
+    /// no open agent created its own; else once one is in, none can come, its next turn starts or its pane closes. A
+    /// new wait of the same agent ends the one before with nothing; so does the cancellation of the caller, and an
+    /// answer it can no longer take is settled as never sent.
     ///
     /// - Returns: The answer that wakes the agent, which the caller settles once it is written or never is; `nil` for
     ///   none.
@@ -523,17 +527,15 @@ extension EngineWork {
             delivery.give(nil)
             return
         }
-        if let answer = answerReports(for: agentID, on: engine) {
-            delivery.give(answer)
-            return
-        }
+        waits.reports[agentID] = WorkspaceWorkWaits.ReportWait(id: id, delivery: delivery)
+        if sendPost(to: agentID, on: engine) { return }
         // A workspace the user continues later holds the agent again: its report still wakes it.
-        guard waits.count.agents[agentID] != nil else {
+        guard awaitsPost(agentID) else {
+            waits.reports[agentID] = nil
             engine.takeFound(.reportWakeClosed, of: agentID)
             delivery.give(nil)
             return
         }
-        waits.reports[agentID] = WorkspaceWorkWaits.ReportWait(id: id, delivery: delivery)
         engine.takeFound(.reportWaitOpened, of: agentID)
     }
 
@@ -547,60 +549,144 @@ extension EngineWork {
         wait.delivery.give(nil)
     }
 
-    /// Answers each wait whose agent has reports, and ends those whose agent has no workspace left or is gone.
-    func serveReportWaits(on engine: isolated some WorkEngine) {
+    func servePost(on engine: isolated some WorkEngine) {
         let open = engine.openTurns
-        for (agentID, wait) in waits.reports {
-            guard open[agentID] != nil else {
-                endReportWait(of: agentID, on: engine)
-                continue
-            }
-            if let answer = answerReports(for: agentID, on: engine) {
-                waits.reports[agentID] = nil
-                wait.delivery.give(answer)
-            } else if waits.count.agents[agentID] == nil {
-                endReportWait(of: agentID, on: engine)
-            }
+        for agentID in waits.reports.keys where open[agentID] == nil { endReportWait(of: agentID, on: engine) }
+        for agentID in open.keys.sorted() where !sendPost(to: agentID, on: engine) {
+            if waits.reports[agentID] != nil, !awaitsPost(agentID) { endReportWait(of: agentID, on: engine) }
         }
     }
 
-    /// Hands the reports still pending for the agent `agentID` to its end of turn, which wakes it with them: until the
-    /// wake turns it working, its workspaces' release does not make it done.
+    /// True while reports or messages may come to the agent `agentID`: it created workspaces, or the agent that
+    /// created its own is open.
+    private func awaitsPost(_ agentID: String) -> Bool {
+        waits.count.agents[agentID] != nil || waits.count.helpers.contains(agentID)
+    }
+
+    /// Hands the agent `agentID` the reports and the messages still pending for it, through its adapter's courier,
+    /// which wakes it with them: until the wake turns it working, its workspaces' release does not make it done.
     ///
-    /// - Returns: The answer, `nil` when there are none.
-    private func answerReports(for agentID: String, on engine: isolated some WorkEngine) -> WorkspaceReportsAnswer? {
-        let keys = kept.pending(for: agentID, among: engine.openTurns, waking: true)
-        guard let text = message(keys, to: agentID, on: engine) else { return nil }
+    /// - Returns: False when nothing is pending, or its agent takes nothing now.
+    @discardableResult
+    func sendPost(to agentID: String, on engine: isolated some WorkEngine) -> Bool {
+        guard kept.hasPending || !mail.letters.isEmpty, let courier = courier(to: agentID, on: engine) else {
+            return false
+        }
+        let agent = engine.followedAgent(of: agentID)
+        let keys = kept.pending(for: agentID, among: engine.openTurns, waking: agent)
+        let letters = mail.pending(for: agentID, among: engine.openTurns.openAgents)
+        guard let text = text(of: letters, keys, to: agentID, on: engine) else { return false }
+        waits.reports[agentID] = nil
         let id = UUID()
         kept.mark(keys, .sending(id: id))
-        engine.takeFound(.reportsSent(id), of: agentID)
-        let settled = Mutex(false)
-        return WorkspaceReportsAnswer(text: text) { [weak engine] sent in
-            let first = settled.withLock { settled in
-                defer { settled = true }
-                return !settled
-            }
-            guard first else { return }
-            // swiftlint:disable:next unowned_task - a hop into the actor
-            Task { await engine?.isolated { $0.work.settleReports(id, sent: sent, of: agentID, on: $0) } }
+        mail.send(Set(letters.map(\.id)), in: id)
+        engine.takeFound(keys.isEmpty ? .messagesSent(id) : .reportsSent(id), of: agentID)
+        engine.background.follow { [weak engine] in
+            let sent = await courier(text)
+            await engine?.isolated { $0.work.settlePost(id, sent: sent, of: agentID, on: $0) }
         }
+        return true
     }
 
-    private func message(_ keys: [String], to agentID: String, on engine: isolated some WorkEngine) -> String? {
-        var addresses: [String: AgentSessionAddress] = [:]
+    private func courier(to agentID: String, on engine: isolated some WorkEngine) -> AgentCourier? {
+        guard let turn = engine.openTurns[agentID], turn.exit == nil else { return nil }
+        let wait = waits.reports[agentID]?.delivery
+        guard wait != nil || turn.hold.wakeOpen else { return nil }
+        var endOfTurn: AgentCourier?
+        if let wait { endOfTurn = { text in await wait.give(text) } }
+        let recipient = AgentRecipient(
+            seat: AgentSeat(pane: agentID, session: turn.sessionID),
+            endOfTurn: endOfTurn
+        )
+        return engine.adapters[engine.followedAgent(of: agentID)]?.courier(to: recipient)
+    }
+
+    private func text(
+        of letters: [AgentMail.Letter],
+        _ keys: [String],
+        to agentID: String,
+        on engine: isolated some WorkEngine
+    ) -> String? {
+        var parts = letters.map { letter in
+            letter.message.message(
+                replyWay: replyWay(to: [letter.writerPane], in: letter.writerWorkspaceName, from: agentID, on: engine)
+            )
+        }
+        var replyWays: [String: AgentReplyWay] = [:]
         for state in waits.count.children where keys.contains(state.child.key) {
-            addresses[state.child.key] = engine.sessionAddress(among: state.child.agents, from: agentID)
+            let child = state.child
+            replyWays[child.key] = replyWay(to: child.agents, in: child.name, from: agentID, on: engine)
         }
-        return kept.message(keys, replyTo: addresses, now: engine.turnNow())
+        if let reports = kept.message(keys, replyWays: replyWays, now: engine.turnNow()) { parts.append(reports) }
+        return parts.isEmpty ? nil : parts.joined(separator: "\n\n")
     }
 
-    /// Settles the answer `id` to the agent `agentID`: its reports are given once it went out, and pending again when
-    /// it did not.
+    /// How the agent `reader` answers the agents `agentIDs` of `workspace`: with their own message tool when they share
+    /// one, which reaches a busy agent too; `nil` when none of them is open.
+    private func replyWay(
+        to agentIDs: [String],
+        in workspace: String,
+        from reader: String,
+        on engine: isolated some WorkEngine
+    ) -> AgentReplyWay? {
+        if let address = engine.sessionAddress(among: agentIDs, from: reader) { return .session(address) }
+        let kind = engine.followedAgent(of: reader)
+        let hasOwnTool = engine.adapters[kind]?.agent.sessionMessageTool != nil
+        let open = engine.openTurns
+        let needsOurs = agentIDs.contains { agentID in
+            guard let turn = open[agentID], turn.exit == nil else { return false }
+            return !hasOwnTool || engine.followedAgent(of: agentID) != kind
+        }
+        return needsOurs ? .workspace(workspace) : nil
+    }
+
+    func send(
+        _ text: String,
+        to reader: MessageReader,
+        from sender: String,
+        in workspace: String,
+        on engine: isolated some WorkEngine
+    ) -> WorkspaceMessageAnswer {
+        guard let child = waits.count.children.first(where: { $0.child.folder == reader.workspace })?.child else {
+            return .notYours
+        }
+        let open = engine.openTurns
+        let from: WorkspaceMessage.Sender
+        let readerPane: String?
+        switch reader {
+        case .creator:
+            guard child.agents.contains(sender) else { return .notYours }
+            from = .workspace(child.name)
+            readerPane = child.requester.holder(among: open.openAgents)
+        case .agent:
+            guard child.requester.holder(among: open.openAgents) == sender else { return .notYours }
+            guard !child.isPreparing else { return .gettingReady }
+            from = .creator
+            readerPane = child.agents.filter { open[$0].map { $0.exit == nil } == true }
+                .max { (open[$0]?.lastTurnEnd?.date ?? .distantPast) < (open[$1]?.lastTurnEnd?.date ?? .distantPast) }
+        }
+        guard let readerPane, let turn = open[readerPane], turn.exit == nil else { return .noAgent }
+        let seat = AgentRequester(pane: readerPane, session: turn.sessionID)
+        let letter = AgentMail.Letter(
+            message: WorkspaceMessage(from: from, text: text),
+            childKey: child.key,
+            reader: from == .creator ? seat : child.requester,
+            writerPane: sender,
+            writerWorkspaceName: workspace
+        )
+        guard mail.take(letter) else { return .tooMany }
+        if sendPost(to: readerPane, on: engine) { return .onItsWay }
+        return turn.ownStatus.isBusy || turn.hold.canWake ? .atTurnEnd : .atNextTurn
+    }
+
+    /// Settles the answer `id` to the agent `agentID`: its reports and messages are given once it went out, and pending
+    /// again when it did not.
     ///
-    /// Pending reports wait for the agent's next end of turn or session start. The agent sent its reports waits for the
+    /// Pending ones wait for the agent's next end of turn or session start. The agent sent its reports waits for the
     /// wake for its grace; one it never got, or a wake that does not come, leaves it to its workspaces' release.
-    private func settleReports(_ id: UUID, sent: Bool, of agentID: String, on engine: isolated some WorkEngine) {
+    private func settlePost(_ id: UUID, sent: Bool, of agentID: String, on engine: isolated some WorkEngine) {
         kept.settle(id, sent: sent)
+        mail.settle(id, sent: sent)
         guard sent else {
             engine.queueTake(.reportWakeLapsed(id), of: agentID)
             return
@@ -682,7 +768,8 @@ extension EngineWork {
 
     /// The context a session of the pane `agentID` starting for `reason` on `session` gets: the projects of its
     /// workspace of a folder of several repositories, the Always rules of its project's flow, and, resumed, cleared or
-    /// compacted, the reports of the workspaces it created that it has not had yet, which count as given.
+    /// compacted, the reports of the workspaces it created and the messages that it has not had yet, which count as
+    /// given.
     ///
     /// - Returns: `nil` when there is nothing to add.
     func sessionStartContext(
@@ -696,13 +783,15 @@ extension EngineWork {
         let project = URL(filePath: place.project, directoryHint: .isDirectory)
         let group = await groupContext(of: place, on: engine)
         let rules = await engine.flowRules(ofProject: project, agent: agent)
-        var reports: String?
+        var post: String?
         if let reason, reason.agentGoesOn {
             let keys = kept.pending(for: agentID, among: engine.openTurns, startingOn: session)
+            let letters = mail.pending(for: agentID, among: engine.openTurns.openAgents(agentID, on: session))
             kept.mark(keys, .delivered)
-            reports = message(keys, to: agentID, on: engine)
+            mail.drop(Set(letters.map(\.id)))
+            post = text(of: letters, keys, to: agentID, on: engine)
         }
-        let parts = [group, rules, reports].compactMap(\.self)
+        let parts = [group, rules, post].compactMap(\.self)
         return parts.isEmpty ? nil : parts.joined(separator: "\n\n")
     }
 
@@ -741,6 +830,17 @@ extension EngineWork {
     }
 }
 
+enum MessageReader {
+    case creator(ofWorkspace: String)
+    case agent(ofWorkspace: String)
+
+    var workspace: String {
+        switch self {
+        case .creator(let key), .agent(let key): key
+        }
+    }
+}
+
 /// The one answer of an agent's wait for reports, from the engine that gives it to the caller that takes it: an answer
 /// given once the caller is gone is settled as never sent, so its reports stay pending.
 final class ReportDelivery: Sendable {
@@ -762,6 +862,17 @@ final class ReportDelivery: Sendable {
 
     /// True once the caller is gone.
     var isDropped: Bool { dropped.withLock { $0 } }
+
+    func give(_ text: String) async -> Bool {
+        let (settled, settle) = AsyncStream.makeStream(of: Bool.self)
+        give(
+            WorkspaceReportsAnswer(text: text) { sent in
+                settle.yield(sent)
+                settle.finish()
+            }
+        )
+        return await settled.first { _ in true } ?? false
+    }
 
     /// Gives the answer, once; one that nobody takes any more is settled as never sent.
     func give(_ answer: WorkspaceReportsAnswer?) {

@@ -13,13 +13,21 @@ package struct CodexHostAdapter: HostAgentAdapter {
     private let folders: CodexFolders
     private let sockets: CodexSockets
     private let dialer: any CodexServerDialing
+    private let processes: any ProcessRunner
     private let log: DrakkarLog?
     private let told = CodexTold()
 
-    package init(folders: CodexFolders, sockets: CodexSockets, dialer: any CodexServerDialing, log: DrakkarLog? = nil) {
+    package init(
+        folders: CodexFolders,
+        sockets: CodexSockets,
+        dialer: any CodexServerDialing,
+        processes: any ProcessRunner,
+        log: DrakkarLog? = nil
+    ) {
         self.folders = folders
         self.sockets = sockets
         self.dialer = dialer
+        self.processes = processes
         self.log = log
     }
 
@@ -42,6 +50,23 @@ package struct CodexHostAdapter: HostAgentAdapter {
     }
 
     package func liveSourceAddress(ofPane agentID: String) -> String? { sockets.path(forPane: agentID) }
+
+    package func courier(to recipient: AgentRecipient) -> AgentCourier? {
+        guard let session = recipient.seat.session else { return nil }
+        let courier = CodexCourier(
+            processes: processes,
+            sockets: sockets,
+            pane: recipient.seat.pane,
+            session: session,
+            log: log
+        )
+        return { [told] text in
+            told.handing(text, toSession: session)
+            if await courier.hand(text) { return true }
+            _ = told.takesHanded(text, ofSession: session)
+            return false
+        }
+    }
 
     package func writeAutomationSessionFiles(
         servers: [AgentMCPServer],

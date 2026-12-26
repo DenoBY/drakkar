@@ -19,6 +19,22 @@ struct WorkspaceTaskArgumentsTests {
         #expect(tasks[2].type == nil)
     }
 
+    #if DEBUG
+        @Test("A task may name one of the agents offered; without one it is the caller's own")
+        func agent() throws {
+            func parse(_ agent: JSONValue) -> Result<[WorkspaceTaskArguments], ParseError> {
+                WorkspaceTaskArguments.parse(
+                    ["tasks": [["task": "a", "name": "a", "agent": agent]]],
+                    offered: [.claude, .fake]
+                )
+            }
+            #expect(try parse("Fake").get().first?.agent == .fake)
+            #expect(try parse(.null).get().first?.agent == nil)
+            #expect(throws: ParseError.self) { try parse("codex").get() }
+            #expect(message(of: ["tasks": [["task": "a", "name": "a", "agent": "codex"]]])?.contains("claude") == true)
+        }
+    #endif
+
     @Test("Only @main and @parent are keywords: a branch named main or parent is a branch")
     func baseKeywords() throws {
         let tasks = try WorkspaceTaskArguments.parse([
