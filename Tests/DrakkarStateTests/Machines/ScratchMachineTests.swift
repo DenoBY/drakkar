@@ -72,7 +72,7 @@ struct ScratchMachineTests {
         #expect(await eventually { log.sent.contains { $0.method == RPCMethod.agentRun.name } })
         let call = try #require(log.sent.first { $0.method == RPCMethod.agentRun.name })
         let params = try call.params.decode(AgentRunParams.self)
-        #expect(params.profile == .clean(permissionMode: ScratchSettings().permissionMode))
+        #expect(params.profile == .clean(permissionMode: .manual))
         #expect(params.placement.workspace == nil)
         let home = try #require(fixture.harness.store.machines.reached[fixture.server.name]?.home)
         #expect(params.cwd == home.appending(path: ".drakkar-host/scratch/").path(percentEncoded: false))
@@ -273,9 +273,9 @@ struct ScratchMachineTests {
         let requests = ScratchRequests()
         let model = ScratchMachineModel(machines: MachinesModel(thisMac: thisMac, servers: [dev1]))
         model.delegate = requests
-        model.openTab(.shell, on: "dev-1")
-        model.openTab(.agent, on: "This Mac")
-        #expect(requests.asked == [.newTab(.shell, on: "dev-1"), .newTab(.agent, on: "This Mac")])
+        model.openTab(running: .shell, on: "dev-1")
+        model.openTab(running: .codex, on: "This Mac")
+        #expect(requests.asked == [.newTab(.shell, on: "dev-1"), .newTab(.codex, on: "This Mac")])
 
         let host = HostID(rawValue: "host-1")
         model.names = [host: "dev-1"]

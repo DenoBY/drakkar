@@ -25,7 +25,7 @@ HANDLER_KEYS = {"type", "command", "commandWindows", "timeout", "async", "status
                 "includeWorkspaceRoots", "additionalContextLimit"}
 VALUE_FLAGS = {"-c", "--config", "-m", "--model", "-p", "--profile", "-s", "--sandbox", "-a", "--ask-for-approval",
                "-C", "--cd", "-i", "--image", "--add-dir", "--enable", "--disable", "--remote", "--listen",
-               "--thread", "--message"}
+               "--thread", "--message", "--web-search"}
 PROMPT = "› "
 ESC = "\x1b"
 HIGH_DEMAND = "We’re currently experiencing high demand, which may cause temporary errors."
@@ -1004,6 +1004,34 @@ def run_queue(options):
     print("Queued message %s for thread %s." % (result["id"], options["--thread"]))
 
 
+def run_exec(settings, options, words):
+    """One answer without a terminal, as `codex exec --json` prints it."""
+    question = sys.stdin.read()
+    record = os.environ.get("FAKE_CODEX_RECORD")
+    if record:
+        with open(os.path.join(record, "args"), "w") as file:
+            file.write("\n".join(sys.argv[1:]) + "\n")
+        with open(os.path.join(record, "stdin"), "w") as file:
+            file.write(question)
+    if os.environ.get("FAKE_CODEX_SIGNED_OUT"):
+        print("Error: Not logged in. Run `codex login` or set CODEX_API_KEY.", file=sys.stderr)
+        sys.exit(1)
+    resumed = words[2] if words[1:2] == ["resume"] else None
+
+    def say(kind, **rest):
+        print(json.dumps(dict(type=kind, **rest)), flush=True)
+
+    say("thread.started", thread_id=resumed or str(uuid.uuid4()))
+    say("turn.started")
+    say("item.completed", item={"id": "item_0", "type": "agent_message", "text": "I'll look.", "phase": "commentary"})
+    command = {"id": "item_1", "type": "command_execution", "command": "/bin/zsh -lc 'cat app.py'"}
+    say("item.started", item=dict(command, status="in_progress"))
+    say("item.completed", item=dict(command, status="completed", exit_code=0))
+    answer = os.environ.get("FAKE_CODEX_TEXT") or "Fake codex: " + question.strip().splitlines()[-1]
+    say("item.completed", item={"id": "item_2", "type": "agent_message", "text": answer, "phase": "final_answer"})
+    say("turn.completed", usage={"input_tokens": 3, "cached_input_tokens": 0, "output_tokens": 2})
+
+
 def main():
     arguments = sys.argv[1:]
     if arguments[:1] in (["--version"], ["-V"]):
@@ -1048,6 +1076,8 @@ def main():
         serve_stdio(server)
     elif words[:1] == ["queue"]:
         run_queue(options)
+    elif words[:1] == ["exec"]:
+        run_exec(settings, options, words)
     elif "--remote" in options:
         run_window(options, words)
     else:

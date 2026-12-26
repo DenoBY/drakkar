@@ -27,6 +27,10 @@
 # `queue --remote unix://<path> --thread <id> --message <text>` prints `Queued message <uuid> for thread <id>.`; the
 # text is taken as a typed line once the running turn ends.
 #
+# `exec [resume <id>] [options] -` answers the question on stdin as `codex exec --json` does, a remark and a command
+# first: FAKE_CODEX_TEXT, by default `Fake codex: ` and the question's last line. FAKE_CODEX_RECORD=<folder> keeps its
+# `args`, one a line, and `stdin`.
+#
 # The first turn of a session runs SessionStart and prints `Context: ` and the context Drakkar adds, or
 # `Context: none`. Every turn runs UserPromptSubmit and, unless interrupted or failed, Stop; a Stop that blocks goes
 # on with `Fake codex: <reason>` and a second Stop. A hook that breaks prints `<Event> hook failed: <why>`.

@@ -13,6 +13,7 @@ protocol ScratchApp: AnyObject {
     var scratchNotices: any ScratchNotices { get }
     var scratchAgentRuns: any ScratchAgentRuns { get }
     var scratchServerAgents: any ScratchServerAgents { get }
+    func scratchAgentChoices(onServer: Bool) -> [AgentKind]
     func scheduleSave()
     func visibilityChanged()
 }
@@ -22,6 +23,7 @@ extension AppStore: ScratchApp {
     var scratchNotices: any ScratchNotices { appNotices }
     var scratchAgentRuns: any ScratchAgentRuns { agentRuns }
     var scratchServerAgents: any ScratchServerAgents { serverAgents }
+    func scratchAgentChoices(onServer: Bool) -> [AgentKind] { agentPrograms.choices(for: .scratch, onServer: onServer) }
 }
 
 @MainActor

@@ -97,8 +97,13 @@ struct CodexLiveSource: Sendable {
                 if request == .initialize {
                     connected()
                     try await wire.send(#"{"method":"initialized"}"#)
-                    try await take(follower.connect(to: processID, skills: skills))
+                    try await take(
+                        follower.connect(to: processID, skills: lines(of: .skills), options: lines(of: .options))
+                    )
                 } else {
+                    if case .rights = request, message["result"] == nil {
+                        log?.error("A resumed Codex session kept its own permissions", detail: text)
+                    }
                     try await take(follower.take(message["result"], to: request, at: Date()))
                 }
             }
@@ -108,8 +113,6 @@ struct CodexLiveSource: Sendable {
     private var processID: Int32 {
         lines(of: .process).first.flatMap { Int32($0) } ?? 0
     }
-
-    private var skills: [String] { lines(of: .skills) }
 
     private func lines(of record: CodexSockets.Record) -> [String] {
         let file = URL(filePath: sockets.path(of: record, ofPane: pane))

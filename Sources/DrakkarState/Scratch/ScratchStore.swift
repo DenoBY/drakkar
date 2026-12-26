@@ -84,7 +84,15 @@ package final class ScratchStore {
     // MARK: - Reading
 
     package var keymap: [String: String] { app?.settings.keymap ?? [:] }
-    package var mainAgent: AgentKind { (app?.settings ?? Settings()).mainAgent(for: .scratch) }
+    package var mainAgent: AgentKind { mainAgent(on: nil) }
+
+    package func mainAgent(on host: HostID?) -> AgentKind {
+        (app?.settings ?? Settings()).mainAgent(for: .scratch, onServer: host != nil)
+    }
+
+    package func agentChoices(onServer: Bool) -> [AgentKind] {
+        app?.scratchAgentChoices(onServer: onServer) ?? [Settings().mainAgent(for: .scratch, onServer: onServer)]
+    }
 
     package var panes: [PaneModel] { tabs.compactMap(\.pane) }
 
@@ -353,8 +361,15 @@ package final class ScratchStore {
     /// - Returns: The tab.
     @discardableResult
     package func newTab(_ kind: ScratchTabKind, on host: HostID?) -> ScratchTab {
+        newTab(running: kind == .shell ? .shell : mainAgent(on: host), on: host)
+    }
+
+    @discardableResult
+    package func newTab(running program: AgentKind, on host: HostID?) -> ScratchTab {
+        let kind: ScratchTabKind = program.isAgent ? .agent : .shell
         if kind == .agent { agentTabOpened(on: host) }
         let tab = ScratchTab(kind: kind, machine: host, store: self)
+        if program.isAgent { tab.pickedAgent = program }
         tabs.append(tab)
         tab.begin(kind == .shell ? .shell : .newSession)
         activate(tab)

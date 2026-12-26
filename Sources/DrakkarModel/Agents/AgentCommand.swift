@@ -27,6 +27,7 @@ package struct AgentCommandRequest: Sendable, Hashable {
     package var addedFolders: [String]
     /// What Drakkar gives the agent.
     package var profile: AgentLaunchProfile
+    package var folder: String?
     /// The folders the agent's flow packaging built from the project's flow, which only a regular start gets.
     package var flowFolders: [String]
     package var files: AgentOwnValue
@@ -44,6 +45,7 @@ package struct AgentCommandRequest: Sendable, Hashable {
         session: AgentStart,
         addedFolders: [String],
         profile: AgentLaunchProfile,
+        folder: String? = nil,
         flowFolders: [String],
         files: AgentOwnValue,
         movedWorkspace: UUID? = nil,
@@ -54,6 +56,7 @@ package struct AgentCommandRequest: Sendable, Hashable {
         self.session = session
         self.addedFolders = addedFolders
         self.profile = profile
+        self.folder = folder
         self.flowFolders = flowFolders
         self.files = files
         self.movedWorkspace = movedWorkspace

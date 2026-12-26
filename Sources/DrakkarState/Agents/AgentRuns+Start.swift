@@ -125,7 +125,7 @@ extension AgentRuns {
                 return AgentStartPlace(
                     place: AgentLaunchPlace(
                         directory: pane.directory,
-                        profile: .clean(permissionMode: self.settings.scratch.permissionMode),
+                        profile: .clean(permissionMode: self.settings.scratch[permissionModeOf: pane.kind]),
                         secrets: secrets
                     )
                 )

@@ -1,0 +1,269 @@
+#if DEBUG
+import AppKit
+import DrakkarCore
+import DrakkarModel
+import DrakkarState
+import DrakkarUI
+import Foundation
+
+/// Ask and Scratch with Codex beside Claude, answered by `Scripts/fake-codex.sh`.
+enum SecondAgentScenario {
+    private static let question = "Who clears the cache?"
+    private static let followUp = "And who fills it?"
+    private static let flowText = "In my flow checks, the rule tests:"
+
+    static let scenario = Scenario(
+        block: .workspaces,
+        covers: ScenarioPaths(
+            "Sources/DrakkarState/Ask/",
+            "Sources/DrakkarUI/Ask/",
+            "Sources/DrakkarModel/Codex/Headless/",
+            "Sources/DrakkarHost/Codex/Headless/",
+            "Sources/DrakkarHost/Agents/Headless/",
+            "Sources/DrakkarState/Scratch/",
+            "Sources/DrakkarUI/Scratch/ScratchTabStrip.swift",
+            "Sources/DrakkarUI/Settings/SettingsScratch.swift",
+            "Sources/DrakkarServices/Settings/ScratchModesStep.swift",
+        ),
+        summary:
+            "Ask offers Claude and Codex until the first question; Codex answers, a follow-up resumes its own session and "
+            + "Open in terminal goes on with it; the list of conversations marks whose each is; Scratch opens Codex "
+            + "from +, in the permission mode Settings give it, with text typed and not sent; the next launch goes "
+            + "on with its session",
+        launches: 2,
+        otherAgents: [.codex]
+    ) { s in
+        let run = try await ScratchRun.start(s)
+        if s.launch == 1 {
+            try await ask(run)
+            try await settings(run)
+            try await scratch(run)
+        } else {
+            try await tabIsBack(run)
+        }
+    }
+
+    // MARK: - Ask
+
+    private static func ask(_ run: ScratchRun) async throws {
+        let (s, window, project) = (run.s, run.window, run.project)
+        let copy = project.main.path
+        try await s.step("Press ⇧⌘A: Claude is to answer") {
+            try s.user.press("A", .command, in: window)
+        } expect: {
+            let panel = try AskAboutCodeScenario.askPanel(in: window, s: s)
+            try s.check(panel.inputHasKeyboard, "the keyboard in the field", got: "elsewhere")
+            _ = try agentButton("Claude", in: window, s: s)
+        }
+        try await s.step("Click Claude at the end of the key hints") {
+            try s.user.press(try agentButton("Claude", in: window, s: s))
+        } expect: {
+            _ = try s.ui.menuItem("Codex", in: window)
+            try ScenarioCheckFailure.requireEqual(s.ui.menuItems(in: window).count, 2, "the rows")
+        }
+        await s.shot("ask-agents", of: window)
+        try await s.step("Click Codex") {
+            try s.user.press(try s.ui.menuItem("Codex", in: window))
+        } expect: {
+            _ = try agentButton("Codex", in: window, s: s)
+        }
+        await s.shot("ask-codex-picked", of: window)
+        try await send(question, messages: 1, run)
+        await s.shot("ask-codex-answered", of: window)
+        let first = try s.found(project.ask.openConversation(of: copy), "the conversation")
+        try await s.step("Look for the agent's name: it can't be changed now") {
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(first.agent, .codex, "who answered")
+            try s.check((try? agentButton("Codex", in: window, s: s)) == nil, "no name to pick", got: "one")
+        }
+        try await send(followUp, messages: 2, run)
+        try await s.step("Look at the conversation: the same session") {
+        } expect: {
+            let open = try s.found(project.ask.openConversation(of: copy), "the conversation")
+            try ScenarioCheckFailure.requireEqual(open.sessionID, first.sessionID, "its session")
+            try ScenarioCheckFailure.requireEqual(project.ask.conversations.count, 1, "the conversations")
+        }
+        try await openMenu(run)
+        try await s.step("Look at the list: Codex's mark") {
+        } expect: {
+            let row = try s.ui.menuItem(question, in: window)
+            let marked = UIProbe.subtree(row).compactMap { $0 as? TextLabel }.contains {
+                $0.stringValue == AgentKind.codex.mark
+            }
+            try s.check(marked, "Codex's mark in the row", got: "none")
+        }
+        await s.shot("ask-list", of: window)
+        try await s.step("Click Open in terminal", within: .seconds(30)) {
+            try s.user.press(try s.ui.menuItem("Open in terminal", in: window))
+        } expect: {
+            let pane = try s.found(project.activeTab?.agentPane, "the agent's tab")
+            try ScenarioCheckFailure.requireEqual(pane.kind, .codex, "its agent")
+            let screen = try s.ui.screen(of: pane)
+            try s.check(screen.contains(first.sessionID), "the same session in its window", got: s.tail(screen))
+        }
+        await s.shot("ask-in-terminal", of: window)
+    }
+
+    private static func agentButton(_ name: String, in window: NSWindow, s: ScenarioContext) throws -> ChromeButton {
+        let panel = try AskAboutCodeScenario.askPanel(in: window, s: s)
+        let button = UIProbe.subtree(panel).compactMap { $0 as? ChromeButton }.first {
+            $0.title.hasSuffix(" \(name)") && !$0.isHiddenOrHasHiddenAncestor
+        }
+        return try s.found(button, "\(name) at the end of the key hints")
+    }
+
+    private static func send(_ text: String, messages: Int, _ run: ScratchRun) async throws {
+        let (s, window, ask) = (run.s, run.window, run.project.ask)
+        let copy = run.project.main.path
+        try await s.step("Type “\(text)” and press ↵", within: .seconds(20)) {
+            s.user.type(text + "\n", in: window)
+        } expect: {
+            let open = try s.found(ask.openConversation(of: copy), "the conversation")
+            try ScenarioCheckFailure.requireEqual(open.messages.count, messages, "its messages")
+            try ScenarioCheckFailure.requireEqual(ask.answerState(of: open.sessionID), .done, "the answer")
+            try ScenarioCheckFailure.requireEqual(open.messages.last?.answer, "Fake codex: \(text)", "its words")
+        }
+    }
+
+    private static func openMenu(_ run: ScratchRun) async throws {
+        let (s, window) = (run.s, run.window)
+        try await s.step("Click the conversation's title") {
+            let panel = try AskAboutCodeScenario.askPanel(in: window, s: s)
+            let title = UIProbe.subtree(panel).compactMap { $0 as? AskTitleButton }.first
+            try s.user.press(try s.found(title, "the panel's title"))
+        } expect: {
+            _ = try s.ui.menuItem("Open in terminal", in: window)
+        }
+    }
+
+    // MARK: - Settings
+
+    private static func settings(_ run: ScratchRun) async throws {
+        let (s, window) = (run.s, run.window)
+        var opened: NSWindow?
+        try await s.step("Press ⌘, (Settings…)") {
+            try s.user.press(",", .command, in: window)
+        } expect: {
+            opened = try s.ui.settingsWindow()
+        }
+        let settings = try s.found(opened, "the Settings window")
+        s.ui.exposeSwiftUIAccessibility()
+        try await s.step("Click Agents in the list", within: .seconds(20)) {
+            try s.user.press(try s.ui.accessibleButton("Agents", in: settings))
+        } expect: {
+            try s.ui.requireSettingsPage("Agents", in: settings)
+            let hint =
+                "Opens with ⌘N, in a new tab, Ask and Scratch; you can pick another one there. "
+                + "Automations and conversations you have keep their agent."
+            try s.check(s.ui.showsText(hint, in: settings), "“\(hint)”", got: "missing")
+        }
+        await s.shot("settings-agents", of: settings)
+        try await s.step("Click Scratch in the list") {
+            try s.user.press(try s.ui.accessibleButton("Scratch", in: settings))
+        } expect: {
+            try s.ui.requireSettingsPage("Scratch", in: settings)
+            for text in ["PERMISSION MODE", "Claude", "Codex", "Asks before edits and commands."] {
+                try s.check(s.ui.showsText(text, in: settings), "“\(text)” on the page", got: "missing")
+            }
+        }
+        await s.shot("settings-scratch", of: settings)
+        try await s.prepare("Codex gets Ask outside folder, Claude keeps Manual") {
+            var changed = s.app.store.settings
+            changed.scratch[permissionModeOf: .codex] = CodexPermissionMode.askOutsideFolder.id
+            await s.app.store.appSettings.save(changed)
+        }
+        await s.shot("settings-scratch-codex", of: settings)
+        try await s.step("Press ⇧⌘W (Close Window) in Settings") {
+            try s.user.press("W", .command, in: settings)
+        } expect: {
+            try s.check(!settings.isVisible, "Settings closed", got: "open")
+        }
+    }
+
+    // MARK: - Scratch
+
+    private static func scratch(_ run: ScratchRun) async throws {
+        let (s, window) = (run.s, run.scratchWindow)
+        try await s.step("Press ⌘J: the main agent, Claude") {
+            try s.user.press("j", .command, in: run.window)
+        } expect: {
+            _ = try run.agent()
+        }
+        try await s.step("Press ⌘T: Claude, Codex and Shell") {
+            try s.user.press("t", .command, in: window)
+        } expect: {
+            _ = try s.ui.menuItem("Codex", in: window)
+            try ScenarioCheckFailure.requireEqual(s.ui.menuItems(in: window).count, 3, "the rows")
+        }
+        await s.shot("scratch-plus", of: window)
+        try await s.step("Press 2: Codex in the Scratch folder", within: .seconds(30)) {
+            s.user.pressInFocus("2", [], in: window)
+        } expect: {
+            let pane = try codex(run)
+            try s.requireTyping(into: pane, in: window)
+            try ScenarioCheckFailure.requireEqual(pane.directory, run.scratch.folderFromSettings, "its folder")
+            try s.check(pane.sessionID != nil, "its session", got: "none")
+        }
+        let words = s.root.url.appending(path: "codex-arguments")
+        try await s.step("Look at the rights its server got") {
+            s.user.type("args \(PathKey.plain(words))\n", in: window)
+        } expect: {
+            let arguments = try String(contentsOf: words, encoding: .utf8)
+            for option in [#"sandbox_mode="workspace-write""#, #"approval_policy="on-request""#] {
+                try s.check(arguments.contains(option), option, got: arguments)
+            }
+        }
+        await s.shot("scratch-codex", of: window)
+
+        try await s.prepare("Codex is the main agent") {
+            var changed = s.app.store.settings
+            changed.chosenMainAgent = .codex
+            await s.app.store.appSettings.save(changed)
+        }
+        try await s.step(
+            "Ask Scratch from Flows: a new Codex with the text in its prompt, not sent",
+            within: .seconds(30)
+        ) {
+            run.scratch.ask(flowText)
+        } expect: {
+            let pane = try codex(run)
+            let screen = try s.ui.screen(of: pane)
+            try s.check(screen.contains("› " + flowText), "“\(flowText)” in the prompt", got: s.tail(screen))
+            try s.check(!screen.contains("Fake codex: " + flowText), "nothing sent", got: s.tail(screen))
+        }
+        await s.shot("scratch-from-flows", of: window)
+        let session = try s.found(run.scratch.activeTab?.session, "the session of the tab in front")
+        try await s.prepare("Codex keeps the session on disk, as the real one does from the start") {
+            let day = s.root.home.appending(path: ".codex/sessions/2026/12/26", directoryHint: .isDirectory)
+            try FileManager.default.createDirectory(at: day, withIntermediateDirectories: true)
+            try Data().write(to: day.appending(path: "rollout-2026-12-26T10-00-00-\(session).jsonl"))
+        }
+        try await s.quitForNextLaunch(from: run.window)
+    }
+
+    private static func tabIsBack(_ run: ScratchRun) async throws {
+        let (s, window) = (run.s, run.scratchWindow)
+        let session = try s.found(run.scratch.activeTab?.session, "the session of the tab in front")
+        try await s.step("Press ⌘J: Codex goes on with its session", within: .seconds(30)) {
+            try s.user.press("j", .command, in: run.window)
+        } expect: {
+            let pane = try codex(run)
+            try ScenarioCheckFailure.requireEqual(pane.sessionID, session, "its session")
+            try ScenarioCheckFailure.requireEqual(
+                run.scratch.tabs.map(\.agent),
+                [.claude, .codex, .codex],
+                "the agents of the tabs"
+            )
+        }
+        await s.shot("scratch-next-launch", of: window)
+    }
+
+    private static func codex(_ run: ScratchRun) throws -> PaneModel {
+        let pane = try run.s.found(run.scratch.activeTab?.pane, "the tab in front")
+        try ScenarioCheckFailure.requireEqual(pane.kind, .codex, "its agent")
+        let screen = try run.s.ui.screen(of: pane)
+        try run.s.check(screen.contains("Fake codex"), "“Fake codex” in its terminal", got: run.s.tail(screen))
+        return pane
+    }
+}
+#endif

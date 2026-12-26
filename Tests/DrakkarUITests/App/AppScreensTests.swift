@@ -412,6 +412,39 @@ struct AppScreensTests {
         )
     }
 
+    @Test("Settings › Scratch speaks of the one agent by name, of two as agents")
+    func scratchPageAgents() {
+        let one = ScratchSettingsText.folderHint([.claude], rules: "CLAUDE.md and .claude/skills")
+        #expect(
+            one == "Claude starts here. Add rules and skills to this folder: its CLAUDE.md and .claude/skills. "
+                + "New sessions use it; earlier ones keep their folder."
+        )
+        #expect(
+            ScratchSettingsText.folderHint([.claude, .codex], rules: nil)
+                == "Agents start here. Add rules and skills to this folder: CLAUDE.md and .claude/skills, for every "
+                + "agent. New sessions use it; earlier ones keep their folder."
+        )
+        #expect(ScratchSettingsText.lead([.claude]).hasPrefix("A Claude you can ask from anywhere"))
+        #expect(ScratchSettingsText.lead([.claude, .codex]).hasPrefix("An agent you can ask from anywhere"))
+    }
+
+    @Test("The main agent's hint names Ask and Scratch only where the agent works there")
+    func mainAgentHint() {
+        let tail = "; you can pick another one there. Automations and conversations you have keep their agent."
+        #expect(
+            SettingsPageView.mainAgentHint(newWorkspace: "⌘N", inAsk: true, inScratch: true)
+                == "Opens with ⌘N, in a new tab, Ask and Scratch" + tail
+        )
+        #expect(
+            SettingsPageView.mainAgentHint(newWorkspace: "⌘N", inAsk: false, inScratch: false)
+                == "Opens with ⌘N and in a new tab" + tail
+        )
+        #expect(
+            SettingsPageView.mainAgentHint(newWorkspace: nil, inAsk: false, inScratch: false)
+                == "Opens in a new tab" + tail
+        )
+    }
+
     @Test("Settings › Scratch shows the default folder until one is chosen; Use default or choosing it clears it")
     func scratchPageFolder() async throws {
         let bench = try BenchProject(name: "scratch-folder")

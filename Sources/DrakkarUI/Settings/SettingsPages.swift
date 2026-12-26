@@ -277,9 +277,7 @@ struct SettingsPageView: View {
         case .agents:
             "Programs Drakkar starts in workspaces. Paths are found in your login shell PATH; choose another to override."
         case .scratch:
-            "A \(settings.mainAgent(for: .scratch).displayName) you can ask from anywhere, away from your projects. It can change "
-                + "your automations, connections, flows and any project's backlog, but no workspaces. The folder "
-                + "applies to new sessions; the permission mode, to resumed ones too."
+            ScratchSettingsText.lead(model.scratchAgents)
         case .notifications:
             "Where Drakkar tells you that an agent finished, needs you or failed."
         case .files:
@@ -576,22 +574,44 @@ struct SettingsPageView: View {
     // MARK: - Scratch
 
     private var scratch: some View {
-        SettingsGroup {
-            SettingsRow(.scratchFolder, hint: scratchFolderHint, highlighted: lit(.scratchFolder)) {
-                ScratchFolderControl(model: model)
+        let agents = model.scratchAgents
+        return VStack(alignment: .leading, spacing: DesignTokens.Space.s24) {
+            SettingsGroup {
+                SettingsRow(.scratchFolder, hint: scratchFolderHint, highlighted: lit(.scratchFolder)) {
+                    ScratchFolderControl(model: model)
+                }
+                if agents.count == 1 {
+                    SettingsRow(.scratchMode, highlighted: lit(.scratchMode)) { scratchMode(of: agents[0]) }
+                }
             }
-            SettingsRow(.scratchMode, highlighted: lit(.scratchMode)) {
-                ScratchModeControl(model: model, isOpen: menuBinding(SettingsKey.scratchMode.rawValue))
+            if agents.count > 1 {
+                SettingsGroup(heading: .permissionMode) {
+                    ForEach(agents, id: \.self) { agent in
+                        SettingsRow(
+                            .scratchMode,
+                            label: agent.displayName,
+                            mark: agent,
+                            highlighted: lit(.scratchMode)
+                        ) {
+                            scratchMode(of: agent)
+                        }
+                    }
+                }
             }
         }
     }
 
-    /// The hint under Folder, with the files the main agent reads in a folder.
+    private func scratchMode(of agent: AgentKind) -> some View {
+        let menu = menuBinding("\(SettingsKey.scratchMode.rawValue).\(agent.rawValue)")
+        return ScratchModeControl(model: model, agent: agent, isOpen: menu)
+    }
+
     private var scratchFolderHint: String {
-        let agent = settings.mainAgent(for: .scratch)
-        let rules = model.app.agents[agent]?.program.map { ": its \($0.folderRules)" } ?? ""
-        return "\(agent.displayName) starts here. Add rules and skills to this folder\(rules). New sessions use it; "
-            + "earlier ones keep their folder."
+        let agents = model.scratchAgents
+        return ScratchSettingsText.folderHint(
+            agents,
+            rules: agents.first.flatMap { model.app.agents[$0]?.program?.folderRules }
+        )
     }
 
     private var mainAgentHint: String {
@@ -601,8 +621,19 @@ struct SettingsPageView: View {
             return "\(main.displayName) is not found. New tabs say so and offer \(other.displayName); "
                 + "nothing switches by itself."
         }
-        let newWorkspace = Keymap.keys(ofCommand: "newWorkspace", in: settings.keymap).map { "with \($0) and " } ?? ""
-        return "Opens \(newWorkspace)in a new tab; you can pick another one there. "
+        return Self.mainAgentHint(
+            newWorkspace: Keymap.keys(ofCommand: "newWorkspace", in: settings.keymap),
+            inAsk: main.isAble(to: .ask),
+            inScratch: main.isAble(to: .scratch)
+        )
+    }
+
+    static func mainAgentHint(newWorkspace keys: String?, inAsk: Bool, inScratch: Bool) -> String {
+        var places = [keys.map { "with \($0)" }, "in a new tab", inAsk ? "Ask" : nil, inScratch ? "Scratch" : nil]
+            .compactMap(\.self)
+        let last = places.removeLast()
+        let opens = places.isEmpty ? last : "\(places.joined(separator: ", ")) and \(last)"
+        return "Opens \(opens); you can pick another one there. "
             + "Automations and conversations you have keep their agent."
     }
 

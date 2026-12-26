@@ -38,20 +38,23 @@ package actor FileSettingsStore: SettingsStore {
         url = file
     }
 
-    /// Version 1, which the file does not state: a new setting is a new key, and a key this version does not know is
-    /// not written back.
+    /// Version 2, which gave each agent of Scratch a permission mode of its own; 1 the file does not state.
+    ///
+    /// A new setting is a new key without a new version, and a key this version does not know is not written back.
     nonisolated var file: VersionedFile<JSONValue> {
         VersionedFile(url: url, versions: Versions.self, stamp: .implied)
     }
 
     private enum Versions: Int, DataFileVersions {
         case v1 = 1
+        case v2 = 2
 
         static let kind = DataFileKind.userData
 
         func upgraded(_ file: JSONValue) -> JSONValue? {
             switch self {
-            case .v1: nil
+            case .v1: ScratchModesStep.upgraded(file)
+            case .v2: nil
             }
         }
     }

@@ -26,6 +26,7 @@ package struct CodexSockets: Sendable, Hashable {
         case window
         case program
         case skills
+        case options
     }
 
     package var folder: URL

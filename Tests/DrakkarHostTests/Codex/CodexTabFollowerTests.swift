@@ -23,6 +23,54 @@ struct CodexTabFollowerTests {
         #expect(news.usages.last?.effort == "low")
     }
 
+    @Test("A resumed conversation gets the permissions its tab started with, once; without any it keeps its own")
+    func rights() throws {
+        func resumed(_ options: [String]) throws -> [CodexRequest] {
+            var follower = CodexTabFollower(pane: "pane-1", told: CodexTold())
+            _ = follower.connect(to: 42, skills: [], options: options)
+            var asked: [CodexRequest] = []
+            for id in [Self.session, Self.other] {
+                let json = Data(#"{"thread":\#(Self.thread(id))}"#.utf8)
+                let answer = try JSONDecoder().decode(JSONValue.self, from: json)
+                for case .ask(let request) in follower.take(answer, to: .thread(id), at: .now) {
+                    if case .rights = request { asked.append(request) }
+                }
+            }
+            return asked
+        }
+        #expect(try resumed([]).isEmpty)
+        let asked = try resumed(CodexPermissionMode.manual.serverOptions)
+        #expect(asked.count == 1)
+        #expect(asked.first?.method == "thread/settings/update")
+        #expect(
+            asked.first?.parameters == [
+                "threadId": .string(Self.session), "approvalPolicy": "on-request",
+                "sandboxPolicy": ["type": "readOnly", "networkAccess": false],
+            ]
+        )
+        for mode in CodexPermissionMode.allCases where mode != .ownSettings {
+            #expect(CodexTabRights(options: mode.serverOptions)?.settings(ofThread: "x")["sandboxPolicy"] != nil)
+        }
+        #expect(CodexTabRights(options: CodexPermissionMode.ownSettings.serverOptions) == nil)
+    }
+
+    @Test("The permissions are asked for again after a lost connection, until the server took them")
+    func rightsAgain() throws {
+        let options = CodexPermissionMode.manual.serverOptions
+        let rights = try #require(CodexTabRights(options: options))
+        var follower = CodexTabFollower(pane: "pane-1", told: CodexTold())
+        func connect() -> [CodexRequest] { follower.connect(to: 42, skills: [], options: options).asked }
+        #expect(!connect().contains(.rights(rights, thread: Self.session)))
+        let json = Data(#"{"thread":\#(Self.thread(Self.session))}"#.utf8)
+        let answer = try JSONDecoder().decode(JSONValue.self, from: json)
+        let shown = follower.take(answer, to: .thread(Self.session), at: .now).asked
+        #expect(shown.contains(.rights(rights, thread: Self.session)))
+        _ = follower.take(nil, to: .rights(rights, thread: Self.session), at: .now)
+        #expect(connect().contains(.rights(rights, thread: Self.session)))
+        _ = follower.take([:], to: .rights(rights, thread: Self.session), at: .now)
+        #expect(!connect().contains(.rights(rights, thread: Self.session)))
+    }
+
     @Test("A thread Codex starts for itself is no conversation")
     func titleThread() {
         var tab = Tab(showing: Self.session)

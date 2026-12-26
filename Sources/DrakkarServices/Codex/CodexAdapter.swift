@@ -44,6 +44,7 @@ struct CodexLauncher: AgentLauncher {
                 session: start,
                 addedFolders: place.additionalDirectories.map { $0.path(percentEncoded: false) },
                 profile: place.profile,
+                folder: place.directory.path(percentEncoded: false),
                 flowFolders: place.flowFolders.map { $0.path(percentEncoded: false) },
                 files: AgentOwnValue(files),
                 agentID: agentID,
