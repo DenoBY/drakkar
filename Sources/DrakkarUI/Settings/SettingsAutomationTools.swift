@@ -419,7 +419,7 @@ struct AutomationToolsTab: View {
         }
         .settingsButtonStyle()
         .disabled(!isUsed)
-        .accessibilityLabel(title ?? name)
+        .accessibilityLabel(isUsed ? title ?? name : "\(title ?? name), \(about)")
         .accessibilityAddTraits(.isToggle)
         .accessibilityValue(isOn ? "on" : "off")
     }

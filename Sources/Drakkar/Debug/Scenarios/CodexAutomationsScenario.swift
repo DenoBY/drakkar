@@ -176,7 +176,7 @@ enum CodexAutomationsScenario {
                 "Network"
             )
             for text in [
-                "Not in Codex · was on for Claude",
+                "Web fetch, Not in Codex · was on for Claude",
                 "Off: curl, git fetch and the like fail. Connections work either way.",
                 "Read-only commands like ls, cat and rg also run. Each can read the files on this Mac and writes only "
                     + "to data/.",
@@ -201,7 +201,7 @@ enum CodexAutomationsScenario {
             )
         }
         await s.shot("tools-codex-network", of: settings)
-        try s.user.press("w", .command, in: settings)
+        try await s.prepare("Settings closes") { settings.close() }
     }
 
     private static func element(_ name: String, _ window: NSWindow, _ s: ScenarioContext) throws(ScenarioCheckFailure)
@@ -250,12 +250,12 @@ enum CodexAutomationsScenario {
             try ScenarioCheckFailure.requireEqual(found?.title, title, "its title")
         }
         let item = try s.found(found, "the item")
-        try await s.step("Press ⌘8 and click its row") {
+        try await s.step("Press ⌘8: its row is in the Inbox") {
             try s.user.press("8", .command, in: run.window)
         } expect: {
-            try s.check(run.project.viewState.isInboxOpen, "the Inbox open", got: "closed")
+            _ = try run.row(title)
         }
-        _ = try await run.selectRow(title, of: try automation(run, slug).name, card: title)
+        _ = try await run.selectRow(title)
         await s.shot("inbox-question", of: run.window)
         return item
     }
@@ -287,14 +287,18 @@ enum CodexAutomationsScenario {
             ] { try s.check(options.contains(word), word, got: options) }
         }
         await s.shot("inbox-terminal", of: window)
-        try await s.prepare("The session ends, and the card is back") { run.panes.end(ofItem: item.id) }
+        try await s.step("The session ends: the card is back") {
+            run.panes.end(ofItem: item.id)
+        } expect: {
+            _ = try run.pressable("Restart")
+        }
     }
 
     private static func answer(_ run: InboxRun, item: InboxItem, slug: String) async throws {
         let s = run.s
         let automations = s.app.store.automations
         try await s.step("Click Restart: the answer goes on with Codex's session", within: .seconds(60)) {
-            try s.user.press(try s.ui.button("Restart", in: run.window))
+            try s.user.press(try run.pressable("Restart"))
         } expect: {
             let last = try s.found(await automations.runs(of: item.automationID).first, "the run")
             try ScenarioCheckFailure.requireEqual(last.agent, .codex, "its agent")

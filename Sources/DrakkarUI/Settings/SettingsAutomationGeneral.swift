@@ -659,7 +659,8 @@ struct AutomationGeneralFields: View {
             .frame(minHeight: DesignTokens.Size.control)
             if let lost = lostModel, lost.slug == slug {
                 AutomationHint(
-                    text: "Model set to Default: \(lost.label) is not a model of \(automation.agent.displayName)."
+                    text: "Model set to Default: \(lost.label) is not a model of \(automation.agent.displayName).",
+                    color: Theme.Color.statusWaiting
                 )
             }
         }
