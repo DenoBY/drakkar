@@ -297,13 +297,48 @@ struct AgentTurnsTests {
             await client.disconnect()
         }
 
+        @Test("An agent typed in a shell is followed from its first hook, and again once its source ended")
+        func liveSourceOfTypedAgent() async throws {
+            let followed = Mutex<[AsyncStream<AgentLiveNews>.Continuation]>([])
+            let host = InProcessHost(
+                agent: .fake(
+                    liveStart: { address, _ in
+                        guard address == "/typed.sock" else { return nil }
+                        let (news, tell) = AsyncStream.makeStream(of: AgentLiveNews.self)
+                        followed.withLock { $0.append(tell) }
+                        return news
+                    },
+                    typedAddress: { _ in "/typed.sock" }
+                )
+            )
+            let fake = AgentUnderTest.fake
+            _ = await host.engine.receiveHook(fake.request(.prompt("hi"), session: "s1", pane: "pane-1"))
+            #expect(await eventually { followed.withLock { $0.count } == 1 })
+            _ = await host.engine.receiveHook(fake.request(.prompt("more"), session: "s1", pane: "pane-1"))
+            #expect(await host.engine.turn(ofAgent: "pane-1")?.status == .working)
+
+            let idle = AgentPresence(
+                pid: 7,
+                sessionID: "s1",
+                status: .idle,
+                statusUpdatedAt: Date().addingTimeInterval(1)
+            )
+            followed.withLock { $0[0] }.yield(.running([idle]))
+            #expect(await eventually { await host.engine.turn(ofAgent: "pane-1")?.status == .idle })
+
+            followed.withLock { $0[0] }.finish()
+            #expect(await eventually { await host.engine.isolated { $0.turns.waits.paneSources.isEmpty } })
+            _ = await host.engine.receiveHook(fake.request(.prompt("again"), session: "s1", pane: "pane-1"))
+            #expect(await eventually { followed.withLock { $0.count } == 2 })
+        }
+
         @Test("A start that names its own source is followed there until the pane starts again or is forgotten")
         func liveSourceOfOneStart() async throws {
-            let followed = Mutex<[String: AsyncStream<AgentNotice>.Continuation]>([:])
+            let followed = Mutex<[String: AsyncStream<AgentLiveNews>.Continuation]>([:])
             let ended = Mutex<Set<String>>([])
             let host = InProcessHost(
                 agent: .fake(liveStart: { address, pane in
-                    let (notices, tell) = AsyncStream.makeStream(of: AgentNotice.self)
+                    let (notices, tell) = AsyncStream.makeStream(of: AgentLiveNews.self)
                     tell.onTermination = { _ in _ = ended.withLock { $0.insert(address) } }
                     followed.withLock { $0["\(pane) \(address)"] = tell }
                     return notices
@@ -335,7 +370,7 @@ struct AgentTurnsTests {
                 receivedAt: Date(),
                 kind: .sessionStarted(reason: .startup, title: nil)
             )
-            try #require(followed.withLock { $0["pane-1 /one.sock"] }).yield(.event(event))
+            try #require(followed.withLock { $0["pane-1 /one.sock"] }).yield(.notice(.event(event)))
             #expect(await eventually { await host.engine.turn(ofAgent: "pane-1")?.sessionID == "s1" })
 
             try await start(at: "/two.sock")

@@ -13,9 +13,9 @@ struct ClaudeLocatorTests {
         executables: Set<String>,
         shellOutput: String = "",
         runner: FakeProcessRunner? = nil
-    ) -> (LoginShellClaudeLocator, FakeProcessRunner) {
+    ) -> (LoginShellAgentLocator, FakeProcessRunner) {
         let runner = runner ?? FakeProcessRunner { _ in ProcessResult(status: 0, stdout: Data(shellOutput.utf8)) }
-        let locator = LoginShellClaudeLocator(runner: runner, home: home) { executables.contains($0) }
+        let locator = LoginShellAgentLocator.claude(runner: runner, home: home) { executables.contains($0) }
         return (locator, runner)
     }
 
@@ -66,7 +66,7 @@ struct ClaudeLocatorTests {
             let output = installed.withLock { $0 } ? "/opt/homebrew/bin/claude\n" : ""
             return ProcessResult(status: 0, stdout: Data(output.utf8))
         }
-        let locator = LoginShellClaudeLocator(runner: runner, home: home) { path in
+        let locator = LoginShellAgentLocator.claude(runner: runner, home: home) { path in
             installed.withLock { $0 } && path == "/opt/homebrew/bin/claude"
         }
         #expect(await locator.locate(configuredPath: nil) == .notFound(configuredPath: nil))

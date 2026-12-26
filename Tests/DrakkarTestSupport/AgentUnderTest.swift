@@ -109,7 +109,8 @@ extension AgentUnderTest {
 
         package static func fake(
             live: AsyncStream<AgentLiveNews>? = nil,
-            liveStart: @escaping @Sendable (String, String) -> AsyncStream<AgentNotice>? = { _, _ in nil },
+            liveStart: @escaping @Sendable (String, String) -> AsyncStream<AgentLiveNews>? = { _, _ in nil },
+            typedAddress: @escaping @Sendable (String) -> String? = { _ in nil },
             summaries: [SessionSummary] = []
         ) -> AgentUnderTest {
             AgentUnderTest(
@@ -137,7 +138,16 @@ extension AgentUnderTest {
                     return (try? JSONValue(encoding: line)) ?? .null
                 },
                 refusal: "refused",
-                ownAdapters: { [FakeHostAdapter(live: live, liveStart: liveStart, summaries: summaries)] }
+                ownAdapters: {
+                    [
+                        FakeHostAdapter(
+                            live: live,
+                            liveStart: liveStart,
+                            typedAddress: typedAddress,
+                            summaries: summaries
+                        )
+                    ]
+                }
             )
         }
 

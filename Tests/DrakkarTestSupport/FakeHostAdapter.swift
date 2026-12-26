@@ -8,26 +8,31 @@
         package let agent: any AgentDefinition = FakeAgent()
         package let setup: (any HostAgentSetup)?
         private let live: AsyncStream<AgentLiveNews>?
-        private let liveStart: @Sendable (_ address: String, _ agentID: String) -> AsyncStream<AgentNotice>?
+        private let liveStart: @Sendable (_ address: String, _ agentID: String) -> AsyncStream<AgentLiveNews>?
+        private let typedAddress: @Sendable (_ agentID: String) -> String?
         private let summaries: [SessionSummary]
 
         package init(
             setup: (any HostAgentSetup)? = nil,
             live: AsyncStream<AgentLiveNews>? = nil,
-            liveStart: @escaping @Sendable (String, String) -> AsyncStream<AgentNotice>? = { _, _ in nil },
+            liveStart: @escaping @Sendable (String, String) -> AsyncStream<AgentLiveNews>? = { _, _ in nil },
+            typedAddress: @escaping @Sendable (String) -> String? = { _ in nil },
             summaries: [SessionSummary] = []
         ) {
             self.setup = setup
             self.live = live
             self.liveStart = liveStart
+            self.typedAddress = typedAddress
             self.summaries = summaries
         }
 
         package func liveSource(over sessions: AgentSessions) -> AsyncStream<AgentLiveNews>? { live }
 
-        package func liveSource(at address: String, ofPane agentID: String) -> AsyncStream<AgentNotice>? {
+        package func liveSource(at address: String, ofPane agentID: String) -> AsyncStream<AgentLiveNews>? {
             liveStart(address, agentID)
         }
+
+        package func liveSourceAddress(ofPane agentID: String) -> String? { typedAddress(agentID) }
 
         package var hookReader: any AgentHookReader.Type { FakeHookReader.self }
         package var alwaysWritable: [URL] { [] }

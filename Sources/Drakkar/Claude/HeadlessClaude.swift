@@ -11,7 +11,7 @@ struct HeadlessClaude {
     let searchesPath: Bool
 
     /// As for the user: their interactive shell may know a claude their login shell does not.
-    static let user = HeadlessClaude(locator: { LoginShellClaudeLocator(runner: $0) }, searchesPath: true)
+    static let user = HeadlessClaude(locator: { LoginShellAgentLocator.claude(runner: $0) }, searchesPath: true)
 
     /// As for the user, but a background program a scenario's app started takes the scenario's stand-in, which
     /// `DRAKKAR_FAKE_CLAUDE` names in the environment it inherited.

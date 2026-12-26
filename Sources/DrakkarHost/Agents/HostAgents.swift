@@ -87,7 +87,7 @@ struct HostAgents {
 
     init(adapters: HostAgentAdapters) {
         self.adapters = adapters
-        readers = Dictionary(adapters.all.map { ($0.kind, $0.hookReader.init()) }) { _, later in later }
+        readers = Dictionary(adapters.all.map { ($0.kind, $0.newHookReader()) }) { _, later in later }
     }
 
     /// The agents known, oldest heard of first: the topic's snapshot.
