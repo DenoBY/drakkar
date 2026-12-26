@@ -1,0 +1,60 @@
+{
+  "proposals" : [
+    {
+      "agent" : "claude",
+      "agentID" : "agent-1",
+      "at" : 1798200000000,
+      "change" : {
+        "saveFile" : {
+          "file" : {
+            "about" : "Asks for tests.",
+            "enabled" : true,
+            "group" : "strict",
+            "name" : "Test gate",
+            "path" : "claude/hooks/gate/hook.json",
+            "text" : "{\"hooks\": {\"Stop\": [{\"hooks\": [{\"type\": \"command\", \"command\": \"make test\"}]}]}}\n"
+          },
+          "flow" : "default"
+        }
+      },
+      "id" : "0B6F1C2A-3D4E-4F50-8A61-000000000002",
+      "workspace" : {
+        "folder" : "/Users/me/code/shop-ws-1",
+        "project" : "/Users/me/code/shop"
+      }
+    },
+    {
+      "agent" : "codex",
+      "agentID" : "agent-2",
+      "at" : 1798200000000,
+      "change" : {
+        "deleteFile" : {
+          "flow" : "default",
+          "path" : "rules/old.md"
+        }
+      },
+      "id" : "0B6F1C2A-3D4E-4F50-8A61-000000000003",
+      "workspace" : {
+        "folder" : "/Users/me/code/shop-ws-1",
+        "project" : "/Users/me/code/shop"
+      }
+    },
+    {
+      "agent" : "codex",
+      "at" : 1798200000000,
+      "change" : {
+        "saveGroup" : {
+          "flow" : "default",
+          "group" : {
+            "about" : "",
+            "enabled" : true,
+            "id" : "strict",
+            "name" : "Strict"
+          }
+        }
+      },
+      "id" : "0B6F1C2A-3D4E-4F50-8A61-000000000004"
+    }
+  ],
+  "version" : 2
+}

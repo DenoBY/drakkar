@@ -1,0 +1,56 @@
+{
+  "client" : "4C7B2E10-1111-4222-8333-944455556666",
+  "servers" : [
+    {
+      "address" : "dev.example",
+      "configHost" : "dev",
+      "hostId" : "host-1",
+      "keyFile" : "/Users/me/.ssh/id_ed25519",
+      "known" : {
+        "architecture" : "x86_64",
+        "commits" : "Me · me@example.com",
+        "hasGitKey" : true,
+        "hostBuild" : "0.12.0 (1900)",
+        "system" : "Ubuntu 24.04",
+        "toldAgents" : {
+          "claude" : {
+            "version" : "2.1.96"
+          },
+          "codex" : {
+            "account" : "me@example.com",
+            "version" : "0.144.0"
+          }
+        }
+      },
+      "lastSeen" : "2026-12-25T12:00:00Z",
+      "name" : "dev-1",
+      "port" : 2222,
+      "setUpAgents" : {
+        "claude" : {
+          "signInMethod" : "token",
+          "syncsInstructions" : true,
+          "tokenSince" : "2026-12-25T12:00:00Z"
+        },
+        "codex" : {
+          "signInMethod" : "account",
+          "syncsInstructions" : false
+        }
+      },
+      "setupFinished" : true,
+      "syncConnections" : true
+    },
+    {
+      "address" : "pi.local",
+      "name" : "pi",
+      "port" : 22,
+      "setUpAgents" : {
+        "codex" : {
+          "syncsInstructions" : true
+        }
+      },
+      "setupFinished" : false,
+      "syncConnections" : false
+    }
+  ],
+  "version" : 3
+}

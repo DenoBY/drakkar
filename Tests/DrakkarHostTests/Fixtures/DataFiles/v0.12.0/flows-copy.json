@@ -1,0 +1,110 @@
+{
+  "copy" : {
+    "awaiting" : [
+      {
+        "flow" : "default",
+        "line" : "claude/hooks/gate"
+      }
+    ],
+    "defaultFlow" : "default",
+    "flows" : [
+      {
+        "groups" : [
+          {
+            "about" : "Only for releases.",
+            "enabled" : true,
+            "id" : "strict",
+            "name" : "Strict"
+          }
+        ],
+        "lines" : [
+          {
+            "about" : "Before a commit",
+            "enabled" : true,
+            "files" : [
+
+            ],
+            "place" : {
+              "kind" : "rule",
+              "name" : "tests"
+            },
+            "text" : "Run make test.\n",
+            "title" : "Run the tests"
+          },
+          {
+            "about" : "",
+            "enabled" : true,
+            "files" : [
+
+            ],
+            "group" : "strict",
+            "place" : {
+              "agent" : "claude",
+              "kind" : "hook",
+              "name" : "gate"
+            },
+            "text" : "{\"hooks\": {\"Stop\": [{\"hooks\": [{\"type\": \"command\", \"command\": \"make test\"}]}]}}\n",
+            "title" : "Test gate"
+          },
+          {
+            "about" : "",
+            "enabled" : false,
+            "files" : [
+              {
+                "data" : "IyEvYmluL3NoCm1ha2UgcmVwb3J0Cg==",
+                "digest" : "9e3b3d4df9f5cd3763e22c299f769c72fd9981998f39776ea5a8ed8f9d11c823",
+                "executable" : true,
+                "path" : "scripts/run.sh"
+              }
+            ],
+            "leftBehind" : [
+              ".env"
+            ],
+            "lost" : "unanswered",
+            "place" : {
+              "agent" : "codex",
+              "kind" : "skill",
+              "name" : "report"
+            },
+            "text" : "---\nname: report\ndescription: \"For a report\"\n---\n\nRun scripts/run.sh.\n",
+            "title" : "report"
+          }
+        ],
+        "name" : "Default",
+        "slug" : "default"
+      }
+    ],
+    "requests" : [
+      {
+        "author" : {
+          "agent" : "codex",
+          "place" : "shop · main",
+          "saved_at" : 819892800
+        },
+        "change" : {
+          "flow" : "default",
+          "kind" : {
+            "save" : {
+              "_0" : {
+                "files" : [
+
+                ],
+                "removed" : [
+
+                ],
+                "text" : "Run make check.\n"
+              }
+            }
+          },
+          "line" : "rules/tests.md"
+        },
+        "id" : "0B6F1C2A-3D4E-4F50-8A61-000000000001"
+      }
+    ],
+    "shared" : [
+      "default"
+    ],
+    "version" : "21901d5fb63805103e0b5fcd1d08c17f79881c880abb7037c98a339e2496f3b5"
+  },
+  "version" : 2
+}

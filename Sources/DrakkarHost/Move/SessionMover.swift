@@ -85,7 +85,7 @@ struct SessionMover: Sendable {
                 file["role"].map { role in
                     let sessions = file["sessions"]?.arrayValue ?? []
                     let part: JSONValue = [
-                        "agent": .string(AgentKind.impliedAgent.rawValue),
+                        "agent": "claude",
                         "sessions": .array(sessions.map { ["id": $0, "isSubagent": false] }),
                         "files": file["files"] ?? [:],
                         "transcripts": file["transcripts"] ?? [:],

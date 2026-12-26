@@ -1,0 +1,32 @@
+{
+  "groups" : [
+    {
+      "about" : "Only for releases.",
+      "enabled" : false,
+      "id" : "strict",
+      "name" : "Strict"
+    }
+  ],
+  "items" : [
+    {
+      "name" : "Use tabs",
+      "path" : "rules/use-tabs.md"
+    },
+    {
+      "enabled" : false,
+      "path" : "rules/old.md"
+    },
+    {
+      "about" : "Asks for tests.",
+      "group" : "strict",
+      "name" : "Test gate",
+      "path" : "claude/hooks/gate"
+    },
+    {
+      "name" : "Tests",
+      "path" : "codex/skills/tests"
+    }
+  ],
+  "name" : "Default",
+  "version" : 2
+}
