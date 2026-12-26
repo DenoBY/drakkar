@@ -4,10 +4,12 @@ package struct CodexRunFrame: Sendable, Hashable {
     package static let profile = "drakkar"
     private static let hooks = "hooks"
     #if canImport(Darwin)
-        /// Codex opens them to every command of a profile with `:minimal`, for writing too (`seatbelt_scratch.rs`).
+        /// Codex opens it to every command of a profile with `:minimal`, for writing too (`seatbelt_scratch.rs`).
+        ///
+        /// `/private/var/tmp`, which it opens as well, stays so: the `/bin/bash` of macOS keeps its here-documents only there.
         private static let sharedTemporary = [
             // swiftlint:disable:next path_private - the sandbox takes real paths
-            "/private/tmp", "/private/var/tmp",
+            "/private/tmp"
         ]
     #else
         private static let sharedTemporary: [String] = []

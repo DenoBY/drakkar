@@ -32,7 +32,7 @@ struct CodexHeadlessCommandTests {
             hiddenVariables: ["B", "A"]
         ).options
         #if canImport(Darwin)
-            let shared = #","/private/tmp"="deny","/private/var/tmp"="deny""#
+            let shared = #","/private/tmp"="deny""#
         #else
             let shared = ""
         #endif
