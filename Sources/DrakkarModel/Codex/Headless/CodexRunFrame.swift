@@ -7,6 +7,7 @@ package struct CodexRunFrame: Sendable, Hashable {
         "apps", "plugins", "goals", "browser_use", "computer_use", "image_generation", "daemon_auto_start",
     ]
 
+    package var readable: [String] = []
     package var writable: [String] = []
     package var hidden: [String] = []
     package var reachesNetwork = false
@@ -15,12 +16,14 @@ package struct CodexRunFrame: Sendable, Hashable {
     package var commandCheck: [String]?
 
     package init(
+        readable: [String] = [],
         writable: [String] = [],
         hidden: [String] = [],
         reachesNetwork: Bool = false,
         hiddenVariables: [String] = [],
         commandCheck: [String]? = nil
     ) {
+        self.readable = readable
         self.writable = writable
         self.hidden = hidden
         self.reachesNetwork = reachesNetwork
@@ -46,7 +49,9 @@ package struct CodexRunFrame: Sendable, Hashable {
     }
 
     private var access: [String] {
-        let access = [(":root", "read")] + writable.map { ($0, "write") } + hidden.map { ($0, "deny") }
+        let access =
+            [(":minimal", "read")] + readable.map { ($0, "read") } + writable.map { ($0, "write") }
+            + hidden.map { ($0, "deny") }
         let files = access.map { "\(CodexConfig.text($0.0))=\(CodexConfig.text($0.1))" }.joined(separator: ",")
         return CodexConfig.option(
             "permissions",

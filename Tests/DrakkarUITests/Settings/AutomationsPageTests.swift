@@ -147,6 +147,34 @@ struct AutomationsPageTests {
         )
     }
 
+    @Test(
+        "Another agent is named with the one before it, a version from before the choice being Claude's",
+        arguments: [
+            ([AutomationRunItem(kind: .agent, value: "codex")], [], ["agent Codex"], ["agent Claude"]),
+            ([], [AutomationRunItem(kind: .agent, value: "codex")], ["agent Claude"], ["agent Codex"]),
+            ([], [], [], []),
+        ]
+    )
+    func allowRowsAgent(
+        added items: [AutomationRunItem],
+        removed: [AutomationRunItem],
+        now: [String],
+        before: [String]
+    ) {
+        let rows = AutomationsPage.allowRows(
+            request(
+                changes: [.init(path: "automation.json", kind: .changed)],
+                runs: items.map { added($0.kind, $0.value) } + [allowed(.tool, "logs.search")],
+                removed: removed
+            ),
+            home: nil
+        )
+        #expect(
+            rows == now.map { .init($0, in: .added) } + before.map { .init($0, in: .removed) }
+                + [.init("automation.json", in: .changed)]
+        )
+    }
+
     @Test("A new permission is in Added, the one taken away in Removed, a changed file in Changed")
     func allowRowsNewAndRemovedPermissions() {
         let rows = AutomationsPage.allowRows(
@@ -269,7 +297,7 @@ struct AutomationsPageTests {
         )
         #expect(
             rows == [
-                .init("tool logs.search", in: .added),
+                .init("agent Claude", in: .added), .init("tool logs.search", in: .added),
                 .init("Commands: only git log, writing only to data/", in: .added),
                 .init("Subagents", in: .added), .init("script scripts/a.py", in: .added),
             ]
@@ -288,7 +316,10 @@ struct AutomationsPageTests {
         )
         #expect(
             AutomationsPage.allowRows(request(runs: runs), home: nil)
-                == [.init("tool logs.search"), .init("Commands: any command, writing only to data/")]
+                == [
+                    .init("agent Claude"), .init("tool logs.search"),
+                    .init("Commands: any command, writing only to data/"),
+                ]
         )
     }
 

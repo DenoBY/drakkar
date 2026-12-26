@@ -55,8 +55,6 @@ package protocol AgentDefinition: Sendable {
     var newAutomationModel: String? { get }
     /// The tools of its own an automation can turn on, in the order the settings show them.
     var automationTools: [AutomationToolName] { get }
-    /// What an automation's commands reach, under Commands in its settings.
-    var automationCommandNotes: AutomationCommandNotes { get }
     var proxyProbe: AgentProxyProbe { get }
     /// The command the agent puts in Drakkar's shells, whose runs report to their pane; `nil` for none.
     var shellCommand: ShellCommand? { get }
@@ -115,8 +113,6 @@ extension AgentDefinition {
     package var sessionMessageTool: String? { nil }
 
     package var automationTools: [AutomationToolName] { [] }
-
-    package var automationCommandNotes: AutomationCommandNotes { AutomationCommandNotes(any: "", only: "") }
 
     package var sessionRenameNote: String? { nil }
 

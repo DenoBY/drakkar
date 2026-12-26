@@ -211,9 +211,12 @@ struct AutomationToolsTab: View {
         switch commands {
         case .off: EmptyView()
         case .any:
-            if let notes = automation.agent.definition?.automationCommandNotes { hint(notes.any) }
+            hint("Runs any command; it reads only this automation's folder and the project, and writes only to data/.")
         case .only:
-            if let notes = automation.agent.definition?.automationCommandNotes { hint(notes.only) }
+            hint(
+                "Read-only commands like ls, cat and grep also run, only inside this automation’s folders and its "
+                    + "project."
+            )
         }
     }
 

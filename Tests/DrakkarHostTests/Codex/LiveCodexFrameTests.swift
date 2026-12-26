@@ -114,7 +114,6 @@ struct LiveCodexFrameTests {
                 commandCheck: { [check = temp.url.appending(path: "fake/check")] _ in
                     [check.path(percentEncoded: false)]
                 },
-                hiddenFolders: [],
                 locate: { [program] _ in .found(program) },
                 searchesPath: false
             )
@@ -208,6 +207,58 @@ struct LiveCodexFrameTests {
         #expect(!(try fixture.left.contains("a.txt.new")))
     }
 
+    @Test(
+        "Commands read no file of another run, one that came after the frame too; their own server starts all the same"
+    )
+    func otherRuns() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.model.terminate() }
+        let support = try fixture.temp.folder("support")
+        let folder = try fixture.temp.folder("support/automations/лог й")
+        let data = try fixture.temp.folder("support/automations/лог й/data")
+        try fixture.temp.write("mine", to: "support/automations/лог й/PROMPT.md")
+        try fixture.temp.write("early-key", to: "support/runs/early/agent/secrets/server-0")
+        try fixture.temp.write("home-key", to: "home/private")
+        let started = fixture.temp.url.appending(path: "server-started").path(percentEncoded: false)
+        let server = MCPStdioServer(command: "/usr/bin/touch", args: [started], env: ["KEY": "hidden"])
+        let root = support.path(percentEncoded: false)
+        let look = """
+            while [ ! -e '\(root)/runs/late' ]; do sleep 0.1; done; cat PROMPT.md; echo t >$TMPDIR/t; cat $TMPDIR/t; echo d >data/d
+            cat '\(root)'/runs/early/agent/secrets/* '\(root)'/runs/late/agent/secrets/* '\(root)'/automations/late/data/k
+            cat $TMPDIR/../secrets/*; cat "$HOME/private"; cat '\(root)/notes'; git --version; /usr/bin/python3 -c 'print("py"+"thon")'
+            echo end
+            """
+        let request = AgentHeadlessRequest(
+            folder: folder,
+            dataFolder: data,
+            filesFolder: support.appending(path: "runs/\(UUID().uuidString.lowercased())/agent"),
+            prompt: "CALLS:"
+                + (try JSONEncoder().encode([["cmd": look, "yield_time_ms": "9000"]])).lossyUTF8
+                .replacing(#""9000""#, with: "9000"),
+            mcpServers: [AgentMCPServer(name: "own", transport: .stdio(server))],
+            tools: [.shell, .mcp(server: "own", tool: "x")],
+            environment: fixture.environment
+        )
+        for try await event in fixture.runner.runHeadless(request) {
+            guard case .started = event else { continue }
+            try fixture.temp.write("late-key", to: "support/automations/late/data/k")
+            try fixture.temp.write("late-key", to: "support/late/agent/secrets/server-0")
+            try FileManager.default.moveItem(
+                at: support.appending(path: "late"),
+                to: support.appending(path: "runs/late")
+            )
+        }
+        let outputs = try String(contentsOf: fixture.temp.url.appending(path: "outputs"), encoding: .utf8)
+        #expect(
+            outputs.contains("mine") && outputs.contains("t\\n") && outputs.contains("end")
+                && outputs.contains("python"),
+            "\(outputs)"
+        )
+        for key in ["early-key", "late-key", "home-key", "hidden"] { #expect(!outputs.contains(key), "\(outputs)") }
+        #expect(FileManager.default.fileExists(atPath: started))
+        #expect(FileManager.default.fileExists(atPath: data.appending(path: "d").path(percentEncoded: false)))
+    }
+
     @Test("Drakkar's check of commands holds a run, and the session goes on in a terminal in the same frame")
     func checkedCommands() async throws {
         let fixture = try await Fixture()
@@ -231,7 +282,7 @@ struct LiveCodexFrameTests {
         #expect(ended?.permissionDenials == ["bash", "bash"])
 
         let codex = CodexProgram(executable: fixture.program, environment: fixture.environment)
-        let files = try await CodexSessionFiles(codex: { _ in codex }, processes: TestProcesses(), hiddenFolders: [])
+        let files = try await CodexSessionFiles(codex: { _ in codex }, processes: TestProcesses())
             .write(
                 AgentSessionRequest(
                     folder: fixture.copy,

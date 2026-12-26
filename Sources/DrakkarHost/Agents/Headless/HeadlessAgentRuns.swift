@@ -138,7 +138,7 @@ struct HeadlessAgentRuns: Sendable {
             folder: PathKey.real(session.folder),
             data: PathKey.real(session.dataFolder),
             files: PathKey.real(session.filesFolder),
-            project: nil,
+            project: session.project.map(PathKey.real(_:)),
             isFolder: isFolder
         )
     }

@@ -74,13 +74,6 @@ package struct CodexAgent: AgentDefinition {
     }
     package var newAutomationModel: String? { nil }
     package var automationTools: [AutomationToolName] { [.anyCommand, .network, .webSearch, .subagents] }
-    package var automationCommandNotes: AutomationCommandNotes {
-        AutomationCommandNotes(
-            any: "Runs any command; it can read the files on this Mac, and writes only to data/.",
-            only: "Read-only commands like ls, cat and rg also run. Each can read the files on this Mac and writes "
-                + "only to data/."
-        )
-    }
     package var proxyProbe: AgentProxyProbe { AgentProxyProbe(host: "api.openai.com") }
     package var shellCommand: ShellCommand? { Self.shellCommand }
     package var sessionVariables: SessionVariables {

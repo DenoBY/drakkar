@@ -67,9 +67,13 @@ struct CodexLauncher: AgentLauncher {
             )
         )
         let secrets = place.secrets.filter { !$0.key.hasPrefix("DRAKKAR_") }
+        var program = program.path(percentEncoded: false)
+        if case .automationSession(_, let own, _) = place.profile, let files = own.read(as: CodexAutomationFiles.self) {
+            program = files.program
+        }
         return AgentLaunch(
             executable: files.tab,
-            arguments: [program.path(percentEncoded: false)] + command.arguments,
+            arguments: [program] + command.arguments,
             environment: secrets.merging(command.environment) { _, own in own },
             workingDirectory: place.directory,
             sessionID: start.runningSession,

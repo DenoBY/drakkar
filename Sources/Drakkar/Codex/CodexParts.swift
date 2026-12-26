@@ -9,9 +9,6 @@ import Foundation
 struct CodexRuns {
     /// `nil` looks for the user's own Codex.
     let standIn: URL?
-    let support: AppSupportFolder
-
-    var hiddenFolders: [URL] { [support.url] }
 
     var locator: any AgentLocator {
         let real = LoginShellAgentLocator.codex(runner: SystemProcessRunner())
@@ -30,7 +27,6 @@ struct CodexRuns {
             runner: processes,
             proxy: proxy,
             commandCheck: { [BackgroundCommands.program] + AutomationCommand.commandCheck(allowed: $0).arguments },
-            hiddenFolders: hiddenFolders,
             locate: { await locator.locate(configuredPath: $0) },
             searchesPath: standIn == nil
         )
@@ -41,6 +37,7 @@ struct CodexBackgroundParts: BackgroundAgentParts {
     /// A background program a scenario's app started takes the scenario's stand-in, which `DRAKKAR_FAKE_CODEX` names in
     /// the environment it inherited.
     private let runs: CodexRuns
+    private let support: AppSupportFolder
     private let folders: CodexFolders
 
     init(environment: [String: String]) {
@@ -51,14 +48,15 @@ struct CodexBackgroundParts: BackgroundAgentParts {
                 standIn = URL(filePath: environment["DRAKKAR_FAKE_CODEX"] ?? "/nowhere/codex")
             }
         #endif
-        runs = CodexRuns(standIn: standIn, support: AppSupportFolder.current(environment: environment))
+        runs = CodexRuns(standIn: standIn)
+        support = AppSupportFolder.current(environment: environment)
         folders = CodexFolders(environment: environment, home: NSHomeDirectory())
     }
 
     func hostAdapter(path: @escaping AgentPathReading, proxy: @escaping AgentProxyReading) -> any HostAgentAdapter {
         CodexHostAdapter(
             folders: folders,
-            sockets: CodexSockets(temporary: FileManager.default.temporaryDirectory, support: runs.support.url),
+            sockets: CodexSockets(temporary: FileManager.default.temporaryDirectory, support: support.url),
             dialer: UnixSocketDialer(),
             processes: SystemProcessRunner(),
             program: { nil },
@@ -93,7 +91,7 @@ struct CodexParts: AgentParts {
         home = environment.home
         standIn = environment.standIns[.codex]
         scenarioHome = environment.homes == nil ? [:] : ["CODEX_HOME": PathKey.plain(folders.root)]
-        runs = CodexRuns(standIn: standIn, support: support)
+        runs = CodexRuns(standIn: standIn)
         locator = runs.locator
     }
 
@@ -146,8 +144,7 @@ struct CodexParts: AgentParts {
                     environment: SessionEnvironment.current.merging(scenarioHome) { $1 }
                 )
             },
-            processes: SystemProcessRunner(),
-            hiddenFolders: runs.hiddenFolders
+            processes: SystemProcessRunner()
         )
         let writeFiles: @Sendable (HookEndpoint, [String: String]) throws -> CodexLaunchFiles = { endpoint, proxy in
             try CodexAgentSupport.write(

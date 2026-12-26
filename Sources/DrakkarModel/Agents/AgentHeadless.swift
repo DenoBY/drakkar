@@ -92,6 +92,7 @@ package struct AgentSessionRequest: Sendable, Hashable {
     package var mcpServers: [AgentMCPServer]
     package var tools: [AgentHeadlessTool]
     package var reachesNetwork: Bool
+    package var project: URL?
     /// The model the session goes on with, `nil` for the agent's default.
     package var model: String?
     /// The path of the agent's program from Settings, `nil` or empty to look for it.
@@ -104,6 +105,7 @@ package struct AgentSessionRequest: Sendable, Hashable {
         mcpServers: [AgentMCPServer],
         tools: [AgentHeadlessTool] = [],
         reachesNetwork: Bool = false,
+        project: URL? = nil,
         model: String? = nil,
         configuredProgram: String? = nil
     ) {
@@ -113,6 +115,7 @@ package struct AgentSessionRequest: Sendable, Hashable {
         self.mcpServers = mcpServers
         self.tools = tools
         self.reachesNetwork = reachesNetwork
+        self.project = project
         self.model = model
         self.configuredProgram = configuredProgram
     }

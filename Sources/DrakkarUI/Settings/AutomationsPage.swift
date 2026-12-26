@@ -581,6 +581,7 @@ extension AutomationsPage {
     /// How a line of what runs starts in the yellow block.
     static func runLabel(_ kind: AutomationRunItem.Kind) -> String {
         switch kind {
+        case .agent: "agent"
         case .project: "project"
         case .tool: "tool"
         case .runFirst: "run first"
@@ -595,6 +596,7 @@ extension AutomationsPage {
     /// folder under `home`, the home folder of the machine the automation runs on.
     static func runValue(_ item: AutomationRunItem, home: URL?) -> String {
         let value = item.value
+        if item.kind == .agent { return AgentKind(rawValue: value)?.displayName ?? value }
         if item.kind == .project { return PathKey.tilde(PathKey.plain(value), home: home) }
         guard item.kind == .command, value.hasPrefix("!`"), value.hasSuffix("`"), value.count > 3 else { return value }
         return String(value.dropFirst(2).dropLast())
@@ -621,7 +623,7 @@ extension AutomationsPage {
     }
 
     private static func settingRows(from old: Automation?, to new: Automation) -> [AllowRow] {
-        let shownByRuns: Set<String> = ["id", "tools", "project", "run_first", "run_after"]
+        let shownByRuns: Set<String> = ["id", "agent", "tools", "project", "run_first", "run_after"]
         let was = old?.fields ?? [:]
         let now = new.fields
         return Set(was.keys).union(now.keys).subtracting(shownByRuns).sorted().compactMap { key in
@@ -644,9 +646,21 @@ extension AutomationsPage {
     /// project's folder is shown under `home`, the home folder of the machine the automation runs on.
     static func allowRows(_ request: AutomationAllowRequest, home: URL?) -> [AllowRow] {
         let items = request.runs.map(\.item)
-        if request.isNewAutomation { return runRows(items, commands: commands(of: items), in: .added, home: home) }
+        let all = { (group: AllowRow.Group?) in
+            [agentRow(agent(of: items), in: group)]
+                + runRows(items, commands: commands(of: items), in: group, home: home)
+        }
+        if request.isNewAutomation { return all(.added) }
         let rows = differences(in: request, home: home)
-        return rows.isEmpty ? runRows(items, commands: commands(of: items), in: nil, home: home) : rows
+        return rows.isEmpty ? all(nil) : rows
+    }
+
+    private static func agent(of items: [AutomationRunItem]) -> AutomationRunItem {
+        items.first { $0.kind == .agent } ?? AutomationRunItem(kind: .agent, value: AgentKind.impliedAgent.rawValue)
+    }
+
+    private static func agentRow(_ agent: AutomationRunItem, in group: AllowRow.Group?) -> AllowRow {
+        AllowRow(runText(agent, home: nil), in: group)
     }
 
     private static func differences(in request: AutomationAllowRequest, home: URL?) -> [AllowRow] {
@@ -659,8 +673,13 @@ extension AutomationsPage {
         let now = commands(of: items)
         let before = commands(of: items.filter { item in !added.contains(item) } + request.removedRuns)
         let commandsChanged = !same(now, before)
-        return runRows(added, commands: commandsChanged && now != .off ? now : nil, in: .added, home: home)
+        let agent = agent(of: items)
+        let agentBefore = self.agent(of: items.filter { !added.contains($0) } + request.removedRuns)
+        let agentChanged = agent != agentBefore
+        return (agentChanged ? [agentRow(agent, in: .added)] : [])
+            + runRows(added, commands: commandsChanged && now != .off ? now : nil, in: .added, home: home)
             + files.filter { $0.kind == .added }.map { AllowRow($0.path, in: .added) }
+            + (agentChanged ? [agentRow(agentBefore, in: .removed)] : [])
             + runRows(
                 request.removedRuns,
                 commands: commandsChanged && now == .off ? before : nil,
@@ -680,6 +699,7 @@ extension AutomationsPage {
         in group: AllowRow.Group?,
         home: URL?
     ) -> [AllowRow] {
+        let items = items.filter { $0.kind != .agent }
         var rows = items.filter { !isCommandRun($0) }.map { AllowRow(runText($0, home: home), in: group) }
         guard let commands, let text = commandsText(commands) else { return rows }
         let place = items.firstIndex(where: isCommandRun).map { at in items[..<at].count { !isCommandRun($0) } } ?? 0
@@ -730,7 +750,7 @@ extension AutomationsPage {
     private static func namesFile(_ item: AutomationRunItem) -> Bool {
         switch item.kind {
         case .runFirst, .runAfter, .script: true
-        case .project, .tool, .secretFrom, .command: false
+        case .agent, .project, .tool, .secretFrom, .command: false
         }
     }
 }

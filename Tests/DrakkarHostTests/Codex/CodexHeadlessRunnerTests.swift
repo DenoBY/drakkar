@@ -73,7 +73,6 @@ struct CodexHeadlessRunnerTests {
                 runner: TestProcesses(),
                 proxy: { [proxy] in proxy },
                 commandCheck: { ["/Drakkar app", "check"] + $0 },
-                hiddenFolders: [temp.url.appending(path: "own", directoryHint: .isDirectory)],
                 locate: { [program] _ in .found(program) },
                 searchesPath: false
             )
@@ -204,7 +203,7 @@ struct CodexHeadlessRunnerTests {
         for secret in ["hidden1", "hidden2", "given"] { #expect(!arguments.contains(secret)) }
         let files = PathKey.real(fixture.temp.url) + "/run/agent"
         #expect(arguments.contains("\"\(PathKey.real(fixture.folder))/data\"=\"write\""))
-        #expect(arguments.contains("\"\(files)/secrets\"=\"deny\"") && arguments.contains("\"\(files)/tmp\"=\"write\""))
+        #expect(arguments.contains("\"\(files)/tmp\"=\"write\"") && !arguments.contains("\"\(files)\""))
         #expect(arguments.contains("mcp_servers.one=") && !arguments.contains("mcp_servers.off="))
         #expect(arguments.contains("- digest: How to sum up (file: \(PathKey.real(fixture.folder))/skills/d/SKILL.md)"))
         #expect(try fixture.recorded("server").contains("export KEY=hidden1\n"))
@@ -223,7 +222,6 @@ struct CodexHeadlessRunnerTests {
         #expect(checked.contains(#"command="'/Drakkar app' check 'git log'""#), "\(checked)")
         #expect(checked.contains(#"onFailure="block""#) && checked.contains("features.hooks=true"))
         #expect(checked.contains(#"hooks.state={"/<session-flags>/x:0:0"={trusted_hash="sha256:h"}}"#))
-        #expect(checked.contains("/own\"=\"deny\""))
         #expect(try fixture.recorded("env").contains("GIT_PAGER=cat"))
         _ = try await Self.events(fixture.runner.runHeadless(fixture.automation(tools: [.shell])))
         let any = try fixture.recorded("args")
@@ -241,25 +239,63 @@ struct CodexHeadlessRunnerTests {
         #expect(!FileManager.default.fileExists(atPath: fixture.record.appending(path: "args").path()))
     }
 
-    @Test("Drakkar's own data is closed to a run but its own folders, the files of another run too")
-    func hiddenData() throws {
-        let temp = try TempFolder()
-        for path in ["automations/mine/data", "automations/other", "runs/mine/agent", "runs/other/agent", "codex"] {
-            _ = try temp.folder(path)
+    @Test("Commands read the automation, its project, Codex and the user's programs, and nothing else")
+    func reads() async throws {
+        let fixture = try Fixture()
+        let tools = try fixture.temp.folder("tools/node/bin")
+        for path in ["tools/node/lib", "tools/node/var", ".config/git"] { _ = try fixture.temp.folder(path) }
+        for path in [".gitconfig", ".config/git/ignore", ".config/git/credentials"] {
+            try fixture.temp.write("x", to: path)
         }
-        try temp.write("password", to: "hooks.json")
+        let common = try fixture.temp.folder("main/.git/worktrees/one")
+        try fixture.temp.write("../..\n", to: "main/.git/worktrees/one/commondir")
+        try fixture.temp.write("gitdir: \(PathKey.plain(common))\n", to: "project/.git")
+        var request = fixture.automation(tools: [.shell], adding: ["PATH": PathKey.plain(tools)])
+        request.project = fixture.temp.url.appending(path: "project", directoryHint: .isDirectory)
+        _ = try await Self.events(fixture.runner.runHeadless(request))
+        let arguments = try fixture.recorded("args")
+        let root = PathKey.real(fixture.temp.url)
+        for path in [
+            "place", "project", "main/.git", "fake", "tools/node/bin", "tools/node/lib", ".gitconfig",
+            ".config/git/ignore",
+        ] {
+            #expect(arguments.contains("\"\(root)/\(path)\"=\"read\""), "\(path)")
+        }
+        #expect(arguments.contains(#"":minimal"="read""#) && !arguments.contains(":root"))
+        for path in ["tools/node/var", "credentials", "\"\(root)\"", "secrets\"="] {
+            #expect(!arguments.contains(path), "\(path)")
+        }
+    }
+
+    @Test("A project that holds Drakkar's own data starts nothing")
+    func projectAroundData() async throws {
+        let fixture = try Fixture()
+        var request = fixture.automation(tools: [.shell])
+        request.project = fixture.temp.url
+        let refusal = await #expect(throws: AgentHeadlessRefusal.self) {
+            try await Self.events(fixture.runner.runHeadless(request))
+        }
+        #expect(refusal?.cause == .unusableFolder)
+    }
+
+    @Test("Codex is opened with its package, wherever it was installed from")
+    func installations() throws {
+        let temp = try TempFolder()
         let root = PathKey.real(temp.url)
-        let place = try AgentHeadlessPlace(
-            folder: "\(root)/automations/mine",
-            data: "\(root)/automations/mine/data",
-            files: "\(root)/runs/mine/agent",
-            project: nil,
-            isFolder: { _ in true }
-        )
-        #expect(
-            DrakkarSecrets.hidden([temp.url], besides: place)
-                == ["automations/other", "codex", "hooks.json", "runs/other"].map { "\(root)/\($0)" }
-        )
+        try temp.write("{}", to: "releases/1/codex-package.json")
+        let installed = [
+            "releases/1/bin/codex": "releases/1",
+            "lib/node_modules/@openai/codex/bin/codex.js": "lib/node_modules/@openai",
+            "Caskroom/codex/1/codex-aarch64": "Caskroom/codex/1",
+            "local/bin/codex": "local/bin/codex",
+        ]
+        for (index, (program, folder)) in installed.enumerated() {
+            try temp.write("", to: program)
+            let link = temp.url.appending(path: "link-\(index)")
+            try FileManager.default.createSymbolicLink(at: link, withDestinationURL: temp.url.appending(path: program))
+            let found = CodexInstallation(program: PathKey.plain(link))
+            #expect(found.program == "\(root)/\(program)" && found.folder == "\(root)/\(folder)")
+        }
     }
 
     private static func session(
@@ -271,8 +307,7 @@ struct CodexHeadlessRunnerTests {
         let environment = fixture.environment.merging(config.map { ["FAKE_CODEX_CONFIG": $0] } ?? [:]) { $1 }
         let sessions = CodexSessionFiles(
             codex: { [program = fixture.program] _ in CodexProgram(executable: program, environment: environment) },
-            processes: TestProcesses(),
-            hiddenFolders: []
+            processes: TestProcesses()
         )
         let own = MCPStdioServer(command: "Drakkar", args: ["mcp:run"], env: ["KEY": "hidden1"])
         return try await sessions.write(
@@ -295,7 +330,8 @@ struct CodexHeadlessRunnerTests {
         let files = try await Self.session(fixture, config: config, tools: [.shell], reachesNetwork: true)
         let options = files.options.joined(separator: "\n")
         #expect(options.contains("permissions={drakkar={") && options.contains("network={enabled=true}"))
-        #expect(options.contains("/data\"=\"write\"") && options.contains("/secrets\"=\"deny\""))
+        #expect(options.contains("/data\"=\"write\"") && !options.contains("/secrets\"="))
+        #expect(files.program == PathKey.real(fixture.program))
         #expect(options.contains(#"default_permissions="drakkar""#))
         #expect(options.contains(#"approval_policy="on-request""#) && options.contains(#"web_search="disabled""#))
         #expect(options.contains("DRAKKAR_*") && options.contains("features.hooks=true"))

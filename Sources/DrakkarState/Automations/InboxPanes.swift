@@ -240,6 +240,7 @@ package final class InboxPanes: InboxSessions {
                     folders: app?.connectionsOfInbox.snapshot.folderNames ?? []
                 ),
                 reachesNetwork: session.automation.reachesNetwork,
+                project: session.automation.projectPath.map { URL(filePath: $0, directoryHint: .isDirectory) },
                 model: session.automation.model,
                 configuredProgram: app?.settings.agentPaths[session.automation.agent]
             )

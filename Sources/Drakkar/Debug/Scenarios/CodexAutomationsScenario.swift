@@ -178,8 +178,7 @@ enum CodexAutomationsScenario {
             for text in [
                 "Web fetch, Not in Codex · was on for Claude",
                 "Off: curl, git fetch and the like fail. Connections work either way.",
-                "Read-only commands like ls, cat and rg also run. Each can read the files on this Mac and writes only "
-                    + "to data/.",
+                "Read-only commands like ls, cat and grep also run, only inside this automation’s folders and its project.",
             ] { try s.check(s.ui.showsText(text, in: settings), text, got: "not there") }
         }
         await s.shot("tools-codex", of: settings)

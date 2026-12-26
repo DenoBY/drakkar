@@ -13,14 +13,12 @@ package struct CodexHeadlessRunner: AgentHeadlessRunning, AgentAskRunning {
     private let runs: HeadlessAgentRuns
     private let proxy: @Sendable () async -> AgentProxy?
     private let commandCheck: @Sendable (_ allowed: [String]) -> [String]
-    private let hiddenFolders: [URL]
 
     package init(
         runner: any ProcessRunner,
         versionTimeout: Duration = .seconds(5),
         proxy: @escaping @Sendable () async -> AgentProxy? = { nil },
         commandCheck: @escaping @Sendable (_ allowed: [String]) -> [String],
-        hiddenFolders: [URL],
         locate: @escaping @Sendable (_ configuredPath: String?) async -> AgentLocation,
         searchesPath: Bool = true
     ) {
@@ -33,7 +31,6 @@ package struct CodexHeadlessRunner: AgentHeadlessRunning, AgentAskRunning {
         )
         self.proxy = proxy
         self.commandCheck = commandCheck
-        self.hiddenFolders = hiddenFolders
     }
 
     package func runHeadless(_ request: AgentHeadlessRequest) -> AsyncThrowingStream<AgentHeadlessEvent, any Error> {
@@ -102,6 +99,7 @@ package struct CodexHeadlessRunner: AgentHeadlessRunning, AgentAskRunning {
             variables: variables,
             purpose: "automations"
         )
+        let codex = CodexInstallation(program: program)
         let place = try HeadlessAgentRuns.place(of: request)
         defer { try? FileManager.default.removeItem(atPath: place.files) }
         let files = try CodexRunFiles(
@@ -113,17 +111,18 @@ package struct CodexHeadlessRunner: AgentHeadlessRunning, AgentAskRunning {
         variables.merge(files.variables) { _, own in own }
         variables.merge(Self.noPagers) { _, own in own }
         let frame = CodexRunFrame(
+            readable: try CodexRunFrame.readable(by: codex, at: place, environment: variables),
             writable: [place.data, files.temporary],
-            hidden: [files.secrets, Self.signIn(of: variables)] + DrakkarSecrets.hidden(hiddenFolders, besides: place),
+            hidden: [Self.signIn(of: variables)],
             reachesNetwork: request.reachesNetwork,
             hiddenVariables: Self.hiddenVariables(reachesNetwork: request.reachesNetwork) + files.headerVariables,
             commandCheck: try await commandCheck(
                 of: request.tools,
-                on: CodexProgram(executable: URL(filePath: program), environment: variables)
+                on: CodexProgram(executable: URL(filePath: codex.program), environment: variables)
             )
         )
         var process = ProcessRequest(
-            executable: program,
+            executable: codex.program,
             arguments: try CodexHeadlessCommand.arguments(
                 for: request,
                 frame: frame,

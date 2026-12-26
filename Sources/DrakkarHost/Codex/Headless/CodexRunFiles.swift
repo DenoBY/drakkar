@@ -7,7 +7,6 @@ import DrakkarModel
     import Foundation
 #endif
 
-/// `secrets` and `tmp` lie side by side: Codex lets a denied folder win over a writable one inside it.
 struct CodexRunFiles {
     let secrets: String
     let temporary: String

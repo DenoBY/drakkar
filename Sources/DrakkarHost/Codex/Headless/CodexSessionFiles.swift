@@ -11,22 +11,20 @@ import DrakkarModel
 package struct CodexSessionFiles: Sendable {
     private let codex: @Sendable (_ configuredPath: String?) async -> CodexProgram?
     private let processes: any ProcessRunner
-    private let hiddenFolders: [URL]
 
     package init(
         codex: @escaping @Sendable (_ configuredPath: String?) async -> CodexProgram?,
-        processes: any ProcessRunner,
-        hiddenFolders: [URL]
+        processes: any ProcessRunner
     ) {
         self.codex = codex
         self.processes = processes
-        self.hiddenFolders = hiddenFolders
     }
 
     package func write(_ session: AgentSessionRequest) async throws(AgentHeadlessRefusal) -> CodexAutomationFiles {
         guard let codex = await codex(session.configuredProgram) else {
             throw AgentHeadlessRefusal(cause: .programNotFound, description: "Codex was not found on this Mac.")
         }
+        let installed = CodexInstallation(program: codex.executable.path(percentEncoded: false))
         let place = try HeadlessAgentRuns.place(of: session)
         let usersServers = try await usersServers(of: codex, in: place.folder)
         let files = try CodexRunFiles(
@@ -39,9 +37,9 @@ package struct CodexSessionFiles: Sendable {
         let runsAnyCommand = session.tools.contains(.shell)
         let reachesNetwork = runsAnyCommand && session.reachesNetwork
         let frame = CodexRunFrame(
+            readable: try CodexRunFrame.readable(by: installed, at: place, environment: codex.environment),
             writable: (runsAnyCommand ? [place.data] : []) + [files.temporary],
-            hidden: [files.secrets, CodexHeadlessRunner.signIn(of: codex.environment)]
-                + DrakkarSecrets.hidden(hiddenFolders, besides: place),
+            hidden: [CodexHeadlessRunner.signIn(of: codex.environment)],
             reachesNetwork: reachesNetwork,
             hiddenVariables: CodexHeadlessRunner.hiddenVariables(reachesNetwork: reachesNetwork)
                 + files.headerVariables + ["DRAKKAR_*"]
@@ -51,6 +49,7 @@ package struct CodexSessionFiles: Sendable {
             named[Self.free(server.key, among: taken)] = server.value
         }
         return CodexAutomationFiles(
+            program: installed.program,
             options: try CodexHeadlessCommand.sessionOptions(
                 for: session,
                 frame: frame,

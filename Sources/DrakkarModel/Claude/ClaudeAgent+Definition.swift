@@ -44,13 +44,6 @@ extension ClaudeAgent {
     }
     package var newAutomationModel: String? { "sonnet" }
     package var automationTools: [AutomationToolName] { [.anyCommand, .webSearch, .webFetch, .subagents] }
-    package var automationCommandNotes: AutomationCommandNotes {
-        AutomationCommandNotes(
-            any: "Runs any command; it reads only this automation's folder and the project, and writes only to data/.",
-            only: "Read-only commands like ls, cat and grep also run, only inside this automation’s folders and its "
-                + "project."
-        )
-    }
     package var proxyProbe: AgentProxyProbe { .claude }
     package var shellCommand: ShellCommand? { Self.shellCommand }
     package var sessionMessageTool: String? { "SendMessage" }

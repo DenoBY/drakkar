@@ -59,6 +59,7 @@ struct CodexAgentTests {
     )
     func automationSession() throws {
         let own = CodexAutomationFiles(
+            program: "/codex",
             options: ["-c", "a=1"],
             environment: ["TMPDIR": "/run/tmp", "DRAKKAR_TOKEN": "x"]
         )
