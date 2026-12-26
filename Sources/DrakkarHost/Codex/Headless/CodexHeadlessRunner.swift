@@ -12,14 +12,14 @@ extension CodexRunReader: HeadlessOutputReader {}
 package struct CodexHeadlessRunner: AgentHeadlessRunning, AgentAskRunning {
     private let runs: HeadlessAgentRuns
     private let proxy: @Sendable () async -> AgentProxy?
-    private let commandCheck: CodexCommandChecking
+    private let commandCheck: AgentCommandChecking
     private let sandboxMayBeForbidden: Bool
 
     package init(
         runner: any ProcessRunner,
         versionTimeout: Duration = .seconds(5),
         proxy: @escaping @Sendable () async -> AgentProxy? = { nil },
-        commandCheck: @escaping CodexCommandChecking,
+        commandCheck: @escaping AgentCommandChecking,
         locate: @escaping @Sendable (_ configuredPath: String?) async -> AgentLocation,
         searchesPath: Bool = true,
         sandboxMayBeForbidden: Bool = false
@@ -79,13 +79,11 @@ package struct CodexHeadlessRunner: AgentHeadlessRunning, AgentAskRunning {
         let codex = CodexInstallation(program: program)
         let (copy, files) = try HeadlessAgentRuns.place(of: request)
         defer { try? FileManager.default.removeItem(atPath: files) }
-        let provider = try await provider(
-            of: CodexProgram(executable: URL(filePath: codex.program), environment: variables),
-            environment: request.environment,
-            files: files
-        )
+        let asked = CodexProgram(executable: URL(filePath: codex.program), environment: variables)
+        let provider = try await provider(of: asked, environment: request.environment, files: files)
         var frame = CodexRunFrame.question(about: copy, by: codex, environment: variables)
         frame.hiddenVariables += provider?.hiddenVariables ?? []
+        frame.featuresOff = try await CodexRunFeatures.turnedOff(by: asked, processes: runs.runner)
         let sandbox = CodexSandboxCheck(codex: codex, frame: frame, folder: copy)
         try await checkSandbox(sandbox, variables, files: files, stop: request.stop)
         var process = ProcessRequest(
@@ -130,6 +128,7 @@ package struct CodexHeadlessRunner: AgentHeadlessRunning, AgentAskRunning {
             reachesNetwork: request.reachesNetwork,
             hiddenVariables: Self.hiddenVariables(reachesNetwork: request.reachesNetwork) + files.headerVariables
                 + (provider?.hiddenVariables ?? []),
+            featuresOff: try await CodexRunFeatures.turnedOff(by: asked, processes: runs.runner),
             commandCheck: try await commandCheck(of: request.tools, on: asked)
         )
         let sandbox = CodexSandboxCheck(codex: codex, frame: frame, folder: place.folder)
@@ -218,7 +217,8 @@ package struct CodexHeadlessRunner: AgentHeadlessRunning, AgentAskRunning {
         let allowed = tools.compactMap { tool -> String? in
             if case .command(let command) = tool { command } else { nil }
         }
-        return try await CodexCommandCheck(program: commandCheck(allowed)).trusted(by: codex, processes: runs.runner)
+        let check = commandCheck(AgentCommandCheck(agent: .codex, allowed: allowed))
+        return try await CodexCommandCheck(program: check).trusted(by: codex, processes: runs.runner)
     }
 
     /// No hook sees what the agent types into a running command, and a pager runs what is typed after `!`.

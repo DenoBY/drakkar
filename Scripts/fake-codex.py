@@ -391,6 +391,11 @@ class Server:
             return {"data": [{"name": name, "stage": "underDevelopment", "displayName": None, "description": None,
                               "announcement": None, "enabled": name == named, "defaultEnabled": False}
                              for name in names], "nextCursor": None}
+        if method == "model/list":
+            named = [("gpt-7-nova", "GPT-7-Nova", False), ("gpt-6-luna", "GPT-6-Luna", False),
+                     ("codex-auto-review", "Codex Auto Review", True)]
+            return {"data": [{"id": name, "model": name, "displayName": label, "hidden": hidden}
+                             for name, label, hidden in named], "nextCursor": None}
         if method == "thread/loaded/list":
             return {"data": list(self.threads), "nextCursor": None}
         if method == "thread/read":

@@ -149,11 +149,12 @@ struct CodexConversationTests {
 
     @Test("Codex's own tools read as words, whatever version of its subagents runs them")
     func titles() {
-        let codex = CodexAgent()
-        #expect(codex.toolTitle("apply_patch") == "Edit")
-        #expect(codex.toolTitle("spawn_agent") == "Start subagent")
-        #expect(codex.toolTitle("multi_agent_v1wait_agent") == "Wait for subagents")
-        #expect(codex.toolTitle("Bash") == "Bash")
+        #expect(CodexTools.shownTitle("apply_patch") == "Edit")
+        #expect(CodexTools.shownTitle("spawn_agent") == "Start subagent")
+        #expect(CodexTools.shownTitle("multi_agent_v1wait_agent") == "Wait for subagents")
+        #expect(CodexTools.shownTitle("Bash") == "Bash")
+        #expect(CodexTools.shownTitle("mcp__drakkar__backlog_add") == "drakkar › backlog_add")
+        #expect(CodexTools.shownTitle("mcp__drakkar") == "mcp__drakkar")
     }
 
     @Test("A failed turn tells why; the last one without an end may still run, so it is not called interrupted")

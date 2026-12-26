@@ -1,3 +1,4 @@
+import DrakkarModel
 import Foundation
 
 /// A subcommand of Drakkar's own binary, answered before anything of the app starts.
@@ -11,7 +12,7 @@ package enum AutomationCommand: Sendable, Hashable {
     /// An SSH connection: an MCP server, or with `exec` one command for a script's `ssh`.
     case mcpSSH(connection: String, exec: String?)
     /// Checks one call of an agent, from standard input, against the commands its automation turned on.
-    case commandCheck(allowed: [String])
+    case commandCheck(AgentCommandCheck)
 
     /// The result of reading a command line.
     package enum Parsed: Sendable, Hashable {
@@ -41,8 +42,8 @@ package enum AutomationCommand: Sendable, Hashable {
             [ConnectionCommand.ssh, connection]
         case .mcpSSH(let connection, let exec?):
             [ConnectionCommand.ssh, connection, Self.execOption, exec]
-        case .commandCheck(let allowed):
-            [Self.commandCheckName] + allowed
+        case .commandCheck(let check):
+            [Self.commandCheckName] + check.arguments
         }
     }
 
@@ -63,7 +64,7 @@ package enum AutomationCommand: Sendable, Hashable {
             }
             return .command(.mcpRun(runID: id))
         case commandCheckName:
-            return .command(.commandCheck(allowed: values))
+            return .command(.commandCheck(AgentCommandCheck(arguments: values)))
         case ConnectionCommand.launch:
             guard values.count == 1, !values[0].hasPrefix("-") else { return .invalid("usage: \(name) <connection>") }
             return .command(.mcpLaunch(connection: values[0]))

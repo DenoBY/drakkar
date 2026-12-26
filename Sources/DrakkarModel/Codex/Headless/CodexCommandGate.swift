@@ -8,7 +8,7 @@
 /// it only says where they write.
 ///
 /// What it can't read for sure it refuses.
-package struct CodexCommandGate: Sendable, Hashable {
+package struct CodexCommandGate: AgentCommandGate, Hashable {
     private static let quietTools: Set<String> = [
         "list_agent_models", "list_mcp_resource_templates", "list_mcp_resources", "message_user", "read_mcp_resource",
         "write_stdin",

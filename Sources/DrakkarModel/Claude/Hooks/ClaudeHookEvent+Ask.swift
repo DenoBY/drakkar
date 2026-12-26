@@ -9,7 +9,7 @@ extension ClaudeHookEvent {
     package var ask: AgentAsk.Draft? {
         guard let tool = toolName, !tool.isEmpty else { return nil }
         return Self.ask(tool, toolInput ?? ToolInput())
-            ?? AgentAsk.Draft(verb: .use, subject: .text(ClaudeAgent().toolTitle(tool)))
+            ?? AgentAsk.Draft(verb: .use, subject: .text(MCPToolName.titleOrName(of: tool)))
     }
 
     /// Tools that ask about one file, by name.

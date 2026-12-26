@@ -24,4 +24,6 @@ struct MCPToolName: Sendable, Hashable {
 
     /// `drakkar › backlog_list`; `nil` for a name without a server or a tool.
     var title: String? { server.isEmpty || tool.isEmpty ? nil : "\(server) › \(tool)" }
+
+    static func titleOrName(of name: String) -> String { MCPToolName(name)?.title ?? name }
 }

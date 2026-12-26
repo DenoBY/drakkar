@@ -270,11 +270,11 @@ package struct ClaudeHookTranslator: Sendable {
     /// The kind of an event around a tool call or an MCP server's question.
     private static func toolKind(of event: ClaudeHookEvent) -> AgentEvent.Kind {
         if event.agentStatus == .needsYou {
-            return .needsUser(activity: event.toolName.map(ClaudeAgent().toolTitle), ask: event.ask)
+            return .needsUser(activity: event.toolName.map(MCPToolName.titleOrName(of:)), ask: event.ask)
         }
         switch event.name {
         case .preToolUse:
-            return .working(activity: event.toolName.map(ClaudeAgent().toolTitle))
+            return .working(activity: event.toolName.map(MCPToolName.titleOrName(of:)))
         case .postToolUse where subagentTools.contains(event.toolName ?? ""):
             let run = Self.run(event.toolStatus)
             return .helperLaunched(HelperLaunch(subagent: event.toolAgentID, copy: event.toolWorktreePath, run: run))

@@ -18,13 +18,26 @@ import DrakkarProtocol
 /// Takes the Mac's instructions of an agent into the folder the server's agents of that kind have for their own.
 ///
 /// It touches only what the client sent: a file the server's agent or user made stays. One sync at a time.
+///
+/// What the agent reads in the home itself goes among the files of the server's user: there it neither replaces nor
+/// removes one that is not as it left it.
 package actor AgentInstructionsSync {
     private let folders: AgentSetupFolders
     private let holds: @Sendable (String) -> Bool
+    private let liesInHome: @Sendable (String) -> Bool
 
-    package init(folders: AgentSetupFolders, holds: @escaping @Sendable (String) -> Bool) {
+    package init(
+        folders: AgentSetupFolders,
+        holds: @escaping @Sendable (String) -> Bool,
+        liesInHome: @escaping @Sendable (String) -> Bool = { _ in false }
+    ) {
         self.folders = folders
         self.holds = holds
+        self.liesInHome = liesInHome
+    }
+
+    private func root(of path: String) -> URL {
+        liesInHome(path) ? URL(filePath: folders.home, directoryHint: .isDirectory) : folders.config
     }
 
     /// The instructions the client sent before, path → SHA-256.
@@ -69,21 +82,15 @@ package actor AgentInstructionsSync {
                 after[file.path] = file.sha256
                 result.written += 1
             case .missing: result.missing.append(file.path)
+            case .refused: result.refused.append(file.path)
             }
         }
-        for path in before.keys where after[path] == nil && !result.missing.contains(path) {
-            let target = folders.config.appending(path: path, directoryHint: .notDirectory)
-            guard !Self.linksOut(path, in: folders.config) else { continue }
-            do {
-                try StoredFile.remove(target)
-                result.removed += 1
-            } catch {
-                // Still the host's own: the next sync removes it again.
-                after[path] = before[path]
-                continue
-            }
-            Self.removeEmptyFolders(above: target, upTo: folders.config)
+        let gone = before.filter { after[$0.key] == nil && !result.missing.contains($0.key) }.map { path, listed in
+            (path, listed, drop(path, listed: listed))
         }
+        result.removed = gone.count { $0.2 == .removed }
+        // Still the host's own: the next sync removes it again.
+        for (path, listed, _) in gone.filter({ $0.2 == .failed }) { after[path] = listed }
         // A file missing now keeps its line: the client sends it again, and the host still knows it was its own.
         for path in result.missing where before[path] != nil { after[path] = before[path] }
         do throws(VersionedFileError) {
@@ -94,8 +101,23 @@ package actor AgentInstructionsSync {
         return result
     }
 
+    private enum Dropped { case removed, left, failed }
+
+    private func drop(_ path: String, listed: String) -> Dropped {
+        let root = root(of: path)
+        let target = root.appending(path: path, directoryHint: .notDirectory)
+        guard !Self.linksOut(path, in: root), !isUsers(path, at: target, listed: listed) else { return .left }
+        do {
+            try StoredFile.remove(target)
+        } catch {
+            return .failed
+        }
+        Self.removeEmptyFolders(above: target, upTo: root)
+        return .removed
+    }
+
     /// What became of one file the client sent.
-    private enum Taken { case kept, written, missing }
+    private enum Taken { case kept, written, missing, refused }
 
     /// Writes `file`, or keeps the host's copy when it came without content.
     ///
@@ -104,19 +126,29 @@ package actor AgentInstructionsSync {
     ///   - listed: The hash the host listed for its path the last time.
     /// - Returns: What became of it.
     private func take(_ file: AgentInstructionFile, listed: String?) -> Taken {
-        let target = folders.config.appending(path: file.path, directoryHint: .notDirectory)
+        let root = root(of: file.path)
+        let target = root.appending(path: file.path, directoryHint: .notDirectory)
         guard let content = file.content else {
             // Without content: the host keeps its bytes only while they are the ones the client means.
             return listed == file.sha256 && Self.sha256(of: target) == file.sha256 ? .kept : .missing
         }
-        guard SHA256Digest.hex(of: content) == file.sha256.lowercased(), !Self.linksOut(file.path, in: folders.config)
+        guard SHA256Digest.hex(of: content) == file.sha256.lowercased(), !Self.linksOut(file.path, in: root)
         else { return .missing }
+        guard !isUsers(file.path, at: target, listed: listed) else { return .refused }
         do {
             try StoredFile.write(content, to: target, mode: file.executable ? 0o700 : 0o600)
             return .written
         } catch {
             return .missing
         }
+    }
+
+    private func isUsers(_ path: String, at target: URL, listed: String?) -> Bool {
+        guard liesInHome(path),
+            (try? FileManager.default.attributesOfItem(atPath: target.path(percentEncoded: false))) != nil
+        else { return false }
+        let isAsLastSynced = listed != nil && Self.sha256(of: target) == listed
+        return !isAsLastSynced
     }
 
     private static func sha256(of file: URL) -> String? {

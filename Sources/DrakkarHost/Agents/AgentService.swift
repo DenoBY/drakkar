@@ -135,6 +135,9 @@ struct AgentService: CallService {
         case RPCMethod.agentSettingsSaved.name:
             await (try engine()).settingsSaved(try call.params(AgentSettingsSaved.self), by: call.origin)
             return .value(Empty())
+        case RPCMethod.agentModels.name:
+            let agent = try call.params(AgentModelsParams.self).agent
+            return .value(AgentModelsAnswer(models: await (try engine()).adapters[agent]?.modelsToldByProgram()))
         case RPCMethod.agentHand.name:
             let params = try call.params(AgentHandParams.self)
             return .value(AgentHandAnswer(isTaken: await (try engine()).hand(params.text, to: params.agentID)))

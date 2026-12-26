@@ -8,7 +8,7 @@ import DrakkarModel
 
 extension SessionsCall: NamedCall {}
 
-/// ``SessionStore`` of a machine: `sessions.*` on its host, which reads Claude Code's files on its own disk.
+/// ``SessionStore`` of a machine: `sessions.*` on its host, which reads the agents' files on its own disk.
 ///
 /// A live stream outlives the connection: when it drops, the stream opens again once the host is back and
 /// starts with what is there then.

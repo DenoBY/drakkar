@@ -83,8 +83,6 @@ package struct CodexHostAdapter: HostAgentAdapter {
     package var alwaysWritable: [URL] { [] }
     package var setup: (any HostAgentSetup)? { codexSetup }
 
-    package func copyProbe(on platform: any HostPlatform) -> any AgentCopyProbe { NoCodexCopies() }
-
     package func sessions(on machine: AgentSessionsMachine) -> AgentSessions {
         let store = CodexSessions(
             folders: folders,
@@ -97,6 +95,21 @@ package struct CodexHostAdapter: HostAgentAdapter {
             folders: { await store.workedFolders() },
             mover: CodexSessionMoving(folders: folders, program: program, processes: processes, log: log)
         )
+    }
+
+    package nonisolated(nonsending) func modelsToldByProgram() async -> [AgentModel]? {
+        guard let program = await program() else { return nil }
+        do throws(CodexQuestionError) {
+            let told = try await program.answer(toAllPages: CodexQuestion.models(after:), with: processes)
+            let models = told.compactMap { model -> AgentModel? in
+                guard let id = model["model"]?.stringValue, model["hidden"]?.boolValue != true else { return nil }
+                return AgentModel(id: id, label: model["displayName"]?.stringValue ?? id)
+            }
+            return models.isEmpty ? nil : models
+        } catch {
+            log?.notice("Codex did not tell its models", detail: ErrorText.of(error))
+            return nil
+        }
     }
 
     package func liveSource(over sessions: AgentSessions) -> AsyncStream<AgentLiveNews>? { nil }
@@ -185,22 +198,15 @@ package struct CodexServerParts: Sendable {
     /// Where the tabs' servers listen, the same for every daemon: a new one goes on with the tabs there.
     let sockets: CodexSockets
     let dialer: any CodexServerDialing
-    let commandCheck: CodexCommandChecking
+    let commandCheck: AgentCommandChecking
 
     package init(
         sockets: CodexSockets,
         dialer: any CodexServerDialing,
-        commandCheck: @escaping CodexCommandChecking
+        commandCheck: @escaping AgentCommandChecking
     ) {
         self.sockets = sockets
         self.dialer = dialer
         self.commandCheck = commandCheck
     }
-}
-
-/// Codex makes no copies of a repository for its subagents.
-private struct NoCodexCopies: AgentCopyProbe {
-    func isHolderAlive(_ lock: AgentLock) async -> Bool { false }
-    func holderFolder(of lock: AgentLock) -> URL? { nil }
-    func copyBase(gitdir: URL) -> String? { nil }
 }

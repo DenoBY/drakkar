@@ -24,6 +24,8 @@ package enum CodexTools {
         titles[name.hasPrefix(agentsPrefix) ? String(name.dropFirst(agentsPrefix.count)) : name]
     }
 
+    static func shownTitle(_ name: String) -> String { title(name) ?? MCPToolName.titleOrName(of: name) }
+
     /// Codex puts the version of its subagents in front of their tools, as in `multi_agent_v1wait_agent`.
     private static let agentsPrefix = "multi_agent_v1"
 

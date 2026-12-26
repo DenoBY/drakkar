@@ -102,7 +102,7 @@ package struct AgentInstructionsSyncResult: Codable, Hashable, Sendable {
     package var removed: Int
     /// Files sent without content whose bytes the host lacks: the client sends them again with their content.
     package var missing: [String]
-    /// Paths refused, outside the agent's instructions.
+    /// Paths refused: outside the agent's instructions, or a file of the server's user is there.
     package var refused: [String]
 
     package init(written: Int, removed: Int, missing: [String], refused: [String]) {

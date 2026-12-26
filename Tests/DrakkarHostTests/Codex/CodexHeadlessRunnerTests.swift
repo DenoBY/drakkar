@@ -11,6 +11,7 @@ struct CodexHeadlessRunnerTests {
     ///
     /// - FAKE_CODEX_RECORD=<folder> keeps `args` (one a line), `stdin`, `env`, `cwd` and `server`, the script of the
     ///   first server;
+    /// - FAKE_CODEX_TELLS_NO_FEATURES=1 answers `experimentalFeature/list` with nothing;
     /// - FAKE_CODEX_DISTRUSTS=1 trusts no hook, whatever hash it gets;
     /// - FAKE_CODEX_NO_SANDBOX=1 starts no sandbox;
     /// - FAKE_CODEX_OFFLINE=1 waits for the network until it is stopped.
@@ -18,14 +19,21 @@ struct CodexHeadlessRunnerTests {
         #!/bin/sh
         for word in "$@"; do
             [ "$word" = app-server ] || continue
-            [ -z "${FAKE_CODEX_RECORD:-}" ] || : >"$FAKE_CODEX_RECORD/asked"
             [ -n "${FAKE_CODEX_DISTRUSTS:-}" ] && trust=untrusted
             case "$*" in *'hooks.state={"/<session-flags>/x:0:0"={trusted_hash="sha256:h"}}'*) trust=${trust:-trusted} ;; esac
             while read -r line; do
                 id=$(printf '%s' "$line" | /usr/bin/sed -nE 's/.*"id":([0-9]+).*/\1/p')
                 case "$line" in
                     *'hooks/list'* | *'hooks\/list'*) echo "{\"id\":$id,\"result\":{\"data\":[{\"hooks\":[{\"key\":\"/home/hooks.json:0:0\",\"currentHash\":\"u\",\"trustStatus\":\"trusted\"},{\"key\":\"/<session-flags>/x:0:0\",\"currentHash\":\"sha256:h\",\"trustStatus\":\"${trust:-untrusted}\"}]}]}}" ;;
-                    *'config/read'* | *'config\/read'*) echo "{\"id\":$id,\"result\":{\"config\":${FAKE_CODEX_CONFIG:-null}}}" ;;
+                    *'experimentalFeature/list'* | *'experimentalFeature\/list'*)
+                        [ -n "${FAKE_CODEX_TELLS_NO_FEATURES:-}" ] && { echo "{\"id\":$id,\"result\":{}}"; continue; }
+                        case "$line" in
+                            *'"cursor":"2"'*) echo "{\"id\":$id,\"result\":{\"data\":[{\"name\":\"brand_new\",\"enabled\":true,\"defaultEnabled\":true}],\"nextCursor\":null}}" ;;
+                            *) echo "{\"id\":$id,\"result\":{\"data\":[{\"name\":\"shell_tool\",\"enabled\":true,\"defaultEnabled\":true},{\"name\":\"apps\",\"enabled\":true,\"defaultEnabled\":true}],\"nextCursor\":\"2\"}}" ;;
+                        esac ;;
+                    *'config/read'* | *'config\/read'*)
+                        [ -z "${FAKE_CODEX_RECORD:-}" ] || : >"$FAKE_CODEX_RECORD/asked"
+                        echo "{\"id\":$id,\"result\":{\"config\":${FAKE_CODEX_CONFIG:-null}}}" ;;
                     *) [ -z "$id" ] || echo "{\"id\":$id,\"result\":{}}" ;;
                 esac
             done
@@ -82,7 +90,7 @@ struct CodexHeadlessRunnerTests {
             CodexHeadlessRunner(
                 runner: TestProcesses(),
                 proxy: { [proxy] in proxy },
-                commandCheck: { ["/Drakkar app", "check"] + $0 },
+                commandCheck: { ["/Drakkar app", "check"] + $0.arguments },
                 locate: { [program] _ in .found(program) },
                 searchesPath: false,
                 sandboxMayBeForbidden: sandboxMayBeForbidden
@@ -286,13 +294,40 @@ struct CodexHeadlessRunnerTests {
             fixture.runner.runHeadless(fixture.automation(tools: [.command("git log"), .webSearch]))
         )
         let checked = try fixture.recorded("args")
-        #expect(checked.contains(#"command="'/Drakkar app' check 'git log'""#), "\(checked)")
+        #expect(checked.contains(#"command="'/Drakkar app' check --agent codex 'git log'""#), "\(checked)")
         #expect(checked.contains(#"onFailure="block""#) && checked.contains("features.hooks=true"))
         #expect(checked.contains(#"hooks.state={"/<session-flags>/x:0:0"={trusted_hash="sha256:h"}}"#))
         #expect(try fixture.recorded("env").contains("GIT_PAGER=cat"))
         _ = try await Self.events(fixture.runner.runHeadless(fixture.automation(tools: [.shell])))
         let any = try fixture.recorded("args")
         #expect(any.contains("features.hooks=false") && !any.contains("hooks.PreToolUse"))
+    }
+
+    @Test("A run and a question turn off what is on in this Codex and not on Drakkar's list")
+    func features() async throws {
+        let fixture = try Fixture()
+        for stream in [
+            fixture.runner.runHeadless(fixture.automation(tools: [.shell])), fixture.runner.ask(fixture.question()),
+        ] {
+            _ = try await Self.events(stream)
+            let arguments = try fixture.recorded("args")
+            #expect(arguments.contains("--disable\napps\n--disable\nbrand_new\n"), "\(arguments)")
+            #expect(!arguments.contains("shell_tool"))
+        }
+    }
+
+    @Test("A Codex that does not tell its features starts nothing")
+    func untoldFeatures() async throws {
+        let fixture = try Fixture()
+        let silent = ["FAKE_CODEX_TELLS_NO_FEATURES": "1"]
+        for stream in [
+            fixture.runner.runHeadless(fixture.automation(tools: [.shell], adding: silent)),
+            fixture.runner.ask(fixture.question(adding: silent)),
+        ] {
+            let refusal = await #expect(throws: AgentHeadlessRefusal.self) { try await Self.events(stream) }
+            #expect(refusal?.description.contains("which of its features are on") == true)
+        }
+        #expect(!FileManager.default.fileExists(atPath: fixture.record.appending(path: "args").path()))
     }
 
     @Test("A Codex that does not trust the check of commands starts nothing")

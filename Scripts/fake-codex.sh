@@ -17,7 +17,7 @@
 # `.codex/config.toml` has no `=`.
 #
 # `[-c k=v]... app-server` speaks JSON-RPC on stdin and stdout, one message a line, until stdin ends:
-# `initialize`, `hooks/list` with codex's own hashes, `config/read`, `config/value/write`, `experimentalFeature/list`, and the other requests
+# `initialize`, `hooks/list` with codex's own hashes, `config/read`, `config/value/write`, `experimentalFeature/list`, `model/list`, and the other requests
 # below.
 #
 # Conversations with a prompt are kept in `sessions/` of CODEX_HOME, else `$HOME/.codex`, never in the user's own

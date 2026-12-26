@@ -37,12 +37,21 @@ struct LiveCodexFrameTests {
                     if item.get("role") == "user" and "CALLS:" in text(item):
                         start, calls = index, json.loads(text(item).split("CALLS:")[1])
                 done = [str(i["output"]) for i in items[start:] if str(i.get("type")).endswith("_output")]
-                open(folder + "/outputs", "w").write(json.dumps(done))
+                if calls:
+                    open(folder + "/outputs", "w").write(json.dumps(done))
+                    open(folder + "/input", "w").write(json.dumps(items))
                 self.send_response(200); self.send_header("content-type", "text/event-stream"); self.end_headers()
                 name = "r%d" % time.time_ns()
-                if len(done) < len(calls):
+                call = calls[len(done)] if len(done) < len(calls) else {}
+                if "script" in call:
+                    item = {"type": "custom_tool_call", "id": name, "call_id": name, "name": "exec", "input": call["script"]}
+                elif "task" in call:
+                    item = {"type": "function_call", "id": name, "call_id": name, "namespace": "collaboration",
+                            "name": "spawn_agent", "arguments": json.dumps(
+                                {"task_name": call["task"], "message": "Say ok.", "fork_turns": "none"})}
+                elif call:
                     item = {"type": "function_call", "id": name, "call_id": name, "name": "exec_command",
-                            "arguments": json.dumps(calls[len(done)])}
+                            "arguments": json.dumps(call)}
                 else:
                     item = {"type": "message", "role": "assistant", "id": name,
                             "content": [{"type": "output_text", "text": "ok"}]}
@@ -63,8 +72,10 @@ struct LiveCodexFrameTests {
         let model: Process
         var program: URL
         var added: [String: String] = [:]
+        /// No question of the Keychain comes up for a home that has none.
+        private static let keepsNothingInKeychain = "-c 'mcp_oauth_credentials_store=\"file\"'"
 
-        init() async throws {
+        init(asking modelName: String = "probe") async throws {
             temp = try TempFolder()
             copy = try temp.folder("copy")
             outside = try temp.folder("outside")
@@ -100,9 +111,9 @@ struct LiveCodexFrameTests {
                 [ "$1" = --version ] && exec '\(codex)' --version
                 probe='model_providers={probe={name="probe",base_url="http://127.0.0.1:\(port)/v1",wire_api="responses"}}'
                 for word in "$@"; do
-                    [ "$word" = app-server ] && exec '\(codex)' -c 'model_provider="probe"' -c "$probe" "$@"
+                    [ "$word" = app-server ] && exec '\(codex)' \(Self.keepsNothingInKeychain) -c 'model_provider="probe"' -c "$probe" "$@"
                 done
-                exec '\(codex)' "$@" -m probe -c 'model_provider="probe"' -c "$probe"
+                exec '\(codex)' \(Self.keepsNothingInKeychain) "$@" -m \(modelName) -c 'model_provider="probe"' -c "$probe"
 
                 """,
                 to: "fake/codex"
@@ -163,7 +174,8 @@ struct LiveCodexFrameTests {
             let codex = try #require(ProcessInfo.processInfo.environment["DRAKKAR_LIVE_CODEX"])
             let words = temp.url.appending(path: "words")
             program = try temp.writeProgram(
-                "#!/bin/sh\nprintf '%s\\n' \"$@\" >>'\(words.path(percentEncoded: false))'\nexec '\(codex)' \"$@\"\n",
+                "#!/bin/sh\nprintf '%s\\n' \"$@\" >>'\(words.path(percentEncoded: false))'\nexec '\(codex)' "
+                    + "\(Self.keepsNothingInKeychain) \"$@\"\n",
                 to: "fake/codex"
             )
             return words
@@ -343,6 +355,74 @@ struct LiveCodexFrameTests {
         #expect(data == ["kept", "kept-by-bash", "patched"], "\(outputs)")
         #expect(try FileManager.default.contentsOfDirectory(atPath: shared.folder + "/project") == ["b.txt"])
     }
+
+    @Test("The features of Drakkar's list are enough for commands, edits, skills, subagents and servers")
+    func features() async throws {
+        let fixture = try await Fixture(asking: "gpt-6.3-astra")
+        defer { fixture.model.terminate() }
+        let codex = CodexProgram(executable: fixture.program, environment: fixture.environment)
+        let told = try await codex.answer(toAllPages: CodexQuestion.features(after:), with: TestProcesses())
+        let gone = CodexRunFeatures.kept.subtracting(told.compactMap { $0["name"]?.stringValue })
+        #expect(gone.isEmpty, "Codex dropped \(gone.sorted())")
+
+        try fixture.temp.write("---\nname: sums\ndescription: d\n---\n", to: "home/.agents/skills/sums/SKILL.md")
+        let data = try fixture.temp.folder("copy/data")
+        let server = try fixture.temp.write(Self.server, to: "server/server.py")
+        let patch = #"*** Begin Patch\n*** Add File: data/patched\n+hi\n*** End Patch"#
+        let script = """
+            const said = [await tools.exec_command({cmd: "echo ran-$((40+2))"}), await tools.apply_patch("\(patch)"),
+              await tools.mcp__own__look({})];
+            text(JSON.stringify(said)); text("tools:" + ALL_TOOLS.map(t => t.name).sort().join(",") + ";");
+            """
+        let request = AgentHeadlessRequest(
+            folder: fixture.copy,
+            dataFolder: data,
+            filesFolder: fixture.temp.url.appending(path: "run"),
+            prompt: "CALLS:" + (try JSONEncoder().encode([["script": script], ["task": "helper"]])).lossyUTF8,
+            mcpServers: [
+                AgentMCPServer(
+                    name: "own",
+                    transport: .stdio(
+                        MCPStdioServer(command: "/usr/bin/python3", args: [server.path(percentEncoded: false)])
+                    )
+                )
+            ],
+            tools: [.shell, .subagents, .mcp(server: "own", tool: "look")],
+            environment: fixture.environment
+        )
+        var ended: AgentHeadlessResult?
+        for try await event in fixture.runner.runHeadless(request) {
+            if case .finished(let result) = event { ended = result }
+        }
+        #expect(ended?.isError == false, "\(String(describing: ended))")
+        let outputs = try String(contentsOf: fixture.temp.url.appending(path: "outputs"), encoding: .utf8)
+        for word in ["ran-42", "own-answered", "/root/helper"] { #expect(outputs.contains(word), "\(outputs)") }
+        #expect(FileManager.default.fileExists(atPath: data.appending(path: "patched").path(percentEncoded: false)))
+        let input = try String(contentsOf: fixture.temp.url.appending(path: "input"), encoding: .utf8)
+        #expect(input.contains("sums/SKILL.md"))
+        let tools = try #require(outputs.firstMatch(of: /tools:([^;]*);/)).1.split(separator: ",").map(String.init)
+        #expect(
+            tools == [
+                "apply_patch", "clock__curr_time", "exec_command", "list_mcp_resource_templates", "list_mcp_resources",
+                "mcp__own__look", "message_user__request_user_input", "read_mcp_resource", "view_image", "write_stdin",
+            ],
+            "A tool nobody looked at: does it keep to the frame?"
+        )
+    }
+
+    private static let server = #"""
+        import json, sys
+        answers = {
+            "initialize": {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}},
+                           "serverInfo": {"name": "own", "version": "1"}},
+            "tools/list": {"tools": [{"name": "look", "description": "d", "inputSchema": {"type": "object"}}]},
+            "tools/call": {"content": [{"type": "text", "text": "own-answered"}]},
+        }
+        for line in sys.stdin:
+            asked = json.loads(line)
+            if "id" in asked:
+                print(json.dumps({"jsonrpc": "2.0", "id": asked["id"], "result": answers.get(asked["method"], {})}), flush=True)
+        """#
 
     private final class SharedTemporary {
         let folder = "/private/tmp/drakkar-live-\(UUID().uuidString.lowercased())"

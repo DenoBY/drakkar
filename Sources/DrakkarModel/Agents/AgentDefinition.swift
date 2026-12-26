@@ -53,6 +53,7 @@ package protocol AgentDefinition: Sendable {
     /// How soon the agent follows up its own events.
     var timings: AgentTimings { get }
     var permissionModes: [AgentPermissionMode] { get }
+    /// The models Drakkar offers while the agent's program does not tell its own.
     var models: [AgentModel] { get }
     var newAutomationModel: String? { get }
     /// The tools of its own an automation can turn on, in the order the settings show them.
@@ -101,7 +102,9 @@ package protocol AgentDefinition: Sendable {
     /// The id for a new conversation, which its start names; `nil` for an agent that picks one itself and tells it with
     /// its first event.
     func newSessionID() -> String?
-    func toolTitle(_ tool: String) -> String
+    /// What holds a run without a terminal to the commands `allowed`, asked by the agent's own hook before each call;
+    /// `nil` for an agent that holds itself to them.
+    func commandGate(allowed: [String]) -> (any AgentCommandGate)?
     /// Where else a renamed session's title shows, under the rename field; `nil` for an agent that shows none.
     var sessionRenameNote: String? { get }
 }
@@ -123,7 +126,9 @@ extension AgentDefinition {
 
     package var sessionRenameNote: String? { nil }
 
-    package func toolTitle(_ tool: String) -> String { MCPToolName(tool)?.title ?? tool }
+    package func commandGate(allowed: [String]) -> (any AgentCommandGate)? { nil }
+
+    package func usage(statusLine body: Data) throws -> AgentUsage { throw AgentHasNoStatusLine() }
 
     /// An agent with no format of its own prints for people.
     package func readableHeadlessLines(of line: Data, servers: Set<String>) -> [RunOutputLine] {
@@ -133,6 +138,8 @@ extension AgentDefinition {
     /// An agent with no codes of its own explains none.
     package func headlessFailureExplanation(of code: String) -> RunFailureExplanation? { nil }
 }
+
+private struct AgentHasNoStatusLine: Error {}
 
 /// The agents of a build, by kind.
 package struct AgentDefinitions: Sendable {

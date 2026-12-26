@@ -26,7 +26,7 @@ enum BackgroundCommands {
     }
 
     private static func run(_ command: AutomationCommand) async -> Int32 {
-        if case .commandCheck(let allowed) = command { return check(callAgainst: allowed) }
+        if case .commandCheck(let check) = command { return answer(check) }
         let environment = ProcessInfo.processInfo.environment
         let folder = AppSupportFolder.current(environment: environment)
         let keychain = SystemKeychain.connections(interaction: .refused)
@@ -80,15 +80,15 @@ enum BackgroundCommands {
                 ssh.responder(connection: connection, serverVersion: version, agentIdleLimit: MCPConfig.toolIdleLimit)
             )
             return 0
-        case .commandCheck(let allowed):
-            return check(callAgainst: allowed)
+        case .commandCheck(let check):
+            return answer(check)
         }
     }
 
     /// The agent's hook blocks the call on any status but 0, and tells what is in standard error on 2.
-    private static func check(callAgainst allowed: [String]) -> Int32 {
+    private static func answer(_ check: AgentCommandCheck) -> Int32 {
         let input = (try? FileHandle.standardInput.readToEnd()) ?? Data()
-        guard let refusal = AgentAssembly.refusal(ofCall: input, allowed: allowed) else { return 0 }
+        guard let refusal = check.refusal(ofCall: input) else { return 0 }
         FileHandle.standardError.write(Data("\(refusal)\n".utf8))
         return 2
     }

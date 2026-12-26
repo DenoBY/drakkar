@@ -6,7 +6,8 @@
 
 /// A file of the user's instructions of an agent as the Mac has it.
 package struct AgentInstructionFile: Codable, Hashable, Sendable {
-    /// The path relative to the agent's own folder, `/` between its parts.
+    /// The path relative to the agent's own folder, or to the home for what the agent reads there, `/` between its
+    /// parts.
     package var path: String
     /// The SHA-256 of its bytes, lowercase hex.
     package var sha256: String

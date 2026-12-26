@@ -14,6 +14,7 @@
         private let summaries: [SessionSummary]
         private let inbox: FakeInbox?
         private let chats: FakeChatMoving
+        private let toldModels: [AgentModel]?
 
         package init(
             setup: (any HostAgentSetup)? = nil,
@@ -22,8 +23,10 @@
             typedAddress: @escaping @Sendable (String) -> String? = { _ in nil },
             summaries: [SessionSummary] = [],
             inbox: FakeInbox? = nil,
-            chats: FakeChatMoving = FakeChatMoving(folder: URL(filePath: "/no-fake-chats"))
+            chats: FakeChatMoving = FakeChatMoving(folder: URL(filePath: "/no-fake-chats")),
+            toldModels: [AgentModel]? = nil
         ) {
+            self.toldModels = toldModels
             self.chats = chats
             self.inbox = inbox
             self.setup = setup
@@ -32,6 +35,8 @@
             self.typedAddress = typedAddress
             self.summaries = summaries
         }
+
+        package func modelsToldByProgram() async -> [AgentModel]? { toldModels }
 
         package func liveSource(over sessions: AgentSessions) -> AsyncStream<AgentLiveNews>? { live }
 
@@ -48,8 +53,6 @@
 
         package var hookReader: any AgentHookReader.Type { FakeHookReader.self }
         package var alwaysWritable: [URL] { [] }
-
-        package func copyProbe(on platform: any HostPlatform) -> any AgentCopyProbe { NoCopies() }
 
         package func sessions(on machine: AgentSessionsMachine) -> AgentSessions { listedSessions }
 
@@ -148,12 +151,6 @@
             var hook: FakeHook
             var pane: String?
         }
-    }
-
-    private struct NoCopies: AgentCopyProbe {
-        func isHolderAlive(_ lock: AgentLock) async -> Bool { false }
-        func holderFolder(of lock: AgentLock) -> URL? { nil }
-        func copyBase(gitdir: URL) -> String? { nil }
     }
 
     private struct ListedSessions: SessionStore {

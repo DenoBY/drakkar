@@ -2,6 +2,7 @@ import DrakkarModel
 import DrakkarProtocol
 
 protocol AgentServiceEngine: AreaEngine {
+    nonisolated var adapters: HostAgentAdapters { get }
     func agentTerminal(for params: AgentRunParams) async throws(HostError) -> AgentTerminal
     func followLiveSource(leftInPane agentID: String)
     func followLiveSource(at address: String?, ofPane agentID: String, kind: AgentKind)

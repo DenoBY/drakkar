@@ -20,11 +20,12 @@ struct InboxMachinesTests {
         let support: AppSupportFolder
         let host: LocalHost
 
-        init(base: URL) throws {
+        init(base: URL, agent: AgentUnderTest = .claude) throws {
             support = AppSupportFolder(url: base.appending(path: "server", directoryHint: .isDirectory))
             let trash = base.appending(path: "ServerTrash", directoryHint: .isDirectory)
             try FileManager.default.createDirectory(at: trash, withIntermediateDirectories: true)
             host = LocalHost.inProcess(
+                agent: agent,
                 watchesFolders: false,
                 automations: .serving(support) { url in
                     let target = trash.appending(path: UUID().uuidString + "-" + url.lastPathComponent)

@@ -50,14 +50,17 @@ struct CodexSetupTextTests {
         #expect((CodexRunFailure(refusal) == .notSignedIn) == isOver)
     }
 
-    @Test("Of ~/.codex only AGENTS.md and the user's own skills go to a server")
+    @Test("Only AGENTS.md and the user's own skills go to a server, those of ~/.agents to its home")
     func instructions() {
-        for path in ["AGENTS.md", "AGENTS.override.md", "skills/a/SKILL.md"] {
+        for path in ["AGENTS.md", "AGENTS.override.md", "skills/a/SKILL.md", ".agents/skills/a/SKILL.md"] {
             #expect(CodexInstructions.holds(path), "\(path)")
+            #expect(CodexInstructions.liesInHome(path) == path.hasPrefix(".agents/"), "\(path)")
         }
         for path in [
             "auth.json", "config.toml", "skills", "skills/.system/a/SKILL.md", "skills/../auth.json", "/AGENTS.md",
-            "sessions/a.jsonl", "skills/a/.DS_Store", "AGENTS.md/x",
+            "sessions/a.jsonl", "skills/a/.DS_Store", "AGENTS.md/x", ".agents/skills", ".agents/skills/",
+            ".agents/AGENTS.md", ".agents/skills/.system/a/SKILL.md", ".agents/skills/../../.ssh/config",
+            ".agents/skills//a", ".agents/skills/a/.env",
         ] {
             #expect(!CodexInstructions.holds(path), "\(path)")
         }

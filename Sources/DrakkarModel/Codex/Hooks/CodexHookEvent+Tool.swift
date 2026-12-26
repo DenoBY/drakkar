@@ -19,7 +19,7 @@ extension CodexHookEvent {
         if let question = questions.first {
             return AgentAsk.Draft(verb: .answer, subject: .text(question), moreQuestions: questions.count - 1)
         }
-        return AgentAsk.Draft(verb: .use, subject: .text(CodexAgent().toolTitle(toolName)))
+        return AgentAsk.Draft(verb: .use, subject: .text(CodexTools.shownTitle(toolName)))
     }
 
     /// What the tool runs, on one line; `nil` for an event without a tool.
@@ -30,7 +30,7 @@ extension CodexHookEvent {
             let count = patchedFiles.count
             return "Edit \(count == 1 ? URL(filePath: file).lastPathComponent : plural(count, "file"))"
         }
-        return CodexAgent().toolTitle(toolName)
+        return CodexTools.shownTitle(toolName)
     }
 
     /// The shell command, `nil` when it has nothing to show.

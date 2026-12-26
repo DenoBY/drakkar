@@ -46,7 +46,7 @@ struct CodexSetupTests {
                 ),
                 platform: RecordingPlatform(),
                 hostEnvironment: ["HTTPS_PROXY": "http://host:2"],
-                commandCheck: { ["/drakkar-host", "command-check"] + $0 }
+                commandCheck: { ["/drakkar-host", "command-check"] + $0.arguments }
             )
             let program = root.appending(path: "codex/versions/0.180.0/linux-arm64/bin/codex")
             try ProcessStarts.writeProgram(CodexSetupTests.program, to: program)
@@ -58,6 +58,60 @@ struct CodexSetupTests {
         }
 
         func remove() { try? FileManager.default.removeItem(at: root) }
+
+        func text(_ path: String) -> String? { try? String(contentsOf: root.appending(path: path), encoding: .utf8) }
+    }
+
+    private static func file(_ path: String, _ text: String?, sha: String? = nil) -> AgentInstructionFile {
+        let data = text.map { Data($0.utf8) }
+        return AgentInstructionFile(
+            path: path,
+            sha256: sha ?? SHA256Digest.hex(of: data ?? Data()),
+            executable: false,
+            content: data
+        )
+    }
+
+    @Test("Skills of ~/.agents go to the home of the server's agents, those of ~/.codex to its CODEX_HOME")
+    func skills() async throws {
+        let server = try Server()
+        defer { server.remove() }
+        let mine = Self.file(".agents/skills/mine/SKILL.md", "mine")
+        let first = try await server.setup.instructions.sync([
+            mine, Self.file("skills/old/SKILL.md", "old"), Self.file(".agents/skills/.system/x/SKILL.md", "x"),
+            Self.file(".agents/skills/../../.ssh/config", "x"),
+        ])
+        #expect(first.written == 2 && first.refused.count == 2)
+        #expect(server.text(".agents/skills/mine/SKILL.md") == "mine")
+        #expect(server.text("codex/config/skills/old/SKILL.md") == "old")
+        let second = try await server.setup.instructions.sync([Self.file(mine.path, nil, sha: mine.sha256)])
+        #expect(second.removed == 1 && second.missing.isEmpty)
+        let third = try await server.setup.instructions.sync([])
+        #expect(third.removed == 1)
+        #expect(!FileManager.default.fileExists(atPath: server.root.appending(path: ".agents/skills/mine").path()))
+    }
+
+    @Test("A skill the server's user has in the home, or changed there, is neither replaced nor removed")
+    func usersOwnSkills() async throws {
+        let server = try Server()
+        defer { server.remove() }
+        let (theirs, changed) = (".agents/skills/theirs/SKILL.md", ".agents/skills/changed/SKILL.md")
+        func write(_ text: String, to path: String) throws {
+            let file = server.root.appending(path: path)
+            try FileManager.default.createDirectory(
+                at: file.deletingLastPathComponent(),
+                withIntermediateDirectories: true
+            )
+            try Data(text.utf8).write(to: file)
+        }
+        try write("same", to: theirs)
+        let sync = server.setup.instructions
+        #expect(try await sync.sync([Self.file(theirs, "same"), Self.file(changed, "sent")]).refused == [theirs])
+        try write("edited there", to: changed)
+        let newer = [Self.file(theirs, "new"), Self.file(changed, "new")]
+        #expect(try await sync.sync(newer).refused == [theirs, changed])
+        #expect(try await sync.sync([]).removed == 0)
+        #expect(server.text(theirs) == "same" && server.text(changed) == "edited there")
     }
 
     private static func lines(_ stream: AsyncStream<AgentLoginLine>) async -> [AgentLoginLine] {
@@ -144,7 +198,7 @@ struct CodexSetupTests {
         let parts = CodexServerParts(
             sockets: CodexSockets(temporary: server.root, support: server.root),
             dialer: NoServer(),
-            commandCheck: { $0 }
+            commandCheck: \.arguments
         )
         let platform = RecordingPlatform()
         let adapters = HostAgentAdapters([
