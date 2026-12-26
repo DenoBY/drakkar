@@ -1,0 +1,22 @@
+{
+  "base" : "main",
+  "branch" : "fix/cart",
+  "cameBackFromTrash" : false,
+  "createdBy" : "agent",
+  "id" : "0B6F1C2A-3D4E-4F50-8A61-000000000006",
+  "name" : "ws-2",
+  "paneID" : "pane-1",
+  "parent" : "/Users/me/code/shop-ws-1",
+  "parentBranch" : "feature/cart",
+  "parentID" : "0B6F1C2A-3D4E-4F50-8A61-000000000007",
+  "portBase" : 41050,
+  "portCount" : 10,
+  "projectRoot" : "/Users/me/code/shop",
+  "sessionID" : "sess-1",
+  "standIn" : {
+    "pane" : "pane-2",
+    "session" : "sess-2"
+  },
+  "task" : "Fix the cart",
+  "version" : 2
+}

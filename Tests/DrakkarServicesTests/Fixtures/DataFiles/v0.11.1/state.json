@@ -1,0 +1,67 @@
+{
+  "closedProjects" : [
+
+  ],
+  "groups" : [
+
+  ],
+  "panels" : {
+    "dialogs" : {
+
+    }
+  },
+  "projects" : [
+    {
+      "id" : "456D9F26-A34D-88AA-A59F-F61CD22DDFD7",
+      "name" : "shop",
+      "root" : "file:///Users/me/code/shop/"
+    }
+  ],
+  "scratch" : {
+    "activeTab" : "5C7A1E90-3BD4-4F62-9A11-000000000002",
+    "lastMachine" : "host-1",
+    "sessions" : [
+      {
+        "folder" : "file:///home/me/.drakkar-host/scratch/",
+        "id" : "claude-2",
+        "known" : {
+          "date" : 819892800,
+          "title" : "Why is apt locked"
+        },
+        "machine" : "host-1"
+      },
+      {
+        "folder" : "file:///Users/me/Notes/",
+        "id" : "claude-1"
+      }
+    ],
+    "tabs" : [
+      {
+        "folder" : "file:///Users/me/Notes/",
+        "id" : "5C7A1E90-3BD4-4F62-9A11-000000000001",
+        "kind" : "agent",
+        "session" : "claude-1",
+        "sessionTitle" : "Regex for dates"
+      },
+      {
+        "folder" : "file:///home/me/.drakkar-host/scratch/",
+        "id" : "5C7A1E90-3BD4-4F62-9A11-000000000002",
+        "kind" : "agent",
+        "machine" : "host-1",
+        "name" : "apt",
+        "session" : "claude-2",
+        "sessionTitle" : "Why is apt locked"
+      },
+      {
+        "folder" : "file:///Users/me/Notes/",
+        "id" : "5C7A1E90-3BD4-4F62-9A11-000000000003",
+        "kind" : "shell",
+        "name" : "build"
+      }
+    ]
+  },
+  "version" : 7,
+  "windows" : [
+
+  ]
+}

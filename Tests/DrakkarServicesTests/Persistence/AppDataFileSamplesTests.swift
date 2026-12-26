@@ -49,7 +49,7 @@ struct AppDataFileSamplesTests {
         .of("machines--cache.json", as: "machines--seen.json from cache.json") { folder in
             await FileMachineCache(folder: AppSupportFolder(url: folder)).seenFile(in: folder)
         },
-        .of("state.json") { FileAppStateStore.file(at: $0.appending(path: "state.json")) },
+        .of("state.json", bytes: .keysAdded) { FileAppStateStore.file(at: $0.appending(path: "state.json")) },
         .of("settings.json") { FileSettingsStore(file: $0.appending(path: FileSettingsStore.fileName)).file },
         .of("last-drakkar.json") { LastDrakkar(folder: AppSupportFolder(url: $0)).file },
     ]
@@ -116,6 +116,34 @@ struct AppDataFileSamplesTests {
         #expect(kept.count == 1)
         let old = history.appending(path: "\(kept.first ?? "")/\(FlowFile.manifestName)")
         #expect(try Data(contentsOf: old) == sample)
+    }
+
+    @Test("A flow's folder of a released Drakkar reads whole, and its flow.json is written back the same")
+    func flowFolder() async throws {
+        let temp = try TempFolder()
+        try FileManager.default.copyItem(
+            at: Self.fixtures.appending(path: "v0.12.0/flows"),
+            to: temp.url.appending(path: "flows")
+        )
+        let file = temp.url.appending(path: "flows/default/\(FlowFile.manifestName)")
+        let sample = try Data(contentsOf: file)
+        let store = FileFlowStore(
+            folder: AppSupportFolder(url: temp.url),
+            watcher: FakeFileWatcher(),
+            oldFlows: ClaudeOldFlows()
+        )
+        let snapshot = await store.load()
+        #expect(snapshot.issues.isEmpty)
+        let flow = try #require(snapshot.flow("default"))
+        #expect(
+            flow.lines.map(\.id) == ["rules/use-tabs.md", "rules/old.md", "claude/hooks/gate", "codex/skills/tests"]
+        )
+        #expect(flow.lines.map(\.enabled) == [true, false, true, true])
+        #expect(flow.lines.last?.files.map(\.path) == ["scripts/run.sh"])
+        #expect(flow.groups == [FlowGroup(id: "strict", name: "Strict", about: "Only for releases.", enabled: false)])
+
+        try await store.renameFlow("default", to: flow.name)
+        #expect(try Data(contentsOf: file) == sample)
     }
 
     @Test(

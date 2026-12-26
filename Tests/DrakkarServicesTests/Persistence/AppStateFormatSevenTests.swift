@@ -77,6 +77,20 @@ struct AppStateFormatSevenTests {
         #expect(scratch.lastMachine == Self.server)
     }
 
+    @Test("What v0.11.1 left opens with its tabs, and its sessions are Claude's")
+    func releasedTabs() async throws {
+        let sample = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appending(path: "Fixtures/DataFiles/v0.11.1/state.json")
+        let folder = try TempFolder()
+        let file = try folder.write(try String(contentsOf: sample, encoding: .utf8), to: "state.json")
+        let scratch = try #require(try await FileAppStateStore(file: file).load()?.scratch)
+        #expect(scratch.tabs.map(\.kind) == [.agent, .agent, .shell])
+        #expect(scratch.tabs.map(\.session) == ["claude-1", "claude-2", nil])
+        #expect(scratch.activeTab == scratch.tabs[1].id)
+        #expect(scratch.sessions.map(\.id) == ["claude-2", "claude-1"])
+        #expect(scratch.sessions.map(\.agent) == [.claude, .claude])
+    }
+
     @Test("Tabs come back as they were saved, the file written the same again; one that does not read goes alone")
     func roundTrip() async throws {
         let folder = try TempFolder()

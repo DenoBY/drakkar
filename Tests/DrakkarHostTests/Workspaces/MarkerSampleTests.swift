@@ -106,6 +106,19 @@ struct MarkerSampleTests {
         #expect(String(bytes: try Data(contentsOf: file), encoding: .utf8) == MarkerSamples.written)
     }
 
+    @Test("The marker v0.12.0 wrote reads with who asked and who stands in, and is written back the same")
+    func releasedMarker() async throws {
+        let sample = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appending(path: "Fixtures/DataFiles/v0.12.0/\(DrakkarWorktreeMarker.fileName)")
+        let marker = try #require(WorktreeMarkers.read(at: sample, log: .silent))
+        let standIn = AgentSeat(pane: "pane-2", session: "sess-2")
+        #expect(marker.requester == AgentRequester(pane: "pane-1", session: "sess-1", standIn: standIn))
+        let file = try file(holding: "")
+        defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+        try await WorktreeMarkers(log: DrakkarLog.silent).write(marker, to: file)
+        #expect(try Data(contentsOf: file) == Data(contentsOf: sample))
+    }
+
     @Test("A file that is no marker is left as it is")
     func notAMarker() async throws {
         let file = try file(holding: #"{"name": "ws-1"}"#)
