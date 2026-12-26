@@ -207,7 +207,11 @@ enum CodexAutomationsScenario {
     private static func element(_ name: String, _ window: NSWindow, _ s: ScenarioContext) throws(ScenarioCheckFailure)
         -> AccessibleElement
     {
-        try s.found(s.ui.accessibleElements(in: window).first { $0.name == name }, name, got: s.ui.buttonSummary(in: window))
+        try s.found(
+            s.ui.accessibleElements(in: window).first { $0.name == name },
+            name,
+            got: s.ui.buttonSummary(in: window)
+        )
     }
 
     private enum Saved { case saved, refused }
@@ -276,9 +280,10 @@ enum CodexAutomationsScenario {
         }
         let records = try s.found(run.inbox.supportFolder, "the data folder").url
             .appending(path: "codex/tabs", directoryHint: .isDirectory)
-        try await s.step("Look at what its server got: the run's frame, asking to leave it, and only the run's server") {
+        try await s.step("Look at its server's options: the run's frame and the run's server alone") {
         } expect: {
-            let names = (try? FileManager.default.contentsOfDirectory(atPath: records.path(percentEncoded: false))) ?? []
+            let names =
+                (try? FileManager.default.contentsOfDirectory(atPath: records.path(percentEncoded: false))) ?? []
             let file = try s.found(names.first { $0.hasSuffix(".options") }, "its options", got: "\(names)")
             let options = try String(contentsOf: records.appending(path: file), encoding: .utf8)
             for word in [
