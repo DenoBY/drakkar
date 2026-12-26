@@ -148,8 +148,9 @@ struct LiveCodexFrameTests {
             )
             var ended: AgentHeadlessResult?
             for try await event in runner.ask(request) { if case .finished(let result) = event { ended = result } }
-            let outputs = try Data(contentsOf: temp.url.appending(path: "outputs"))
-            return (try JSONDecoder().decode([String].self, from: outputs), try #require(ended))
+            let result = try #require(ended)
+            let outputs = try #require(try? Data(contentsOf: temp.url.appending(path: "outputs")), "\(result)")
+            return (try JSONDecoder().decode([String].self, from: outputs), result)
         }
 
         var left: [String] {
