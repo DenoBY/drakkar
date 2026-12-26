@@ -124,10 +124,7 @@ struct AgentProxyStoreTests {
                 machines: machines,
                 services: AgentProxyServices(
                     keychain: held,
-                    claudeFolder: folder.url,
-                    readClaudeSettings: { [url = folder.url] in
-                        try? Data(contentsOf: url.appending(path: "settings.json"))
-                    },
+                    settings: [.claude: .claude(ClaudeFolders(root: folder.url))],
                     check: { proxy in
                         checked.list.withLock { $0.append(proxy) }
                         return .reached(host: "api.anthropic.com", milliseconds: 1, throughProxy: proxy != nil)

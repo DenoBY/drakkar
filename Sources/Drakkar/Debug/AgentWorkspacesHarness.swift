@@ -58,7 +58,7 @@ final class AgentWorkspacesHarness {
             adapters: AgentAdapterSet([
                 ClaudeAdapter(
                     locator: HarnessLocator(claude: root.appending(path: "fake-claude.sh")),
-                    writeHookFiles: { _, _ in HookFiles(settings: URL(filePath: "/dev/null")) }
+                    writeHookFiles: { _, _ in ClaudeLaunchFiles(settings: URL(filePath: "/dev/null")) }
                 )
             ]),
             hookServer: HarnessHookServer(),

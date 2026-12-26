@@ -41,8 +41,8 @@ package protocol HostAgentAdapter: Sendable {
     /// Asked only once the agent's turn is over. A text is given when the courier says so, else it is brought again.
     func courier(to recipient: AgentRecipient) -> AgentCourier?
 
-    /// Returns the root of the agent's flow plugins in the data folder `folder`.
-    func flowPluginRoot(in folder: URL) -> URL
+    /// The address came with a call of a client: the adapter follows none but a place its own start could have made.
+    func liveSource(at address: String, ofPane agentID: String) -> AsyncStream<AgentNotice>?
 
     /// Writes the files a session of an automation goes on with in a terminal: the servers of its run and the skills
     /// of the automation, as its run had them.
@@ -59,7 +59,7 @@ package protocol HostAgentAdapter: Sendable {
         automation: URL,
         model: String?,
         into folder: URL
-    ) throws(AgentHeadlessRefusal) -> (folder: String, files: AgentSessionFiles)
+    ) throws(AgentHeadlessRefusal) -> (folder: String, files: AgentOwnValue)
 
     /// Writes the files the agents a server's host launches start with, for its hook endpoint, into the host's
     /// `support/` folder, replacing those of an earlier start.
@@ -110,6 +110,8 @@ package enum AgentLiveNews: Sendable {
 }
 
 extension HostAgentAdapter {
+    package func liveSource(at address: String, ofPane agentID: String) -> AsyncStream<AgentNotice>? { nil }
+
     /// The agent it runs.
     package var kind: AgentKind { agent.kind }
 }

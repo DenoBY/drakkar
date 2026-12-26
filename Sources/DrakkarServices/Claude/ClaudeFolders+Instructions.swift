@@ -11,7 +11,7 @@ extension ClaudeFolders {
     /// - Returns: The files, by path.
     /// - Throws: When a file of the instructions does not read.
     @concurrent
-    package func instructionFiles() async throws -> [ClaudeInstructionFile] {
+    package func instructionFiles() async throws -> [AgentInstructionFile] {
         let manager = FileManager.default
         var urls: [URL] = []
         for name in ClaudeInstructions.roots.sorted() {
@@ -22,7 +22,7 @@ extension ClaudeFolders {
                 urls += walk.compactMap { $0 as? URL }
             }
         }
-        var files: [ClaudeInstructionFile] = []
+        var files: [AgentInstructionFile] = []
         let base = root.standardizedFileURL.pathComponents.count
         for url in urls {
             let path = url.standardizedFileURL.pathComponents.dropFirst(base).joined(separator: "/")
@@ -32,7 +32,7 @@ extension ClaudeFolders {
             else { continue }
             let content = try Data(contentsOf: real)
             files.append(
-                ClaudeInstructionFile(
+                AgentInstructionFile(
                     path: path,
                     sha256: SHA256.hash(data: content).map { String(format: "%02x", $0) }.joined(),
                     executable: manager.isExecutableFile(atPath: real.path),

@@ -59,7 +59,7 @@ package actor ClaudeAuth {
     }
 
     /// How the agents are signed in now.
-    package func status() async throws(ClaudeSetupFailure) -> ClaudeAuthStatus {
+    package func status() async throws(AgentSetupFailure) -> AgentAuthStatus {
         let claude = try binary()
         let token = kept()
         var request = ProcessRequest(
@@ -73,13 +73,13 @@ package actor ClaudeAuth {
         do {
             result = try await runner.run(request)
         } catch {
-            throw .claudeFailed(ErrorText.of(error))
+            throw .programFailed(ErrorText.of(error))
         }
         // It answers 1 when signed out, with the same JSON.
         guard let reply = try? JSONDecoder().decode(StatusReply.self, from: result.stdout) else {
-            throw .claudeFailed(result.stderrText)
+            throw .programFailed(result.stderrText)
         }
-        let method: ClaudeAuthStatus.Method =
+        let method: AgentAuthStatus.Method =
             switch token?.kind {
             case .oauthToken: .oauthToken
             case .apiKey: .apiKey
@@ -94,28 +94,28 @@ package actor ClaudeAuth {
                 }
             case .apiKey, .none: nil
             }
-        return ClaudeAuthStatus(method: method, signedIn: reply.loggedIn, expiresAt: expiresAt, email: reply.email)
+        return AgentAuthStatus(method: method, signedIn: reply.loggedIn, expiresAt: expiresAt, email: reply.email)
     }
 
     /// Signs in with a claude.ai account: tells the page to open, waits for its code, and ends with the sign-in.
     ///
     /// A token kept before stays until the account is in: the agents keep working on it while the user signs in.
-    package func login(_ id: UUID) -> AsyncStream<ClaudeLoginLine> {
-        let (lines, continuation) = AsyncStream.makeStream(of: ClaudeLoginLine.self)
+    package func login(_ id: UUID) -> AsyncStream<AgentLoginLine> {
+        let (lines, continuation) = AsyncStream.makeStream(of: AgentLoginLine.self)
         let task = Task { await self.runLogin(id, continuation) }
         continuation.onTermination = { _ in task.cancel() }
         return lines
     }
 
     /// Passes the code of the sign-in `id` to Claude Code.
-    package func submit(_ code: String, to id: UUID) throws(ClaudeSetupFailure) {
+    package func submit(_ code: String, to id: UUID) throws(AgentSetupFailure) {
         guard let pipe = logins[id] else { throw .noSignIn }
         let line = Array(code.filter { !$0.isNewline }.utf8) + [UInt8(ascii: "\n")]
         guard pipe.send(line) else { throw .noSignIn }
     }
 
     /// Keeps a token or API key for the agents, which then sign in with it.
-    package func setToken(_ kind: ClaudeTokenKind, _ value: String) throws(ClaudeSetupFailure) {
+    package func setToken(_ kind: AgentTokenKind, _ value: String) throws(AgentSetupFailure) {
         let token = KeptToken(kind: kind, value: value.trimming(.whitespacesAndNewlines), setAt: Date())
         do throws(VersionedFileError) {
             try keptToken.write(token)
@@ -125,7 +125,7 @@ package actor ClaudeAuth {
     }
 
     /// Signs the account out and forgets a kept token.
-    package func logout() async throws(ClaudeSetupFailure) {
+    package func logout() async throws(AgentSetupFailure) {
         do {
             try StoredFile.remove(folders.token)
         } catch {
@@ -141,21 +141,21 @@ package actor ClaudeAuth {
         request.inheritsEnvironment = false
         do {
             let result = try await runner.run(request)
-            guard result.succeeded else { throw ClaudeSetupFailure.claudeFailed(result.stderrText) }
-        } catch let error as ClaudeSetupFailure {
+            guard result.succeeded else { throw AgentSetupFailure.programFailed(result.stderrText) }
+        } catch let error as AgentSetupFailure {
             throw error
         } catch {
-            throw .claudeFailed(ErrorText.of(error))
+            throw .programFailed(ErrorText.of(error))
         }
     }
 
     // MARK: - Sign-in
 
-    private func runLogin(_ id: UUID, _ continuation: AsyncStream<ClaudeLoginLine>.Continuation) async {
+    private func runLogin(_ id: UUID, _ continuation: AsyncStream<AgentLoginLine>.Continuation) async {
         defer { continuation.finish() }
         let claude: String
         let pipe: CodePipe
-        do throws(ClaudeSetupFailure) {
+        do throws(AgentSetupFailure) {
             claude = try binary()
             pipe = try CodePipe(in: folders.root)
         } catch {
@@ -196,12 +196,12 @@ package actor ClaudeAuth {
                 }
             }
         } catch {
-            continuation.yield(.failed(.claudeFailed(ErrorText.of(error))))
+            continuation.yield(.failed(.programFailed(ErrorText.of(error))))
             return
         }
         guard !Task.isCancelled else { return }
         guard status == 0 else {
-            continuation.yield(.failed(.claudeFailed(Self.lastLines(of: output))))
+            continuation.yield(.failed(.programFailed(Self.lastLines(of: output))))
             return
         }
         // A token kept would hide the account from the agents: the account the user just signed in wins.
@@ -232,7 +232,7 @@ package actor ClaudeAuth {
     // MARK: - Kept token
 
     struct KeptToken: Codable, Sendable {
-        var kind: ClaudeTokenKind
+        var kind: AgentTokenKind
         var value: String
         var setAt: Date
     }
@@ -257,7 +257,7 @@ package actor ClaudeAuth {
         keptToken.read().content
     }
 
-    private nonisolated static func variable(of kind: ClaudeTokenKind) -> String {
+    private nonisolated static func variable(of kind: AgentTokenKind) -> String {
         switch kind {
         case .oauthToken: "CLAUDE_CODE_OAUTH_TOKEN"
         case .apiKey: "ANTHROPIC_API_KEY"
@@ -270,7 +270,7 @@ package actor ClaudeAuth {
         return variables
     }
 
-    private nonisolated func binary() throws(ClaudeSetupFailure) -> String {
+    private nonisolated func binary() throws(AgentSetupFailure) -> String {
         guard let binary = installer.current() else { throw .notInstalled }
         return binary.path(percentEncoded: false)
     }
@@ -288,7 +288,7 @@ private final class CodePipe: Sendable {
     let path: String
     private let descriptor: Int32
 
-    init(in folder: URL) throws(ClaudeSetupFailure) {
+    init(in folder: URL) throws(AgentSetupFailure) {
         let path = folder.appending(path: "login-\(UUID().uuidString).pipe").path(percentEncoded: false)
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

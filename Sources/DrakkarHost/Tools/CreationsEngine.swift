@@ -19,7 +19,8 @@ protocol CreationsEngine: ToolProjectEngine {
     func toolPlace(of agentID: String) -> AgentWorkspace?
     func sessionID(ofPane agentID: String) -> String?
     func followedAgent(of agentID: String) -> AgentKind
-    func agentTerminal(for params: AgentRunParams) async throws(HostError) -> TerminalOpenParams
+    func followLiveSource(at address: String?, ofPane agentID: String, kind: AgentKind)
+    func agentTerminal(for params: AgentRunParams) async throws(HostError) -> AgentTerminal
     nonisolated func queueTold(_ told: ToldTurnFact)
     nonisolated func queueWork(_ told: ToldWork)
 

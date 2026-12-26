@@ -247,8 +247,8 @@ package enum FlowsPage {
     }
 
     /// What the search of Settings finds the lines by besides their kinds.
-    package static func lineSearchWords(dialect: any FlowDialect) -> [String] {
-        ["ask \(dialect.agent.displayName)", "check", "command"]
+    package static func lineSearchWords(agents: [AgentKind]) -> [String] {
+        agents.map { "ask \($0.displayName)" } + ["check", "command"]
     }
 
     /// The tooltip of a waiting line's switch: `Allow it first` for one an agent added, who added it not

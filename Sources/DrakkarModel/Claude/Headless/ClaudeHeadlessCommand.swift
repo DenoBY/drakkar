@@ -156,7 +156,7 @@ package enum ClaudeHeadlessCommand {
     ///     follow.
     ///   - model: The model, which the adapter checked; `nil` for the agent's default.
     /// - Returns: The arguments.
-    package static func sessionArguments(tools: [AgentHeadlessTool], files: AgentSessionFiles, model: String?)
+    package static func sessionArguments(tools: [AgentHeadlessTool], files: ClaudeAutomationFiles, model: String?)
         -> [String]
     {
         var arguments = ["--setting-sources", "", "--strict-mcp-config"]

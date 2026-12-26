@@ -11,7 +11,7 @@ package nonisolated struct LocalClaude: MoveAgent {
         self.installation = installation
     }
 
-    package func version() async throws(HostError) -> ClaudeVersion? {
+    package func version() async throws(HostError) -> AgentVersion? {
         await installation.version()
     }
 
@@ -23,23 +23,23 @@ package nonisolated struct LocalClaude: MoveAgent {
         }
     }
 
-    package func update(to version: ClaudeVersion) async throws(MoveUpdateFailure) {
+    package func update(to version: AgentVersion) async throws(MoveUpdateFailure) {
         do {
             try await installation.update(to: version)
         } catch {
             switch error {
             case .updatedByUser(let command): throw MoveUpdateFailure(nil, command: command)
-            case .failed(let words, let command): throw MoveUpdateFailure(.claudeFailed(words), command: command)
+            case .failed(let words, let command): throw MoveUpdateFailure(.programFailed(words), command: command)
             case .notInstalled: throw MoveUpdateFailure(.notInstalled)
             }
         }
     }
 
-    private static func failure(of error: ClaudeInstallationError) -> ClaudeSetupFailure {
+    private static func failure(of error: ClaudeInstallationError) -> AgentSetupFailure {
         switch error {
         case .notInstalled: .notInstalled
-        case .failed(let words, _): .claudeFailed(words)
-        case .updatedByUser(let command): .claudeFailed(command)
+        case .failed(let words, _): .programFailed(words)
+        case .updatedByUser(let command): .programFailed(command)
         }
     }
 }

@@ -13,7 +13,7 @@ protocol PaneProgramsApp: AnyObject {
     var inbox: InboxStore { get }
     func scheduleSave()
     /// The plugin folder of the flows the agents of the project at `root` start with.
-    func flowPluginFolder(forProject root: URL) -> URL?
+    func flowPluginFolders(forProject root: URL) -> [AgentKind: URL]
     /// The agents of this Mac's panes.
     var agentRunsApp: any ProjectAgentRunsApp { get }
     /// Ends the sessions of panes on servers.
@@ -21,8 +21,8 @@ protocol PaneProgramsApp: AnyObject {
 }
 
 extension AppStore: PaneProgramsApp {
-    func flowPluginFolder(forProject root: URL) -> URL? {
-        flows.pluginFolder(forProject: root)
+    func flowPluginFolders(forProject root: URL) -> [AgentKind: URL] {
+        flows.pluginFolders(forProject: root)
     }
 }
 
@@ -97,7 +97,7 @@ extension StoreServices {
         of pane: PaneModel,
         shell: String?,
         additionalDirectories: [URL] = [],
-        flowPlugins: URL? = nil
+        flowPlugins: [AgentKind: URL] = [:]
     ) -> [String: String] {
         shellIntegration?.environment(
             paneID: pane.agentID,
@@ -140,7 +140,7 @@ package final class PanePrograms {
                 of: pane,
                 shell: shell,
                 additionalDirectories: tab.flatMap { delegate?.additionalDirectories(of: $0) } ?? [],
-                flowPlugins: app?.flowPluginFolder(forProject: model.project.root)
+                flowPlugins: app?.flowPluginFolders(forProject: model.project.root) ?? [:]
             )
             let workspace = tab.flatMap { delegate?.workspaceEnvironment(of: $0) } ?? [:]
             let environment = integration.merging(workspace) { _, own in own }

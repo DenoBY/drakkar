@@ -43,6 +43,19 @@ package enum MacAgentProxy {
         return AgentProxyResolution.mac(mode: setting.mode, custom: setting.fields.proxy(password: password))
     }
 
+    package static func check(
+        _ proxy: AgentProxy?,
+        for agents: [any AgentDefinition],
+        runner: any ProcessRunner
+    ) async -> AgentProxyCheck {
+        var last = AgentProxyCheck.failed("No agent to check for")
+        for agent in agents {
+            last = await check(proxy, probe: agent.proxyProbe, runner: runner)
+            guard last.isReached else { return last }
+        }
+        return last
+    }
+
     /// Asks the host an agent talks to from This Mac through `proxy`, as the agent would.
     ///
     /// - Parameters:

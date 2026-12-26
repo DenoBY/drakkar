@@ -579,9 +579,7 @@ struct AutomationGeneralFields: View {
     private static let agentDefaultModel = ""
 
     private var modelOptions: [SettingsOption] {
-        var options = [AgentModelChoice.opus, .sonnet, .haiku].map {
-            SettingsOption(id: $0.rawValue, label: $0.label)
-        }
+        var options = automation.agent.models.map { SettingsOption(id: $0.id, label: $0.label) }
         if let model = automation.model {
             if !options.contains(where: { $0.id == model }) { options.append(SettingsOption(id: model, label: model)) }
         } else {

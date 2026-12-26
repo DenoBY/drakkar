@@ -22,10 +22,16 @@ struct SettingsDecodingTests {
         #expect(ScratchSettings().permissionMode == .manual)
         let bad = try decode(#"{"scratch":{"folder":"~/Notes","permissionMode":"bogus"}}"#)
         #expect(bad.scratch == ScratchSettings(folder: "~/Notes", permissionMode: .manual))
-        #expect(try decode(#"{"scratch":{"folder":3,"permissionMode":"plan"}}"#).scratch.permissionMode == .plan)
+        #expect(
+            try decode(#"{"scratch":{"folder":3,"permissionMode":"plan"}}"#).scratch.permissionMode
+                == ClaudePermissionMode.plan.id
+        )
         #expect(try decode(#"{"scratch":3}"#).scratch == ScratchSettings())
         var settings = Settings()
-        settings.scratch = ScratchSettings(folder: "/tmp/notes", permissionMode: .bypassPermissions)
+        settings.scratch = ScratchSettings(
+            folder: "/tmp/notes",
+            permissionMode: ClaudePermissionMode.bypassPermissions.id
+        )
         let data = try JSONEncoder().encode(settings)
         #expect(try JSONDecoder().decode(Settings.self, from: data).scratch == settings.scratch)
     }

@@ -291,14 +291,14 @@ extension ServerMachines {
 
     /// Brings the server's Claude Code up to this Mac's version in the background, once a run for each version: the
     /// panel says `updating to …` meanwhile.
-    func bringClaudeUp(_ name: String, to version: ClaudeVersion, remote: RemoteHostClient) {
+    func bringClaudeUp(_ name: String, to version: AgentVersion, remote: RemoteHostClient) {
         guard claudeUpdates[name] == nil, claudeUpdatesTried[name] != version else { return }
         claudeUpdatesTried[name] = version
         claudeUpdates[name] = version
         refresh()
         let lines = HostAgentSetupClient(client: remote.client, kind: .serverAgent).install(version)
         Task {
-            var failure: ClaudeSetupFailure?
+            var failure: AgentSetupFailure?
             for await line in lines {
                 if case .failed(let failed) = line { failure = failed }
             }

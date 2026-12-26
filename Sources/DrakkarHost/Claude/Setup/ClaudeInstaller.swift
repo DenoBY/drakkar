@@ -29,15 +29,15 @@ package actor ClaudeInstaller {
     private let platform: any HostPlatform
     private let proxy: @Sendable () -> [String: String]
     /// The installs under way, by version, with whoever follows each.
-    private var installs: [ClaudeVersion: Install] = [:]
+    private var installs: [AgentVersion: Install] = [:]
     /// Their reads of the manifest and downloads, which ``stop()`` cancels.
     private let downloads = TaskBag()
     /// Why an install fails once the installer stopped.
-    private static let stopped = ClaudeSetupFailure.downloadFailed("drakkar-host is stopping.")
+    private static let stopped = AgentSetupFailure.downloadFailed("drakkar-host is stopping.")
 
     private struct Install {
-        var listeners: [UUID: AsyncStream<ClaudeInstallLine>.Continuation] = [:]
-        var last: ClaudeInstallLine?
+        var listeners: [UUID: AsyncStream<AgentInstallLine>.Continuation] = [:]
+        var last: AgentInstallLine?
     }
 
     /// How often a download tells how far it got.
@@ -71,11 +71,11 @@ package actor ClaudeInstaller {
     }
 
     /// The versions installed for this machine's platform, oldest first.
-    package nonisolated func installed() -> [ClaudeVersion] {
+    package nonisolated func installed() -> [AgentVersion] {
         guard let platformName else { return [] }
         let names =
             (try? FileManager.default.contentsOfDirectory(atPath: folders.versions.path(percentEncoded: false))) ?? []
-        return names.compactMap(ClaudeVersion.init)
+        return names.compactMap(AgentVersion.init)
             .filter {
                 FileManager.default.isExecutableFile(
                     atPath: folders.binary(of: $0, for: platformName).path(percentEncoded: false)
@@ -93,14 +93,14 @@ package actor ClaudeInstaller {
     /// Installs `version`, the newest released when `nil`, telling how it goes.
     ///
     /// A version installed already ends it at once. Two calls for one version share one download.
-    package func install(_ version: ClaudeVersion?) -> AsyncStream<ClaudeInstallLine> {
+    package func install(_ version: AgentVersion?) -> AsyncStream<AgentInstallLine> {
         let id = UUID()
-        let (lines, continuation) = AsyncStream.makeStream(of: ClaudeInstallLine.self)
+        let (lines, continuation) = AsyncStream.makeStream(of: AgentInstallLine.self)
         // swiftlint:disable:next unowned_task - a hop into the actor
         continuation.onTermination = { _ in Task { await self.drop(id) } }
         // The read of the release manifest runs `curl` too.
         let started = downloads.follow { await self.start(version, listener: id, continuation) }
-        if !started {
+        if started == nil {
             continuation.yield(.failed(Self.stopped))
             continuation.finish()
         }
@@ -176,12 +176,12 @@ package actor ClaudeInstaller {
     // MARK: - An install
 
     private func start(
-        _ asked: ClaudeVersion?,
+        _ asked: AgentVersion?,
         listener: UUID,
-        _ continuation: AsyncStream<ClaudeInstallLine>.Continuation
+        _ continuation: AsyncStream<AgentInstallLine>.Continuation
     ) async {
-        let version: ClaudeVersion
-        do throws(ClaudeSetupFailure) {
+        let version: AgentVersion
+        do throws(AgentSetupFailure) {
             if let asked { version = asked } else { version = try await latest() }
         } catch {
             continuation.yield(.failed(error))
@@ -201,8 +201,8 @@ package actor ClaudeInstaller {
         }
         installs[version] = Install(listeners: [listener: continuation])
         let started = downloads.follow {
-            let end: ClaudeInstallLine
-            do throws(ClaudeSetupFailure) {
+            let end: AgentInstallLine
+            do throws(AgentSetupFailure) {
                 try await self.download(version)
                 end = .installed(version)
             } catch {
@@ -210,17 +210,17 @@ package actor ClaudeInstaller {
             }
             await self.finish(version, with: end)
         }
-        if !started { finish(version, with: .failed(Self.stopped)) }
+        if started == nil { finish(version, with: .failed(Self.stopped)) }
     }
 
-    private func report(_ line: ClaudeInstallLine, of version: ClaudeVersion) {
+    private func report(_ line: AgentInstallLine, of version: AgentVersion) {
         guard var install = installs[version] else { return }
         install.last = line
         for listener in install.listeners.values { listener.yield(line) }
         installs[version] = install
     }
 
-    private func finish(_ version: ClaudeVersion, with end: ClaudeInstallLine) {
+    private func finish(_ version: AgentVersion, with end: AgentInstallLine) {
         guard let install = installs.removeValue(forKey: version) else { return }
         for listener in install.listeners.values {
             listener.yield(end)
@@ -236,7 +236,7 @@ package actor ClaudeInstaller {
     }
 
     /// Downloads, checks and puts in place the binary of `version`.
-    private func download(_ version: ClaudeVersion) async throws(ClaudeSetupFailure) {
+    private func download(_ version: AgentVersion) async throws(AgentSetupFailure) {
         let manifest = try await self.manifest(of: version)
         guard let name = platformName else {
             throw .unsupportedPlatform("\(platform.system.os) \(platform.system.arch)")
@@ -274,15 +274,15 @@ package actor ClaudeInstaller {
     }
 
     /// The newest version released.
-    private func latest() async throws(ClaudeSetupFailure) -> ClaudeVersion {
+    private func latest() async throws(AgentSetupFailure) -> AgentVersion {
         let text = try await curl(["-m", Self.smallFileLimit, "\(ClaudeReleaseManifest.base)/latest"])
-        guard let version = ClaudeVersion(text.lossyUTF8.trimming(.whitespacesAndNewlines)) else {
+        guard let version = AgentVersion(text.lossyUTF8.trimming(.whitespacesAndNewlines)) else {
             throw .downloadFailed("The release server named no version.")
         }
         return version
     }
 
-    private func manifest(of version: ClaudeVersion) async throws(ClaudeSetupFailure) -> ClaudeReleaseManifest {
+    private func manifest(of version: AgentVersion) async throws(AgentSetupFailure) -> ClaudeReleaseManifest {
         let data: Data
         do {
             data = try await curl(["-m", Self.smallFileLimit, "\(ClaudeReleaseManifest.base)/\(version)/manifest.json"])
@@ -298,7 +298,7 @@ package actor ClaudeInstaller {
     }
 
     /// Runs `curl` on `arguments` through the proxy, failing on an HTTP error.
-    private func curl(_ arguments: [String]) async throws(ClaudeSetupFailure) -> Data {
+    private func curl(_ arguments: [String]) async throws(AgentSetupFailure) -> Data {
         var request = ProcessRequest(
             executable: "curl",
             arguments: ["-fsSL", "--retry", "2", "--connect-timeout", "20"] + arguments,
@@ -319,7 +319,7 @@ package actor ClaudeInstaller {
         return result.stdout
     }
 
-    private func sha256(of file: URL) async throws(ClaudeSetupFailure) -> String {
+    private func sha256(of file: URL) async throws(AgentSetupFailure) -> String {
         var request = ProcessRequest(executable: "sha256sum", arguments: [file.path(percentEncoded: false)])
         request.environment = ["PATH": HostClaudeEnvironment.systemPath]
         request.inheritsEnvironment = false
@@ -338,8 +338,8 @@ package actor ClaudeInstaller {
     }
 
     /// The installed lines' end: `.installed` or `.failed`.
-    private func installed(ofLines lines: AsyncStream<ClaudeInstallLine>) async -> ClaudeInstallLine? {
-        var last: ClaudeInstallLine?
+    private func installed(ofLines lines: AsyncStream<AgentInstallLine>) async -> AgentInstallLine? {
+        var last: AgentInstallLine?
         for await line in lines { last = line }
         return last
     }

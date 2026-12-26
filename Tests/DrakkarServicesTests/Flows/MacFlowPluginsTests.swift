@@ -8,7 +8,7 @@ import Testing
 
 /// This Mac's host names the folders of the flow plugins with the app's FlowSlug, so a project's folder keeps its path.
 @Suite("Claude flow plugins on this Mac")
-struct ClaudeFlowPluginsTests {
+struct MacFlowPluginsTests {
     /// The folder of a project by the app's naming: the transliterated folder name,
     /// at most 32 characters, and the first 6 bytes of the SHA-256 of the path.
     private static func appFolder(of root: URL, in support: URL) -> String {
@@ -22,7 +22,7 @@ struct ClaudeFlowPluginsTests {
     @Test("A project's folder keeps its path, in any script")
     func samePaths() {
         let support = URL(filePath: "/Users/dev/Library/Application Support/Drakkar/", directoryHint: .isDirectory)
-        let plugins = ClaudeFlowPlugins(folder: AppSupportFolder(url: support))
+        let plugins = MacFlowPlugins(folder: AppSupportFolder(url: support))
         for path in [
             "/Users/dev/Projects/My App", "/Users/dev/Projects/Проект/", "/Users/dev/Projects/Café Crème",
             "/Users/dev/Projects/claude-tools", "/Users/dev/Projects/\(String(repeating: "long-", count: 12))",
@@ -30,7 +30,7 @@ struct ClaudeFlowPluginsTests {
         ] {
             let root = URL(filePath: path, directoryHint: .isDirectory)
             #expect(
-                plugins.projectFolder(forProject: root).path(percentEncoded: false)
+                plugins.projectFolder(forProject: root, of: .claude).path(percentEncoded: false)
                     == Self.appFolder(of: root, in: support),
                 "\(path)"
             )
@@ -40,7 +40,7 @@ struct ClaudeFlowPluginsTests {
     @Test("A server names a project's folder in ASCII as this Mac does")
     func plainNames() {
         for name in ["My App", "drakkar", "Claude-Tools_2", "a--b", "-x-", "API v2.1", "anthropic", "1234"] {
-            #expect(ClaudeFlowPlugin.plainName(of: name) == ClaudeFlowPlugins.folderName(name), "\(name)")
+            #expect(FlowPluginLayout.plainName(of: name) == MacFlowPlugins.folderName(name), "\(name)")
         }
     }
 }

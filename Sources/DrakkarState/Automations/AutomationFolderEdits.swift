@@ -50,14 +50,13 @@ package struct AutomationFolderEdits {
     ///
     /// - Returns: Its row.
     package func create(on machine: HostID?) async throws -> AutomationEntry {
-        let automation = Automation(
+        var automation = Automation(
             id: UUID(),
             name: automations.newAutomationName,
             schedule: .manual,
-            // Its model is one of Claude's, so the main agent does not take it over.
-            agent: .impliedAgent,
-            model: AgentModelChoice.sonnet.rawValue
+            agent: .impliedAgent
         )
+        automation.model = automation.agent.definition?.newAutomationModel
         return try await automations.create(automation, prompt: "What should the agent do on each run?", on: machine)
     }
 

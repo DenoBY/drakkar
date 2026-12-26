@@ -56,6 +56,7 @@ struct AgentTurnWaits {
     /// The watch of the end of each pane's usage limit; a newer limit's watch takes over.
     var limits: [String: UUID] = [:]
     var followsLiveSources = false
+    var paneSources: [String: Task<Void, Never>] = [:]
     /// The last listing of each agent's processes, for a pane that stops starting after it: a listing read while it
     /// started told it nothing, and the agent's registry may not change again.
     var live: [AgentKind: [AgentPresence]] = [:]
@@ -128,6 +129,7 @@ final class EngineTurns {
     func forget(_ agentID: String) {
         kept.forget(agentID)
         scratchFolders.removeValue(forKey: agentID)
+        waits.paneSources.removeValue(forKey: agentID)?.cancel()
     }
 
     /// Applies an agent's event to its pane's turn and starts the waits it calls for.
@@ -469,6 +471,19 @@ final class EngineTurns {
                     }
                 }
             }
+        }
+    }
+
+    func followLiveSource(
+        at address: String?,
+        ofPane agentID: String,
+        kind: AgentKind,
+        on engine: isolated some TurnsEngine
+    ) {
+        waits.paneSources.removeValue(forKey: agentID)?.cancel()
+        guard let address, let told = adapters[kind]?.liveSource(at: address, ofPane: agentID) else { return }
+        waits.paneSources[agentID] = engine.background.follow { [weak engine] in
+            for await notice in told { engine?.queueLive(notice) }
         }
     }
 

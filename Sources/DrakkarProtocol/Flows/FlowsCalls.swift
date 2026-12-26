@@ -76,18 +76,18 @@ package struct FlowPluginsParams: Codable, Hashable, Sendable {
     }
 }
 
-/// A project's flow plugins as `flows.plugins` answers them.
+/// A project's flow plugins of one agent as `flows.plugins` answers them.
 package struct FlowPluginFolder: Codable, Hashable, Sendable {
     /// The project's root, as the call named it.
     package var root: String
-    /// The folders of the plugins its agents load, one `--plugin-dir` each.
-    ///
     /// Real paths, which stay as they are however the flow changes later; none with no flows, no flow for it, or one that
     /// could not be built.
     package var folders: [String]
+    package var agent: AgentKind
 
-    package init(root: String, folders: [String]) {
+    package init(root: String, agent: AgentKind, folders: [String]) {
         self.root = root
+        self.agent = agent
         self.folders = folders
     }
 }
@@ -167,14 +167,14 @@ package struct HostFlows: Sendable {
 
     /// Has the host link the plugin folders of the projects at `roots` to their flows.
     ///
-    /// - Returns: The folders of each root's plugins, none for a project without a flow.
-    package func plugins(roots: [String]) async throws(HostError) -> [String: [URL]] {
+    /// - Returns: The folders of each root's plugins by the agent that loads them, none for a project without a flow.
+    package func plugins(roots: [String]) async throws(HostError) -> [String: [AgentKind: [URL]]] {
         let folders = try await client.call(.flowsPlugins, FlowPluginsParams(roots: roots))
-        return Dictionary(
-            folders.map { project in
-                (project.root, project.folders.map { URL(filePath: $0, directoryHint: .isDirectory) })
-            }
-        ) { first, _ in first }
+        return folders.reduce(into: [:]) { plugins, project in
+            guard !project.folders.isEmpty else { return }
+            plugins[project.root, default: [:]][project.agent] = project.folders
+                .map { URL(filePath: $0, directoryHint: .isDirectory) }
+        }
     }
 
     /// The proposals that wait, oldest first.

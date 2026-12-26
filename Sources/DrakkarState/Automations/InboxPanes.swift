@@ -145,7 +145,7 @@ package final class InboxPanes: InboxSessions {
         guard let services, let folder, let app, let adapter = adapters[automation.agent] else {
             return InboxResumeBlock(reason: InboxResumeRefusal.noAdapter(agent: automation.agent.displayName).sentence)
         }
-        let written: AgentSessionFiles
+        let written: AgentOwnValue
         do {
             written = try await writeFiles(of: session, services, folder, adapter)
         } catch {
@@ -219,7 +219,7 @@ package final class InboxPanes: InboxSessions {
         _ services: AutomationServices,
         _ folder: AutomationSessionFolder,
         _ adapter: any AgentAdapter
-    ) async throws -> AgentSessionFiles {
+    ) async throws -> AgentOwnValue {
         // Drakkar's own server answers a session that outlived its run that the run has ended.
         let run = app?.inbox.item(session.itemID)?.runID ?? session.itemID
         let servers = try await AutomationAgentServers.servers(

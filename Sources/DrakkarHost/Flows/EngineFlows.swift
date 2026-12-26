@@ -15,24 +15,25 @@ import DrakkarProtocol
 ///
 /// It lives on its engine's actor: what reads or changes it takes that engine.
 final class EngineFlows {
+    typealias LinkedFlows = [AgentKind: [String: [URL]]]
+
     /// The copy of the Mac's flows and settings, and the changes the agents asked for.
     private var kept: FlowsKeeper
     var copy: FlowsCopy? { kept.copy }
     /// The changes the agents asked for that no client took yet, oldest first.
     var changesForMac: [FlowProposalChange] { kept.proposals.map(\.change) }
     var macSettings: MacAgentSettings? { kept.macSettings }
-    /// Builds the plugins; `nil` for an engine that builds none.
-    private let builder: FlowPluginBuilder?
+    private let builders: [AgentKind: FlowPluginBuilder]
     /// The projects the engine keeps linked, by their normalized path: those laid out on it and those clients named.
     private var roots: [String: URL] = [:]
     /// The last pass, which the next waits for: passes write the same folders.
-    private var pass: Task<[String: [URL]], Never>?
+    private var pass: Task<LinkedFlows, Never>?
     /// A title lowercased and folded to Latin, for the id of a group a flow tool adds (`FlowToolAnswers.fold`).
     let fold: @Sendable (String) -> String
 
-    init(kept: FlowsKeeper, builder: FlowPluginBuilder?, fold: @escaping @Sendable (String) -> String) {
+    init(kept: FlowsKeeper, builders: [AgentKind: FlowPluginBuilder], fold: @escaping @Sendable (String) -> String) {
         self.kept = kept
-        self.builder = builder
+        self.builders = builders
         self.fold = fold
     }
 
@@ -161,12 +162,15 @@ final class EngineFlows {
 
     /// Links the plugin folders of the projects at `roots`, keeps them linked, and answers the plugins of each.
     func pluginFolders(of roots: [String], on engine: isolated some FlowsEngine) async -> [FlowPluginFolder] {
-        guard builder != nil else { return roots.map { FlowPluginFolder(root: $0, folders: []) } }
+        guard !builders.isEmpty else { return [] }
         let urls = roots.map { URL(filePath: $0, directoryHint: .isDirectory) }
         let linked = await linkPlugins(of: urls, on: engine).value
-        return roots.map { root in
-            let key = Self.pluginKey(URL(filePath: root, directoryHint: .isDirectory))
-            return FlowPluginFolder(root: root, folders: (linked[key] ?? []).map { $0.path(percentEncoded: false) })
+        return linked.flatMap { agent, byProject in
+            roots.map { root in
+                let key = Self.pluginKey(URL(filePath: root, directoryHint: .isDirectory))
+                let folders = (byProject[key] ?? []).map { $0.path(percentEncoded: false) }
+                return FlowPluginFolder(root: root, agent: agent, folders: folders)
+            }
         }
     }
 
@@ -180,9 +184,9 @@ final class EngineFlows {
     /// Builds the flows and links the projects at `roots`, every project it keeps linked for `nil`, after the pass
     /// before; the roots named are kept linked from then on.
     ///
-    /// - Returns: The pass, which gives the plugins of each project linked, by its normalized path.
+    /// - Returns: The pass, which gives each agent's plugins of each project linked, by its normalized path.
     @discardableResult
-    func linkPlugins(of roots: [URL]?, on engine: isolated some FlowsEngine) -> Task<[String: [URL]], Never> {
+    func linkPlugins(of roots: [URL]?, on engine: isolated some FlowsEngine) -> Task<LinkedFlows, Never> {
         let keys = roots.map { $0.map(Self.pluginKey) }
         for key in keys ?? [] where self.roots[key] == nil {
             self.roots[key] = Self.pluginRoot(key)
@@ -199,8 +203,8 @@ final class EngineFlows {
     /// Builds the flows of the engine's copy and points the projects of `keys`, or all it keeps linked, at their flow.
     ///
     /// Without a copy it leaves the folders as they are: they were built from the last copy before the engine started.
-    private func runPluginPass(_ keys: [String]?, on engine: isolated some FlowsEngine) async -> [String: [URL]] {
-        guard let builder, kept.copy != nil else { return [:] }
+    private func runPluginPass(_ keys: [String]?, on engine: isolated some FlowsEngine) async -> LinkedFlows {
+        guard !builders.isEmpty, kept.copy != nil else { return [:] }
         let roots = (keys ?? Array(self.roots.keys)).map { ($0, Self.pluginRoot($0)) }
         var assigned: [String: String] = [:]
         for (key, root) in roots {
@@ -213,8 +217,12 @@ final class EngineFlows {
         }
         // One plugin a flow, as its projects run it: the default flow alone, every other added to it.
         let built = copy.flows.compactMap { copy.running(assigned: $0.slug) }
-        let linked = await builder.sync(flows: built, projects: projects)
-        return Dictionary(linked.map { (Self.pluginKey($0), $1) }) { first, _ in first }
+        var linked: LinkedFlows = [:]
+        for (agent, builder) in builders {
+            let folders = await builder.sync(flows: built, projects: projects)
+            linked[agent] = Dictionary(folders.map { (Self.pluginKey($0), $1) }) { first, _ in first }
+        }
+        return linked
     }
 
     /// The normalized path of a project's root, links resolved: one project, one folder.

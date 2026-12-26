@@ -633,10 +633,7 @@ private struct AppStoreParts {
         flows = FlowsStore(
             store: services.flowStore,
             plugins: services.flowPlugins,
-            dialect: services.adapters.flowDialect,
-            agents: services.adapters.agents.flowAgents,
-            reservedNames: services.adapters.agents.reservedFlowNames,
-            loading: services.adapters.agents.flowLoadCommands
+            definitions: services.adapters.agents
         )
         scratch = ScratchStore(services: services)
         automations = AutomationsStore(

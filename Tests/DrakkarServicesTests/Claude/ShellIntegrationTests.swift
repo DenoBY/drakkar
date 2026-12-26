@@ -233,7 +233,12 @@ struct ShellIntegrationTests {
     func flowPluginsEnvironment() {
         let integration = ShellIntegration(folder: folder)
         let plugins = URL(filePath: "/support/flow-plugins/claude/projects/app-0a1b2c/", directoryHint: .isDirectory)
-        let pane = integration.environment(paneID: "pane-1", shell: nil, inherited: [:], flowPlugins: plugins)
+        let pane = integration.environment(
+            paneID: "pane-1",
+            shell: nil,
+            inherited: [:],
+            flowPlugins: [.claude: plugins]
+        )
         #expect(pane["DRAKKAR_FLOW_PLUGINS"] == "/support/flow-plugins/claude/projects/app-0a1b2c/")
         let plain = integration.environment(paneID: "pane-1", shell: nil, inherited: ["DRAKKAR_FLOW_PLUGINS": "/stale"])
         #expect(plain["DRAKKAR_FLOW_PLUGINS"] == "")

@@ -42,8 +42,8 @@ package struct ClaudeProxy: Sendable {
 
     /// Keeps `proxy` for the agents' next starts; `nil` forgets the one kept.
     ///
-    /// - Throws: `ClaudeSetupFailure.diskFailed` when it can't be written or removed.
-    package func keep(_ proxy: AgentProxy?) throws(ClaudeSetupFailure) {
+    /// - Throws: `AgentSetupFailure.diskFailed` when it can't be written or removed.
+    package func keep(_ proxy: AgentProxy?) throws(AgentSetupFailure) {
         do throws(VersionedFileError) {
             if let proxy {
                 try stored.write(proxy)
@@ -87,7 +87,7 @@ package struct ClaudeProxy: Sendable {
             status: result.status,
             output: result.stdoutText,
             errorOutput: result.stderrText,
-            proxy: proxy ?? ClaudeSettingsProxy.proxy(fromEnvironment: variables)
+            proxy: proxy ?? AgentProxy.inEnvironment(variables)
         )
     }
 }

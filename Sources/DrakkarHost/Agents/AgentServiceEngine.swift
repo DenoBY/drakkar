@@ -2,7 +2,8 @@ import DrakkarModel
 import DrakkarProtocol
 
 protocol AgentServiceEngine: AreaEngine {
-    func agentTerminal(for params: AgentRunParams) async throws(HostError) -> TerminalOpenParams
+    func agentTerminal(for params: AgentRunParams) async throws(HostError) -> AgentTerminal
+    func followLiveSource(at address: String?, ofPane agentID: String, kind: AgentKind)
     func answerClientTool(_ params: AgentToolParams, origin: String) async -> AgentToolAnswer
     func toolList(_ params: AgentToolListParams) async -> AgentToolList
     func keepMacSettings(_ settings: MacAgentSettings)

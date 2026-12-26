@@ -12,7 +12,7 @@ import Testing
 @Suite("App screens")
 struct AppScreensTests {
     /// Every row of Settings, with the default agent's flow words.
-    private static let settings = SettingsCatalog.entries(flows: ClaudeFlowDialect())
+    private static let settings = SettingsCatalog.entries(flowAgents: [.claude])
     private static let settingsPath = "~/Library/Application Support/Drakkar/settings.json"
 
     private static func settingsModel(_ bench: BenchProject) -> SettingsModel {
@@ -390,16 +390,18 @@ struct AppScreensTests {
 
     @Test("Settings › Scratch lists the modes with the unsafe one last, behind a divider, and says what each does")
     func scratchPageModes() {
-        let options = ScratchModeControl.options
+        let options = ScratchModeControl.options(AgentKind.claude.permissionModes)
         #expect(options.map(\.label) == ["Manual", "Accept edits", "Auto", "Don't ask", "Plan", "Bypass permissions"])
-        #expect(options.map(\.id) == AgentPermissionMode.allCases.map(\.rawValue))
+        #expect(options.map(\.id) == ClaudePermissionMode.allCases.map(\.rawValue))
         #expect(options.compactMap(\.note) == ["unsafe"])
         #expect(options.last?.note == "unsafe")
         #expect(options.last?.noteColor == Theme.Color.statusWaiting)
         #expect(options.filter(\.isSeparated).map(\.label) == ["Plan"])
-        #expect(AgentPermissionMode.allCases.filter(\.isUnsafe) == [.bypassPermissions])
         #expect(
-            AgentPermissionMode.allCases.map(\.explanation) == [
+            AgentKind.claude.permissionModes.filter(\.isUnsafe).map(\.id) == [ClaudePermissionMode.bypassPermissions.id]
+        )
+        #expect(
+            AgentKind.claude.permissionModes.map(\.explanation) == [
                 "Asks before edits and commands.",
                 "Edits files and runs common file commands without asking; asks before other commands.",
                 "A safety check reviews each action and blocks risky ones. Needs a supported model and plan.",

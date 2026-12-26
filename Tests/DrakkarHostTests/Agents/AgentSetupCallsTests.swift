@@ -10,7 +10,7 @@ import Testing
 /// name; a host without the agent's setup does not know the methods.
 @Suite("Calls that set up a server's agent")
 struct AgentSetupCallsTests {
-    private static func engine(root: URL, setup: Bool) throws -> (HostEngine, version: ClaudeVersion) {
+    private static func engine(root: URL, setup: Bool) throws -> (HostEngine, version: AgentVersion) {
         let platform = RecordingPlatform()
         let claude = ClaudeSetup(
             folders: ClaudeSetupFolders(
@@ -22,7 +22,7 @@ struct AgentSetupCallsTests {
             platform: platform,
             hostEnvironment: [:]
         )
-        let version = try #require(ClaudeVersion("2.1.319"))
+        let version = try #require(AgentVersion("2.1.319"))
         let platformName = try #require(claude.installer.platformName)
         try ProcessStarts.writeProgram(
             "#!/bin/sh\n",
@@ -52,8 +52,8 @@ struct AgentSetupCallsTests {
         return client
     }
 
-    @Test("Both names answer the agent's setup, and its failures name the agent")
-    func bothNames() async throws {
+    @Test("The agent's setup answers under its own methods, and its failures name the agent")
+    func answers() async throws {
         let root = try LocalDisk().makeFolder(named: "drakkar-agent-setup")
         defer { try? FileManager.default.removeItem(at: root) }
         let (engine, version) = try Self.engine(root: root, setup: true)
@@ -65,13 +65,7 @@ struct AgentSetupCallsTests {
             try await setup.submit("code", to: UUID())
         }
 
-        let old = RPCMethod<AgentSetupCall, ClaudeSetupStatus>("claude.status", changesState: false)
-        #expect(try await client.call(old, .status).installed == [version])
-        let oldSubmit = RPCMethod<AgentSetupCall, Empty>("claude.auth.submitCode", changesState: false)
-        await #expect(throws: HostError.agentSetup(.claude, .noSignIn)) {
-            _ = try await client.call(oldSubmit, .authSubmitCode(id: UUID(), code: "code"))
-        }
-        let mismatched = RPCMethod<AgentSetupCall, ClaudeSetupStatus>("claude.auth.status", changesState: false)
+        let mismatched = RPCMethod<AgentSetupCall, AgentSetupStatus>("agentSetup.auth.status", changesState: false)
         await #expect(throws: HostError.internal) { _ = try await client.call(mismatched, .status) }
     }
 
@@ -92,7 +86,7 @@ struct AgentSetupCallsTests {
         }
         await #expect(throws: HostError.versionMismatch) {
             _ = try await mac.call(
-                RPCMethod<AgentSetupCall, ClaudeSetupStatus>("claude.status", changesState: false),
+                RPCMethod<AgentSetupCall, AgentSetupStatus>("agentSetup.status", changesState: false),
                 .status
             )
         }

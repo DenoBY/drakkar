@@ -91,15 +91,15 @@ struct LocalClaudeTests {
         )
     }
 
-    private static func wanted() throws -> ClaudeVersion {
-        try #require(ClaudeVersion("2.1.96"))
+    private static func wanted() throws -> AgentVersion {
+        try #require(AgentVersion("2.1.96"))
     }
 
     @Test("Its version and sign-in come from the claude the agents start; none found tells no version")
     func versionAndSignIn() async throws {
         let claude = Claude()
         let local = Self.local(claude)
-        #expect(try await local.version() == ClaudeVersion("2.1.94"))
+        #expect(try await local.version() == AgentVersion("2.1.94"))
         #expect(try await local.isSignedIn())
         claude.signedIn.withLock { $0 = false }
         #expect(try await !local.isSignedIn())
@@ -136,7 +136,7 @@ struct LocalClaudeTests {
         claude.install.withLock { $0 = .fails("Error: download failed: connect ETIMEDOUT") }
         await #expect(
             throws: MoveUpdateFailure(
-                .claudeFailed("Error: download failed: connect ETIMEDOUT"),
+                .programFailed("Error: download failed: connect ETIMEDOUT"),
                 command: "claude install 2.1.96"
             )
         ) { try await Self.local(claude).update(to: try Self.wanted()) }

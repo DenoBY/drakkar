@@ -9,18 +9,21 @@
         package let agent: any AgentDefinition = FakeAgent()
         package let setup: (any HostAgentSetup)?
         private let live: AsyncStream<AgentLiveNews>?
+        private let liveStart: @Sendable (_ address: String, _ agentID: String) -> AsyncStream<AgentNotice>?
         private let summaries: [SessionSummary]
         private let inbox: FakeInbox?
 
         package init(
             setup: (any HostAgentSetup)? = nil,
             live: AsyncStream<AgentLiveNews>? = nil,
+            liveStart: @escaping @Sendable (String, String) -> AsyncStream<AgentNotice>? = { _, _ in nil },
             summaries: [SessionSummary] = [],
             inbox: FakeInbox? = nil
         ) {
             self.inbox = inbox
             self.setup = setup
             self.live = live
+            self.liveStart = liveStart
             self.summaries = summaries
         }
 
@@ -29,6 +32,10 @@
         package func courier(to recipient: AgentRecipient) -> AgentCourier? {
             guard let inbox else { return nil }
             return { inbox.take($0, for: recipient.seat) }
+        }
+
+        package func liveSource(at address: String, ofPane agentID: String) -> AsyncStream<AgentNotice>? {
+            liveStart(address, agentID)
         }
 
         package var hookReader: any AgentHookReader.Type { FakeHookReader.self }
@@ -42,16 +49,12 @@
             AgentSessions(store: ListedSessions(summaries: summaries), projects: { _ in [] }, mover: NothingToMove())
         }
 
-        package func flowPluginRoot(in folder: URL) -> URL {
-            folder.appending(path: "fake-flows", directoryHint: .isDirectory)
-        }
-
         package func writeAutomationSessionFiles(
             servers: [AgentMCPServer],
             automation: URL,
             model: String?,
             into folder: URL
-        ) throws(AgentHeadlessRefusal) -> (folder: String, files: AgentSessionFiles) {
+        ) throws(AgentHeadlessRefusal) -> (folder: String, files: AgentOwnValue) {
             throw AgentHeadlessRefusal(cause: .filesNotWritten, description: "Fake Agent runs no automations")
         }
 
@@ -62,7 +65,8 @@
             env: [String: String]
         ) throws(AgentFileFailure) -> (files: AgentLaunchFiles, leftOut: [AgentFileFailure]) {
             let hooks = folders.support.appending(path: "fake-hooks.json", directoryHint: .notDirectory)
-            return (AgentLaunchFiles(hookURL: hookURL, token: token, settings: hooks, mcpConfig: nil), [])
+            let files = AgentOwnValue(FakeLaunchFiles(hooks: hooks.path(percentEncoded: false)))
+            return (AgentLaunchFiles(hookURL: hookURL, token: token, files: files, allowCleanStart: false), [])
         }
     }
 

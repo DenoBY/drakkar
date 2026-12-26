@@ -1,5 +1,6 @@
 import DrakkarHost
 import DrakkarModel
+import DrakkarProtocol
 import Foundation
 import Testing
 
@@ -108,6 +109,7 @@ extension AgentUnderTest {
 
         package static func fake(
             live: AsyncStream<AgentLiveNews>? = nil,
+            liveStart: @escaping @Sendable (String, String) -> AsyncStream<AgentNotice>? = { _, _ in nil },
             summaries: [SessionSummary] = [],
             inbox: FakeInbox? = nil
         ) -> AgentUnderTest {
@@ -136,7 +138,9 @@ extension AgentUnderTest {
                     return (try? JSONValue(encoding: line)) ?? .null
                 },
                 refusal: "refused",
-                ownAdapters: { [FakeHostAdapter(live: live, summaries: summaries, inbox: inbox)] }
+                ownAdapters: {
+                    [FakeHostAdapter(live: live, liveStart: liveStart, summaries: summaries, inbox: inbox)]
+                }
             )
         }
 

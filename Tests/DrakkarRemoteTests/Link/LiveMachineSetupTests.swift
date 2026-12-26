@@ -139,11 +139,11 @@ struct LiveMachineSetupTests {
             environment["DRAKKAR_LIVE_SETUP_SETTINGS"].map { URL(filePath: $0) }
             ?? FileManager.default.homeDirectoryForCurrentUser.appending(path: ".claude/settings.json")
         let mac = MacSide(
-            claudeVersion: environment["DRAKKAR_LIVE_SETUP_CLAUDE"].flatMap(ClaudeVersion.init),
+            claudeVersion: environment["DRAKKAR_LIVE_SETUP_CLAUDE"].flatMap(AgentVersion.init),
             instructions: {
                 let text = Data("Answer in one line.\n".utf8)
                 return [
-                    ClaudeInstructionFile(
+                    AgentInstructionFile(
                         path: "CLAUDE.md",
                         sha256: Self.sha256(text),
                         executable: false,

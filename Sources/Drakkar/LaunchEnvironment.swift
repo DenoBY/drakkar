@@ -9,7 +9,7 @@ import Foundation
 /// Where one launch of the app keeps its data and which outside world it talks to.
 ///
 /// The user's launch (``user(folder:)``) works on the user's own folders, claude and Notification
-/// Center. An end-to-end scenario launches the same app with ``scenario(root:fakeClaude:)``: everything
+/// Center. An end-to-end scenario launches the same app with ``scenario(root:standIns:)``: everything
 /// under its root, its shells on its own home folder, a stand-in claude, no notifications, no sounds, no update
 /// check, and it never comes in front of the user's apps. Nothing else differs.
 struct LaunchEnvironment {
@@ -17,8 +17,7 @@ struct LaunchEnvironment {
     var folder: AppSupportFolder
     /// Stand-ins for the home folder and `~/.claude`; `nil` uses the user's own.
     var homes: SandboxHomes?
-    /// The program that stands in for claude; `nil` finds the user's claude.
-    var fakeClaude: URL?
+    var standIns: [AgentKind: URL] = [:]
     /// False keeps agent notices inside the app: nothing reaches Notification Center.
     var postsNotifications: Bool
     /// False never checks for a newer release.
@@ -56,7 +55,7 @@ struct LaunchEnvironment {
 
     /// The user's launch on the data folder `folder`.
     static func user(folder: AppSupportFolder) -> LaunchEnvironment {
-        LaunchEnvironment(folder: folder, homes: nil, fakeClaude: nil, postsNotifications: true, checksForUpdates: true)
+        LaunchEnvironment(folder: folder, homes: nil, postsNotifications: true, checksForUpdates: true)
     }
 
     #if DEBUG
@@ -66,7 +65,7 @@ struct LaunchEnvironment {
         }
 
         /// A scenario's launch: the data folder is `<root>/support`, the home folder `<root>/home`.
-        static func scenario(root: URL, fakeClaude: URL) -> LaunchEnvironment {
+        static func scenario(root: URL, standIns: [AgentKind: URL]) -> LaunchEnvironment {
             let home = root.appending(path: "home", directoryHint: .isDirectory)
             // Without a trailing slash, as a shell spells HOME.
             let homePath = root.appending(path: "home", directoryHint: .notDirectory).path(percentEncoded: false)
@@ -74,7 +73,7 @@ struct LaunchEnvironment {
             return LaunchEnvironment(
                 folder: scenarioFolder(root: root),
                 homes: SandboxHomes(root: home),
-                fakeClaude: fakeClaude,
+                standIns: standIns,
                 postsNotifications: false,
                 checksForUpdates: false,
                 activatesApp: false,
@@ -125,12 +124,6 @@ struct LaunchEnvironment {
         homes?.home ?? FileManager.default.homeDirectoryForCurrentUser
     }
 
-    /// Claude Code's folder as this Mac's host finds it: the sandbox's, else by `CLAUDE_CONFIG_DIR` as a server's
-    /// host does.
-    var claudeFolders: ClaudeFolders {
-        homes?.claude ?? ClaudeFolders(environment: ProcessInfo.processInfo.environment, home: NSHomeDirectory())
-    }
-
     /// The worktree manager, whose `~/` is ``home``.
     func worktrees(
         git: any GitClient,
@@ -159,24 +152,6 @@ struct LaunchEnvironment {
     /// their Library, a scenario's inside its data folder.
     var languageServerLocator: LanguageServerLocator {
         homes == nil ? .standard() : .inside(folder, home: home)
-    }
-
-    /// Finds the claude new agent tabs run.
-    func claudeLocator(runner: any ProcessRunner) -> any AgentLocator {
-        #if DEBUG
-            if let fakeClaude { return HarnessLocator(claude: fakeClaude) }
-        #endif
-        return LoginShellClaudeLocator(runner: runner)
-    }
-
-    /// How this launch's headless runs find claude: a scenario's stand-in before any claude in `PATH`.
-    var headlessClaude: HeadlessClaude {
-        #if DEBUG
-            if let fakeClaude {
-                return HeadlessClaude(locator: { _ in HarnessLocator(claude: fakeClaude) }, searchesPath: false)
-            }
-        #endif
-        return .user
     }
 
     /// Posts macOS notifications; `playSound` plays their sounds inside the app.

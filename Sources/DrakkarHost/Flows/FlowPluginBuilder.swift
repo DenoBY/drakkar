@@ -27,27 +27,26 @@ package struct FlowPluginProject: Sendable, Hashable {
     }
 }
 
-/// Where a machine's host builds its Claude Code agents' flow plugins.
 package struct FlowPluginSetup: Sendable {
-    /// The plugins' root, `<data folder>/flow-plugins/claude/` (``ClaudeFlowPlugin/root(in:)``).
-    package var root: URL
-    /// Makes the readable part of a project's folder name (``ClaudeFlowPlugin/projectKey(for:name:)``): the app's
-    /// own on a Mac, so its folders keep their names, ``ClaudeFlowPlugin/plainName(of:)`` on a server.
+    /// The data folder: Drakkar's Application Support folder on a Mac, `support/` of the machine on a server.
+    package var folder: URL
+    /// Makes the readable part of a project's folder name (``FlowPluginLayout/projectKey(for:name:)``): the app's
+    /// own on a Mac, so its folders keep their names, ``FlowPluginLayout/plainName(of:)`` on a server.
     package var name: @Sendable (String) -> String
 
-    package init(root: URL, name: @escaping @Sendable (String) -> String = ClaudeFlowPlugin.plainName(of:)) {
-        self.root = root
+    package init(folder: URL, name: @escaping @Sendable (String) -> String = FlowPluginLayout.plainName(of:)) {
+        self.folder = folder
         self.name = name
     }
 }
 
-/// Builds each flow into a Claude Code plugin and gives each project a folder with a link to it, in the layout
-/// ``ClaudeFlowPlugin`` describes.
+/// Builds each flow into the plugin one agent loads and gives each project a folder with a link to it, in the layout
+/// ``FlowPluginLayout`` describes.
 ///
-/// A built folder is named by its contents and never changes, so a `claude` that got its real path keeps the scripts its
+/// A built folder is named by its contents and never changes, so an agent that got its real path keeps the scripts its
 /// hooks call for its whole life: with a path that moves, a rebuild under an open session would leave its hooks a file
 /// that is not there, which denies every edit. A change of the flow builds another folder and swaps the project's symlink
-/// in one `rename`; the shim follows it as `claude` starts.
+/// in one `rename`; a shim follows it as the agent starts.
 ///
 /// A folder goes ``keptFor`` after it was last a project's, unless a running program still names it.
 package actor FlowPluginBuilder {
@@ -59,13 +58,16 @@ package actor FlowPluginBuilder {
     private let projectsRoot: URL
     private let root: URL
     private let name: @Sendable (String) -> String
+    private let dialect: any FlowDialect
     private let platform: any HostPlatform
 
     /// Creates a builder; nothing is written until a build, a link or a sync.
-    package init(setup: FlowPluginSetup, platform: any HostPlatform) {
-        root = setup.root
-        builtRoot = setup.root.appending(path: "built", directoryHint: .isDirectory)
-        projectsRoot = setup.root.appending(path: "projects", directoryHint: .isDirectory)
+    package init(agent: AgentKind, dialect: any FlowDialect, setup: FlowPluginSetup, platform: any HostPlatform) {
+        let root = FlowPluginLayout.root(of: agent, in: setup.folder)
+        self.root = root
+        self.dialect = dialect
+        builtRoot = root.appending(path: "built", directoryHint: .isDirectory)
+        projectsRoot = root.appending(path: "projects", directoryHint: .isDirectory)
         name = setup.name
         self.platform = platform
     }
@@ -74,7 +76,7 @@ package actor FlowPluginBuilder {
 
     /// The folder the agent loads the plugins from in the project at `root`.
     nonisolated package func projectFolder(forProject root: URL) -> URL {
-        ClaudeFlowPlugin.projectFolder(forProject: root, in: self.root, name: name)
+        FlowPluginLayout.projectFolder(forProject: root, in: self.root, name: name)
     }
 
     // MARK: - Writing
@@ -109,7 +111,7 @@ package actor FlowPluginBuilder {
             }
             do {
                 try link(project.root, to: folder)
-                removeLinks(in: projectFolder(forProject: project.root), except: [ClaudeFlowPlugin.pluginName])
+                removeLinks(in: projectFolder(forProject: project.root), except: [FlowPluginLayout.pluginName])
                 linked[project.root] = [folder]
             } catch {
                 platform.log.error("Linking a project's flow failed", error: error)
@@ -130,7 +132,7 @@ package actor FlowPluginBuilder {
     }
 
     /// Removes the folders of projects the engine was not told of, such as those linked before the host started again,
-    /// whose link leads to no plugin as the flows are now: the shim would hand claude lines the user took back since.
+    /// whose link leads to no plugin as the flows are now: a shim would hand the agent lines the user took back since.
     private func unlinkGone(current: Set<String>, except told: Set<String>) {
         for (key, folder) in linkedFolders() where !told.contains(key) && !current.contains(folder.lastPathComponent) {
             unlink(folder: projectsRoot.appending(path: key, directoryHint: .isDirectory))
@@ -142,7 +144,7 @@ package actor FlowPluginBuilder {
         let projects = projectsRoot.path(percentEncoded: false)
         var folders: [String: URL] = [:]
         for key in (try? FileManager.default.contentsOfDirectory(atPath: projects)) ?? [] {
-            let link = projectsRoot.appending(path: key).appending(path: ClaudeFlowPlugin.pluginName)
+            let link = projectsRoot.appending(path: key).appending(path: FlowPluginLayout.pluginName)
             folders[key] =
                 (try? FileManager.default.destinationOfSymbolicLink(atPath: link.path(percentEncoded: false)))
                 .map { URL(filePath: $0) }
@@ -182,8 +184,8 @@ package actor FlowPluginBuilder {
     /// - Throws: ``FlowPluginFailure``.
     @discardableResult
     package func build(_ flow: Flow) throws(FlowPluginFailure) -> URL {
-        let files = ClaudeFlowPlugin.files(of: flow, log: platform.log)
-        let name = ClaudeFlowPlugin.buildName(of: files)
+        let files = dialect.files(of: flow, log: platform.log)
+        let name = FlowPluginLayout.buildName(of: files)
         let target = builtRoot.appending(path: name, directoryHint: .isDirectory)
         if Self.read(target) == files {
             return target
@@ -207,7 +209,7 @@ package actor FlowPluginBuilder {
     package func link(_ root: URL, to folder: URL) throws(FlowPluginFailure) -> URL {
         let project = projectFolder(forProject: root)
         try replaceLink(
-            project.appending(path: ClaudeFlowPlugin.pluginName, directoryHint: .notDirectory),
+            project.appending(path: FlowPluginLayout.pluginName, directoryHint: .notDirectory),
             with: folder.path(percentEncoded: false)
         )
         return project
@@ -293,7 +295,7 @@ package actor FlowPluginBuilder {
     /// Writes `files` under `folder`, read-only, executable ones with `r-xr-xr-x`.
     ///
     /// - Throws: The file system's error.
-    static func write(_ files: [String: ClaudeFlowPlugin.PluginFile], into folder: URL) throws {
+    static func write(_ files: [String: FlowPluginFile], into folder: URL) throws {
         let manager = FileManager.default
         for (path, file) in files {
             let url = folder.appending(path: path, directoryHint: .notDirectory)
@@ -303,9 +305,9 @@ package actor FlowPluginBuilder {
     }
 
     /// Every file under `folder` by its relative path, `nil` when the folder cannot be read or holds a link.
-    private static func read(_ folder: URL) -> [String: ClaudeFlowPlugin.PluginFile]? {
+    private static func read(_ folder: URL) -> [String: FlowPluginFile]? {
         guard kind(of: folder.path(percentEncoded: false)) == S_IFDIR else { return nil }
-        var files: [String: ClaudeFlowPlugin.PluginFile] = [:]
+        var files: [String: FlowPluginFile] = [:]
         var folders = [""]
         while let relative = folders.popLast() {
             let path =
@@ -324,7 +326,7 @@ package actor FlowPluginBuilder {
                     folders.append(inner)
                 case S_IFREG:
                     guard let data = FileManager.default.contents(atPath: full) else { return nil }
-                    files[inner] = ClaudeFlowPlugin.PluginFile(data: data, executable: info.st_mode & 0o111 != 0)
+                    files[inner] = FlowPluginFile(data: data, executable: info.st_mode & 0o111 != 0)
                 default:
                     return nil
                 }

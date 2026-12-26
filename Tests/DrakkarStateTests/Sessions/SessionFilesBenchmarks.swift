@@ -130,7 +130,7 @@ struct SessionFilesBenchmarks {
                 adapters: AgentAdapterSet([
                     ClaudeAdapter(
                         locator: FakeLocator(),
-                        writeHookFiles: { _, _ in HookFiles(settings: URL(filePath: "/hooks.json")) }
+                        writeHookFiles: { _, _ in ClaudeLaunchFiles(settings: URL(filePath: "/hooks.json")) }
                     )
                 ]),
                 hookServer: FakeHookServer(),

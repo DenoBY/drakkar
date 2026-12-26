@@ -16,9 +16,9 @@ struct ClaudeConfigSyncTests {
         )
     }
 
-    private func file(_ path: String, _ text: String?, sha: String? = nil) -> ClaudeInstructionFile {
+    private func file(_ path: String, _ text: String?, sha: String? = nil) -> AgentInstructionFile {
         let data = text.map { Data($0.utf8) }
-        return ClaudeInstructionFile(
+        return AgentInstructionFile(
             path: path,
             sha256: sha ?? SHA256Digest.hex(of: data ?? Data()),
             executable: path.hasSuffix(".sh"),
@@ -90,8 +90,8 @@ struct ClaudeConfigSyncTests {
         ])
         #expect(
             result.skipped == [
-                ClaudeSettingsSkip(key: "hooks", reason: .macProgram),
-                ClaudeSettingsSkip(key: "theme", reason: .macOnly),
+                AgentSettingsSkip(key: "hooks", reason: .macProgram),
+                AgentSettingsSkip(key: "theme", reason: .macOnly),
             ]
         )
         var written = try sync.settings()

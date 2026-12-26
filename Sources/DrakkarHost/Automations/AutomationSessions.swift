@@ -16,7 +16,7 @@ struct AutomationSessionLaunch: Sendable, Hashable {
     var project: String?
     var tools: [AgentHeadlessTool]
     /// Its files: the MCP config of its servers and the plugin of its skills.
-    var files: AgentSessionFiles
+    var files: AgentOwnValue
     var model: String?
     /// The plain secrets turned on for it, by variable, as its run had them.
     var secrets: [String: String] = [:]
@@ -92,7 +92,7 @@ struct AutomationSessions: Sendable {
         } catch {
             throw Self.sessionRefusal(ErrorText.of(error))
         }
-        let written: (folder: String, files: AgentSessionFiles)
+        let written: (folder: String, files: AgentOwnValue)
         do throws(AgentHeadlessRefusal) {
             written = try adapter.writeAutomationSessionFiles(
                 servers: servers,

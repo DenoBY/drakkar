@@ -9,7 +9,7 @@ package struct MachineConcerns: Hashable, Sendable {
     /// The troubles of the host's `machine` notices that were not dismissed.
     package var troubles: Set<MachineTrouble>
     /// How the host's Claude Code is signed in, `nil` before it was asked.
-    package var claude: ClaudeAuthStatus?
+    package var claude: AgentAuthStatus?
     /// When the setup-token was given: it lasts a year.
     package var tokenSince: Date?
     /// The setup went to its end.
@@ -20,7 +20,7 @@ package struct MachineConcerns: Hashable, Sendable {
 
     package init(
         troubles: Set<MachineTrouble> = [],
-        claude: ClaudeAuthStatus? = nil,
+        claude: AgentAuthStatus? = nil,
         tokenSince: Date? = nil,
         setupFinished: Bool = true,
         sandbox: SandboxCheck? = nil
@@ -237,7 +237,7 @@ package enum MachineState {
     }
 
     /// The way of signing in the screens name for the host's.
-    package static func method(of method: ClaudeAuthStatus.Method) -> ClaudeSignInMethod? {
+    package static func method(of method: AgentAuthStatus.Method) -> ClaudeSignInMethod? {
         switch method {
         case .account: .account
         case .oauthToken: .token

@@ -38,8 +38,6 @@ package struct ShellIntegration: Sendable, Hashable {
     package static let binVariable = "DRAKKAR_BIN"
     /// The folders the agent reads beside its own, one per line; a shim passes each on to the agent.
     package static let addDirsVariable = ShellVariables.addDirs
-    /// The project's folder of flow plugins; a shim passes it on to the agent while it exists.
-    package static let flowPluginsVariable = ShellVariables.flowPlugins
     /// Shim paths a run already went through, so two Drakkars' shims never call each other forever.
     static let visitedShims = ShellVariables.visitedShims
     /// Ghostty's zsh integration restores `ZDOTDIR` from this variable.
@@ -72,7 +70,7 @@ package struct ShellIntegration: Sendable, Hashable {
     ///   - shell: The shell command line, `nil` for the login shell from `SHELL`.
     ///   - inherited: The environment the pane would get otherwise.
     ///   - additionalDirectories: The projects the workspace of a folder of several the pane runs in left out.
-    ///   - flowPlugins: The folder of flow plugins of the pane's project, `nil` for none.
+    ///   - flowPlugins: The folder of flow plugins of the pane's project of each agent that has one.
     /// - Returns: Variables that libghostty sets on top of everything else, its own zsh `ZDOTDIR`
     ///   included; `.zshenv` here passes control back to Ghostty's integration.
     package func environment(
@@ -80,7 +78,7 @@ package struct ShellIntegration: Sendable, Hashable {
         shell: String?,
         inherited: [String: String],
         additionalDirectories: [URL] = [],
-        flowPlugins: URL? = nil
+        flowPlugins: [AgentKind: URL] = [:]
     ) -> [String: String] {
         let bin = binDirectory.path(percentEncoded: false).trimmingSuffix("/")
         var variables = [
@@ -90,12 +88,13 @@ package struct ShellIntegration: Sendable, Hashable {
             // Emptied when not linked: a Drakkar started from a linked pane has it, and libghostty
             // cannot unset.
             Self.addDirsVariable: additionalDirectories.map { $0.path(percentEncoded: false) }.joined(separator: "\n"),
-            // Emptied without one, like the list above.
-            Self.flowPluginsVariable: flowPlugins?.path(percentEncoded: false) ?? "",
         ]
         for command in commands {
             variables[Self.bashFunction(command.name)] = "() { \(Self.functionBody(command.name)); }"
             for name in command.emptiedVariables { variables[name] = "" }
+            if let name = command.flowPluginsVariable {
+                variables[name] = flowPlugins[command.agent]?.path(percentEncoded: false) ?? ""
+            }
         }
         variables[Self.bashFunction(Self.ssh)] = "() { \(Self.sshFunctionBody); }"
         if Self.isZsh(shell ?? inherited["SHELL"]) {

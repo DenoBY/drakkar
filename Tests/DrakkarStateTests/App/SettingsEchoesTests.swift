@@ -46,8 +46,7 @@ struct StoreSettingsEchoesTests {
         let harness = Harness(
             agentProxy: AgentProxyServices(
                 keychain: MemoryKeychain(),
-                claudeFolder: URL(filePath: "/nowhere/.claude", directoryHint: .isDirectory),
-                readClaudeSettings: { nil },
+                settings: [:],
                 check: { _ in .failed("none") }
             )
         )

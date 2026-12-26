@@ -46,7 +46,7 @@ package struct MovePlan: Hashable, Sendable {
 package enum MoveProgress: Hashable, Sendable {
     case checking
     /// The other machine's agent is older than this one's and is brought up to this version.
-    case updatingAgent(ClaudeVersion)
+    case updatingAgent(AgentVersion)
     case packing
     /// `sent` bytes of a part of `total` are on the other machine.
     case sending(part: MovePart, sent: UInt64, total: UInt64)
@@ -73,7 +73,7 @@ package enum MoveFailure: Error, Hashable, Sendable {
     /// The machine it moves to refused or failed a step; nothing moved.
     case target(HostError)
     /// The other machine's agent is older and could not be brought up to this version: nothing moved, Retry.
-    case agentNotUpdated(ClaudeVersion, MoveUpdateFailure)
+    case agentNotUpdated(AgentVersion, MoveUpdateFailure)
     /// The other machine's agent is not signed in.
     case agentSignedOut
     /// The other machine lacks the room, in bytes.
@@ -88,31 +88,31 @@ package enum MoveFailure: Error, Hashable, Sendable {
 /// How a move reaches a machine's agent: its version, its sign-in and its update.
 package protocol MoveAgent: Sendable {
     /// The version the machine's agents start with, `nil` when it has none.
-    func version() async throws(HostError) -> ClaudeVersion?
+    func version() async throws(HostError) -> AgentVersion?
     /// True when its agents are signed in.
     func isSignedIn() async throws(HostError) -> Bool
     /// Installs `version` for its agents.
     ///
     /// - Throws: Why it could not, `nil` when the machine was not reached to its end.
-    func update(to version: ClaudeVersion) async throws(MoveUpdateFailure)
+    func update(to version: AgentVersion) async throws(MoveUpdateFailure)
 }
 
 /// Why a machine's agent was not updated: what it said, `nil` when it was not reached to the end or did not
 /// try.
 package struct MoveUpdateFailure: Error, Hashable, Sendable {
-    package var failure: ClaudeSetupFailure?
+    package var failure: AgentSetupFailure?
     /// The command that updates it there: what the user runs when Drakkar leaves the update to them (an installer of
     /// their own, such as npm), or what failed; `nil` when the update is not one command.
     package var command: String?
 
-    package init(_ failure: ClaudeSetupFailure?, command: String? = nil) {
+    package init(_ failure: AgentSetupFailure?, command: String? = nil) {
         self.failure = failure
         self.command = command
     }
 }
 
 extension HostAgentSetupClient: MoveAgent {
-    package func version() async throws(HostError) -> ClaudeVersion? {
+    package func version() async throws(HostError) -> AgentVersion? {
         try await status().current
     }
 
@@ -120,7 +120,7 @@ extension HostAgentSetupClient: MoveAgent {
         try await authStatus().signedIn
     }
 
-    package func update(to version: ClaudeVersion) async throws(MoveUpdateFailure) {
+    package func update(to version: AgentVersion) async throws(MoveUpdateFailure) {
         for await line in install(version) {
             switch line {
             case .downloading: continue

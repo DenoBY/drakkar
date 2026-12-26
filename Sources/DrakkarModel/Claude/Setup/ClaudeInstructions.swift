@@ -28,22 +28,3 @@ package enum ClaudeInstructions {
         return first == "CLAUDE.md" ? parts.count == 1 : parts.count > 1
     }
 }
-
-/// A file of the instructions as the Mac has it.
-package struct ClaudeInstructionFile: Codable, Hashable, Sendable {
-    /// The path relative to `~/.claude`, `/` between its parts (``ClaudeInstructions/holds(_:)``).
-    package var path: String
-    /// The SHA-256 of its bytes, lowercase hex.
-    package var sha256: String
-    /// Whether it runs, such as a skill's script.
-    package var executable: Bool
-    /// Its bytes; `nil` when the machine has them already, by the hash its list gave.
-    package var content: Data?
-
-    package init(path: String, sha256: String, executable: Bool, content: Data? = nil) {
-        self.path = path
-        self.sha256 = sha256
-        self.executable = executable
-        self.content = content
-    }
-}

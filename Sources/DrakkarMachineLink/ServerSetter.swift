@@ -7,9 +7,9 @@ import Foundation
 /// What the setup of a server takes from this Mac.
 package struct MacSide: Sendable {
     /// This Mac's Claude Code: the server gets the same; `nil` gives it the newest released.
-    package var claudeVersion: ClaudeVersion?
+    package var claudeVersion: AgentVersion?
     /// The user's instructions in `~/.claude`, with their bytes.
-    package var instructions: @Sendable () async throws -> [ClaudeInstructionFile]
+    package var instructions: @Sendable () async throws -> [AgentInstructionFile]
     /// The user's `settings.json` of Claude Code, `nil` without one.
     package var settings: @Sendable () async throws -> JSONValue?
     /// Gives the server of the name, through its client, the proxy it gets from Drakkar (Settings › Proxy), after any
@@ -24,8 +24,8 @@ package struct MacSide: Sendable {
     package var commitEmail: String
 
     package init(
-        claudeVersion: ClaudeVersion?,
-        instructions: @escaping @Sendable () async throws -> [ClaudeInstructionFile],
+        claudeVersion: AgentVersion?,
+        instructions: @escaping @Sendable () async throws -> [AgentInstructionFile],
         settings: @escaping @Sendable () async throws -> JSONValue?,
         giveProxy: @escaping @Sendable (_ server: String, _ client: HostClient) async -> Void = { _, _ in },
         origins: [ProjectOrigin] = [],
@@ -99,7 +99,7 @@ package final class ServerSetter: MachineSetting {
     }
     private var login: (id: UUID, task: Task<Void, Never>)?
     /// What of this Mac's `settings.json` stayed on the Mac at the last sync, by key, with why.
-    package private(set) var settingsLeft: [ClaudeSettingsSkip] = []
+    package private(set) var settingsLeft: [AgentSettingsSkip] = []
     /// How long the host may take to answer after the install: it may install itself too.
     static let onlineLimit: Duration = .seconds(180)
     private static let log = DrakkarLog(.machines)
@@ -355,7 +355,7 @@ package final class ServerSetter: MachineSetting {
                 case .account:
                     guard let login else {
                         startLogin()
-                        model?.signInFailed(ClaudeSetupFailure.noSignIn.sentence)
+                        model?.signInFailed(AgentSetupFailure.noSignIn.sentence)
                         return
                     }
                     // The login's lines tell the end.
@@ -405,7 +405,7 @@ package final class ServerSetter: MachineSetting {
         model?.signedIn(Self.signedIn(status))
     }
 
-    static func signedIn(_ status: ClaudeAuthStatus) -> ClaudeSignedIn {
+    static func signedIn(_ status: AgentAuthStatus) -> ClaudeSignedIn {
         let method = MachineState.method(of: status.method) ?? .account
         return ClaudeSignedIn(account: status.email ?? method.title, method: method)
     }

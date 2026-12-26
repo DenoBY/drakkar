@@ -6,7 +6,7 @@ import Foundation
 package struct ClaudeAdapter: AgentAdapter {
     package let agent: any AgentDefinition = ClaudeAgent()
     package let locator: any AgentLocator
-    private let writeHookFiles: @Sendable (HookEndpoint, _ env: [String: String]) throws -> HookFiles
+    private let writeHookFiles: @Sendable (HookEndpoint, _ env: [String: String]) throws -> ClaudeLaunchFiles
     private let userSettings: @Sendable (_ environment: [String: String]) -> [String: String]
 
     /// Creates the adapter.
@@ -20,7 +20,7 @@ package struct ClaudeAdapter: AgentAdapter {
     ///     environment finds it (``ClaudeSettingsEnvironment/variables(environment:)``); none by default.
     package init(
         locator: any AgentLocator,
-        writeHookFiles: @escaping @Sendable (HookEndpoint, _ env: [String: String]) throws -> HookFiles,
+        writeHookFiles: @escaping @Sendable (HookEndpoint, _ env: [String: String]) throws -> ClaudeLaunchFiles,
         userSettings: @escaping @Sendable (_ environment: [String: String]) -> [String: String] = { _ in [:] }
     ) {
         self.locator = locator
@@ -46,23 +46,21 @@ package struct ClaudeAdapter: AgentAdapter {
         let files = try writeHookFiles(endpoint, env)
         return ClaudeLauncher(
             endpoint: endpoint,
-            settingsFile: files.settings,
-            mcpConfigFile: files.mcpConfig,
-            cleanSettingsFile: files.cleanSettings,
+            files: files,
             environment: environment
         )
     }
 
     package func writeSessionFiles(_ session: AgentSessionRequest) async throws(AgentHeadlessRefusal)
-        -> AgentSessionFiles
+        -> AgentOwnValue
     {
         if let model = session.model { _ = try ClaudeHeadlessCommand.checkedModel(model) }
-        return try await Self.writing(session)
+        return AgentOwnValue(try await Self.writing(session))
     }
 
     @concurrent
     private static func writing(_ session: AgentSessionRequest) async throws(AgentHeadlessRefusal)
-        -> AgentSessionFiles
+        -> ClaudeAutomationFiles
     {
         let written = try ClaudeSessionFiles(
             servers: session.mcpServers,

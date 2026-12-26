@@ -20,7 +20,7 @@ enum WorkspaceMoveScenario {
     static let scenario = Scenario(
         block: .machines,
         covers: ScenarioPaths(
-            "Sources/Drakkar/ThisMacClaude.swift",
+            "Sources/Drakkar/Claude/ThisMacClaude.swift",
             "Sources/DrakkarMachineLink/PlaceSheets+Move.swift",
             "Sources/DrakkarMachineLink/WorkspaceMoveRunner.swift",
             "Sources/DrakkarState/Claude/LocalClaude.swift",
@@ -227,7 +227,7 @@ enum WorkspaceMoveScenario {
     private static func fill(
         _ workspace: WorkspaceModel,
         in project: ProjectStore,
-        version: ClaudeVersion,
+        version: AgentVersion,
         s: ScenarioContext
     ) async throws -> Kept {
         let path = workspace.path
@@ -476,7 +476,7 @@ enum WorkspaceMoveScenario {
     /// Writes a session's transcript of two lines as Claude Code keeps it.
     ///
     /// - Returns: Its text, without the last line break.
-    private static func writeTranscript(_ session: String, cwd: URL, version: ClaudeVersion, s: ScenarioContext)
+    private static func writeTranscript(_ session: String, cwd: URL, version: AgentVersion, s: ScenarioContext)
         throws -> String
     {
         let path = PathKey.plain(cwd)

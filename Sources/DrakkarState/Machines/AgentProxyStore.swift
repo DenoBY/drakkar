@@ -10,33 +10,23 @@ package struct AgentProxyServices: Sendable {
     /// The passwords of the proxies: This Mac's under ``MacAgentProxy/macAccount``, each server's under
     /// ``MacAgentProxy/serverAccount(_:)``.
     package var keychain: any KeychainStore
-    /// This Mac's Claude Code folder, whose `settings.json` is followed.
-    package var claudeFolder: URL
-    /// Reads that `settings.json`; `nil` when there is none.
-    package var readClaudeSettings: @Sendable () async -> Data?
+    package var settings: [AgentKind: AgentProxySettings]
     /// Asks the host the agents talk to from This Mac through a proxy, `nil` for none.
     package var check: @Sendable (AgentProxy?) async -> AgentProxyCheck
     /// The environment This Mac's agents start in, as the panes inherit it: on None its proxy is theirs unless their
-    /// Claude Code settings have one.
+    /// own settings have one.
     package var environment: [String: String]
 
     package init(
         keychain: any KeychainStore,
-        claudeFolder: URL,
-        readClaudeSettings: @escaping @Sendable () async -> Data?,
+        settings: [AgentKind: AgentProxySettings],
         check: @escaping @Sendable (AgentProxy?) async -> AgentProxyCheck,
         environment: [String: String] = [:]
     ) {
         self.keychain = keychain
-        self.claudeFolder = claudeFolder
-        self.readClaudeSettings = readClaudeSettings
+        self.settings = settings
         self.check = check
         self.environment = environment
-    }
-
-    /// The `settings.json` of ``claudeFolder``.
-    var claudeSettings: URL {
-        claudeFolder.appending(path: "settings.json", directoryHint: .notDirectory)
     }
 }
 
@@ -46,15 +36,15 @@ package protocol AgentProxyStoreDelegate: AnyObject {
     /// Saves This Mac's setting in Drakkar's settings.
     func saveMacProxy(_ setting: MacProxySetting)
     /// Takes a change of what This Mac's agents start with, ``AgentProxyStore/macProxy`` already the new one, or on
-    /// None the exceptions of its Claude Code settings: the app writes the agent files again.
+    /// None the exceptions of its agents' own settings: the app writes the agent files again.
     func macProxyChanged()
 }
 
 /// What the machine list does once a server took its proxy.
 @MainActor
 package protocol ServerProxyDelegate: AnyObject {
-    /// Takes the name of a server whose host took the proxy after a change of it, the user's or of This Mac's Claude
-    /// Code settings, when it is not the one the host took before: an install of Claude Code that failed for the proxy
+    /// Takes the name of a server whose host took the proxy after a change of it, the user's or of This Mac's agents'
+    /// own settings, when it is not the one the host took before: an install of the agent that failed for the proxy
     /// goes again.
     func proxyChanged(of server: String)
 }
@@ -84,7 +74,7 @@ package enum AgentProxyCheckState: Hashable, Sendable {
 ///
 /// This Mac's proxy (``macProxy``) goes to the agents' adapters, which give it to their agents, and
 /// ``delegate`` has the app write their files again. A server gets its proxy (``resolved(ofServer:)``) once the
-/// passwords are read, when it connects and whenever that changes, This Mac's Claude Code settings included, which
+/// passwords are read, when it connects and whenever that changes, This Mac's agents' own settings included, which
 /// the store follows; one send to a server at a time, its checks in the same queue. Its host keeps it, and Drakkar
 /// checks it from there; one that refused it is not applied until it takes one. Agents at work keep the proxy they
 /// started with.
@@ -95,7 +85,7 @@ package final class AgentProxyStore {
     package private(set) var mac = MacProxySetting()
     /// The password of This Mac's Custom.
     package private(set) var macPassword = ""
-    /// The HTTP or HTTPS proxy of This Mac's Claude Code settings, `nil` without one.
+    /// The HTTP or HTTPS proxy of This Mac's agents' own settings, `nil` without one.
     package private(set) var agentSettingsProxy: AgentProxy?
     /// The last check of each machine, as it stands.
     package private(set) var checks: [ProxyMachine: AgentProxyCheckState] = [:]
@@ -124,7 +114,7 @@ package final class AgentProxyStore {
     @ObservationIgnored private var reached: Set<String> = []
     /// The password key of each server, by name: a removed server's password goes from Keychain.
     @ObservationIgnored private var passwordKeys: [String: String] = [:]
-    @ObservationIgnored private var watching: Task<Void, Never>?
+    @ObservationIgnored private var watching: [Task<Void, Never>] = []
     @ObservationIgnored private var isStarted = false
     /// Whether the servers' passwords are read: only then a server gets its proxy, which would go without them.
     @ObservationIgnored private var isReady = false
@@ -134,7 +124,7 @@ package final class AgentProxyStore {
     @ObservationIgnored private var macPasswordVersion = 0
     /// What This Mac's agents started with when the app was last told.
     @ObservationIgnored private var appliedMac: AppliedMac?
-    /// `NO_PROXY` and `no_proxy` of This Mac's Claude Code settings, which its agents' files keep on None.
+    /// `NO_PROXY` and `no_proxy` of This Mac's agents' own settings, which its agents' files keep on None.
     @ObservationIgnored private var agentSettingsNoProxy: [String: String] = [:]
     /// The last change of Keychain: they go one at a time, in the order they were made.
     @ObservationIgnored private var keeping: Task<Void, Never>?
@@ -149,7 +139,7 @@ package final class AgentProxyStore {
         var changed: Bool
     }
 
-    /// What This Mac's agents start with from Drakkar: its proxy, or on None the exceptions of the Claude Code settings
+    /// What This Mac's agents start with from Drakkar: its proxy, or on None the exceptions of the agents' own settings
     /// their files keep.
     private struct AppliedMac: Equatable {
         var proxy: AgentProxy?
@@ -167,8 +157,8 @@ package final class AgentProxyStore {
 
     /// - Parameters:
     ///   - machines: The servers, their settings and their clients.
-    ///   - services: Keychain, This Mac's Claude Code folder, its check and the variables of its launchers.
-    ///   - watcher: Follows This Mac's Claude Code folder; `nil` reads its settings only at the start.
+    ///   - services: Keychain, This Mac's agents' own settings, its check and the variables of its launchers.
+    ///   - watcher: Follows This Mac's agents' own settings; `nil` reads its settings only at the start.
     ///   - now: The current moment, for when a check ended.
     package init(
         machines: MachineStore,
@@ -184,8 +174,8 @@ package final class AgentProxyStore {
 
     // MARK: - Start
 
-    /// Takes This Mac's setting from Drakkar's settings, on the first start the proxy of its Claude Code settings, and
-    /// reads its password; then follows its Claude Code settings, reads the servers' passwords once the servers are
+    /// Takes This Mac's setting from Drakkar's settings, on the first start the proxy of its agents' own settings, and
+    /// reads its password; then follows its agents' own settings, reads the servers' passwords once the servers are
     /// loaded, and sends each server that answers its proxy.
     ///
     /// This Mac's password is read without a dialog: the start goes on, the agents' files are written without it, and
@@ -196,7 +186,7 @@ package final class AgentProxyStore {
     package func start(_ setting: MacProxySetting?) async {
         guard !isStarted else { return }
         isStarted = true
-        await takeClaudeSettings()
+        await takeAgentSettings()
         var asksForMacPassword = false
         if let setting {
             mac = setting
@@ -205,7 +195,7 @@ package final class AgentProxyStore {
                 asksForMacPassword = await loadMacPassword(dialogs: false) == .needsDialog
             }
         } else {
-            await importClaudeSettingsProxy()
+            await importAgentSettingsProxy()
         }
         applyMac(notify: false)
         follow()
@@ -227,16 +217,16 @@ package final class AgentProxyStore {
         isReady = false
         loading?.cancel()
         loading = nil
-        watching?.cancel()
-        watching = nil
+        for task in watching { task.cancel() }
+        watching = []
         for task in Array(sending.values) + Array(checking.values) { task.cancel() }
         sending = [:]
         checking = [:]
     }
 
-    /// The setting on the first start: Custom with the proxy of This Mac's Claude Code settings, marked imported, else
+    /// The setting on the first start: Custom with the proxy of This Mac's agents' own settings, marked imported, else
     /// None; once for the life of Drakkar's settings.
-    private func importClaudeSettingsProxy() async {
+    private func importAgentSettingsProxy() async {
         guard let found = agentSettingsProxy else {
             mac = MacProxySetting()
             delegate?.saveMacProxy(mac)
@@ -294,11 +284,11 @@ package final class AgentProxyStore {
         AgentProxyResolution.mac(mode: mac.mode, custom: macCustom)
     }
 
-    /// What This Mac's agents use: Drakkar's, else on None the one of its Claude Code settings, else the one of the
+    /// What This Mac's agents use: Drakkar's, else on None the one of its agents' own settings, else the one of the
     /// environment they start in; what This Mac's check goes through.
     package var macAgentsProxy: AgentProxy? {
         guard mac.mode == .none else { return macProxy }
-        return agentSettingsProxy ?? ClaudeSettingsProxy.proxy(fromEnvironment: services.environment)
+        return agentSettingsProxy ?? AgentProxy.inEnvironment(services.environment)
     }
 
     /// The server's setting; Same as This Mac when it has none.
@@ -362,7 +352,7 @@ package final class AgentProxyStore {
         macChanged()
     }
 
-    /// Drops the mark that This Mac's fields came from Claude Code's settings, as the page's next opening does.
+    /// Drops the mark that This Mac's fields came from an agent's own settings, as the page's next opening does.
     package func forgetImport() {
         guard mac.imported else { return }
         mac.imported = false
@@ -444,7 +434,7 @@ package final class AgentProxyStore {
     }
 
     /// Takes ``macProxy`` as what This Mac's agents start with, telling the app when it changed; on None, the
-    /// exceptions of its Claude Code settings, which their files keep, too.
+    /// exceptions of its agents' own settings, which their files keep, too.
     private func applyMac(notify: Bool) {
         let proxy = macProxy
         let applied = AppliedMac(proxy: proxy, noProxy: proxy == nil ? agentSettingsNoProxy : [:])
@@ -527,7 +517,7 @@ package final class AgentProxyStore {
     /// Gives the server named `name` its proxy through `client`, after the reading of the passwords and any send under
     /// way to it, and returns once its host took it or refused, which is logged.
     ///
-    /// The setup of a server gives it so before installing Claude Code, whose download goes through it, maybe before
+    /// The setup of a server gives it so before installing the agent, whose download goes through it, maybe before
     /// the server answers in the list.
     package func give(_ name: String, through client: HostClient) async {
         await loading?.value
@@ -695,40 +685,52 @@ package final class AgentProxyStore {
         checking[machine] = nil
     }
 
-    // MARK: - This Mac's Claude Code settings
+    // MARK: - This Mac's agents' own settings
 
-    /// Reads This Mac's Claude Code settings: their proxy, and their exceptions.
+    /// Reads This Mac's agents' own settings: their proxy, and their exceptions.
     ///
     /// - Returns: Whether either changed.
     @discardableResult
-    private func takeClaudeSettings() async -> Bool {
-        let data = await services.readClaudeSettings()
-        let proxy = data.flatMap(ClaudeSettingsProxy.proxy(fromSettings:))
-        let noProxy = (data.map(ClaudeSettingsEnvironment.variables(fromSettings:)) ?? [:])
-            .filter { NoProxy.names.contains($0.key) }
+    private func takeAgentSettings() async -> Bool {
+        var proxy: AgentProxy?
+        var noProxy: [String: String] = [:]
+        for agent in AgentKind.agents {
+            guard let found = await services.settings[agent]?.read() else { continue }
+            proxy = proxy ?? found.proxy
+            noProxy.merge(found.exceptions) { first, _ in first }
+        }
         guard proxy != agentSettingsProxy || noProxy != agentSettingsNoProxy else { return false }
         agentSettingsProxy = proxy
         agentSettingsNoProxy = noProxy
         return true
     }
 
-    /// Follows This Mac's Claude Code settings: a proxy there that changed goes to the servers it reaches.
+    /// Follows This Mac's agents' own settings: a proxy there that changed goes to the servers it reaches.
     private func follow() {
-        guard watching == nil, let watcher else { return }
-        let suffix = "/" + services.claudeSettings.lastPathComponent
-        let events = watcher.changes(under: services.claudeFolder, latency: .seconds(1), depth: .levels(1))
-        watching = Task { [weak self] in
-            for await batch in events {
-                guard batch.contains(where: { $0.path.hasSuffix(suffix) || $0.flags.contains(.mustRescan) }) else {
-                    continue
+        guard watching.isEmpty, let watcher else { return }
+        // One reader: of two reads at once, the earlier could end last and put its proxy over the newer one.
+        let (changes, changed) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
+        let reader = Task { [weak self] in
+            for await _ in changes { await self?.agentSettingsChanged() }
+        }
+        let watchers = services.settings.values.map { settings in
+            let suffix = "/" + settings.file.lastPathComponent
+            let folder = settings.file.deletingLastPathComponent()
+            let events = watcher.changes(under: folder, latency: .seconds(1), depth: .levels(1))
+            return Task {
+                for await batch in events {
+                    guard batch.contains(where: { $0.path.hasSuffix(suffix) || $0.flags.contains(.mustRescan) }) else {
+                        continue
+                    }
+                    changed.yield()
                 }
-                await self?.claudeSettingsChanged()
             }
         }
+        watching = watchers + [reader]
     }
 
-    private func claudeSettingsChanged() async {
-        guard await takeClaudeSettings(), mac.mode == .none else { return }
+    private func agentSettingsChanged() async {
+        guard await takeAgentSettings(), mac.mode == .none else { return }
         // This Mac's agents went by them: its check was of the way before, and their files keep the exceptions.
         forgetMacCheck()
         applyMac(notify: true)

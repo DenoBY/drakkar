@@ -132,7 +132,7 @@ struct ToolServer {
         self.setup = setup
         engine = Self.engine(platform: platform, setup: setup, dataFolder: dataFolder, machine: machine)
         await engine.useAgentFiles(
-            AgentLaunchFiles(
+            .claude(
                 hookURL: "http://127.0.0.1:4100/hook",
                 token: "secret-token",
                 settings: root.appending(path: "support/claude-hooks.json"),

@@ -13,18 +13,8 @@ package enum ClaudeCommandLine {
     /// A rule of tools that run without asking, for one session.
     package static let allowedToolsOption = "--allowedTools"
 
-    /// The value of `--permission-mode` for `mode`; `default`, the mode's older name, every version of `claude`
-    /// accepts.
-    package static func permissionModeArgument(_ mode: AgentPermissionMode) -> String {
-        switch mode {
-        case .manual: "default"
-        case .acceptEdits: "acceptEdits"
-        case .auto: "auto"
-        case .dontAsk: "dontAsk"
-        case .plan: "plan"
-        case .bypassPermissions: "bypassPermissions"
-        }
-    }
+    /// Names the folder of the agent's sessions in its config folder, instead of its working folder's path.
+    package static let projectFolderName = "CLAUDE_CODE_PROJECT_DIR_NAME"
     /// Makes `claude` read the `CLAUDE.md` of the folders added with `--add-dir`, which it skips by default.
     package static let additionalDirectoriesClaudeMD = "CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD"
     /// Set by Claude Code in the commands it runs: a `claude` started there is not a pane's agent.

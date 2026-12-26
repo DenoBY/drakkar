@@ -78,7 +78,9 @@ struct ScratchStoreTests {
         cleanSettings: URL? = URL(filePath: "/hooks-clean.json")
     ) -> Harness {
         let harness = Harness(
-            writeHookSettings: { _ in HookFiles(settings: URL(filePath: "/hooks.json"), cleanSettings: cleanSettings) },
+            writeHookSettings: { _ in
+                ClaudeLaunchFiles(settings: URL(filePath: "/hooks.json"), cleanSettings: cleanSettings)
+            },
             supportFolder: Self.support,
             turns: .harness(
                 wakeGrace: .milliseconds(50),
@@ -167,7 +169,7 @@ struct ScratchStoreTests {
     func relaunchResumes() async throws {
         let saved = state(on: "s1", sessions: [record("s1")])
         let fixture = try await fixture(
-            settings: ScratchSettings(folder: "/elsewhere", permissionMode: .acceptEdits),
+            settings: ScratchSettings(folder: "/elsewhere", permissionMode: ClaudePermissionMode.acceptEdits.id),
             saved: saved
         )
         let pane = try await fixture.openWindow()
@@ -308,7 +310,7 @@ struct ScratchStoreTests {
 
         var settings = fixture.app.settings
         settings.scratch.folder = Self.notes.path(percentEncoded: false)
-        settings.scratch.permissionMode = .plan
+        settings.scratch.permissionMode = ClaudePermissionMode.plan.id
         await fixture.app.appSettings.save(settings)
         #expect(fixture.scratch.activeTab?.pane === first)
         #expect(fixture.scratch.activeTab?.session == session)
