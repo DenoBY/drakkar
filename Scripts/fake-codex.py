@@ -393,7 +393,8 @@ class Server:
                 raise Refused(-32600, "thread not loaded: %s" % params.get("threadId"))
             return {"thread": thread if params.get("includeTurns") else dict(thread, turns=[])}
         if method == "thread/list":
-            kept = [dict(self.last_line(path), turns=[], status={"type": "notLoaded"}) for path in self.files()]
+            kept = [dict(thread, turns=[], status={"type": "notLoaded"})
+                    for thread in map(self.last_thread, self.files()) if thread]
             kinds = params.get("sourceKinds") or ["cli", "vscode"]
             kept = sorted((thread for thread in kept if thread["source"] in kinds),
                           key=lambda thread: -thread["updatedAt"])
@@ -470,14 +471,15 @@ class Server:
         return glob.glob(os.path.join(self.home, "sessions", "*", "*", "*", "rollout-*.jsonl"))
 
     @staticmethod
-    def last_line(path):
+    def last_thread(path):
         with open(path, encoding="utf-8") as file:
-            return json.loads(file.read().splitlines()[-1])
+            threads = [line for line in map(json.loads, file.read().splitlines()) if "source" in line]
+        return threads[-1] if threads else None
 
     def kept(self, identifier):
         for path in self.files():
             if path.endswith("-%s.jsonl" % identifier):
-                return self.last_line(path)
+                return self.last_thread(path)
         return None
 
     def keep(self, thread):

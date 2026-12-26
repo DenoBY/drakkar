@@ -67,7 +67,8 @@ package enum CodexHeadlessCommand {
         usersServers: [CodexUserServer]
     ) throws(AgentHeadlessRefusal) -> [String] {
         // Drakkar's own hooks tell of the tab.
-        var options = frame.sessionOptions + CodexRunFrame.features(hooks: true)
+        var options = frame.sessionOptions + CodexRunFrame.commands(without: frame.hiddenVariables)
+        options += CodexRunFrame.features(hooks: true)
         options += CodexConfig.option(
             "web_search",
             CodexConfig.text(session.tools.contains(.webSearch) ? "live" : "disabled")

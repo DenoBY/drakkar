@@ -73,11 +73,19 @@ extension CodexFolders {
             PathText.appending("skills", to: PathKey.plain(root)), PathText.appending(".agents/skills", to: home),
             "/etc/codex/skills",
         ]
-        let found = roots.flatMap { root -> [String] in
-            let names = (try? FileManager.default.contentsOfDirectory(atPath: root)) ?? []
-            return [root] + names.map { PathText.appending($0, to: root) }
+        let linked = roots.flatMap(Self.folders(in:)).filter { folder in
+            ([folder] + Self.folders(in: folder)).contains {
+                FileManager.default.fileExists(atPath: PathText.appending(AutomationSkillFile.fileName, to: $0))
+            }
         }
         let home = PathKey.real(home)
-        return found.map(PathKey.real(_:)).filter { HeadlessAgentRuns.isFolder($0) && !PathKey.isWithin(home, $0) }
+        return (roots + linked).map(PathKey.real(_:))
+            .filter { HeadlessAgentRuns.isFolder($0) && !PathKey.isWithin(home, $0) }
+    }
+
+    private static func folders(in folder: String) -> [String] {
+        ((try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? []).map {
+            PathText.appending($0, to: folder)
+        }
     }
 }

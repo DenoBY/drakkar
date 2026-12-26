@@ -34,22 +34,27 @@ extension CodexFolders {
         guard let file = rollout(ofSession: id),
             var rest = try? Data(contentsOf: file, options: .mappedIfSafe)[...]
         else { return nil }
+        func profile(_ settings: JSONValue?) -> String? {
+            settings?["active_permission_profile"]?["id"]?.stringValue
+        }
+        var lastTurn: JSONValue?
         while !rest.isEmpty {
             let start = rest.lastIndex(of: UInt8(ascii: "\n")).map { $0 + 1 } ?? rest.startIndex
-            if let settings = Self.settings(in: rest[start...]) {
-                return settings["active_permission_profile"]?["id"]?.stringValue
+            if let item = Self.settingsItem(in: rest[start...]), let payload = item["payload"] {
+                // As Codex picks them: a running turn may write down permissions already changed.
+                if payload["thread_id"]?.stringValue == id { return profile(payload["thread_settings"]) }
+                if lastTurn == nil, item["type"]?.stringValue == "turn_context" { lastTurn = payload }
             }
             rest = rest[..<start].dropLast()
         }
-        return nil
+        return profile(lastTurn)
     }
 
-    private static func settings(in line: Data) -> JSONValue? {
+    private static func settingsItem(in line: Data) -> JSONValue? {
         let beginning = line.prefix(lineKindLimit).lossyUTF8
-        guard beginning.contains(#""turn_context""#) || beginning.contains(#""thread_settings_applied""#),
-            let item = try? JSONDecoder().decode(JSONValue.self, from: line)
+        guard beginning.contains(#""turn_context""#) || beginning.contains(#""thread_settings_applied""#)
         else { return nil }
-        return item["type"]?.stringValue == "turn_context" ? item["payload"] : item["payload"]?["thread_settings"]
+        return try? JSONDecoder().decode(JSONValue.self, from: line)
     }
 
     private static func newest(_ suffix: String, in folder: URL, depth: Int) -> URL? {

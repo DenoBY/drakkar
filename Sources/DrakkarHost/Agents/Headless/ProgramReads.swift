@@ -23,18 +23,27 @@ enum ProgramReads {
 
     static func gitFolders(ofProject project: String) -> [String] {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: project)) ?? []
-        return ([project] + names.map { PathText.appending($0, to: project) }).flatMap(gitFolders(ofRepository:))
+        return ([project] + names.map { PathText.appending($0, to: project) }).compactMap(gitFolder(ofWorktree:))
     }
 
-    private static func gitFolders(ofRepository project: String) -> [String] {
-        let file = URL(filePath: PathText.appending(".git", to: project), directoryHint: .notDirectory)
-        guard let text = try? String(contentsOf: file, encoding: .utf8), let written = GitParser.gitdir(text) else {
-            return []
-        }
-        let folder = PathKey.real(resolved(written, from: project))
-        let common = try? String(contentsOfFile: PathText.appending("commondir", to: folder), encoding: .utf8)
-        return [folder]
-            + (common.map { [PathKey.real(resolved($0.trimming(.whitespacesAndNewlines), from: folder))] } ?? [])
+    /// Whatever a project's files say, only a repository that itself names this folder as its worktree is opened:
+    /// `gitdir: ~/.ssh` in a `.git` file, or a link to another worktree, would open what is not the project's.
+    private static func gitFolder(ofWorktree worktree: String) -> String? {
+        guard PathKey.real(worktree) == worktree, let written = line(of: ".git", in: worktree),
+            let named = GitParser.gitdir(written)
+        else { return nil }
+        let folder = PathKey.real(resolved(named, from: worktree))
+        let worktrees = PathText.parent(of: folder)
+        guard PathText.lastPart(of: worktrees) == "worktrees",
+            let back = line(of: "gitdir", in: folder).map({ resolved($0, from: folder) }),
+            PathText.lastPart(of: back) == ".git", PathKey.real(PathText.parent(of: back)) == worktree
+        else { return nil }
+        return PathText.parent(of: worktrees)
+    }
+
+    private static func line(of file: String, in folder: String) -> String? {
+        (try? String(contentsOfFile: PathText.appending(file, to: folder), encoding: .utf8))?
+            .trimming(.whitespacesAndNewlines)
     }
 
     private static func resolved(_ path: String, from folder: String) -> String {

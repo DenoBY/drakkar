@@ -5,7 +5,10 @@ package struct CodexRunFrame: Sendable, Hashable {
     private static let hooks = "hooks"
     #if canImport(Darwin)
         /// Codex opens them to every command of a profile with `:minimal`, for writing too (`seatbelt_scratch.rs`).
-        private static let sharedTemporary = ["/private/tmp", "/private/var/tmp"]  // swiftlint:disable:this path_private - real paths
+        private static let sharedTemporary = [
+            // swiftlint:disable:next path_private - the sandbox takes real paths
+            "/private/tmp", "/private/var/tmp",
+        ]
     #else
         private static let sharedTemporary: [String] = []
     #endif
@@ -44,7 +47,6 @@ package struct CodexRunFrame: Sendable, Hashable {
         access + CodexConfig.option("approval_policy", CodexConfig.text("on-request"))
             // Codex may let a subagent of its own answer otherwise.
             + CodexConfig.option("approvals_reviewer", CodexConfig.text("user"))
-            + Self.commands(without: hiddenVariables)
     }
 
     package var options: [String] {
@@ -68,7 +70,7 @@ package struct CodexRunFrame: Sendable, Hashable {
             + CodexConfig.option("default_permissions", CodexConfig.text(Self.profile))
     }
 
-    private static func commands(without hiddenVariables: [String]) -> [String] {
+    static func commands(without hiddenVariables: [String]) -> [String] {
         CodexConfig.option(
             "shell_environment_policy",
             "{exclude=\(CodexConfig.list(hiddenVariables.sorted()))}"
