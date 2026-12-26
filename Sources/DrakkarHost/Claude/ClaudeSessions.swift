@@ -822,8 +822,8 @@ package actor ClaudeSessions: SessionStore {
         }
     }
 
-    package nonisolated func title(ofSession sessionID: String, in directory: URL) async -> SessionTitle? {
-        await Self.title(ofSession: sessionID, in: directory, projects: home.projects)
+    package nonisolated func title(of session: AgentSession, in directory: URL) async -> SessionTitle? {
+        await Self.title(ofSession: session.id, in: directory, projects: home.projects)
     }
 
     /// Reads the title of the session from `<id>.jsonl` in the folder of `directory`, else in any folder of `projects`.

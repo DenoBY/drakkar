@@ -1,0 +1,217 @@
+import DrakkarHostDarwin
+import DrakkarModel
+import DrakkarProtocol
+import DrakkarTestSupport
+import Foundation
+import Synchronization
+import Testing
+
+@testable import DrakkarHost
+@testable import DrakkarServices
+
+/// Codex's sessions through a short server of `Scripts/fake-codex.sh`, whose conversations are files.
+@Suite("Codex's sessions")
+struct CodexSessionsTests {
+    @Test("Sessions of the project's folders and of its workspaces are listed, newest first, empty ones left out")
+    func list() async throws {
+        let fixture = try Fixture()
+        try fixture.add("a", in: fixture.project, updated: 10)
+        try fixture.add("b", in: fixture.workspaces.appending(path: "ws-1"), updated: 20)
+        try fixture.add("c", in: fixture.folder.url.appending(path: "other"), updated: 30)
+        try fixture.add("d", in: fixture.project, updated: 40, prompt: "")
+        let listed = await fixture.sessions.sessions(
+            in: SessionScope(directories: [fixture.project], workspacesFolders: [fixture.workspaces])
+        )
+        #expect(listed.map(\.id) == [Fixture.id("b"), Fixture.id("a")])
+        #expect(listed.allSatisfy { $0.agent == .codex })
+    }
+
+    @Test("Questions asked together share one server, which goes once nobody asks")
+    func oneServer() async throws {
+        let fixture = try Fixture(idle: .milliseconds(200))
+        try fixture.add("a", in: fixture.project, updated: 10)
+        let scope = SessionScope(directories: [fixture.project])
+        async let listed = fixture.sessions.sessions(in: scope)
+        async let title = fixture.sessions.title(
+            of: AgentSession(agent: .codex, id: Fixture.id("a")),
+            in: fixture.project
+        )
+        async let projects = fixture.sessions.projects(worktreesRoot: nil)
+        #expect(await listed.count == 1)
+        #expect(await title?.text == "Prompt a")
+        #expect(await projects.map(\.sessions) == [1])
+        #expect(fixture.runner.starts.withLock { $0 } == 1)
+        #expect(await eventually { fixture.runner.ends.withLock { $0 } == 1 })
+        _ = await fixture.sessions.sessions(in: scope)
+        #expect(fixture.runner.starts.withLock { $0 } == 2)
+    }
+
+    @Test("A list longer than a page is read whole")
+    func pages() async throws {
+        let fixture = try Fixture()
+        for index in 0..<120 { try fixture.add(String(format: "%03x", index), in: fixture.project, updated: index) }
+        #expect(await fixture.sessions.sessions(in: SessionScope(directories: [fixture.project])).count == 120)
+    }
+
+    @Test("A renamed session is listed under its name")
+    func rename() async throws {
+        let fixture = try Fixture()
+        try fixture.add("a", in: fixture.project, updated: 10)
+        let scope = SessionScope(directories: [fixture.project])
+        let session = try #require(await fixture.sessions.sessions(in: scope).first)
+        try await fixture.sessions.rename(session, to: " Cart totals ")
+        #expect(await fixture.sessions.sessions(in: scope).first?.title == "Cart totals")
+        await #expect(throws: SessionStoreError.emptyTitle) { try await fixture.sessions.rename(session, to: " ") }
+    }
+
+    @Test("A session on the screen follows what its conversation gains")
+    func follow() async throws {
+        let fixture = try Fixture()
+        let file = try fixture.add("a", in: fixture.project, updated: 10)
+        var transcript = fixture.sessions.followTranscript(at: file, of: .codex).makeAsyncIterator()
+        #expect(try await transcript.next()?.count == 1)
+        try fixture.add("a", in: fixture.project, updated: 20, answer: "Done.")
+        #expect(try await transcript.next()?.last == .answer(markdown: "Done."))
+    }
+
+    @Test("The list follows new sessions")
+    func updates() async throws {
+        let fixture = try Fixture()
+        try fixture.add("a", in: fixture.project, updated: 10)
+        var lists = fixture.sessions.sessionUpdates(in: SessionScope(directories: [fixture.project])).makeAsyncIterator()
+        #expect(await lists.next()?.count == 1)
+        try fixture.add("b", in: fixture.project, updated: 20)
+        #expect(await lists.next()?.count == 2)
+    }
+
+    @Test("Folders are counted without workspaces and folders that are gone")
+    func projects() async throws {
+        let fixture = try Fixture()
+        try fixture.add("a", in: fixture.project, updated: 10)
+        try fixture.add("b", in: fixture.project, updated: 20)
+        try fixture.add("c", in: fixture.workspaces.appending(path: "ws-1"), updated: 30)
+        try fixture.add("d", in: fixture.folder.url.appending(path: "gone"), updated: 40, makesFolder: false)
+        let projects = await fixture.sessions.projects(worktreesRoot: fixture.workspaces)
+        #expect(projects.map { $0.folder.lastPathComponent } == ["shop"])
+        #expect(projects.map(\.sessions) == [2])
+        #expect(projects.first?.lastActivity == Date(timeIntervalSince1970: 20))
+    }
+
+    @Test("Without Codex there are no sessions, and one that is opened says why")
+    func noProgram() async throws {
+        let fixture = try Fixture(hasProgram: false)
+        let file = try fixture.add("a", in: fixture.project, updated: 10)
+        #expect(await fixture.sessions.sessions(in: SessionScope(directories: [fixture.project])).isEmpty)
+        await #expect(throws: SessionStoreError.self) { try await fixture.sessions.transcript(at: file, of: .codex) }
+        #expect(fixture.runner.starts.withLock { $0 } == 0)
+    }
+
+    @Test("While Codex does not answer, the last list stands")
+    func failing() async throws {
+        let fixture = try Fixture(idle: .milliseconds(1))
+        try fixture.add("a", in: fixture.project, updated: 10)
+        let scope = SessionScope(directories: [fixture.project])
+        #expect(await fixture.sessions.sessions(in: scope).count == 1)
+        #expect(await eventually { fixture.runner.ends.withLock { $0 } == 1 })
+        fixture.runner.isBroken.withLock { $0 = true }
+        #expect(await fixture.sessions.sessions(in: scope).count == 1)
+    }
+}
+
+private struct Fixture {
+    let folder: TempFolder
+    let sessions: CodexSessions
+    let runner = CountingStreams()
+    let project: URL
+    let workspaces: URL
+
+    init(idle: Duration = .seconds(5), hasProgram: Bool = true) throws {
+        let folder = try TempFolder()
+        self.folder = folder
+        project = folder.url.appending(path: "shop", directoryHint: .isDirectory)
+        workspaces = folder.url.appending(path: "copies", directoryHint: .isDirectory)
+        let home = folder.url.appending(path: "codex", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        let environment = ProcessInfo.processInfo.environment.merging(["CODEX_HOME": PathKey.plain(home)]) { $1 }
+        let program = CodexProgram(
+            executable: URL(filePath: #filePath, directoryHint: .notDirectory)
+                .appending(path: "../../../../Scripts/fake-codex.sh").standardizedFileURL,
+            environment: environment
+        )
+        sessions = CodexSessions(
+            folders: CodexFolders(root: home),
+            threads: CodexThreads(
+                server: CodexShortServer(
+                    program: { hasProgram ? program : nil },
+                    processes: runner,
+                    limits: CodexShortServer.Limits(idle: idle)
+                ),
+                log: nil
+            ),
+            watcher: FSEventsWatcher(),
+            follower: WatchedFileFollower(watcher: FSEventsWatcher())
+        )
+    }
+
+    static func id(_ name: String) -> String {
+        "019b57a8-3c1d-7f02-9c55-" + String(repeating: "0", count: 12 - name.count) + name
+    }
+
+    /// Writes a conversation the way the stand-in keeps one: the whole thread on a line, the last line counts.
+    @discardableResult
+    func add(
+        _ name: String,
+        in cwd: URL,
+        updated: Int,
+        prompt: String? = nil,
+        answer: String? = nil,
+        makesFolder: Bool = true
+    ) throws -> URL {
+        if makesFolder { try FileManager.default.createDirectory(at: cwd, withIntermediateDirectories: true) }
+        let id = Self.id(name)
+        let path = "codex/sessions/2026/12/26/rollout-2026-12-26T09-00-00-\(id).jsonl"
+        let file = folder.url.appending(path: path, directoryHint: .notDirectory)
+        var items: [JSONValue] = [
+            [
+                "type": "userMessage", "id": "1",
+                "content": [["type": "text", "text": .string(prompt ?? "Prompt \(name)")]],
+            ]
+        ]
+        if let answer { items.append(["type": "agentMessage", "id": "2", "text": .string(answer)]) }
+        let thread: JSONValue = [
+            "id": .string(id), "cwd": .string(PathKey.plain(cwd)), "preview": .string(prompt ?? "Prompt \(name)"),
+            "name": .null, "ephemeral": false, "parentThreadId": .null, "source": "cli", "gitInfo": .null,
+            "createdAt": 1, "updatedAt": .number(Double(updated)), "path": .string(PathKey.plain(file)),
+            "turns": [["id": "t", "status": "completed", "items": .array(items)]],
+        ]
+        let old = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
+        try folder.write(old + JSONEncoder().encode(thread).lossyUTF8 + "\n", to: path)
+        return file
+    }
+}
+
+private final class CountingStreams: ProcessRunner {
+    let starts = Mutex(0)
+    let ends = Mutex(0)
+    let isBroken = Mutex(false)
+    private let system = SystemProcessRunner()
+
+    func run(_ request: ProcessRequest) async throws -> ProcessResult { try await system.run(request) }
+
+    func stream(_ request: ProcessRequest) -> AsyncThrowingStream<ProcessEvent, any Error> {
+        starts.withLock { $0 += 1 }
+        if isBroken.withLock({ $0 }) { return AsyncThrowingStream { $0.finish() } }
+        let events = system.stream(request)
+        return AsyncThrowingStream { continuation in
+            Task {
+                do {
+                    for try await event in events { continuation.yield(event) }
+                    ends.withLock { $0 += 1 }
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+        }
+    }
+}

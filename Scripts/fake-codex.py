@@ -1,9 +1,11 @@
 """The program behind fake-codex.sh, which describes what it does. Python 3.9, standard library only."""
 import base64
 import collections
+import glob
 import hashlib
 import json
 import os
+import pwd
 import queue
 import re
 import shlex
@@ -271,6 +273,7 @@ class Server:
         self.model = settings.get("model", "gpt-6-luna")
         self.effort = settings.get("model_reasoning_effort", "low")
         self.home = os.environ.get("CODEX_HOME") or os.path.expanduser("~/.codex")
+        self.keeps = self.home != os.path.join(pwd.getpwuid(os.getuid()).pw_dir, ".codex")
         self.lock = threading.RLock()
         self.clients = []
         self.threads = collections.OrderedDict()
@@ -319,10 +322,25 @@ class Server:
         if method == "thread/loaded/list":
             return {"data": list(self.threads), "nextCursor": None}
         if method == "thread/read":
-            thread = self.threads.get(params.get("threadId"))
+            thread = self.threads.get(params.get("threadId")) or self.kept(params.get("threadId"))
             if thread is None:
                 raise Refused(-32600, "thread not loaded: %s" % params.get("threadId"))
-            return {"thread": thread}
+            return {"thread": thread if params.get("includeTurns") else dict(thread, turns=[])}
+        if method == "thread/list":
+            kept = [dict(self.last_line(path), turns=[], status={"type": "notLoaded"}) for path in self.files()]
+            kinds = params.get("sourceKinds") or ["cli", "vscode"]
+            kept = sorted((thread for thread in kept if thread["source"] in kinds),
+                          key=lambda thread: -thread["updatedAt"])
+            start = int(params.get("cursor") or 0)
+            end = start + (params.get("limit") or 25)
+            return {"data": kept[start:end], "nextCursor": str(end) if end < len(kept) else None}
+        if method == "thread/name/set":
+            thread = self.threads.get(params["threadId"]) or self.kept(params["threadId"])
+            if thread is None:
+                raise Refused(-32600, "thread not found: %s" % params["threadId"])
+            thread["name"] = params["name"]
+            self.keep(thread)
+            return {}
         if method == "skills/extraRoots/set":
             self.extra_roots = list(params.get("extraRoots") or [])
             return {}
@@ -349,6 +367,28 @@ class Server:
             return {"id": str(uuid.uuid4())}
         raise Refused(-32601, "Method not found: %s" % method)
 
+    def files(self):
+        return glob.glob(os.path.join(self.home, "sessions", "*", "*", "*", "rollout-*.jsonl"))
+
+    @staticmethod
+    def last_line(path):
+        with open(path, encoding="utf-8") as file:
+            return json.loads(file.read().splitlines()[-1])
+
+    def kept(self, identifier):
+        for path in self.files():
+            if path.endswith("-%s.jsonl" % identifier):
+                return self.last_line(path)
+        return None
+
+    def keep(self, thread):
+        """Writes the conversation as it is now; never into the user's own folder."""
+        if not self.keeps or thread["ephemeral"] or not thread.get("preview"):
+            return
+        os.makedirs(os.path.dirname(thread["path"]), exist_ok=True)
+        with open(thread["path"], "a", encoding="utf-8") as file:
+            file.write(compact(thread) + "\n")
+
     def broadcast(self, method, params, **fields):
         message = dict({"method": method, "params": params}, **fields)
         if "id" not in message:
@@ -373,10 +413,17 @@ class Server:
 
 
     def new_thread(self, cwd, identifier=None, **fields):
+        kept = self.kept(identifier) if identifier else None
         identifier = identifier or str(uuid.uuid4())
+        now = time.time()
+        path = time.strftime("sessions/%Y/%m/%d/rollout-%Y-%m-%dT%H-%M-%S-", time.localtime(now)) + identifier
         thread = {"id": identifier, "sessionId": identifier, "forkedFromId": None, "parentThreadId": None,
                   "ephemeral": False, "model": self.model, "reasoningEffort": self.effort,
-                  "status": {"type": "idle"}, "cwd": cwd, "threadSource": "user", "turns": []}
+                  "status": {"type": "idle"}, "cwd": cwd, "threadSource": "user", "turns": [],
+                  "preview": "", "name": None, "source": "cli", "gitInfo": None, "createdAt": int(now),
+                  "updatedAt": int(now), "path": os.path.join(self.home, path + ".jsonl")}
+        if kept:
+            thread.update(kept, status={"type": "idle"})
         thread.update(fields)
         if not thread["ephemeral"]:
             with self.lock:
@@ -561,7 +608,22 @@ class Session:
         return refusal, specific.get("additionalContext"), decision.get("behavior") == "allow"
 
     def transcript(self, thread):
-        return "%s/sessions/rollout-%s.jsonl" % (self.server.home, thread["id"])
+        return thread["path"]
+
+    def note(self, item, **fields):
+        """Adds an item to the running turn of the conversation, as thread/read tells it."""
+        now = int(time.time() * 1000)
+        with self.server.lock:
+            turn = self.thread["turns"][-1]
+            turn["items"].append(dict({"type": item, "id": "item-%s" % uuid.uuid4(), "startedAtMs": now,
+                                       "completedAtMs": now}, **fields))
+
+    def end_turn(self, status, error=None):
+        with self.server.lock:
+            now = int(time.time())
+            self.thread["turns"][-1].update(status=status, completedAt=now, error=error and {"message": error})
+            self.thread["updatedAt"] = now
+            self.server.keep(self.thread)
 
 
     def serve(self):
@@ -621,6 +683,11 @@ class Session:
             self.print("Prompt refused: %s\n" % prompt.refusal)
             self.server.set_status(self.thread, "idle")
             return
+        with self.server.lock:
+            self.thread["preview"] = self.thread["preview"] or text
+            self.thread["turns"].append({"id": self.turn, "status": "inProgress", "items": [], "itemsView": "full",
+                                         "error": None, "startedAt": int(time.time()), "completedAt": None})
+        self.note("userMessage", content=[{"type": "text", "text": text, "text_elements": []}])
         self.title()
         if text == "work":
             self.print("Working.\n")
@@ -655,15 +722,18 @@ class Session:
         is_again = False
         while True:
             self.print(text + "\n")
+            self.note("agentMessage", text=text, phase="final_answer")
             reason = self.hook("Stop", stop_hook_active=is_again, last_assistant_message=text).refusal
             if not reason:
                 break
             text, is_again = "Fake codex: " + reason, True
+        self.end_turn("completed")
         self.server.set_status(self.thread, "idle")
 
     def fail(self, error):
         self.hook("PostModelRequest", kind="sampling", request_id=str(uuid.uuid4()), attempt_number=1,
                   thread_id=self.thread["id"], status="failed", error=error, token_usage=None, response_id=None)
+        self.end_turn("failed", error)
         self.server.set_status(self.thread, "systemError")
         self.print("Failed.\n")
 
@@ -671,6 +741,8 @@ class Session:
         self.hook("Interrupt")
         if self.child:
             self.end_child()
+        if self.thread["turns"]:
+            self.end_turn("interrupted")
         self.server.set_status(self.thread, "idle")
         self.print("Interrupted.\n")
 
@@ -701,6 +773,10 @@ class Session:
             self.server.set_status(thread, "active")
         self.hook("PostToolUse", ("Bash",), child, tool_name="Bash", tool_input=given, tool_response="",
                   tool_use_id=use)
+        if not child:
+            self.note("commandExecution", command="/bin/zsh -lc " + shlex.quote(command), cwd=self.cwd,
+                      status="completed", aggregatedOutput="", exitCode=0,
+                      commandActions=[{"type": "unknown", "command": command}])
         return None
 
     def ask(self, command, thread, use):

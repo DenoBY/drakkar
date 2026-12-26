@@ -31,7 +31,8 @@
                 folders: CodexFolders(root: support.url),
                 sockets: sockets,
                 dialer: NoCodexServer(),
-                processes: self
+                processes: self,
+                program: { nil }
             )
         }
 

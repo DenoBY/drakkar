@@ -86,8 +86,8 @@ struct SessionsService: CallService {
         switch request {
         case .hasTranscript(let sessionID):
             .value(await sessions.hasTranscript(ofSession: sessionID))
-        case .title(let sessionID, let directory):
-            .value(await sessions.title(ofSession: sessionID, in: directory))
+        case .title(let session, let directory):
+            .value(await sessions.title(of: session, in: directory))
         case .projects(let worktreesRoot):
             .streamed(await projects(worktreesRoot))
         default:

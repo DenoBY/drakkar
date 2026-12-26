@@ -984,9 +984,9 @@ final class FakeSessions: SessionStore, Sendable {
     /// The sessions whose titles were read, in order.
     let titleReads = Mutex<[String]>([])
 
-    func title(ofSession sessionID: String, in directory: URL) async -> SessionTitle? {
-        titleReads.withLock { $0.append(sessionID) }
-        return titles.withLock { $0[sessionID] }
+    func title(of session: AgentSession, in directory: URL) async -> SessionTitle? {
+        titleReads.withLock { $0.append(session.id) }
+        return titles.withLock { $0[session.id] }
     }
 }
 

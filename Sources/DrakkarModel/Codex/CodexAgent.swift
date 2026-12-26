@@ -81,6 +81,10 @@ package struct CodexAgent: AgentDefinition {
     /// The words after `codex` of the tab script: the options of the tab's server, `--`, and the window's own.
     ///
     /// Codex refuses permissions on the command line of a resumed session, so they go to the server.
+    package func toolTitle(_ tool: String) -> String {
+        CodexTools.title(tool) ?? MCPToolName(tool)?.title ?? tool
+    }
+
     package func command(for request: AgentCommandRequest) throws(AgentLaunchError) -> AgentCommand {
         guard let files = request.files.read(as: CodexLaunchFiles.self) else { throw .filesMissing }
         let server: [String]

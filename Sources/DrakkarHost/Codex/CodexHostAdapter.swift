@@ -14,6 +14,7 @@ package struct CodexHostAdapter: HostAgentAdapter {
     private let sockets: CodexSockets
     private let dialer: any CodexServerDialing
     private let processes: any ProcessRunner
+    private let program: @Sendable () async -> CodexProgram?
     private let log: DrakkarLog?
     private let told = CodexTold()
 
@@ -22,12 +23,14 @@ package struct CodexHostAdapter: HostAgentAdapter {
         sockets: CodexSockets,
         dialer: any CodexServerDialing,
         processes: any ProcessRunner,
+        program: @escaping @Sendable () async -> CodexProgram?,
         log: DrakkarLog? = nil
     ) {
         self.folders = folders
         self.sockets = sockets
         self.dialer = dialer
         self.processes = processes
+        self.program = program
         self.log = log
     }
 
@@ -39,7 +42,17 @@ package struct CodexHostAdapter: HostAgentAdapter {
     package func copyProbe(on platform: any HostPlatform) -> any AgentCopyProbe { NoCodexCopies() }
 
     package func sessions(on machine: AgentSessionsMachine) -> AgentSessions {
-        AgentSessions(store: CodexSessions(folders: folders), projects: { _ in [] }, mover: NoCodexSessionsToMove())
+        let store = CodexSessions(
+            folders: folders,
+            threads: CodexThreads(server: CodexShortServer(program: program, processes: processes), log: log),
+            watcher: machine.platform.watcher,
+            follower: machine.platform.follower
+        )
+        return AgentSessions(
+            store: store,
+            projects: { await store.projects(worktreesRoot: $0) },
+            mover: NoCodexSessionsToMove()
+        )
     }
 
     package func liveSource(over sessions: AgentSessions) -> AsyncStream<AgentLiveNews>? { nil }

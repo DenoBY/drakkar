@@ -23,7 +23,9 @@ struct ClaudeParts: AgentParts {
         shellClaude = environment.standIns[.claude]
     }
 
-    var hostAdapter: any HostAgentAdapter { ClaudeHostAdapter(folders: folders) }
+    func hostAdapter(path: @escaping AgentPathReading, proxy: @escaping AgentProxyReading) -> any HostAgentAdapter {
+        ClaudeHostAdapter(folders: folders)
+    }
 
     func headlessRunner(_ processes: any ProcessRunner, proxy: @escaping AgentProxyReading)
         -> (any AgentHeadlessRunning)?
@@ -104,12 +106,16 @@ struct ClaudeParts: AgentParts {
 }
 
 struct ClaudeBackgroundParts: BackgroundAgentParts {
-    let hostAdapter: any HostAgentAdapter
+    private let adapter: any HostAgentAdapter
     private let headless: HeadlessClaude
 
     init(environment: [String: String]) {
-        hostAdapter = ClaudeHostAdapter(folders: ClaudeFolders(environment: environment, home: NSHomeDirectory()))
+        adapter = ClaudeHostAdapter(folders: ClaudeFolders(environment: environment, home: NSHomeDirectory()))
         headless = .background(environment: environment)
+    }
+
+    func hostAdapter(path: @escaping AgentPathReading, proxy: @escaping AgentProxyReading) -> any HostAgentAdapter {
+        adapter
     }
 
     func headlessRunner(_ processes: any ProcessRunner, proxy: @escaping AgentProxyReading)

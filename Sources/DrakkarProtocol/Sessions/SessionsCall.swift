@@ -33,7 +33,7 @@ package enum SessionsCall: Codable, Hashable, Sendable {
     /// Whether the transcript of a session is anywhere among the agent's sessions.
     case hasTranscript(sessionID: String)
     /// What a live session is called, from its transcript, looked for first in the folder it started in.
-    case title(sessionID: String, directory: URL)
+    case title(session: AgentSession, directory: URL)
     /// Writes what the host keeps of the sessions between runs now.
     case saveIndex
     /// The folders the agent has worked in that still exist, most recently active first, on a stream; none under

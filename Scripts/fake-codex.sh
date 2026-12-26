@@ -1,12 +1,15 @@
 #!/bin/sh
 # Stands in for OpenAI's codex 0.180.0 in the end-to-end scenarios (Scripts/scenarios.sh): the app-server and
-# the window Drakkar runs beside it, with codex's hooks, socket messages and exit behaviour. No network, nothing
-# kept on disk. The program is fake-codex.py; the shapes are copied from a real 0.180.0.
+# the window Drakkar runs beside it, with codex's hooks, socket messages and exit behaviour. No network. The program is fake-codex.py; the shapes are copied from a real 0.180.0.
 #
 # `--version` prints FAKE_CODEX_VERSION, by default 0.180.0; a set but empty one prints nothing and fails.
 #
 # `[-c k=v]... app-server` speaks JSON-RPC on stdin and stdout, one message a line, until stdin ends:
 # `initialize`, `hooks/list` with codex's own hashes, and the other requests below.
+#
+# Conversations with a prompt are kept in `sessions/` of CODEX_HOME, else `$HOME/.codex`, never in the user's own
+# folder: `rollout-<time>-<id>.jsonl`, each line the whole thread as thread/read tells it, the last one counts.
+# thread/list, thread/read and thread/name/set work on them.
 #
 # `[-c k=v]... app-server --listen unix://<path>` speaks the same over WebSocket to any number of clients:
 # thread/loaded/list, thread/read, skills/extraRoots/set, hooks/list, account/rateLimits/read. An unknown method

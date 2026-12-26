@@ -497,14 +497,16 @@ private final class SessionListCanvas: NSView, NSTextFieldDelegate, NSViewToolTi
         branchRect.origin.x += markWidth + Dims.markGap
         branchRect.size.width -= markWidth + Dims.markGap
         drawMarked(row.branch, font: Dims.branchFont, color: meta, in: branchRect)
-        drawCentered(
-            NSAttributedString(
-                string: "\(row.summary.messageCount) messages",
-                attributes: [.font: DesignTokens.Text.monoSmall.nsFont, .foregroundColor: meta.nsColor]
-            ),
-            in: columns.messages,
-            alignment: .right
-        )
+        if let messages = row.summary.messageCount {
+            drawCentered(
+                NSAttributedString(
+                    string: "\(messages) messages",
+                    attributes: [.font: DesignTokens.Text.monoSmall.nsFont, .foregroundColor: meta.nsColor]
+                ),
+                in: columns.messages,
+                alignment: .right
+            )
+        }
         if let machine = actions.machine(row), !machine.health.isReachable {
             drawCentered(
                 NSAttributedString(

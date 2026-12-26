@@ -28,7 +28,8 @@ package struct SessionSummary: Codable, Sendable, Hashable, Identifiable {
     package var titleSource: TitleSource
     /// Git branch of the last record.
     package var branch: String?
-    package var messageCount: Int
+    /// `nil` when the agent does not tell it.
+    package var messageCount: Int?
     package var startedAt: Date?
     package var updatedAt: Date
     /// True for a session a tool started without a terminal, through the agent's SDK or print mode.
@@ -43,7 +44,7 @@ package struct SessionSummary: Codable, Sendable, Hashable, Identifiable {
         title: String,
         titleSource: TitleSource,
         branch: String?,
-        messageCount: Int,
+        messageCount: Int?,
         startedAt: Date?,
         updatedAt: Date,
         isHeadless: Bool,

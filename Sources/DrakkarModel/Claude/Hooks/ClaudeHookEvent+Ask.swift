@@ -9,7 +9,7 @@ extension ClaudeHookEvent {
     package var ask: AgentAsk.Draft? {
         guard let tool = toolName, !tool.isEmpty else { return nil }
         return Self.ask(tool, toolInput ?? ToolInput())
-            ?? AgentAsk.Draft(verb: .use, subject: .text(Self.toolTitle(tool)))
+            ?? AgentAsk.Draft(verb: .use, subject: .text(ClaudeAgent().toolTitle(tool)))
     }
 
     /// Tools that ask about one file, by name.
@@ -42,18 +42,6 @@ extension ClaudeHookEvent {
         default:
             return nil
         }
-    }
-
-    /// `drakkar › create_workspaces` for an MCP tool's `mcp__drakkar__create_workspaces`; other tools by
-    /// name.
-    static func toolTitle(_ tool: String) -> String {
-        let prefix = "mcp__"
-        guard tool.hasPrefix(prefix), let split = tool.dropFirst(prefix.count).firstRange(of: "__") else {
-            return tool
-        }
-        let name = tool[split.upperBound...]
-        let server = tool[tool.index(tool.startIndex, offsetBy: prefix.count)..<split.lowerBound]
-        return server.isEmpty || name.isEmpty ? tool : "\(server) › \(name)"
     }
 }
 

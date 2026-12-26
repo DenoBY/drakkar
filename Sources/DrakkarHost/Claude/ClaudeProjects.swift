@@ -20,8 +20,6 @@ import DrakkarModel
 package struct ClaudeProjects: Sendable {
     /// Transcripts tried per folder when the newest ones have no working directory yet.
     static let attempts = 3
-    /// Workspaces of a project, Drakkar's or Claude Code's own, are not projects to open.
-    private static let worktreeMarkers = ["/.worktrees/", "/.claude/worktrees/"]
 
     private let home: ClaudeFolders
 
@@ -43,12 +41,12 @@ package struct ClaudeProjects: Sendable {
             // No projects folder yet: Claude Code was never used here.
             return []
         }
-        let root = worktreesRoot.map(Self.spellings(of:)) ?? []
+        let workspaces = WorkspaceFolders(worktreesRoot: worktreesRoot)
         // Two transcript folders can name the same directory (a symlinked path, an old name).
         var found: [String: AgentProject] = [:]
         for name in names where !name.hasPrefix(".") {
             let folder = home.projects.appending(path: name, directoryHint: .isDirectory)
-            guard let project = Self.project(in: folder, worktreesRoot: root) else { continue }
+            guard let project = Self.project(in: folder, outside: workspaces) else { continue }
             let key = PathKey.standard(project.folder)
             if let known = found[key] {
                 found[key] = AgentProject(
@@ -63,7 +61,7 @@ package struct ClaudeProjects: Sendable {
         return found.values.sorted { $0.lastActivity > $1.lastActivity }
     }
 
-    private static func project(in folder: URL, worktreesRoot: [String]) -> AgentProject? {
+    private static func project(in folder: URL, outside workspaces: WorkspaceFolders) -> AgentProject? {
         let transcripts = ClaudeSessions.transcripts(in: folder)
             .filter { !$0.url.lastPathComponent.hasPrefix(".") }
             .sorted { $0.modified > $1.modified }
@@ -71,21 +69,12 @@ package struct ClaudeProjects: Sendable {
         for stamp in transcripts.prefix(attempts) {
             guard let cwd = workingDirectory(of: stamp) else { continue }
             let path = cwd.path(percentEncoded: false)
-            if worktreeMarkers.contains(where: path.contains)
-                || worktreesRoot.contains(where: { PathKey.isStrictlyInside(path, $0) })
-            {
-                return nil
-            }
+            if workspaces.hold(path) { return nil }
             var info = stat()
             guard stat(path, &info) == 0, info.st_mode & S_IFMT == S_IFDIR else { return nil }
             return AgentProject(folder: cwd, sessions: transcripts.count, lastActivity: newest.modified)
         }
         return nil
-    }
-
-    /// The path of `root` as given and resolved.
-    private static func spellings(of root: URL) -> [String] {
-        Array(Set([PathKey.plain(root), PathKey.real(root)]))
     }
 
     private static func workingDirectory(of stamp: ClaudeSessions.FileStamp) -> URL? {

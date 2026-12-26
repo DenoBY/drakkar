@@ -11,6 +11,8 @@ struct CodexParts: AgentParts {
     private let support: AppSupportFolder
     private let home: URL
     private let standIn: URL?
+    private let locator: any AgentLocator
+    private let scenarioHome: [String: String]
 
     init(environment: LaunchEnvironment) {
         folders =
@@ -21,14 +23,26 @@ struct CodexParts: AgentParts {
         sockets = CodexSockets(temporary: FileManager.default.temporaryDirectory, support: support.url)
         home = environment.home
         standIn = environment.standIns[.codex]
+        scenarioHome = environment.homes == nil ? [:] : ["CODEX_HOME": PathKey.plain(folders.root)]
+        locator = Self.locator(standIn: standIn)
     }
 
-    var hostAdapter: any HostAgentAdapter {
-        CodexHostAdapter(
+    func hostAdapter(path: @escaping AgentPathReading, proxy: @escaping AgentProxyReading) -> any HostAgentAdapter {
+        let (locator, scenarioHome) = (locator, scenarioHome)
+        return CodexHostAdapter(
             folders: folders,
             sockets: sockets,
             dialer: UnixSocketDialer(),
             processes: SystemProcessRunner(),
+            program: {
+                // A Codex still being built stays out of the lists of those who are not offered it.
+                guard AgentKind.offered.contains(.codex),
+                    case .found(let program) = await locator.locate(configuredPath: path())
+                else { return nil }
+                let environment = SessionEnvironment.current.merging(await proxy()?.variables ?? [:]) { $1 }
+                    .merging(scenarioHome) { $1 }
+                return CodexProgram(executable: program, environment: environment)
+            },
             log: DrakkarLog(.agents)
         )
     }
@@ -65,7 +79,7 @@ struct CodexParts: AgentParts {
     var oldFlows: (any OldFlows)? { nil }
     var moveAgent: (@Sendable (_ configuredPath: String?, _ proxy: AgentProxy?) -> any MoveAgent)? { nil }
 
-    private var locator: any AgentLocator {
+    private static func locator(standIn: URL?) -> any AgentLocator {
         #if DEBUG
             if let standIn { return HarnessLocator(program: standIn, command: "codex") }
         #endif
