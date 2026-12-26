@@ -83,6 +83,8 @@ package final class SettingsAutomationMachines: AutomationMachinesDelegate, Mach
         _ = machines?.model.servers
         let lacking = machines?.noSandbox ?? []
         if model.noSandbox != lacking { model.noSandbox = lacking }
+        let forbidding = machines?.noUserNamespaces ?? []
+        if model.noUserNamespaces != forbidding { model.noUserNamespaces = forbidding }
     }
 
     package func setKey(of connection: String, on machine: String) {

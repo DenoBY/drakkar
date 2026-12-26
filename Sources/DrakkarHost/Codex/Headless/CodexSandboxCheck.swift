@@ -15,7 +15,7 @@ struct CodexSandboxCheck {
     let folder: String
 
     /// An empty `CODEX_HOME` among the run's own `files` keeps the user's settings out, as in a run.
-    func pass(environment: [String: String], files: String, processes: any ProcessRunner)
+    func pass(environment: [String: String], files: String, processes: any ProcessRunner, stop: ProcessStop?)
         async throws(AgentHeadlessRefusal)
     {
         let home = PathText.appending("sandbox", to: files)
@@ -28,6 +28,7 @@ struct CodexSandboxCheck {
             timeout: .seconds(15)
         )
         request.inheritsEnvironment = false
+        request.stop = stop
         let result: ProcessResult
         do {
             result = try await processes.run(request)

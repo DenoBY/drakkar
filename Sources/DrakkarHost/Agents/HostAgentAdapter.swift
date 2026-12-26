@@ -210,10 +210,15 @@ extension HostAgentAdapters {
     nonisolated(nonsending) func startable(for ability: AgentAbility) async -> [AgentKind]? {
         let setUp = agents.all.compactMap { agent in self[agent.kind]?.setup.map { (agent.kind, $0) } }
         guard !setUp.isEmpty else { return nil }
-        var startable: [AgentKind] = []
-        for (kind, setup) in setUp where kind.isAble(to: ability, onServer: true) && setup.program() != nil {
-            if await setup.isSignedIn() != false { startable.append(kind) }
+        let installed = setUp.filter { kind, setup in
+            kind.isAble(to: ability, onServer: true) && setup.program() != nil
         }
-        return startable
+        let signedOut = await withTaskGroup(of: AgentKind?.self) { group in
+            for (kind, setup) in installed {
+                group.addTask { await setup.isSignedIn() == false ? kind : nil }
+            }
+            return await group.reduce(into: Set<AgentKind>()) { if let kind = $1 { $0.insert(kind) } }
+        }
+        return installed.map(\.0).filter { !signedOut.contains($0) }
     }
 }

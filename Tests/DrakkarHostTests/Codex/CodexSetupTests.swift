@@ -131,6 +131,37 @@ struct CodexSetupTests {
         #expect(try await server.setup.signIn.status() == expected)
     }
 
+    @Test("A server starts automations with the agents installed there, but not with one signed out")
+    func startable() async throws {
+        let server = try Server()
+        defer { server.remove() }
+        let host = ServerHostFolders(
+            root: server.root,
+            secrets: server.root.appending(path: "secrets", directoryHint: .isDirectory),
+            home: server.root.path(percentEncoded: false),
+            machine: "m1"
+        )
+        let parts = CodexServerParts(
+            sockets: CodexSockets(temporary: server.root, support: server.root),
+            dialer: NoServer(),
+            commandCheck: { $0 }
+        )
+        let platform = RecordingPlatform()
+        let adapters = HostAgentAdapters([
+            ClaudeHostAdapter.onServer(in: host, platform: platform, hostEnvironment: [:]).adapter,
+            CodexHostAdapter.onServer(in: host, platform: platform, hostEnvironment: [:], parts: parts).adapter,
+        ])
+        #expect(await adapters.startable(for: .automations) == [])
+        try server.put("", in: "signed-in")
+        try server.put(#"{"type":"chatgpt","email":"sam@example.com","planType":"plus"}"#, in: "account")
+        try server.put(#""result":{}"#, in: "limits")
+        #expect(await adapters.startable(for: .automations) == [.codex])
+    }
+
+    private struct NoServer: CodexServerDialing {
+        func connect(to path: String) async throws -> any CodexByteLink { throw CodexWireError.closed }
+    }
+
     @Test("One proxy serves both agents; a tab gets it by its file, not by its environment")
     func proxy() throws {
         let server = try Server()

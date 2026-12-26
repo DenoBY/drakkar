@@ -174,10 +174,11 @@ struct AutomationTools {
                 "\(shown.slug) can't be read: \(shown.brokenReason ?? "its settings are broken"). Ask the user."
             )
         }
-        let choosesAgent = shown == nil || arguments["agent"] != nil
+        let existing = shown?.asked?.automation ?? shown?.automation
+        let choosesAgent = AutomationToolAnswers.choosesAgent(arguments, replacing: existing)
         let automation = try AutomationToolAnswers.settings(
             from: arguments,
-            replacing: shown?.asked?.automation ?? shown?.automation,
+            replacing: existing,
             projectPath: caller.project.map {
                 AutomationToolAnswers.projectPath(of: URL(filePath: $0, directoryHint: .isDirectory))
             },

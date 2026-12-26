@@ -86,7 +86,8 @@ package struct CodexHeadlessRunner: AgentHeadlessRunning, AgentAskRunning {
         )
         var frame = CodexRunFrame.question(about: copy, by: codex, environment: variables)
         frame.hiddenVariables += provider?.hiddenVariables ?? []
-        try await checkSandbox(CodexSandboxCheck(codex: codex, frame: frame, folder: copy), variables, files: files)
+        let sandbox = CodexSandboxCheck(codex: codex, frame: frame, folder: copy)
+        try await checkSandbox(sandbox, variables, files: files, stop: request.stop)
         var process = ProcessRequest(
             executable: codex.program,
             arguments: try CodexHeadlessCommand.arguments(session: request.session, frame: frame, provider: provider),
@@ -157,11 +158,14 @@ package struct CodexHeadlessRunner: AgentHeadlessRunning, AgentAskRunning {
         try await runs.follow(process, reader: reader, emit: emit)
     }
 
-    private func checkSandbox(_ check: CodexSandboxCheck, _ variables: [String: String], files: String)
-        async throws(AgentHeadlessRefusal)
-    {
+    private func checkSandbox(
+        _ check: CodexSandboxCheck,
+        _ variables: [String: String],
+        files: String,
+        stop: ProcessStop? = nil
+    ) async throws(AgentHeadlessRefusal) {
         guard sandboxMayBeForbidden else { return }
-        try await check.pass(environment: variables, files: files, processes: runs.runner)
+        try await check.pass(environment: variables, files: files, processes: runs.runner, stop: stop)
     }
 
     private func provider(of codex: CodexProgram, environment: [String: String], files: String)

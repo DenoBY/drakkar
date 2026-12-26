@@ -36,6 +36,7 @@ package final class AutomationMachines {
     package var moving: [String: String] = [:]
     /// Machines where commands cannot run without a sandbox: `bwrap` missing, or namespaces refused.
     package var noSandbox: Set<String> = []
+    package var noUserNamespaces: Set<String> = []
     /// The SSH connection each automation on a server takes that has no key on that server, by its slug: it is held
     /// there until one is set.
     package var keyless: [String: String] = [:]
@@ -115,11 +116,14 @@ package final class AutomationMachines {
     ///
     /// - Parameters:
     ///   - slug: The automation's row.
+    ///   - agent: The agent of its runs, some of which bring a sandbox of their own.
     ///   - runsCommands: Whether its agent may run commands: one without them runs without a sandbox.
     /// - Returns: The sentence.
-    package func sandboxProblem(of slug: String, runsCommands: Bool) -> String? {
+    package func sandboxProblem(of slug: String, agent: AgentKind, runsCommands: Bool) -> String? {
         let machine = machine(of: slug)
-        guard runsCommands, noSandbox.contains(machine.name) else { return nil }
+        let bringsSandbox = agent.definition?.bringsSandbox == true
+        guard bringsSandbox || runsCommands, (bringsSandbox ? noUserNamespaces : noSandbox).contains(machine.name)
+        else { return nil }
         return "Commands can't run on \(machine.name) without a sandbox."
     }
 

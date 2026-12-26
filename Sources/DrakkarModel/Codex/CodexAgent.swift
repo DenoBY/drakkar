@@ -73,6 +73,7 @@ package struct CodexAgent: AgentDefinition {
         ]
     }
     package var newAutomationModel: String? { nil }
+    package var bringsSandbox: Bool { true }
     package var automationTools: [AutomationToolName] { [.anyCommand, .network, .webSearch, .subagents] }
     package var proxyProbe: AgentProxyProbe {
         AgentProxyProbe(host: "api.openai.com", refusal: .init(maker: maker, program: kind.name))

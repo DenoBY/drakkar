@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 
 @testable import DrakkarModel
@@ -28,5 +29,15 @@ struct AutomationSaveTargetTests {
         )
         let none = #expect(throws: AutomationToolRefusal.self) { try Self.save(nil, startable: []) }
         #expect(none?.message.hasSuffix("Ask the user to set one up in Settings › Machines.") == true)
+    }
+
+    @Test("A save that keeps the agent, named again or not, does not ask whether it can start")
+    func keepsAgent() {
+        var existing = Automation(id: UUID(), name: "Nightly", schedule: .manual)
+        existing.agent = .codex
+        #expect(AutomationToolAnswers.choosesAgent([:], replacing: nil))
+        #expect(!AutomationToolAnswers.choosesAgent(["prompt": "Go on."], replacing: existing))
+        #expect(!AutomationToolAnswers.choosesAgent(["agent": "codex"], replacing: existing))
+        #expect(AutomationToolAnswers.choosesAgent(["agent": "claude"], replacing: existing))
     }
 }

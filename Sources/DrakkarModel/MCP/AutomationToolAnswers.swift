@@ -346,6 +346,12 @@ package enum AutomationToolAnswers {
         return automation
     }
 
+    /// A save that repeats the agent it has changes the rest even while that agent can't start.
+    package static func choosesAgent(_ arguments: [String: JSONValue], replacing existing: Automation?) -> Bool {
+        guard let existing else { return true }
+        return arguments["agent"].map { $0.stringValue != existing.agent.rawValue } ?? false
+    }
+
     /// Refuses an agent that runs no automations on the machine or can't start there, and the tools of `names` that are another
     /// agent's own.
     private static func check(_ agent: AgentKind, tools names: [String], for target: AutomationSaveTarget)

@@ -19,8 +19,7 @@ protocol ProjectMachineAgents: MachineAgents {
 extension AppStore: ProjectMachineAgents {
     func agents(onServerOf project: ProjectModel) -> [AgentKind]? {
         guard let (host, _) = project.services.server else { return nil }
-        let offered = AgentKind.offered(for: .servers)
-        return server(host).map { $0.startableAgents.filter(offered.contains) } ?? offered
+        return agentChoices(for: .servers, on: server(host))
     }
 
     func agentChoices(for ability: AgentAbility, on host: HostID?) -> [AgentKind] {
@@ -36,12 +35,10 @@ extension AppStore: ProjectMachineAgents {
         machines.serverName(of: host).flatMap(machines.server(named:))
     }
 
-    /// A server that was given no agents yet, or is gone from the list, tells nothing of them: all are offered.
+    /// A server gone from the list tells nothing of its agents: all are offered.
     private func agentChoices(for ability: AgentAbility, on server: SavedServer?) -> [AgentKind] {
         let able = AgentKind.offered(for: ability, onServer: true)
-        guard let startable = server?.startableAgents, !startable.isEmpty else {
-            return able.leading(with: settings.mainAgent)
-        }
-        return startable.filter(able.contains).leading(with: settings.mainAgent)
+        let there = server.map { $0.startableAgents.filter(able.contains) } ?? able
+        return there.leading(with: settings.mainAgent)
     }
 }
