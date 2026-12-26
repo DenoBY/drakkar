@@ -39,7 +39,8 @@ enum ServerCodexScenario {
         launches: 2,
         needsServer: true,
         serverRunsAgents: true,
-        otherAgents: [.codex]
+        otherAgents: [.codex],
+        timeLimit: .seconds(240)
     ) { s in
         let server = try await s.prepare("Find the run's server") { try ScenarioServer.ofThisRun() }
         s.ui.exposeSwiftUIAccessibility()
@@ -236,15 +237,19 @@ enum ServerCodexScenario {
         let s = run.s
         let automations = s.app.store.automations
         let id = UUID()
-        let slug = try await s.prepare("An automation of Codex on \(server.name) that may run git log alone") {
+        try await s.prepare("An automation of Codex on \(server.name) that may run git log alone") {
             var automation = Automation(id: id, name: "Importer watch", schedule: .manual)
             automation.agent = .codex
             automation.tools = ["bash(git log)"]
             automation.showInInbox = .always
             _ = try await HostAutomations(client: client).create(automation, prompt: "Watch.")
-            await automations.refresh()
-            return try s.found(automations.entries.first { $0.automation?.id == id }?.slug, "its row")
         }
+        var row: String?
+        try await s.step("Look at the automations: the server's is there", within: .seconds(30)) {
+        } expect: {
+            row = try s.found(automations.entries.first { $0.automation?.id == id }?.slug, "its row")
+        }
+        let slug = try s.found(row, "its row")
         let item = try await CodexAutomationsScenario.runs(run, slug: slug)
         try await s.step("Click Continue in terminal: Codex goes on there with its session", within: .seconds(60)) {
             try s.user.press(try run.iconButton("Continue in terminal"))
