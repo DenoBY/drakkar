@@ -369,7 +369,7 @@ package final class WelcomeStore {
                 let panes = tab.content.panes
                 let kind = panes.first?.kind ?? .shell
                 let isMain = PathKey.normalized(workspace.path) == root
-                let fallback = isMain ? kind.rawValue : workspace.path.lastPathComponent
+                let fallback = isMain ? kind.displayName : workspace.path.lastPathComponent
                 let resumes = panes.contains { $0.kind.isAgent && $0.sessionID != nil }
                 return WelcomeTab(
                     name: tab.title ?? fallback,
