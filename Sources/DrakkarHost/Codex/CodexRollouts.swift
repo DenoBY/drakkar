@@ -18,7 +18,8 @@ extension CodexFolders {
         guard let file = rollout(ofSession: id), let transcript = try? TranscriptFile(file) else { return nil }
         var line = Data()
         while line.count < Self.firstLineLimit {
-            guard let piece = try? transcript.read(at: UInt64(line.count), count: Self.pieceBytes), !piece.isEmpty else {
+            guard let piece = try? transcript.read(at: UInt64(line.count), count: Self.pieceBytes), !piece.isEmpty
+            else {
                 return nil
             }
             line.append(piece.prefix { $0 != UInt8(ascii: "\n") })
