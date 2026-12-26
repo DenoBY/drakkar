@@ -158,3 +158,43 @@ struct AskPanelTests {
         #expect(html == "<div class=\"ask-q\"><div class=\"ask-qt\">Why?</div></div>\n")
     }
 }
+
+@MainActor
+@Suite("Ask's agents on screen")
+struct AskAgentsOnScreenTests {
+    private func input(_ agent: AgentKind?) -> AskInputView {
+        let input = AskInputView()
+        input.show(liveCode: nil, hasConversation: false)
+        input.show(agent: agent)
+        input.frame = NSRect(x: 0, y: 0, width: 380, height: input.fittingHeight)
+        input.layoutSubtreeIfNeeded()
+        return input
+    }
+
+    private func pick(in input: AskInputView) -> ChromeButton? {
+        input.subviews.compactMap { $0 as? ChromeButton }.first { !$0.isHidden }
+    }
+
+    @Test("Who answers stands at the right end of the key hints while it can be picked, and nowhere after")
+    func picker() throws {
+        let shown = input(.codex)
+        let button = try #require(pick(in: shown))
+        let hint = try #require(shown.subviews.first { $0 is KeyHintLine })
+        #expect(button.title == "⬡ Codex")
+        #expect(button.frame.maxX == shown.bounds.width - AskMetrics.inputPadding.right)
+        #expect(hint.frame.maxX <= button.frame.minX && abs(hint.frame.midY - button.frame.midY) <= 1)
+        #expect(pick(in: input(nil)) == nil)
+    }
+
+    @Test("A missing program offers the other agent only where one can take the question over")
+    func askInstead() {
+        let box = AskNotFoundBox()
+        func links() -> [String] {
+            box.subviews.compactMap { $0 as? ChromeButton }.filter { !$0.isHidden }.map(\.title)
+        }
+        box.show(.codex, choosable: true, other: .claude)
+        #expect(links() == ["Ask Claude instead", "How to install", "Choose…"])
+        box.show(.codex, choosable: false, other: nil)
+        #expect(links() == ["How to install"])
+    }
+}

@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 
 /// One choice in a ``PopupMenu``.
 package struct MenuItem {
@@ -116,6 +117,17 @@ package struct MenuItem {
     /// Runs instead of ``action`` when the item is picked with ⇧ held (⇧↩ or ⇧-click); without it
     /// ⇧ picks as usual.
     package var shiftAction: (() -> Void)?
+
+    package mutating func showMark(of agent: AgentKind) {
+        note = agent.mark
+        noteColor = agent.markColor
+        noteRuns = NSAttributedString(
+            string: agent.mark,
+            attributes: [
+                .font: DesignTokens.Text.monoSmall.nsFont, .foregroundColor: agent.markColor.nsColor,
+            ]
+        ).drawingAgentMarks()
+    }
 
     /// Creates an item that runs `action`.
     package init(
