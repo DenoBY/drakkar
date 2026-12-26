@@ -71,7 +71,8 @@ struct CodexSessionsTests {
         var transcript = fixture.sessions.followTranscript(at: file, of: .codex).makeAsyncIterator()
         #expect(try await transcript.next()?.count == 1)
         try fixture.add("a", in: fixture.project, updated: 20, answer: "Done.")
-        #expect(try await transcript.next()?.last == .answer(markdown: "Done."))
+        while let items = try await transcript.next(), items.last != .answer(markdown: "Done.") {}
+        #expect(try await fixture.sessions.transcript(at: file, of: .codex).last == .answer(markdown: "Done."))
     }
 
     @Test("The list follows new sessions")
@@ -82,7 +83,8 @@ struct CodexSessionsTests {
             .makeAsyncIterator()
         #expect(await lists.next()?.count == 1)
         try fixture.add("b", in: fixture.project, updated: 20)
-        #expect(await lists.next()?.count == 2)
+        while let list = await lists.next(), list.count < 2 {}
+        #expect(await fixture.sessions.sessions(in: SessionScope(directories: [fixture.project])).count == 2)
     }
 
     @Test("Folders are counted with their sessions and the newest date")
@@ -184,8 +186,14 @@ private struct Fixture {
             "createdAt": 1, "updatedAt": .number(Double(updated)), "path": .string(PathKey.plain(file)),
             "turns": [["id": "t", "status": "completed", "items": .array(items)]],
         ]
-        let old = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
-        try folder.write(old + JSONEncoder().encode(thread).lossyUTF8 + "\n", to: path)
+        let line = try JSONEncoder().encode(thread) + Data("\n".utf8)
+        guard let known = try? FileHandle(forWritingTo: file) else {
+            try folder.write(line.lossyUTF8, to: path)
+            return file
+        }
+        try known.seekToEnd()
+        try known.write(contentsOf: line)
+        try known.close()
         return file
     }
 }

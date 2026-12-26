@@ -44,7 +44,7 @@ struct CodexSessions: SessionStore {
                     let sizeBeforeReading = Self.size(of: file)
                     continuation.yield(try await threads.transcript(at: file))
                     for await _ in appends(to: file, from: sizeBeforeReading) {
-                        continuation.yield(try await threads.transcript(at: file))
+                        if let grown = try? await threads.transcript(at: file) { continuation.yield(grown) }
                         // A turn at work writes several times a second, and each reading is of the whole conversation.
                         try await Task.sleep(for: .seconds(1))
                     }
