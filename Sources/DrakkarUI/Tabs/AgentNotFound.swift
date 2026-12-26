@@ -23,11 +23,11 @@ extension EmptyStateView {
         return EmptyStateView(
             glyph: (kind.mark, kind.markColor),
             dot: .error,
-            title: "\(kind.name) not found",
+            title: "\(kind.displayName) not found",
             message: "Drakkar looks in your login shell PATH. Install it, or choose where it is.",
             detail: missing.configuredPath.map { "\($0) → not an executable" } ?? "\(missing.lookup) → nothing",
             actions: [
-                ChromeButton("Choose \(kind.name)…", style: .primary, onPress: choose),
+                ChromeButton("Choose \(kind.displayName)…", style: .primary, onPress: choose),
                 install,
                 ChromeButton("Open Settings › Agents", style: .link, onPress: openSettings),
             ]
@@ -44,7 +44,7 @@ enum AgentProgramPanel {
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
         panel.directoryURL = FinderPaths.panelStart(besideFile: app.settings.agentPaths[kind])
-        panel.message = "Choose the \(kind.name) program"
+        panel.message = "Choose the \(kind.displayName) program"
         panel.prompt = "Choose"
         panel.beginSheetModal(for: window) { response in
             guard response == .OK, let url = panel.url else { return }

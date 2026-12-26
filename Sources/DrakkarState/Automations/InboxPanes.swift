@@ -143,7 +143,7 @@ package final class InboxPanes: InboxSessions {
         }
         if let server = session.server { return startOnServer(session, server) }
         guard let services, let folder, let app, let adapter = adapters[automation.agent] else {
-            return InboxResumeBlock(reason: InboxResumeRefusal.noAdapter(agent: automation.agent.name).sentence)
+            return InboxResumeBlock(reason: InboxResumeRefusal.noAdapter(agent: automation.agent.displayName).sentence)
         }
         let written: AgentSessionFiles
         do {
@@ -314,7 +314,7 @@ package final class InboxPanes: InboxSessions {
         remove(pane, ofItem: id)
         let message =
             didNotStart
-            ? NoticeMessage(.error, title: "\(pane.kind.name) didn't start", detail: title)
+            ? NoticeMessage(.error, title: "\(pane.kind.displayName) didn't start", detail: title)
             : NoticeMessage(.done, title: "Session ended", detail: title)
         app.noticeCenter.post(.message(message), category: nil, in: app.appNoticeWindow)
     }

@@ -53,10 +53,10 @@ struct AgentMarkTests {
 
     @Test("A button titled with claude's mark keeps the mark in its title and leaves it out when spoken")
     func button() {
-        let title = "Ask \(AgentKind.claude.mark) claude to fix"
+        let title = "Ask \(AgentKind.claude.mark) Claude to fix"
         let button = ChromeButton(title, style: .secondary)
         #expect(button.title == title)
-        #expect(button.accessibilityLabel() == "Ask claude to fix")
+        #expect(button.accessibilityLabel() == "Ask Claude to fix")
     }
 
     @Test("A disabled menu row draws claude's mark in the disabled colour")

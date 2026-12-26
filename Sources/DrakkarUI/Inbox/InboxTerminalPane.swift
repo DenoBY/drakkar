@@ -48,7 +48,7 @@ final class InboxTerminalPane: Surface {
     func show(_ pane: PaneModel, ofItem id: UUID) {
         item = id
         mark.showMark(of: pane.kind)
-        name.stringValue = pane.kind.name
+        name.stringValue = pane.kind.displayName
         path.stringValue = store.inboxPanes.shownFolder(of: pane)
         let session = pane.displayStatus
         status.show(
@@ -71,7 +71,7 @@ final class InboxTerminalPane: Surface {
             body.show(
                 .message(id: "didNotStart") { [weak store] in
                     EmptyStateView(
-                        title: "\(pane.kind.name) didn't start",
+                        title: "\(pane.kind.displayName) didn't start",
                         message: "The terminal could not start, or Drakkar can't follow the agent's status.",
                         actions: [
                             ChromeButton("Try again", style: .primary) { [weak store] in

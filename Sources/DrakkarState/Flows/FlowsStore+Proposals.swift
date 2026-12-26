@@ -243,7 +243,7 @@ extension FlowsStore {
         let made = try flow(named: slug)
         if case .project(let root, _) = scope { await choose(slug, forProject: root, on: author.host) }
         let undo = remember(.createdFlow(slug, lines: made.lines), by: author.agent)
-        let title = "\(author.agent.name) \(copied == nil ? "created" : "duplicated") a flow · \(made.name)"
+        let title = "\(author.agent.displayName) \(copied == nil ? "created" : "duplicated") a flow · \(made.name)"
         notify(title, by: author, flow: slug, undo: undo)
         return .flow(copied == nil ? .create : .duplicate, slug: slug, name: made.name)
     }
@@ -255,7 +255,7 @@ extension FlowsStore {
         try await perform { () throws(FlowStoreError) in try await renameFlow(slug, to: name) }
         let renamed = flow(slug)?.name ?? name
         let undo = remember(.renamedFlow(slug, previous: previous, written: renamed), by: author.agent)
-        notify("\(author.agent.name) renamed a flow · \(renamed)", by: author, flow: slug, undo: undo)
+        notify("\(author.agent.displayName) renamed a flow · \(renamed)", by: author, flow: slug, undo: undo)
         return .flow(.rename, slug: slug, name: renamed)
     }
 

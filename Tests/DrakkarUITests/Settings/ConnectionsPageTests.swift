@@ -284,11 +284,11 @@ struct ConnectionsPageTests {
         let record = ConnectionCallRecord(
             at: now.addingTimeInterval(-300),
             failure: .timedOut(place, seconds: 15),
-            caller: "claude in radar-reports"
+            caller: "Claude in radar-reports"
         )
         #expect(line(.lastCall(record)) == "Last call failed · 5 min ago — Timed out after 15 s")
         let box = ConnectionsPage.lastCallBox(record)
-        #expect(box.title.hasPrefix("claude in radar-reports called it at "))
+        #expect(box.title.hasPrefix("Claude in radar-reports called it at "))
         #expect(box.title.hasSuffix("Timed out: 192.0.2.10:2222 did not answer in 15 s."))
         #expect(box.fix.hasSuffix("The box stays until a call or a test gets through."))
     }

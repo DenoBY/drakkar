@@ -258,7 +258,7 @@ struct CleanCopiesTests {
         let plan = try #require(await project.agentCopies.planCleanup(under: project.main.path))
         #expect(names(plan.going) == ["wf_stale-1"])
         let staying = Dictionary(plan.staying.map { ($0.name, $0.reason) }, uniquingKeysWith: { first, _ in first })
-        #expect(staying["agent-live"] == .locked("locked by claude (pid \(claude))"))
+        #expect(staying["agent-live"] == .locked("locked by Claude (pid \(claude))"))
         #expect(staying["wf_foreign-1"] == .locked("locked: backup tool"))
 
         await project.agentCopies.runCleanup(plan)

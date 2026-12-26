@@ -7,7 +7,7 @@ import SwiftUI
 ///
 /// 30 tall with 6-point corners; primary on the accent, danger on red, secondary and destructive in a control border,
 /// plain as text; a row as `+ Add file or folder`, as tall as the row it stands in. A button that opens a menu ends in
-/// a chevron and fills while its menu is open. An agent's mark in the title is drawn, as in `Ask ✻ claude`.
+/// a chevron and fills while its menu is open. An agent's mark in the title is drawn, as in `Ask ✻ Claude`.
 struct KitButton: View {
     enum Style {
         /// Accent fill, dark semibold text: the one main action.
@@ -42,7 +42,7 @@ struct KitButton: View {
     var isEnabled = true
     /// Fills the button in the search-match colour: Settings search found it.
     var highlighted = false
-    /// Draws an agent's mark in the title in the agent's colour while enabled, as in `Ask ✻ claude`; for a button
+    /// Draws an agent's mark in the title in the agent's colour while enabled, as in `Ask ✻ Claude`; for a button
     /// without a fill, where the colour shows.
     var accentsAgentMark = false
     /// Cuts the title in the middle when the button is short of room: a title that names a project.

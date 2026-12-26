@@ -130,7 +130,7 @@ final class WorkspaceSettingsLine: FlippedView {
         color: Theme.Color.statusWaiting
     )
     private let warning = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.statusWaiting)
-    private let ask = ChromeButton("Ask \(AgentKind.defaultAgent.name) to set up", style: .link)
+    private let ask = ChromeButton("", style: .link)
     private let hide = ChromeButton("Don't show again for this project", style: .link)
     private var showsWarning = false
 
@@ -162,10 +162,12 @@ final class WorkspaceSettingsLine: FlippedView {
         return text
     }()
 
-    /// Shows whose settings the link opens, `project` or a server's name, and where their setup is stored.
-    func show(owner: String, source: String, warns: Bool) {
+    /// Shows whose settings the link opens, `project` or a server's name, and where their setup is stored;
+    /// the warning offers to ask `agent`.
+    func show(owner: String, source: String, warns: Bool, agent: AgentKind) {
         text.stringValue = "Setup, teardown, copy: \(owner)"
         self.source.stringValue = source
+        ask.title = "Ask \(agent.displayName) to set up"
         showsWarning = warns
         [warningIcon, warning, ask, hide].forEach { $0.isHidden = !warns }
         needsLayout = true

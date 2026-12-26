@@ -181,7 +181,7 @@ struct WorkspaceFilesPart: View {
             let icon = row.title.hasSuffix("/") ? FileIconContent.folder : FileIconContent(fileName: row.title)
             item.makeLeading = { FileIconView(icon, outlineColor: Theme.Color.textMuted) }
             item.titleLook.isMono = true
-            item.tag = row.preset?.agent
+            item.tag = row.preset.map(agentName(of:))
             entries.append(.item(item))
         }
         var choose = MenuItem(WorkspaceSettingsForm.chooseFilesTitle, icon: .folderOpen) { addFiles(shared) }
@@ -505,7 +505,7 @@ struct WorkspaceFilesPart: View {
                 modeSlot(row) { EmptyView() }
             case .line:
                 if let preset = row.preset {
-                    rowLabel(preset.agent, help: WorkspaceSettingsForm.tagHint(preset))
+                    rowLabel(agentName(of: preset), help: WorkspaceSettingsForm.tagHint(preset))
                 } else if !row.meta.isEmpty {
                     Text(row.meta)
                         .font(fonts.font(DesignTokens.Text.caption))
@@ -584,6 +584,10 @@ struct WorkspaceFilesPart: View {
             modeSegments(row).hidden().accessibilityHidden(true)
             content()
         }
+    }
+
+    private func agentName(of preset: SyncPreset) -> String {
+        AgentKind(rawValue: preset.agent)?.displayName ?? preset.agent
     }
 
     /// The grey label of a line: the agent that reads a preset, `scripts` of `.drakkar/workspace/`, plain as `folder`

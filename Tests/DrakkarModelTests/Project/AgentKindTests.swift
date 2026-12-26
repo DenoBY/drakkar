@@ -7,6 +7,7 @@ import Testing
 func agentKinds() {
     #expect(AgentKind.offered == [.claude])
     #expect(AgentKind.defaultAgent == .claude)
+    #expect(AgentKind.impliedAgent == .claude)
     #expect(AgentKind.claude.isAgent)
     #expect(!AgentKind.shell.isAgent)
     #expect(AgentKind.claude.installGuide?.host() == "docs.claude.com")

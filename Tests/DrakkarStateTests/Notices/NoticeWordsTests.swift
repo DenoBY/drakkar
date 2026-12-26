@@ -50,16 +50,16 @@ struct NoticeWordsTests {
         let lost = notice(.hookServer(.lost(agent: nil)))
         #expect(lost.bannerLines.title == "Drakkar lost touch with agents")
         #expect(lost.bannerLines.body == "The hook server stopped; statuses pause.")
-        #expect(notice(.hookServer(.lost(agent: .claude))).words.title == "Drakkar lost touch with claude")
+        #expect(notice(.hookServer(.lost(agent: .claude))).words.title == "Drakkar lost touch with Claude")
 
         let welcome = notice(.welcome("shop is gone"))
         #expect(welcome.bannerLines.body == "Remove it from the list or open its new place")
     }
 
-    @Test("claude can’t use Drakkar’s tools names the Claude Code version, or this Claude Code without one")
+    @Test("Claude can’t use Drakkar’s tools names the Claude Code version, or this Claude Code without one")
     func toolsUnreachable() {
         let versioned = notice(.hookServer(.toolsUnreachable(agent: .claude, version: "2.1.310"))).words
-        #expect(versioned.title == "claude can’t use Drakkar’s tools")
+        #expect(versioned.title == "Claude can’t use Drakkar’s tools")
         #expect(
             versioned.text
                 == "Claude Code 2.1.310 stopped filling in Drakkar’s settings for its tools. "
@@ -100,14 +100,14 @@ struct NoticeWordsTests {
             windowID: UUID(),
             agent: .claude,
             title: "claude added a check",
-            detail: "claude in shop · main",
+            detail: "Claude in shop · main",
             flow: "mine"
         )
         let told = notice(.flow([change]), from: Self.project)
         #expect(told.words.text == nil)
-        #expect(told.words.author == "claude in shop · main")
+        #expect(told.words.author == "Claude in shop · main")
         #expect(told.bannerLines.body == "claude added a check")
-        #expect(notice(.flow([change])).bannerLines.body == "claude in shop · main")
+        #expect(notice(.flow([change])).bannerLines.body == "Claude in shop · main")
 
         let problem = FlowNotice(
             windowID: UUID(),
@@ -128,13 +128,13 @@ struct NoticeWordsTests {
                 subject: .flowLine(FlowLineRef(flow: "mine", line: "tabs")),
                 agent: .claude,
                 title: AgentRequestText(.change, "automation").title(by: .claude, of: "Morning logs"),
-                place: "claude in shop · main",
+                place: "Claude in shop · main",
                 isWhole: isWhole
             )
         }
         let told = notice(.agentRequest(request(isWhole: false)), from: Self.project)
-        #expect(told.words.title == "claude wants to change an automation · Morning logs")
-        #expect(told.words.text == "waits for Allow" && told.words.author == "claude in shop · main")
+        #expect(told.words.title == "Claude wants to change an automation · Morning logs")
+        #expect(told.words.text == "waits for Allow" && told.words.author == "Claude in shop · main")
         #expect(notice(.agentRequest(request(isWhole: true))).words.text == nil)
         let removal = AgentRequestText(.remove, "check").head(hasRows: false)
         #expect(removal.hasSuffix("It works as it is until you allow it."))
@@ -289,7 +289,7 @@ struct NoticeWordsTests {
             body: "Usage limit · resets at 20:20"
         )
         let limit = notice(.agent(state), from: source)
-        #expect(limit.words == NoticeWords("claude hit the usage limit", "resets at 20:20"))
+        #expect(limit.words == NoticeWords("Claude hit the usage limit", "resets at 20:20"))
         #expect(limit.bannerLines.title == "shop · main")
         #expect(limit.bannerLines.body == "Usage limit · resets at 20:20")
 
@@ -319,7 +319,7 @@ struct NoticeWordsTests {
         )
         let members = [notice(.backlog(added), from: source), notice(.message(NoticeMessage(.done, title: "Saved")))]
         let told = notice(.burst(NoticeBurst(members: members)), from: source)
-        #expect(told.words == NoticeWords("claude made changes", "Tasks added ×2 · Saved"))
+        #expect(told.words == NoticeWords("Claude made changes", "Tasks added ×2 · Saved"))
     }
 
     @Test("A merge says what it took, what became of the workspace and the synced files it updated")
@@ -348,9 +348,9 @@ struct NoticeWordsTests {
             files: 2,
             workspaceDeleted: false,
             stash: nil,
-            deletesAfterTurn: true
+            deletesAfterTurnOf: .claude
         )
-        #expect(later.mergedText() == "1 commit, 2 files · deleted when claude’s turn ends")
+        #expect(later.mergedText() == "1 commit, 2 files · deleted when Claude’s turn ends")
         #expect(later.mergedText(removedSince: true) == "1 commit, 2 files · workspace deleted")
         #expect(later.mergedText(removedSince: false) == "1 commit, 2 files")
         #expect(ReviewNotice.changedOnDisk(path: "a.swift").mergedText() == nil)

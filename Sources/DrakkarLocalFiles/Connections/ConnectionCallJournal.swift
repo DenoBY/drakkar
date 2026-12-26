@@ -58,7 +58,7 @@ package struct ConnectionCallJournal: Sendable {
     /// - Parameters:
     ///   - connection: The connection's full name.
     ///   - failure: Why it did not reach it, `nil` when it did; its words hold no secret's value.
-    ///   - caller: Who called, such as `claude in radar-reports`.
+    ///   - caller: Who called, such as `Claude in radar-reports`.
     ///   - at: When it ended.
     package func note(_ connection: String, failure: ConnectionFailure?, caller: String?, at: Date = Date()) async {
         await change { records in
@@ -76,7 +76,7 @@ package struct ConnectionCallJournal: Sendable {
     /// - Parameters:
     ///   - connection: The connection's full name.
     ///   - failure: Why it did not reach it, `nil` when it did.
-    ///   - caller: Who called, such as `claude in shop on HardBox`.
+    ///   - caller: Who called, such as `Claude in shop on HardBox`.
     ///   - at: When it ended.
     /// - Returns: The record the journal holds of `connection` after it, `nil` when the call was older news.
     @discardableResult

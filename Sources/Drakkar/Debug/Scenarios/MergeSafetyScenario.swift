@@ -121,7 +121,7 @@ enum MergeSafetyScenario {
     static func claudeInMain(window: NSWindow, project: ProjectStore, s: ScenarioContext) async throws
         -> PaneModel
     {
-        let newAgentTab = "New \(AgentKind.defaultAgent.name.capitalized) Tab"
+        let newAgentTab = "New \(AgentKind.claude.displayName) Tab"
         var agent: PaneModel?
         try await s.step("Choose File › \(newAgentTab) (claude in main)", within: .seconds(30)) {
             try s.user.choose("File", newAgentTab, in: window)

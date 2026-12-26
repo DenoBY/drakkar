@@ -39,8 +39,8 @@ extension RunSetupDialog {
     /// The intro: where the commands come from, naming the file only when every project's are read from
     /// it, then when each runs in `workspace`.
     static func groupIntroText(for approval: GroupSetupApproval, workspace: String) -> NSAttributedString {
-        let agent = AgentKind.defaultAgent.name
-        let full = RunSetupWords.fullSetupOnRequest(approval.hasFullSetup)
+        let agent = approval.agent.displayName
+        let full = RunSetupWords.fullSetupOnRequest(approval.hasFullSetup, agent: approval.agent)
         let runs =
             " Drakkar runs each in its project's folder of \(workspace) before \(agent) starts,\(full) and "
             + RunSetupWords.teardown

@@ -422,7 +422,7 @@ extension PromoScenario {
         }
         caret.removeFromSuperview()
         try await pause(1.1)
-        try await s.step("Click Send to claude in health-endpoint", within: .seconds(20)) {
+        try await s.step("Click Send to Claude in health-endpoint", within: .seconds(20)) {
             let button = try s.ui.finishButton(in: window).main
             try s.check(button.title.hasPrefix("Send to"), "Send in the Changes panel", got: button.title)
             timeline.beat("send", caption: "Send them to the agent at once", readme: true)

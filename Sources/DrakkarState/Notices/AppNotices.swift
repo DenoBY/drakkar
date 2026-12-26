@@ -202,8 +202,7 @@ extension AppNotices {
         else {
             return
         }
-        // swiftlint:disable:next default_agent_fallback - the tab has no agent pane left
-        let agent = tab.agentPane?.kind ?? .defaultAgent
+        let agent = tab.agentPane?.kind ?? project.mainAgent
         let notice = AgentStateNotice(
             kind: .workspacesCreated,
             agent: agent,
@@ -218,10 +217,10 @@ extension AppNotices {
         )
     }
 
-    /// `claude created 3 workspaces · login-form, token-refresh, api-auth`.
+    /// `Claude created 3 workspaces · login-form, token-refresh, api-auth`.
     static func createdBody(_ names: [String], by agent: AgentKind) -> String {
         let count = plural(names.count, "workspace")
-        return "\(agent.name) created \(count) · " + names.joined(separator: ", ")
+        return "\(agent.displayName) created \(count) · " + names.joined(separator: ", ")
     }
 
     /// The second line of a notification.

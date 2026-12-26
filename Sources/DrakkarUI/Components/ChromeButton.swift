@@ -101,7 +101,7 @@ package class ChromeButton: NSControl {
         didSet { needsDisplay = true }
     }
     /// Draws an agent's mark in the title in the agent's colour while enabled, as in
-    /// `Ask ✻ claude`; for a button without a fill, where the colour shows.
+    /// `Ask ✻ Claude`; for a button without a fill, where the colour shows.
     package var accentsAgentMark = false {
         didSet { needsDisplay = true }
     }

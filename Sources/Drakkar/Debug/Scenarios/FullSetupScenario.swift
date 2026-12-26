@@ -184,8 +184,8 @@ enum FullSetupScenario {
                 _ = try s.ui.button(title, in: window)
             }
             try s.check(
-                (try? s.ui.button("Start claude anyway", in: window)) == nil,
-                "no Start claude anyway",
+                (try? s.ui.button("Start Claude anyway", in: window)) == nil,
+                "no Start Claude anyway",
                 got: "it is there"
             )
             _ = try s.ui.label("full setup failed", in: window)

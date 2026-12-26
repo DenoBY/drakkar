@@ -84,6 +84,7 @@ package final class ScratchStore {
     // MARK: - Reading
 
     package var keymap: [String: String] { app?.settings.keymap ?? [:] }
+    package var mainAgent: AgentKind { (app?.settings ?? Settings()).mainAgent }
 
     package var panes: [PaneModel] { tabs.compactMap(\.pane) }
 
@@ -263,7 +264,7 @@ package final class ScratchStore {
         guard let tab = tab(of: pane), tab.kind == .agent, let session = pane.sessionID else { return }
         tab.session = session
         tab.sessionTitle = nil
-        keep(ScratchSessionRecord(id: session, folder: pane.directory, machine: tab.machine))
+        keep(ScratchSessionRecord(id: session, agent: pane.kind, folder: pane.directory, machine: tab.machine))
         app?.scheduleSave()
     }
 

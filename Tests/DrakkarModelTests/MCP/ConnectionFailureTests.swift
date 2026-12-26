@@ -139,9 +139,9 @@ struct ConnectionFailureTests {
     func callers() {
         #expect(
             ConnectionCaller.agent(.project("/Users/dev/radar-reports"), kind: .claude).label
-                == "claude in radar-reports"
+                == "Claude in radar-reports"
         )
-        #expect(ConnectionCaller.agent(.scratch, kind: .claude).label == "claude in Scratch")
+        #expect(ConnectionCaller.agent(.scratch, kind: .claude).label == "Claude in Scratch")
         #expect(ConnectionCaller.agent(.scratch).label == "an agent in Scratch")
         #expect(ConnectionCaller.automation(tools: []).label == "an automation")
     }

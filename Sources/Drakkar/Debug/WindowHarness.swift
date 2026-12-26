@@ -741,7 +741,7 @@ final class WindowHarness {
     ) async {
         if state == "nw-machines-only" {
             controller.newWorkspace(
-                filledWith: NewWorkspaceRequest(branchType: "feature", base: "feature/login", agent: .defaultAgent)
+                filledWith: NewWorkspaceRequest(branchType: "feature", base: "feature/login", agent: .claude)
             )
         } else {
             controller.newWorkspaceWithOptions(nil)
@@ -1559,7 +1559,7 @@ final class WindowHarness {
         )
     }
 
-    /// claude's `save_workspace_settings` in api and web, as after Ask claude to set up all projects: new
+    /// claude's `save_workspace_settings` in api and web, as after Ask Claude to set up all projects: new
     /// commands and a synced file git neither tracks nor ignores, in web a copied one too, all waiting for
     /// the user; web alone in multi-wssettings-waits-one.
     private func saveWaitingSettings(_ ivroshe: ProjectStore) async {

@@ -83,7 +83,7 @@ struct ScratchFolderControl: View {
         panel.canChooseFiles = false
         panel.canCreateDirectories = true
         panel.directoryURL = FinderPaths.panelStart(model.app.scratch.folderFromSettings)
-        panel.message = "Choose the folder \(AgentKind.defaultAgent.name) starts in"
+        panel.message = "Choose the folder \(model.settings.mainAgent.displayName) starts in"
         panel.prompt = "Use"
         panel.begin { response in
             guard response == .OK, let url = panel.url else { return }

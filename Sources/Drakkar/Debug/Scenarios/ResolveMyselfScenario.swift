@@ -545,7 +545,7 @@ enum ResolveMyselfScenario {
             ? "Drakkar rebases \(name) onto main in the workspace and opens Conflicts, commit by commit."
             : "Drakkar starts that merge in the workspace and opens Conflicts, file by file."
         let note =
-            "Ask ✻ claude: it brings main into \(name) inside its workspace and resolves the conflicts there. "
+            "Ask ✻ Claude: it brings main into \(name) inside its workspace and resolves the conflicts there. "
             + "Resolve myself: \(resolve) Either way main stays untouched until Merge into main."
         if rebase {
             try await s.step("Click Rebase") {
@@ -571,7 +571,7 @@ enum ResolveMyselfScenario {
             _ = try s.ui.label(note, in: window, inside: dialog)
             let resolve = try s.ui.button("Resolve myself", in: window, inside: dialog)
             try s.check(resolve.isEnabled, "Resolve myself enabled", got: "disabled")
-            _ = try s.ui.button("Ask ✻ claude to resolve", in: window, inside: dialog)
+            _ = try s.ui.button("Ask ✻ Claude to resolve", in: window, inside: dialog)
             try s.check(
                 (try? s.ui.button("Open in editor", in: window, inside: dialog)) == nil,
                 "no Open in editor",

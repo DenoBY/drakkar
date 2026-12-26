@@ -15,7 +15,9 @@ extension WorkspaceSettingsWords {
     package static func request(_ asked: AskedWorkspaceCommands) -> JSONValue {
         let author = asked.request.author
         var object: [String: JSONValue] = [
-            "by": .string(author.place.isEmpty ? author.agent.name : "\(author.agent.name) in \(author.place)"),
+            "by": .string(
+                author.place.isEmpty ? author.agent.displayName : "\(author.agent.displayName) in \(author.place)"
+            ),
             "note": .string(untilAllow(asked)),
         ]
         for command in asked.changed { object[toolName(of: command)] = .string(asked.commands.text(of: command) ?? "") }

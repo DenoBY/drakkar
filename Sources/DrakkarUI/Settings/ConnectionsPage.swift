@@ -257,7 +257,6 @@ package enum ConnectionsPage {
     ) {
         let parts = calendar.dateComponents([.hour, .minute], from: record.at)
         let time = String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
-        // As the caller is named, `claude in radar-reports`: the agent's name is written small.
         let who = record.caller ?? "a call"
         let failure = record.failure
         let stays = "The box stays until a call or a test gets through."

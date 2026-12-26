@@ -7,6 +7,7 @@ extension Settings {
         case checkForUpdates, keepAwakeWhileWorking
         case interfaceFontSize, terminalFont, terminalFontSize
         case shell, scrollbackLines, cursor, optionKey, copyOnSelect
+        case chosenMainAgent = "mainAgent"
         case notifications, dockBadge
         // The status bar's parts keep the key of the status line they were the parts of.
         case statusBarParts = "statusLineSegments"
@@ -46,6 +47,8 @@ extension Settings {
         values.update(&cursor, .cursor)
         values.update(&optionKey, .optionKey)
         values.update(&copyOnSelect, .copyOnSelect)
+        values.update(&chosenMainAgent, .chosenMainAgent)
+        if let chosen = chosenMainAgent, !AgentKind.offered.contains(chosen) { chosenMainAgent = nil }
         values.update(&notifications, .notifications)
         values.update(&dockBadge, .dockBadge)
         values.update(&statusBarParts, .statusBarParts)
@@ -90,6 +93,7 @@ extension Settings {
         try values.encode(cursor, forKey: .cursor)
         try values.encode(optionKey, forKey: .optionKey)
         try values.encode(copyOnSelect, forKey: .copyOnSelect)
+        try values.encodeIfPresent(chosenMainAgent, forKey: .chosenMainAgent)
         try values.encode(notifications, forKey: .notifications)
         try values.encode(dockBadge, forKey: .dockBadge)
         try values.encode(statusBarParts, forKey: .statusBarParts)

@@ -10,7 +10,7 @@ struct AgentTurnTests {
         -> AgentEvent
     {
         AgentEvent(
-            agent: .defaultAgent,
+            agent: .impliedAgent,
             paneID: "p1",
             sessionID: session,
             subagentID: subagent,

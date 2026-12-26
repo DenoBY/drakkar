@@ -34,7 +34,7 @@ package final class FirstRunView: FlippedView {
     private let scroll = ChromeScrollView()
     private let content = FlippedView()
     private let mark = MarkView()
-    private let warning: AgentWarning
+    private let warning = AgentWarning()
     private let openButton = WelcomeOpenButton(title: "Open folder…", shortcut: nil)
     private let heading = TextLabel(
         "",
@@ -52,34 +52,11 @@ package final class FirstRunView: FlippedView {
 
     init(welcome: WelcomeStore) {
         self.welcome = welcome
-        let product = welcome.agent.productName
-        warning = AgentWarning(agent: welcome.agent)
         super.init(frame: .zero)
-        heading.stringValue = "Found in \(product)"
-        nothingFound.stringValue = "No \(product) projects found yet."
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.documentView = content
         addSubview(scroll)
-        let note = NSMutableAttributedString(
-            string: "From ",
-            attributes: [.font: DesignTokens.Text.small.nsFont, .foregroundColor: Theme.Color.textMuted.nsColor]
-        )
-        note.append(
-            NSAttributedString(
-                string: welcome.sessionsFolder,
-                attributes: [
-                    .font: DesignTokens.Text.monoSmall.nsFont, .foregroundColor: Theme.Color.textMuted.nsColor,
-                ]
-            )
-        )
-        note.append(
-            NSAttributedString(
-                string: " — open one to start",
-                attributes: [.font: DesignTokens.Text.small.nsFont, .foregroundColor: Theme.Color.textMuted.nsColor]
-            )
-        )
-        headingNote.attributedStringValue = note
         openButton.onPress = { [weak self] in self?.openFolder() }
         warning.onChoose = { [weak self] in self?.onChooseAgent?() }
         [mark, warning, openButton, heading, headingNote, nothingFound].forEach(content.addSubview)
@@ -114,10 +91,36 @@ package final class FirstRunView: FlippedView {
         )
     }
 
+    private func nameAgent() {
+        let product = welcome.agent.productName
+        heading.stringValue = "Found in \(product)"
+        nothingFound.stringValue = "No \(product) projects found yet."
+        let note = NSMutableAttributedString(
+            string: "From ",
+            attributes: [.font: DesignTokens.Text.small.nsFont, .foregroundColor: Theme.Color.textMuted.nsColor]
+        )
+        note.append(
+            NSAttributedString(
+                string: welcome.sessionsFolder,
+                attributes: [
+                    .font: DesignTokens.Text.monoSmall.nsFont, .foregroundColor: Theme.Color.textMuted.nsColor,
+                ]
+            )
+        )
+        note.append(
+            NSAttributedString(
+                string: " — open one to start",
+                attributes: [.font: DesignTokens.Text.small.nsFont, .foregroundColor: Theme.Color.textMuted.nsColor]
+            )
+        )
+        headingNote.attributedStringValue = note
+    }
+
     private func render() {
         openButton.showsChevron = onOpenOnServer != nil && machines?.hasServers == true
         warning.isHidden = !welcome.agentMissing
-        warning.show(chosenIsWrong: welcome.chosenAgentIsWrong)
+        warning.show(welcome.agent, chosenIsWrong: welcome.chosenAgentIsWrong)
+        nameAgent()
         let found = welcome.firstRunFound
         rows.forEach { $0.removeFromSuperview() }
         rows = found.map { project in
@@ -211,28 +214,26 @@ package final class FirstRunView: FlippedView {
     }
 }
 
-/// `claude not found in your PATH · How to install · Choose…` over the Open folder button; after
-/// Choose… picked something that is not a program, `claude not found at the path you chose`.
+/// `Claude not found in your PATH · How to install · Choose…` over the Open folder button; after
+/// Choose… picked something that is not a program, `Claude not found at the path you chose`.
 private final class AgentWarning: Surface {
     var onChoose: (() -> Void)?
     private let dot = StatusDotView(.waiting, diameter: Metrics.dotMedium)
     private let message = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textPrimary)
-    private let agent: AgentKind
+    private var agent: AgentKind?
     private let install = ChromeButton("How to install", style: .link)
     private let choose = ChromeButton("Choose…", style: .link)
 
-    init(agent: AgentKind) {
-        self.agent = agent
+    init() {
         super.init(
             background: Theme.Color.promptFill,
             border: Theme.Color.promptBorder,
             cornerRadius: DesignTokens.Radius.sm
         )
-        show(chosenIsWrong: false)
         install.textFont = DesignTokens.Text.small.nsFont
         choose.textFont = DesignTokens.Text.small.nsFont
-        install.onPress = {
-            if let guide = agent.installGuide { NSWorkspace.shared.open(guide) }
+        install.onPress = { [weak self] in
+            if let guide = self?.agent?.installGuide { NSWorkspace.shared.open(guide) }
         }
         choose.onPress = { [weak self] in self?.onChoose?() }
         [dot, message, install, choose].forEach(addSubview)
@@ -243,10 +244,11 @@ private final class AgentWarning: Surface {
         fatalError("init(coder:) is not supported")
     }
 
-    /// Says where the program was not found: on `PATH`, or at the path the user chose.
-    func show(chosenIsWrong: Bool) {
+    /// Says where the program of `agent` was not found: on `PATH`, or at the path the user chose.
+    func show(_ agent: AgentKind, chosenIsWrong: Bool) {
+        self.agent = agent
         let text = NSMutableAttributedString(
-            string: agent.name,
+            string: agent.displayName,
             attributes: [
                 .font: DesignTokens.Text.monoLabel.nsFont,
                 .foregroundColor: Theme.Color.textPrimary.nsColor,

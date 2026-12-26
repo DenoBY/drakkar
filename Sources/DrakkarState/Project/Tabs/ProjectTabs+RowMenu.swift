@@ -1,3 +1,4 @@
+import DrakkarCore
 import DrakkarModel
 import DrakkarServices
 import Foundation
@@ -37,10 +38,10 @@ extension ProjectTabs {
     }
 
     package func agentToResume(in workspace: WorkspaceModel) -> AgentKind {
-        let ran = workspace.lastRan.flatMap { $0.isAgent ? $0 : nil }
-        // swiftlint:disable:next default_agent_fallback - no agent ran in it yet
-        return ran ?? workspace.lastSession?.agent ?? .defaultAgent
+        workspace.ownAgent ?? mainAgent
     }
+
+    var mainAgent: AgentKind { (app?.settings ?? Settings()).mainAgent }
 
     /// Opens the past `session` of `workspace` (the row menu's Resume item), this place shown.
     package func resume(_ session: AgentSession, in workspace: WorkspaceModel) {

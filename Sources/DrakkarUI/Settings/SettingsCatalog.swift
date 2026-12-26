@@ -115,7 +115,7 @@ enum SettingsKey: String, CaseIterable {
                 .closing,
                 "Close tab",
                 "Ask before closing a tab with a working agent",
-                words: ["confirm", "Keep running in the background", AgentKind.defaultAgent.name, "stop"]
+                words: ["confirm", "Keep running in the background", "stop"] + AgentKind.offered.map(\.displayName)
             )
         case .sleep:
             row(
@@ -167,8 +167,9 @@ enum SettingsKey: String, CaseIterable {
             row(
                 .agents,
                 .programs,
-                AgentKind.defaultAgent.name,
-                words: [AgentKind.defaultAgent.productName, "PATH", SettingsWords.choose, "binary", "executable"]
+                AgentKind.offered.map(\.displayName).joined(separator: ", "),
+                words: AgentKind.offered.map(\.productName)
+                    + ["PATH", SettingsWords.choose, "binary", "executable"]
             )
         case .statusBarShow:
             row(
@@ -192,8 +193,7 @@ enum SettingsKey: String, CaseIterable {
                 "Folder",
                 words: [
                     SettingsWords.change, SettingsWords.useDefault, "working directory", "rules", "skills",
-                    AgentKind.defaultAgent.name, AgentKind.defaultAgent.productName,
-                ]
+                ] + AgentKind.offered.flatMap { [$0.displayName, $0.productName] }
             )
         case .scratchMode:
             row(
@@ -380,7 +380,7 @@ enum SettingsKey: String, CaseIterable {
 
 /// Every searchable row, page by page, in the words the pages show.
 enum SettingsCatalog {
-    /// Every row; the rows of flow lines also take the words of `dialect`, the default agent's.
+    /// Every row; the rows of flow lines also take the words of `dialect`.
     static func entries(flows dialect: any FlowDialect) -> [SettingsEntry] {
         SettingsKey.allCases.map { key in
             var entry = key.entry

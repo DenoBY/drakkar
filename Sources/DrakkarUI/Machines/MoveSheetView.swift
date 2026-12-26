@@ -73,8 +73,8 @@ struct MoveSheetView<Model: MoveSheetModel>: View {
                 if index > 0 { Theme.Color.borderDivider.color.frame(height: 1) }
                 HStack(spacing: DesignTokens.Space.s10) {
                     Group {
-                        if line.agentMark {
-                            Text.agentMark(.defaultAgent, font: DesignTokens.Text.body.nsFont)
+                        if let agent = line.agent {
+                            Text.agentMark(agent, font: DesignTokens.Text.body.nsFont)
                         } else if let icon = line.icon {
                             MachineIcon(
                                 icon: icon.icon,

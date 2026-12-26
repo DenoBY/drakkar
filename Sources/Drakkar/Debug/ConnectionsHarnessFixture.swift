@@ -401,7 +401,7 @@ final class ConnectionsHarnessFixture {
         case "lastcall":
             let failure = ConnectionFailure.timedOut(SSHConnectionRunner.place(of: server), seconds: 15)
             let at = Date(timeIntervalSinceNow: -300)
-            let record = ConnectionCallRecord(at: at, failure: failure, failingSince: at, caller: "claude in Drakkar")
+            let record = ConnectionCallRecord(at: at, failure: failure, failingSince: at, caller: "Claude in Drakkar")
             store.callLog.show(record, of: "prod-logs")
         default:
             break

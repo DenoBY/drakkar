@@ -66,13 +66,13 @@ extension WorkspacesSidebar {
             items.append(item)
         }
         if let session {
-            add("Resume \(session.agent.name)", session.agent) { [weak project, weak workspace] in
+            add("Resume \(session.agent.displayName)", session.agent) { [weak project, weak workspace] in
                 guard let workspace else { return }
                 project?.tabState.resume(session, in: workspace)
             }
         }
         for kind in AgentKind.offered + [.shell] {
-            add("New \(kind.name) tab", kind) { [weak project, weak workspace] in
+            add("New \(kind.displayName) tab", kind) { [weak project, weak workspace] in
                 guard let workspace else { return }
                 project?.tabState.openNewTab(kind, in: workspace)
             }

@@ -187,6 +187,7 @@ extension WorkspaceSettingsScenario {
             try s.check(!project.isPreparing(workspace), "the workspace set up", got: "still preparing")
             let row = try s.ui.workspaceRow(workspace.name, in: window)
             try s.check(UIProbe.isOnScreen(row), "the \(workspace.name) row laid out", got: "not yet")
+            try s.check(row.hasMenu, "the row of the made workspace", got: "still its creating… row")
             made = workspace
         }
         return try s.found(made, "the new workspace")

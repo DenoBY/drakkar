@@ -101,7 +101,7 @@ struct NoticeCenterTests {
                 windowID: UUID(),
                 agent: .claude,
                 title: title,
-                detail: "claude in drakkar · main",
+                detail: "Claude in drakkar · main",
                 flow: "strict-review",
                 line: line,
                 change: UUID()
@@ -300,8 +300,8 @@ struct NoticeCenterTests {
                 id: UUID(),
                 subject: .flowLine(FlowLineRef(flow: "strict-review", line: line)),
                 agent: .claude,
-                title: "claude wants to add a check",
-                place: "claude in drakkar · main"
+                title: "Claude wants to add a check",
+                place: "Claude in drakkar · main"
             )
         }
         let last = request("tests")

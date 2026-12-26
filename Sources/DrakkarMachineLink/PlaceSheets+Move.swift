@@ -53,6 +53,7 @@ extension PlaceSheets {
             to: machine,
             branch: workspace.branch ?? workspace.name
         )
+        facts.agent = source.agent(of: workspace)
         facts.agentWorking = source.agentWorks(in: workspace)
         let place = tab.placeStore(on: target)
         facts.needsPlace = place == nil

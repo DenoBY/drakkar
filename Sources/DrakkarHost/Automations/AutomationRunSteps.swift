@@ -438,7 +438,7 @@ struct AutomationRunSteps: Sendable {
         onSession: @escaping @Sendable (String) async -> Void
     ) async throws {
         guard let agent = parts.agents[automation.agent] else {
-            throw StepEnd.failed("\(automation.agent.name) can't run automations in this version of Drakkar.")
+            throw StepEnd.failed("\(automation.agent.displayName) can't run automations in this version of Drakkar.")
         }
         let request = try await agentRequest(place, automation, turn)
         var final: AgentHeadlessResult?
@@ -461,11 +461,11 @@ struct AutomationRunSteps: Sendable {
         } catch ProcessError.timedOut {
             throw StepEnd.failed(Self.timeoutReason, code: RunFailureCode.timeout)
         } catch {
-            throw StepEnd.failed("\(automation.agent.name) stopped: \(ErrorText.of(error))")
+            throw StepEnd.failed("\(automation.agent.displayName) stopped: \(ErrorText.of(error))")
         }
         try Task.checkCancellation()
         guard let final else {
-            throw StepEnd.failed("\(automation.agent.name) ended without a result.")
+            throw StepEnd.failed("\(automation.agent.displayName) ended without a result.")
         }
         try take(final, of: automation, turn: turn, into: &outcome)
     }
@@ -483,7 +483,7 @@ struct AutomationRunSteps: Sendable {
         outcome.lastText = final.lastText
         if final.isError {
             throw StepEnd.failed(
-                final.failureReason ?? "\(automation.agent.name) reported a failure.",
+                final.failureReason ?? "\(automation.agent.displayName) reported a failure.",
                 code: final.failureCode
             )
         }

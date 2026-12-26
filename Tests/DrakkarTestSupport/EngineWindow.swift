@@ -9,15 +9,15 @@ package struct EngineWindow: MCPToolHandler {
     }
 
     package func tools(forAgent agentID: String) async -> [MCPTool] {
-        await engine?.ownTools(for: .defaultAgent).tools(forAgent: agentID) ?? []
+        await engine?.ownTools(for: .impliedAgent).tools(forAgent: agentID) ?? []
     }
 
     package func instructions(forAgent agentID: String) async -> String? {
-        await engine?.ownTools(for: .defaultAgent).instructions(forAgent: agentID)
+        await engine?.ownTools(for: .impliedAgent).instructions(forAgent: agentID)
     }
 
     package func call(tool: String, arguments: [String: JSONValue], agentID: String) async -> MCPToolResult {
         guard let engine else { return .error(DrakkarMCPTools.noPane(agentID)) }
-        return await engine.ownTools(for: .defaultAgent).call(tool: tool, arguments: arguments, agentID: agentID)
+        return await engine.ownTools(for: .impliedAgent).call(tool: tool, arguments: arguments, agentID: agentID)
     }
 }

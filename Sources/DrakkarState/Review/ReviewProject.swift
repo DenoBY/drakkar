@@ -14,6 +14,8 @@ package protocol ReviewedProject: AnyObject {
     var machineHome: URL? { get }
     func workspace(at path: URL) -> WorkspaceModel?
     func children(of workspace: WorkspaceModel) -> [WorkspaceModel]
+    func agent(of workspace: WorkspaceModel) -> AgentKind
+    var mainAgent: AgentKind { get }
     func tabs(for workspace: WorkspaceModel) -> [TabModel]
     func status(of workspace: WorkspaceModel) -> AgentStatus
     func note(for workspace: WorkspaceModel) -> String

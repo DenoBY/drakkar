@@ -132,7 +132,8 @@ extension ReviewStore {
     }
 
     private func tellAgentNotRunning(in workspace: WorkspaceModel) {
-        let agent = AgentKind.defaultAgent.name
+        guard let project else { return }
+        let agent = project.agent(of: workspace).displayName
         notice = .failure(
             title: "\(agent) is not running",
             detail: "Start \(agent) in \(workspace.name), then ask again."

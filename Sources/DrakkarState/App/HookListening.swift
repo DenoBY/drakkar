@@ -187,8 +187,7 @@ package final class HookListening {
     private func hookServerLost() {
         let panes = agentPanes
         let running = Set(panes.filter { $0.kind.isAgent && $0.exit == nil }.map(\.kind))
-        // swiftlint:disable:next default_agent_fallback - no agent runs: the notice speaks of the default one
-        let agent = running.count > 1 ? nil : running.first ?? .defaultAgent
+        let agent = running.count > 1 ? nil : running.first ?? appSettings.settings.mainAgent
         hookServerLostAgent = agent
         isHookServerDown = true
         postHookNotice(.lost(agent: agent))

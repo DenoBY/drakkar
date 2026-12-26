@@ -53,6 +53,19 @@ struct SettingsDecodingTests {
         #expect(object?["agentPaths"] == nil && object?["statusLines"] == nil)
     }
 
+    @Test("The main agent is Claude until one is picked; a shell or a name this version does not know is no choice")
+    func mainAgent() throws {
+        #expect(try decode("{}").mainAgent == .claude)
+        #expect(try decode(#"{"mainAgent": "shell"}"#).chosenMainAgent == nil)
+        #expect(try decode(#"{"mainAgent": "nobody"}"#).chosenMainAgent == nil)
+        let picked = try decode(#"{"mainAgent": "claude"}"#)
+        #expect(picked.chosenMainAgent == .claude)
+        let object = try JSONSerialization.jsonObject(with: JSONEncoder().encode(picked)) as? [String: Any]
+        #expect(object?["mainAgent"] as? String == "claude")
+        let unpicked = try JSONSerialization.jsonObject(with: JSONEncoder().encode(Settings())) as? [String: Any]
+        #expect(unpicked?["mainAgent"] == nil)
+    }
+
     @Test("Missing keys, wrong types and unknown cases keep their defaults; the rest is read")
     func tolerant() throws {
         let settings = try decode(

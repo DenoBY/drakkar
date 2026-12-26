@@ -8,11 +8,10 @@ enum AgentSwitch {
     /// What the segments start, in their order.
     static let kinds = AgentKind.offered + [.shell]
 
-    /// A switch with the default agent chosen.
     static func make() -> SegmentedControl {
         SegmentedControl(
-            kinds.map { Segment($0.name, glyph: $0.mark, glyphColor: $0.markColor) },
-            selectedIndex: index(of: .defaultAgent)
+            kinds.map { Segment($0.displayName, glyph: $0.mark, glyphColor: $0.markColor) },
+            selectedIndex: 0
         )
     }
 
@@ -58,7 +57,7 @@ final class NewWorkspaceDialog {
             filledWith: request,
             machines: machines
         )
-        body = NewWorkspaceBody(form)
+        body = NewWorkspaceBody(form, project: project)
         let cancel = ChromeButton("Cancel", style: .plain)
         let accessory = TextLabel(
             machines?.subtitle ?? "\(project.project.name) · This Mac",
@@ -125,6 +124,7 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
     let nameField = FieldBox(placeholder: "")
 
     private let form: NewWorkspaceForm
+    private weak var project: ProjectStore?
     private let machineLabel = TextLabel("Machine", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
     private let machineButton = FormSelect(icon: .mac, iconColor: Theme.Color.textBody, font: Typography.row)
     private lazy var elsewhere = BaseElsewhereBox(
@@ -161,8 +161,9 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
     )
     private var settingsLoop: ObservationLoop?
 
-    init(_ form: NewWorkspaceForm) {
+    init(_ form: NewWorkspaceForm, project: ProjectStore) {
         self.form = form
+        self.project = project
         super.init(frame: .zero)
         form.delegate = self
         nameField.field.placeholderAttributedString = NSAttributedString(
@@ -213,7 +214,8 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
         settingsLine.show(
             owner: form.server?.machine.name ?? "project",
             source: form.setupSource,
-            warns: form.warnsOfSharedDatabase
+            warns: form.warnsOfSharedDatabase,
+            agent: project?.mainAgent ?? DrakkarCore.Settings().mainAgent
         )
     }
 

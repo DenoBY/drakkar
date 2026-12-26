@@ -64,7 +64,7 @@ private struct Fixture {
 @MainActor
 @Suite("A project's notice in a window of several projects")
 struct ProjectNoticeTests {
-    @Test("An agent at the usage limit: a grey dot, `claude hit the usage limit` and when it resets, if known")
+    @Test("An agent at the usage limit: a grey dot, `Claude hit the usage limit` and when it resets, if known")
     func usageLimit() throws {
         let fixture = try Fixture()
         defer { fixture.remove() }
@@ -74,10 +74,10 @@ struct ProjectNoticeTests {
         }
         let timed = try face("Usage limit · resets at 20:20")
         #expect(timed.mark == .dot(.limit))
-        #expect(timed.title == "claude hit the usage limit")
+        #expect(timed.title == "Claude hit the usage limit")
         #expect(timed.text == "resets at 20:20")
         let untimed = try face("Usage limit")
-        #expect(untimed.title == "claude hit the usage limit")
+        #expect(untimed.title == "Claude hit the usage limit")
         #expect(untimed.text == nil)
     }
 
@@ -243,7 +243,7 @@ struct NoticePresenterTests {
         )
         let notice = try #require(fixture.post(content, tab: UUID()))
         let face = fixture.presenter.face(of: notice)
-        #expect(face.title == "claude asks to run")
+        #expect(face.title == "Claude asks to run")
         #expect(face.text == "swift test --filter Notice" && face.textIsCode)
         #expect(face.project == "drakkar")
         if case .dot(.waiting) = face.mark {} else { Issue.record("expected the yellow dot, got \(face.mark)") }

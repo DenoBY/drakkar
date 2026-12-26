@@ -400,7 +400,7 @@ enum ScratchScenario {
         var notice: NoticeView?
         try await s.step("Look at the project window: the agent's notice, a ring on the rail") {
         } expect: {
-            notice = try s.notice("claude finished", in: window)
+            notice = try s.notice("Claude finished", in: window)
             try ScenarioCheckFailure.requireEqual(
                 try s.ui.railDot(of: ScratchStore.name, in: window),
                 .done,

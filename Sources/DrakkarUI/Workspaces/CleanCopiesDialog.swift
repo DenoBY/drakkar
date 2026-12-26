@@ -60,7 +60,7 @@ struct CleanCopiesDialog {
     }
 
     /// `2 WITH WORK STAY` over a line per copy: its name, then `+4 −2`, `3 files`, `1 commit`, `in use` or
-    /// `locked by claude (pid 412)`.
+    /// `locked by Claude (pid 412)`.
     private static func stayingList(_ staying: [StayingCopy]) -> NSAttributedString {
         let sans = DesignTokens.Text.small.nsFont
         let mono = DesignTokens.Text.monoLabel.nsFont

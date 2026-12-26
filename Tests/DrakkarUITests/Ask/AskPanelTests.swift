@@ -72,7 +72,7 @@ struct AskPanelTests {
     func activity() {
         #expect(AskPanelText.words(of: .readingFiles) == "Reading files…")
         #expect(AskPanelText.words(of: .thinking) == "Thinking…")
-        #expect(AskPanelText.notFound(.claude) == "claude not found in your PATH")
+        #expect(AskPanelText.notFound(.claude) == "Claude not found in your PATH")
     }
 
     @Test("↵ sends the question and ⇧↵ breaks its line; neither ↵ nor ⌘↵ sends text an input method composes")

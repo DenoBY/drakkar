@@ -34,7 +34,7 @@ struct HookGateTests {
         #expect(Set(pools.keys) == Set(HookRoute.allCases))
         for (route, pool) in pools {
             let admission = try check(route.rawValue).get()
-            #expect(admission == HookAdmission(route: route, agent: .defaultAgent, agentID: "pane-1"))
+            #expect(admission == HookAdmission(route: route, agent: .impliedAgent, agentID: "pane-1"))
             #expect(admission.pool == pool)
         }
     }
@@ -96,7 +96,7 @@ struct HookGateTests {
     }
 
     @Test func aHookWithoutTheKindIsTheDefaultAgents() throws {
-        #expect(try check("/hook", kind: nil).get().agent == .defaultAgent)
+        #expect(try check("/hook", kind: nil).get().agent == .impliedAgent)
         #expect(try check("/hook", kind: AgentKind.claude.rawValue).get().agent == .claude)
     }
 

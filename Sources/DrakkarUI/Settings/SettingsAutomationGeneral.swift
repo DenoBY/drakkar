@@ -598,7 +598,7 @@ struct AutomationGeneralFields: View {
                     font: fonts.nsFont(DesignTokens.Text.row)
                 )
                 .font(fonts.field)
-                Text(automation.agent.name).font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
+                Text(automation.agent.displayName).font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
                 select(
                     "Model",
                     options: modelOptions,

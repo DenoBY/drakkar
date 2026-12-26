@@ -26,7 +26,7 @@ enum NoticeHistoryScenario {
         summary:
             "claude's child workspace form merges into its parent and Drakkar removes it after its claude stops; a "
             + "long history behind it: the bell is orange with the count in its tooltip, the history opens at its "
-            + "top with a line between the rows; claude finished twice shows once with ×2; the merge and the removal "
+            + "top with a line between the rows; Claude finished twice shows once with ×2; the merge and the removal "
             + "show as one row with Undo and View in Git log; Undo brings form back for good and the row says Undone"
     ) { s in
         let repo = try await s.prepare("Make shop that keeps .claude out of git, with the skill its children take") {
@@ -43,14 +43,14 @@ enum NoticeHistoryScenario {
         let merge = "Merged form into \(parent.name)"
 
         try await mergeAndRemove(child, in: place, s: s)
-        try await s.prepare("A long history comes after it: builds of many tabs, claude finished twice in one tab") {
+        try await s.prepare("A long history comes after it: builds of many tabs, Claude finished twice in one tab") {
             let center = s.app.store.noticeCenter
             var tab = project.noticeSource
             tab.tab = UUID()
             tab.tabTitle = "fix-reattach"
             let finished = AgentStateNotice(
                 kind: .finished,
-                agent: .defaultAgent,
+                agent: .claude,
                 place: "shop · fix-reattach",
                 body: "Finished"
             )
@@ -127,8 +127,8 @@ enum NoticeHistoryScenario {
         try ScenarioCheckFailure.requireEqual(lines.count, rows.count - 1, "the lines between the rows")
 
         // form's claude finished too, in a tab of its own.
-        let finished = rows.filter { $0.face.title == "claude finished" && $0.face.tab == "fix-reattach" }
-        try ScenarioCheckFailure.requireEqual(finished.count, 1, "the rows of claude finished")
+        let finished = rows.filter { $0.face.title == "Claude finished" && $0.face.tab == "fix-reattach" }
+        try ScenarioCheckFailure.requireEqual(finished.count, 1, "the rows of Claude finished")
         try ScenarioCheckFailure.requireEqual(finished[0].face.count, 2, "its count")
 
         try s.check(

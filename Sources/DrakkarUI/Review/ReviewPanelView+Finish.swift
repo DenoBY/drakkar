@@ -48,9 +48,9 @@ extension ReviewPanelView: WindowAskFirstDelegate {
                 toolTip: item.hint
             )
         case .askToResolve:
-            let agent = AgentKind.defaultAgent
+            let agent = ReviewDialogs.agent(of: target, in: store)
             return ReviewFooter.Look(
-                title: "Ask \(agent.mark) \(agent.name) to resolve",
+                title: "Ask \(agent.mark) \(agent.displayName) to resolve",
                 isPrimary: true,
                 isEnabled: isIdle
             )
@@ -70,14 +70,14 @@ extension ReviewPanelView: WindowAskFirstDelegate {
 
     private var sendTitle: String {
         guard let kind = store.targetAgent?.kind else { return "" }
-        return "Send to \(kind.mark) \(kind.name)"
+        return "Send to \(kind.mark) \(kind.displayName)"
     }
 
     private func sendHint(place: String, waitsFor server: String?) -> String? {
         guard let chosen = store.targetAgent else { return nil }
         let named = store.sendAgents.first { $0.pane === chosen }
         let waits = server.map { " · \($0) doesn't answer: they wait in its pane" } ?? ""
-        return "Send the notes to \(chosen.kind.mark) \(named?.label ?? chosen.kind.name) in \(place)" + waits
+        return "Send the notes to \(chosen.kind.mark) \(named?.label ?? chosen.kind.displayName) in \(place)" + waits
     }
 
     private func menuEntries(_ groups: [[ReviewFinishLine.Action]]) -> [MenuEntry] {
@@ -159,7 +159,7 @@ extension ReviewPanelView: WindowAskFirstDelegate {
     private var sendItem: MenuItem {
         let kind = store.targetAgent?.kind
         let notes = plural(store.notebook.notes.count, "note")
-        var item = MenuItem("Send \(notes) to \(kind?.name ?? "agent")", glyph: kind?.mark) { [weak self] in
+        var item = MenuItem("Send \(notes) to \(kind?.displayName ?? "agent")", glyph: kind?.mark) { [weak self] in
             self?.perform(.sendNotes)
         }
         if let kind { item.iconColor = kind.markColor }

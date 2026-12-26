@@ -182,7 +182,7 @@ package struct RemovalSnapshot: Sendable, Hashable, Codable {
 
     /// Why a Delete deferred to the end of its agent's turn does not run: the turn ended otherwise.
     package static func turnEndedUnfinished(agent: AgentKind) -> String {
-        "Its \(agent.name)'s turn ended without finishing. Delete it from Review."
+        "Its \(agent.displayName)'s turn ended without finishing. Delete it from Review."
     }
 
     /// Returns what the removal needs before it can run with `choice`.

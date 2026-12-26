@@ -402,7 +402,7 @@ struct NoticeHistoryRowsTests {
         await fixture.settle()
         let rows = try fixture.shownRows()
         // Something else came between the third and the first two: they stay apart.
-        #expect(rows.map(\.face.title) == ["claude finished", "Build finished", "claude finished"])
+        #expect(rows.map(\.face.title) == ["Claude finished", "Build finished", "Claude finished"])
         #expect(!NotificationsBellTests.texts(in: rows[0]).contains("×2"))
         #expect(NotificationsBellTests.texts(in: rows[2]).contains("×2"))
     }
@@ -531,7 +531,7 @@ extension BellFixture {
             stash: nil,
             undo: nil,
             agentFiles: 0,
-            deletesAfterTurn: false
+            deletesAfterTurnOf: nil
         )
         center.post(.review(merged), category: nil, from: bench.store.noticeSource, in: nil)
     }

@@ -72,8 +72,8 @@ extension MultiRepoWorkspaceScenario {
             try WorkspaceSettingsScenario.requireSheet("Only you see these settings.", in: window, s: s)
             let ask = try WorkspaceSettingsScenario.askClaude(in: window, s: s)
             try s.check(
-                ask.name.hasSuffix("claude to set up all projects"),
-                "Ask claude about all projects",
+                ask.name.hasSuffix("Claude to set up all projects"),
+                "Ask Claude about all projects",
                 got: ask.name
             )
             for entry in [".idea/", "notes/"] {
@@ -103,7 +103,7 @@ extension MultiRepoWorkspaceScenario {
                 s: s
             )
             let ask = try WorkspaceSettingsScenario.askClaude(in: window, s: s)
-            try s.check(ask.name.hasSuffix("claude to set up api"), "Ask claude about api", got: ask.name)
+            try s.check(ask.name.hasSuffix("Claude to set up api"), "Ask Claude about api", got: ask.name)
             try s.check(
                 !s.ui.showsText(".idea/", in: window),
                 "the folder's entries gone with the folder",
@@ -244,7 +244,7 @@ extension MultiRepoWorkspaceScenario {
             let kinds = project.tabs(for: workspace).flatMap(\.orderedPanes).map(\.kind)
             try s.check(kinds == [.shell], "a shell in place of claude", got: "\(kinds)")
             _ = try s.ui.label("Setup failed", in: window)
-            _ = try s.ui.label("claude was not started.", in: window)
+            _ = try s.ui.label("Claude was not started.", in: window)
             let meta = s.ui.views(in: window).compactMap { ($0 as? NSTextField)?.stringValue }
                 .first { $0.hasPrefix("web · ") }
             try s.check(
@@ -252,7 +252,7 @@ extension MultiRepoWorkspaceScenario {
                 "“web · (code 1) · <time>” on the strip",
                 got: meta ?? "none"
             )
-            for title in ["Ask ✻ claude to fix", "Show output", "Start claude anyway", "Run again"] {
+            for title in ["Ask ✻ Claude to fix", "Show output", "Start Claude anyway", "Run again"] {
                 _ = try s.ui.button(title, in: window)
             }
             _ = try s.ui.label("setup failed · web", in: window)

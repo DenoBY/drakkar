@@ -130,7 +130,7 @@ struct FlowToolBrokerTests {
         #expect(!saved.isError, "\(saved.text)")
         #expect(try json(saved)["waiting_for_allow"]?.boolValue == true)
         #expect(fixture.flows.isAwaitingApproval(Self.sayHiID, in: "default"))
-        #expect(fixture.flows.requestNotices.last?.place == "claude in Scratch · New session")
+        #expect(fixture.flows.requestNotices.last?.place == "Claude in Scratch · New session")
     }
 
     @Test("An unknown pane, bad arguments and a missing flow give error results; nothing changes")
@@ -196,9 +196,9 @@ struct FlowToolBrokerTests {
         #expect(try json(result)["note"]?.stringValue?.contains("click Allow in Settings") == true)
         #expect(fixture.flows.isAwaitingApproval(Self.sayHiID, in: "mine"))
         let notice = try #require(fixture.flows.requestNotices.first)
-        #expect(notice.title == "claude wants to add a hook · Say hi")
+        #expect(notice.title == "Claude wants to add a hook · Say hi")
         // The workspace's name, not the tab's title.
-        #expect(notice.place == "claude in project · \(fixture.project.mainName)")
+        #expect(notice.place == "Claude in project · \(fixture.project.mainName)")
         #expect(!notice.isWhole && notice.subject == .flowLine(FlowLineRef(flow: "mine", line: Self.sayHiID)))
         let window = try #require(fixture.harness.store.appWindows.window(of: fixture.project))
         #expect(fixture.harness.store.noticeCenter.stack(in: .project(window.id)).count == 1)
@@ -252,7 +252,7 @@ struct FlowToolBrokerTests {
         #expect(try json(saved)["waiting_for_allow"]?.boolValue == true)
         #expect(try await state(of: id, in: fixture) == (false, true))
         let added = try #require(fixture.flows.requestNotices.last)
-        #expect(added.title == "claude wants to add a rule · Use tabs" && !added.isWhole)
+        #expect(added.title == "Claude wants to add a rule · Use tabs" && !added.isWhole)
         await fixture.harness.store.decline(added)
         #expect(fixture.flows.flow("mine")?.line(id) == nil)
 
@@ -273,7 +273,7 @@ struct FlowToolBrokerTests {
         let saved = await fixture.call(FlowMCPTools.flowFileSave, change)
         #expect(try json(saved)["waiting_for_allow"]?.boolValue == true)
         let notice = try #require(fixture.flows.requestNotices.last)
-        #expect(notice.title == "claude wants to change a subagent · Reviewer" && !notice.isWhole)
+        #expect(notice.title == "Claude wants to change a subagent · Reviewer" && !notice.isWhole)
         #expect(fixture.flows.flow("mine")?.line(Self.reviewer.id) == Self.reviewer)
         #expect(!fixture.flows.isAwaitingApproval(Self.reviewer.id, in: "mine"))
 
@@ -311,7 +311,7 @@ struct FlowToolBrokerTests {
         #expect(gone.isError && gone.text.contains("has no \(gate.id)/no.sh"), "\(gone.text)")
 
         _ = await fixture.call(FlowMCPTools.flowFileDelete, ["path": .string("\(gate.id)/notes.md")])
-        #expect(fixture.flows.requestNotices.last?.title == "claude wants to change a hook · Gate")
+        #expect(fixture.flows.requestNotices.last?.title == "Claude wants to change a hook · Gate")
         #expect(fixture.flows.flow("mine")?.line(gate.id) == gate)
         let (request, line) = try waiting(gate.id, in: fixture)
         #expect(request.change.proposed(over: line)?.files.map(\.path) == ["gate.sh"])
@@ -319,7 +319,7 @@ struct FlowToolBrokerTests {
         #expect(fixture.flows.flow("mine")?.line(gate.id)?.files.map(\.path) == ["gate.sh"])
 
         _ = await fixture.call(FlowMCPTools.flowFileDelete, ["path": .string("\(gate.id)/hook.json")])
-        #expect(fixture.flows.requestNotices.last?.title == "claude wants to remove a hook · Gate")
+        #expect(fixture.flows.requestNotices.last?.title == "Claude wants to remove a hook · Gate")
         #expect(try waiting(gate.id, in: fixture).request.change.kind == .delete)
     }
 
@@ -329,7 +329,7 @@ struct FlowToolBrokerTests {
         let deletion: [String: JSONValue] = ["flow": "mine", "path": Self.reviewerID]
         let asked = await fixture.call(FlowMCPTools.flowFileDelete, deletion)
         #expect(try json(asked)["waiting_for_allow"]?.boolValue == true)
-        #expect(fixture.flows.requestNotices.last?.title == "claude wants to remove a subagent · Reviewer")
+        #expect(fixture.flows.requestNotices.last?.title == "Claude wants to remove a subagent · Reviewer")
         #expect(try await state(of: Self.reviewer.id, in: fixture) == (true, true))
         try await fixture.flows.decline(try waiting(Self.reviewer.id, in: fixture).request)
         #expect(fixture.flows.requests.isEmpty)
@@ -375,7 +375,7 @@ struct FlowToolBrokerTests {
         let created = await fixture.call(FlowMCPTools.flowSave, ["action": "create", "name": "Docs only"])
         #expect(!created.isError, "\(created.text)")
         #expect(try json(created)["this_project"]?.boolValue == true)
-        #expect(fixture.flows.notices.last?.title == "claude created a flow · Docs only")
+        #expect(fixture.flows.notices.last?.title == "Claude created a flow · Docs only")
         #expect(fixture.flows.assignedFlow(forProject: fixture.project.project.root) == "docs-only")
         let listed = try json(await fixture.call(FlowMCPTools.flowsList))
         #expect(listed["flows"]?.arrayValue?.compactMap { $0["flow"]?.stringValue } == ["docs-only"])
@@ -385,7 +385,7 @@ struct FlowToolBrokerTests {
         #expect(fixture.flows.flow("more") == nil)
 
         await fixture.flows.undo(
-            try #require(fixture.flows.notices.first { $0.title == "claude created a flow · Docs only" })
+            try #require(fixture.flows.notices.first { $0.title == "Claude created a flow · Docs only" })
         )
         #expect(fixture.flows.flow("docs-only") == nil)
         #expect(fixture.flows.assignedFlow(forProject: fixture.project.project.root) == nil)
@@ -395,7 +395,7 @@ struct FlowToolBrokerTests {
     func ownFlowOnly() async throws {
         let fixture = try await fixture()
         _ = await fixture.call(FlowMCPTools.flowSave, ["action": "rename", "flow": "mine", "name": "Careful"])
-        #expect(fixture.flows.notices.last?.title == "claude renamed a flow · Careful")
+        #expect(fixture.flows.notices.last?.title == "Claude renamed a flow · Careful")
         await fixture.flows.undo(try #require(fixture.flows.notices.last))
         #expect(fixture.flows.flow("mine")?.name == "Mine")
 
@@ -533,14 +533,14 @@ struct FlowToolBrokerTests {
         try await fixture.flows.saveLine(Self.tests, in: "mine", approvedByUser: true)
 
         _ = await fixture.call(FlowMCPTools.flowFileSave, ["path": path, "enabled": false])
-        #expect(fixture.flows.requestNotices.last?.title == "claude wants to turn off a hook · Tests")
+        #expect(fixture.flows.requestNotices.last?.title == "Claude wants to turn off a hook · Tests")
         #expect(try await state(of: Self.tests.id, in: fixture) == (true, true))
         let (off, on) = try waiting(Self.tests.id, in: fixture)
         try await fixture.flows.allow(off, over: on)
         #expect(try await state(of: Self.tests.id, in: fixture) == (false, false))
 
         _ = await fixture.call(FlowMCPTools.flowFileSave, ["path": path, "enabled": true])
-        #expect(fixture.flows.requestNotices.last?.title == "claude wants to turn on a hook · Tests")
+        #expect(fixture.flows.requestNotices.last?.title == "Claude wants to turn on a hook · Tests")
         #expect(try await state(of: Self.tests.id, in: fixture) == (false, false))
     }
 
@@ -573,7 +573,7 @@ struct FlowToolBrokerTests {
         let planning = FlowGroup(id: "planning", name: "Planning", about: "Plan first.")
         #expect(fixture.flows.flow("mine")?.groups == [planning])
         let notice = try #require(fixture.flows.notices.last)
-        #expect(notice.title == "claude created a group · Planning" && notice.line == nil)
+        #expect(notice.title == "Claude created a group · Planning" && notice.line == nil)
         let groups = try json(await fixture.call(FlowMCPTools.flowGet))["groups"]?.arrayValue
         #expect(groups?.first?["group"]?.stringValue == "planning" && groups?.first?["enabled"]?.boolValue == true)
         let list = try json(await fixture.call(FlowMCPTools.flowsList))["flows"]?.arrayValue
@@ -644,7 +644,7 @@ struct FlowToolBrokerTests {
             #expect(fixture.flows.flow("mine")?.group(id)?.enabled == enabled)
         }
         _ = await fixture.call(FlowMCPTools.flowGroupSave, ["group": "planning", "name": "Plan"])
-        #expect(fixture.flows.notices.last?.title == "claude renamed a group · Plan")
+        #expect(fixture.flows.notices.last?.title == "Claude renamed a group · Plan")
         await fixture.flows.undo(try #require(fixture.flows.notices.last))
         #expect(fixture.flows.flow("mine")?.group("planning") == FlowGroup(id: "planning", name: "Planning"))
     }
