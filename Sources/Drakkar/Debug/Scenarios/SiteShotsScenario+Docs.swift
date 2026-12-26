@@ -1202,15 +1202,15 @@ extension SiteShotsScenario {
         } expect: {
             try s.check(s.ui.showsText("Drakkar host", in: settings), "the server's rows", got: "not there")
         }
-        // The run gave the server Claude Code through its host's calls, not the setup's card: the panel learns of it
-        // when the host starts, as Restart host does.
-        guard !s.ui.showsText("Claude Code", in: settings) else { return }
+        // The run set the server up through its host's calls, not the setup's card: the panel learns of it when the host
+        // starts, as Restart host does.
+        guard !s.ui.showsText(startingWith: "online · ", in: settings) else { return }
         try await s.step("Click Restart host", within: .seconds(120)) {
             try s.user.press(try s.ui.accessibleButton("Restart host", in: settings))
         } expect: {
             try s.check(
-                s.ui.showsText("Claude Code", in: settings),
-                "the Claude Code row",
+                s.ui.showsText(startingWith: "online · ", in: settings),
+                "the server online",
                 got: s.ui.buttonSummary(in: settings)
             )
             _ = try s.ui.accessibleButton("Restart host", in: settings)

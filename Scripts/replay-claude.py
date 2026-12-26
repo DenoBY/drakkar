@@ -1077,6 +1077,12 @@ def main():
     if arguments[:2] == ["auth", "status"]:
         print(json.dumps({"loggedIn": True, "authMethod": "claude.ai"}))
         return
+    if "--input-format" in arguments:
+        models = [("opus", "Opus 5.6"), ("fable", "Fable 5.2"), ("sonnet", "Sonnet 5.6"), ("haiku", "Haiku 5.5")]
+        told = [{"value": value, "displayName": name} for value, name in models]
+        answer = {"subtype": "success", "request_id": "models", "response": {"models": told}}
+        print(json.dumps({"type": "control_response", "response": answer}))
+        return
     if any(argument in ("-p", "--print") for argument in arguments) or arguments[:1] == ["auth"]:
         fallback = os.environ.get("REPLAY_CLAUDE_FALLBACK", "")
         if HEADLESS or not fallback:
