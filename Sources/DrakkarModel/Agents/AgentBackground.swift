@@ -61,8 +61,8 @@ package struct AgentBackground: Sendable, Hashable {
     package var statusUnderAsk: AgentStatus?
     /// What the agent itself asked under that question, while it was asking too.
     package var askUnder: AgentAsk?
-    /// True from an end of turn whose list misses a task started in its turn until the agent's next prompt:
-    /// that task ended in the turn, and the agent wakes with its result right after.
+    /// True from an end of turn the notice of ended background work waits for until the agent's next prompt: the agent
+    /// wakes with it right after.
     package private(set) var wakeExpected = false
 
     package init() {}
@@ -107,7 +107,7 @@ package struct AgentBackground: Sendable, Hashable {
         processorTimes = processorTimes.filter { list[$0.key] != nil }
     }
 
-    /// Takes the end of the agent's turn; `wakeExpected` tells that a task it started in the turn ended.
+    /// Takes the end of the agent's turn; `wakeExpected` tells that a notice of ended background work follows it.
     package mutating func endTurn(wakeExpected: Bool) {
         self.wakeExpected = wakeExpected
     }

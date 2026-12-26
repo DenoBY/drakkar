@@ -35,8 +35,8 @@ extension AgentTurn {
         switch event.kind {
         case .turnEnded, .turnFailed, .limitReached:
             // Deleting the workspace would end them: the last subagent's end ends the turn (`wakeLapsed`), or the
-            // agent's next end of turn after it takes up their results.
-            if background.hasWork { return .waits }
+            // agent's next end of turn after it takes up their results, such as one it wakes with in a moment.
+            if background.hasWork || background.wakeExpected { return .waits }
             // The agent waits for the workspaces it created: the last one's release ends the turn.
             if case .turnEnded = event.kind, hold.workspaces > 0 { return .waits }
             return .ending(outcome)
