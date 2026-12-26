@@ -30,9 +30,11 @@ package protocol AgentDefinition: Sendable {
     var minimumVersion: AgentVersion? { get }
     /// What a person runs in a terminal to update the agent, such as `codex update`.
     var updateCommand: String { get }
+    /// Whether a text typed at its prompt is always a message: a letter answers the question of an agent that says no,
+    /// so Drakkar's own texts go to it through its adapter's courier.
+    var takesTypedText: Bool { get }
     /// What of Drakkar it works with beyond a tab of this Mac; screens offer it nowhere else.
     var abilities: Set<AgentAbility> { get }
-    /// Whether its usage names a cost.
     var tellsCost: Bool { get }
     /// The user's own instruction files of the agent in words, such as `CLAUDE.md, skills, agents and commands`.
     var instructionFiles: String { get }

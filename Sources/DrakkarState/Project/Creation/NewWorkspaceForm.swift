@@ -44,7 +44,6 @@ package final class NewWorkspaceForm {
     package let suggestedName: String
     package let refs: [BranchRef]
     package let branchTypes: [String]
-    /// The agents to choose from, the main one first.
     package let agents: [AgentKind]
     private var chosenAgent: AgentKind
     package var base: String
@@ -92,7 +91,6 @@ package final class NewWorkspaceForm {
 
     package func choose(agent: AgentKind) { chosenAgent = agent }
 
-    /// Whether `agent` runs on the chosen machine.
     package func isAble(_ agent: AgentKind) -> Bool { server == nil || agent.isAble(to: .servers) }
 
     // MARK: - Branch

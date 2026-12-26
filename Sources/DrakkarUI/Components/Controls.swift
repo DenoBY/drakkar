@@ -631,7 +631,6 @@ package class SegmentedControl: SegmentTrack {
         buttons[index].toolTip = hint
     }
 
-    /// Greys a segment that cannot be chosen now.
     package func setEnabled(_ isEnabled: Bool, at index: Int) {
         guard buttons.indices.contains(index) else { return }
         buttons[index].isEnabled = isEnabled

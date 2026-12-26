@@ -47,7 +47,7 @@ struct StoreSettingsEchoesTests {
             agentProxy: AgentProxyServices(
                 keychain: MemoryKeychain(),
                 settings: [:],
-                check: { _ in .failed("none") }
+                check: { _, _ in .failed("none") }
             )
         )
         _ = await harness.open()

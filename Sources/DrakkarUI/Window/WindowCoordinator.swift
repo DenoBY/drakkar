@@ -50,7 +50,14 @@ package final class WindowCoordinator: WindowPerformer {
     package func perform(_ action: WindowAction) {
         switch action {
         case .typeInAgent(let project, let pane, let text):
-            pool.terminal(for: pane, in: project)?.sendText(text)
+            Task {
+                let isGiven = await project.give(text, to: pane) {
+                    guard let terminal = pool.terminal(for: pane, in: project) else { return false }
+                    terminal.sendText(text)
+                    return true
+                }
+                if !isGiven { project.tellTextNotGiven(to: pane) }
+            }
         case .openWorkspaceSettings(let project):
             openWorkspaceSettings(for: project)
         case .chooseSharedVersion(let project, let line):
@@ -183,9 +190,8 @@ package final class WindowCoordinator: WindowPerformer {
 
     @discardableResult
     private func type(_ command: String, inNewTabFor remedied: AgentKind?) -> Bool {
-        guard let controller = frontmostController, let shown = controller.project else { return false }
-        let target = shown.tabStore
-        guard !target.isServerPlace else { return false }
+        let onThisMac = controllersFromTheFront.first { $0.project?.tabStore.isServerPlace == false }
+        guard let controller = onThisMac, let target = controller.project?.tabStore else { return false }
         let before = Set(target.tabs.map(ObjectIdentifier.init))
         target.showPlace(target)
         target.tabState.openNewTab(.shell, in: target.main)
@@ -199,10 +205,13 @@ package final class WindowCoordinator: WindowPerformer {
     }
 
     /// The project window nearest the front, even while Settings is the key window.
-    private var frontmostController: ProjectWindowController? {
-        NSApp.orderedWindows.lazy.compactMap { window in
-            self.controllers.values.first { $0.window === window }
-        }.first ?? controllers.values.first
+    private var frontmostController: ProjectWindowController? { controllersFromTheFront.first }
+
+    private var controllersFromTheFront: [ProjectWindowController] {
+        let ordered = NSApp.orderedWindows.compactMap { window in
+            controllers.values.first { $0.window === window }
+        }
+        return ordered + controllers.values.filter { controller in !ordered.contains { $0 === controller } }
     }
 
     /// Shows a project's Workspace settings over its window and brings the window forward.

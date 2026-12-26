@@ -9,7 +9,6 @@ package enum AgentCheck: Sendable, Hashable {
     case ready(FoundAgent)
     case unready(AgentUnready)
 
-    /// The program, `nil` when there is none.
     package var found: FoundAgent? {
         switch self {
         case .ready(let agent), .unready(.tooOld(let agent, _)), .unready(.signedOut(let agent)): agent
@@ -18,7 +17,6 @@ package enum AgentCheck: Sendable, Hashable {
     }
 }
 
-/// An agent's program on this Mac.
 package struct FoundAgent: Sendable, Hashable {
     package var program: URL
     /// `nil` when no one asked, or the program did not tell one.
@@ -32,7 +30,6 @@ package struct FoundAgent: Sendable, Hashable {
     package var path: String { program.path(percentEncoded: false) }
 }
 
-/// Why an agent can't start on this Mac.
 package enum AgentUnready: Sendable, Hashable {
     /// No program: `configuredPath` is the path from Settings when that one is wrong, `lookup` how it was looked up,
     /// such as `zsh -l -c 'command -v claude'`.
@@ -40,7 +37,6 @@ package enum AgentUnready: Sendable, Hashable {
     case tooOld(FoundAgent, minimum: AgentVersion)
     case signedOut(FoundAgent)
 
-    /// The word next to the dot of its pane.
     package var word: String {
         switch self {
         case .notFound: "not found"
@@ -50,10 +46,8 @@ package enum AgentUnready: Sendable, Hashable {
     }
 }
 
-/// How much an ``AgentCheck`` asks of the program.
 package enum AgentCheckDepth: Sendable, Hashable {
     /// What a start needs: only what would fail in the tab without a word.
     case start
-    /// The version and the sign-in too, for a page that shows them.
     case full
 }

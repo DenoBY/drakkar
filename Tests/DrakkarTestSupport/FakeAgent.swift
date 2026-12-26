@@ -16,6 +16,7 @@
         package var signInCommand: String { "fake sign-in" }
         package var asksToSignIn: Bool { true }
         package var tellsCost: Bool { true }
+        package var takesTypedText: Bool { true }
         package var minimumVersion: AgentVersion? { nil }
         package var updateCommand: String { "fake update" }
         package var abilities: Set<AgentAbility> { Set(AgentAbility.allCases) }

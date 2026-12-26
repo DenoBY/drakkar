@@ -19,7 +19,6 @@ package final class WorkspacesArea: FlippedView {
     private var empty: EmptyStateView?
     /// The message of ``empty``: it names New tab's shortcut, which Settings › Keymap may change.
     private var emptyMessage = ""
-    /// The agents ``empty`` offers.
     private var emptyAgents: [AgentKind] = []
     private var loop: ObservationLoop?
     private var shownTabID: UUID?

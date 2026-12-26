@@ -58,7 +58,6 @@ package enum ScratchScreen: Sendable, Hashable {
     /// Nothing to run yet.
     case starting
     case running
-    /// The agent's program was not found.
     case agentUnready(AgentUnready)
     case didNotStart(ScratchStartFailure)
     /// The agent ended after it started, such as with `/exit`.
@@ -145,7 +144,7 @@ package final class ScratchTab: Identifiable {
     package var screen: ScratchScreen {
         if let startFailure { return .didNotStart(startFailure) }
         guard let pane else { return .starting }
-        if let missing = pane.launch.unready { return .agentUnready(missing) }
+        if let unready = pane.launch.unready { return .agentUnready(unready) }
         if pane.launch.failure != nil { return .didNotStart(.terminalRefused) }
         if pane.exit != nil { return .ended }
         if pane.command != nil { return .running }
@@ -162,7 +161,7 @@ package final class ScratchTab: Identifiable {
     package var statusWord: String {
         switch screen {
         case .starting: kind == .shell || startsOnceShown ? AgentStatus.idle.word : "starting"
-        case .agentUnready: AgentStatus.notFound.word
+        case .agentUnready(let unready): unready.word
         case .didNotStart: AgentStatus.error.word
         case .running, .ended: pane?.statusWord ?? AgentStatus.idle.word
         }

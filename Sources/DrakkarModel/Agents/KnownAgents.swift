@@ -49,9 +49,6 @@ extension AgentKind {
     /// What a person runs in a terminal to sign the agent in; `nil` for a shell.
     package var signInCommand: String? { definition?.signInCommand }
 
-    /// What a person runs in a terminal to update the agent; `nil` for a shell.
-    package var updateCommand: String? { definition?.updateCommand }
-
     /// The user's own instruction files of the agent in words; `nil` for a shell.
     package var instructionFiles: String? { definition?.instructionFiles }
 

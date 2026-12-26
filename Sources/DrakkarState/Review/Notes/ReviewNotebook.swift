@@ -107,8 +107,8 @@ package final class ReviewNotebook {
     /// to it once the server answers again.
     var waitingNotes: [WaitingReviewNotes] = []
 
-    /// True while an agent takes a message: another Send would tell it twice.
-    @ObservationIgnored private var isDelivering = false
+    /// The panes whose agents are taking a message: another Send would tell it twice.
+    @ObservationIgnored private var deliveringTo: Set<UUID> = []
     @ObservationIgnored private(set) weak var project: (any ReviewNotebookProject)?
     @ObservationIgnored private weak var center: ReviewCenter?
     /// The review whose notes these are.
@@ -343,7 +343,7 @@ package final class ReviewNotebook {
         return left.isEmpty ? nil : left
     }
 
-    /// Types `markdown` into the prompt of a running agent of `copy`; a notice says why when it cannot.
+    /// Gives `markdown` to a running agent of `copy`; a notice says why when it cannot.
     ///
     /// - Parameters:
     ///   - markdown: The message.
@@ -352,7 +352,7 @@ package final class ReviewNotebook {
     ///   - activating: Switches to the agent's pane, as Send does.
     /// - Returns: True when the text went to the agent.
     func deliver(_ markdown: String, to copy: WorkspaceModel, agent: PaneModel?, activating: Bool) async -> Bool {
-        guard let project, !isDelivering else { return false }
+        guard let project else { return false }
         guard let pane = sendingAgent(agent, of: copy), let tab = project.tab(of: pane) else {
             refuseNotRunning(in: copy)
             return false
@@ -362,9 +362,15 @@ package final class ReviewNotebook {
             project.agentFocus.paneFocused(pane)
             project.agentFocus.activate(tab)
         }
-        isDelivering = true
+        guard deliveringTo.insert(pane.id).inserted else {
+            delegate?.notice = .failure(
+                title: "Notes not sent",
+                detail: "\(pane.kind.displayName) is still taking the last ones. Send again in a moment."
+            )
+            return false
+        }
         let taken = await project.tell(markdown, to: pane, through: center)
-        isDelivering = false
+        deliveringTo.remove(pane.id)
         guard taken else {
             refuseNotReady(in: copy)
             return false

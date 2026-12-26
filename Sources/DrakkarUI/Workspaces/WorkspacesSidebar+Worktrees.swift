@@ -356,7 +356,9 @@ extension WorkspacesSidebar {
         let row = rows.actions[copy.path] ?? makeActions(for: copy.path, in: rows)
         let hooks = self.hooks
         let target = agentPane(in: parent, project: project)
-        let agent = (target?.1.kind ?? project.agent(of: parent)).displayName
+        let kind = target?.1.kind ?? project.agent(of: parent)
+        let agent = kind.displayName
+        let takesTyped = kind.definition?.takesTypedText != false
         let parentName = parent.isMain ? project.mainName : parent.name
         let delete: () -> Void = { [weak project, weak copy] in
             guard let project, let copy else { return }
@@ -371,7 +373,9 @@ extension WorkspacesSidebar {
                 title: "Send to \(agent)",
                 hint: target == nil
                     ? "No \(agent) tab in \(parentName): open one there first"
-                    : "Types a request to pick up this work in the \(agent) of \(parentName); you press ↵",
+                    : takesTyped
+                        ? "Types a request to pick up this work in the \(agent) of \(parentName); you press ↵"
+                        : "Asks the \(agent) of \(parentName) to pick up this work",
                 isEnabled: target != nil
             ) { [weak self, weak copy, weak parent] in
                 guard let self, let copy, let parent else { return }
@@ -392,8 +396,8 @@ extension WorkspacesSidebar {
         return nil
     }
 
-    /// Brings the parent's agent tab forward and types a request to pick up the copy's work at its
-    /// prompt, without sending it.
+    /// Brings the parent's agent tab forward and types a request to pick up the copy's work at its prompt, without
+    /// sending it; an agent that takes no typed text gets it as a message.
     private func sendToAgent(_ copy: WorkspaceModel, parent: WorkspaceModel) {
         guard let project, let (tab, pane) = agentPane(in: parent, project: project) else { return }
         project.tabState.activate(tab)

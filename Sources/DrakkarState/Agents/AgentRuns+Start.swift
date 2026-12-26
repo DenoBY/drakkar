@@ -11,6 +11,7 @@ extension PaneModel {
         launch.failure = nil
         launch.unready = nil
         launch.caution = nil
+        launch.restartsOnceEnded = false
         usage = nil
         isInShell = false
         processID = nil

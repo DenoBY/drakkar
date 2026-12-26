@@ -14,7 +14,6 @@ struct NewTabSection {
     var refusal: String?
     /// Whether it is of the place the strip shows: ↵ opens the main agent there while its machine answers.
     var isHere: Bool
-    /// The agents that can start there, the main one first.
     var agents: [AgentKind]
     var open: (AgentKind) -> Void
 }

@@ -116,7 +116,7 @@ package final class PaneView: Surface {
             strip.isHidden = true
             strip.onPrimary = { [weak self] in
                 guard let self else { return }
-                self.project?.panePrograms.restart(self.pane)
+                self.project?.panePrograms.restartRunning(self.pane) { self.terminal?.hangUp() }
             }
             addSubview(strip)
         }
@@ -598,7 +598,7 @@ extension PaneView {
     }
 
     private func showCaution() {
-        let caution = pane.exit == nil && pane.launch.failure == nil ? pane.launch.caution : nil
+        let caution = pane.exit == nil && pane.launch.failure == nil && !pane.isInShell ? pane.launch.caution : nil
         for (kind, strip) in cautionStrips { strip.isHidden = caution.map(ExitStrip.Kind.init) != kind }
         guard let caution else { return }
         cautionStrips[ExitStrip.Kind(caution)]?.show(.caution(caution, of: pane.kind))

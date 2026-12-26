@@ -29,7 +29,6 @@ package final class FirstRunView: FlippedView {
     var onOpenOnServer: ((String?) -> RemoteFolderModel?)?
     /// The servers Open folder offers besides this Mac.
     var machines: MachinesModel?
-    /// Asks where the program of an agent is.
     var onChooseAgent: ((AgentKind) -> Void)?
     private let welcome: WelcomeStore
     private let scroll = ChromeScrollView()

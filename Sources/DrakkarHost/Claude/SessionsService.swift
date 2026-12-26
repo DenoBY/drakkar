@@ -16,7 +16,6 @@ struct SessionsService: CallService {
     let sessions: any SessionStore
     /// The folders the agents worked in, newest first.
     let projects: @Sendable (_ worktreesRoot: URL?) async -> [AgentProject]
-    /// The agents with sessions in the folders or deeper.
     let agents: @Sendable (_ folders: [URL]) async -> [AgentKind]
     let watches: Watches
     /// What the live streams follow the disk with; `nil` on a machine that cannot, which refuses them.

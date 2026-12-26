@@ -6,10 +6,9 @@ import Observation
 
 @Observable
 package final class PaneLaunch {
-    /// Set when the agent can't start on this Mac, such as when its program was not found.
     package internal(set) var unready: AgentUnready?
-    /// What the running agent works without, `nil` for nothing.
     package internal(set) var caution: AgentCaution?
+    @ObservationIgnored var restartsOnceEnded = false
     /// When the terminal last refused to start in the pane; `nil` while it runs or has not tried yet.
     package internal(set) var failure: Date?
     /// Why the server of a pane's agent did not start it, with ``failure``; `nil` for this Mac's panes.

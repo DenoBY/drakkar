@@ -70,11 +70,8 @@ package enum NewGroupTarget: Sendable, Hashable {
 
 /// What the first run knows of the agents it can start.
 package enum FirstRunAgents: Sendable, Hashable {
-    /// Not looked for yet.
     case unknown
-    /// None is installed: the first step is to install one.
     case missing
-    /// The installed ones, the main one first.
     case installed([AgentKind])
 }
 
@@ -139,7 +136,6 @@ package final class WelcomeStore {
         await settleMainAgent()
     }
 
-    /// Looks for the folders the agents worked in.
     package func findFolders() async {
         let projects = await finder.projects()
         activity = Dictionary(projects.map { (PathKey.normalized($0.folder), $0.lastActivity) }) { first, _ in first }
@@ -153,7 +149,6 @@ package final class WelcomeStore {
         await settleMainAgent()
     }
 
-    /// Uses the program the user picked for `kind`.
     package func useAgent(_ kind: AgentKind, at path: String) async {
         await app.useAgent(kind, at: path)
         await settleMainAgent()
@@ -161,7 +156,7 @@ package final class WelcomeStore {
 
     /// Saves the main agent of a first run by the sessions found; before they are, nothing tells which it is.
     private func settleMainAgent() async {
-        guard hasScanned, isFirstRun else { return }
+        guard hasScanned else { return }
         var latest: [AgentKind: Date] = [:]
         for work in scanned.flatMap(\.work) {
             latest[work.agent] = max(latest[work.agent] ?? .distantPast, work.lastActivity)

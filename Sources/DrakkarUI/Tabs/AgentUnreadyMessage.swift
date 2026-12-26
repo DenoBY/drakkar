@@ -3,13 +3,10 @@ import DrakkarCore
 import DrakkarModel
 import DrakkarState
 
-/// What the message in place of an agent that can't start does.
 struct AgentUnreadyActions {
-    /// Asks where the program is.
     var choose: () -> Void
     var openSettings: () -> Void
     var tryAgain: () -> Void
-    /// Runs a command that makes the agent ready in a new tab.
     var run: (AgentRemedy) -> Void
     /// The agent to start in its place; `nil` when there is no other.
     var other: (kind: AgentKind, open: () -> Void)?
@@ -60,7 +57,7 @@ extension EmptyStateView {
         case .signedOut:
             title = "\(name) isn't signed in"
             message = "Sign in once: every \(name) tab on this Mac uses it."
-            buttons = []
+            buttons = [ChromeButton("Try again", style: .link, onPress: actions.tryAgain)]
             main = ChromeButton("Sign in…", style: .primary) { actions.run(.signIn) }
             main.toolTip = AgentRemedy.signIn.explanation(of: kind)
         case .tooOld(let found, let minimum):

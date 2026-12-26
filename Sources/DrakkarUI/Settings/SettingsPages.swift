@@ -594,7 +594,6 @@ struct SettingsPageView: View {
             + "earlier ones keep their folder."
     }
 
-    /// What the main agent is for, or that it is missing.
     private var mainAgentHint: String {
         let main = settings.mainAgent
         let others = model.app.agentPrograms.choices.filter { $0 != main }
@@ -782,7 +781,6 @@ private struct UpdateStatus: View {
     }
 }
 
-/// The choice of the main agent among the installed ones.
 private struct MainAgentControl: View {
     var model: SettingsModel
 

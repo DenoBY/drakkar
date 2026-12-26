@@ -78,7 +78,7 @@ extension ProjectStore: ReviewStoreProject {
     func nestedWorktrees(in copy: URL) -> [String] { watch.nested(in: copy) }
 
     func tell(_ text: String, to pane: PaneModel, through center: ReviewCenter?) async -> Bool {
-        center?.delegate?.sendToAgent(text, in: pane, of: self) == true
+        await give(text, to: pane) { center?.delegate?.sendToAgent(text, in: pane, of: self) == true }
     }
 
     func reviewedRepository(of place: CopyProject) -> (any ReviewedRepository)? { store(of: place) }

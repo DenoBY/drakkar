@@ -31,7 +31,7 @@ extension PlaceSheets {
             // A project that lives only on servers has no place here to take a workspace.
             machines: (store.tabStore.project.livesOnServers ? [] : [machines.model.thisMac]) + servers,
             places: places,
-            stayingAgent: store.agentKinds(of: workspace).first { !$0.isAble(to: .servers) }
+            stayingAgent: store.agentStayingHere(in: workspace)
         )
     }
 
@@ -41,7 +41,8 @@ extension PlaceSheets {
         -> MoveWorkspaceModel?
     {
         if let running = moves[workspace.path] { return running.model }
-        guard let app, let machines, let source = movable(workspace, in: store),
+        guard store.agentStayingHere(in: workspace) == nil, let app, let machines,
+            let source = movable(workspace, in: store),
             let (target, client) = Self.machine(named: machine, in: app, machines: machines)
         else { return nil }
         let tab = store.tabStore

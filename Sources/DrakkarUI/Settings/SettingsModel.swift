@@ -74,7 +74,6 @@ package struct SettingsAppActions {
     /// Plays a notification sound once, as Settings › Notifications does when one is picked.
     package var playSound: (NotificationSound) -> Void
 
-    /// Runs an agent's own command that makes it ready in a new tab of the frontmost project window.
     var remedy: (AgentRemedy, AgentKind) -> Void
 
     package init(
@@ -232,13 +231,12 @@ package final class SettingsModel {
         Task { await app.agentPrograms.refresh(.full) }
     }
 
-    /// Makes `agent` the main one and looks for its program again.
     func pickMainAgent(_ agent: AgentKind) {
         update { $0.chosenMainAgent = agent }
         Task { await app.agentPrograms.check(agent, .full) }
     }
 
-    var hasOpenProject: Bool { !app.appWindows.projects.isEmpty }
+    var hasOpenProject: Bool { app.appWindows.projects.contains { !$0.tabStore.isServerPlace } }
 
     func run(_ remedy: AgentRemedy, of agent: AgentKind) { actions.remedy(remedy, agent) }
 

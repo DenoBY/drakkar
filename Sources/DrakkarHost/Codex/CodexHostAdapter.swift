@@ -65,6 +65,7 @@ package struct CodexHostAdapter: HostAgentAdapter {
             session: session,
             log: log
         )
+        guard !recipient.isFromUser else { return { await courier.hand($0) } }
         return { [told] text in
             told.handing(text, toSession: session)
             if await courier.hand(text) { return true }

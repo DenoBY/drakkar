@@ -8,6 +8,7 @@ protocol AgentServiceEngine: AreaEngine {
     func toolList(_ params: AgentToolListParams) async -> AgentToolList
     func keepMacSettings(_ settings: MacAgentSettings)
     func settingsSaved(_ saved: AgentSettingsSaved, by origin: String)
+    func hand(_ text: String, to agentID: String) async -> Bool
     func stopSetup(at key: String)
     func countWorkNow() async
 }

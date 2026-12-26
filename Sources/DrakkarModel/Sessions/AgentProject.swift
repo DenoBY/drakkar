@@ -6,7 +6,6 @@
 
 /// A folder agents have worked in, from the sessions they keep.
 package struct AgentProject: Codable, Sendable, Hashable {
-    /// The sessions one agent keeps of the folder.
     package struct Work: Codable, Sendable, Hashable {
         package var agent: AgentKind
         package var sessions: Int
@@ -25,7 +24,6 @@ package struct AgentProject: Codable, Sendable, Hashable {
         work = [Work(agent: agent, sessions: sessions, lastActivity: lastActivity)]
     }
 
-    /// Number of sessions, all agents' together.
     package var sessions: Int { work.reduce(0) { $0 + $1.sessions } }
 
     /// When the newest session was last written.
@@ -38,7 +36,6 @@ package struct AgentProject: Codable, Sendable, Hashable {
         return own.work.isEmpty ? nil : own
     }
 
-    /// Adds the sessions another listing tells of the same folder.
     package mutating func add(_ other: AgentProject) {
         for more in other.work {
             if let index = work.firstIndex(where: { $0.agent == more.agent }) {
@@ -52,7 +49,6 @@ package struct AgentProject: Codable, Sendable, Hashable {
     }
 }
 
-/// Lists the folders agents have worked in.
 package protocol AgentProjectFinder: Sendable {
     /// Folders that still exist on disk, most recently active first.
     func projects() async -> [AgentProject]

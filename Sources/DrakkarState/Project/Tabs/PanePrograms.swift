@@ -199,6 +199,11 @@ package final class PanePrograms {
         // The meter of an agent that is gone would only mislead.
         pane.usage = nil
         guard pane.kind.isAgent, pane.command != nil, pane.exit == nil else { return }
+        if pane.launch.restartsOnceEnded {
+            app?.agentRunsApp.endSubagentSessions(of: [pane])
+            restart(pane)
+            return
+        }
         guard model.isServerPlace, let terminals = services.serverTerminals else {
             noteExit(of: pane, code: code)
             return
@@ -276,6 +281,13 @@ package final class PanePrograms {
                 .new()
             }
         launch(pane, start: start)
+    }
+
+    /// Restarts the agent that still runs in the pane: `end` ends it first, as two of one pane would share its session
+    /// and its server's socket.
+    package func restartRunning(_ pane: PaneModel, end: () -> Void) {
+        pane.launch.restartsOnceEnded = true
+        end()
     }
 
     /// Starts `agent` in a pane whose own agent can't start; a task that one was to do goes with it.

@@ -44,6 +44,7 @@ package struct CodexAgent: AgentDefinition {
     package var signInCommand: String { "codex login" }
     package var asksToSignIn: Bool { false }
     package var tellsCost: Bool { false }
+    package var takesTypedText: Bool { false }
     package var minimumVersion: AgentVersion? { AgentVersion("0.180.0") }
     package var updateCommand: String { "codex update" }
     package var abilities: Set<AgentAbility> { [] }

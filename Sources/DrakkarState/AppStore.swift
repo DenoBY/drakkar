@@ -278,7 +278,9 @@ package final class AppStore {
         tasks += lists.following
         for await _ in lists.started {}
         await stateKeeper.restore()
-        tasks.append(Task { [weak self] in await self?.lookForAgents() })
+        let ranBeforeThereWasAChoice = !knownProjects.all.isEmpty
+        if ranBeforeThereWasAChoice { await agentPrograms.keepDefaultMainAgent() }
+        tasks.append(Task { [weak self] in await self?.agentPrograms.refresh(.start) })
         serverPlaces.syncAllPlaces()
         serverPlaces.replicas.start()
         if appWindows.windows.isEmpty, let launchDirectory, launchDirectory.path(percentEncoded: false) != "/" {
@@ -309,15 +311,6 @@ package final class AppStore {
         serverPlaces.serverCalls.start()
         await automations.startProgram()
         await inbox.start()
-    }
-
-    /// Finds the installed agents.
-    ///
-    /// Known projects mean Drakkar was used before there was a choice of the main one:
-    /// Claude ran it, and stays; a first run settles it by the sessions it finds.
-    private func lookForAgents() async {
-        await agentPrograms.refresh(.start)
-        if !knownProjects.all.isEmpty { await agentPrograms.settleMainAgent(lastActivity: [:]) }
     }
 
     /// Stops the app's background work in one turn of the main actor, first of what quitting stops.
@@ -699,6 +692,7 @@ private struct AppStoreParts {
         hookListening = HookListening(
             services: services,
             appSettings: appSettings,
+            agentPrograms: agentPrograms,
             agentProxy: agentProxy,
             noticeCenter: noticeCenter,
             appWindows: appWindows

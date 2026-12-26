@@ -52,7 +52,6 @@ extension [AgentProject] {
         return ([".worktrees"] + agents).map { "/\($0)/" }
     }
 
-    /// The path of `folder` as given and resolved.
     private static func spellings(of folder: URL) -> [String] {
         [String](Set([PathKey.plain(folder), PathKey.real(folder)]))
     }

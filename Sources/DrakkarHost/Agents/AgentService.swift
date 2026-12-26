@@ -133,6 +133,9 @@ struct AgentService: CallService {
         case RPCMethod.agentSettingsSaved.name:
             await (try engine()).settingsSaved(try call.params(AgentSettingsSaved.self), by: call.origin)
             return .value(Empty())
+        case RPCMethod.agentHand.name:
+            let params = try call.params(AgentHandParams.self)
+            return .value(AgentHandAnswer(isTaken: await (try engine()).hand(params.text, to: params.agentID)))
         case RPCMethod.agentSetupStop.name:
             await (try engine()).stopSetup(at: try call.params(AgentSetupStopParams.self).workspace)
             return .value(Empty())

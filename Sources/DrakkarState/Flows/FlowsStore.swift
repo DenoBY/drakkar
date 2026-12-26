@@ -134,7 +134,9 @@ package final class FlowsStore {
 
     /// The agents Settings › Flows has a section for: those the user can pick, and any whose files `flow` has.
     package func sectionAgents(of flow: Flow) -> [AgentKind] {
-        agents.filter { agent in AgentKind.offered(for: .flows).contains(agent) || flow.lines.contains { $0.agent == agent } }
+        agents.filter { agent in
+            AgentKind.offered(for: .flows).contains(agent) || flow.lines.contains { $0.agent == agent }
+        }
     }
 
     // MARK: - Changing

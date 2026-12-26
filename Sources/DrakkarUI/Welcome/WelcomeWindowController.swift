@@ -92,6 +92,8 @@ package final class WelcomeWindowController: NSWindowController, NSWindowDelegat
         fatalError("init(coder:) is not supported")
     }
 
+    package func refresh() async { await welcome.refresh() }
+
     /// Brings the window forward and looks for folders and the agents' programs again.
     package func present() {
         showWindow(nil)

@@ -10,6 +10,8 @@ struct CodexCheckTests {
     private static let signedOut = #"{"id":2,"result":{"account":null,"requiresOpenaiAuth":true}}"#
     private static let ownProvider = #"{"id":2,"result":{"account":null,"requiresOpenaiAuth":false}}"#
 
+    private static let keyed = #"{"id":2,"result":{"account":{"type":"apiKey"},"requiresOpenaiAuth":true}}"#
+
     /// Asks a Codex that prints `version`, and the `account` when `codex login status` says it has none.
     private static func check(
         version: String = "codex-cli 0.180.0",
@@ -50,6 +52,7 @@ struct CodexCheckTests {
         let found = FoundAgent(program: URL(filePath: Self.path), version: "0.180.0")
         #expect(await Self.check(account: Self.signedOut) == .unready(.signedOut(found)))
         #expect(await Self.check(account: Self.ownProvider) == .ready(found))
+        #expect(await Self.check(account: Self.keyed) == .ready(found))
         #expect(await Self.check(account: "") == .ready(found))
     }
 

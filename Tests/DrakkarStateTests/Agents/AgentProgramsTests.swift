@@ -6,9 +6,6 @@ import Testing
 
 @testable import DrakkarState
 
-/// Whether a build offers a choice of the main agent at all.
-nonisolated private let offersCodex = AgentKind.offered.contains(.codex)
-
 @MainActor
 @Suite("Which agents are installed, and which is the main one until the user picks")
 struct AgentProgramsTests {
@@ -23,6 +20,9 @@ struct AgentProgramsTests {
         }
 
         func forget() async {}
+
+        static let version = "9.9.9"
+        func version(of program: URL) async -> String? { Self.version }
     }
 
     private struct NoFiles: Error {}
@@ -57,7 +57,7 @@ struct AgentProgramsTests {
         #expect(AgentPrograms.mainAgent(of: [], lastActivity: [.claude: later]) == nil)
     }
 
-    @Test("The choice is saved once: later work in the other agent does not change it", .enabled(if: offersCodex))
+    @Test("The choice is saved once: later work in the other agent does not change it")
     func savedOnce() async {
         await programs.refresh(.start)
         await programs.settleMainAgent(lastActivity: [.claude: earlier, .codex: later])
@@ -67,7 +67,7 @@ struct AgentProgramsTests {
         #expect(chosen == .codex)
     }
 
-    @Test("With nothing installed nothing is saved; the first one installed later is taken", .enabled(if: offersCodex))
+    @Test("With nothing installed nothing is saved; the first one installed later is taken")
     func noneInstalled() async {
         claude.isThere.withLock { $0 = false }
         codex.isThere.withLock { $0 = false }
@@ -80,5 +80,26 @@ struct AgentProgramsTests {
         await programs.settleMainAgent(lastActivity: [.claude: later])
         #expect(chosen == .codex)
         #expect(programs.installed == [.codex])
+    }
+
+    @Test("Who had Drakkar before the choice keeps Claude, even while it is not found")
+    func upgraded() async {
+        claude.isThere.withLock { $0 = false }
+        await programs.refresh(.start)
+        await programs.keepDefaultMainAgent()
+        #expect(chosen == .claude)
+        await programs.settleMainAgent(lastActivity: [.codex: later])
+        #expect(chosen == .claude)
+    }
+
+    @Test("A look at the start keeps the version a full one told of the same program")
+    func keepsVersion() async {
+        await programs.check(.claude, .full)
+        #expect(programs.checks[.claude]?.found?.version == Program.version)
+        await programs.check(.claude, .start)
+        #expect(programs.checks[.claude]?.found?.version == Program.version)
+        claude.isThere.withLock { $0 = false }
+        await programs.check(.claude, .start)
+        #expect(!programs.isInstalled(.claude))
     }
 }

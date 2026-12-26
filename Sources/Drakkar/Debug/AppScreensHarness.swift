@@ -783,14 +783,12 @@ struct MissingAgent: AgentLocator {
     func forget() async {}
 }
 
-/// Finds a program for any agent, which nothing starts.
 private struct InstalledAgent: AgentLocator {
     let lookupDescription = "on PATH"
     func locate(configuredPath: String?) async -> AgentLocation { .found(URL(filePath: "/usr/bin/true")) }
     func forget() async {}
 }
 
-/// Sessions of both agents in the user's projects.
 private struct SampleSessions: AgentProjectFinder {
     func projects() async -> [AgentProject] {
         [project("bookmarks", 12, 3, minutes: 24), project("invoice-cli", 4, 0, minutes: 180)]

@@ -19,9 +19,10 @@ extension ProjectStore: ProjectWatchDelegate {
         tabs(for: workspace).lazy.compactMap { $0.agentPane?.kind }.first ?? tabState.agentToResume(in: workspace)
     }
 
-    /// The agents of the open tabs of `workspace`.
-    package func agentKinds(of workspace: WorkspaceModel) -> [AgentKind] {
-        tabs(for: workspace).flatMap(\.orderedPanes).map(\.kind).filter(\.isAgent)
+    /// The agent that keeps `workspace` off the servers: one of its open tabs, or the one it ran last.
+    package func agentStayingHere(in workspace: WorkspaceModel) -> AgentKind? {
+        let open = tabs(for: workspace).flatMap(\.orderedPanes).map(\.kind)
+        return (open + [workspace.ownAgent].compactMap(\.self)).first { $0.isAgent && !$0.isAble(to: .servers) }
     }
 
     var isMember: Bool { owner != nil }

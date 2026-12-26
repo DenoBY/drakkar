@@ -73,9 +73,12 @@ extension AppStore: AgentWorkspaceApp {
     var toolNotices: any AgentWorkspaceNotices { appNotices }
 
     func unavailable(_ kind: AgentKind) async -> AgentUnavailable? {
-        guard case .found = await locateAgent(kind) else { return .notInstalled }
-        let isSignedIn = try? await serverPlaces.thisMacMoveAgent(kind)?.isSignedIn()
-        return isSignedIn == false ? .notSignedIn : nil
+        switch await agentPrograms.check(kind, .full) {
+        case .ready: nil
+        case .unready(.notFound): .notInstalled
+        case .unready(.tooOld): .tooOld
+        case .unready(.signedOut): .notSignedIn
+        }
     }
 }
 

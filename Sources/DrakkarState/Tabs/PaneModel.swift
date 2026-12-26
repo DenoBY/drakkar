@@ -347,6 +347,7 @@ package final class PaneModel: Identifiable {
         isInShell = false
         kind = .shell
         turn.leaveShell()
+        launch.caution = nil
         names.forget()
         usage = nil
         hasTranscript = false

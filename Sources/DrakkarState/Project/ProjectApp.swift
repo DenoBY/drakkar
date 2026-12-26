@@ -104,6 +104,7 @@ protocol ProjectAgentRunsApp: AnyObject {
     func agentExited(_ pane: PaneModel, code: Int32)
     func tellTurn(_ fact: AgentTurnFact, of pane: PaneModel)
     func agentLeftShell(of pane: PaneModel)
+    func hand(_ text: String, to pane: PaneModel) async -> Bool
     func endSubagentSessions(of panes: [PaneModel])
     func agentsStopped(_ panes: [PaneModel])
     func statusChanged(of pane: PaneModel, in tab: TabModel, of project: ProjectStore, from before: AgentStatus)

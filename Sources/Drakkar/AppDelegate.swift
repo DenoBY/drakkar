@@ -411,6 +411,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             requestedFolders = []
             if !folders.isEmpty { await openRequested(folders, in: store) }
             if environment.checksForUpdates { updates.start() }
+            // A first run that went straight to a project showed no Welcome, which looks for the sessions.
+            if store.agentPrograms.awaitsMainAgent { await coordinator?.welcome?.refresh() }
         }
     }
 

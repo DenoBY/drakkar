@@ -15,7 +15,6 @@ package enum AgentRemedy: Sendable, Hashable {
         }
     }
 
-    /// What its button does, for a tooltip: `Runs codex update in a new tab`.
     package func explanation(of kind: AgentKind) -> String? {
         kind.definition.map { "Runs \(command(of: $0)) in a new tab" }
     }

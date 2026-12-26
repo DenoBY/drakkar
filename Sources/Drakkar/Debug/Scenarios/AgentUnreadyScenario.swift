@@ -78,11 +78,14 @@ enum AgentUnreadyScenario {
         }
         await s.shot("hooks-refused", of: window)
         try standIn(in: codexFolder, state: "")
+        let refusing = codex.generation
         try await s.step("Click Restart", within: .seconds(30)) {
             try s.user.press(try s.ui.button("Restart", in: window))
         } expect: {
+            try s.check(codex.generation > refusing, "another Codex", got: "the same one")
             try requireScreen("Fake codex", of: codex, s: s)
             try s.check(s.ui.labels(strip, in: window).isEmpty, "the strip gone", got: "still there")
+            try ScenarioCheckFailure.requireEqual(codex.statusWord, "idle", "its status")
         }
         await s.shot("restarted", of: window)
         try await makeMain(in: window, s: s)

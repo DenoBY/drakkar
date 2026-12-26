@@ -26,7 +26,6 @@ struct MachineSessions: SessionStore {
         await folders().merged().toOpen(worktreesRoot: worktreesRoot)
     }
 
-    /// The agents with sessions in `folders` or deeper.
     @concurrent
     func agents(in folders: [URL]) async -> [AgentKind] {
         await self.folders().agents(in: folders)
