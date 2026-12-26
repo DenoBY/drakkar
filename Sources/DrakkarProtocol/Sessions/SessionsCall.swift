@@ -45,8 +45,9 @@ package enum SessionsCall: Codable, Hashable, Sendable {
     /// ``MovePart/sessions`` part, kept out of the agent's folder until the move is done (``SessionsExport``).
     case export(move: UUID, workspace: URL, workspaceID: UUID)
     /// On the machine it moves to: lays the move's sessions into the agent's folder of the workspace that will be
-    /// at `workspace` (``SessionsImport``); each file must hash as `files`, from ``SessionsExport``, says.
-    case `import`(move: UUID, workspace: URL, workspaceID: UUID, files: [String: String])
+    /// at `workspace` (``SessionsImport``); each file must hash as `parts`, from ``SessionsExport``, say. None asks
+    /// again for what was laid.
+    case `import`(move: UUID, workspace: URL, workspaceID: UUID, parts: [MovedAgentSessions])
     /// On the machine it left, once the other took the workspace: removes the sessions that moved.
     case release(move: UUID)
     /// On either machine, before the move is committed: takes back what `export` or `import` did.
@@ -88,17 +89,40 @@ package enum SessionsCall: Codable, Hashable, Sendable {
 
 /// The sessions a move takes along, as `sessions.export` packed them.
 package struct SessionsExport: Codable, Hashable, Sendable {
-    /// The ids of the sessions.
-    package var sessions: [String]
-    /// Their files by their path in the agent's folder of the workspace, each with the SHA-256 of its bytes.
-    package var files: [String: String]
-    /// The bytes of the move's sessions part; `nil` when there are no sessions.
+    package var parts: [MovedAgentSessions]
+    /// The bytes of the move's sessions part, all agents' in one; `nil` when there are no sessions.
     package var package: MovePackage?
 
-    package init(sessions: [String], files: [String: String], package: MovePackage?) {
+    package init(parts: [MovedAgentSessions], package: MovePackage?) {
+        self.parts = parts
+        self.package = package
+    }
+}
+
+package struct MovedAgentSessions: Codable, Hashable, Sendable {
+    package var agent: AgentKind
+    package var sessions: [MovedSession]
+    /// Their files by their path in the agent's folder, each with the SHA-256 of its bytes; in the move's sessions part
+    /// they are under the agent's name.
+    package var files: [String: String]
+
+    package init(agent: AgentKind, sessions: [MovedSession], files: [String: String]) {
+        self.agent = agent
         self.sessions = sessions
         self.files = files
-        self.package = package
+    }
+}
+
+package struct MovedSession: Codable, Hashable, Sendable {
+    package var id: String
+    /// The name its agent keeps apart from its files; `nil` when they hold it, or it has none.
+    package var name: String?
+    package var isSubagent: Bool
+
+    package init(id: String, name: String? = nil, isSubagent: Bool = false) {
+        self.id = id
+        self.name = name
+        self.isSubagent = isSubagent
     }
 }
 

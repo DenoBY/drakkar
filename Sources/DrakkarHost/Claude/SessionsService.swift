@@ -21,7 +21,7 @@ struct SessionsService: CallService {
     /// What the live streams follow the disk with; `nil` on a machine that cannot, which refuses them.
     let watcher: (any FolderWatcher)?
     /// Moves the sessions of a workspace that moves to another machine.
-    let mover: any AgentSessionMoving
+    let mover: SessionMover
 
     var group: String { "sessions" }
 
@@ -65,9 +65,9 @@ struct SessionsService: CallService {
             switch request {
             case .export(let move, let workspace, let workspaceID):
                 return .streamed(try await mover.export(move, workspace: workspace, workspaceID: workspaceID))
-            case .import(let move, let workspace, let workspaceID, let files):
+            case .import(let move, let workspace, let workspaceID, let parts):
                 return .streamed(
-                    try await mover.import(move, workspace: workspace, workspaceID: workspaceID, files: files)
+                    try await mover.import(move, workspace: workspace, workspaceID: workspaceID, parts: parts)
                 )
             case .release(let move):
                 try await mover.release(move)

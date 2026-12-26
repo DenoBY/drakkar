@@ -10,7 +10,7 @@ package struct CodexThread: Sendable, Hashable {
 
     package let id: String
     package let folder: URL
-    private let name: String?
+    package let name: String?
     private let firstPrompt: String
     private let branch: String?
     private let startedAt: Date

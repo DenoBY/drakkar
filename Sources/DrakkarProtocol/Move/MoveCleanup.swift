@@ -103,9 +103,9 @@ package enum MoveCleanup {
                 // The target took the workspace instead, as a commit cut short leaves it with work done in it since.
                 outcomes[id] =
                     source != nil || everyMachine
-                    ? await finish(id, source: source, target: target, released: found.source?.step) : .waiting
+                    ? await finish(id, source: source, target: target, isKept: found.source != nil) : .waiting
             case .finish:
-                outcomes[id] = await finish(id, source: source, target: target, released: found.source?.step)
+                outcomes[id] = await finish(id, source: source, target: target, isKept: found.source != nil)
             }
         }
         return outcomes
@@ -133,9 +133,9 @@ package enum MoveCleanup {
         _ id: UUID,
         source: HostWorkspaceMove?,
         target: HostWorkspaceMove?,
-        released: MoveStatus.Step?
+        isKept: Bool
     ) async -> Outcome {
-        if let source, let released, released < .released {
+        if let source, isKept {
             do throws(HostError) {
                 try await source.release(id)
                 try await source.releaseSessions(id)

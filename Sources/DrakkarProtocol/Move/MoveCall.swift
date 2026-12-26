@@ -80,7 +80,7 @@ package enum MoveCall: Codable, Hashable, Sendable {
 package enum MovePart: String, Codable, Hashable, Sendable, CaseIterable {
     /// The commits, the index, the working copy and the files git does not track.
     case workspace
-    /// The agent's sessions (`sessions.export`).
+    /// The sessions of the workspace's agents (`sessions.export`).
     case sessions
 }
 
@@ -268,6 +268,10 @@ package enum MoveRefusal: Error, Codable, Hashable, Sendable {
     case sessionRunning(String)
     /// The machine already has a session of the id: two copies would break resuming it.
     case sessionTaken(String)
+    /// An agent did not tell its sessions of the workspace, as it said.
+    case sessionsUnread(String)
+    /// The agent there did not open a session that moved, as it said.
+    case sessionNotOpened(String)
     /// A path of the workspace has a name that is not UTF-8, which the move cannot carry.
     case unreadableName
 }
@@ -310,6 +314,8 @@ extension MoveRefusal: UserFacingError {
         switch self {
         case .sessionRunning: "A session of the workspace is still running."
         case .sessionTaken: "The machine has this session already."
+        case .sessionsUnread(let words): "The sessions of the workspace could not be read: \(words)"
+        case .sessionNotOpened(let words): "A session could not be opened there: \(words)"
         default: "A file name in the workspace is not UTF-8."
         }
     }

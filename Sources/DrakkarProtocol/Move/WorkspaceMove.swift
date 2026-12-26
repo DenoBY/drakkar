@@ -46,7 +46,7 @@ package struct MovePlan: Hashable, Sendable {
 package enum MoveProgress: Hashable, Sendable {
     case checking
     /// The other machine's agent is older than this one's and is brought up to this version.
-    case updatingAgent(AgentVersion)
+    case updatingAgent(AgentKind, AgentVersion)
     case packing
     /// `sent` bytes of a part of `total` are on the other machine.
     case sending(part: MovePart, sent: UInt64, total: UInt64)
@@ -73,9 +73,9 @@ package enum MoveFailure: Error, Hashable, Sendable {
     /// The machine it moves to refused or failed a step; nothing moved.
     case target(HostError)
     /// The other machine's agent is older and could not be brought up to this version: nothing moved, Retry.
-    case agentNotUpdated(AgentVersion, MoveUpdateFailure)
+    case agentNotUpdated(AgentKind, AgentVersion, MoveUpdateFailure)
     /// The other machine's agent is not signed in.
-    case agentSignedOut
+    case agentSignedOut(AgentKind)
     /// The other machine lacks the room, in bytes.
     case noSpace(needed: Int64, free: Int64)
     /// A machine was not reached again in time: the move waits in both journals, to go on or be taken back.
@@ -95,6 +95,18 @@ package protocol MoveAgent: Sendable {
     ///
     /// - Throws: Why it could not, `nil` when the machine was not reached to its end.
     func update(to version: AgentVersion) async throws(MoveUpdateFailure)
+}
+
+package struct MoveAgentPair: Sendable {
+    /// `nil` when nothing tells its version there: the target's stays as it is.
+    package var source: (any MoveAgent)?
+    /// Brought up to the source's version when older.
+    package var target: any MoveAgent
+
+    package init(source: (any MoveAgent)?, target: any MoveAgent) {
+        self.source = source
+        self.target = target
+    }
 }
 
 /// Why a machine's agent was not updated: what it said, `nil` when it was not reached to the end or did not
@@ -143,8 +155,7 @@ package struct WorkspaceMove: Sendable {
     private let target: HostWorkspaceMove
     private let sourceClient: HostClient
     private let targetClient: HostClient
-    private let sourceAgent: (any MoveAgent)?
-    private let targetAgent: (any MoveAgent)?
+    private let agents: [AgentKind: MoveAgentPair]
     /// How long a move waits for a machine that dropped to be back.
     private let reconnectWait: Duration
 
@@ -171,22 +182,19 @@ package struct WorkspaceMove: Sendable {
     /// - Parameters:
     ///   - source: The client of the machine the workspace leaves.
     ///   - target: The client of the machine it moves to.
-    ///   - sourceAgent: The agent of the source, `nil` when the move needs none of it.
-    ///   - targetAgent: The agent of the target, brought up to the source's version when older.
+    ///   - agents: The agents the move looks at before it takes their sessions along.
     ///   - reconnectWait: How long the move waits for a machine that dropped to be back.
     package init(
         source: HostClient,
         target: HostClient,
-        sourceAgent: (any MoveAgent)?,
-        targetAgent: (any MoveAgent)?,
+        agents: [AgentKind: MoveAgentPair],
         reconnectWait: Duration = .seconds(60)
     ) {
         self.source = HostWorkspaceMove(client: source)
         self.target = HostWorkspaceMove(client: target)
         sourceClient = source
         targetClient = target
-        self.sourceAgent = sourceAgent
-        self.targetAgent = targetAgent
+        self.agents = agents
         self.reconnectWait = reconnectWait
     }
 
@@ -234,7 +242,7 @@ package struct WorkspaceMove: Sendable {
         let sessions = try await onSource { () async throws(HostError) in
             try await source.exportSessions(id, workspace: plan.workspace, workspaceID: facts.marker.id)
         }
-        if !sessions.sessions.isEmpty { try await alignAgent(progress: progress) }
+        for part in sessions.parts { try await align(part.agent, progress: progress) }
         let check = try await onTarget { () async throws(HostError) in
             try await target.check(id, source: facts, project: plan.project, layout: plan.layout)
         }
@@ -252,7 +260,7 @@ package struct WorkspaceMove: Sendable {
                 id,
                 workspace: check.workspace,
                 workspaceID: facts.marker.id,
-                files: sessions.files
+                parts: sessions.parts
             )
         }
         try await onTarget { () async throws(HostError) in try await target.verify(id) }
@@ -271,7 +279,7 @@ package struct WorkspaceMove: Sendable {
             try await target.commit(id, from: plan.from, to: plan.to)
         }
         let sessions = try await onTarget { () async throws(HostError) in
-            try await target.importSessions(id, workspace: arrival.workspace.path, workspaceID: arrival.id, files: [:])
+            try await target.importSessions(id, workspace: arrival.workspace.path, workspaceID: arrival.id, parts: [])
         }
         let result = MoveResult(arrival: arrival, transcripts: sessions.transcripts, left: arrival.source.left)
         progress(.cleaningUp)
@@ -320,20 +328,20 @@ package struct WorkspaceMove: Sendable {
     // MARK: - Agent
 
     /// Brings the target's agent up to the source's version, and checks it is signed in.
-    private func alignAgent(progress: @Sendable (MoveProgress) -> Void) async throws(MoveFailure) {
-        guard let targetAgent else { return }
-        let wanted = try await onSource { () async throws(HostError) in try await sourceAgent?.version() }
-        let current = try await onTarget { () async throws(HostError) in try await targetAgent.version() }
+    private func align(_ agent: AgentKind, progress: @Sendable (MoveProgress) -> Void) async throws(MoveFailure) {
+        guard let pair = agents[agent] else { return }
+        let wanted = try await onSource { () async throws(HostError) in try await pair.source?.version() }
+        let current = try await onTarget { () async throws(HostError) in try await pair.target.version() }
         if let wanted, current.map({ $0 < wanted }) ?? true {
-            progress(.updatingAgent(wanted))
+            progress(.updatingAgent(agent, wanted))
             do {
-                try await targetAgent.update(to: wanted)
+                try await pair.target.update(to: wanted)
             } catch {
-                throw .agentNotUpdated(wanted, error)
+                throw .agentNotUpdated(agent, wanted, error)
             }
         }
-        guard try await onTarget({ () async throws(HostError) in try await targetAgent.isSignedIn() }) else {
-            throw .agentSignedOut
+        guard try await onTarget({ () async throws(HostError) in try await pair.target.isSignedIn() }) else {
+            throw .agentSignedOut(agent)
         }
     }
 

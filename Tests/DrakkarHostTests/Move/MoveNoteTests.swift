@@ -56,8 +56,7 @@ struct MoveNoteTests {
             let result = try await WorkspaceMove(
                 source: mac.client,
                 target: server.client,
-                sourceAgent: nil,
-                targetAgent: nil
+                agents: [:]
             )
             .run(WorkspaceMoveTests.plan(moving, to: place)) { _ in }
             let arrived = result.arrival.workspace.path.path(percentEncoded: false)
@@ -88,8 +87,7 @@ struct MoveNoteTests {
             let there = try await WorkspaceMove(
                 source: mac.client,
                 target: server.client,
-                sourceAgent: nil,
-                targetAgent: nil
+                agents: [:]
             )
             .run(WorkspaceMoveTests.plan(moving, to: place)) { _ in }
             let back = MovePlan(
@@ -101,7 +99,7 @@ struct MoveNoteTests {
                 from: "dev-1",
                 to: "This Mac"
             )
-            _ = try await WorkspaceMove(source: server.client, target: mac.client, sourceAgent: nil, targetAgent: nil)
+            _ = try await WorkspaceMove(source: server.client, target: mac.client, agents: [:])
                 .run(back) { _ in }
             #expect(try await promptContext(of: MoveWorkspace.session, on: server) == nil)
             let note = try #require(try await promptContext(of: MoveWorkspace.session, on: mac))

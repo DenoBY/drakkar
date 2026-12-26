@@ -30,7 +30,8 @@ struct CodexQuestion: Sendable {
             parameters: [
                 "cursor": cursor.map(JSONValue.string) ?? .null,
                 "limit": 100,
-                "sortKey": "updated_at",
+                // By any other key Codex tells the folder a moved session started in, not the one it is in now.
+                "sortKey": "recency_at",
                 "sourceKinds": .array(CodexThread.listedSources.map(JSONValue.string)),
                 // None named is every provider's; without the key, only the configured one's.
                 "modelProviders": [],
@@ -137,6 +138,14 @@ actor CodexShortServer {
         }
         starting = start
         return try await start.value.get()
+    }
+
+    /// Lets go of the sessions it opened.
+    func close() async {
+        closing?.cancel()
+        guard let starting else { return }
+        self.starting = nil
+        if case .success(let link) = await starting.value { link.close() }
     }
 
     private func closeSoon() {

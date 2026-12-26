@@ -126,20 +126,24 @@ actor CodexThreads {
     }
 
     func all() async -> [CodexThread] {
-        var threads: [CodexThread] = []
-        var cursor: String?
         do throws(CodexQuestionError) {
-            for _ in 0..<Self.pages {
-                let page = try await server.ask(.threads(after: cursor))
-                threads += (page["data"]?.arrayValue ?? []).compactMap(CodexThread.init)
-                cursor = page["nextCursor"]?.stringValue
-                if cursor == nil { break }
-            }
-            listed = threads
+            listed = try await Self.all(from: server)
         } catch {
             if error != .noProgram { log?.error("Codex did not list its sessions", error: error) }
         }
         return listed
+    }
+
+    static func all(from server: CodexShortServer) async throws(CodexQuestionError) -> [CodexThread] {
+        var threads: [CodexThread] = []
+        var cursor: String?
+        for _ in 0..<pages {
+            let page = try await server.ask(.threads(after: cursor))
+            threads += (page["data"]?.arrayValue ?? []).compactMap(CodexThread.init)
+            cursor = page["nextCursor"]?.stringValue
+            if cursor == nil { break }
+        }
+        return threads
     }
 
     func transcript(at file: URL) async throws(SessionStoreError) -> [TranscriptItem] {
@@ -183,25 +187,4 @@ extension CodexThread {
         return scope.directories.contains { PathKey.normalized($0) == path }
             || scope.workspacesFolders.contains { PathKey.isWithin(path, PathKey.normalized($0)) }
     }
-}
-
-/// Codex's sessions stay on their machine.
-struct NoCodexSessionsToMove: AgentSessionMoving {
-    func export(_ move: UUID, workspace: URL, workspaceID: UUID) async throws -> SessionsExport {
-        SessionsExport(sessions: [], files: [:], package: nil)
-    }
-    func size(of workspace: URL, workspaceID: UUID) -> UInt64 { 0 }
-    func `import`(
-        _ move: UUID,
-        workspace: URL,
-        workspaceID: UUID,
-        files: [String: String]
-    ) async throws -> SessionsImport {
-        SessionsImport(transcripts: [:])
-    }
-    func release(_ move: UUID) async throws {}
-    func abort(_ move: UUID) async throws {}
-    func sessions(laidBy move: UUID) -> [String] { [] }
-    func changed(laidBy move: UUID) -> [String] { [] }
-    func takeBack(laidBy move: UUID) {}
 }

@@ -71,14 +71,9 @@ package struct ClaudeHostAdapter: HostAgentAdapter {
         return AgentSessions(
             store: store,
             folders: { await projects.folders() },
-            mover: SessionMover(
-                home: folders,
-                folders: machine.moves,
-                gates: machine.gates,
-                platform: platform,
-                byWorkspaceID: machine.byWorkspaceID,
-                running: { await store.liveSessions() }
-            )
+            mover: ClaudeSessionMoving(home: folders, byWorkspaceID: machine.byWorkspaceID) {
+                await store.liveSessions()
+            }
         )
     }
 

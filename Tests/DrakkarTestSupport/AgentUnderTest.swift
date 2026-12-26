@@ -50,6 +50,11 @@ package struct AgentUnderTest: Sendable, CustomTestStringConvertible {
         HostAgentAdapters([ClaudeHostAdapter(folders: claude)] + ownAdapters(), registry: registry)
     }
 
+    /// The same agent on a machine that has `others` too.
+    package func beside(_ others: any HostAgentAdapter...) -> AgentUnderTest {
+        AgentUnderTest(kind: kind, hook: hook, line: line, refusal: refusal) { [ownAdapters] in ownAdapters() + others }
+    }
+
     private static func bytes(_ value: JSONValue) -> [UInt8] {
         (try? JSONEncoder().encode(value)).map { [UInt8]($0) } ?? []
     }

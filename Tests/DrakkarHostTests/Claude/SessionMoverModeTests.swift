@@ -1,4 +1,5 @@
 import DrakkarModel
+import DrakkarProtocol
 import DrakkarTestSupport
 import Foundation
 import Testing
@@ -30,12 +31,10 @@ struct SessionMoverModeTests {
 
         var mover: SessionMover {
             SessionMover(
-                home: claude,
+                agents: [(.claude, ClaudeSessionMoving(home: claude, byWorkspaceID: true) { [] })],
                 folders: folders,
                 gates: MoveGates(),
-                platform: platform,
-                byWorkspaceID: true,
-                running: { [] }
+                platform: platform
             )
         }
 
@@ -73,14 +72,20 @@ struct SessionMoverModeTests {
         let move = UUID()
         try fixture.folders.make(move)
         let writer = try MovePackWriter(at: fixture.folders.part(.sessions, of: move), sha256: fixture.platform.sha256)
-        try writer.add(.file, path: "\(Self.session).jsonl", mode: 0o6755, file: source)
+        try writer.add(.file, path: "claude/\(Self.session).jsonl", mode: 0o6755, file: source)
         _ = writer.finish()
 
         let laid = try await fixture.mover.import(
             move,
             workspace: fixture.workspace,
             workspaceID: fixture.workspaceID,
-            files: ["\(Self.session).jsonl": entry]
+            parts: [
+                MovedAgentSessions(
+                    agent: .claude,
+                    sessions: [MovedSession(id: Self.session)],
+                    files: ["\(Self.session).jsonl": entry]
+                )
+            ]
         )
 
         let transcript = try #require(laid.transcripts[Self.session])

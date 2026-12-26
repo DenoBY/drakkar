@@ -23,7 +23,8 @@
 # Conversations with a prompt are kept in `sessions/` of CODEX_HOME, else `$HOME/.codex`, never in the user's own
 # folder: `rollout-<time>-<id>.jsonl`, each line the whole thread as thread/read tells it, the last one counts;
 # a line without a `source`, such as the settings the real one keeps, is no thread.
-# thread/list, thread/read and thread/name/set work on them.
+# thread/list, thread/read, thread/name/set, thread/resume with a `cwd`, thread/delete, thread/archive and
+# thread/unarchive work on them. One whose prompt begins with `stays` cannot be resumed there.
 #
 # `[-c k=v]... app-server --listen unix://<path>` speaks the same over WebSocket to any number of clients:
 # thread/loaded/list, thread/read, thread/settings/update, skills/extraRoots/set, hooks/list, config/read (no server of

@@ -96,7 +96,7 @@ package struct CodexHostAdapter: HostAgentAdapter {
         return AgentSessions(
             store: store,
             folders: { await store.workedFolders() },
-            mover: NoCodexSessionsToMove()
+            mover: CodexSessionMoving(folders: folders, program: program, processes: processes, log: log)
         )
     }
 
