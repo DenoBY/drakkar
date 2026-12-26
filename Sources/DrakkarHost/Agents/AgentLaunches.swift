@@ -30,7 +30,7 @@ struct AgentLaunches: Sendable {
             throw .refused(.notOnThisMachine)
         }
         guard let program = setup.program() else { throw .agentSetup(params.agent, .notInstalled) }
-        let written = try await files.current(of: params.agent, environment: { setup.agentSettingsEnvironment() })
+        var written = try await files.current(of: params.agent, environment: { setup.agentSettingsEnvironment() })
         if case .automationSession(let item) = params.profile {
             return try await automationTerminal(
                 for: params,
@@ -58,6 +58,14 @@ struct AgentLaunches: Sendable {
         } else if let project = params.placement.workspace?.project {
             flowFolders = await engine.flowPluginFolders(ofProject: project, agent: params.agent)
             bound = .project(project)
+        }
+        if params.profile == .regular, let session = params.session.earlierSession {
+            written.files = await launched.files(
+                written.files,
+                goingOnWith: session,
+                in: params.cwd,
+                besides: (params.placement.workspace?.addedFolders ?? []) + flowFolders
+            )
         }
         // The plain secrets bound to its project, every one for Scratch, under everything the launch sets itself.
         var secrets: [String: String] = [:]
@@ -96,12 +104,9 @@ struct AgentLaunches: Sendable {
 
     /// True when the session `params` resumes or forks is only in the folder named after its workspace's id.
     private static func liesByWorkspaceID(_ params: AgentRunParams, setup: any HostAgentSetup) -> Bool {
-        let session: String
-        switch params.session {
-        case .resume(let id), .fork(let id, _): session = id
-        case .new, .request: return false
-        }
-        guard let id = params.placement.workspace?.id.flatMap(UUID.init(uuidString:)) else { return false }
+        guard let session = params.session.earlierSession,
+            let id = params.placement.workspace?.id.flatMap(UUID.init(uuidString:))
+        else { return false }
         return setup.liesByWorkspaceID(session: session, workspace: id)
     }
 }

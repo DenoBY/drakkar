@@ -57,12 +57,9 @@
             AgentSessions(store: ListedSessions(summaries: summaries), folders: { [] }, mover: chats)
         }
 
-        package func writeAutomationSessionFiles(
-            servers: [AgentMCPServer],
-            automation: URL,
-            model: String?,
-            into folder: URL
-        ) throws(AgentHeadlessRefusal) -> (folder: String, files: AgentOwnValue) {
+        package func writeAutomationSessionFiles(_ session: AgentSessionRequest)
+            async throws(AgentHeadlessRefusal) -> AgentOwnValue
+        {
             throw AgentHeadlessRefusal(cause: .filesNotWritten, description: "Fake Agent runs no automations")
         }
 

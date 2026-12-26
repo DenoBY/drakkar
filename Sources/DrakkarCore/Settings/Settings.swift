@@ -78,9 +78,8 @@ extension Settings {
     package var mainAgent: AgentKind { chosenMainAgent ?? .defaultAgent }
 
     /// The main agent, or the first one that works with `ability` when the main one does not.
-    package func mainAgent(for ability: AgentAbility, onServer: Bool = false) -> AgentKind {
-        mainAgent.isAble(to: ability, onServer: onServer)
-            ? mainAgent : AgentKind.offered(for: ability, onServer: onServer).first ?? .defaultAgent
+    package func mainAgent(for ability: AgentAbility) -> AgentKind {
+        mainAgent.isAble(to: ability) ? mainAgent : AgentKind.offered(for: ability).first ?? .defaultAgent
     }
 
     /// The agent that starts in tabs and workspaces of a server with `agents`, the main one when it is there; `nil`

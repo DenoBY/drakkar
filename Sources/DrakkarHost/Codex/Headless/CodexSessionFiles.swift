@@ -22,12 +22,14 @@ package struct CodexSessionFiles: Sendable {
 
     package func write(_ session: AgentSessionRequest) async throws(AgentHeadlessRefusal) -> CodexContinuation {
         guard let codex = await codex(session.configuredProgram) else {
-            throw AgentHeadlessRefusal(cause: .programNotFound, description: "Codex was not found on this Mac.")
+            throw AgentHeadlessRefusal(cause: .programNotFound, description: "Codex was not found on this machine.")
         }
         let installed = CodexInstallation(program: codex.executable.path(percentEncoded: false))
         let place = try HeadlessAgentRuns.place(of: session)
         let config = try await config(of: codex, in: place.folder)
-        guard let usersServers = CodexUserServer.all(inConfig: config) else { throw Self.unread("") }
+        guard let usersServers = CodexUserServer.all(inConfig: config) else {
+            throw Self.unread(codex, "")
+        }
         let files = try CodexRunFiles(
             servers: session.mcpServers,
             tools: session.tools,
@@ -94,14 +96,15 @@ package struct CodexSessionFiles: Sendable {
         do throws(CodexQuestionError) {
             return try await codex.answer(to: .config(in: folder), with: processes)
         } catch {
-            throw Self.unread(ErrorText.of(error))
+            throw Self.unread(codex, ErrorText.of(error))
         }
     }
 
-    private static func unread(_ reason: String) -> AgentHeadlessRefusal {
+    private static func unread(_ codex: CodexProgram, _ reason: String) -> AgentHeadlessRefusal {
         AgentHeadlessRefusal(
             cause: .filesNotWritten,
-            description: "Codex did not tell which servers your ~/.codex/config.toml turns on, so Drakkar can't keep "
+            description: "Codex did not tell which servers "
+                + "\(CodexHeadlessRunner.settingsFile(of: codex.environment)) turns on, so Drakkar can't keep "
                 + "this session to the automation's own. \(reason)"
         )
     }

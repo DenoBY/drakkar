@@ -49,6 +49,34 @@ struct CodexHostAdapterTests {
         #expect(adapter.liveSourceAddress(ofPane: "pane-1") == sockets.path(forPane: "pane-1"))
     }
 
+    @Test("A question of Ask goes on in a tab in its own frame; any other session starts as the user's Codex does")
+    func question() async throws {
+        let folder = try TempFolder()
+        let (question, other) = (UUID().uuidString.lowercased(), UUID().uuidString.lowercased())
+        for (id, profile) in [(question, "drakkar"), (other, "own")] {
+            try folder.write(
+                #"{"type":"turn_context","payload":{"active_permission_profile":{"id":"\#(profile)"}}}"#,
+                to: "home/.codex/sessions/2026/12/26/rollout-2026-12-26T03-06-15-\(id).jsonl"
+            )
+        }
+        let copy = PathKey.real(try folder.folder("copy"))
+        let program = try folder.writeProgram("#!/bin/sh\n", to: "codex/codex")
+        let home = folder.url.appending(path: "home")
+        let sockets = CodexSockets(temporary: folder.url, support: folder.url)
+        let adapter = CodexHostAdapter(
+            folders: CodexFolders(root: home.appending(path: ".codex")),
+            sockets: sockets,
+            dialer: NoServer(),
+            processes: NoProgramRunner(),
+            program: { CodexProgram(executable: program, environment: ["HOME": PathKey.plain(home)]) }
+        )
+        let files = AgentOwnValue(CodexLaunchFiles(tab: URL(filePath: "/tab"), sockets: sockets))
+        let framed = await adapter.files(files, goingOnWith: question, in: copy, besides: ["/flow"])
+        let options = try #require(framed.read(as: CodexLaunchFiles.self)?.question?.options.joined(separator: "\n"))
+        #expect(options.contains("\"\(copy)\"=\"read\"") && options.contains("\"/flow\"=\"read\""), "\(options)")
+        #expect(await adapter.files(files, goingOnWith: other, in: copy, besides: []) == files)
+    }
+
     private struct NoServer: CodexServerDialing {
         func connect(to path: String) async throws -> any CodexByteLink { throw CodexWireError.closed }
     }

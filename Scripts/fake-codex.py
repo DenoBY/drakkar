@@ -25,7 +25,7 @@ HANDLER_KEYS = {"type", "command", "commandWindows", "timeout", "async", "status
                 "includeWorkspaceRoots", "additionalContextLimit"}
 VALUE_FLAGS = {"-c", "--config", "-m", "--model", "-p", "--profile", "-s", "--sandbox", "-a", "--ask-for-approval",
                "-C", "--cd", "-i", "--image", "--add-dir", "--enable", "--disable", "--remote", "--listen",
-               "--thread", "--message", "--web-search"}
+               "--thread", "--message", "--web-search", "-P", "--permission-profile"}
 ROLE_KEYS = {"name", "description", "developer_instructions", "model", "model_reasoning_effort", "sandbox_mode"}
 HANDLER_TYPES = ("command", "mcp_tool", "prompt", "agent")
 PROMPT = "› "
@@ -1311,6 +1311,9 @@ def main():
         serve_stdio(server)
     elif words[:1] == ["queue"]:
         run_queue(options)
+    elif words[:1] == ["sandbox"]:
+        if options.get("--permission-profile") not in settings.get("permissions", {}):
+            fail("no such permission profile")
     elif words[:1] == ["exec"]:
         run_exec(settings, options, words)
     elif "--remote" in options:

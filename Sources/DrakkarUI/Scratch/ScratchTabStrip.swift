@@ -66,8 +66,13 @@ final class ScratchTabStrip {
             let open = { [weak scratch] (kind: AgentKind) in
                 _ = scratch?.newTab(running: kind, on: nil)
             }
-            let agents = scratch.agentChoices(onServer: false)
-            let section = NewTabSection(place: "", icon: .folder, isHere: true, agents: agents, open: open)
+            let section = NewTabSection(
+                place: "",
+                icon: .folder,
+                isHere: true,
+                agents: scratch.agentChoices,
+                open: open
+            )
             row.openNewTabMenu(NewTabMenu.entries([section], order: []))
             return
         }
@@ -79,7 +84,8 @@ final class ScratchTabStrip {
                 icon: .folder,
                 refusal: summary.health.isReachable ? nil : "\(summary.name) · \(summary.health.word)",
                 isHere: summary.name == here ?? thisMac,
-                agents: scratch.agentChoices(onServer: summary.name != thisMac)
+                agents: summary.name == thisMac
+                    ? scratch.agentChoices : scratch.agentChoices(onServerNamed: summary.name)
             ) { [weak machine] kind in machine?.openTab(running: kind, on: summary.name) }
         }
         row.openNewTabMenu(NewTabMenu.entries(sections, order: machine.machines.all.map(\.name)))

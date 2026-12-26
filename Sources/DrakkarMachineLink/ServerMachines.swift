@@ -381,6 +381,10 @@ package final class ServerMachines {
         Set(concerns.filter { $0.value.sandbox.flatMap(SandboxWords.reason) != nil }.keys)
     }
 
+    package var noUserNamespaces: Set<String> {
+        Set(concerns.filter { ($0.value.sandbox?.userNamespaces ?? .allowed) != .allowed }.keys)
+    }
+
     /// Takes what the window's feed of the server with the host id `host` brought: its troubles follow the `machine`
     /// notices posted and dismissed, so one the host posts or drops while connected shows at once.
     package func noticesChanged(of host: HostID, posted: [HostNotice], dismissed: [HostNotice]) {

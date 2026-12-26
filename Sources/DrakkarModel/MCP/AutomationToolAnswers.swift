@@ -17,10 +17,13 @@ package struct AutomationSaveTarget: Sendable, Hashable {
     package var machine: AutomationToolMachine
     /// The agent of a new automation whose save names none.
     package var newAgent: AgentKind
+    /// The agents that can start on the machine, for a save that chooses one; `nil` when any that works there may be.
+    package var startable: [AgentKind]?
 
-    package init(machine: AutomationToolMachine, newAgent: AgentKind) {
+    package init(machine: AutomationToolMachine, newAgent: AgentKind, startable: [AgentKind]? = nil) {
         self.machine = machine
-        self.newAgent = newAgent
+        self.newAgent = startable.map { $0.leading(with: newAgent).first ?? newAgent } ?? newAgent
+        self.startable = startable
     }
 }
 
@@ -339,19 +342,36 @@ package enum AutomationToolAnswers {
         } catch {
             throw AutomationToolRefusal("The settings can't be read: \(ErrorText.of(error))")
         }
-        try check(automation.agent, tools: names, on: target.machine)
+        try check(automation.agent, tools: names, for: target)
         return automation
     }
 
-    /// Refuses an agent that runs no automations on `machine`, and the tools of `names` that are another agent's own.
-    private static func check(_ agent: AgentKind, tools names: [String], on machine: AutomationToolMachine)
+    /// A save that repeats the agent it has changes the rest even while that agent can't start.
+    package static func choosesAgent(_ arguments: [String: JSONValue], replacing existing: Automation?) -> Bool {
+        guard let existing else { return true }
+        return arguments["agent"].map { $0.stringValue != existing.agent.rawValue } ?? false
+    }
+
+    /// Refuses an agent that runs no automations on the machine or can't start there, and the tools of `names` that are another
+    /// agent's own.
+    private static func check(_ agent: AgentKind, tools names: [String], for target: AutomationSaveTarget)
         throws(AutomationToolRefusal)
     {
+        let machine = target.machine
         let able = AgentKind.offered(for: .automations, onServer: machine == .server)
         guard able.contains(agent) else {
             throw AutomationToolRefusal(
                 "\(agent.rawValue) runs no automations on \(machine.name) yet; `agent` can be: "
                     + "\(able.map(\.rawValue).joined(separator: ", "))."
+            )
+        }
+        if let startable = target.startable, !startable.contains(agent) {
+            let others = startable.map(\.rawValue).joined(separator: ", ")
+            throw AutomationToolRefusal(
+                "\(agent.rawValue) is not installed or not signed in on \(machine.name); "
+                    + (others.isEmpty
+                        ? "no agent is. Ask the user to set one up in Settings › Machines."
+                        : "`agent` can be: \(others).")
             )
         }
         let own = agent.definition?.automationTools ?? []

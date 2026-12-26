@@ -27,6 +27,8 @@ import Synchronization
 /// - `automation-run --run <id>`: one automation's run in a process of its own, which the daemon starts and the next
 ///   daemon follows.
 /// - `mcp-run --run <id>`: the MCP server of one automation's run, on stdio, which the run's agent starts.
+/// - `command-check [<command>…]`: whether the call on stdin runs only these commands, which an agent's hook asks before
+///   each call of an automation's run.
 /// - `mcp-launch <connection>`: becomes a connection's stdio MCP server, with its secrets' values filled in.
 /// - `version`: the build and protocol version, for the Mac to check after installing the binary.
 /// - `check`: what the machine has and lacks for Drakkar.
@@ -78,20 +80,15 @@ enum DrakkarHostCommand {
         exit(status)
     }
 
-    /// Answers `automation-run --run <id>`, `mcp-run --run <id>`, `mcp-launch <connection>`, `mcp-ssh <connection>` and
-    /// `log --follow`; `nil` for anything else.
     private static func otherCommand(_ arguments: [String]) async -> Int32? {
         switch arguments.first {
-        case AutomationRunCommand.name:
+        case let command? where [AutomationRunCommand.name, ServerAutomationConnections.runCommand].contains(command):
             guard arguments.count == 3, arguments[1] == "--run", let run = UUID(uuidString: arguments[2]) else {
                 return nil
             }
-            return await runAutomation(run)
-        case ServerAutomationConnections.runCommand:
-            guard arguments.count == 3, arguments[1] == "--run", let run = UUID(uuidString: arguments[2]) else {
-                return nil
-            }
-            return await serveRun(run)
+            return command == AutomationRunCommand.name ? await runAutomation(run) : await serveRun(run)
+        case commandCheck:
+            return await check(callAgainst: Array(arguments.dropFirst()))
         case ServerAutomationConnections.launchCommand:
             guard arguments.count == 2 else { return nil }
             return await launch(arguments[1])
@@ -121,6 +118,9 @@ enum DrakkarHostCommand {
                           command of a script on its host, with this server's key for it
           mcp-run --run <id>
                           serve the MCP server of an automation's run on stdin and stdout
+          command-check [<command>...]
+                          tell whether the call on stdin runs only these commands: status 2
+                          and the reason on stderr when it does not
           mcp-launch <connection>
                           become a connection's MCP server, its secrets filled in
           version         print the build and protocol version as JSON
@@ -266,7 +266,7 @@ enum DrakkarHostCommand {
         connections: ConnectionStore,
         agents: [ServerAgent]
     ) -> AutomationRunnerParts {
-        let program = Spawn.ownProgram ?? CommandLine.arguments[0]
+        let program = ownProgram
         let processes = platform.processes
         let table = platform.processTable
         let agents = agents.filter { $0.adapter.kind.isAble(to: .automations, onServer: true) }
@@ -354,6 +354,18 @@ enum DrakkarHostCommand {
         }
     }
 
+    private static let commandCheck = "command-check"
+    private static var ownProgram: String { Spawn.ownProgram ?? CommandLine.arguments[0] }
+
+    /// The agent's hook blocks the call on any status but 0, and tells what is in standard error on 2.
+    private static func check(callAgainst allowed: [String]) async -> Int32 {
+        var input = Data()
+        for await chunk in StandardInput.chunks() { input.append(contentsOf: chunk) }
+        guard let refusal = CodexCommandGate(allowed: allowed).refusal(ofCall: input) else { return 0 }
+        Output.write("\(refusal)\n", to: STDERR_FILENO)
+        return 2
+    }
+
     /// `drakkar-host automation-run --run <id>`: the run, to its end, in this process.
     private static func runAutomation(_ run: UUID) async -> Int32 {
         guard let setup = CommandSetup() else {
@@ -403,7 +415,7 @@ enum DrakkarHostCommand {
         }
         let connections = ServerAutomationConnections(
             store: setup.connections,
-            program: Spawn.ownProgram ?? CommandLine.arguments[0],
+            program: ownProgram,
             log: setup.platform.log
         )
         let server: MCPStdioServer
@@ -582,11 +594,14 @@ enum DrakkarHostCommand {
                     in: host,
                     platform: platform,
                     hostEnvironment: environment,
-                    sockets: CodexSockets(
-                        temporary: URL(filePath: try folder.runFolder(), directoryHint: .isDirectory),
-                        support: URL(filePath: try folder.machineSupportFolder(), directoryHint: .isDirectory)
-                    ),
-                    dialer: CodexSocketDialer()
+                    parts: CodexServerParts(
+                        sockets: CodexSockets(
+                            temporary: URL(filePath: try folder.runFolder(), directoryHint: .isDirectory),
+                            support: URL(filePath: try folder.machineSupportFolder(), directoryHint: .isDirectory)
+                        ),
+                        dialer: CodexSocketDialer(),
+                        commandCheck: { [ownProgram, commandCheck] + $0 }
+                    )
                 )
             )
         } catch {

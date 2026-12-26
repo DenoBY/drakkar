@@ -10,7 +10,7 @@ import Foundation
 /// An automation of Codex on this Mac, run by the real background program with `Scripts/fake-codex.sh`.
 enum CodexAutomationsScenario {
     private static let title = "Restart the importer?"
-    private static let prompt = """
+    static let prompt = """
         Look at the importer.
         try git log -1
         try npm install left
@@ -50,7 +50,7 @@ enum CodexAutomationsScenario {
         try await tools(run, settings: settings, slug: slug)
         let item = try await runs(run, slug: slug)
         try await continueInTerminal(run, item: item, slug: slug)
-        try await answer(run, item: item, slug: slug)
+        try await answer(run, item: item)
     }
 
     private static func automation(_ run: InboxRun, _ slug: String) throws(ScenarioCheckFailure) -> Automation {
@@ -230,7 +230,7 @@ enum CodexAutomationsScenario {
 
     // MARK: - The run
 
-    private static func runs(_ run: InboxRun, slug: String) async throws -> InboxItem {
+    static func runs(_ run: InboxRun, slug: String) async throws -> InboxItem {
         let s = run.s
         let automations = s.app.store.automations
         try await s.prepare("The prompt asks: one command turned on, one not, then a question") {
@@ -303,7 +303,7 @@ enum CodexAutomationsScenario {
         }
     }
 
-    private static func answer(_ run: InboxRun, item: InboxItem, slug: String) async throws {
+    static func answer(_ run: InboxRun, item: InboxItem) async throws {
         let s = run.s
         let automations = s.app.store.automations
         try await s.step("Click Restart: the answer goes on with Codex's session", within: .seconds(60)) {

@@ -93,10 +93,6 @@ struct CodexLauncher: AgentLauncher {
             )
         )
         let secrets = place.secrets.filter { !$0.key.hasPrefix("DRAKKAR_") }
-        var program = files.question.map { URL(filePath: $0.program) } ?? program
-        if case .automationSession(_, let own, _) = place.profile, let files = own.read(as: CodexContinuation.self) {
-            program = URL(filePath: files.program)
-        }
         return AgentLaunch(
             executable: files.tab,
             arguments: Array(command.line(of: program).dropFirst()),
@@ -108,10 +104,7 @@ struct CodexLauncher: AgentLauncher {
     }
 
     private func question(of start: AgentStart, program: URL, in place: AgentLaunchPlace) async -> CodexContinuation? {
-        switch start {
-        case .new, .request: nil
-        case .resume(let session), .fork(let session, _):
-            await question(session, place.directory, place.additionalDirectories + place.flowFolders, program)
-        }
+        guard let session = start.earlierSession else { return nil }
+        return await question(session, place.directory, place.additionalDirectories + place.flowFolders, program)
     }
 }

@@ -57,6 +57,8 @@ package struct CodexRunFrame: Sendable, Hashable {
             + Self.features(hooks: commandCheck != nil) + (commandCheck ?? [])
     }
 
+    package var sandboxOptions: [String] { access + ["--permission-profile", Self.profile] }
+
     private var access: [String] {
         // Codex refuses a table with the same path twice.
         var named: Set<String> = []

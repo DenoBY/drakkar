@@ -305,6 +305,7 @@ package struct AgentHeadlessRefusal: Error, Sendable, Hashable, UserFacingError,
         case unusableSkills
         /// The run's files could not be written.
         case filesNotWritten
+        case noSandbox
     }
 
     package var cause: Cause
