@@ -3,21 +3,30 @@ import DrakkarCore
 import DrakkarModel
 import DrakkarState
 
-/// The Agent switch of the New workspace forms: a segment for each agent, then shell.
-enum AgentSwitch {
-    /// What the segments start, in their order.
-    static let kinds = AgentKind.offered + [.shell]
+/// The Agent switch of the New workspace forms: a segment for each agent, hidden while there is only one.
+final class AgentSwitch: SegmentedControl {
+    private(set) var kinds: [AgentKind] = []
 
-    static func make() -> SegmentedControl {
-        SegmentedControl(
+    convenience init(_ kinds: [AgentKind]) {
+        self.init(
             kinds.map { Segment($0.displayName, glyph: $0.mark, glyphColor: $0.markColor) },
             selectedIndex: 0
         )
+        self.kinds = kinds
+        isHidden = kinds.count < 2
     }
 
-    /// The segment of `kind`.
-    static func index(of kind: AgentKind) -> Int {
-        kinds.firstIndex(of: kind) ?? 0
+    /// The room it takes before the field beside it, none while hidden.
+    var columnWidth: CGFloat { isHidden ? 0 : fittingSize.width + NewWorkspaceMetrics.columnGap }
+
+    /// Shows `kind` as chosen, and the agents the chosen machine cannot run in grey.
+    func show(_ kind: AgentKind, isAble: (AgentKind) -> Bool = { _ in true }) {
+        for (index, agent) in kinds.enumerated() {
+            let able = isAble(agent)
+            setEnabled(able, at: index)
+            setHint(able ? nil : "Not on servers yet", at: index)
+        }
+        choice = kinds.firstIndex(of: kind)
     }
 }
 
@@ -136,7 +145,7 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
     )
     private let agentLabel = TextLabel("Agent", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
     private let baseLabel = TextLabel("Based on", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
-    private let agents = AgentSwitch.make()
+    private let agents: AgentSwitch
     private let baseButton = FormSelect(icon: .branch, iconColor: Theme.Color.statusRemote)
     private let baseNote = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted).wraps()
     private let branchLabel = TextLabel("Branch", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
@@ -164,6 +173,7 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
     init(_ form: NewWorkspaceForm, project: ProjectStore) {
         self.form = form
         self.project = project
+        agents = AgentSwitch(form.agents)
         super.init(frame: .zero)
         form.delegate = self
         nameField.field.placeholderAttributedString = NSAttributedString(
@@ -172,8 +182,11 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
         )
         nameField.field.stringValue = form.name
         nameField.field.delegate = self
-        agents.selectedIndex = AgentSwitch.index(of: form.agent)
-        agents.onChange = { [weak self] index in self?.form.agent = AgentSwitch.kinds[index] }
+        agentLabel.isHidden = agents.isHidden
+        agents.onChange = { [weak self] index in
+            guard let self else { return }
+            self.form.choose(agent: self.agents.kinds[index])
+        }
         baseButton.onPress = { [weak self] in self?.showBaseMenu() }
         machineButton.onPress = { [weak self] in self?.showMachineMenu() }
         typeButton.onPress = { [weak self] in self?.showTypeMenu() }
@@ -230,6 +243,7 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
             machineButton.show(icon: current.machine.icon)
             machineButton.show(name: current.machine.name, extra: current.path)
         }
+        agents.show(form.agent, isAble: form.isAble)
         baseButton.show(name: form.base, extra: form.baseDetail)
         baseNote.attributedStringValue = Self.text(form.baseNote)
         elsewhere.show(form.baseElsewhere, base: form.base)
@@ -350,7 +364,7 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
             y += field + Dims.groupGap - Dims.labelGap
         }
         let agentsWidth = agents.fittingSize.width
-        let column = inset + agentsWidth + Dims.columnGap
+        let column = inset + agents.columnWidth
         set(agentLabel, NSRect(x: inset, y: y, width: agentsWidth, height: Dims.line))
         set(baseLabel, NSRect(x: column, y: y, width: Dims.baseLabelWidth, height: Dims.line))
         y += Dims.line + Dims.labelGap

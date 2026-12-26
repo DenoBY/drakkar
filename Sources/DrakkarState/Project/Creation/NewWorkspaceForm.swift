@@ -44,7 +44,9 @@ package final class NewWorkspaceForm {
     package let suggestedName: String
     package let refs: [BranchRef]
     package let branchTypes: [String]
-    package var agent: AgentKind
+    /// The agents to choose from, the main one first.
+    package let agents: [AgentKind]
+    private var chosenAgent: AgentKind
     package var base: String
     package private(set) var branchType: String?
     package private(set) var name = ""
@@ -55,7 +57,8 @@ package final class NewWorkspaceForm {
         onFound: { [weak self] in self?.delegate?.branchWasChecked() }
     )
 
-    /// Creates the form; `request` fills it again, as Try again… on a rolled back card does.
+    /// Creates the form; `request` fills it again, as Try again… on a rolled back card does; its shell, or an agent
+    /// no longer offered, becomes the main agent.
     package init(
         project: any NewWorkspaceFormProject,
         suggestedName: String,
@@ -67,7 +70,9 @@ package final class NewWorkspaceForm {
         self.suggestedName = suggestedName
         self.refs = refs
         self.machines = machines
-        agent = request?.agent ?? project.mainAgent
+        let agents = project.agentChoices
+        self.agents = agents
+        chosenAgent = request.flatMap { agents.contains($0.agent) ? $0.agent : nil } ?? project.mainAgent
         base = project.mainFolderBranch ?? "HEAD"
         branchTypes = project.newBranchTypes
         branchType = project.creations.firstBranchType(of: project.newBranchTypes)
@@ -77,6 +82,18 @@ package final class NewWorkspaceForm {
         name = request.branchName ?? ""
         branchCheck.schedule()
     }
+
+    // MARK: - Agent
+
+    /// What the workspace starts: the agent chosen, or while the chosen machine cannot run it, the first that it can.
+    package var agent: AgentKind {
+        isAble(chosenAgent) ? chosenAgent : agents.first(where: isAble) ?? .serverAgent
+    }
+
+    package func choose(agent: AgentKind) { chosenAgent = agent }
+
+    /// Whether `agent` runs on the chosen machine.
+    package func isAble(_ agent: AgentKind) -> Bool { server == nil || agent.isAble(to: .servers) }
 
     // MARK: - Branch
 

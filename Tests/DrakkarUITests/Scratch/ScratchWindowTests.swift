@@ -63,15 +63,15 @@ struct ScratchWindowTests {
         #expect(header.tabs.newButton.acceptsFirstMouse(for: nil))
     }
 
-    @Test("+ without servers is two rows without a header, ↵ on Shell")
+    @Test("+ without servers is two rows without a header, ↵ on the agent")
     func newTabMenuWithoutServers() {
-        let section = NewTabSection(place: "", icon: .folder, isHere: true) { _ in }
+        let section = NewTabSection(place: "", icon: .folder, isHere: true, agents: [.claude]) { _ in }
         let entries = NewTabMenu.entries([section], order: [])
         let items = entries.compactMap { entry in if case .item(let item) = entry { item } else { nil } }
         #expect(items.count == entries.count)
         #expect(items.map(\.title) == ["Claude", "Shell"])
         #expect(items.map(\.key) == ["1", "2"])
-        #expect(items.map(\.isReturnDefault) == [false, true])
+        #expect(items.map(\.isReturnDefault) == [true, false])
     }
 
     @Test("The history names the server of a session, greys one out of reach, and says when there is none")

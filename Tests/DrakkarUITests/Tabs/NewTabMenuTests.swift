@@ -13,11 +13,17 @@ struct NewTabMenuTests {
         branch: String,
         refusal: String? = nil,
         isHere: Bool = false,
+        agents: [AgentKind] = [.claude],
         opened: @escaping (String, AgentKind) -> Void = { _, _ in }
     ) -> NewTabSection {
-        NewTabSection(title: machine, place: branch, icon: .branch, refusal: refusal, isHere: isHere) { kind in
-            opened(machine, kind)
-        }
+        NewTabSection(
+            title: machine,
+            place: branch,
+            icon: .branch,
+            refusal: refusal,
+            isHere: isHere,
+            agents: agents
+        ) { kind in opened(machine, kind) }
     }
 
     private static func headers(_ entries: [MenuEntry]) -> [String] {
@@ -68,6 +74,21 @@ struct NewTabMenuTests {
         #expect(opened == ["HardBox shell", "This Mac claude"])
     }
 
+    @Test("The main agent first, Shell last; a server lists only its own agents, the digits running on")
+    func agentsOfEachSection() {
+        let entries = NewTabMenu.entries(
+            [
+                Self.section("This Mac", branch: "master", isHere: true, agents: [.codex, .claude]),
+                Self.section("HardBox", branch: "main", agents: [.claude]),
+            ],
+            order: Self.order
+        )
+        let items = Self.items(entries)
+        #expect(items.map(\.title) == ["Codex", "Claude", "Shell", "Claude", "Shell"])
+        #expect(items.map(\.key) == ["1", "2", "3", "4", "5"])
+        #expect(items.map(\.isReturnDefault) == [true, false, false, false, false])
+    }
+
     @Test("A server offline keeps its place: grey rows and digits, its refusal in their tooltip, the branch last known")
     func offlineServer() {
         let refusal = "HardBox is offline since 22:53"
@@ -85,7 +106,7 @@ struct NewTabMenuTests {
         #expect(items.map(\.hint) == [nil, nil, refusal, refusal])
     }
 
-    @Test("↵ opens a shell on the machine of the place shown, or on the first that answers while that one does not")
+    @Test("↵ opens the main agent on the machine of the place shown, or on the first that answers when it does not")
     func returnDefault() {
         func returnMachine(here: String, offline: Set<String>) -> [String] {
             let entries = NewTabMenu.entries(
@@ -106,13 +127,13 @@ struct NewTabMenuTests {
                 return "\(machine) \(item.title)"
             }
         }
-        #expect(returnMachine(here: "HardBox", offline: []) == ["HARDBOX Shell"])
-        #expect(returnMachine(here: "This Mac", offline: []) == ["THIS MAC Shell"])
-        #expect(returnMachine(here: "HardBox", offline: ["HardBox"]) == ["THIS MAC Shell"])
-        #expect(returnMachine(here: "This Mac", offline: ["This Mac"]) == ["HARDBOX Shell"])
+        #expect(returnMachine(here: "HardBox", offline: []) == ["HARDBOX Claude"])
+        #expect(returnMachine(here: "This Mac", offline: []) == ["THIS MAC Claude"])
+        #expect(returnMachine(here: "HardBox", offline: ["HardBox"]) == ["THIS MAC Claude"])
+        #expect(returnMachine(here: "This Mac", offline: ["This Mac"]) == ["HARDBOX Claude"])
     }
 
-    @Test("The workspace of the tab in front comes first, then your branch; ↵ opens a shell in the workspace")
+    @Test("The workspace of the tab in front comes first, then your branch; ↵ opens the main agent in the workspace")
     func workspaceFirst() {
         var opened: [String] = []
         let entries = NewTabMenu.entries(
@@ -126,7 +147,7 @@ struct NewTabMenuTests {
         let items = Self.items(entries)
         #expect(items.map(\.title) == ["Claude", "Shell", "Claude", "Shell"])
         #expect(items.map(\.key) == ["1", "2", "3", "4"])
-        #expect(items.map(\.isReturnDefault) == [false, true, false, false])
+        #expect(items.map(\.isReturnDefault) == [true, false, false, false])
         items.forEach { $0.action?() }
         #expect(
             opened == ["IN WORKSPACE claude", "IN WORKSPACE shell", "IN YOUR BRANCH claude", "IN YOUR BRANCH shell"]
@@ -143,6 +164,6 @@ struct NewTabMenuTests {
         #expect(Self.headers(entries) == ["IN WORKSPACE names", "THIS MAC master", "HARDBOX main"])
         let items = Self.items(entries)
         #expect(items.map(\.key) == ["1", "2", "3", "4", "5", "6"])
-        #expect(items.firstIndex(where: \.isReturnDefault) == 1)
+        #expect(items.firstIndex(where: \.isReturnDefault) == 0)
     }
 }

@@ -37,7 +37,7 @@ struct PopupReturnTests {
 
     /// The rows of the "+" and split menus, as the strip builds them.
     private func agentMenu(_ picked: @escaping (AgentKind) -> Void) -> PopupMenu {
-        show(TabStripView.agentRows(pick: picked))
+        show(TabStripView.agentRows([.claude], pick: picked))
     }
 
     private static func rows(of menu: PopupMenu) -> [MenuRowView] {
@@ -45,37 +45,38 @@ struct PopupReturnTests {
         return subtree(menu).compactMap { $0 as? MenuRowView }
     }
 
-    @Test("The strip's rows: Claude on 1 above Shell on 2")
+    @Test("The strip's rows: the main agent on 1, the other on 2, Shell last; ↵ is the main agent")
     func agentRowOrder() throws {
-        let items = TabStripView.agentRows { _ in }
+        let items = TabStripView.agentRows([.codex, .claude]) { _ in }
             .compactMap { entry -> MenuItem? in
                 if case .item(let item) = entry { item } else { nil }
             }
-        #expect(items.map(\.title) == ["Claude", "Shell"])
-        #expect(items.map(\.accessKey) == ["1", "2"])
+        #expect(items.map(\.title) == ["Codex", "Claude", "Shell"])
+        #expect(items.map(\.accessKey) == ["1", "2", "3"])
+        #expect(items.map(\.isReturnDefault) == [true, false, false])
     }
 
-    @Test("The menu opens with no row lit, and ↵ right away opens a shell")
-    func opensUnlitReturnOpensShell() throws {
+    @Test("The menu opens with no row lit, and ↵ right away opens the main agent")
+    func opensUnlitReturnOpensMainAgent() throws {
         var picked: [AgentKind] = []
         let menu = agentMenu { picked.append($0) }
         #expect(Self.rows(of: menu).map(\.isLit) == [false, false])
         menu.keyDown(with: try key(36, "\r"))
-        #expect(picked == [.shell])
+        #expect(picked == [.claude])
     }
 
-    @Test("The first ↓ highlights Shell, the row ↵ picks; the next one Claude")
+    @Test("The first ↓ highlights the main agent, the row ↵ picks; the next one Shell")
     func arrowStartsAtReturnDefault() throws {
         var picked: [AgentKind] = []
         let first = agentMenu { picked.append($0) }
         first.keyDown(with: try key(125, ""))
-        #expect(Self.rows(of: first).map(\.isLit) == [false, true])
+        #expect(Self.rows(of: first).map(\.isLit) == [true, false])
         first.keyDown(with: try key(36, "\r"))
         let second = agentMenu { picked.append($0) }
         second.keyDown(with: try key(125, ""))
         second.keyDown(with: try key(125, ""))
         second.keyDown(with: try key(36, "\r"))
-        #expect(picked == [.shell, .claude])
+        #expect(picked == [.claude, .shell])
     }
 
     @Test("A menu with nothing lit: the first ↓ highlights its first row")

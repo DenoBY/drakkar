@@ -6,7 +6,7 @@ import DrakkarState
 // MARK: - Menus
 
 extension WorkspacesSidebar {
-    /// "+ New workspace" and its agents and Shell: a workspace from the main branch, or in a folder of several
+    /// "+ New workspace", its agents and Shell: a workspace from the main branch, or in a folder of several
     /// repositories the form, where its projects are checked.
     func createWorkspace(agent: AgentKind) {
         guard let project else { return }
@@ -25,7 +25,7 @@ extension WorkspacesSidebar {
         guard let window, let project else { return }
         let keymap = project.windowApp?.settings.keymap ?? [:]
         let newKey = Keymap.keys(ofCommand: "newWorkspace", in: keymap)
-        let kinds: [MenuEntry] = (AgentKind.offered + [.shell]).map { kind in
+        let kinds: [MenuEntry] = (project.agentChoices + [.shell]).map { kind in
             var item = MenuItem(kind.menuTitle, glyph: kind.mark, key: kind == project.mainAgent ? newKey : nil) {
                 create?(kind)
             }
