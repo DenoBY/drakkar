@@ -85,7 +85,7 @@ enum AgentRequestsScenario {
             let answer = try await ask(FlowMCPTools.flowFileSave, change, as: pane, s: s)
             try s.check(answer.text.contains("Not changed yet"), "an answer that it waits", got: answer.text)
         }
-        let wantsChange = "claude wants to change a rule · Use tabs"
+        let wantsChange = "Claude wants to change a rule · Use tabs"
         try await s.step("Look at the notice and at the rule") {
         } expect: {
             let notice = try s.notice(wantsChange, saying: "backend · main · waits for Allow", in: window)
@@ -127,7 +127,7 @@ enum AgentRequestsScenario {
         try await s.prepare("The agent deletes the rule") {
             _ = try await ask(FlowMCPTools.flowFileDelete, ["path": .string(rule.id)], as: pane, s: s)
         }
-        let wantsRemoval = "claude wants to remove a rule · Use tabs"
+        let wantsRemoval = "Claude wants to remove a rule · Use tabs"
         try await s.step("Click Decline on the notice") {
             let notice = try s.notice(wantsRemoval, in: window)
             try s.user.press(try s.ui.button("Decline", in: window, inside: notice))
@@ -148,7 +148,7 @@ enum AgentRequestsScenario {
             let script: JSONValue = ["path": .string("\(hook)/status.sh"), "text": "git status\n"]
             _ = try await ask(FlowMCPTools.flowFileSave, script, as: pane, s: s)
         }
-        let wantsHook = "claude wants to add a hook · Status"
+        let wantsHook = "Claude wants to add a hook · Status"
         try await s.step("Click Show on the notice") {
             try s.check(flows.isAwaitingApproval(hook, in: slug), "the hook waiting", got: "not waiting")
             let notice = try s.notice(wantsHook, in: window)
@@ -184,7 +184,7 @@ enum AgentRequestsScenario {
             let answer = try await ask(tool, ["setup": "npm ci"], as: pane, s: s)
             try s.check(answer.text.contains("not changed yet"), "an answer that it waits", got: answer.text)
         }
-        let wantsChange = "claude wants to change a command · Setup"
+        let wantsChange = "Claude wants to change a command · Setup"
         try await s.step("Look at the notice and at the setup") {
         } expect: {
             let notice = try s.notice(wantsChange, saying: "backend · main · waits for Allow", in: window)
@@ -230,7 +230,7 @@ enum AgentRequestsScenario {
             _ = try await ask(tool, ["setup": "", "teardown": "make down"], as: pane, s: s)
         }
         try await s.step("Click Decline on the notice") {
-            let notice = try s.notice("claude wants to change commands · Setup and teardown", in: window)
+            let notice = try s.notice("Claude wants to change commands · Setup and teardown", in: window)
             try s.user.press(try s.ui.button("Decline", in: window, inside: notice))
         } expect: {
             let settings = project.settings.snapshot()
@@ -259,7 +259,7 @@ enum AgentRequestsScenario {
             let answer = try await ask(AutomationMCPTools.connectionSave, change, as: pane, s: s)
             try s.check(answer.text.contains("Not changed yet"), "an answer that it waits", got: answer.text)
         }
-        let wantsChange = "claude wants to change a connection · box"
+        let wantsChange = "Claude wants to change a connection · box"
         try await s.step("Look at the notice and at the connection") {
         } expect: {
             _ = try s.notice(wantsChange, saying: "backend · main · waits for Allow", in: window)
@@ -294,7 +294,7 @@ enum AgentRequestsScenario {
         try await s.prepare("The agent deletes the connection") {
             _ = try await ask(AutomationMCPTools.connectionDelete, ["name": "box"], as: pane, s: s)
         }
-        let wantsRemoval = "claude wants to remove a connection · box"
+        let wantsRemoval = "Claude wants to remove a connection · box"
         try await s.step("Look at the notice of the deletion") {
         } expect: {
             _ = try s.notice(wantsRemoval, in: window)
@@ -311,7 +311,7 @@ enum AgentRequestsScenario {
             let edge: JSONValue = ["name": "edge", "kind": "ssh", "host": "edge.example.com", "user": "deploy"]
             _ = try await ask(AutomationMCPTools.connectionSave, edge, as: pane, s: s)
         }
-        let wantsNew = "claude wants to add a connection · edge"
+        let wantsNew = "Claude wants to add a connection · edge"
         try await s.step("Look at the notice of the new connection") {
         } expect: {
             _ = try s.notice(wantsNew, in: window)
@@ -339,7 +339,7 @@ enum AgentRequestsScenario {
             let answer = try await ask(AutomationMCPTools.automationSave, change, as: pane, s: s)
             try s.check(answer.text.contains("Not changed yet"), "an answer that it waits", got: answer.text)
         }
-        let wantsChange = "claude wants to change an automation · Morning logs"
+        let wantsChange = "Claude wants to change an automation · Morning logs"
         var read = ""
         try await s.prepare("Read the prompt") { read = try await prompt() }
         try await s.step("Look at the notice and at the automation") {
@@ -384,7 +384,7 @@ enum AgentRequestsScenario {
             let new: JSONValue = ["name": "Nightly", "prompt": "Check the build."]
             _ = try await ask(AutomationMCPTools.automationSave, new, as: pane, s: s)
         }
-        let wantsNew = "claude wants to add an automation · Nightly"
+        let wantsNew = "Claude wants to add an automation · Nightly"
         try await s.step("Look at the prompt and at the notice") {
         } expect: {
             try ScenarioCheckFailure.requireEqual(read, "Read the logs of today.", "the prompt")

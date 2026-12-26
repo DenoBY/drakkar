@@ -56,13 +56,13 @@ struct RunSetupIntroTests {
         let approval = SetupApproval(workspace: Self.workspace, command: "make up", commands: commands, agent: .claude)
         #expect(
             RunSetupDialog.runsText(for: approval, in: "ws-4")
-                == " Drakkar runs them in ws-4 before claude starts, the full setup only when you or claude ask,"
+                == " Drakkar runs them in ws-4 before Claude starts, the full setup only when you or Claude ask,"
                 + " and the teardown before Delete."
         )
         #expect(
             RunSetupDialog.runsText(for: approval, in: nil)
-                == " Drakkar runs them in each new workspace before its claude starts, the full setup only when you"
-                + " or claude ask, and the teardown before Delete."
+                == " Drakkar runs them in each new workspace before its Claude starts, the full setup only when you"
+                + " or Claude ask, and the teardown before Delete."
         )
         let light = SetupApproval(
             workspace: Self.workspace,
@@ -72,7 +72,7 @@ struct RunSetupIntroTests {
         )
         #expect(
             RunSetupDialog.runsText(for: light, in: "ws-4")
-                == " Drakkar runs them in ws-4 before claude starts, and the teardown before Delete."
+                == " Drakkar runs them in ws-4 before Claude starts, and the teardown before Delete."
         )
     }
 
@@ -88,13 +88,13 @@ struct RunSetupIntroTests {
         )
         #expect(
             RunSetupDialog.runsText(for: approval, in: "ws-4")
-                == " Drakkar runs the full setup in ws-4 now, while claude runs, the setup in each new"
-                + " workspace before its claude starts, and the teardown before Delete."
+                == " Drakkar runs the full setup in ws-4 now, while Claude runs, the setup in each new"
+                + " workspace before its Claude starts, and the teardown before Delete."
         )
         approval.commands.setup = nil
         #expect(
             RunSetupDialog.runsText(for: approval, in: "ws-4")
-                == " Drakkar runs the full setup in ws-4 now, while claude runs, and the teardown before Delete."
+                == " Drakkar runs the full setup in ws-4 now, while Claude runs, and the teardown before Delete."
         )
     }
 
@@ -118,7 +118,7 @@ struct RunSetupIntroTests {
         #expect(
             RunSetupDialog.groupIntroText(for: approval, workspace: "auth").string
                 == "These commands come from .drakkar/workspace/workspace.json in these projects, not from you. Drakkar runs "
-                + "each in its project's folder of auth before claude starts, and the teardown before Delete."
+                + "each in its project's folder of auth before Claude starts, and the teardown before Delete."
         )
         #expect(RunSetupDialog.file(of: approval.projects[0]) == "xyz-backend/.drakkar/workspace/workspace.json")
     }

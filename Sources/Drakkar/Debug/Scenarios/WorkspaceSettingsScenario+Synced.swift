@@ -17,7 +17,7 @@ extension WorkspaceSettingsScenario {
     static let notesEdited = "# Notes\n- Migrate on a copy first.\n"
 
     /// A project that keeps `CLAUDE.md`, `.claude/` and `docs/` out of git: the presets show synced with
-    /// the `claude` tag; `docs/`, added copied, is switched to synced, and Done keeps it so, on this Mac.
+    /// the `Claude` tag; `docs/`, added copied, is switched to synced, and Done keeps it so, on this Mac.
     static func syncedRows(project: ProjectStore, repo: URL, window: NSWindow, s: ScenarioContext) async throws {
         try await s.prepare("shop keeps CLAUDE.md, .claude/ and docs/ out of git, and has each") {
             try await s.disk.commit(
@@ -43,7 +43,7 @@ extension WorkspaceSettingsScenario {
         try await openSheet(window: window, s: s) {
             for preset in [".claude/", "CLAUDE.md"] {
                 let row = try copyRow(preset, in: window, s: s)
-                try ScenarioCheckFailure.requireEqual(row.tag, "claude", "the tag of \(preset)")
+                try ScenarioCheckFailure.requireEqual(row.tag, "Claude", "the tag of \(preset)")
                 try requireMode(.sync, of: row, preset)
             }
             try requireMode(.copy, of: try copyRow("docs/", in: window, s: s), "docs/")
@@ -140,7 +140,7 @@ extension WorkspaceSettingsScenario {
         } expect: {
             try s.check((try? s.ui.menuItem("CLAUDE.md", in: window)) == nil, "the menu closed", got: "open")
             let row = try copyRow("CLAUDE.md", in: window, s: s)
-            try ScenarioCheckFailure.requireEqual(row.tag, "claude", "the tag of CLAUDE.md")
+            try ScenarioCheckFailure.requireEqual(row.tag, "Claude", "the tag of CLAUDE.md")
             try requireMode(.sync, of: row, "CLAUDE.md")
         }
 

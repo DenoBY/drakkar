@@ -330,7 +330,7 @@ enum PromoScenario {
         let api = try s.ui.project(at: apiFolder)
         var made: TabModel?
         try await s.step("Choose File › New Claude Tab in api", within: .seconds(30)) {
-            try s.user.choose("File", "New \(AgentKind.defaultAgent.name.capitalized) Tab", in: window)
+            try s.user.choose("File", "New \(AgentKind.claude.displayName) Tab", in: window)
         } expect: {
             made = try s.found(api.activeTab.flatMap { $0.agentPane != nil ? $0 : nil }, "a claude tab")
         }

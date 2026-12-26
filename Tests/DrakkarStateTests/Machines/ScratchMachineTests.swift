@@ -222,9 +222,9 @@ struct ScratchMachineTests {
         scratch.restore(
             ScratchState(
                 sessions: [
-                    ScratchSessionRecord(id: "s-mac", folder: Self.notes),
-                    ScratchSessionRecord(id: "s-dev", folder: serverFolder, machine: fixture.host),
-                    ScratchSessionRecord(id: "s-gone", folder: serverFolder, machine: fixture.host),
+                    ScratchSessionRecord(id: "s-mac", agent: .claude, folder: Self.notes),
+                    ScratchSessionRecord(id: "s-dev", agent: .claude, folder: serverFolder, machine: fixture.host),
+                    ScratchSessionRecord(id: "s-gone", agent: .claude, folder: serverFolder, machine: fixture.host),
                 ]
             )
         )

@@ -80,6 +80,8 @@ package final class ScratchTab: Identifiable {
     package internal(set) var session: String?
     /// What ``session`` was called before its agent told it itself.
     var sessionTitle: String?
+    /// The agent the tab started last; `nil` before its first and for a shell.
+    @ObservationIgnored var startedAgent: AgentKind?
     /// The machine the program runs on, or is to; `nil` for this Mac.
     package internal(set) var machine: HostID?
     /// The folder the program started in; `nil` before it did.
@@ -101,8 +103,6 @@ package final class ScratchTab: Identifiable {
     @ObservationIgnored var preparingID: UUID?
     /// The window the tab is in; `nil` once it closed.
     @ObservationIgnored weak var store: ScratchStore?
-
-    package static let newSessionAgent = AgentKind.defaultAgent
 
     enum Request {
         /// ``ScratchTab/session`` when it has a transcript, else a new one.
@@ -131,9 +131,15 @@ package final class ScratchTab: Identifiable {
 
     // MARK: - Reading
 
+    /// The agent the tab goes on with: its session's, else the one it started; `nil` for a new tab.
+    var ownAgent: AgentKind? {
+        session.flatMap { store?.record(ofSession: $0)?.agent } ?? startedAgent
+    }
+
     /// What the tab's mark stands for: the shell, or an agent, one typed in the shell too.
     package var agent: AgentKind {
-        pane?.kind ?? (kind == .shell ? .shell : Self.newSessionAgent)
+        if let pane { return pane.kind }
+        return kind == .shell ? .shell : ownAgent ?? store?.mainAgent ?? Settings().mainAgent
     }
 
     package var screen: ScratchScreen {
@@ -179,9 +185,9 @@ package final class ScratchTab: Identifiable {
         return pane.displayStatus.isBusy
     }
 
-    /// The title of ``ScratchScreen/didNotStart(_:)``: `claude didn't start`.
+    /// The title of ``ScratchScreen/didNotStart(_:)``: `Claude didn't start`.
     package var didNotStartTitle: String {
-        "\(agent.name) didn't start"
+        "\(agent.displayName) didn't start"
     }
 
     /// What the tab is called before the user names it and a number tells two apart.

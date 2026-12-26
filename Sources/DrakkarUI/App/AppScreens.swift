@@ -17,6 +17,7 @@ package final class AppScreens: QuitDialogs {
     private var settingsWindow: SettingsWindowController?
     private var appliedTerminal: TerminalConfiguration?
     private var appliedKeymap: [String: String]?
+    private var appliedMainAgent: AgentKind?
     private var loops: [ObservationLoop] = []
     private static let log = DrakkarLog(.app)
     private static let repository = URL(string: "https://github.com/DenoBY/drakkar")
@@ -125,6 +126,10 @@ package final class AppScreens: QuitDialogs {
         if settings.keymap != appliedKeymap {
             appliedKeymap = settings.keymap
             Keymap.apply(settings.keymap, to: NSApp.mainMenu)
+        }
+        if settings.mainAgent != appliedMainAgent {
+            appliedMainAgent = settings.mainAgent
+            Keymap.name(settings.mainAgent, in: NSApp.mainMenu)
         }
     }
 

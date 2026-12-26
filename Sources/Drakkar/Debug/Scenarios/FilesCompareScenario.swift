@@ -127,7 +127,7 @@ enum FilesCompareScenario {
     private static func edit(mode: FilesStore, project: ProjectStore, window: NSWindow, s: ScenarioContext)
         async throws
     {
-        let newAgentTab = "New \(AgentKind.defaultAgent.name.capitalized) Tab"
+        let newAgentTab = "New \(AgentKind.claude.displayName) Tab"
         try await s.step("Choose File › \(newAgentTab)", within: .seconds(30)) {
             try s.user.choose("File", newAgentTab, in: window)
         } expect: {
@@ -181,12 +181,12 @@ enum FilesCompareScenario {
             _ = try s.ui.button("Show difference", in: window)
         }
 
-        let agent = AgentKind.defaultAgent
+        let agent = AgentKind.claude
         try await s.step("Click Show difference") {
             try s.user.press(try s.ui.button("Show difference", in: window))
         } expect: {
             let editor = try s.ui.requireDialog("Merge \(file)", in: window)
-            let labels = ["changed on disk", "You", "not saved", "Result", "your tab after Apply", agent.name]
+            let labels = ["changed on disk", "You", "not saved", "Result", "your tab after Apply", agent.displayName]
             for label in labels + [agent.mark] {
                 _ = try s.ui.label(label, in: window, inside: editor)
             }
@@ -230,7 +230,7 @@ enum FilesCompareScenario {
     /// Apply asks about the conflict left; Apply anyway writes the Result and the banner goes.
     private static func applyAnyway(repo: URL, mode: FilesStore, window: NSWindow, s: ScenarioContext) async throws {
         let question = "Apply with 1 unresolved conflict?"
-        let agent = AgentKind.defaultAgent.name
+        let agent = AgentKind.claude.displayName
         try await s.step("Click Apply") {
             let editor = try s.ui.requireDialog("Merge \(file)", in: window)
             try s.user.press(try s.ui.button("Apply", in: window, inside: editor))

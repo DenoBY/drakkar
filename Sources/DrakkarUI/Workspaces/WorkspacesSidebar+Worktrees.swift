@@ -356,8 +356,7 @@ extension WorkspacesSidebar {
         let row = rows.actions[copy.path] ?? makeActions(for: copy.path, in: rows)
         let hooks = self.hooks
         let target = agentPane(in: parent, project: project)
-        // swiftlint:disable:next default_agent_fallback - no agent tab is open in the parent
-        let agent = target?.1.kind.name ?? AgentKind.defaultAgent.name
+        let agent = (target?.1.kind ?? project.agent(of: parent)).displayName
         let parentName = parent.isMain ? project.mainName : parent.name
         let delete: () -> Void = { [weak project, weak copy] in
             guard let project, let copy else { return }
@@ -403,7 +402,7 @@ extension WorkspacesSidebar {
         hooks.perform(.typeInAgent(project, pane, text: request))
     }
 
-    /// The request Send to claude types: `Pick up the work left in .claude/worktrees/agent-e9b1
+    /// The request Send to Claude types: `Pick up the work left in .claude/worktrees/agent-e9b1
     /// (branch …, 2 commits, 3 files not committed). …`.
     private static func pickUpRequest(for copy: WorkspaceModel, parent: WorkspaceModel, home: URL?) -> String {
         let copyPath = PathKey.standard(copy.path)
@@ -631,7 +630,7 @@ extension WorkspacesSidebar {
     private static func describe(_ lock: WorktreeLock, agents: AgentRegistry?) -> String {
         switch lock {
         case .agentLock(let held):
-            let program = agents?[held.agent]?.files.reader ?? held.agent.name
+            let program = agents?[held.agent]?.files.reader ?? held.agent.displayName
             return "\(program) locked it for its \(held.holder.rawValue) \(held.name) (pid \(held.pid))."
         case .drakkar(let detail):
             return detail.isEmpty ? "Drakkar locked it." : "Drakkar locked it: \(detail)."

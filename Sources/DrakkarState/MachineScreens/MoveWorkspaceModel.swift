@@ -69,6 +69,7 @@ package struct MoveFacts: Hashable, Sendable {
     package var untracked = 0
     /// Agent tabs that reopen on the target, and sessions without a tab that go to its history.
     package var agentTabs = 0
+    package var agent: AgentKind?
     package var inHistory = 0
     /// The Copy files that go along, secrets and all.
     package var copyFiles: [String] = []
@@ -332,7 +333,7 @@ package final class MoveWorkspaceModel: MoveSheetModel {
             sheet.lines.append(
                 .init(
                     "Agent tabs · reopen on \(to)",
-                    agentMark: true,
+                    agent: facts.agent,
                     detail: "\(facts.agentTabs)",
                     extra: facts.inHistory > 0 ? "+\(facts.inHistory) in history" : nil
                 )

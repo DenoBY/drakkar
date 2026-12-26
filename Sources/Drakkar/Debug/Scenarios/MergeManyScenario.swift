@@ -12,7 +12,7 @@ import Foundation
 /// Changes / Final, and the switch says how many commits are ahead in its tooltip. Merge into main… fits with Merge
 /// whole, and still does once Show all lists every commit. In the big window Show all grows the dialog only to half the
 /// window and the commits scroll in their own list while the switches stay put. Then main changes 25 of the files too:
-/// Can't merge cleanly fits with Ask claude to resolve whole, which hands the task to the workspace's claude in its tab
+/// Can't merge cleanly fits with Ask Claude to resolve whole, which hands the task to the workspace's claude in its tab
 /// and leaves main as it was.
 enum MergeManyScenario {
     static let commits = 50
@@ -50,7 +50,7 @@ enum MergeManyScenario {
             + "line over the diff fit, notes put Send in place of Merge with Clear notes in its menu, Merge into main… fits "
             + "with Merge whole, Show all keeps it so; in a window that fills the screen Show all grows Merge "
             + "only to half the window and just the commits scroll; with \(conflicts) files in conflict Can’t "
-            + "merge cleanly fits, Ask claude to resolve sends the task to the workspace's claude in its tab, "
+            + "merge cleanly fits, Ask Claude to resolve sends the task to the workspace's claude in its tab, "
             + "main untouched"
     ) { s in
         let repo = try await s.prepare("Make shop on main with \(files) files") {
@@ -272,14 +272,14 @@ enum MergeManyScenario {
             let lead =
                 "main and \(name) changed the same lines in \(conflicts) files. Nothing was merged: main is untouched."
             _ = try s.ui.label(lead, in: window, inside: dialog)
-            let ask = try s.ui.button("Ask ✻ claude to resolve", in: window, inside: dialog)
-            try s.check(ask.isEnabled, "Ask claude to resolve enabled", got: "disabled")
+            let ask = try s.ui.button("Ask ✻ Claude to resolve", in: window, inside: dialog)
+            try s.check(ask.isEnabled, "Ask Claude to resolve enabled", got: "disabled")
         }
         await s.shot("conflict", of: window)
 
-        try await s.step("Click Ask ✻ claude to resolve", within: .seconds(30)) {
+        try await s.step("Click Ask ✻ Claude to resolve", within: .seconds(30)) {
             let dialog = try s.ui.requireDialog("Can’t merge cleanly", in: window)
-            try s.user.press(try s.ui.button("Ask ✻ claude to resolve", in: window, inside: dialog))
+            try s.user.press(try s.ui.button("Ask ✻ Claude to resolve", in: window, inside: dialog))
         } expect: {
             try s.check(s.ui.dialog("Can’t merge cleanly", in: window) == nil, "the dialog closed", got: "still open")
             let tab = try s.found(project.activeTab, "an active tab")

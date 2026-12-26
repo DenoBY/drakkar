@@ -153,9 +153,9 @@ package struct HookGate: Sendable {
         return .success(HookAdmission(route: route, agent: agent, agentID: agentID))
     }
 
-    /// Claude Code's hook files leave the header out, so a request without it is the default agent's.
+    /// Claude Code's hook files leave the header out, so a request without it is Claude's.
     private func agent(named name: String?) -> AgentKind? {
-        guard let name else { return .defaultAgent }
+        guard let name else { return .impliedAgent }
         return AgentKind(rawValue: name).flatMap { agents.contains($0) ? $0 : nil }
     }
 

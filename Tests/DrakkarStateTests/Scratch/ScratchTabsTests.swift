@@ -66,7 +66,7 @@ struct ScratchTabsTests {
     }
 
     private func record(_ id: String) -> ScratchSessionRecord {
-        ScratchSessionRecord(id: id, folder: Self.notes)
+        ScratchSessionRecord(id: id, agent: .claude, folder: Self.notes)
     }
 
     private func saved(_ sessions: [String], active: Int = 0) -> ScratchState {

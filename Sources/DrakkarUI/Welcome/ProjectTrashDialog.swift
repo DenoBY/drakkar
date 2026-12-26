@@ -320,7 +320,8 @@ private final class TrashBody: FlippedView, DialogBody {
         for place in facts.working {
             warn([
                 (
-                    "\(place.agent.name) is \(place.status == .working ? "working" : "waiting") in \(place.name) — it stops",
+                    "\(place.agent.displayName) is \(place.status == .working ? "working" : "waiting") in "
+                        + "\(place.name) — it stops",
                     false
                 )
             ])

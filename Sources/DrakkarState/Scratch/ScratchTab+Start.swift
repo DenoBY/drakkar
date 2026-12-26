@@ -102,7 +102,7 @@ extension ScratchTab {
 
     private struct Target {
         enum Program {
-            case agent(AgentStart)
+            case agent(AgentKind, AgentStart)
             case shell
         }
 
@@ -153,7 +153,7 @@ extension ScratchTab {
     }
 
     private func resumeTarget(_ session: ScratchSessionRecord, server: AnsweringServer?) -> Target {
-        Target(program: .agent(.resume(sessionID: session.id)), folder: session.folder, server: server)
+        Target(program: .agent(session.agent, .resume(sessionID: session.id)), folder: session.folder, server: server)
     }
 
     /// A new session in place of `session`, which has no transcript and goes once the start goes ahead.
@@ -169,7 +169,7 @@ extension ScratchTab {
     /// - Returns: `nil` while that server does not answer; a start on this Mac for a server gone from the list.
     private func newTarget(on host: HostID?) async -> Target? {
         guard let store else { return nil }
-        let program: Target.Program = kind == .shell ? .shell : .agent(.new())
+        let program: Target.Program = kind == .shell ? .shell : .agent(ownAgent ?? store.mainAgent, .new())
         let ownFolder = kind == .shell ? folder : nil
         guard let host else {
             if let ownFolder, await store.folderIsReady(ownFolder) != false {
@@ -201,14 +201,15 @@ extension ScratchTab {
         server = target.server.map { ($0.host, $0.client) }
         folder = target.folder
         switch target.program {
-        case .agent(let start): startAgent(start, in: target.folder)
+        case .agent(let agent, let start): startAgent(agent, start, in: target.folder)
         case .shell: startShell(in: target.folder)
         }
         store?.app?.scheduleSave()
     }
 
-    private func startAgent(_ start: AgentStart, in folder: URL) {
-        let pane = PaneModel(kind: Self.newSessionAgent, directory: folder)
+    private func startAgent(_ agent: AgentKind, _ start: AgentStart, in folder: URL) {
+        startedAgent = agent
+        let pane = PaneModel(kind: agent, directory: folder)
         let start = start.givingID(pane.kind.newSessionID())
         if case .resume = start {
             pane.names.saved = sessionTitle
@@ -219,7 +220,9 @@ extension ScratchTab {
         }
         self.pane = pane
         session = start.runningSession
-        if let session { store?.keep(ScratchSessionRecord(id: session, folder: folder, machine: machine)) }
+        if let session {
+            store?.keep(ScratchSessionRecord(id: session, agent: agent, folder: folder, machine: machine))
+        }
         if let server {
             store?.app?.scratchServerAgents.launchScratchServerAgent(
                 in: pane,

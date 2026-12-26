@@ -261,10 +261,10 @@ package final class PanePrograms {
         app?.agentRunsApp.agentLeftShell(of: pane)
     }
 
-    /// Starts the agent again in the pane, the default one in a shell: the start that could not run, the same session when it has
+    /// Starts the agent again in the pane, the main one in a shell: the start that could not run, the same session when it has
     /// one, a new one otherwise.
     package func restart(_ pane: PaneModel) {
-        if !pane.kind.isAgent { pane.kind = .defaultAgent }
+        if !pane.kind.isAgent { pane.kind = (app?.settings ?? Settings()).mainAgent }
         let start: AgentStart =
             if let unlaunched = pane.launch.unlaunched {
                 unlaunched

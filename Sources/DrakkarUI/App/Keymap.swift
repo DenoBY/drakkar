@@ -1,4 +1,5 @@
 import AppKit
+import DrakkarModel
 import DrakkarState
 
 /// A menu command whose shortcut can be changed in Settings › Keymap.
@@ -758,6 +759,12 @@ package enum Keymap {
             let shortcut = shortcuts[command.id]
             item.keyEquivalent = shortcut?.keyEquivalent ?? ""
             item.keyEquivalentModifierMask = shortcut?.modifiers ?? []
+        }
+    }
+
+    static func name(_ mainAgent: AgentKind, in menu: NSMenu?) {
+        for item in items(of: menu) where item.action == #selector(ProjectWindowController.newAgentTab(_:)) {
+            item.title = mainAgent.newTabTitle
         }
     }
 

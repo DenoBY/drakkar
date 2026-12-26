@@ -52,7 +52,7 @@ enum NewTabMenu {
             for kind in AgentKind.offered + [.shell] {
                 number += 1
                 let key = String(number)
-                var item = MenuItem(kind.name.capitalized, glyph: kind.mark, key: key) { section.open(kind) }
+                var item = MenuItem(kind.menuTitle, glyph: kind.mark, key: key) { section.open(kind) }
                 item.iconColor = kind.markColor
                 item.accessKey = key.count == 1 ? key.first : nil
                 item.isReturnDefault = !kind.isAgent && index == returnIndex

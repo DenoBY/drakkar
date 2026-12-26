@@ -62,7 +62,7 @@ extension ReviewNotice {
         else { return nil }
         var detail = plural(commits, "commit", "commits") + ", " + plural(files, "file", "files")
         if removedSince ?? deleted { detail += " · workspace deleted" }
-        if removedSince == nil, later { detail += " · deleted when \(AgentKind.defaultAgent.name)’s turn ends" }
+        if removedSince == nil, let later { detail += " · deleted when \(later.displayName)’s turn ends" }
         if let stash { detail += " · your changes stay in stash \(stash.prefix(7))" }
         if agentFiles > 0 { detail += " · synced files updated: \(agentFiles)" }
         return detail

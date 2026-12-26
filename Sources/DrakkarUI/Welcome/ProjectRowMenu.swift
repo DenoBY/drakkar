@@ -170,7 +170,7 @@ final class ProjectRowMenu {
             let trash = ProjectTrashDialog(
                 facts,
                 programs: programs,
-                agent: AgentKind.defaultAgent.productName,
+                agent: welcome.agent.productName,
                 sessionsFolder: welcome.sessionsFolder
             )
             let dialog = trash.dialog

@@ -37,6 +37,7 @@ protocol ReviewFinishDelegate: AnyObject, ReviewFlow {
 @MainActor
 protocol ReviewFinishProject: AnyObject {
     var project: Project { get }
+    func agent(of workspace: WorkspaceModel) -> AgentKind
     var services: StoreServices { get }
     var copies: [WorkspaceModel] { get }
     var tabs: [TabModel] { get }

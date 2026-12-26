@@ -42,8 +42,7 @@ enum ProjectDialogs {
         guard let entry = request.tabIDs.first.flatMap(project.stripTab(id:)) else { return nil }
         let tab = entry.tab
         let pane = request.paneID.flatMap { tab.panes[$0] } ?? tab.statusPane
-        // swiftlint:disable:next default_agent_fallback - the tab's agent pane went meanwhile
-        let agent = pane?.kind ?? .defaultAgent
+        let agent = pane?.kind ?? entry.store.agent(of: entry.store.workspace(of: tab))
         let name = entry.store.tabState.title(of: tab)
         let isWorkspace = !entry.store.workspace(of: tab).isMain
         let status = pane?.displayStatus ?? .working
@@ -59,14 +58,14 @@ enum ProjectDialogs {
             } else if status == .needsYou {
                 StatusLine(
                     dot: status.dotStyle,
-                    text: "\(agent.name) is waiting for you",
+                    text: "\(agent.displayName) is waiting for you",
                     detail: pane?.activity ?? "",
                     detailStyle: DesignTokens.Text.small
                 )
             } else {
                 StatusLine(
                     dot: status.dotStyle,
-                    text: "\(agent.name) is working",
+                    text: "\(agent.displayName) is working",
                     detail: pane?.statusDetail.map { "(\($0))" } ?? ""
                 )
             }
@@ -92,7 +91,7 @@ enum ProjectDialogs {
         let body = TextDialogBody(parts, spacing: DesignTokens.Space.s12)
 
         let cancel = ChromeButton("Cancel", style: .plain)
-        let stop = ChromeButton("Stop \(agent.name)", style: .destructive)
+        let stop = ChromeButton("Stop \(agent.displayName)", style: .destructive)
         let keep = ChromeButton("Keep running in the background", style: .primary)
         let accessory = TitleName(glyph: agent.mark, color: agent.markColor, name: name + "?")
         let dialog = DialogView(
@@ -358,10 +357,10 @@ enum ProjectDialogs {
 
         let nothing = ChromeButton("Nothing to set up", style: .plain)
         nothing.toolTip = "Creates the workspace now; Drakkar will not ask again for this project"
-        let agent = AgentKind.defaultAgent
-        let ask = ChromeButton("Ask \(agent.mark) \(agent.name)", style: .secondary)
+        let agent = project.mainAgent
+        let ask = ChromeButton("Ask \(agent.mark) \(agent.displayName)", style: .secondary)
         ask.accentsAgentMark = true
-        ask.toolTip = "Starts \(agent.name) in a setup tab; no workspace is created"
+        ask.toolTip = "Starts \(agent.displayName) in a setup tab; no workspace is created"
         let setUp = ChromeButton("Set up…", style: .primary)
         setUp.toolTip = "Opens Workspace settings; the workspace is created after Done"
         let dialog = DialogView(
@@ -402,9 +401,9 @@ enum ProjectDialogs {
 
 /// What the close dialog says of an agent that waits only for the workspaces it created.
 private enum WorkspaceWaitWording {
-    /// `claude is waiting for 2 workspaces`.
+    /// `Claude is waiting for 2 workspaces`.
     static func line(_ agent: AgentKind, count: Int) -> String {
-        "\(agent.name) is waiting for \(plural(count, "workspace"))"
+        "\(agent.displayName) is waiting for \(plural(count, "workspace"))"
     }
 
     /// `(cart, login-form)`: the workspaces that hold it.
@@ -416,7 +415,7 @@ private enum WorkspaceWaitWording {
     static let keepNote = " Reports of its workspaces still reach it."
 }
 
-/// `● claude is waiting for you (Bash)` in the close dialog.
+/// `● Claude is waiting for you (Bash)` in the close dialog.
 private final class StatusLine: FlippedView {
     private let dot: StatusDotView
     private let text: TextLabel

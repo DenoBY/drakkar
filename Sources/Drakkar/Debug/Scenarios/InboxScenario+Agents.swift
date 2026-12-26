@@ -460,15 +460,15 @@ extension InboxScenario {
             try s.user.press("w", .command, in: window)
         } expect: {
             let dialog = try s.ui.requireDialog("Close", in: window)
-            _ = try s.ui.button("Stop claude", in: window, inside: dialog)
+            _ = try s.ui.button("Stop Claude", in: window, inside: dialog)
         }
     }
 
     private static func stopAgent(_ run: InboxRun, of pane: PaneModel) async throws {
         let (s, window, project) = (run.s, run.window, run.project)
-        try await s.step("Click Stop claude: the tab closes") {
+        try await s.step("Click Stop Claude: the tab closes") {
             let dialog = try s.ui.requireDialog("Close", in: window)
-            try s.user.press(try s.ui.button("Stop claude", in: window, inside: dialog))
+            try s.user.press(try s.ui.button("Stop Claude", in: window, inside: dialog))
         } expect: {
             try s.check(s.ui.dialog("Close", in: window) == nil, "the dialog closed", got: "still open")
             try s.check(project.tab(of: pane) == nil, "the agent's tab gone", got: "still there")

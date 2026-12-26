@@ -263,12 +263,13 @@ struct SettingsPageView: View {
 
     private var settings: DrakkarCore.Settings { model.settings }
 
-    /// The hint under Reopen projects and tabs: how an agent tab comes back, with the default agent's resume
+    /// The hint under Reopen projects and tabs: how an agent tab comes back, with the main agent's resume
     /// command.
     private var reopenHint: String {
-        let agent = AgentKind.defaultAgent
+        let agent = settings.mainAgent
         let resume = model.app.agents[agent]?.program.map { " (\($0.resumeCommand))" } ?? ""
-        return "Tabs come back with their splits and folders; a \(agent.name) tab resumes its own session\(resume)."
+        return "Tabs come back with their splits and folders; a \(agent.displayName) tab resumes its own "
+            + "session\(resume)."
     }
 
     private var lead: String? {
@@ -276,9 +277,9 @@ struct SettingsPageView: View {
         case .agents:
             "Programs Drakkar starts in workspaces. Paths are found in your login shell PATH; choose another to override."
         case .scratch:
-            "A \(AgentKind.defaultAgent.name) you can ask from anywhere, away from your projects. It can change your "
-                + "automations, connections, flows and any project's backlog, but no workspaces. The folder applies to "
-                + "new sessions; the permission mode, to resumed ones too."
+            "A \(settings.mainAgent.displayName) you can ask from anywhere, away from your projects. It can change "
+                + "your automations, connections, flows and any project's backlog, but no workspaces. The folder "
+                + "applies to new sessions; the permission mode, to resumed ones too."
         case .notifications:
             "Where Drakkar tells you that an agent finished, needs you or failed."
         case .files:
@@ -458,7 +459,11 @@ struct SettingsPageView: View {
                     }
                 }
                 SettingsRow(.preview, highlighted: lit(.preview)) {
-                    TerminalPreview(family: settings.terminalFont, size: settings.terminalFontSize)
+                    TerminalPreview(
+                        agent: settings.mainAgent,
+                        family: settings.terminalFont,
+                        size: settings.terminalFontSize
+                    )
                 }
             }
             .zIndex(model.openMenu == "font" ? 1 : 0)
@@ -497,7 +502,7 @@ struct SettingsPageView: View {
             }
             SettingsRow(
                 .cursor,
-                hint: "Programs such as \(AgentKind.defaultAgent.name) or vim get a block. "
+                hint: "Programs such as \(settings.mainAgent.displayName) or vim get a block. "
                     + "Block and Underline apply everywhere.",
                 highlighted: lit(.cursor)
             ) {
@@ -530,7 +535,7 @@ struct SettingsPageView: View {
                 ForEach(AgentKind.offered, id: \.self) { agent in
                     SettingsRow(
                         .agentPath,
-                        label: agent.name,
+                        label: agent.displayName,
                         mark: agent,
                         highlighted: lit(.agentPath)
                     ) {
@@ -568,12 +573,12 @@ struct SettingsPageView: View {
         }
     }
 
-    /// The hint under Folder, with the files the default agent reads in a folder.
+    /// The hint under Folder, with the files the main agent reads in a folder.
     private var scratchFolderHint: String {
-        let agent = AgentKind.defaultAgent
+        let agent = settings.mainAgent
         let rules = model.app.agents[agent]?.program.map { ": its \($0.folderRules)" } ?? ""
-        return "\(agent.name) starts here. Add rules and skills to this folder\(rules). New sessions use it; earlier "
-            + "ones keep their folder."
+        return "\(agent.displayName) starts here. Add rules and skills to this folder\(rules). New sessions use it; "
+            + "earlier ones keep their folder."
     }
 
     // MARK: - Workspaces & Git
@@ -813,7 +818,7 @@ private struct AgentPathField: View {
         panel.canChooseDirectories = false
         panel.treatsFilePackagesAsDirectories = true
         panel.directoryURL = FinderPaths.panelStart(besideFile: programPath)
-        panel.message = "Choose the \(agent.name) program"
+        panel.message = "Choose the \(agent.displayName) program"
         panel.prompt = "Use"
         panel.begin { response in
             guard response == .OK, let url = panel.url else { return }
@@ -826,6 +831,7 @@ private struct AgentPathField: View {
 ///
 /// Drawn as the terminal is, so neither its text nor its padding follows Interface font size.
 private struct TerminalPreview: View {
+    var agent: AgentKind
     var family: String
     var size: Double
 
@@ -835,10 +841,10 @@ private struct TerminalPreview: View {
         [
             [
                 ("~/Projects/drakkar ", Palette.textMuted), ("❯ ", Palette.statusWaiting),
-                (AgentKind.defaultAgent.name, Palette.termForeground),
+                (agent.name, Palette.termForeground),
             ],
             [
-                ("\(AgentKind.defaultAgent.mark) ", Palette.accent),
+                ("\(agent.mark) ", Palette.accent),
                 ("Editing daemon/ring_buffer.py", Palette.termForeground),
             ],
             [("  − self._buf = []", Palette.ansi1)],

@@ -277,8 +277,8 @@ final class RemoteScreensHarness {
             id: UUID(),
             subject: .flowLine(FlowLineRef(flow: "checks", line: "claude/hooks/npm-test")),
             agent: .claude,
-            title: "claude wants to add a check · npm test",
-            place: "claude on dev-1",
+            title: "Claude wants to add a check · npm test",
+            place: "Claude on dev-1",
             machine: "dev-1"
         )
         store.noticeCenter.post(.agentRequest(notice), category: nil, in: .project(window))
@@ -315,6 +315,7 @@ final class RemoteScreensHarness {
         facts.uncommitted = stage == "many" ? 128 : 4
         facts.untracked = stage == "many" ? 41 : 2
         facts.agentTabs = 2
+        facts.agent = .claude
         facts.inHistory = stage == "many" ? 4 : (stage == "noplace" ? 1 : 0)
         facts.copyFiles = [".env", "config/local.toml"]
         facts.left = stage == "many" ? ["vendor/kitty"] : []

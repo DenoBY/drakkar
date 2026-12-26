@@ -88,6 +88,6 @@ struct ReviewSendAgentsTests {
             Issue.record("expected a failure notice")
             return
         }
-        #expect(title == "claude is not running")
+        #expect(title == "Claude is not running")
     }
 }

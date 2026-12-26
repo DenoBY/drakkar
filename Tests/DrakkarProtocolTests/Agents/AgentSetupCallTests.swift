@@ -50,11 +50,11 @@ struct AgentSetupCallTests {
         let old = Array(#"{"authSubmitCode":{"id":"\#(Self.id.uuidString)","code":"c"}}"#.utf8)
         #expect(
             try RPCCoding.decode(AgentSetupParams.self, from: old)
-                == AgentSetupParams(.authSubmitCode(id: Self.id, code: "c"), agent: .defaultAgent)
+                == AgentSetupParams(.authSubmitCode(id: Self.id, code: "c"), agent: .impliedAgent)
         )
         #expect(
             try RPCCoding.decode(AgentSetupParams.self, from: Array(#"{"status":{}}"#.utf8))
-                == AgentSetupParams(.status, agent: .defaultAgent)
+                == AgentSetupParams(.status, agent: .impliedAgent)
         )
     }
 }

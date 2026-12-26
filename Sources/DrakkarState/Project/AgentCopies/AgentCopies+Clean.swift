@@ -271,8 +271,8 @@ extension AgentCopies {
         for reason in copy.busyReasons ?? [] {
             switch reason {
             case .agentLock(let agent, alive: true):
-                if case .agentLock(let lock) = copy.lock { return "locked by \(agent.name) (pid \(lock.pid))" }
-                return "locked by \(agent.name)"
+                if case .agentLock(let lock) = copy.lock { return "locked by \(agent.displayName) (pid \(lock.pid))" }
+                return "locked by \(agent.displayName)"
             case .foreignLock(let text):
                 return text.isEmpty ? "locked" : "locked: \(text)"
             case .process, .drakkarTab, .agentLock(_, alive: false), .setup, .leftBehind, .unchecked:

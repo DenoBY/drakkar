@@ -31,6 +31,8 @@ package struct Settings: Sendable, Hashable, Codable {
     package var optionKey: OptionKey = .symbols
     package var copyOnSelect = false
 
+    /// The agent the user picked as the main one; `nil` until then.
+    package var chosenMainAgent: AgentKind?
     /// Path to each agent's program; an agent left out is looked up in the login shell.
     package var agentPaths: [AgentKind: String] = [:]
     /// Where each category of notifications shows and its sound.
@@ -72,6 +74,9 @@ package struct Settings: Sendable, Hashable, Codable {
 }
 
 extension Settings {
+    /// The agent that starts where neither the user, nor a tab, a conversation or an automation names one.
+    package var mainAgent: AgentKind { chosenMainAgent ?? .defaultAgent }
+
     /// The in-repository workspaces folder when the Location setting names none.
     package static let inRepositoryDefaultWorktreesFolder = WorktreeLocation.inRepositoryDefaultFolder
 

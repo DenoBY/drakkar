@@ -127,9 +127,9 @@ extension MergeEditorInput {
     init(_ merge: DiskMerge, path: String, now: Date = .now) {
         let ago = ConflictBanner.age(of: merge.date, now: now)
         let right =
-            merge.agent.map { Side(name: $0.name, role: "on disk, \(ago)", agent: $0) }
+            merge.agent.map { Side(name: $0.displayName, role: "on disk, \(ago)", agent: $0) }
             ?? Side(name: "Disk", role: "changed \(ago)")
-        let change = merge.agent.map { "\($0.name) changed them" } ?? "the file changed on disk"
+        let change = merge.agent.map { "\($0.displayName) changed them" } ?? "the file changed on disk"
         self.init(
             path: path,
             tag: "changed on disk",

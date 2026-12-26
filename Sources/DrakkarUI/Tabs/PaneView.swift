@@ -186,7 +186,7 @@ package final class PaneView: Surface {
         glyph.isHidden = !isAgent
         glyph.showMark(of: pane.kind)
         shellIcon.isHidden = isAgent
-        name.stringValue = isAgent ? pane.kind.name : Self.shellName(project.paneShell)
+        name.stringValue = isAgent ? pane.kind.displayName : Self.shellName(project.paneShell)
         name.color = isAgent ? Theme.Color.textPrimary : Theme.Color.textMuted
         path.stringValue = displayPath(in: project)
         let status = pane.displayStatus
@@ -210,7 +210,7 @@ package final class PaneView: Surface {
         showLink(in: project)
         let setup = tab.flatMap { project.setups.setupStrip(in: $0) }.flatMap { $0.pane === pane ? $0.status : nil }
         setupStrip.isHidden = setup == nil
-        if let setup { setupStrip.show(setup) }
+        if let setup { setupStrip.show(setup, mainAgent: project.mainAgent) }
         updateContent(project)
         needsLayout = true
     }

@@ -140,10 +140,11 @@ final class ConflictsDialog {
             isBusy: askFirst.isReading
         )
         checkbox.isOn = facts.deleteAfter
+        let agent = ReviewDialogs.agent(of: facts.workspace, in: store)
         afterHint.showMarked(
             facts.deleteAfter
-                ? "Removes the folder and the branch; \(AgentKind.defaultAgent.mark) \(left) keeps its last screen."
-                : "Off: the workspace and \(AgentKind.defaultAgent.mark) \(left) stay; the branch is merged."
+                ? "Removes the folder and the branch; \(agent.mark) \(left) keeps its last screen."
+                : "Off: the workspace and \(agent.mark) \(left) stay; the branch is merged."
         )
         var stopped: ConflictsRebaseBar?
         if case .rebase(let operation) = facts.stage {

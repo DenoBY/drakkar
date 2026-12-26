@@ -78,7 +78,7 @@ enum ServerReviewSendScenario {
         } expect: {
             _ = try ServerPlaceScenario.mainRow(on: server.name, in: window)
         }
-        let newAgent = "New \(AgentKind.defaultAgent.name) tab"
+        let newAgent = "New \(AgentKind.claude.displayName) tab"
         try await s.step("Click main on \(server.name)") {
             try ServerPlaceScenario.clickMain(on: server.name, in: window, s: s)
         } expect: {
@@ -199,7 +199,7 @@ enum ServerReviewSendScenario {
     private static func send(_ sent: SentNote, server: String, in window: NSWindow, s: ScenarioContext) async throws {
         let (review, place, pane) = (sent.review, sent.place, sent.pane)
         // The only agent there goes by its kind; the tooltip names its session.
-        let title = "Send to \(AgentKind.claude.mark) \(AgentKind.claude.name)"
+        let title = "Send to \(AgentKind.claude.mark) \(AgentKind.claude.displayName)"
         let session = "Send the notes to \(AgentKind.claude.mark) \(place.tabState.title(of: pane)) in "
         try await s.step("Click \(title)") {
             let send = try s.ui.finishButton(in: window)

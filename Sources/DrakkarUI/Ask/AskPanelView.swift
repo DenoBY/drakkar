@@ -167,7 +167,7 @@ package final class AskPanelView: Surface {
 
     private func chooseProgram() {
         guard let window, let app = project.windowApp, let copy = ask.copy else { return }
-        let agent = ask.openConversation(of: copy)?.agent ?? AskStore.newConversationAgent
+        let agent = ask.openConversation(of: copy)?.agent ?? project.mainAgent
         AgentProgramPanel.ask(for: agent, over: window, app: app)
     }
 

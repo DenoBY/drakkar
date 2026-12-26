@@ -82,7 +82,7 @@ struct AutomationSessions: Sendable {
         }
         // Only an agent the host has an adapter of writes the files its session goes on with.
         guard let adapter = adapters[automation.agent] else {
-            throw Self.sessionRefusal(.noAdapter(agent: automation.agent.name))
+            throw Self.sessionRefusal(.noAdapter(agent: automation.agent.displayName))
         }
         let servers: [AgentMCPServer]
         let secrets: AutomationScriptSecrets

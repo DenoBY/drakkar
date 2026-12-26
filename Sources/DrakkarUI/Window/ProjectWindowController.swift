@@ -349,7 +349,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         }
         guard case .git = project.repository else { return }
         if case .git(hasCommits: false) = project.repository {
-            Task { await project.creations.newWorkspace(agent: .defaultAgent) }
+            Task { await project.creations.newWorkspace(agent: project.mainAgent) }
             return
         }
         // `project` is held for the work, while the dialog's actions hold it weakly.
@@ -385,7 +385,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
             guard var form = await project.groupWorkspaceForm() else { return }
             if let request { form.fill(from: request) }
             let name = await project.creations.suggestedGroupWorkspaceName(
-                for: NewWorkspaceRequest(agent: .defaultAgent, projects: form.requestProjects)
+                for: NewWorkspaceRequest(agent: project.mainAgent, projects: form.requestProjects)
             )
             // Re-check after await: the project may have closed or another one been selected meanwhile.
             guard let self, let window = self.window, self.project === project else { return }
@@ -504,11 +504,11 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
     }
 
     @objc package func newAgentTab(_ sender: Any?) {
-        guard let tabs = project?.tabState else { return }
-        tabs.newTab(.defaultAgent, in: tabs.copyForNewTab)
+        guard let project else { return }
+        project.tabState.newTab(project.mainAgent, in: project.tabState.copyForNewTab)
     }
 
-    /// Creates a workspace with the default agent (⌘N); in a folder of several repositories, opens the form to check
+    /// Creates a workspace with the main agent (⌘N); in a folder of several repositories, opens the form to check
     /// its projects.
     @objc package func newWorkspace(_ sender: Any?) {
         guard let project else { return }
@@ -516,7 +516,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
             showNewWorkspaceDialog(for: project)
             return
         }
-        Task { await project.creations.newWorkspace(agent: .defaultAgent) }
+        Task { await project.creations.newWorkspace(agent: project.mainAgent) }
     }
 
     /// Opens the New workspace form (⇧⌘N).

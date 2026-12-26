@@ -37,12 +37,8 @@ package final class SidebarLimitsView: Surface {
     private static let redrawInterval: TimeInterval = 60
 
     private weak var app: (any ProjectWindowApp)?
-    private let mark = TextLabel(mark: .defaultAgent, style: DesignTokens.Text.caption)
-    private let name = TextLabel(
-        AgentKind.defaultAgent.displayName,
-        style: DesignTokens.Text.caption,
-        color: Theme.Color.textBody
-    )
+    private let mark = TextLabel("", style: DesignTokens.Text.caption, color: Theme.Color.textBody)
+    private let name = TextLabel("", style: DesignTokens.Text.caption, color: Theme.Color.textBody)
     private let rows = LimitPace.Window.allCases.map { _ in LimitRowView() }
     private var paces: [LimitPace] = []
     private var loop: ObservationLoop?
@@ -87,6 +83,10 @@ package final class SidebarLimitsView: Surface {
         let height = contentHeight
         paces = isShown ? limits?.limitPaces(now: Date()) ?? [] : []
         isHidden = paces.isEmpty
+        if let agent = app?.settings.mainAgent {
+            mark.showMark(of: agent)
+            name.stringValue = agent.displayName
+        }
         for (index, row) in rows.enumerated() {
             row.isHidden = index >= paces.count
             if index < paces.count { row.show(paces[index]) }

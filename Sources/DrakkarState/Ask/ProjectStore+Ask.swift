@@ -6,6 +6,7 @@ import Foundation
 @MainActor
 protocol AskProject: AnyObject {
     var model: ProjectModel { get }
+    var mainAgent: AgentKind { get }
     func workspace(of tab: TabModel) -> WorkspaceModel
     var placeClient: HostClient? { get }
     var isShowingTabs: Bool { get }

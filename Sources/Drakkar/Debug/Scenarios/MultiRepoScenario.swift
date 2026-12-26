@@ -615,7 +615,7 @@ enum MultiRepoScenario {
 
     /// web's main changed README.md too: Merge 2 projects… stops on the conflict in web before touching any
     /// project, the dialog names web, and the last line of the panel says Conflict, the
-    /// whole of it in the tooltip, with Ask claude to resolve and Resolve myself; the target's dot says merge stopped.
+    /// whole of it in the tooltip, with Ask Claude to resolve and Resolve myself; the target's dot says merge stopped.
     private static func mergeConflict(
         root: URL,
         workspace: WorkspaceModel,
@@ -675,11 +675,11 @@ enum MultiRepoScenario {
             try ScenarioCheckFailure.requireEqual(line.hint, sentence, "its tooltip")
             try s.ui.statusDot("merge stopped", in: window, inside: try s.ui.reviewTargetChip(in: window))
             let ask = try s.ui.finishButton(in: window).main
-            try ScenarioCheckFailure.requireEqual(ask.title, "Ask ✻ claude to resolve", "the button of the line")
+            try ScenarioCheckFailure.requireEqual(ask.title, "Ask ✻ Claude to resolve", "the button of the line")
         }
         await s.shot("merge-stopped", of: window)
 
-        try await s.step("Click ⌄ beside Ask ✻ claude to resolve") {
+        try await s.step("Click ⌄ beside Ask ✻ Claude to resolve") {
             try s.user.press(try s.ui.finishButton(in: window).more)
         } expect: {
             try ScenarioCheckFailure.requireEqual(s.ui.menuTitles(in: window), ["Resolve myself"], "its menu")

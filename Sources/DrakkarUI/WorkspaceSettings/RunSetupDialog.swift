@@ -135,8 +135,8 @@ enum RunSetupDialog {
     /// workspace of a batch when `nil`; the full setup only when there is one.
     static func runsText(for approval: SetupApproval, in workspace: String?) -> String {
         let teardown = RunSetupWords.teardown
-        let agent = AgentKind.defaultAgent.name
-        let full = RunSetupWords.fullSetupOnRequest(approval.hasFullSetup)
+        let agent = approval.agent.displayName
+        let full = RunSetupWords.fullSetupOnRequest(approval.hasFullSetup, agent: approval.agent)
         guard let workspace else {
             return " Drakkar runs them in each new workspace before its \(agent) starts,\(full) and \(teardown)"
         }
@@ -294,8 +294,10 @@ enum RunSetupWords {
     static let check = "Check these commands before they run."
     static let teardown = "the teardown before Delete."
 
-    static func fullSetupOnRequest(_ hasFullSetup: Bool) -> String {
-        hasFullSetup ? " the full setup only when you or \(AgentKind.defaultAgent.name) ask," : ""
+    static func fullSetupOnRequest(_ hasFullSetup: Bool, agent: AgentKind) -> String {
+        guard hasFullSetup else { return "" }
+        let who = agent.isAgent ? "you or \(agent.displayName)" : "you"
+        return " the full setup only when \(who) ask,"
     }
 
     static func remembered(for owner: String) -> String {

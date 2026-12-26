@@ -331,7 +331,7 @@ package final class NoticePresenter {
         return marks.machine(of: .workspace(project.workspace(of: tab).path.path))
     }
 
-    /// `claude asks to run · swift test`, `claude finished`, `claude created 3 workspaces`, with Go to tab.
+    /// `Claude asks to run · swift test`, `Claude finished`, `Claude created 3 workspaces`, with Go to tab.
     private func agentFace(_ state: AgentStateNotice, of notice: Notice, inHistory: Bool) -> NoticeFace {
         let mark: NoticeMark =
             switch state.kind {
@@ -434,11 +434,11 @@ package final class NoticePresenter {
         return face
     }
 
-    /// `✻ claude wants to add a check · swift test` with Allow, Decline and Show.
+    /// `✻ Claude wants to add a check · swift test` with Allow, Decline and Show.
     private func requestFace(_ request: AgentRequestNotice, of notice: Notice, inHistory: Bool) -> NoticeFace {
         let words = notice.words
         var face = NoticeFace(mark: .agent(request.agent), words)
-        // A server's agent has no tab in the window: its place is the agent and its machine, `claude on dev-1`.
+        // A server's agent has no tab in the window: its place is the agent and its machine, `Claude on dev-1`.
         if request.machine != nil { face.tab = words.author }
         let show = open("Show", of: notice) { [weak self] in self?.show(request.subject, id: request.id) }
         var actions = [show]
@@ -469,12 +469,12 @@ package final class NoticePresenter {
         }
     }
 
-    /// `✻ claude created a set · Planning` with Show and Undo.
+    /// `✻ Claude created a set · Planning` with Show and Undo.
     private func flowFace(_ changes: [FlowNotice], of notice: Notice, inHistory: Bool) -> NoticeFace {
-        guard let last = changes.last else { return NoticeFace(mark: .agent(.defaultAgent), title: "") }
+        guard let last = changes.last else { return NoticeFace(mark: .agent(notice.source.changesAgent), title: "") }
         let words = notice.words
         var face = NoticeFace(mark: .agent(last.agent), words)
-        // A server's agent has no tab in the window: its place is the agent and its machine, `claude on dev-1`.
+        // A server's agent has no tab in the window: its place is the agent and its machine, `Claude on dev-1`.
         if last.machine != nil { face.tab = words.author }
         var actions: [NoticeAction] = []
         actions.append(
@@ -512,7 +512,7 @@ package final class NoticePresenter {
         case .notSetUp:
             face = NoticeFace(mark: .dot(.waiting), notice.words)
             if let project {
-                let ask = open("Ask \(AgentKind.defaultAgent.name)", of: notice) { SetupAssistant.ask(in: project) }
+                let ask = open("Ask \(project.mainAgent.displayName)", of: notice) { SetupAssistant.ask(in: project) }
                 actions.append(ask)
                 actions.append(open("Set up…", of: notice) { [weak self] in self?.openWorkspaceSettings?(project) })
                 actions.append(
@@ -590,7 +590,7 @@ package final class NoticePresenter {
         }
     }
 
-    /// `claude made changes ×6` with the kinds and their ×N; Show opens the history, where each is a row.
+    /// `Claude made changes ×6` with the kinds and their ×N; Show opens the history, where each is a row.
     private func burstFace(_ burst: NoticeBurst, of notice: Notice, inHistory: Bool) -> NoticeFace {
         var face = NoticeFace(mark: .agent(notice.source.changesAgent), notice.words)
         let show = open("Show", of: notice) { [store] in store.showHistory(of: notice) }

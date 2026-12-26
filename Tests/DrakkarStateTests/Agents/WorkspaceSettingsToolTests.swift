@@ -89,7 +89,7 @@ struct WorkspaceSettingsToolTests {
         #expect(fixture.app.workspaceNotices(in: window) == [notice])
 
         let request = try #require(fixture.requestNotices.first)
-        #expect(request.title == "claude wants to change a command · Setup" && !request.isWhole)
+        #expect(request.title == "Claude wants to change a command · Setup" && !request.isWhole)
         #expect(request.id == saved.commandsRequest?.id && request.place.contains(fixture.project.mainName))
         #expect(saved.commandsRequest?.author.place == "\(name) · \(fixture.project.mainName)")
     }
@@ -108,7 +108,7 @@ struct WorkspaceSettingsToolTests {
         #expect(fixture.edits == [.setup: .set("npm ci"), .teardown: .set("make down")])
 
         let second = try #require(fixture.requestNotices.first { fixture.app.waits($0) })
-        #expect(second.title == "claude wants to change commands · Setup and teardown")
+        #expect(second.title == "Claude wants to change commands · Setup and teardown")
         await fixture.app.decline(second)
         #expect(fixture.preferences.commandsRequest == nil && fixture.preferences.setupCommand == "make mine")
         #expect(!fixture.app.waits(second))
@@ -857,7 +857,7 @@ struct WorkspaceSettingsToolTests {
         let request = settings["waiting_for_allow"]?["request"]
         #expect(request?["setup"] == "make new" && request?["teardown"] == "")
         #expect(request?["note"] == "Until then setup and teardown work as before.")
-        #expect(request?["by"]?.stringValue?.hasPrefix("claude in ") == true)
+        #expect(request?["by"]?.stringValue?.hasPrefix("Claude in ") == true)
         #expect(settings["commands"]?.stringValue?.contains("a change of setup and teardown waits") == true)
     }
 

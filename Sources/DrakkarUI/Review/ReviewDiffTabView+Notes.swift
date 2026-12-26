@@ -137,11 +137,9 @@ extension ReviewDiffTabView {
         var lines = outdated?.changeWording ?? Self.caption(of: editing.place)
         // Written while the server does not answer, the note waits here.
         if let offline = screen.offline { lines += " · kept on this Mac until \(offline.name) is back" }
-        let agent = store.agent(of: target)
         let editor = NoteEditorView(
             text: text,
-            // swiftlint:disable:next default_agent_fallback - no agent runs in it: the one that would take the note
-            agent: target.isMain && agent == nil ? nil : agent?.kind ?? .defaultAgent,
+            agent: target.isMain && store.agent(of: target) == nil ? nil : ReviewDialogs.agent(of: target, in: store),
             lines: lines,
             commit: changes.commit.map { NoteCommit(copy: store.name(of: target), hash: GitText.short($0.hash)) },
             inset: noteInset,

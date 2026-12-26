@@ -51,7 +51,7 @@ package struct MenuItem {
     package var noteColor: RGBA = Theme.Color.textMuted
     /// ``note`` in runs of their own colours, such as `+38 −6` in the diff's; ``note`` still sizes the menu.
     package var noteRuns: NSAttributedString?
-    /// A grey tag on the right, before the note: the agent, such as `claude`, of a synced file it reads.
+    /// A grey tag on the right, before the note: the agent, such as `Claude`, of a synced file it reads.
     package var tag: String?
     /// A ✓ column before the icon and title: `true` shows the check, `false` keeps its room so titles line
     /// up.

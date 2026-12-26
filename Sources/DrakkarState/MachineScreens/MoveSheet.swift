@@ -15,8 +15,8 @@ package struct MoveSheet: Equatable {
         }
 
         package var icon: Mark?
-        /// Claude's mark in place of the icon.
-        package var agentMark = false
+        /// The agent whose mark takes the place of the icon.
+        package var agent: AgentKind?
         package var title: String
         package var detail: String
         /// Muted after the detail: `+1 in history`.
@@ -25,13 +25,13 @@ package struct MoveSheet: Equatable {
         package init(
             _ title: String,
             icon: Mark? = nil,
-            agentMark: Bool = false,
+            agent: AgentKind? = nil,
             detail: String = "",
             extra: String? = nil
         ) {
             self.title = title
             self.icon = icon
-            self.agentMark = agentMark
+            self.agent = agent
             self.detail = detail
             self.extra = extra
         }

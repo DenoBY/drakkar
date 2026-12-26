@@ -15,7 +15,7 @@ import Foundation
 /// terminal with conflict markers still in stays out of main until they are settled. Merge of a branch that
 /// adds `.claude` as a link, where main keeps its own out of git, is refused and leaves main's files. Delete
 /// of a workspace whose agent files were made from another base lists its skill edit as lost. A Merge that
-/// stops only on `CLAUDE.md` says Drakkar writes main's lines into it, and Ask claude to resolve does so and
+/// stops only on `CLAUDE.md` says Drakkar writes main's lines into it, and Ask Claude to resolve does so and
 /// hands the markers to the workspace's claude in its tab, main untouched.
 enum AgentFilesScenario {
     static let file = "CLAUDE.md"
@@ -42,7 +42,7 @@ enum AgentFilesScenario {
             + "a workspace whose agent files record is spoilt says could not be read and does not open; "
             + "Merge of a branch that adds .claude as a link says why and stays disabled, main's .claude kept; "
             + "Delete of a workspace whose agent files record names another base lists its skill edit as lost; "
-            + "Merge stopped only by CLAUDE.md says Drakkar writes main's lines into it, Ask claude to resolve "
+            + "Merge stopped only by CLAUDE.md says Drakkar writes main's lines into it, Ask Claude to resolve "
             + "puts them between markers in the workspace's CLAUDE.md and sends claude the task, main untouched"
     ) { s in
         let repo = try await s.prepare("Make shop that keeps \(file) out of git, with a \(file)") {
@@ -602,7 +602,7 @@ enum AgentFilesScenario {
     static let workspacesRule = "# Shop\n\n## Tests\n- Run the tests on every push.\n"
 
     /// A Merge that stops only on `CLAUDE.md`, changed in the same line in main and the workspace: Can't
-    /// merge cleanly says Drakkar writes main's lines into it; Ask claude to resolve does, between conflict
+    /// merge cleanly says Drakkar writes main's lines into it; Ask Claude to resolve does, between conflict
     /// markers in the workspace's file, and types the task to the workspace's claude in its tab.
     private static func askToSettleSynced(repo: URL, window: NSWindow, project: ProjectStore, s: ScenarioContext)
         async throws
@@ -650,18 +650,18 @@ enum AgentFilesScenario {
             _ = try s.ui.label(lead, in: window, inside: dialog)
             _ = try s.ui.label("synced file", in: window, inside: dialog)
             let note =
-                "Ask ✻ claude: Drakkar writes \(main)’s lines into the synced files between conflict markers for it "
+                "Ask ✻ Claude: Drakkar writes \(main)’s lines into the synced files between conflict markers for it "
                 + "to settle. Resolve myself: Drakkar opens Conflicts, file by file. Either way \(main) stays "
                 + "untouched until Merge into \(main)."
             _ = try s.ui.label(note, in: window, inside: dialog)
-            let ask = try s.ui.button("Ask ✻ claude to resolve", in: window, inside: dialog)
-            try s.check(ask.isEnabled, "Ask claude to resolve enabled", got: "disabled")
+            let ask = try s.ui.button("Ask ✻ Claude to resolve", in: window, inside: dialog)
+            try s.check(ask.isEnabled, "Ask Claude to resolve enabled", got: "disabled")
         }
         await s.shot("synced-conflict", of: window)
 
-        try await s.step("Click Ask ✻ claude to resolve", within: .seconds(30)) {
+        try await s.step("Click Ask ✻ Claude to resolve", within: .seconds(30)) {
             let dialog = try s.ui.requireDialog("Can’t merge cleanly", in: window)
-            try s.user.press(try s.ui.button("Ask ✻ claude to resolve", in: window, inside: dialog))
+            try s.user.press(try s.ui.button("Ask ✻ Claude to resolve", in: window, inside: dialog))
         } expect: {
             try s.check(s.ui.dialog("Can’t merge cleanly", in: window) == nil, "the dialog closed", got: "still open")
             let joined = try s.disk.read(file, in: made.path)

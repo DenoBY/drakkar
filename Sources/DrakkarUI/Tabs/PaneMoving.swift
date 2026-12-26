@@ -2,7 +2,7 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// How the pane menus name a pane: its agent, such as `claude`, or a shell by its folder.
+/// How the pane menus name a pane: its agent, such as `Claude`, or a shell by its folder.
 enum PaneNames {
     /// The last part of the path a pane's header shows: `tests` for `drakkar/.worktrees/fix-reattach/tests`.
     static func folder(of directory: URL, root: URL, name: String, home: URL?) -> String {
@@ -356,9 +356,9 @@ extension WorkspacesArea: PaneHeaderDelegate {
             : .header(title, trailingIcon: .terminal, trailing: name)
     }
 
-    /// Its agent, such as `claude`, or a shell's folder, the last part of its header's path: `PANE >_ tests`.
+    /// Its agent, such as `Claude`, or a shell's folder, the last part of its header's path: `PANE >_ tests`.
     private func name(of pane: PaneModel, in project: ProjectStore) -> String {
-        guard pane.kind == .shell else { return pane.kind.name }
+        guard pane.kind == .shell else { return pane.kind.displayName }
         return PaneNames.folder(
             of: pane.directory,
             root: project.project.root,
@@ -367,7 +367,7 @@ extension WorkspacesArea: PaneHeaderDelegate {
         )
     }
 
-    /// The names of a tab's panes in the Move to list, `claude, tests`; shells in one folder go by
+    /// The names of a tab's panes in the Move to list, `Claude, tests`; shells in one folder go by
     /// their terminal titles.
     private func names(of panes: [PaneModel], in project: ProjectStore) -> [String] {
         PaneNames.distinct(panes.map { (name(of: $0, in: project), $0.kind == .shell ? $0.terminalTitle : nil) })

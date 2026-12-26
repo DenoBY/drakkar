@@ -45,6 +45,19 @@ extension Harness {
 @Suite("Worktree lists")
 @MainActor
 struct WorktreeListTests {
+    @Test("A merged workspace stays merged when its folder goes while the merge is looked at again")
+    func mergedWorkspaceGoesMeanwhile() async throws {
+        let harness = Harness(repository: FakeRepository(workspaces: ["ws-1"]))
+        let project = await harness.open()
+        let workspace = try #require(project.workspaces.first)
+        let folder = workspace.path.lastPathComponent
+        harness.git.repository.withLock { $0.heads[folder] = "tip" }
+        workspace.markMerged(tip: "tip", commit: "merge")
+        harness.git.folderDeletedAfterStatus.withLock { $0 = folder }
+        await project.removals.forgetMergeIfMoved(workspace)
+        #expect(workspace.isMerged)
+    }
+
     @Test("Agents' copies are grouped under the main checkout or the workspace they were made for")
     func agentCopiesByParent() async {
         let harness = Harness(repository: FakeRepository(workspaces: ["ws-1"]))

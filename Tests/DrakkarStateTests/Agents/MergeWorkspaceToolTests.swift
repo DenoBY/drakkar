@@ -126,7 +126,7 @@ struct MergeWorkspaceToolTests {
         #expect(parents.split(separator: " ").count == 3)
         #expect(fixture.disk.exists(fixture.workspace.path))
         #expect(fixture.workspace.isMerged)
-        guard case .merged(_, let target, 1, 1, false, nil, _, _, false, _)? = fixture.review.notice else {
+        guard case .merged(_, let target, 1, 1, false, nil, _, _, nil, _)? = fixture.review.notice else {
             Issue.record("expected the merged notice, got \(String(describing: fixture.review.notice))")
             return
         }
@@ -484,7 +484,7 @@ struct MergeWorkspaceToolTests {
                 fixture.review.notice
                     == .failure(
                         title: "Merged; \(fixture.workspace.name) kept",
-                        detail: "Its claude's turn ended without finishing. Delete it from Review."
+                        detail: "Its Claude's turn ended without finishing. Delete it from Review."
                     )
             }
         )
@@ -622,7 +622,7 @@ struct MergeWorkspaceToolTests {
         )
         #expect(read("work.txt", in: fixture.repo) == "work\n")
         #expect(fixture.disk.exists(fixture.workspace.path))
-        guard case .merged(_, _, _, _, false, _, _, _, true, _)? = fixture.review.notice else {
+        guard case .merged(_, _, _, _, false, _, _, _, .claude, _)? = fixture.review.notice else {
             Issue.record("expected the merged notice saying when, got \(String(describing: fixture.review.notice))")
             return
         }

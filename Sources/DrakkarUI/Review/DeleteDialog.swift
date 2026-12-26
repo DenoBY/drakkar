@@ -24,7 +24,11 @@ final class DeleteDialog {
         let cancel = DialogParts.cancel { store.closeDialog() }
         view = Self.card(
             title: "Delete \(kind.noun)",
-            accessory: Self.accessory(kind, name: facts.workspace.name),
+            accessory: Self.accessory(
+                kind,
+                name: facts.workspace.name,
+                agent: ReviewDialogs.agent(of: facts.workspace, in: store)
+            ),
             body: body,
             buttons: [cancel, run]
         )
@@ -279,7 +283,7 @@ final class DeleteDialog {
     /// What happens to the agent's tab: it closes, its program stopped.
     private static func note(_ agent: AgentKind, busy: Bool) -> String {
         switch (agent.isAgent, busy) {
-        case (true, true): "\(agent.name) stops · tab closes"
+        case (true, true): "\(agent.displayName) stops · tab closes"
         case (true, false): "tab closes"
         case (false, true): "tab closes, shell stops"
         case (false, false): "tab closes"
@@ -323,6 +327,7 @@ final class DeleteDialog {
             return BoxRow(parts)
         }
         if facts.unsentNotes > 0 {
+            let agent = ReviewDialogs.agent(of: facts.workspace, in: store)
             rows.append(
                 row(
                     RichText()
@@ -331,8 +336,8 @@ final class DeleteDialog {
                             font,
                             Theme.Color.textBody
                         )
-                        .add("\(AgentKind.defaultAgent.mark) ", font, AgentKind.defaultAgent.markColor)
-                        .add(AgentKind.defaultAgent.name, font, Theme.Color.textBody)
+                        .add("\(agent.mark) ", font, agent.markColor)
+                        .add(agent.displayName, font, Theme.Color.textBody)
                 )
             )
         }
@@ -473,7 +478,7 @@ final class DeleteDialog {
         case .process(let pid, let name) where runsAgent(name): "\(name) · working (pid \(pid))"
         case .process(let pid, let name): "\(name) · running (pid \(pid))"
         case .drakkarTab: "open in a tab"
-        case .agentLock(let agent, _): "\(agent.name) · working"
+        case .agentLock(let agent, _): "\(agent.displayName) · working"
         case .foreignLock(let why): "locked: \(why)"
         case .setup(_, isFull: true): "full setup · running"
         case .setup(let command, isFull: false): command.isEmpty ? "setup · running" : "setup \(command) · running"
@@ -506,11 +511,10 @@ final class DeleteDialog {
 
     /// `✻ ws-4` for a workspace, `⑂ agent-7c02` for an agent's copy,
     /// the name alone otherwise.
-    private static func accessory(_ kind: Kind, name: String) -> NSView {
+    private static func accessory(_ kind: Kind, name: String, agent: AgentKind) -> NSView {
         let label = TextLabel(name, font: Typography.monoRow, color: Theme.Color.textPrimary)
         switch kind {
         case .workspace:
-            let agent = AgentKind.defaultAgent
             return InlineRow([
                 (TextLabel(mark: agent, font: Typography.glyph), 0),
                 (label, DesignTokens.Space.s6),

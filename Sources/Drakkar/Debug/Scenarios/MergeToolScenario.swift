@@ -99,7 +99,7 @@ enum MergeToolScenario {
             try s.check(workspace.isMerged, "the workspace marked merged", got: "not merged")
             _ = try s.notice(
                 "Merged \(name) into main",
-                saying: "shop · 1 commit, 1 file · deleted when claude’s turn ends",
+                saying: "shop · 1 commit, 1 file · deleted when Claude’s turn ends",
                 in: window
             )
             let answer = try s.ui.screen(of: pane)

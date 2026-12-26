@@ -131,7 +131,12 @@ final class SessionListScreen: Panel {
         if let machine, !filter.narrows {
             empty.showMachine(machine, loading: loading)
         } else {
-            empty.show(filter, searched: searched, hasFavourites: !store.favourites.isEmpty)
+            empty.show(
+                filter,
+                searched: searched,
+                hasFavourites: !store.favourites.isEmpty,
+                mainAgent: project.mainAgent
+            )
         }
     }
 
@@ -279,7 +284,7 @@ private final class EmptyResult: NSView {
         show(Shown(icon: .sessions, title: "Loading sessions…", isLoading: true))
     }
 
-    func show(_ filter: SessionFilter, searched: Int, hasFavourites: Bool) {
+    func show(_ filter: SessionFilter, searched: Int, hasFavourites: Bool, mainAgent: AgentKind) {
         if filter.favouritesOnly && !hasFavourites {
             show(
                 Shown(
@@ -306,7 +311,7 @@ private final class EmptyResult: NSView {
                 Shown(
                     icon: .sessions,
                     title: "No sessions yet",
-                    message: "Sessions of \(AgentKind.defaultAgent.name) in this project show up here."
+                    message: "Sessions of \(mainAgent.displayName) in this project show up here."
                 )
             )
             return

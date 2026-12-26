@@ -1,3 +1,4 @@
+import DrakkarCore
 import DrakkarModel
 import DrakkarProtocol
 import DrakkarState
@@ -169,12 +170,8 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
     /// The agent of the workspace's tabs, which the move stops and goes on with on the target; without one open, the
     /// agent it ran last.
     private var movedAgent: AgentKind {
-        let kinds =
-            closed.map { $0.map(\.kind) }
-            ?? route.source?.tabs(for: route.workspace).flatMap { $0.orderedPanes.map(\.kind) } ?? []
-        return kinds.first(where: \.isAgent) ?? route.source?.tabState.agentToResume(in: route.workspace)
-            // swiftlint:disable:next default_agent_fallback - no agent tab is open and none ran before
-            ?? .defaultAgent
+        closed?.lazy.map(\.kind).first(where: \.isAgent) ?? route.source?.agent(of: route.workspace)
+            ?? Settings().mainAgent
     }
 
     /// Starts the look at the target's sign-in again, in place of the one under way.

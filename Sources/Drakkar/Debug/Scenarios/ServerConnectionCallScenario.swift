@@ -11,7 +11,7 @@ import Foundation
 /// plain secret bound to it in its environment.
 ///
 /// backend has a place on the server; tracker, a stdio MCP server whose script lives on the server, and ZABBIX_TOKEN
-/// are bound to backend on this Mac, and Sync connections puts them there, bound to the place. New claude tab of the
+/// are bound to backend on this Mac, and Sync connections puts them there, bound to the place. New Claude tab of the
 /// place's main starts the agent there: ZABBIX_TOKEN is in its environment, and `connection_call` of tracker answers
 /// with the key Drakkar filled in, as the server gave it. Broken there, tracker's next call fails on the server, and
 /// this Mac tells it and shows it in tracker's card as it would its own.
@@ -32,7 +32,7 @@ enum ServerConnectionCallScenario {
             "A claude on a Docker server's place of backend starts with ZABBIX_TOKEN bound to backend in its env and "
             + "calls tracker, a stdio MCP server bound to backend, with connection_call through the server's gateway: "
             + "the answer holds the key Drakkar filled in; tracker broken there, the next call is told once and shows "
-            + "in tracker's card as claude in backend on the server, and a call that gets through ends it",
+            + "in tracker's card as Claude in backend on the server, and a call that gets through ends it",
         launches: 2,
         needsServer: true
     ) { s in
@@ -115,7 +115,7 @@ enum ServerConnectionCallScenario {
         } expect: {
             _ = try ServerPlaceScenario.mainRow(on: server.name, in: window)
         }
-        let newAgent = "New \(AgentKind.defaultAgent.name) tab"
+        let newAgent = "New \(AgentKind.claude.displayName) tab"
         try await s.step("Click main on \(server.name)") {
             try ServerPlaceScenario.clickMain(on: server.name, in: window, s: s)
         } expect: {
@@ -177,7 +177,7 @@ enum ServerConnectionCallScenario {
             told = try s.notice("tracker: last call failed", saying: "Exited with code 3", in: window)
             let call = try s.found(connections.callLog.failed["tracker"], "tracker's failed call")
             try s.check(
-                call.caller == "\(AgentKind.defaultAgent.name) in backend on \(server.name)",
+                call.caller == "\(AgentKind.claude.displayName) in backend on \(server.name)",
                 "the agent and the server as the caller",
                 got: call.caller ?? "none"
             )
@@ -195,7 +195,7 @@ enum ServerConnectionCallScenario {
             let settings = try s.ui.settingsWindow()
             let line = "Last call failed · just now — Exited with code 3"
             try s.check(s.ui.showsText(line, in: settings), "“\(line)”", got: "not shown")
-            let who = "\(AgentKind.defaultAgent.name) in backend on \(server.name) called it at "
+            let who = "\(AgentKind.claude.displayName) in backend on \(server.name) called it at "
             try s.check(s.ui.showsText(startingWith: who, in: settings), "“\(who)…” in the box", got: "not shown")
             opened = settings
         }

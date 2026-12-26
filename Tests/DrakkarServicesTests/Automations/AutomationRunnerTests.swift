@@ -205,7 +205,7 @@ struct AutomationRunnerTests {
         #expect(await eventually { fixture.agent.requests.count == 1 })
         #expect(
             fixture.banners.banners.map(\.title).filter { $0.contains("wants") } == [
-                "claude wants to change an automation · Morning logs"
+                "Claude wants to change an automation · Morning logs"
             ]
         )
     }

@@ -35,7 +35,7 @@ package final class AskConversationView: FlippedView, MarkdownPreviewOwner {
         style: AskPage.css
     ) { _ in nil }
     private let live = AskLiveLine()
-    private let failure = GitErrorView(program: AgentKind.defaultAgent.name)
+    private var failure: (agent: AgentKind, view: GitErrorView)?
     private let askAgain = ChromeButton("Ask again", style: .link)
     private let notFound = AskNotFoundBox()
     /// Height of the page's text, once the page told it.
@@ -64,7 +64,7 @@ package final class AskConversationView: FlippedView, MarkdownPreviewOwner {
         scroll.hasVerticalScroller = true
         scroll.tracksContentWidth = true
         scroll.documentView = column
-        [page, live, failure, askAgain, notFound].forEach(column.addSubview)
+        [page, live, askAgain, notFound].forEach(column.addSubview)
         addSubview(scroll)
         NotificationCenter.default.addObserver(
             self,
@@ -97,23 +97,33 @@ package final class AskConversationView: FlippedView, MarkdownPreviewOwner {
         live.isSpinning = isAnswering
         switch content.answer {
         case .failed(let reason, let output):
-            failure.isHidden = false
             askAgain.isHidden = false
             notFound.isHidden = true
             let lines = output.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+            let failure = failureView(of: content.agent)
+            failure.isHidden = false
             failure.show(reason, output: output.isEmpty ? [] : lines)
         case .programNotFound:
-            failure.isHidden = true
+            failure?.view.isHidden = true
             askAgain.isHidden = true
             notFound.isHidden = false
             notFound.show(content.agent, choosable: true)
         case .running, .done:
-            failure.isHidden = true
+            failure?.view.isHidden = true
             askAgain.isHidden = true
             notFound.isHidden = true
         }
         shown = content
         needsLayout = true
+    }
+
+    private func failureView(of agent: AgentKind) -> GitErrorView {
+        if let failure, failure.agent == agent { return failure.view }
+        failure?.view.removeFromSuperview()
+        let view = GitErrorView(program: agent.displayName)
+        column.addSubview(view)
+        failure = (agent, view)
+        return view
     }
 
     /// Hides Choose… of a missing program: the copy is on a server, where a program of this Mac does nothing.
@@ -175,7 +185,7 @@ package final class AskConversationView: FlippedView, MarkdownPreviewOwner {
             live.frame = NSRect(x: side, y: y, width: inner, height: AskMetrics.liveHeight)
             y += AskMetrics.liveHeight
         }
-        if !failure.isHidden {
+        if let failure = failure?.view, !failure.isHidden {
             y += AskMetrics.messageGap
             let height = failure.height(forWidth: inner)
             failure.frame = NSRect(x: side, y: y, width: inner, height: height)

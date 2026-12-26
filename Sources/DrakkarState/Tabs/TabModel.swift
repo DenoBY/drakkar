@@ -330,6 +330,11 @@ package final class WorkspaceModel: Identifiable {
     /// What ran in the workspace's last tab, a shell too, to start it again on click.
     var lastRan: AgentKind?
     var lastSession: AgentSession?
+    /// What a new tab of it goes on with, a shell too; `nil` when nothing ran in it in this launch.
+    var ownProgram: AgentKind? { ownPrograms.first }
+    /// The agent it ran last, or whose session it keeps; `nil` when it had none.
+    var ownAgent: AgentKind? { ownPrograms.first(where: \.isAgent) }
+    private var ownPrograms: [AgentKind] { [lastRan, stoppedAgent, lastSession?.agent].compactMap(\.self) }
 
     init(path: URL, isMain: Bool, branch: String?, folderName: String, kind: WorktreeKind? = nil) {
         self.path = path

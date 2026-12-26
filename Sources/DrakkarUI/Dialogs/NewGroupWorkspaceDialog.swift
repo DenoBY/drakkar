@@ -119,7 +119,7 @@ final class GroupWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelegate {
     private var suggestedName: String
     private var nameTask: Task<Void, Never>?
     private let branchTypes: [String]
-    private var agent: AgentKind = .defaultAgent
+    private var agent: AgentKind
     private var branchType: String?
     private lazy var branchCheck = BranchCheck<BranchInput>(
         project: project,
@@ -164,6 +164,7 @@ final class GroupWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelegate {
         self.project = project
         self.form = form
         self.suggestedName = suggestedName
+        agent = project.mainAgent
         branchTypes = project.newBranchTypes
         branchType = project.creations.firstBranchType(of: project.newBranchTypes)
         super.init(frame: .zero)
@@ -172,6 +173,7 @@ final class GroupWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelegate {
         projectsCount.alignment = .right
         folderPath.alignment = .right
         folderPath.lineBreakMode = .byTruncatingHead
+        agents.selectedIndex = AgentSwitch.index(of: agent)
         agents.onChange = { [weak self] index in
             self?.agent = AgentSwitch.kinds[index]
             self?.update()

@@ -83,8 +83,8 @@ extension AgentWorkspaceBroker {
         let call = CreationCall(count: create.children.count) { [weak self] folder, reason in
             self?.tellFailedLate(folder, reason, apply: create.id, agentID: agentID)
         }
-        // A shell's pane may call the tools too: its children start the default agent.
-        let agent = info.agent.isAgent ? info.agent : .defaultAgent
+        // A shell's pane may call the tools too: its children start the main one.
+        let agent = info.agent.isAgent ? info.agent : info.project.mainAgent
         // Kept in the markers: the caller waits for its children once its turn is over.
         call.start(
             project: info.project,

@@ -490,15 +490,15 @@ final class AppScreensHarness {
                 subject: .flowLine(FlowLineRef(flow: "strict-review", line: line)),
                 agent: .claude,
                 title: title,
-                place: "claude in drakkar · fix-reattach",
+                place: "Claude in drakkar · fix-reattach",
                 isWhole: false
             )
         }
         var problem = request("claude/hooks/lint", "Couldn’t allow: it changed since it was shown")
         problem.isProblem = true
         let notices = [
-            request(FlowsHarnessFixture.tests, "claude wants to add a hook · Run swift test"),
-            request("claude/agents/reviewer.md", "claude wants to change a subagent · Reviewer"),
+            request(FlowsHarnessFixture.tests, "Claude wants to add a hook · Run swift test"),
+            request("claude/agents/reviewer.md", "Claude wants to change a subagent · Reviewer"),
             problem,
         ]
         showHeld(notices.map { .agentRequest($0) }, from: source)

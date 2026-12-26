@@ -73,12 +73,12 @@ extension MultiRepoMCPScenario {
         }
         await s.shot("saved-for-api", of: window)
 
-        try await s.step("Click Show on “claude wants to add a command · Setup of api”") {
+        try await s.step("Click Show on “Claude wants to add a command · Setup of api”") {
             try s.user.press(try showOfRequestNotice(in: window, s: s))
         } expect: {
             try s.check(s.ui.showsText(agentAddsSetup, in: window), "the box with Allow", got: "none")
             let ask = try WorkspaceSettingsScenario.askClaude(in: window, s: s)
-            try s.check(ask.name.hasSuffix("claude to set up api"), "api's settings shown", got: ask.name)
+            try s.check(ask.name.hasSuffix("Claude to set up api"), "api's settings shown", got: ask.name)
         }
         await s.shot("allow-api", of: window)
         try await s.step("Click Allow") {
@@ -532,7 +532,7 @@ extension MultiRepoMCPScenario {
     }
 
     private static func showOfRequestNotice(in window: NSWindow, s: ScenarioContext) throws -> ChromeButton {
-        let notice = try s.notice("claude wants to add a command · Setup of api", in: window)
+        let notice = try s.notice("Claude wants to add a command · Setup of api", in: window)
         return try s.ui.button("Show", in: window, inside: notice)
     }
 

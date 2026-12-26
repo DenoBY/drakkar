@@ -640,7 +640,7 @@ struct NoticeViewTests {
     @Test("A flow notice title is measured: a usual one fits uncut, a wide one does not")
     func titleFits() {
         #expect(NoticeView.titleFits("claude added a check · swift test"))
-        #expect(NoticeView.titleFits("claude turned on a check · make lint"))
+        #expect(NoticeView.titleFits("Claude turned on a check · make lint"))
         #expect(!NoticeView.titleFits("claude added a check · " + String(repeating: "W", count: 30)))
     }
 

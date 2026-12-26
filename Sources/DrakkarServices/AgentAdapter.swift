@@ -51,7 +51,7 @@ extension AgentAdapter {
     {
         throw AgentHeadlessRefusal(
             cause: .filesNotWritten,
-            description: InboxResumeRefusal.noAdapter(agent: kind.name).sentence
+            description: InboxResumeRefusal.noAdapter(agent: kind.displayName).sentence
         )
     }
 }

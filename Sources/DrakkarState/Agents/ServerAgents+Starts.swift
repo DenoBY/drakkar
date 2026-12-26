@@ -271,7 +271,7 @@ extension ServerAgents {
             wait.commands.setup ?? "",
             commands: wait.commands,
             origin: wait.origin,
-            for: SetupWaiter(workspace: folder, agent: .defaultAgent, startsOnHost: true)
+            for: SetupWaiter(workspace: folder, agent: .serverAgent, startsOnHost: true)
         )
     }
 

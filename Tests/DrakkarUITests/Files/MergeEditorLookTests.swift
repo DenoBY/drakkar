@@ -156,7 +156,7 @@ struct MergeEditorLookTests {
         left: "a = 1\nb = 20\nc = 3\nd = 40\ne = 5\nf = 6\ng = 7\nh = 80\ni = 9",
         right: "a = 1\nb = 2\nc = 3\nd = 400\ne = 5\nf = 60\ng = 7\nh = 800\ni = 9",
         leftSide: MergeEditorInput.Side(name: "You", role: "not saved"),
-        rightSide: MergeEditorInput.Side(name: AgentKind.claude.name, role: "on disk", agent: .claude),
+        rightSide: MergeEditorInput.Side(name: AgentKind.claude.displayName, role: "on disk", agent: .claude),
         resultRole: "your tab after Apply",
         takesNonConflicting: true
     )
@@ -230,7 +230,7 @@ struct MergeEditorLookTests {
         try #require(marks.count == 1)
         let mark = marks[0]
         #expect(mark.color == agent.markColor)
-        let name = try #require(labels(agent.name, in: dialog).first)
+        let name = try #require(labels(agent.displayName, in: dialog).first)
         let markFrame = mark.convert(mark.bounds, to: nil)
         let nameFrame = name.convert(name.bounds, to: nil)
         #expect(markFrame.maxX <= nameFrame.minX)

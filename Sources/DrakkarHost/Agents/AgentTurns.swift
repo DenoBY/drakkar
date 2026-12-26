@@ -38,8 +38,8 @@ struct AgentTurns {
 
     func kind(of agentID: String) -> AgentKind { Self.kind(told: entries[agentID]?.kind) }
 
-    /// The one place the host falls back to the default agent: nothing told it the agent of the pane or the call.
-    private static func kind(told kind: AgentKind?) -> AgentKind { kind ?? .defaultAgent }
+    /// The one place the host takes an agent nothing told it: that of a pane or a call that names none.
+    private static func kind(told kind: AgentKind?) -> AgentKind { kind ?? .impliedAgent }
     // swiftlint:disable:previous default_agent_fallback - nothing told the host the agent of the pane or the call
 
     static func changeAuthor(seenInPane kind: AgentKind?) -> AgentKind { self.kind(told: kind) }

@@ -47,8 +47,14 @@ final class ConflictDialog {
 
     // MARK: - The dialog
 
+    /// The agent that resolves: a project of a workspace of several repositories has none of its own.
+    private static func agent(for facts: ConflictFacts, in store: ReviewStore?) -> AgentKind {
+        ReviewDialogs.agent(of: facts.group ?? facts.workspace, in: store)
+    }
+
     private static func make(_ facts: ConflictFacts, store: ReviewStore, links: ReviewDialogs.Links) -> DialogView {
         let name = facts.group?.name ?? facts.workspace.name
+        let agent = Self.agent(for: facts, in: store)
         let files = plural(facts.files.count, "file", "files")
         // A project of several: it is named, and every project is as it was.
         let place = facts.project.map { " in \($0)" } ?? ""
@@ -67,7 +73,7 @@ final class ConflictDialog {
         let followUp =
             facts.withUncommittedChanges
             ? "Commit or discard them in \(facts.target) first, then Merge into \(facts.target) goes through."
-            : resolveNote(facts)
+            : resolveNote(facts, agent: agent)
         let body = StackBody([
             .init(
                 view: TextLabel(lead, style: DesignTokens.Text.body, color: Theme.Color.textBody).wraps(),
@@ -81,11 +87,10 @@ final class ConflictDialog {
             style: DesignTokens.Text.monoSmall,
             color: Theme.Color.textMuted
         )
-        let agent = AgentKind.defaultAgent
         let primary: ChromeButton =
             facts.withUncommittedChanges
             ? ChromeButton("Commit…", style: .primary)
-            : ChromeButton("Ask \(agent.mark) \(agent.name) to resolve", style: .primary)
+            : ChromeButton("Ask \(agent.mark) \(agent.displayName) to resolve", style: .primary)
         // Resolving yourself starts in the workspace; the target's own changes would still be in the way.
         let resolve = ChromeButton("Resolve myself", style: .secondary) {
             Task { await store.conflicts.resolveMyself() }
@@ -97,7 +102,7 @@ final class ConflictDialog {
             accessory: accessory,
             width: ReviewMetrics.conflictWidth,
             body: body,
-            hint: [.confirm(facts.withUncommittedChanges ? "commit" : "ask \(agent.name)"), .cancel],
+            hint: [.confirm(facts.withUncommittedChanges ? "commit" : "ask \(agent.displayName)"), .cancel],
             buttons: buttons + [primary],
             sizeKey: .mergeConflicts
         )
@@ -166,12 +171,12 @@ final class ConflictDialog {
             hint = [.confirm("commit"), .cancel]
             action = ChromeButton("Commit…", style: .primary) { [weak self] in self?.commitFirst(facts) }
         case .agentBusy:
-            let agent = AgentKind.defaultAgent
-            title = "\(agent.mark) \(agent.name) is working in \(name)"
+            let agent = Self.agent(for: facts, in: store)
+            title = "\(agent.mark) \(agent.displayName) is working in \(name)"
             lead.stringValue =
                 "The \(operation) changes files it may be editing right now. Resolve the conflicts "
                 + "yourself anyway?"
-            note = "\(agent.name) keeps working; its next edits land on the \(operation)."
+            note = "\(agent.displayName) keeps working; its next edits land on the \(operation)."
             hint = [.confirm("resolve"), .cancel]
             action = ChromeButton("Resolve myself", style: .primary) { [weak self] in self?.resolveAnyway() }
         }
@@ -222,12 +227,12 @@ final class ConflictDialog {
 /// Ask the agent has it merge the target in for code, with the
 /// target's lines written between conflict markers into synced files first, which no merge reaches; Resolve
 /// myself starts that merge or rebase in the workspace and opens Conflicts.
-private func resolveNote(_ facts: ConflictFacts) -> String {
+private func resolveNote(_ facts: ConflictFacts, agent: AgentKind) -> String {
     let (target, name) = (facts.target, facts.workspace.name)
     let code = facts.files.contains { !$0.isAgentFile }
     let synced = facts.files.contains(where: \.isAgentFile)
     let markers = "Drakkar writes \(target)’s lines into the synced files between conflict markers"
-    let agent = "\(AgentKind.defaultAgent.mark) \(AgentKind.defaultAgent.name)"
+    let agent = "\(agent.mark) \(agent.displayName)"
     let ask =
         switch (code, synced) {
         case (true, false):

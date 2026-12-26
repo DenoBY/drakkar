@@ -252,7 +252,14 @@ struct AppStateFormatTests {
             projects: [project],
             windows: [WindowLayout(projects: [layout])],
             scratch: ScratchState(
-                sessions: [ScratchSessionRecord(id: "s-1", folder: Self.notes, machine: HostID(rawValue: "dev-1-host"))]
+                sessions: [
+                    ScratchSessionRecord(
+                        id: "s-1",
+                        agent: .claude,
+                        folder: Self.notes,
+                        machine: HostID(rawValue: "dev-1-host")
+                    )
+                ]
             )
         )
         try await FileAppStateStore(folder: support.folder).save(state)
@@ -327,6 +334,7 @@ struct AppStateFormatTests {
                 sessions: [
                     ScratchSessionRecord(
                         id: "s-1",
+                        agent: .claude,
                         folder: URL(filePath: "/home/dev/.drakkar-host/scratch/", directoryHint: .isDirectory),
                         machine: host,
                         known: known

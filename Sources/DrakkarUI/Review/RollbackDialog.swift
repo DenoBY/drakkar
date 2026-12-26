@@ -40,10 +40,11 @@ final class RollbackDialog {
         ]
         if let busy = facts.busyAgent {
             let state = busy == .needsYou ? "is waiting for you" : "is working"
+            let agent = ReviewDialogs.agent(of: facts.workspace, in: store).displayName
             let line = RichText()
                 .add("●  ", DesignTokens.Text.small.nsFont, Theme.Color.statusWaiting)
                 .add(
-                    "\(AgentKind.defaultAgent.name) in \(facts.name) \(state); tell it, or it may redo these files.",
+                    "\(agent) in \(facts.name) \(state); tell it, or it may redo these files.",
                     DesignTokens.Text.small.nsFont,
                     Theme.Color.statusWaiting
                 )

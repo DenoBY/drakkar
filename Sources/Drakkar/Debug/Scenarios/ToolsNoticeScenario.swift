@@ -12,7 +12,7 @@ import Foundation
 ///
 /// The stand-in claude has no version, so the notice says "This Claude Code".
 enum ToolsNoticeScenario {
-    static let title = "claude can’t use Drakkar’s tools"
+    static let title = "Claude can’t use Drakkar’s tools"
     static let detail =
         "This Claude Code stopped filling in Drakkar’s settings for its tools. "
         + "Agents can’t create or merge workspaces until Drakkar is updated."
@@ -23,7 +23,7 @@ enum ToolsNoticeScenario {
             "Sources/DrakkarState/Agents/DrakkarTools.swift",
         ).adding(Scenarios.notices, Scenarios.tabs),
         summary:
-            "An MCP request with the header ${DRAKKAR_TOKEN} unfilled shows claude can’t use Drakkar’s tools, "
+            "An MCP request with the header ${DRAKKAR_TOKEN} unfilled shows Claude can’t use Drakkar’s tools, "
             + "This Claude Code…; × closes it, and a second such request shows nothing that launch"
     ) { s in
         let repo = try await s.prepare("Make the repository backend on main") {

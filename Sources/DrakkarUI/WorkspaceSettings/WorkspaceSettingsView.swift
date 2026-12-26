@@ -498,10 +498,10 @@ struct WorkspaceSettingsView: View {
     }
 
     private var askAgentButton: some View {
-        let agent = AgentKind.defaultAgent
+        let agent = machines.shownStore?.mainAgent ?? DrakkarCore.Settings().mainAgent
         let target = selection.askTarget.map { " \($0)" } ?? ""
         return KitButton(
-            title: "Ask \(agent.mark) \(agent.name) to set up\(target)",
+            title: "Ask \(agent.mark) \(agent.displayName) to set up\(target)",
             accentsAgentMark: true,
             truncates: true,
             action: askAgent

@@ -82,9 +82,11 @@ struct AgentRequestOrigin {
     /// The agent's server; `nil` for this Mac.
     var machine: String?
 
-    /// `claude in drakkar · main`, or `claude on dev-1`.
+    /// `Claude in drakkar · main`, or `Claude on dev-1`.
     func words(of agent: AgentKind) -> String {
-        machine == nil ? (place.isEmpty ? agent.name : "\(agent.name) in \(place)") : "\(agent.name) on \(place)"
+        machine == nil
+            ? (place.isEmpty ? agent.displayName : "\(agent.displayName) in \(place)")
+            : "\(agent.displayName) on \(place)"
     }
 }
 

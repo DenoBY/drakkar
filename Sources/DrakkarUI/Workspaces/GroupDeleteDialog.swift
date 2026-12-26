@@ -27,7 +27,7 @@ final class GroupDeleteDialog {
         run = FilledButton(consent.summary?.isBusy == true ? "Delete anyway" : title, fill: Theme.Color.statusError)
         let cancel = ChromeButton("Cancel", style: .plain)
         let label = TextLabel(facts.workspace.name, font: Typography.monoRow, color: Theme.Color.textPrimary)
-        let agent = AgentKind.defaultAgent
+        let agent = ReviewDialogs.agent(of: facts.workspace, in: store)
         view = DialogView(
             title: title,
             accessory: InlineRow([
