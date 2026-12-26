@@ -195,6 +195,27 @@ struct CopyOwnerTests {
         #expect(kept == [PathKey.normalized(path): Self.secondSession])
     }
 
+    @Test("A copy added from a tab in another copy, which has no row for copies, is listed under the main checkout")
+    func addedFromAnotherCopy() async throws {
+        let fixture = try await fixture()
+        let outer = try await addByHand("outer", in: "..", fixture)
+        await fixture.project.refreshGit()
+        let listed = try #require(fixture.project.externalWorktrees.first)
+        let tab = fixture.project.tabState.addTab(in: listed.path, kind: .shell, start: nil)
+        try start("7e6f5a4b-0000-4c3d-8e9f-000000000007", in: tab, fixture)
+        let git = "git worktree add -b inner ../inner"
+        try command(.preToolUse, git, in: tab, fixture)
+        _ = try await addByHand("inner", in: "..", fixture)
+        try command(.postToolUse, git, in: tab, fixture)
+        for _ in 0..<2 {
+            await fixture.project.refreshGit()
+            #expect(
+                fixture.project.agentWorktrees[fixture.project.main.path]?.map(\.folderName).contains("inner") == true
+            )
+        }
+        #expect(PathKey.normalized(listed.path) == PathKey.normalized(outer))
+    }
+
     @Test("After a relaunch the copy finds its tab by the session kept, forgotten once the copy is gone")
     func addedBeforeRelaunch() async throws {
         let fixture = try await fixture()

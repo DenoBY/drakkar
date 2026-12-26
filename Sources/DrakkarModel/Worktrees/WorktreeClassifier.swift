@@ -111,7 +111,7 @@ package enum WorktreeClassifier {
         if fact?.marker?.createdBy == .subagent || agentsFolderComponents(path, root: context.drakkarRoot) != nil,
             let maker = context.agents.copyMaker
         {
-            return .agent(owner(path, convention: maker))
+            return .agent(maker.owner(ofCopyAt: URL(filePath: path)))
         }
         if fact?.marker != nil || isWorkspaceFolder(path, root: context.drakkarRoot) {
             return .workspace
@@ -138,17 +138,7 @@ package enum WorktreeClassifier {
         guard let convention = byGitdir ?? byLock ?? byPath else {
             return .external
         }
-        return .agent(owner(path, convention: convention))
-    }
-
-    /// The owner of the copy at `path` an agent with `convention` made.
-    private static func owner(_ path: String, convention: AgentWorktreeConvention) -> AgentWorktreeOwner {
-        AgentWorktreeOwner(
-            agent: convention.id,
-            displayName: convention.displayName,
-            isDisposable: convention.isDisposable(name: URL(filePath: path).lastPathComponent),
-            locksCopies: convention.locksCopies
-        )
+        return .agent(convention.owner(ofCopyAt: URL(filePath: path)))
     }
 
     /// Returns the folders a path rule points at.

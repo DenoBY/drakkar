@@ -33,11 +33,14 @@ extension AgentCopies {
         return app.subagentsApp.subagentActivity.worktreeAdds.onlyMaker(ofWorktreeAddedAt: added)
     }
 
-    func claimByHeardCommand(_ entry: ClassifiedWorktree, known copy: WorkspaceModel?) -> (
-        kind: WorktreeKind, parent: URL
-    )? {
+    func claimByHeardCommand(_ entry: ClassifiedWorktree, known copy: WorkspaceModel?) -> ClassifiedWorktree? {
         guard entry.kind == .external, entry.marker == nil else { return nil }
-        if let copy, case .agent = copy.kind, let parent = copy.parentPath { return (copy.kind, parent) }
+        var claimed = entry
+        if let copy, case .agent = copy.kind {
+            claimed.kind = copy.kind
+            claimed.parent = copy.parentPath
+            return claimed
+        }
         let path = entry.worktree.path
         guard
             let maker = keptSession(ofUnmarkedAt: path).map({ AgentRequester(session: $0) })
@@ -49,12 +52,9 @@ extension AgentCopies {
             let pane = tab.orderedPanes.first(where: { $0.agentID == holder }),
             let convention = model.services.agents[pane.kind]?.worktrees
         else { return nil }
-        let owner = AgentWorktreeOwner(
-            agent: convention.id,
-            displayName: convention.displayName,
-            locksCopies: convention.locksCopies
-        )
-        return (.agent(owner), tab.workspacePath)
+        claimed.kind = .agent(convention.owner(ofCopyAt: path))
+        claimed.parent = tab.workspacePath
+        return claimed
     }
 
     func followSession(ofPane pane: String, from old: String, to session: String, among open: [OpenAgent]) {

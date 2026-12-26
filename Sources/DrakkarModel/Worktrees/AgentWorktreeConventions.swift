@@ -63,6 +63,15 @@ package struct AgentWorktreeConvention: Sendable, Hashable, Identifiable {
             (try? Regex(pattern)).flatMap { name.wholeMatch(of: $0) } != nil
         }
     }
+
+    package func owner(ofCopyAt path: URL) -> AgentWorktreeOwner {
+        AgentWorktreeOwner(
+            agent: id,
+            displayName: displayName,
+            isDisposable: isDisposable(name: path.lastPathComponent),
+            locksCopies: locksCopies
+        )
+    }
 }
 
 /// The worktree conventions of coding agents Drakkar recognises without running them; an agent it runs brings its own,

@@ -10,7 +10,7 @@ import Testing
 @testable import DrakkarServices
 
 /// Codex's sessions through a short server of `Scripts/fake-codex.sh`, whose conversations are files.
-@Suite("Codex's sessions")
+@Suite("Codex's sessions", .hangGuard)
 struct CodexSessionsTests {
     @Test("Sessions of the project's folders and of its workspaces are listed, newest first, empty ones left out")
     func list() async throws {
