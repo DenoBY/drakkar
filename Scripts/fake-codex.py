@@ -154,6 +154,8 @@ def role_warnings(settings):
     for name, role in settings.items():
         if not name.startswith("agents."):
             continue
+        if not isinstance(role, dict):
+            continue
         if name in ("agents.enabled", "agents.max_threads", "agents.max_depth"):
             fail("unknown configuration field `%s.config_file` for -c/--config. "
                  "Use a dedicated flag or set the key in config.toml." % name)

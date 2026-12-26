@@ -272,7 +272,7 @@ enum CodexAutomationsScenario {
         try await s.step("Click Continue in terminal: Codex goes on with its session", within: .seconds(30)) {
             try s.user.press(try run.iconButton("Continue in terminal"))
         } expect: {
-            let pane = try s.found(run.panes.pane(ofItem: item.id), "the item's pane")
+            let pane = try s.found(run.panes.pane(ofItem: item.id), "the item's pane", got: s.ui.summary(of: window))
             try ScenarioCheckFailure.requireEqual(pane.kind, .codex, "the pane's agent")
             let session = try s.found(run.inbox.item(item.id)?.sessionID, "the run's session")
             let screen = try s.ui.screen(of: pane)
