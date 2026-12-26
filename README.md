@@ -27,13 +27,15 @@ See who needs you, review every change like a pull request, and merge when you'r
 
 More features and how each one works are in the [docs](https://drakkar.run/docs/).
 
-Drakkar works with Claude Code today. OpenCode and Codex are next. An iPhone and iPad app is planned, to keep an eye on
-your agents from your phone.
+Drakkar works with Claude Code and with Codex. Codex runs in tabs and workspaces on your Mac; Ask, Scratch, Inbox
+tasks, automations and servers are Claude Code's for now. OpenCode is next. An iPhone and iPad app is planned, to keep
+an eye on your agents from your phone.
 
 ## Install
 
-Download Drakkar from [drakkar.run](https://drakkar.run/download/). It needs macOS 26 or later and Claude Code, signed in
-with your own plan or API key. Builds are published on drakkar.run; GitHub Releases carry only the notes.
+Download Drakkar from [drakkar.run](https://drakkar.run/download/). It needs macOS 26 or later and Claude Code or
+Codex 0.180 or later, signed in with your own plan or API key. Builds are published on drakkar.run; GitHub Releases
+carry only the notes.
 
 Or with [Homebrew](https://brew.sh):
 
