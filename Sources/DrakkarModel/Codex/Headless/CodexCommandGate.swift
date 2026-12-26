@@ -67,7 +67,7 @@ package struct CodexCommandGate: Sendable, Hashable {
         guard ShellCommands.hasOnlyPlainBreaks(command) else { return false }
         let lines = command.unicodeScalars.split(separator: "\n", omittingEmptySubsequences: false).map(Array.init)
         guard let first = lines.first.map({ String(String.UnicodeScalarView($0)) }),
-            let match = first.wholeMatch(of: /apply_patch <<\s?(['"])([A-Za-z_]+)\1/)
+            let match = first.wholeMatch(of: /apply_patch <<[ \t]?(['"])([A-Za-z_]+)\1/)
         else { return false }
         let end = Array(match.output.2.unicodeScalars)
         guard let ended = lines.dropFirst().firstIndex(of: end) else { return false }
