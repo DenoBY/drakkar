@@ -480,7 +480,9 @@ enum Scenarios {
             catalog[name].map { row(name, $0, needs: server(of: $0)) }
         }
         let manualRows = tools.names.compactMap { name in
-            tools[name].map { row(name, $0, needs: [server(of: $0), manual].filter { !$0.isEmpty }.joined(separator: " ")) }
+            tools[name].map {
+                row(name, $0, needs: [server(of: $0), manual].filter { !$0.isEmpty }.joined(separator: " "))
+            }
         }
         return (rows + manualRows).joined(separator: "\n")
     }

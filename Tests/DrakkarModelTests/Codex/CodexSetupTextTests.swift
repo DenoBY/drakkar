@@ -27,8 +27,10 @@ struct CodexSetupTextTests {
 
     @Test("A refusal of the machine is told from other failures, whose words hold no code")
     func failures() {
-        #expect(CodexSignInText.isRefusal("Error logging in: device code request failed with status 403 Forbidden"))
-        #expect(!CodexSignInText.isRefusal("Error logging in: device auth timed out after 15 minutes"))
+        #expect(
+            CodexRunFailure("Error logging in: device code request failed with status 403 Forbidden") == .regionBlocked
+        )
+        #expect(CodexRunFailure("Error logging in: device auth timed out after 15 minutes") == nil)
         let words = CodexSignInText.failure(in: Self.printed + "Error for TEST-C0DE1\n")
         #expect(words.contains("Error for …") && !words.contains("C0DE1"))
     }
@@ -36,13 +38,16 @@ struct CodexSetupTextTests {
     @Test(
         "A sign-in is over when Codex says so, not when the network fails",
         arguments: [
-            ("Your access token could not be refreshed because your refresh token was revoked. Please log out and sign in again.", true),
+            (
+                "Your access token could not be refreshed because your refresh token was revoked. Please log out and sign in again.",
+                true
+            ),
             ("failed to fetch codex rate limits: 401 Unauthorized", true),
             ("failed to fetch codex rate limits: error sending request", false),
         ]
     )
     func signInIsOver(refusal: String, isOver: Bool) {
-        #expect(CodexSignInText.saysSignInIsOver(refusal) == isOver)
+        #expect((CodexRunFailure(refusal) == .notSignedIn) == isOver)
     }
 
     @Test("Of ~/.codex only AGENTS.md and the user's own skills go to a server")

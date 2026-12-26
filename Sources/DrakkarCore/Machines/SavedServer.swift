@@ -14,15 +14,8 @@ package struct SavedServer: Codable, Hashable, Sendable, Identifiable {
     package var keyFile: String?
     /// The id its host gave on the first connect; another host at the address is never taken for it.
     package var hostId: String?
-    /// The agents the setup put there and how each signs in; a server set up when there was one agent names none, and
-    /// has it (``subscript(_:)``).
-    private var otherAgents: [String: SavedServerAgent]?
-    /// Whether the setup left out the agent whose sign-in lies in the fields below.
-    private var withoutImpliedAgent: Bool?
-    /// The sign-in of ``AgentKind/impliedAgent``, where the versions of Drakkar with one agent keep it.
-    private var signInMethod: String?
-    private var tokenSince: Date?
-    private var syncInstructions: Bool
+    /// The agents the setup put there, by the names of their kinds.
+    private var setUpAgents: [String: SavedServerAgent]
     /// Whether the user agreed to sync this Mac's connections to it: off until the setup asks, as they carry secrets.
     package var syncConnections: Bool
     /// Whether the setup went past the sign-in: an unfinished one shows on the machine.
@@ -50,7 +43,7 @@ package struct SavedServer: Codable, Hashable, Sendable, Identifiable {
         configHost: String? = nil,
         keyFile: String? = nil,
         hostId: String? = nil,
-        syncInstructions: Bool = true,
+        agents: [AgentKind: SavedServerAgent] = [.impliedAgent: SavedServerAgent()],
         syncConnections: Bool = false,
         setupFinished: Bool = false
     ) {
@@ -60,7 +53,7 @@ package struct SavedServer: Codable, Hashable, Sendable, Identifiable {
         self.configHost = configHost
         self.keyFile = keyFile
         self.hostId = hostId
-        self.syncInstructions = syncInstructions
+        setUpAgents = Dictionary(uniqueKeysWithValues: agents.map { ($0.rawValue, $1) })
         self.syncConnections = syncConnections
         self.setupFinished = setupFinished
     }
@@ -69,30 +62,11 @@ package struct SavedServer: Codable, Hashable, Sendable, Identifiable {
 
     /// What the user decided of an agent there; `nil` for one the server was not given.
     package subscript(agent: AgentKind) -> SavedServerAgent? {
-        get {
-            guard agent == .impliedAgent else { return otherAgents?[agent.rawValue] }
-            guard withoutImpliedAgent != true else { return nil }
-            return SavedServerAgent(
-                signInMethod: signInMethod.flatMap(AgentSignInMethod.init(rawValue:)),
-                tokenSince: tokenSince,
-                syncsInstructions: syncInstructions
-            )
-        }
-        set {
-            guard agent == .impliedAgent else {
-                var agents = otherAgents ?? [:]
-                agents[agent.rawValue] = newValue
-                otherAgents = agents.isEmpty ? nil : agents
-                return
-            }
-            withoutImpliedAgent = newValue == nil ? true : nil
-            signInMethod = newValue?.signInMethod?.rawValue
-            tokenSince = newValue?.tokenSince
-            if let newValue { syncInstructions = newValue.syncsInstructions }
-        }
+        get { setUpAgents[agent.rawValue] }
+        set { setUpAgents[agent.rawValue] = newValue }
     }
 
-    /// The agents that can start there, as far as it told: installed, and signed in. All of them until it told.
+    /// The agents that can start there, as far as it told: those installed and signed in, all of them until it told.
     package var startableAgents: [AgentKind] {
         let known = agents.filter { known?[$0]?.version != nil }
         let there = known.isEmpty ? agents : known
@@ -124,20 +98,12 @@ package struct ServerFacts: Codable, Hashable, Sendable {
     package var architecture: String?
     /// The host's build, such as `0.1.0 (1842)`.
     package var hostBuild: String?
-    /// What it told of its agents, but the one of the two fields below.
-    private var otherAgents: [String: ServerAgentFacts]?
-    /// Of ``AgentKind/impliedAgent``, where the versions of Drakkar with one agent keep them.
-    private var agentVersion: String?
-    private var account: String?
+    /// What it told of its agents, by the names of their kinds.
+    private var toldAgents: [String: ServerAgentFacts]
     /// Whether its git has its key; `nil` before it was read.
     package var hasGitKey: Bool?
     /// `name · email` of the commits made there.
     package var commits: String?
-
-    private enum CodingKeys: String, CodingKey {
-        case system, architecture, hostBuild, account, hasGitKey, commits, otherAgents
-        case agentVersion = "claudeVersion"
-    }
 
     package init(
         system: String? = nil,
@@ -152,25 +118,12 @@ package struct ServerFacts: Codable, Hashable, Sendable {
         self.hostBuild = hostBuild
         self.hasGitKey = hasGitKey
         self.commits = commits
-        for (agent, facts) in agents { self[agent] = facts }
+        toldAgents = Dictionary(uniqueKeysWithValues: agents.map { ($0.rawValue, $1) })
     }
 
     package subscript(agent: AgentKind) -> ServerAgentFacts? {
-        get {
-            guard agent == .impliedAgent else { return otherAgents?[agent.rawValue] }
-            guard agentVersion != nil || account != nil else { return nil }
-            return ServerAgentFacts(version: agentVersion, account: account)
-        }
-        set {
-            guard agent == .impliedAgent else {
-                var agents = otherAgents ?? [:]
-                agents[agent.rawValue] = newValue
-                otherAgents = agents.isEmpty ? nil : agents
-                return
-            }
-            agentVersion = newValue?.version
-            account = newValue?.account
-        }
+        get { toldAgents[agent.rawValue] }
+        set { toldAgents[agent.rawValue] = newValue }
     }
 
     /// These facts with what `newer` tells in place of theirs: a fact `newer` does not have yet stays.

@@ -1095,6 +1095,9 @@ def run_window(options, words):
 
 
 def login_file():
+    beside_the_home = os.path.expanduser("~/fake-login.json")
+    if os.path.exists(beside_the_home):
+        return beside_the_home
     home = os.environ.get("CODEX_HOME") or os.path.expanduser("~/.codex")
     return os.path.join(home, "fake-login.json")
 
@@ -1121,6 +1124,10 @@ def account():
 
 def run_login(arguments):
     say = lambda text: print(text, file=sys.stderr, flush=True)
+    home = os.environ.get("CODEX_HOME")
+    if home and not os.path.isdir(home):
+        say('Error loading configuration: CODEX_HOME points to "%s", but that path does not exist' % home)
+        sys.exit(1)
     if arguments == ["status"]:
         kind = (account() or {}).get("type")
         say({None: "Not logged in", "apiKey": "API key configured - sk-***"}.get(kind, "Logged in using ChatGPT"))

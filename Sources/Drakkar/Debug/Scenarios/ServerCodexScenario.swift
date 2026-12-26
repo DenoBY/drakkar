@@ -9,7 +9,7 @@ import Foundation
 
 enum ServerCodexScenario {
     private static let home = "~/.drakkar-host/codex/config"
-    private static let login = "\(home)/fake-login.json"
+    private static let login = "~/fake-login.json"
     private static let code = "FAKE-C0DE1"
     private static let banner = "Fake codex"
     private static let trustQuestion = "Trust this folder?"
@@ -27,7 +27,8 @@ enum ServerCodexScenario {
             "Sources/DrakkarMachineLink/ServerSetter.swift",
             "Scripts/fake-codex.py",
         ),
-        summary: "Codex and Claude on a Docker server: Requirements offers both, each has its sign-in; OpenAI refuses the "
+        summary:
+            "Codex and Claude on a Docker server: Requirements offers both, each has its sign-in; OpenAI refuses the "
             + "server and Try again gets a code, which signs in by itself once entered; the server's page has a line for "
             + "each, and an expired Codex sign-in leaves the server online; a tab of Codex there asks about the folder, "
             + "tells its status, and goes on after the link was lost",
@@ -56,7 +57,7 @@ enum ServerCodexScenario {
             )
             _ = try await server.run(ServerScratchScenario.plantedClaude(version.description))
             try await plantCodex(on: server)
-            _ = try await server.run("mkdir -p \(home) && echo '{\"refused\":true}' > \(login)")
+            _ = try await server.run("echo '{\"refused\":true}' > \(login)")
         }
         let window = try await ServerConnectScenario.reachRequirements(server, s: s)
         try await s.step("Look at the agents of this Mac on Requirements", within: .seconds(20)) {
@@ -111,7 +112,12 @@ enum ServerCodexScenario {
         } expect: {
             try s.check(!s.ui.showsText("Set up server", in: window), "the setup closed", got: "still up")
         }
-        let machines = try await ServerConnectScenario.openMachines(from: window, server: server, status: "online", s: s)
+        let machines = try await ServerConnectScenario.openMachines(
+            from: window,
+            server: server,
+            status: "online",
+            s: s
+        )
         try await s.step("Look at \(server.name)'s page", within: .seconds(30)) {
         } expect: {
             try s.check(
@@ -126,7 +132,8 @@ enum ServerCodexScenario {
     }
 
     private static func plantCodex(on server: ScenarioServer) async throws {
-        let scripts = URL(filePath: ProcessInfo.processInfo.environment["DRAKKAR_FAKE_CLAUDE"] ?? "").deletingLastPathComponent()
+        let scripts = URL(filePath: ProcessInfo.processInfo.environment["DRAKKAR_FAKE_CLAUDE"] ?? "")
+            .deletingLastPathComponent()
         for (file, name) in [("fake-codex.sh", "codex"), ("fake-codex.py", "fake-codex.py")] {
             let text = try Data(contentsOf: scripts.appending(path: file)).base64EncodedString()
             for platform in ["linux-arm64", "linux-x64"] {
@@ -250,7 +257,12 @@ enum ServerCodexScenario {
         } expect: {
             _ = try s.found(s.app.store.machines.reached[server.name], "\(server.name) answering")
         }
-        let machines = try await ServerConnectScenario.openMachines(from: window, server: server, status: "online", s: s)
+        let machines = try await ServerConnectScenario.openMachines(
+            from: window,
+            server: server,
+            status: "online",
+            s: s
+        )
         try await s.step("Look at \(server.name)'s page", within: .seconds(30)) {
         } expect: {
             try s.check(s.ui.showsText("online", in: machines), "the server online", got: "not there")

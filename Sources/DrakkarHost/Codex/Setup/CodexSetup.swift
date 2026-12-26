@@ -37,6 +37,7 @@ package struct CodexSetup: AgentSetupParts {
         self.language = language
         signIn = CodexHostSignIn(
             program: { Self.program(installer, folders: folders, proxy: proxy, language: language) },
+            prepareHome: { () throws(AgentFileFailure) in try Self.prepareHome(folders) },
             processes: platform.processes
         )
     }
@@ -102,10 +103,12 @@ package struct CodexSetup: AgentSetupParts {
 
     /// Makes the agents' `CODEX_HOME`, without which Codex does not start, and its `config.toml`, once: from then on it
     /// is Codex's and the user's.
-    func prepareHome() throws(AgentFileFailure) {
-        let config = codexFolders.config
+    func prepareHome() throws(AgentFileFailure) { try Self.prepareHome(folders) }
+
+    private static func prepareHome(_ folders: AgentSetupFolders) throws(AgentFileFailure) {
+        let config = CodexFolders(root: folders.config).config
         guard !FileManager.default.fileExists(atPath: config.path(percentEncoded: false)) else { return }
-        try AgentFileFailure.write(Data(Self.firstConfig.utf8), to: config, mode: 0o600)
+        try AgentFileFailure.write(Data(firstConfig.utf8), to: config, mode: 0o600)
     }
 
     /// The host installs newer versions itself: Codex would offer to put one into the system.

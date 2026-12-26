@@ -7,7 +7,7 @@ import Observation
 /// Keeps the machines of the Scratch window as the app's machines tell them: the server of each tab and how it is
 /// reached, and the servers' names; opens the tabs the window asks for on them.
 ///
-/// An agent's tab on a server whose Claude sign-in expired opens without starting, and starts once that server is
+/// An agent's tab on a server where its sign-in expired opens without starting, and starts once that server is
 /// signed in again.
 @MainActor
 package final class ScratchMachines: ScratchMachineDelegate, ScratchSignIns {
@@ -75,7 +75,9 @@ package final class ScratchMachines: ScratchMachineDelegate, ScratchSignIns {
                 let health = tabs[tab.id].flatMap { server in summaries.first { $0.name == server.name } }?.health
                 // A server gone from the list signs in no more: the tab starts on this Mac.
                 let isGone = tab.machine.map { names[$0] == nil } ?? true
-                if isGone || (health?.isReachable == true && health?.signedOut.contains(tab.agent) == false) { startOnceFollowed(tab) }
+                if isGone || (health?.isReachable == true && health?.signedOut.contains(tab.agent) == false) {
+                    startOnceFollowed(tab)
+                }
             }
             if model.names != names { model.names = names }
             if model.tabs != tabs { model.tabs = tabs }

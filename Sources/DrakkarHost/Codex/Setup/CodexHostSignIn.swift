@@ -7,10 +7,12 @@ import DrakkarProtocol
     import Foundation
 #endif
 
-/// How a server's agents sign in to Codex: a ChatGPT account by a code the user enters in a browser of their own, or an
-/// API key. Codex keeps either itself in the agents' `CODEX_HOME`, whose `auth.json` the host never reads.
+/// How a server's agents sign in to Codex: by a code the user enters in a browser of their own, or an API key.
+///
+/// Codex keeps either itself in the agents' `CODEX_HOME`, whose `auth.json` the host never reads.
 package struct CodexHostSignIn: HostAgentSignIn {
     private let program: @Sendable () -> CodexProgram?
+    private let prepareHome: @Sendable () throws(AgentFileFailure) -> Void
     private let processes: any ProcessRunner
     private let server: CodexShortServer
 
@@ -20,9 +22,15 @@ package struct CodexHostSignIn: HostAgentSignIn {
 
     /// - Parameters:
     ///   - program: The Codex installed, with the agents' environment; `nil` before one is.
+    ///   - prepareHome: Makes the `CODEX_HOME` of that environment, without which no command of Codex runs.
     ///   - processes: Runs it.
-    init(program: @escaping @Sendable () -> CodexProgram?, processes: any ProcessRunner) {
+    init(
+        program: @escaping @Sendable () -> CodexProgram?,
+        prepareHome: @escaping @Sendable () throws(AgentFileFailure) -> Void,
+        processes: any ProcessRunner
+    ) {
         self.program = program
+        self.prepareHome = prepareHome
         self.processes = processes
         server = CodexShortServer(program: { program() }, processes: processes)
     }
@@ -42,14 +50,15 @@ package struct CodexHostSignIn: HostAgentSignIn {
         )
     }
 
-    /// `codex login status` only looks whether there is a sign-in: whether OpenAI still takes it shows in an answer that
-    /// needs it. Without the network it counts as good.
+    /// Whether OpenAI still takes the sign-in, which `codex login status` does not tell: an answer that needs it does.
+    ///
+    /// Without the network it counts as good.
     private func accountIsAccepted() async -> Bool {
         do throws(CodexQuestionError) {
             _ = try await server.ask(.limits)
             return true
         } catch .refused(let reason) {
-            return !CodexSignInText.saysSignInIsOver(reason)
+            return CodexRunFailure(reason) != .notSignedIn
         } catch {
             return true
         }
@@ -100,7 +109,7 @@ package struct CodexHostSignIn: HostAgentSignIn {
         guard !Task.isCancelled else { return }
         if status == 0 {
             lines.yield(.signedIn)
-        } else if CodexSignInText.isRefusal(output) {
+        } else if CodexRunFailure(output) == .regionBlocked {
             lines.yield(.failed(.refusedByMaker(status: 403)))
         } else if let end, .now + Self.clockDrift >= end {
             lines.yield(.failed(.codeExpired))
@@ -140,6 +149,11 @@ package struct CodexHostSignIn: HostAgentSignIn {
 
     private func command(_ arguments: [String]) throws(AgentSetupFailure) -> ProcessRequest {
         guard let program = program() else { throw .notInstalled }
+        do throws(AgentFileFailure) {
+            try prepareHome()
+        } catch {
+            throw .diskFailed(ErrorText.of(error))
+        }
         var request = ProcessRequest(
             executable: program.executable.path(percentEncoded: false),
             arguments: arguments,

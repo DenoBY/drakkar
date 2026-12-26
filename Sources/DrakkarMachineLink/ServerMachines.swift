@@ -163,7 +163,7 @@ package final class ServerMachines {
     package var projects: [String: [MachineProject]] = [:] {
         didSet { if projects != oldValue { refresh() } }
     }
-    /// What Settings › Machines says of this Mac but its projects: its system, Drakkar's build, the user's claude.
+    /// What Settings › Machines says of this Mac but its projects: its system, Drakkar's build, the user's agents.
     package var thisMacFacts = MachineDetail() {
         didSet {
             guard thisMacFacts != oldValue else { return }
@@ -600,7 +600,7 @@ package final class ServerMachines {
         return false
     }
 
-    /// What the host tells once it answers: its id the first time, its Claude sign-in and its troubles.
+    /// What the host tells once it answers: its id the first time, the sign-ins of its agents and its troubles.
     private func cameOnline(_ name: String, _ result: InitializeResult, remote: RemoteHostClient, wasOnline: Bool)
         async
     {
@@ -965,7 +965,8 @@ package final class ServerMachines {
         let concerns = concerns(of: server)
         let signIn = concerns.signIns[agent]
         var facts = SignInFacts(method: method, account: signIn?.email)
-        let tokenEnd = method == .token ? server[agent]?.tokenSince?.addingTimeInterval(MachineState.tokenLifetime) : nil
+        let tokenEnd =
+            method == .token ? server[agent]?.tokenSince?.addingTimeInterval(MachineState.tokenLifetime) : nil
         if health.signedOut.contains(agent) {
             let ended = [tokenEnd, signIn?.expiresAt].compactMap(\.self).filter { $0 <= Date() }.min()
             facts.expiredOn = (ended ?? troubleNotices.signedOut(server.name, agent)).map { MachineTime.day($0) }

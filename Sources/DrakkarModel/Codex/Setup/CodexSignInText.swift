@@ -22,20 +22,10 @@ package enum CodexSignInText {
         return DeviceCode(page: String(page.0), code: String(code.1), lifetime: .seconds((minutes ?? 15) * 60))
     }
 
-    /// Whether OpenAI refused to give a code to this machine: it does not serve every country and network.
-    package static func isRefusal(_ output: String) -> Bool {
-        output.contains("status 403")
-    }
-
     /// The last lines of `output` for a person, no code in them.
     package static func failure(in output: String) -> String {
         plain(output).split(whereSeparator: \.isNewline).suffix(2).map(String.init).joined(separator: "\n")
             .replacing(/[A-Z0-9]{4,}-[A-Z0-9]{4,}/, with: "…")
-    }
-
-    /// Whether what Codex says of a failure means that its sign-in is over, not that the network is.
-    package static func saysSignInIsOver(_ refusal: String) -> Bool {
-        refusal.contains("sign in again") || refusal.contains(/\b401\b/)
     }
 
     private static func plain(_ output: String) -> String {

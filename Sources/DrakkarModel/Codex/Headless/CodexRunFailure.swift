@@ -14,6 +14,7 @@ package enum CodexRunFailure: String, Sendable, CaseIterable {
     package init?(_ words: String) {
         let known: [(String, Self)] = [
             ("Not logged in", .notSignedIn), ("401 Unauthorized", .notSignedIn),
+            ("sign in again", .notSignedIn),
             ("Country, region, or territory not supported", .regionBlocked), ("403 Forbidden", .regionBlocked),
             ("waiting for network", .offline), ("no rollout found", .sessionGone),
         ]

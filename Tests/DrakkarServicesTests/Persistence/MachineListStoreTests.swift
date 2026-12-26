@@ -78,7 +78,7 @@ struct MachineListStoreTests {
 
     /// A list of this layout whose servers are not a list.
     private static let brokenBody = """
-        { "client" : "mac-1", "servers" : { "dev-1" : "me@dev-1" }, "version" : 2 }
+        { "client" : "mac-1", "servers" : { "dev-1" : "me@dev-1" }, "version" : 3 }
         """
 
     @Test func aListWhoseBodyDoesNotReadKeepsItsIdAndIsLeftAsItIs() async throws {
@@ -106,13 +106,40 @@ struct MachineListStoreTests {
           "future" : { "on" : true },
           "servers" : [
             { "address" : "me@dev-1", "colour" : "red", "keyFile" : "~/.ssh/dev", "name" : "dev-1", "port" : 22,
-              "setupFinished" : true, "syncConnections" : false, "syncInstructions" : true },
+              "setUpAgents" : { "claude" : { "syncsInstructions" : true } }, "setupFinished" : true,
+              "syncConnections" : false },
             { "address" : 5, "name" : "dev-x" },
             { "address" : 6, "name" : "dev-2" }
           ],
-          "version" : 2
+          "version" : 3
         }
         """
+
+    @Test("A list kept when Claude Code was the only agent gives each server Claude Code, signed in as it was")
+    func listOfOneAgent() async throws {
+        let folder = try TempFolder()
+        try Data(
+            #"""
+            {"client": "mac-1", "version": 2, "servers": [
+              {"name": "dev-1", "address": "me@dev-1", "port": 22, "signInMethod": "token",
+               "tokenSince": "2026-05-09T06:13:20Z", "syncInstructions": false, "syncConnections": true,
+               "setupFinished": true, "known": {"system": "Ubuntu 24.04", "claudeVersion": "2.1.96", "account": "me@example.com"}},
+              {"name": "pi", "address": "me@pi", "port": 22, "syncInstructions": true, "syncConnections": false,
+               "setupFinished": false, "known": {"system": "Debian 12"}}
+            ]}
+            """#.utf8
+        ).write(to: folder.url.appending(path: "machines.json"))
+        let servers = await FileMachineList(folder: AppSupportFolder(url: folder.url)).load().servers
+        #expect(servers.map(\.agents) == [[.claude], [.claude]])
+        let first = try #require(servers.first)
+        let since = try Date("2026-05-09T06:13:20Z", strategy: .iso8601)
+        #expect(first[.claude] == SavedServerAgent(signInMethod: .token, tokenSince: since, syncsInstructions: false))
+        #expect(first.syncConnections && first.setupFinished)
+        let told = ServerAgentFacts(version: "2.1.96", account: "me@example.com")
+        #expect(first.known == ServerFacts(system: "Ubuntu 24.04", agents: [.claude: told]))
+        #expect(servers.last?[.claude] == SavedServerAgent())
+        #expect(servers.last?.known == ServerFacts(system: "Debian 12"))
+    }
 
     @Test func aServerThatDoesNotReadCostsOnlyItselfAndASaveDropsKeysItDoesNotKnow() async throws {
         let folder = try TempFolder()

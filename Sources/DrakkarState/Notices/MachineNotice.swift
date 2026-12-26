@@ -11,7 +11,7 @@ package enum MachineNotice: Sendable, Hashable {
     /// The host of `machine` started anew, as after the machine restarted: the sessions of `sessions` panes ended at
     /// `at`, as the user reads it, such as `03:12`.
     case restarted(machine: String, sessions: Int, at: String)
-    /// Claude's sign-in on `machine` expired: the agents of the workspaces named wait, the first one or two by name.
+    /// The sign-in of an agent on `machine` expired: the agents of the workspaces named wait, the first one or two by name.
     case signInExpired(AgentKind, machine: String, workspaces: [String])
     /// Something on `machine` waits for the user while its agents work, such as a setup-token close to its end.
     case attention(MachineConcern)

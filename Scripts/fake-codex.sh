@@ -5,8 +5,8 @@
 # `--version` prints FAKE_CODEX_VERSION, by default 0.180.0; a set but empty one prints nothing and fails.
 #
 # `login status` exits with 1 while FAKE_CODEX_SIGNED_OUT is set; `account/read` then needs an OpenAI account.
-# A `fake-login.json` in its CODEX_HOME tells it instead, `{}` for no one; `login --with-api-key`, `login --device-auth`
-# and `logout` write it. `--device-auth` prints a page and the code FAKE-C0DE1 and waits until the file says
+# A `fake-login.json` in $HOME, else in its CODEX_HOME, tells it instead, `{}` for no one;
+# `login --with-api-key`, `login --device-auth` and `logout` write it. `--device-auth` prints a page and the code FAKE-C0DE1 and waits until the file says
 # `"entered": true`; with `"refused": true` OpenAI answers it 403. `"revoked": true` beside an account is a sign-in
 # OpenAI takes no more: `login status` still says yes, `account/rateLimits/read` fails.
 # With FAKE_CODEX_REFUSES_HOOKS set no hook is trusted, whatever hashes it gets.

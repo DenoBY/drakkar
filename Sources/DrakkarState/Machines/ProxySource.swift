@@ -10,7 +10,7 @@ import Observation
 package protocol AgentProxyEditing: AnyObject {
     var mac: MacProxySetting { get }
     var macPassword: String { get }
-    /// The HTTP or HTTPS proxy of This Mac's Claude Code settings, `nil` without one.
+    /// The HTTP or HTTPS proxy an agent of This Mac has in its own settings, `nil` without one.
     var agentSettingsProxy: AgentOwnProxy? { get }
     /// What This Mac's agents use, and what its check goes through.
     var macAgentsProxy: AgentProxy? { get }

@@ -78,13 +78,6 @@ extension AgentKind {
 
 extension [AgentKind] {
     /// The products in a sentence: `Claude Code`, `Claude Code and Codex`.
-    package var productNames: String { map(\.productName).joinedInSentence }
-    package var displayNames: String { map(\.displayName).joinedInSentence }
-}
-
-extension [String] {
-    fileprivate var joinedInSentence: String {
-        guard let last, count > 1 else { return first ?? "" }
-        return dropLast().joined(separator: ", ") + " and " + last
-    }
+    package var productNames: String { map(\.productName).sentenceList }
+    package var displayNames: String { map(\.displayName).sentenceList }
 }

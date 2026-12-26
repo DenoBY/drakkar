@@ -8,11 +8,12 @@ import Testing
 
 @Suite("The Codex a server's host installs and signs in")
 struct CodexSetupTests {
-    /// Signs in as told by files beside it: `device` is what `login --device-auth` prints before it ends with the
+    /// Runs only with its `CODEX_HOME` there, as Codex does, and signs in as told by files beside it: `device` is what `login --device-auth` prints before it ends with the
     /// status in `status`; a key given on its input lands in `key`.
     private static let program = #"""
         #!/bin/bash
         here=${0%/*}
+        [ -d "$CODEX_HOME" ] || { echo "CODEX_HOME points to a path that does not exist" >&2; exit 1; }
         case "$*" in
         "login status") [ -e "$here/signed-in" ] ;;
         "login --device-auth") cat "$here/device" >&2; exit "$(cat "$here/status")" ;;
@@ -90,7 +91,9 @@ struct CodexSetupTests {
         try server.put("1", in: "status")
         let lines = await Self.lines(await server.setup.signIn.login(UUID()))
         #expect(lines == [.failed(.refusedByMaker(status: 403))])
-        #expect(AgentSetupFailure.refusedByMaker(status: 403).sentence(of: .codex) == "OpenAI refused this server (403)")
+        #expect(
+            AgentSetupFailure.refusedByMaker(status: 403).sentence(of: .codex) == "OpenAI refused this server (403)"
+        )
     }
 
     @Test("An API key goes to Codex on its input, never on its command line")
@@ -101,7 +104,9 @@ struct CodexSetupTests {
         #expect(try await server.setup.signIn.status() == AgentAuthStatus(method: .none, signedIn: false))
         try await server.setup.signIn.setToken(.apiKey, " sk-test \n")
         #expect(try String(contentsOf: server.beside.appending(path: "key"), encoding: .utf8) == "sk-test\n")
-        #expect(try String(contentsOf: server.beside.appending(path: "words"), encoding: .utf8) == "login --with-api-key")
+        #expect(
+            try String(contentsOf: server.beside.appending(path: "words"), encoding: .utf8) == "login --with-api-key"
+        )
         #expect(try await server.setup.signIn.status() == AgentAuthStatus(method: .apiKey, signedIn: true))
         try await server.setup.signIn.logout()
         #expect(await server.setup.isSignedIn() == false)

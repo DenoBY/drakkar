@@ -212,7 +212,7 @@ struct CodexTabFollower {
                 details: nil,
                 lastMessage: nil,
                 work: nil,
-                signedOut: why.map(CodexSignInText.saysSignInIsOver) == true ? true : nil
+                signedOut: why.flatMap { CodexRunFailure($0) } == CodexRunFailure.notSignedIn ? true : nil
             )
         return [event(kind, at: now)].compactMap(\.self)
     }

@@ -208,7 +208,7 @@ struct MachineStoreServerTests {
             address: "root@203.0.113.148",
             keyFile: "~/.ssh/hardbox",
             hostId: "old-install",
-            syncInstructions: false,
+            agents: [.claude: SavedServerAgent(syncsInstructions: false)],
             syncConnections: true,
             setupFinished: true
         )
