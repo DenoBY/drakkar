@@ -188,7 +188,8 @@ struct CodexTabFollowerTests {
         let trusted = (0..<12).map { #"{"key":"/<session-flags>/x:\#($0):0","trustStatus":"trusted"}"# }
         let answer = { (count: Int) in #"{"data":[{"hooks":[\#(trusted.prefix(count).joined(separator: ","))]}]}"# }
         for (refusals, caution) in [
-            ([hook, role], AgentCaution.flowRefused(hook.answer)), ([role], nil), ([], nil),
+            ([hook, role], AgentCaution.hooksLeftOut(names: ["gate"], firstAnswer: hook.answer)),
+            ([hook, FlowRefusal(line: nil, answer: "too many")], .flowRefused("too many")), ([role], nil), ([], nil),
         ] {
             var tab = Tab(showing: Self.session)
             let steps = tab.connect(CodexTabFollower.Tab(processID: 1, hooks: 11, refusals: refusals))

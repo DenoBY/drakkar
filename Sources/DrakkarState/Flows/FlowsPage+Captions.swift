@@ -69,9 +69,7 @@ extension FlowsPage {
 
     package static func refusalReason(of line: FlowLine) -> String {
         let agent = line.agent?.displayName ?? "The agent"
-        return line.kind == .hook
-            ? "\(agent) refused this hook, so its tabs start without any \(agent) hooks of this flow"
-            : "\(agent) refused this \(kindLabel(of: line).lowercased()), so its tabs start without it"
+        return "\(agent) refused this \(kindLabel(of: line).lowercased()), so its tabs start without it"
     }
 
     package static func refusedHooksReason(of agent: AgentKind) -> String {

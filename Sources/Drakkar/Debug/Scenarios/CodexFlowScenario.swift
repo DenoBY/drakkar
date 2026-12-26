@@ -69,18 +69,18 @@ enum CodexFlowScenario {
         let second = try await newTab(window: window, project: project, s: s)
         try await s.step("Look at the strip under the tab") {
         } expect: {
-            guard case .flowRefused(let answer)? = second.launch.caution else {
+            guard case .hooksLeftOut(names: ["ring-on-a-question"], let answer)? = second.launch.caution else {
                 throw ScenarioCheckFailure(
                     expected: "the strip with Codex's words",
                     actual: "\(String(describing: second.launch.caution))"
                 )
             }
             try s.check(answer.contains("`hooks.Notification`"), "the event Codex does not know", got: answer)
-            _ = try s.ui.label("The flow’s checks are off here", in: window)
-            _ = try s.ui.label("Codex refused them: \(answer)", in: window)
+            _ = try s.ui.label("A check of the flow is off here", in: window)
+            _ = try s.ui.label("Codex refused ring-on-a-question: \(answer)", in: window)
         }
         await s.shot("codex-flow-strip", of: window)
-        try await edit("b.txt", answer: "Edit allowed.", in: second, window: window, s: s)
+        try await edit("b.txt", answer: "Edit refused: gate says no", in: second, window: window, s: s)
         try await s.step("Look at the hook on the page") {
             settings.makeKeyAndOrderFront(nil)
         } expect: {
