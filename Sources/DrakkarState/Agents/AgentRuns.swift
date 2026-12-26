@@ -155,7 +155,13 @@ extension AgentRuns {
         case .turn(let agentID, let fact, let origin) where origin != own: take(fact, ofAgent: agentID)
         case .turn: break
         case .caution(let agentID, let caution): runningAgent(agentID)?.pane.launch.caution = caution
+        case .flowRefusals(let agentID, let refusals): noteFlowRefusals(refusals, ofAgent: agentID)
         }
+    }
+
+    private func noteFlowRefusals(_ refusals: [FlowRefusal], ofAgent agentID: String) {
+        guard let agent = runningAgent(agentID), let project = agent.place?.project else { return }
+        flows.take(refusals, of: agent.pane.kind, inProject: project.project.root)
     }
 
     /// Takes a notice the host told before the window followed it, such as what a server's agent did while the app
@@ -450,7 +456,7 @@ extension AgentNotice {
         switch self {
         case .event(let event): event.paneID
         case .usage(let agentID, _, _): agentID
-        case .turn(let agentID, _, _), .caution(let agentID, _): agentID
+        case .turn(let agentID, _, _), .caution(let agentID, _), .flowRefusals(let agentID, _): agentID
         }
     }
 }

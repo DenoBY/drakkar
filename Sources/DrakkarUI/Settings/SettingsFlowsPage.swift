@@ -514,6 +514,9 @@ private struct FlowsPageHead: View {
                 .foregroundStyle((note.isProblem ? Theme.Color.statusError : Theme.Color.textMuted).color)
                 .fixedSize(horizontal: false, vertical: true)
         }
+        ForEach(flows.cutRules(of: flow), id: \.self) { cut in
+            KitWarning(text: AttributedString(FlowsPage.cutNote(cut)))
+        }
         ForEach(FlowsPage.issues(flows.issues, of: flow.slug, flows: flows.flows), id: \.self) { issue in
             HStack(spacing: DesignTokens.Space.s10) {
                 Text(

@@ -40,8 +40,6 @@ package struct FlowPlace: Sendable, Hashable, Codable {
     package var kind: Kind
     package var name: String
 
-    private static let fileExtension = "md"
-
     package init(agent: AgentKind? = nil, kind: Kind, name: String) {
         self.agent = agent
         self.kind = kind
@@ -59,7 +57,7 @@ package struct FlowPlace: Sendable, Hashable, Codable {
 
     /// The path of its file or folder inside the flow's folder: `rules/tone.md`, `claude/hooks/gate`.
     package var path: String {
-        kind.mainFile == nil ? "\(folder)/\(name).\(Self.fileExtension)" : "\(folder)/\(name)"
+        kind.mainFile == nil ? "\(folder)/\(mainFileName)" : "\(folder)/\(name)"
     }
 
     /// The path of the file that holds its text: `rules/tone.md`, `claude/hooks/gate/hook.json`.
@@ -69,7 +67,12 @@ package struct FlowPlace: Sendable, Hashable, Codable {
 
     /// The name of the file that holds its text: `tone.md`, `SKILL.md`.
     package var mainFileName: String {
-        kind.mainFile ?? "\(name).\(Self.fileExtension)"
+        kind.mainFile ?? "\(name).\(Self.fileExtension(of: kind, for: agent))"
+    }
+
+    private static func fileExtension(of kind: Kind, for agent: AgentKind?) -> String {
+        guard kind == .subagent, let dialect = agent?.definition?.flowDialect else { return "md" }
+        return dialect.subagentFileExtension
     }
 
     /// What `path`, a path inside a flow's folder, names: a line, and the file of its folder when it goes further in.
@@ -90,7 +93,7 @@ package struct FlowPlace: Sendable, Hashable, Codable {
             agent != nil || kind.isShared
         else { return nil }
         guard let mainFile = kind.mainFile else {
-            let ending = "." + fileExtension
+            let ending = "." + fileExtension(of: kind, for: agent)
             guard parts.count == 2, parts[1].hasSuffix(ending) else { return nil }
             return (FlowPlace(agent: agent, kind: kind, name: String(parts[1].dropLast(ending.count))), nil)
         }

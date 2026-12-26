@@ -211,6 +211,8 @@ private struct FlowLinePane: View {
     var flow: Flow
     var line: FlowLine
 
+    @Environment(\.settingsFonts) private var fonts
+
     private var state: FlowsPageState { model.flowsPage }
     private var flows: FlowsStore { model.app.flows }
     private var isSaved: Bool { flow.line(line.id) != nil }
@@ -231,6 +233,10 @@ private struct FlowLinePane: View {
             .onAppear(perform: takeRename)
             .onChange(of: ui.renaming) { _, _ in takeRename() }
             FlowLineAllowBoxes(ui: ui, flows: flows, flow: flow, line: line)
+            if let refusal = flows.refusal(of: line.id, in: flow.slug) {
+                ProblemBox(reason: FlowsPage.refusalReason(of: line), detail: words(of: refusal))
+                    .padding(FlowsSettingsMetrics.allowMargins)
+            }
             ForEach(notes, id: \.self) { note in
                 KitWarning(text: AttributedString(note.text), actionTitle: actionTitle(of: note)) { act(on: note) }
                     .padding(FlowsSettingsMetrics.allowMargins)
@@ -249,6 +255,12 @@ private struct FlowLinePane: View {
             }
             footer.zIndex(model.openMenu == FlowMenu.history ? 2 : 0)
         }
+    }
+
+    private func words(of refusal: String) -> AttributedString {
+        var words = AttributedString(refusal)
+        words.font = fonts.monoSmall
+        return words
     }
 
     private func change(_ edit: @escaping (inout FlowLine) -> Void) {

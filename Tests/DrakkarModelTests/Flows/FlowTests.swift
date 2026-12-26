@@ -108,6 +108,15 @@ struct FlowPlaceTests {
         #expect(FlowPlace.parse(found.place.mainPath, agents: [.claude])?.place == found.place)
     }
 
+    @Test("The file of a subagent has the ending its agent reads")
+    func subagentFiles() {
+        let place = FlowPlace(agent: .codex, kind: .subagent, name: "reviewer")
+        #expect(place.path == "codex/agents/reviewer.toml" && place.mainFileName == "reviewer.toml")
+        #expect(FlowPlace.parse(place.path, agents: [.codex])?.place == place)
+        #expect(FlowPlace.parse("codex/agents/reviewer.md", agents: [.codex]) == nil)
+        #expect(FlowPlace.parse("claude/agents/reviewer.toml", agents: [.claude]) == nil)
+    }
+
     @Test(
         "A path that climbs out, is hidden, or is no line's place names nothing",
         arguments: [

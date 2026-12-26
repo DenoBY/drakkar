@@ -394,6 +394,7 @@ private struct FlowTreeRow: View {
 
     private var detailColor: RGBA {
         if node.isWaiting { return Theme.Color.statusWaiting }
+        if node.isRefused { return Theme.Color.statusError }
         return faded(isSelected ? Theme.Color.textBody : Theme.Color.textMuted)
     }
 

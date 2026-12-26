@@ -31,10 +31,13 @@ final class ExitStrip: Surface {
         case linkQuiet
         /// The running agent didn't accept Drakkar's hooks: Restart. The terminal keeps ↵.
         case hooksRefused
+        /// The running agent didn't take its flow's hooks: Restart. The terminal keeps ↵.
+        case flowRefused
 
         init(_ caution: AgentCaution) {
             switch caution {
             case .hooksRefused: self = .hooksRefused
+            case .flowRefused: self = .flowRefused
             }
         }
 
@@ -44,7 +47,7 @@ final class ExitStrip: Surface {
             case .paneExited, .scratchExited: "Its last output is above."
             case .startFailed: nil
             case .linkLost, .linkSignIn, .linkQuiet, .scratchLost, .serverStartFailed, .serverSetUp,
-                .hooksRefused:
+                .hooksRefused, .flowRefused:
                 ""
             }
         }
@@ -58,14 +61,14 @@ final class ExitStrip: Surface {
             case .serverSetUp: KeyHint("↵", "set up")
             case .scratchExited: KeyHint("↵", "new session")
             case .linkSignIn: KeyHint("↵", "sign in")
-            case .linkQuiet, .hooksRefused: nil
+            case .linkQuiet, .hooksRefused, .flowRefused: nil
             }
         }
 
         /// The primary button's title, rightmost; `nil` for none.
         var primary: String? {
             switch self {
-            case .paneExited, .hooksRefused: "Restart"
+            case .paneExited, .hooksRefused, .flowRefused: "Restart"
             case .linkLost, .scratchLost: "Resume"
             case .startFailed, .serverStartFailed: "Retry"
             case .serverSetUp: "Set up…"
@@ -79,7 +82,8 @@ final class ExitStrip: Surface {
         var secondary: String? {
             switch self {
             case .paneExited, .linkLost: "Open shell here"
-            case .startFailed, .linkSignIn, .linkQuiet, .scratchLost, .serverStartFailed, .hooksRefused: nil
+            case .startFailed, .linkSignIn, .linkQuiet, .scratchLost, .serverStartFailed, .hooksRefused, .flowRefused:
+                nil
             case .serverSetUp: "Retry"
             case .scratchExited: "Resume"
             }
@@ -124,15 +128,13 @@ final class ExitStrip: Surface {
         }
 
         static func caution(_ caution: AgentCaution, of agent: AgentKind) -> Shown {
-            switch caution {
-            case .hooksRefused:
-                Shown(
-                    lead: .dot(.waiting),
-                    title: "The flow’s checks are off here",
-                    detail: "",
-                    note: "\(agent.displayName) didn’t accept them."
-                )
-            }
+            let words =
+                switch caution {
+                case .hooksRefused: "\(agent.displayName) didn’t accept them."
+                case .flowRefused(let answer):
+                    "\(agent.displayName) refused them: \(answer.replacing("\n", with: " "))"
+                }
+            return Shown(lead: .dot(.waiting), title: "The flow’s checks are off here", detail: "", note: words)
         }
 
         /// A terminal whose last start failed at `date`.

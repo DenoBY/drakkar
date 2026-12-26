@@ -27,7 +27,7 @@ package struct ClaudeFlowDialect: FlowDialect {
         ClaudeLoadCommands.commands(in: text)
     }
 
-    package func runs(inFile text: String) -> [String] {
-        ClaudeRunningMarkdown.runs(in: text)
+    package func runs(of line: FlowLine) -> [String] {
+        line.agent == nil || line.agent == .claude ? ClaudeRunningMarkdown.runs(in: line.text) : []
     }
 }

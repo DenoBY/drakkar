@@ -113,7 +113,8 @@ struct WorkspaceFileCopier: Sendable {
     private func withoutSynced(_ paths: [String], roots: [String], in project: URL) async -> [String] {
         let neverCarried = agents.fileSets.flatMap(\.neverCarried)
         let owners = paths.map { path -> String? in
-            guard !neverCarried.contains(where: { WorkspaceCopyList.path(path, isIn: $0) }) else { return nil }
+            let named = WorkspaceCopyList.normalizedPath(path)
+            guard !agents.fileSets.contains(where: { $0.neverCarries(named) }) else { return nil }
             return roots.first { WorkspaceCopyList.path(path, isIn: $0) }
         }
         let owning = Set(owners.compactMap(\.self))

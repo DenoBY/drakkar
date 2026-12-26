@@ -148,7 +148,7 @@ struct FlowStoreLayoutTests {
     @Test("A folder Drakkar does not know or without its main file is reported, never read, written or removed")
     func unknownFolders() async throws {
         let fixture = try LayoutFixture()
-        try fixture.write("{}", "default/codex/hooks/gate/hook.json")
+        try fixture.write("{}", "default/other/hooks/gate/hook.json")
         try fixture.write("x", "default/claude/commands/old.md")
         try fixture.write("draft", "default/skills/draft/notes.md")
         try fixture.write("todo", "default/todo.txt")
@@ -159,7 +159,7 @@ struct FlowStoreLayoutTests {
         #expect(snapshot.flow("default")?.lines.isEmpty == true)
         #expect(
             snapshot.issues == [
-                FlowIssue(file: "default/codex", message: unknown, isSkippedFile: true),
+                FlowIssue(file: "default/other", message: unknown, isSkippedFile: true),
                 FlowIssue(
                     file: "default/skills/draft",
                     message: "the folder has no SKILL.md, so nothing in it is read",

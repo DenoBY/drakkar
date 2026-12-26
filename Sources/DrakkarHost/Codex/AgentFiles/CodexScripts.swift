@@ -25,26 +25,26 @@ enum CodexScripts {
         """
     }
 
-    /// Runs one Codex tab: `tab <codex> <socket> <skill folders, one per line> [server options…] -- [window's words…]`.
+    /// Runs one Codex tab: `tab <codex> <socket> <folder of its flow, or ""> [server options…] -- [window's words…]`.
     ///
     /// The server lives as long as the tab, whichever way it ends: a process of its own watches both, as the window
     /// outlives a closed terminal and a server that died.
     ///
-    /// Codex runs only hooks whose hash it was given, and tells the hash itself: it is asked once per version and set of
-    /// hooks. A session's own permissions can't come with it, so the window gets none.
+    /// Codex runs only hooks whose hash it was given, and tells the hash itself (``trust``). A session's own permissions
+    /// can't come with it, so the window gets none.
     static func tab(folder: URL, options: CodexServerOptions) -> String {
         let quoted = { (words: [String]) in words.map(ShellQuote.word).joined(separator: " ") }
         return """
             #!/bin/bash
             # Written by Drakkar on every launch; do not edit. Runs the Codex of one Drakkar tab: its server, with
             # Drakkar's hooks and tools, and its window. Your ~/.codex/config.toml stays as it is.
-            program=$1 socket=$2 skills=$3
+            program=$1 socket=$2 flow=$3
             shift 3
             own=()
             while [ $# -gt 0 ] && [ "$1" != -- ]; do own+=("$1"); shift; done
             shift
             here=\(ShellQuote.word(folder.path(percentEncoded: false)))
-            hooks=(\(quoted(options.hooks)))
+            own_hooks=\(ShellQuote.word(options.hookRows.joined(separator: "\n")))
             others=(\(quoted(options.others)))
             if [ -r "${here}\(CodexAgentSupport.proxyFileName)" ]; then . "${here}\(CodexAgentSupport.proxyFileName)"; fi
             \(ShellShim.loopbackExceptions)
@@ -69,14 +69,21 @@ enum CodexScripts {
             stop_ours "$(cat "$record.pid" 2>/dev/null)"
             drop_records
 
+            [ -d "$flow" ] || flow=
+            if [ -n "$flow" ]; then export \(CodexVariables.flow)="$flow"; else unset \(CodexVariables.flow); fi
+            place=${PWD##*/}-$(printf '%s' "$PWD" | cksum | cut -d ' ' -f 1)
+            export \(CodexVariables.plans)="${here}plans/$place"
+            (umask 077 && mkdir -p "$\(CodexVariables.plans)")
+
             \(trust)
 
-            "$program" "${hooks[@]}" -c "hooks.state={$trusted}" "${others[@]}" "${own[@]}" \\
+            "$program" "${hooks[@]}" -c "hooks.state={$trusted}" "${others[@]}" "${roles[@]}" "${added[@]}" "${own[@]}" \\
               app-server --listen "unix://$socket" </dev/null >/dev/null 2>"$record.log" &
             server=$!
             echo "$server" >"$record.pid"
             printf '%s' "$program" >"$record.program"
-            if [ -n "$skills" ]; then printf '%s\\n' "$skills" >"$record.skills"; fi
+            printf '%s' "$count" >"$record.hooks"
+            if [ -d "$flow/skills" ]; then printf '%s\\n' "$flow/skills" >"$record.skills"; fi
             # Once this tab is gone, the next one of the pane may already have its own records there.
             is_current() { [ "$(cat "$record.pid" 2>/dev/null)" = "$server" ]; }
             tab=$$
@@ -122,45 +129,132 @@ enum CodexScripts {
             """
     }
 
-    /// Sets `trusted` to the hashes of Drakkar's hooks as this Codex tells them.
+    /// Sets `hooks`, `roles` and `added` to options of the server, `trusted` to the hashes of the hooks as this Codex tells
+    /// them and `count` to their number; what Codex does not take of the flow goes to the record `refused`.
+    ///
+    /// An event, a key or a kind of hook Codex does not know keeps its server from starting, and only Codex knows which: a
+    /// flow it refuses is left without its hooks, and each is asked about by itself, so its page says which.
     private static var trust: String {
-        let hello =
-            #"{"id":1,"method":"initialize","params":{"clientInfo":{"name":"drakkar","version":"0"},"#
-            + #""capabilities":{"experimentalApi":true}}}"#
-        let ask = #"{"id":2,"method":"hooks/list","params":{"cwds":["/"]}}"#
-        return """
-            ask_trust() {
+        let request = { (id: Int, method: String, parameters: String) in
+            #"{"id":\#(id),"method":"\#(method)","params":\#(parameters)}"#
+        }
+        let hello = request(
+            1,
+            "initialize",
+            #"{"clientInfo":{"name":"drakkar","version":"0"},"capabilities":{"experimentalApi":true}}"#
+        )
+        let subagents = FlowPlace.folder(of: .subagent, for: .codex)
+        return #"""
+            tab_key=$(printf '\t')
+            # A string of JSON and of TOML.
+            quote() { printf '"%s"' "$(printf '%s' "$1" | sed 's/[\\"]/\\&/g')"; }
+            # Codex takes one list per event: the hooks of the rows $1 go after Drakkar's.
+            take_hooks() {
+              hooks=()
+              while IFS= read -r option; do hooks+=(-c "$option"); done < <(
+                printf '%s\n' "$own_hooks" "$1" | awk -F '\t' '
+                  NF < 2 { next }
+                  $2 ~ /^=/ { alone[$1] = substr($2, 2) }
+                  $1 in groups { groups[$1] = groups[$1] "," $2; next }
+                  { events[++n] = $1; groups[$1] = $2 }
+                  END {
+                    for (i = 1; i <= n; i++) {
+                      event = events[i]
+                      printf "hooks.%s=%s\n", event, (event in alone) ? alone[event] : "[" groups[event] "]"
+                    }
+                  }'
+              )
+            }
+            # Asks a server with `hooks` and the options given; `told` is what it answers, `said` its last words.
+            ask() {
+              told= said=
               asking=$(mktemp -d "${here}ask.XXXXXX") && mkfifo "$asking/in" || return 1
-              "$program" "${hooks[@]}" app-server <"$asking/in" >"$asking/out" 2>/dev/null &
+              "$program" "${hooks[@]}" "$@" app-server <"$asking/in" >"$asking/out" 2>"$asking/err" &
               asked=$!
               # Open both ways, so a Codex that ended at once neither blocks nor kills this script.
               exec 4<>"$asking/in"
-              printf '%s\\n' '\(hello)' '{"method":"initialized"}' '\(ask)' >&4
-              for _ in $(seq 200); do
-                grep -q '"id":2[,}]' "$asking/out" || ! kill -0 "$asked" 2>/dev/null && break
-                sleep 0.05
+              printf '%s\n' '\#(hello)' '{"method":"initialized"}' \
+                '\#(request(2, "hooks/list", #"{"cwds":["/"]}"#))' \
+                "{\"id\":3,\"method\":\"config/read\",\"params\":{\"cwd\":$(quote "$PWD")}}" \
+                '\#(request(4, "experimentalFeature/list", "{}"))' >&4
+              for _ in $(seq 400); do
+                [ "$(grep -cE '"id":[234][,}]' "$asking/out")" -ge 3 ] || ! kill -0 "$asked" 2>/dev/null && break
+                sleep 0.025
               done
               exec 4>&-
               kill "$asked" 2>/dev/null
               wait "$asked" 2>/dev/null
-              grep '"id":2[,}]' "$asking/out" | grep -oE '"(key|currentHash)":"[^"]*"' | awk -F'"' '
-                $2 == "key" { key = index($4, "/<session-flags>/") == 1 ? $4 : "" }
-                $2 == "currentHash" && key != "" {
-                  printf "%s\\"%s\\"={trusted_hash=\\"%s\\"}", (count++ ? "," : ""), key, $4
-                }
-                END { exit count != \(CodexServerOptions.events.count) }'
-              found=$?
+              told=$(cat "$asking/out") said=$(cat "$asking/err")
               rm -rf "$asking"
-              return $found
             }
-            asked_of="$("$program" --version </dev/null 2>/dev/null) $(printf '%s ' "${hooks[@]}" | cksum)"
-            trusted=
-            if [ -r "${here}trust" ]; then { IFS= read -r known; IFS= read -r trusted; } <"${here}trust"; fi
-            if [ "$known" != "$asked_of" ] || [ -z "$trusted" ]; then
-              if trusted=$(ask_trust); then
-                (umask 077 && printf '%s\\n' "$asked_of" "$trusted" >"${here}trust.$$" && mv -f "${here}trust.$$" "${here}trust")
+            answer() { printf '%s\n' "$told" | grep -E "\"id\":$1[,}]" | grep '"result":'; }
+            # Whether the server took Drakkar's hooks and all of the rows $1.
+            takes() {
+              wanted=$(printf '%s\n' "$1" | awk -F '\t' -v own=\#(CodexServerOptions.events.count) '{ own += $4 } END { print own }')
+              count=$(answer 2 | grep -oE '"key":"/<session-flags>/' | grep -c .)
+              [ "$count" -ge "$wanted" ]
+            }
+            refuse() { printf '\036%s\n%s\n' "$1" "$2" >>"$record.refused"; }
+            why() { if [ -n "$(answer 2)" ]; then answer 2; else printf '%s\n' "$said"; fi; }
+
+            rows= roles=() added=() trusted=
+            if [ -n "$flow" ]; then
+              rows=$(cat "$flow/\#(CodexFlowHook.listName)" 2>/dev/null)
+              for role in "$flow"/\#(FlowPlace.Kind.subagent.folder)/*.toml; do
+                [ -f "$role" ] || continue
+                role_name=${role##*/}
+                roles+=(-c "agents.${role_name%.toml}={config_file=$(quote "$role")}")
+              done
+            fi
+            take_hooks "$rows"
+            ask "${roles[@]}"
+            if ! takes "$rows" && [ -n "$rows" ]; then
+              whole=$(why)
+              take_hooks ''
+              ask "${roles[@]}"
+              if takes ''; then
+                all_told=$told
+                while IFS= read -r line <&3; do
+                  these=$(printf '%s\n' "$rows" | grep -F "$tab_key$line$tab_key")
+                  take_hooks "$these"
+                  ask
+                  takes "$these" || refuse "$line" "$(why)"
+                done 3< <(printf '%s\n' "$rows" | cut -f 3 | sort -u)
+                [ -s "$record.refused" ] || refuse '' "$whole"
+                take_hooks ''
+                told=$all_told
+                takes ''
               fi
             fi
-            """
+            trusted=$(answer 2 | grep -oE '"(key|currentHash)":"[^"]*"' | awk -F'"' '
+              $2 == "key" { key = index($4, "/<session-flags>/") == 1 ? $4 : "" }
+              $2 == "currentHash" && key != "" {
+                printf "%s\"%s\"={trusted_hash=\"%s\"}", (n++ ? "," : ""), key, $4
+              }')
+            for role in "${roles[@]}"; do
+              [ "$role" != -c ] || continue
+              role_name=${role#agents.}
+              role_name=${role_name%%=*}
+              skipped=$(printf '%s\n' "$told" | grep '"method":"configWarning"' | grep -F "/$role_name.toml" | head -n 1)
+              [ -z "$skipped" ] || refuse "\#(subagents)/$role_name.toml" "$skipped"
+            done
+            # A list of the user's own is replaced, not added to.
+            case "${own[*]}" in
+              *writable_roots*) ;;
+              *)
+                if [ -n "$(answer 3)" ]; then
+                  roots=$(answer 3 | grep -oE '"writable_roots":\[("([^"\\]|\\.)*",?)*\]' | head -n 1)
+                  roots=${roots#*:[}
+                  roots=${roots%]}
+                  added+=(-c "sandbox_workspace_write.writable_roots=[$roots${roots:+,}$(quote "$\#(CodexVariables.plans)")]")
+                fi
+                ;;
+            esac
+            # An option Codex does not know would keep it from starting.
+            if answer 4 | grep -q '"name":"\#(questionWindow)"'; then added+=(-c features.\#(questionWindow)=true); fi
+            """#
     }
+
+    /// Lets Codex ask in its own window outside of its plan mode, in the version that has it.
+    private static let questionWindow = "default_mode_request_user_input"
 }

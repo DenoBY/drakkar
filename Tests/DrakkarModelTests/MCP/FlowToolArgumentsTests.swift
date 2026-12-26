@@ -99,7 +99,8 @@ struct FlowToolArgumentsTests {
         arguments: [
             "../rules/a.md", "/etc/passwd", "rules/../../a.md", "claude/hooks/gate/../../../x",
             "claude/hooks/gate/.env",
-            "claude/commands/a.md", "codex/hooks/a/hook.json", "hooks/a/hook.json", "flow.json", "README.md",
+            "claude/commands/a.md", "codex/agents/a.md", "other/hooks/a/hook.json", "hooks/a/hook.json", "flow.json",
+            "README.md",
         ]
     )
     func badPath(path: String) {

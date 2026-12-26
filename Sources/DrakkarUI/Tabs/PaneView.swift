@@ -73,7 +73,9 @@ package final class PaneView: Surface {
     ]
     private let setupStrip = SetupStrip()
     /// What the running agent works without: one strip of each kind, at most one shown, over a live terminal.
-    private let cautionStrips: [ExitStrip.Kind: ExitStrip] = [.hooksRefused: ExitStrip(.hooksRefused)]
+    private let cautionStrips: [ExitStrip.Kind: ExitStrip] = [
+        .hooksRefused: ExitStrip(.hooksRefused), .flowRefused: ExitStrip(.flowRefused),
+    ]
     private var unreadyMessage: (shown: UnreadyShown, view: EmptyStateView)?
 
     private struct UnreadyShown: Equatable {
@@ -601,7 +603,10 @@ extension PaneView {
         let caution = pane.exit == nil && pane.launch.failure == nil && !pane.isInShell ? pane.launch.caution : nil
         for (kind, strip) in cautionStrips { strip.isHidden = caution.map(ExitStrip.Kind.init) != kind }
         guard let caution else { return }
-        cautionStrips[ExitStrip.Kind(caution)]?.show(.caution(caution, of: pane.kind))
+        let shown = ExitStrip.Shown.caution(caution, of: pane.kind)
+        let strip = cautionStrips[ExitStrip.Kind(caution)]
+        strip?.show(shown)
+        strip?.toolTip = shown.note
     }
 
     /// Set up… of a server whose agent's program is missing: its setup, at the install; Retry otherwise.

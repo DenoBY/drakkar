@@ -8,7 +8,8 @@
 # With FAKE_CODEX_REFUSES_HOOKS set no hook is trusted, whatever hashes it gets.
 #
 # `[-c k=v]... app-server` speaks JSON-RPC on stdin and stdout, one message a line, until stdin ends:
-# `initialize`, `hooks/list` with codex's own hashes, and the other requests below.
+# `initialize`, `hooks/list` with codex's own hashes, `config/read`, `experimentalFeature/list`, and the other requests
+# below.
 #
 # Conversations with a prompt are kept in `sessions/` of CODEX_HOME, else `$HOME/.codex`, never in the user's own
 # folder: `rollout-<time>-<id>.jsonl`, each line the whole thread as thread/read tells it, the last one counts.
@@ -18,7 +19,8 @@
 # thread/loaded/list, thread/read, skills/extraRoots/set, hooks/list, account/rateLimits/read. An unknown method
 # gets error -32601. Every client that sent `initialize` sees thread/started, thread/status/changed and the
 # approval requests. Hooks come as `-c hooks.<Event>=[...]` and run only with their hash in `-c hooks.state={...}`;
-# an unknown event or key is refused at the start, as codex does.
+# an unknown event, key or type is refused at the start, as codex does. A file of `-c agents.<name>={config_file=...}`
+# that is missing or has an unknown field is told by configWarning and left out.
 #
 # `[resume <id>|fork <id>] [prompt] --remote unix://<path>` is the window. It prints `Fake codex`, the thread id and
 # the prompt `› `. Any id can be resumed. When the server goes away it prints `Connection lost.` and stays until

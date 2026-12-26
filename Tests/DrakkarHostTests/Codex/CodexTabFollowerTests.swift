@@ -131,6 +131,30 @@ struct CodexTabFollowerTests {
         #expect(tab.answer(to: .hooks, #"{"data":[{"hooks":[\#(trusted.joined(separator: ","))]}]}"#).cautions == [nil])
     }
 
+    @Test("Lines of the flow Codex did not take are told as the tab connects, and a hook among them is a caution")
+    func refusedFlow() {
+        let hook = FlowRefusal(line: "codex/hooks/gate", answer: "unknown configuration field")
+        let role = FlowRefusal(line: "codex/agents/r.toml", answer: "malformed")
+        let trusted = (0..<12).map { #"{"key":"/<session-flags>/x:\#($0):0","trustStatus":"trusted"}"# }
+        let answer = { (count: Int) in #"{"data":[{"hooks":[\#(trusted.prefix(count).joined(separator: ","))]}]}"# }
+        for (refusals, caution) in [
+            ([hook, role], AgentCaution.flowRefused(hook.answer)), ([role], nil), ([], nil),
+        ] {
+            var tab = Tab(showing: Self.session)
+            let steps = tab.connect(CodexTabFollower.Tab(processID: 1, hooks: 11, refusals: refusals))
+            guard case .tell(.notice(.flowRefusals(_, let told)))? = steps.first else {
+                Issue.record("Nothing told of the flow")
+                return
+            }
+            #expect(told == refusals)
+            #expect(tab.answer(to: .hooks, answer(11)).cautions == [caution])
+        }
+        var tab = Tab(showing: Self.session)
+        _ = tab.connect(CodexTabFollower.Tab(processID: 1, hooks: 12))
+        #expect(tab.answer(to: .hooks, answer(11)).cautions == [.hooksRefused])
+        #expect(tab.answer(to: .hooks, answer(12)).cautions == [nil])
+    }
+
     // MARK: - Messages
 
     private static func thread(
@@ -171,6 +195,8 @@ struct CodexTabFollowerTests {
         func hook(_ sample: String) throws {
             told.note(try CodexHookEvent(json: Data(sample.utf8), agentID: "pane-1"))
         }
+
+        mutating func connect(_ tab: CodexTabFollower.Tab) -> [CodexTabFollower.Step] { follower.connect(to: tab) }
 
         mutating func notify(_ method: String, _ json: String) -> [CodexTabFollower.Step] {
             follower.take(notification: method, Self.value(json), at: now)

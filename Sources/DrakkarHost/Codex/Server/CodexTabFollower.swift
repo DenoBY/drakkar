@@ -55,9 +55,17 @@ struct CodexTabFollower {
         case tell(AgentLiveNews)
     }
 
+    struct Tab: Sendable {
+        var processID: Int32
+        var skills: [String] = []
+        /// How many hooks Codex was given, Drakkar's among them.
+        var hooks = 0
+        var refusals: [FlowRefusal] = []
+    }
+
     private let pane: String
     private let told: CodexTold
-    private var processID: Int32 = 0
+    private var tab = Tab(processID: 0)
     private var session: Thread?
     private var usage = AgentUsage()
     private var waitingSubagents: Set<String> = []
@@ -69,10 +77,11 @@ struct CodexTabFollower {
         self.told = told
     }
 
-    mutating func connect(to processID: Int32, skills: [String]) -> [Step] {
-        self.processID = processID
-        let setup: [CodexRequest] = skills.isEmpty ? [] : [.skills(skills)]
-        return (setup + [.hooks, .loadedThreads, .limits]).map(Step.ask)
+    mutating func connect(to tab: Tab) -> [Step] {
+        self.tab = tab
+        let setup: [CodexRequest] = tab.skills.isEmpty ? [] : [.skills(tab.skills)]
+        return [.tell(.notice(.flowRefusals(agentID: pane, tab.refusals)))]
+            + (setup + [.hooks, .loadedThreads, .limits]).map(Step.ask)
     }
 
     // MARK: - What the server tells
@@ -101,8 +110,8 @@ struct CodexTabFollower {
         case .initialize, .skills:
             return []
         case .hooks:
-            let caution = Self.acceptsHooks(answer) ? nil : AgentCaution.hooksRefused
-            return [.tell(.notice(.caution(agentID: pane, caution)))]
+            let refused = tab.refusals.first(where: \.isOfHooks).map { AgentCaution.flowRefused($0.answer) }
+            return [.tell(.notice(.caution(agentID: pane, trustsHooks(answer) ? refused : .hooksRefused)))]
         case .loadedThreads:
             return (answer?["data"]?.arrayValue ?? []).compactMap(\.stringValue).map { .ask(.thread($0)) }
         case .thread:
@@ -192,14 +201,14 @@ struct CodexTabFollower {
 
     // MARK: - Hooks
 
-    /// Whether every hook of Drakkar's runs: Codex skips one it does not trust, and the tab would show no status.
-    private static func acceptsHooks(_ answer: JSONValue?) -> Bool {
+    /// Whether every hook the tab gave runs: Codex skips one it does not trust, and the tab would show no status.
+    private func trustsHooks(_ answer: JSONValue?) -> Bool {
         let hooks = (answer?["data"]?.arrayValue ?? []).flatMap { $0["hooks"]?.arrayValue ?? [] }
         let trusted = hooks.filter {
             $0["key"]?.stringValue?.hasPrefix("/<session-flags>/") == true
                 && $0["trustStatus"]?.stringValue == "trusted"
         }
-        return trusted.count >= CodexServerOptions.events.count
+        return trusted.count >= max(CodexServerOptions.events.count, tab.hooks)
     }
 
     // MARK: - Model and limits
@@ -249,7 +258,7 @@ struct CodexTabFollower {
 
     private func presence(_ status: AgentPresence.Status, at now: Date) -> Step? {
         session.map {
-            .tell(.running([AgentPresence(pid: processID, sessionID: $0.id, status: status, statusUpdatedAt: now)]))
+            .tell(.running([AgentPresence(pid: tab.processID, sessionID: $0.id, status: status, statusUpdatedAt: now)]))
         }
     }
 }

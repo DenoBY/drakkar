@@ -19,6 +19,7 @@ package struct CodexAgent: AgentDefinition {
             neverCarried: [
                 "auth.json", ".credentials.json", "sessions", "archived_sessions", "history.jsonl",
                 "session_index.jsonl", "log", "worktrees", "packages", "cache", "tmp", ".tmp", "shell_snapshots",
+                "*.sqlite", "*.sqlite-shm", "*.sqlite-wal",
             ].map { ".codex/\($0)" }
         ),
         worktrees: AgentWorktreeConvention(
@@ -57,7 +58,7 @@ package struct CodexAgent: AgentDefinition {
     package var takesTypedText: Bool { false }
     package var minimumVersion: AgentVersion? { AgentVersion("0.180.0") }
     package var updateCommand: String { "codex update" }
-    package var abilities: Set<AgentAbility> { [] }
+    package var abilities: Set<AgentAbility> { [.flows] }
     package var instructionFiles: String { "AGENTS.md and skills" }
     package var profile: AgentProfile { Self.profile }
     package var flowDialect: (any FlowDialect)? { CodexFlowDialect() }
@@ -118,9 +119,9 @@ package struct CodexAgent: AgentDefinition {
             }
         let prompt = request.session.prompt.map { ["--", $0] } ?? []
         let socket = files.sockets.path(forPane: request.agentID)
-        let skills = request.profile == .regular ? request.flowFolders.map(CodexFlowDialect.skillsFolder(in:)) : []
+        let flow = request.profile == .regular ? request.flowFolders.first.map(PathKey.plain) : nil
         return AgentCommand(
-            arguments: [socket, skills.joined(separator: "\n")] + server + ["--"] + session + prompt,
+            arguments: [socket, flow ?? ""] + server + ["--"] + session + prompt,
             environment: [
                 DrakkarEnvironment.agentID: request.agentID,
                 DrakkarEnvironment.token: request.token,
@@ -135,6 +136,11 @@ package enum CodexVariables {
     /// Codex sets it for the commands it runs.
     package static let insideCodex = "CODEX_THREAD_ID"
     package static let flowPlugins = "DRAKKAR_CODEX_FLOWS"
+    /// The folder built of the tab's flow (``CodexFlowDialect``), as the commands of its hooks name it.
+    package static let flow = "DRAKKAR_FLOW"
+    /// A folder of the tab's working folder that the sandbox lets Codex write to, for the plans of a flow and its marks:
+    /// `.git` is closed to it.
+    package static let plans = "DRAKKAR_PLANS"
     static let ofSessions: Set<String> = [
         insideCodex, "CODEX_SESSION_ID", "CODEX_TOOL_CALL_ID", "CODEX_SNAPSHOT_SOURCE",
     ]

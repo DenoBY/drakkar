@@ -41,10 +41,10 @@ struct CodexAgentTests {
         #expect(!command.arguments.contains { $0.contains("t0k") })
     }
 
-    @Test("A tab gets the skills of its flow, a clean start none")
-    func skills() throws {
-        let regular = try CodexAgent().command(for: request(.new(), .regular, flows: ["/flows/one/", "/flows/two"]))
-        #expect(regular.arguments[1] == "/flows/one/skills\n/flows/two/skills")
+    @Test("A tab gets the folder of its flow, a clean start none")
+    func flow() throws {
+        let regular = try CodexAgent().command(for: request(.new(), .regular, flows: ["/flows/one/"]))
+        #expect(regular.arguments[1] == "/flows/one")
         let clean = try CodexAgent().command(
             for: request(.new(), .clean(permissionMode: .manual), flows: ["/flows/one"])
         )
@@ -54,8 +54,10 @@ struct CodexAgentTests {
     @Test("Codex is offered in tabs of this Mac, and nowhere it does not work yet")
     func offered() {
         #expect(AgentKind.offered.contains(.codex))
-        for ability in AgentAbility.allCases { #expect(AgentKind.offered(for: ability) == [.claude]) }
-        #expect(!AgentDefinitions.known.flowAgents.contains(.codex))
+        for ability in AgentAbility.allCases where ability != .flows {
+            #expect(AgentKind.offered(for: ability) == [.claude])
+        }
+        #expect(AgentDefinitions.known.flowAgents == [.claude, .codex])
         #expect(AgentDefinitions.known.packedAgents.contains(.codex))
     }
 

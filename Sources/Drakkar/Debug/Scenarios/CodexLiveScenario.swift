@@ -21,12 +21,8 @@ enum CodexLiveScenario {
         timeLimit: .seconds(400)
     ) { s in
         let repo = try await s.prepare("Make kiwi, and let its tabs run the user's Codex") {
-            let repo = try await s.disk.makeGitRepository("kiwi")
-            let program = try program(in: s.root.url).path(percentEncoded: false)
-            var settings = s.app.store.settings
-            settings.agentPaths[.codex] = program
-            await s.app.store.appSettings.save(settings)
-            return repo
+            try await useProgramOfUser(s)
+            return try await s.disk.makeGitRepository("kiwi")
         }
         let window = try await s.openProject(repo)
         let project = try s.ui.project(at: repo)
@@ -102,7 +98,13 @@ enum CodexLiveScenario {
         await s.shot("live-resumed", of: window)
     }
 
-    private static func write(
+    static func useProgramOfUser(_ s: ScenarioContext) async throws {
+        var settings = s.app.store.settings
+        settings.agentPaths[.codex] = try program(in: s.root.url).path(percentEncoded: false)
+        await s.app.store.appSettings.save(settings)
+    }
+
+    static func write(
         _ prompt: String,
         until status: AgentStatus,
         in codex: PaneModel,
