@@ -30,7 +30,7 @@ enum ScratchScenario {
             "Sources/DrakkarState/Scratch/",
             "Sources/DrakkarUI/Scratch/",
             "Sources/DrakkarUI/Tabs/TerminalPool.swift",
-            "Sources/DrakkarUI/Tabs/AgentNotFound.swift",
+            "Sources/DrakkarUI/Tabs/AgentUnreadyMessage.swift",
             "Sources/DrakkarUI/Tabs/ExitStrip.swift",
             "Sources/DrakkarUI/Sidebar/ModeRail.swift",
             "Sources/DrakkarUI/Window/WindowCoordinator.swift",

@@ -18,6 +18,8 @@ enum AgentUnreadyScenario {
             "Sources/DrakkarState/Agents/AgentRemedy.swift",
             "Sources/DrakkarUI/Tabs/AgentUnreadyMessage.swift",
             "Sources/DrakkarUI/Tabs/ExitStrip.swift",
+            "Sources/DrakkarUI/Tabs/NewAgentTabButton.swift",
+            "Sources/DrakkarUI/Components/FooterSplitButton.swift",
             "Sources/DrakkarUI/Sidebar/SidebarLimitsView.swift",
         ),
         summary:
@@ -59,6 +61,11 @@ enum AgentUnreadyScenario {
         }
         await s.shot("update-tab", of: window)
         try await show(codex, in: project, s: s)
+        try await s.step("Look at Codex's tab: it asks to sign in") {
+        } expect: {
+            _ = try s.ui.label("Codex isn't signed in", in: window)
+            _ = try s.ui.button("Sign in…", in: window)
+        }
         await s.shot("signed-out", of: window)
         try await s.step("Click Sign in…: codex login runs in a new tab, then Codex starts", within: .seconds(30)) {
             try s.user.press(try s.ui.button("Sign in…", in: window))

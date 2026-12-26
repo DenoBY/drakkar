@@ -17,6 +17,7 @@ enum CodexTabScenario {
             "Sources/DrakkarServices/Codex/",
             "Sources/Drakkar/Codex/",
             "Sources/DrakkarHost/Agents/EngineTurns.swift",
+            "Sources/DrakkarState/Agents/ProjectStore+AgentText.swift",
             "Scripts/fake-codex.sh",
             "Scripts/fake-codex.py",
         ),
