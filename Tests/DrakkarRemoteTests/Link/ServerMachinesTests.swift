@@ -90,7 +90,7 @@ struct ServerMachinesTests {
             pickKeyFile: { nil },
             mac: {
                 await gate?.wait()
-                return MacSide(claudeVersion: nil, instructions: { [] }, settings: { nil })
+                return MacSide(agents: [:])
             },
             show: { form in
                 let card = FakeCard(form)
@@ -102,7 +102,7 @@ struct ServerMachinesTests {
             tellBellRow: { _ in nil },
             withdrawBellRow: { _ in },
             activities: nil,
-            macClaudeVersion: { nil },
+            macAgentVersions: { [:] },
             placedOrigins: { _ in [] }
         )
         kit.awayGathering = .milliseconds(20)
@@ -140,13 +140,13 @@ struct ServerMachinesTests {
     @Test func aSavedServerConnectsAndShowsItsHealth() async throws {
         try await host.answer("notices.list", with: Self.page(events: 0, waiting: 0, complete: true))
         var saved = SavedServer(name: "dev-1", address: "me@dev-1", setupFinished: true)
-        saved.signInMethod = "account"
+        saved[.claude]?.signInMethod = .account
         let list = MemoryList(MachineList(client: "mac-1", servers: [saved]))
         let (machines, store) = machines(list)
         store.start()
         #expect(await eventually { machines.model.servers.first?.health == .online })
         #expect(store.server(named: "dev-1")?.hostId == "server-1")
-        #expect(machines.model.details["dev-1"]?.signIn?.method == .account)
+        #expect(machines.model.details["dev-1"]?.agents[.claude]?.signIn?.method == .account)
         #expect(seen.notified.isEmpty)
         await store.stop()
         #expect(await list.list.servers.first?.hostId == "server-1")
@@ -177,7 +177,7 @@ struct ServerMachinesTests {
     @Test func aTroubleTheWindowsFeedBringsShowsAtOnceAndGoesWhenDismissed() async throws {
         try await host.answer("notices.list", with: Self.page(events: 0, waiting: 0, complete: true))
         var saved = SavedServer(name: "dev-1", address: "me@dev-1", setupFinished: true)
-        saved.signInMethod = "account"
+        saved[.claude]?.signInMethod = .account
         let (machines, store) = machines(MemoryList(MachineList(client: "mac-1", servers: [saved])))
         store.start()
         #expect(await eventually { machines.model.servers.first?.health == .online })
@@ -235,13 +235,12 @@ struct ServerMachinesTests {
         // The next launch does not reach it: its page shows what it told last.
         let password = AskpassPrompt(kind: .password, text: "me@dev-1's password: ")
         var saved = SavedServer(name: "dev-1", address: "me@dev-1", setupFinished: true)
-        saved.signInMethod = "account"
+        saved[.claude]?.signInMethod = .account
         saved.known = ServerFacts(
             system: "Ubuntu 24.04.5 LTS",
             architecture: "x86_64",
             hostBuild: "0.1.0 (1842)",
-            agentVersion: "2.1.96",
-            account: "me@example.com",
+            agents: [.claude: ServerAgentFacts(version: "2.1.96", account: "me@example.com")],
             hasGitKey: true,
             commits: "Novak.J · deno@example.com"
         )
@@ -254,8 +253,8 @@ struct ServerMachinesTests {
         let detail = try #require(later.model.details["dev-1"])
         #expect(detail.system == "Ubuntu 24.04.5 LTS" && detail.architecture == "x86_64")
         #expect(detail.hostVersion == "0.1.0 (1842)")
-        #expect(detail.claude?.version == "2.1.96")
-        #expect(detail.signIn?.account == "me@example.com")
+        #expect(detail.agents[.claude]?.version == "2.1.96")
+        #expect(detail.agents[.claude]?.signIn?.account == "me@example.com")
         #expect(detail.git?.hasKey == true)
         #expect(detail.commits == "Novak.J · deno@example.com")
         await laterStore.stop()
@@ -409,7 +408,7 @@ struct ServerMachinesTests {
             )
         )
         var saved = SavedServer(name: "dev-1", address: "me@dev-1", setupFinished: true)
-        saved.signInMethod = "account"
+        saved[.claude]?.signInMethod = .account
         let (machines, store) = machines(MemoryList(MachineList(client: "mac-1", servers: [saved])), gate: gate)
         store.start()
         #expect(await eventually { reached(machines) })
@@ -464,7 +463,7 @@ struct ServerMachinesTests {
         let (machines, store) = try await onlineServer()
         let links: [(MachineAction, SetupTask)] = [
             (.showKey("dev-1"), .gitAccess),
-            (.signIn("dev-1"), .signIn),
+            (.signIn("dev-1", .claude), .signIn(.claude)),
             (.changeCommitIdentity("dev-1"), .commits),
             (.addProject("dev-1"), .addProject),
             (.fixSandbox("dev-1"), .fix(.sandbox)),
@@ -743,8 +742,8 @@ struct ServerMachinesTests {
     @Test func quittingWithTheSetupOpenStopsTheSignInWaitingForItsCode() async throws {
         try await host.answer("agentSetup.auth.login", with: StreamedAnswer(streamId: 41))
         let (machines, store) = try await onlineServer()
-        machines.perform(.signIn("dev-1"))
-        #expect(await eventually { machines.setup?.model.task == .signIn })
+        machines.perform(.signIn("dev-1", .claude))
+        #expect(await eventually { machines.setup?.model.task == .signIn(.claude) })
         #expect(await eventually { await !host.params(of: "agentSetup.auth.login").isEmpty })
         let login = try #require(await host.params(of: "agentSetup.auth.login").first ?? nil)
         let id = try #require(login.objectValue?["authLogin"]?.objectValue?["id"])
@@ -793,9 +792,9 @@ struct ServerMachinesTests {
         machines.perform(.continueSetup("dev-4"))
         #expect(await eventually { machines.setup != nil })
         // Done with the setup: the sign-in step kept the consents and the setup counts as finished.
-        machines.setup?.setter.keepSync(instructions: false, connections: true)
+        machines.setup?.setter.keepSync(of: .claude, instructions: false, connections: true)
         #expect(store.servers.first?.setupFinished == true)
-        #expect(store.servers.first?.syncInstructions == false)
+        #expect(store.servers.first?[.claude]?.syncsInstructions == false)
         machines.perform(.remove("dev-4", RemoveMachineChoice()))
         #expect(await eventually { store.servers.isEmpty })
         #expect(machines.setup == nil)

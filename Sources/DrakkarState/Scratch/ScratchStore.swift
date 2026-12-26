@@ -23,7 +23,7 @@ package struct ScratchHistoryRow: Identifiable, Sendable, Hashable {
 
 @MainActor
 package protocol ScratchSignIns: AnyObject {
-    func isSignInExpired(on host: HostID) -> Bool
+    func isSignInExpired(of agent: AgentKind, on host: HostID) -> Bool
 }
 
 /// What the Scratch window answers about itself: the UI's controller of it, or a scenario's stand-in.

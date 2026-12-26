@@ -81,7 +81,7 @@ struct ExitStripShownTests {
         )
         marks.places[.branch("/srv/primrose")] = "HardBox"
         marks.links["HardBox"] = .reconnecting
-        let link = marks.link(ofCopy: "/srv/primrose", place: "/srv/primrose", onServer: true)
+        let link = marks.link(ofCopy: "/srv/primrose", place: "/srv/primrose", onServer: true, running: .claude)
         let look = try #require(PaneLinkLook(link, on: "HardBox", kind: .claude))
         #expect(look.strip == .linkQuiet)
         #expect(look.shown.title == "Reconnecting to HardBox…")
@@ -93,12 +93,13 @@ struct ExitStripShownTests {
 
     @Test("Only a link the user acts on puts its word in the header; Claude's sign-in is no shell's business")
     func headerWord() {
-        #expect(PaneLinkLook(.signInExpired, on: "dev-1", kind: .claude)?.headerWord == "sign-in expired")
+        #expect(PaneLinkLook(.signInExpired([.claude]), on: "dev-1", kind: .claude)?.headerWord == "sign-in expired")
         #expect(PaneLinkLook(.lost(at: "03:12"), on: "dev-1", kind: .claude)?.headerWord == "lost")
         #expect(PaneLinkLook(.lost(at: "03:12"), on: "dev-1", kind: .claude)?.strip == .linkLost)
         #expect(PaneLinkLook(.detached(since: "21:40"), on: "dev-1", kind: .claude)?.headerWord == nil)
         #expect(PaneLinkLook(.updating, on: "dev-1", kind: .claude)?.headerWord == nil)
-        #expect(PaneLinkLook(.signInExpired, on: "dev-1", kind: .shell) == nil)
+        #expect(PaneLinkLook(.signInExpired([.claude]), on: "dev-1", kind: .shell) == nil)
+        #expect(PaneLinkLook(.signInExpired([.codex]), on: "dev-1", kind: .claude) == nil)
         #expect(PaneLinkLook(nil, on: "dev-1", kind: .claude) == nil)
     }
 
@@ -137,7 +138,7 @@ struct ExitStripShownTests {
                     .flowRefused("Error: unknown configuration field `hooks.Notification` for -c/--config."),
                     of: .codex
                 )
-            case .linkSignIn, .linkQuiet: .link(.signInExpired, on: "dev-1")
+            case .linkSignIn, .linkQuiet: .link(.signInExpired([.claude]), on: "dev-1")
             case .serverStartFailed: .startFailed(at: date, because: "dev-1: No space left on device.")
             case .serverSetUp: .startFailed(at: date, because: "Claude Code isn't installed on dev-1.")
             }

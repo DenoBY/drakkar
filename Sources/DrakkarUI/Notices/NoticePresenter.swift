@@ -360,14 +360,16 @@ package final class NoticePresenter {
         case .moved, .restarted:
             face = NoticeFace(mark: .dot(news.isMoved ? .done : .error), words)
             actions = goToTab(of: notice, inHistory: inHistory, title: "Show")
-        case .signInExpired(let machine, _):
+        case .signInExpired(let agent, let machine, _):
             face = NoticeFace(mark: .dot(.error), words)
-            actions = [open("Sign in…", of: notice) { [weak self] in self?.perform(.signIn(machine), on: machine) }]
+            actions = [
+                open("Sign in…", of: notice) { [weak self] in self?.perform(.signIn(machine, agent), on: machine) }
+            ]
         case .attention(let concern):
             face = NoticeFace(mark: .dot(.waiting), words)
             let request: MachineAction? =
                 switch concern.fix {
-                case .signIn: .signIn(concern.machine)
+                case .signIn(let agent): .signIn(concern.machine, agent)
                 case .gitAccess: .showKey(concern.machine)
                 case .settings: nil
                 }

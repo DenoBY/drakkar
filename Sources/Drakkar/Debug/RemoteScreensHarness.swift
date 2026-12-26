@@ -98,13 +98,13 @@ final class RemoteScreensHarness {
         switch state {
         case "remote-bell": dev1.health = .attention(.noGitAccess)
         case "remote-offline", "remote-offline-menu", "remote-inbox-offline": dev1.health = .offline(since: "14:20")
-        case "remote-signin": dev1.health = .failed(.signInExpired)
+        case "remote-signin": dev1.health = .failed(.signInExpired([.claude]))
         case "remote-updating": dev1.health = .updating
         case "remote-reconnecting", "remote-notes-waiting": dev1.health = .connecting
         default: break
         }
         var dev3 = MachinesHarnessFixture.dev3
-        dev3.health = .attention(.signInExpiring(days: 3, method: .token))
+        dev3.health = .attention(.signInExpiring(.claude, days: 3, method: .token))
         return [dev1, MachinesHarnessFixture.home, MachinesHarnessFixture.dev2, dev3]
     }
 
@@ -182,7 +182,7 @@ final class RemoteScreensHarness {
             case "remote-reconnecting", "remote-notes-waiting": .reconnecting
             case "remote-offline", "remote-offline-menu": .detached(since: "14:20")
             case "remote-lost": .lost(at: "03:12")
-            case "remote-signin": .signInExpired
+            case "remote-signin": .signInExpired([.claude])
             case "remote-updating": .updating
             default: nil
             }
@@ -229,7 +229,7 @@ final class RemoteScreensHarness {
         var dev1 = MachineDetail()
         dev1.git = GitFacts(refused: ["github.com"])
         var dev3 = MachineDetail()
-        dev3.signIn = SignInFacts(method: .token, until: "11 Nov")
+        dev3.agents[.claude] = MachineAgentFacts(signIn: SignInFacts(method: .token, until: "11 Nov"))
         marks.machines.details["dev-1"] = dev1
         marks.machines.details["dev-3"] = dev3
         bell.noteRows()
@@ -291,7 +291,7 @@ final class RemoteScreensHarness {
             case "remote-notice-moved":
                 .moved(MovedWorkspace(workspace: "fix-reattach", machine: "dev-1", agentTabs: 2, setup: "uv sync"))
             case "remote-notice-restarted": .restarted(machine: "dev-1", sessions: 2, at: "03:12")
-            default: .signInExpired(machine: "dev-1", agents: ["ring-buffer", "fix-reattach"])
+            default: .signInExpired(.claude, machine: "dev-1", workspaces: ["ring-buffer", "fix-reattach"])
             }
         // Show goes to a tab of drakkar, as the move's and the restart's go to the tab of their pane.
         let project = store.appWindows.projects.first
@@ -576,7 +576,7 @@ final class RemoteScreensHarness {
 
 @MainActor
 private final class ExpiredSignIns: ScratchSignIns {
-    func isSignInExpired(on host: HostID) -> Bool { true }
+    func isSignInExpired(of agent: AgentKind, on host: HostID) -> Bool { true }
 }
 
 /// Machines that answer nothing: the harness sets every stage itself.

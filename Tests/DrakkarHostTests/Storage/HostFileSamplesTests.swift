@@ -109,23 +109,26 @@ struct HostFileSamplesTests {
     func claudeSetup() async throws {
         let temp = try TempFolder()
         let folders = ClaudeSetupFolders(
-            root: temp.url.appending(path: "claude"),
-            secrets: temp.url.appending(path: "secrets"),
-            home: temp.url.path(percentEncoded: false),
-            machine: "m"
+            AgentSetupFolders(
+                root: temp.url.appending(path: "claude"),
+                secrets: temp.url.appending(path: "secrets"),
+                home: temp.url.path(percentEncoded: false),
+                machine: "m"
+            )
         )
         let proxy = AgentProxy(address: "http://p.example:3128", user: "u", password: "p/w", bypass: "corp")
-        try FileManager.default.createDirectory(at: folders.secrets, withIntermediateDirectories: true)
-        try Self.readable(proxy).write(to: folders.proxy)
-        let keeper = ClaudeProxy(folders: folders)
+        let proxyFile = folders.agent.secrets.appending(path: "claude-proxy.json")
+        try FileManager.default.createDirectory(at: folders.agent.secrets, withIntermediateDirectories: true)
+        try Self.readable(proxy).write(to: proxyFile)
+        let keeper = HostAgentProxy(secrets: folders.agent.secrets, hostEnvironment: [:])
         #expect(keeper.kept() == proxy)
         try keeper.keep(proxy)
-        #expect(try Data(contentsOf: folders.proxy) == Self.readable(proxy))
+        #expect(try Data(contentsOf: proxyFile) == Self.readable(proxy))
 
         let list = ["CLAUDE.md": String(repeating: "a", count: 64)]
-        try FileManager.default.createDirectory(at: folders.root, withIntermediateDirectories: true)
-        try Self.readable(list).write(to: folders.instructionsList)
-        #expect(await ClaudeConfigSync(folders: folders).instructions() == list)
+        try FileManager.default.createDirectory(at: folders.agent.root, withIntermediateDirectories: true)
+        try Self.readable(list).write(to: folders.agent.instructionsList)
+        #expect(await AgentInstructionsSync(folders: folders.agent, holds: ClaudeInstructions.holds).listed() == list)
     }
 
     @Test("The note of a move reads as written and is written as one line")

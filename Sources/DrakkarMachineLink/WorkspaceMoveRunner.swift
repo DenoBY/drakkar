@@ -151,7 +151,7 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
         guard let machines = places?.machines else { return }
         switch blocker {
         case .offline: machines.model.perform(.reconnect(route.to))
-        case .signedOut: machines.model.perform(.signIn(route.to))
+        case .signedOut(let agent): machines.model.perform(.signIn(route.to, agent))
         case .signedOutHere: startSignInCheck()
         case .noSpace:
             openTerminalOnTarget()

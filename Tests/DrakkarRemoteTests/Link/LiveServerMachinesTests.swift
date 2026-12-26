@@ -80,7 +80,7 @@ struct LiveServerMachinesTests {
             sshHosts: { await SSHConfigHosts.read(options) },
             publicKey: { "" },
             pickKeyFile: { nil },
-            mac: { MacSide(claudeVersion: nil, instructions: { [] }, settings: { nil }) },
+            mac: { MacSide(agents: [:]) },
             show: { form in
                 let card = FakeCard(form)
                 seen.cards.append(card)
@@ -91,7 +91,7 @@ struct LiveServerMachinesTests {
             tellBellRow: { _ in nil },
             withdrawBellRow: { _ in },
             activities: nil,
-            macClaudeVersion: { nil },
+            macAgentVersions: { [:] },
             placedOrigins: { _ in [] }
         )
         let machines = ServerMachines(

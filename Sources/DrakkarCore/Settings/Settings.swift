@@ -83,9 +83,11 @@ extension Settings {
             ? mainAgent : AgentKind.offered(for: ability, onServer: onServer).first ?? .defaultAgent
     }
 
-    /// The agent that starts in tabs and workspaces of a machine: a server, or this Mac.
-    package func mainAgent(onServer: Bool) -> AgentKind {
-        onServer ? mainAgent(for: .servers) : mainAgent
+    /// The agent that starts in tabs and workspaces of a server with `agents`, the main one when it is there; `nil`
+    /// means this Mac.
+    package func mainAgent(among agents: [AgentKind]?) -> AgentKind {
+        guard let agents, !agents.contains(mainAgent) else { return mainAgent }
+        return agents.first ?? .defaultAgent
     }
 
     /// The in-repository workspaces folder when the Location setting names none.

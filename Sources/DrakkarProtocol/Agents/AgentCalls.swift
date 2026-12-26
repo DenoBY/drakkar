@@ -222,6 +222,9 @@ package struct AgentRunParams: Codable, Hashable, Sendable {
     package var placement: AgentPlacement
     /// What the host gives it; `nil`, from a client that does not tell, is ``AgentRunProfile/regular``.
     package var profile: AgentRunProfile?
+    /// Whether a person is there to answer the agent's question about trusting the folder; `nil`, from a client that
+    /// does not tell, is no.
+    package var asksTrust: Bool?
 
     package init(
         agent: AgentKind,
@@ -230,7 +233,8 @@ package struct AgentRunParams: Codable, Hashable, Sendable {
         environment: [String: String],
         size: TerminalSize,
         placement: AgentPlacement,
-        profile: AgentRunProfile? = nil
+        profile: AgentRunProfile? = nil,
+        asksTrust: Bool? = nil
     ) {
         self.agent = agent
         self.session = session
@@ -239,6 +243,7 @@ package struct AgentRunParams: Codable, Hashable, Sendable {
         self.size = size
         self.placement = placement
         self.profile = profile
+        self.asksTrust = asksTrust
     }
 }
 

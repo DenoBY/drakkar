@@ -11,8 +11,8 @@ package enum MachineNotice: Sendable, Hashable {
     /// The host of `machine` started anew, as after the machine restarted: the sessions of `sessions` panes ended at
     /// `at`, as the user reads it, such as `03:12`.
     case restarted(machine: String, sessions: Int, at: String)
-    /// Claude's sign-in on `machine` expired: the agents of the workspaces named wait, the first one or two by name.
-    case signInExpired(machine: String, agents: [String])
+    /// The sign-in of an agent on `machine` expired: the agents of the workspaces named wait, the first one or two by name.
+    case signInExpired(AgentKind, machine: String, workspaces: [String])
     /// Something on `machine` waits for the user while its agents work, such as a setup-token close to its end.
     case attention(MachineConcern)
     /// What the servers did while this Mac was off or asleep, all in one.
@@ -36,8 +36,8 @@ package enum MachineNotice: Sendable, Hashable {
         switch self {
         case .moved(let moved): ("\(moved.workspace) moved to \(moved.machine)", moved.detail)
         case .restarted(let machine, let sessions, let at): ("\(machine) restarted", Self.ended(sessions, at: at))
-        case .signInExpired(let machine, let agents):
-            ("Sign in to \(AgentKind.serverAgent.displayName) on \(machine)", Self.waiting(agents))
+        case .signInExpired(let agent, let machine, let workspaces):
+            ("Sign in to \(agent.displayName) on \(machine)", Self.waiting(workspaces))
         case .attention(let concern): (concern.title, concern.text)
         case .away(let summary): (summary.title, summary.text)
         case .linkLost(let machine, let reconnecting):
@@ -113,8 +113,8 @@ package struct MovedWorkspace: Sendable, Hashable {
 package struct MachineConcern: Sendable, Hashable {
     /// What fixes it.
     package enum Fix: Sendable, Hashable {
-        /// Sign in to Claude there again.
-        case signIn
+        /// Sign in to the agent there again.
+        case signIn(AgentKind)
         /// The machine's key for the git hostings.
         case gitAccess
         /// Settings › Machines on the machine.

@@ -8,7 +8,7 @@ import Testing
 struct RoundTripTests {
     static let thisMac = MachineSummary(name: "This Mac", address: "MacBook Pro", kind: .thisMac)
     static let dev1 = MachineSummary(name: "dev-1", address: "deploy@10.0.4.12")
-    static let dev2 = MachineSummary(name: "dev-2", address: "me@dev-2", health: .failed(.signInExpired))
+    static let dev2 = MachineSummary(name: "dev-2", address: "me@dev-2", health: .failed(.signInExpired([.claude])))
     static let home = MachineSummary(name: "home", address: "me@home", health: .offline(since: "14:02"))
     static let box = MachineSummary(name: "box", address: "me@box", health: .updating)
 
@@ -36,7 +36,7 @@ struct RoundTripTests {
     @Test func itGoesWhileTheLinkIsDownOrTheSessionLost() async {
         #expect(RoundTrip.shows(for: nil))
         // The connection is up; only Claude's sign-in is gone.
-        #expect(RoundTrip.shows(for: .signInExpired))
+        #expect(RoundTrip.shows(for: .signInExpired([.claude])))
         for link: PaneLink in [.reconnecting, .detached(since: "14:02"), .updating, .lost(at: "03:12")] {
             #expect(!RoundTrip.shows(for: link))
         }

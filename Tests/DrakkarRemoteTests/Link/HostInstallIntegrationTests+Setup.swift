@@ -69,9 +69,7 @@ extension HostInstallIntegrationTests {
             installer: installer,
             build: build,
             mac: MacSide(
-                claudeVersion: nil,
-                instructions: { [] },
-                settings: { nil },
+                agents: [:],
                 origins: [ProjectOrigin(project: "drakkar", origin: "https://github.com/DenoBY/drakkar.git")]
             ),
             delegate: nil

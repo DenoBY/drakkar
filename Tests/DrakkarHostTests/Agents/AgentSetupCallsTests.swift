@@ -14,10 +14,12 @@ struct AgentSetupCallsTests {
         let platform = RecordingPlatform()
         let claude = ClaudeSetup(
             folders: ClaudeSetupFolders(
-                root: root.appending(path: "claude", directoryHint: .isDirectory),
-                secrets: root.appending(path: "secrets", directoryHint: .isDirectory),
-                home: "/home/dev",
-                machine: "m1"
+                AgentSetupFolders(
+                    root: root.appending(path: "claude", directoryHint: .isDirectory),
+                    secrets: root.appending(path: "secrets", directoryHint: .isDirectory),
+                    home: "/home/dev",
+                    machine: "m1"
+                )
             ),
             platform: platform,
             hostEnvironment: [:]
@@ -30,7 +32,7 @@ struct AgentSetupCallsTests {
         )
         let adapter =
             setup
-            ? ClaudeHostAdapter(setup: claude) : ClaudeHostAdapter(folders: claude.folders.claudeFolders)
+            ? ClaudeHostAdapter(setup: claude) : ClaudeHostAdapter(folders: claude.claude.claudeFolders)
         let identity = HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test-build")
         let adapters = HostAgentAdapters([adapter])
         let engine =

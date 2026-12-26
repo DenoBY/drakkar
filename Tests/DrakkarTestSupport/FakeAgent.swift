@@ -21,6 +21,23 @@
         package var minimumVersion: AgentVersion? { nil }
         package var updateCommand: String { "fake update" }
         package var abilities: Set<AgentAbility> { Set(AgentAbility.allCases) }
+        package var serverSetup: AgentServerSetup? {
+            AgentServerSetup(
+                signInWays: [
+                    AgentSignInWay(.account, title: "Fake account", note: "", paste: nil),
+                    AgentSignInWay(
+                        .apiKey,
+                        title: "Fake key",
+                        note: "",
+                        paste: .init(label: "Key", prompt: "fake-…", isSecret: true)
+                    ),
+                ],
+                statusCommand: "fake status",
+                source: "fake.example",
+                tools: ["curl"],
+                muslTools: ["curl"]
+            )
+        }
         package var instructionFiles: String { "FAKE.md" }
         package var flowDialect: (any FlowDialect)? { FakeFlowDialect() }
         package var sessionVariables: SessionVariables {

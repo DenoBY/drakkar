@@ -108,12 +108,14 @@ struct LiveClaudeHostTests {
 
     /// Starts a sign-in by account until it waits for the code, then gives it a wrong one.
     private func startSignIn(with setup: HostAgentSetupClient) async throws {
-        let login = setup.login()
+        let id = UUID()
+        let login = (id: id, lines: setup.login(id))
         var told: [String] = []
         for await line in login.lines {
             switch line {
             case .signInPage(let page): told.append("page \(page.prefix(40))…")
             case .waitingForCode: told.append("code")
+            case .enterCode: Issue.record("Claude shows no code to enter")
             case .signedIn, .failed: told.append("\(line)")
             }
             if told.count == 2 { break }

@@ -96,6 +96,7 @@ struct JSONRPCTests {
         .automationMove(.exists(slug: "morning-logs")), .automationMove(.running),
         .automationMove(.invalidPackage("data/../x isn't a path inside the folder.")),
         .agentSetup(.claude, .notInstalled), .agentSetup(.claude, .programFailed("Error: not signed in")),
+        .agentSetup(.codex, .codeExpired), .agentSetup(.codex, .refusedByMaker(status: 403)),
     ]
 
     @Test(arguments: hostErrors)

@@ -55,8 +55,9 @@ package struct ServerKit {
     package var awayGathering: Duration = .seconds(3)
     /// Shows each update of a server's host while it runs.
     package private(set) weak var activities: ActivityCenter?
-    /// The version of this Mac's Claude Code, which Settings › Machines compares a server's with; `nil` unknown.
-    package let macClaudeVersion: () async -> AgentVersion?
+    /// The agents of this Mac that run on servers, with their versions, which Settings › Machines compares a server's
+    /// with.
+    package let macAgentVersions: () async -> [AgentKind: AgentVersion]
     /// The origins of the projects with a place on the server of the host id, whose access its git is checked for.
     package let placedOrigins: (HostID) async -> [String]
     /// This Mac's time zone, which servers' schedules read their times of day in.
@@ -79,7 +80,7 @@ package struct ServerKit {
         tellBellRow: @escaping (MachineBell.Row) -> UUID?,
         withdrawBellRow: @escaping (UUID) -> Void,
         activities: ActivityCenter?,
-        macClaudeVersion: @escaping () async -> AgentVersion?,
+        macAgentVersions: @escaping () async -> [AgentKind: AgentVersion],
         placedOrigins: @escaping (HostID) async -> [String],
         timeZone: @escaping () -> TimeZone = { .autoupdatingCurrent }
     ) {
@@ -97,7 +98,7 @@ package struct ServerKit {
         self.tellBellRow = tellBellRow
         self.withdrawBellRow = withdrawBellRow
         self.activities = activities
-        self.macClaudeVersion = macClaudeVersion
+        self.macAgentVersions = macAgentVersions
         self.placedOrigins = placedOrigins
         self.timeZone = timeZone
     }
@@ -133,10 +134,10 @@ package final class ServerMachines {
     private var rereading: [String: Task<Void, Never>] = [:]
     private let hostUpdates: HostUpdateBanners
     let git = ServerGitAccess()
-    /// The version of Claude Code each server is being brought up to, by name.
-    var claudeUpdates: [String: AgentVersion] = [:]
-    /// The version each server was last brought up to this run, by name: a failed update is not tried again for it.
-    var claudeUpdatesTried: [String: AgentVersion] = [:]
+    var agentUpdates: [String: [AgentKind: AgentVersion]] = [:]
+    /// The versions they were last brought up to this run, by name: a failed update is not tried again for one.
+    var agentUpdatesTried: [String: [AgentKind: AgentVersion]] = [:]
+    var macAgents: [AgentKind] = []
     private var zoneChanges: (any NSObjectProtocol)?
     private let away: AwayGathering
     /// Connect a server while its card is up.
@@ -162,9 +163,13 @@ package final class ServerMachines {
     package var projects: [String: [MachineProject]] = [:] {
         didSet { if projects != oldValue { refresh() } }
     }
-    /// What Settings › Machines says of this Mac but its projects: its system, Drakkar's build, the user's claude.
+    /// What Settings › Machines says of this Mac but its projects: its system, Drakkar's build, the user's agents.
     package var thisMacFacts = MachineDetail() {
-        didSet { if thisMacFacts != oldValue { refresh() } }
+        didSet {
+            guard thisMacFacts != oldValue else { return }
+            macAgents = AgentKind.agents.filter { thisMacFacts.agents[$0] != nil }
+            refresh()
+        }
     }
     /// The servers' places of every known project, by its root on this Mac, as Welcome labels them.
     package var knownPlaces: [URL: [ServerPlaceName]] = [:] {
@@ -383,9 +388,23 @@ package final class ServerMachines {
         keepTroubles(troubleNotices.changed(of: name, posted: posted, dismissed: dismissed), of: name)
     }
 
+    func signedIn(_ name: String, _ agent: AgentKind) {
+        let ended = troubleNotices.signedIn(name, agent)
+        guard !ended.isEmpty, let client = remotes[name]?.client else { return }
+        keepTroubles(troubleNotices.troubles(of: name), of: name)
+        Task {
+            do {
+                try await HostNotices(client: client).dismiss(ended)
+            } catch {
+                Self.log.error("a lost sign-in not dismissed on a server", error: error)
+            }
+        }
+    }
+
     private func keepTroubles(_ troubles: Set<MachineTrouble>, of name: String) {
         var concern = concerns[name] ?? MachineConcerns()
         concern.troubles = troubles
+        concern.signedOut = troubleNotices.signedOutNow(name)
         guard concern != concerns[name] else { return }
         concerns[name] = concern
         refresh()
@@ -472,8 +491,8 @@ package final class ServerMachines {
         hostUpdates.forget(name)
         linkNews.forget(name)
         git.forget(name)
-        claudeUpdates[name] = nil
-        claudeUpdatesTried[name] = nil
+        agentUpdates[name] = nil
+        agentUpdatesTried[name] = nil
         if let remote = remotes[name] { installsGoingOn[ObjectIdentifier(remote)] = nil }
         remotes[name] = nil
         sessions[name] = nil
@@ -495,7 +514,7 @@ package final class ServerMachines {
         concerns[name] = nil
         facts[name] = nil
         git.forget(name)
-        claudeUpdatesTried[name] = nil
+        agentUpdatesTried[name] = nil
     }
 
     /// Renames the server named `name`, as its page asks: the list, its link and all this keeps of it go to the new
@@ -526,8 +545,8 @@ package final class ServerMachines {
         move(&rereading)
         hostUpdates.renamed(name, to: new)
         git.renamed(name, to: new)
-        move(&claudeUpdates)
-        move(&claudeUpdatesTried)
+        move(&agentUpdates)
+        move(&agentUpdatesTried)
         away.renamed(name, to: new)
         move(&signingIn)
         move(&projects)
@@ -594,7 +613,7 @@ package final class ServerMachines {
         return false
     }
 
-    /// What the host tells once it answers: its id the first time, its Claude sign-in and its troubles.
+    /// What the host tells once it answers: its id the first time, the sign-ins of its agents and its troubles.
     private func cameOnline(_ name: String, _ result: InitializeResult, remote: RemoteHostClient, wasOnline: Bool)
         async
     {
@@ -617,13 +636,13 @@ package final class ServerMachines {
         guard let name = currentName(of: remote), store.server(named: name) != nil else { return }
         if !missing.isEmpty { readAgain(missing, of: remote, named: name) }
         lookAtGit(name)
-        lookAtClaudeVersion(name)
+        lookAtAgentVersions(name)
         checkPlacedOrigins(name, host: result.hostId)
     }
 
     /// What a server that came online tells of itself, each read on its own: one that fails keeps what was known.
     private enum HostRead: CaseIterable {
-        case claude, check, notices
+        case signIns, check, notices
     }
 
     /// Reads `reads` of the server of `remote` and keeps what each told.
@@ -631,9 +650,9 @@ package final class ServerMachines {
     /// - Returns: The reads that failed; none once the server is gone.
     private func read(_ reads: Set<HostRead>, of remote: RemoteHostClient) async -> Set<HostRead> {
         var told = HostTold()
-        if reads.contains(.claude) {
-            told.claude = await Self.answer { () async throws(HostError) in
-                try await HostAgentSetupClient(client: remote.client, kind: .serverAgent).authStatus()
+        if reads.contains(.signIns), let agents = currentName(of: remote).flatMap(store.server(named:))?.agents {
+            told.signIns = await Self.answer { () async throws(HostError) in
+                try await Self.signIns(of: agents, through: remote.client)
             }
         }
         if reads.contains(.check) {
@@ -662,17 +681,34 @@ package final class ServerMachines {
 
     /// What the reads of a server that came online found, `nil` for each that failed.
     private struct HostTold {
-        var claude: AgentAuthStatus?
+        var signIns: [AgentKind: AgentAuthStatus]?
         var check: HostCheck?
         var standing: HostNoticeList.Listing?
 
         func has(_ read: HostRead) -> Bool {
             switch read {
-            case .claude: claude != nil
+            case .signIns: signIns != nil
             case .check: check != nil
             case .notices: standing != nil
             }
         }
+    }
+
+    /// How `agents` are signed in on the server of `client`; one it has not installed has no sign-in.
+    ///
+    /// - Throws: When the server does not answer for one of them.
+    static func signIns(of agents: [AgentKind], through client: HostClient) async throws(HostError)
+        -> [AgentKind: AgentAuthStatus]
+    {
+        var signIns: [AgentKind: AgentAuthStatus] = [:]
+        for agent in agents {
+            do throws(HostError) {
+                signIns[agent] = try await HostAgentSetupClient(client: client, kind: agent).authStatus()
+            } catch .agentSetup(agent, .notInstalled) {
+                continue
+            }
+        }
+        return signIns
     }
 
     /// The answer of `read`, `nil` when it failed.
@@ -686,7 +722,7 @@ package final class ServerMachines {
 
     /// Keeps what the server named `name` told; what it did not tell stays as it was.
     private func take(_ told: HostTold, of name: String) {
-        if let claude = told.claude { updateClaude(name, claude) }
+        if let signIns = told.signIns { updateSignIns(name, signIns) }
         if let check = told.check { updateCheck(name, check) }
         guard let standing = told.standing else { return }
         keepTroubles(troubleNotices.read(standing.notices, of: name), of: name)
@@ -744,32 +780,41 @@ package final class ServerMachines {
         away.cameBack(server.name, summary, savedLastSeen: server.lastSeen)
     }
 
-    /// Reads the version of the server's Claude Code again, and this Mac's to compare it with.
-    func lookAtClaudeVersion(_ name: String) {
+    func lookAtAgentVersions(_ name: String) {
         guard let remote = remotes[name] else { return }
         Task {
-            let current = try? await HostAgentSetupClient(client: remote.client, kind: .serverAgent).status().current
-            let mac = await kit.macClaudeVersion()
+            let mac = await kit.macAgentVersions()
+            var statuses: [AgentKind: AgentSetupStatus] = [:]
+            for agent in AgentKind.offered(for: .servers) {
+                statuses[agent] = try? await HostAgentSetupClient(client: remote.client, kind: agent).status()
+            }
             // Re-check after await: the server may have gone, or been renamed.
             guard let name = currentName(of: remote) else { return }
-            facts[name, default: MachineDetail()].claude = current.map { version in
-                ClaudeFacts(version: "\(version)", sameAsThisMac: mac == version)
+            macAgents = AgentKind.agents.filter { mac[$0] != nil }
+            for (agent, status) in statuses {
+                facts[name, default: MachineDetail()].agents[agent] = MachineAgentFacts(
+                    version: status.current?.description,
+                    sameAsThisMac: status.current != nil && status.current == mac[agent],
+                    isMissing: status.current == nil
+                )
             }
             refresh()
-            if let current, let mac, current < mac { bringClaudeUp(name, to: mac, remote: remote) }
+            for (agent, status) in statuses {
+                guard let current = status.current, let mac = mac[agent], current < mac else { continue }
+                bringUp(agent, on: name, to: mac, remote: remote)
+            }
         }
     }
 
-    /// The server named `name` took a new proxy: its setup's install of Claude Code that failed to download goes again.
+    /// The server named `name` took a new proxy: its setup's install of an agent that failed to download goes again.
     package func proxyChanged(of name: String) {
         guard setup?.name == name else { return }
         setup?.setter.proxyChanged()
     }
 
-    /// Takes the server's Claude sign-in as its host read it.
-    func updateClaude(_ name: String, _ claude: AgentAuthStatus?) {
+    func updateSignIns(_ name: String, _ signIns: [AgentKind: AgentAuthStatus]) {
         var known = concerns[name] ?? MachineConcerns()
-        known.claude = claude
+        known.signIns = signIns
         concerns[name] = known
         refresh()
     }
@@ -809,16 +854,11 @@ package final class ServerMachines {
             detail.sync = SyncFacts(
                 connections: server.syncConnections,
                 synced: syncedCount(of: server),
-                instructions: server.syncInstructions
+                instructions: server.syncsInstructions,
+                instructed: server.agents
             )
             let shown = health(of: server)
-            if let method = server.signInMethod.flatMap(ClaudeSignInMethod.init(rawValue:)) {
-                detail.signIn = signInFacts(of: server, method: method, health: shown)
-                // The account is read once the host answers: until then, the one it told last.
-                if !answers, method == .account, detail.signIn?.account == nil {
-                    detail.signIn?.account = server.known?.account
-                }
-            }
+            fillAgents(of: server, health: shown, isKnownOnly: !answers, into: &detail)
             fillMachine(of: server, health: shown, into: &detail)
             git.fill(&detail, of: server.name)
             detail.lowDisk = concerns[server.name]?.troubles.contains(.diskSpace) == true
@@ -859,6 +899,25 @@ package final class ServerMachines {
             )
         }
         if marks.links != links { marks.links = links }
+    }
+
+    private func fillAgents(
+        of server: SavedServer,
+        health: MachineHealth,
+        isKnownOnly: Bool,
+        into detail: inout MachineDetail
+    ) {
+        detail.offeredAgents = macAgents
+        for agent in server.agents {
+            if detail.agents[agent] == nil { detail.agents[agent] = MachineAgentFacts() }
+            guard let method = server[agent]?.signInMethod else { continue }
+            var signIn = signInFacts(of: agent, on: server, method: method, health: health)
+            // The account is read once the host answers: until then, the one it told last.
+            if isKnownOnly, method == .account, signIn.account == nil {
+                signIn.account = server.known?[agent]?.account
+            }
+            detail.agents[agent, default: MachineAgentFacts()].signIn = signIn
+        }
     }
 
     /// The panel of a server where another install answers: what the old install told is not the server's any more, so
@@ -905,28 +964,37 @@ package final class ServerMachines {
         } else {
             detail.updating = nil
         }
-        if let to = claudeUpdates[name], var claude = detail.claude {
-            claude.updatingTo = "\(to)"
-            detail.claude = claude
-        }
+        for (agent, to) in agentUpdates[name] ?? [:] { detail.agents[agent]?.updatingTo = "\(to)" }
     }
 
-    /// The server's sign-in as its panel tells it: a setup-token's end, or how many days it has left near it; the day
-    /// a sign-in expired.
-    private func signInFacts(of server: SavedServer, method: ClaudeSignInMethod, health: MachineHealth) -> SignInFacts {
-        let claude = concerns[server.name]?.claude
-        var facts = SignInFacts(method: method, account: claude?.email)
-        let tokenEnd = method == .token ? server.tokenSince?.addingTimeInterval(MachineState.tokenLifetime) : nil
-        switch health {
-        case .failed(.signInExpired):
-            let ended = [tokenEnd, claude?.expiresAt].compactMap(\.self).filter { $0 <= Date() }.min()
-            facts.expiredOn = (ended ?? troubleNotices.signedOut(server.name)).map { MachineTime.day($0) }
-        case .attention(.signInExpiring(let days, _)) where method == .token:
+    /// The sign-in of `agent` as the server's panel tells it: a token's end, or how many days it has left near it; the
+    /// day a sign-in expired.
+    private func signInFacts(
+        of agent: AgentKind,
+        on server: SavedServer,
+        method: AgentSignInMethod,
+        health: MachineHealth
+    ) -> SignInFacts {
+        let concerns = concerns(of: server)
+        let signIn = concerns.signIns[agent]
+        var facts = SignInFacts(method: method, account: signIn?.email)
+        let tokenEnd =
+            method == .token ? server[agent]?.tokenSince?.addingTimeInterval(MachineState.tokenLifetime) : nil
+        if health.signedOut.contains(agent) {
+            let ended = [tokenEnd, signIn?.expiresAt].compactMap(\.self).filter { $0 <= Date() }.min()
+            facts.expiredOn = (ended ?? troubleNotices.signedOut(server.name, agent)).map { MachineTime.day($0) }
+        } else if case .attention(.signInExpiring(agent, let days, _)) = health, method == .token {
             facts.daysLeft = days
-        default:
+        } else {
             facts.until = tokenEnd.map { MachineTime.longDay($0) }
         }
         return facts
+    }
+
+    private func syncInstructions(_ isOn: Bool, to name: String) {
+        store.update(name) { server in
+            for agent in server.agents { server[agent]?.syncsInstructions = isOn }
+        }
     }
 
     /// How many connections the server holds as of its last sync this run; `nil` before one, or with its sync off.
@@ -947,7 +1015,12 @@ package final class ServerMachines {
 
     private func concerns(of server: SavedServer) -> MachineConcerns {
         var concerns = concerns[server.name] ?? MachineConcerns()
-        concerns.tokenSince = server.tokenSince
+        for agent in server.agents { concerns.tokenSince[agent] = server[agent]?.tokenSince }
+        concerns.signedOut = troubleNotices.signedOutNow(server.name).intersection(server.agents)
+        // A server of one agent is signed in once its setup is done: with none it is of no use.
+        if server.agents.count > 1 {
+            concerns.unsigned = Set(server.agents.filter { server[$0]?.signInMethod == nil })
+        }
         concerns.setupFinished = server.setupFinished
         // A project there whose origin its git does not reach: agents work, push and clone do not.
         if git.deniesAnOrigin(server.name) { concerns.troubles.insert(.gitAccess) }
@@ -964,10 +1037,10 @@ package final class ServerMachines {
             reconnect(name)
         case .continueSetup(let name):
             continueSetup(name, resumed: resumeOfSetup(name))
-        case .signIn(let name):
-            continueSetup(name, resumed: .card(.signIn))
-        case .installAgent(let name):
-            continueSetup(name, resumed: .step(.requirements, installs: true))
+        case .signIn(let name, let agent):
+            continueSetup(name, resumed: .card(.signIn(agent)))
+        case .installAgent(let name, let agent):
+            continueSetup(name, resumed: .step(.requirements, installs: true, adding: agent))
         case .addTo(let project, let name):
             places?.addTo(projectAt: project, on: name)
         case .removeFrom(let project, let name):
@@ -976,7 +1049,7 @@ package final class ServerMachines {
             store.update(name) { $0.syncConnections = on }
             refresh()
         case .setSyncInstructions(let name, let on):
-            store.update(name) { $0.syncInstructions = on }
+            syncInstructions(on, to: name)
             refresh()
         case .rename, .remove, .restartHost, .logs, .showKey, .changeCommitIdentity, .addProject, .fixSandbox,
             .retrySync, .askToRemove, .askToUseServer, .useServer, .changeProxy:

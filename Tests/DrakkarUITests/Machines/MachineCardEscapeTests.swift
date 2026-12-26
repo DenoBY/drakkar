@@ -36,15 +36,19 @@ struct MachineCardEscapeTests {
             machine: "dev-4",
             subtitle: "deploy@dev-4",
             requirements: [ServerRequirement(.system, .met, title: "Linux x86_64")],
+            agents: [.claude],
             setting: setting
         )
-        model.installItems = [InstallItem("Install Drakkar on the server", detail: "0.1.0", progress: .done)]
+        model.installItems = [
+            InstallItem("Install Drakkar on the server", detail: "0.1.0", progress: .done),
+            InstallItem("Install Claude Code", progress: .done, agent: .claude),
+        ]
         model.serverKey = "ssh-ed25519 AAAA drakkar@dev-4"
         model.hostings = [GitHosting(host: "github.com", projects: ["drakkar"])]
         model.commitName = "Me"
         model.confirm()
         model.confirm()
-        model.signedIn(ClaudeSignedIn(account: "me@example.com", method: .account))
+        model.signedIn(.claude, AgentSignedIn(account: "me@example.com", method: .account))
         return model
     }
 

@@ -357,10 +357,9 @@ struct PaneLinkLook: Equatable {
     /// - Parameters:
     ///   - link: How the pane reaches its server; `nil` when plainly.
     ///   - machine: The server's name.
-    ///   - kind: What the pane runs: a shell's strip names the shell, and Claude's sign-in is not its business.
+    ///   - kind: What the pane runs: a shell's strip names the shell.
     init?(_ link: PaneLink?, on machine: String, kind: AgentKind) {
-        guard let link else { return nil }
-        if case .signInExpired = link, !kind.isAgent { return nil }
+        guard let link = link?.of(kind) else { return nil }
         strip =
             switch link {
             case .lost: .linkLost

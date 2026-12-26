@@ -163,12 +163,16 @@ struct AgentProxyStoreTests {
         var settingsFile: URL { folder.url.appending(path: "settings.json") }
 
         /// The result of a check of `machine` once it ended; `nil` when none did.
-        func checkResult(of machine: ProxyMachine) async -> AgentProxyCheck? {
-            await eventuallyRead { () -> AgentProxyCheck? in
+        func checkResult(of machine: ProxyMachine) async -> [AgentProxyCheck]? {
+            await eventuallyRead { () -> [AgentProxyCheck]? in
                 guard case .checked(let result, _) = self.store.checkState(of: machine) else { return nil }
                 return result
             }
         }
+    }
+
+    private func ownProxy(_ address: String) -> AgentOwnProxy {
+        AgentOwnProxy(agent: .claude, proxy: AgentProxy(address: address))
     }
 
     /// A server's host in this process with its Claude Code set up in `folder`, as a server's daemon has it.
@@ -190,10 +194,12 @@ struct AgentProxyStoreTests {
         init(adding machines: MachineStore, named name: String, in folder: URL) async throws {
             self.name = name
             let folders = ClaudeSetupFolders(
-                root: folder.appending(path: "claude"),
-                secrets: folder.appending(path: "secrets"),
-                home: folder.path(percentEncoded: false),
-                machine: "test"
+                AgentSetupFolders(
+                    root: folder.appending(path: "claude"),
+                    secrets: folder.appending(path: "secrets"),
+                    home: folder.path(percentEncoded: false),
+                    machine: "test"
+                )
             )
             let made = Mutex<ClaudeSetup?>(nil)
             host = LocalHost.inProcess(claudeSetup: { platform in
@@ -221,7 +227,7 @@ struct AgentProxyStoreTests {
         }
 
         /// The proxy the host keeps for its agents.
-        var kept: AgentProxy? { setup.proxyKeeper.kept() }
+        var kept: AgentProxy? { setup.givenProxy() }
     }
 
     @Test("The first start takes the proxy of Claude Code's settings into Custom, its password into Keychain, once")
@@ -253,7 +259,7 @@ struct AgentProxyStoreTests {
         #expect(again.saved.isEmpty)
         #expect(again.store.macPassword == "kept")
         #expect(again.variables["HTTPS_PROXY"] == "http://me:kept@proxy.example:3128")
-        #expect(again.store.agentSettingsProxy == AgentProxy(address: "http://other:1"))
+        #expect(again.store.agentSettingsProxy == ownProxy("http://other:1"))
     }
 
     @Test("Without an HTTP proxy in Claude Code's settings the first start saves None and Drakkar sets none")
@@ -298,17 +304,17 @@ struct AgentProxyStoreTests {
         #expect(await eventually { server.kept == AgentProxy(address: "http://127.0.0.1:9") })
         #expect(bench.store.resolved(ofServer: "dev-1").source == .macCustom)
         // Nothing listens there: the check from the server says so.
-        let failed = await eventuallyRead { () -> AgentProxyCheck? in
+        let failed = await eventuallyRead { () -> [AgentProxyCheck]? in
             guard case .checked(let result, _) = bench.store.checkState(of: .server("dev-1")) else { return nil }
             return result
         }
-        #expect(failed == .unreachable(endpoint: "127.0.0.1:9"))
+        #expect(failed == [.unreachable(endpoint: "127.0.0.1:9")])
         #expect(bench.serverChanges.isEmpty)
 
         // This Mac on None: Same as This Mac is the proxy of its Claude Code settings.
         bench.store.setMacMode(.none)
         #expect(await eventually { server.kept == AgentProxy(address: "http://from-settings:2") })
-        #expect(bench.store.resolved(ofServer: "dev-1").source == .agentSettings)
+        #expect(bench.store.resolved(ofServer: "dev-1").source == .agentSettings(.claude))
         // The host keeps it before its answer reaches the store, which tells the change after.
         #expect(await eventually { bench.serverChanges == ["dev-1"] })
 
@@ -466,7 +472,7 @@ struct AgentProxyStoreTests {
         server.answer(bench.machines)
         bench.store.reachChanged()
         #expect(await eventually { server.kept == AgentProxy(address: "http://127.0.0.1:9") })
-        #expect(await bench.checkResult(of: .server("dev-1")) == .unreachable(endpoint: "127.0.0.1:9"))
+        #expect(await bench.checkResult(of: .server("dev-1")) == [.unreachable(endpoint: "127.0.0.1:9")])
         bench.store.stop()
         await bench.machines.stop()
     }
@@ -480,7 +486,7 @@ struct AgentProxyStoreTests {
         await bench.store.start(MacProxySetting(mode: .custom, fields: AgentProxyFields(address: "http://127.0.0.1:9")))
         server.answer(bench.machines)
         bench.store.reachChanged()
-        #expect(await bench.checkResult(of: .server("dev-1")) == .unreachable(endpoint: "127.0.0.1:9"))
+        #expect(await bench.checkResult(of: .server("dev-1")) == [.unreachable(endpoint: "127.0.0.1:9")])
 
         bench.store.setMac(fields: AgentProxyFields(address: "http://127.0.0.1:8"), password: "")
         bench.store.check(.server("dev-1"))
@@ -493,7 +499,7 @@ struct AgentProxyStoreTests {
             Issue.record("No check: \(String(describing: first))")
             return
         }
-        #expect(result == .unreachable(endpoint: "127.0.0.1:8"))
+        #expect(result == [.unreachable(endpoint: "127.0.0.1:8")])
 
         // A host that refused it is sent it again by Check, which then checks.
         let secrets = root.url.appending(path: "secrets")
@@ -507,7 +513,7 @@ struct AgentProxyStoreTests {
         )
         try FileManager.default.removeItem(at: secrets)
         bench.store.check(.server("dev-1"))
-        #expect(await bench.checkResult(of: .server("dev-1")) == .unreachable(endpoint: "127.0.0.1:7"))
+        #expect(await bench.checkResult(of: .server("dev-1")) == [.unreachable(endpoint: "127.0.0.1:7")])
         #expect(server.kept == AgentProxy(address: "http://127.0.0.1:7"))
         bench.store.stop()
         await bench.machines.stop()
@@ -523,7 +529,7 @@ struct AgentProxyStoreTests {
 
         try bench.writeSettings(#"{"env":{"HTTPS_PROXY":"http://b:2"}}"#)
         watcher.changed(bench.settingsFile)
-        #expect(await eventually { bench.store.agentSettingsProxy == AgentProxy(address: "http://b:2") })
+        #expect(await eventually { bench.store.agentSettingsProxy == ownProxy("http://b:2") })
         #expect(bench.store.checks[.thisMac] == nil)
         // On None the agents' files keep the exceptions of those settings: a change of them writes the files again.
         #expect(bench.macChanges == 0)
@@ -568,7 +574,7 @@ struct AgentProxyStoreTests {
         bench.store.reachChanged()
         #expect(bench.machines.rename("dev-1", to: "dev-2") == nil)
         #expect(await eventually { server.kept == AgentProxy(address: "http://127.0.0.1:9") })
-        #expect(await bench.checkResult(of: .server("dev-2")) == .unreachable(endpoint: "127.0.0.1:9"))
+        #expect(await bench.checkResult(of: .server("dev-2")) == [.unreachable(endpoint: "127.0.0.1:9")])
         #expect(bench.store.checks[.server("dev-1")] == nil)
 
         bench.store.setServerMode("dev-2", .none)

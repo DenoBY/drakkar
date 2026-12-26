@@ -13,12 +13,13 @@ package enum MachineNews {
     package static func tell(_ row: MachineBell.Row, in app: AppStore) -> UUID? {
         switch row.kind {
         case .problem:
-            guard row.request == .signIn(row.machine) else { return nil }
-            return app.appNotices.post(.signInExpired(machine: row.machine, agents: agents(on: row.machine, in: app)))
+            guard case .signIn(let machine, let agent)? = row.request else { return nil }
+            let workspaces = workspaces(of: agent, on: machine, in: app)
+            return app.appNotices.post(.signInExpired(agent, machine: machine, workspaces: workspaces))
         case .attention:
             let fix: MachineConcern.Fix =
                 switch row.request {
-                case .signIn?: .signIn
+                case .signIn(_, let agent)?: .signIn(agent)
                 case .showKey?: .gitAccess
                 default: .settings
                 }
@@ -33,8 +34,8 @@ package enum MachineNews {
         }
     }
 
-    /// The workspaces whose agent panes run on the server named `name`, each once, in the windows' order.
-    private static func agents(on name: String, in app: AppStore) -> [String] {
+    /// The workspaces where `agent` runs on the server named `name`, each once, in the windows' order.
+    private static func workspaces(of agent: AgentKind, on name: String, in app: AppStore) -> [String] {
         guard let id = app.machines.server(named: name)?.hostId else { return [] }
         var names: [String] = []
         for (store, tab) in app.appNotices.agentTabs(on: HostID(rawValue: id)) {

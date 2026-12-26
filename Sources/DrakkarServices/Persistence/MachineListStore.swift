@@ -157,21 +157,50 @@ package actor FileMachineList: MachineListStore {
         }
     }
 
-    /// The file: `{"version": 2, …}`, indented, keys sorted, ISO 8601 dates.
+    /// The file: `{"version": 3, …}`, indented, keys sorted, ISO 8601 dates.
     static func stored(_ url: URL) -> VersionedFile<Stored> {
         VersionedFile(url: url, versions: Versions.self, coding: VersionedFileCoding.readable.dates(.iso8601))
     }
 
-    /// 2 keeps each server's consent to sync connections as the user gave it.
+    /// 2 keeps each server's consent to sync connections as the user gave it; 3 keeps what it has of each of its agents
+    /// apart, where 2 knew Claude Code alone.
     private enum Versions: Int, DataFileVersions {
         case v2 = 2
+        case v3
 
         static let kind = DataFileKind.userData
 
         func upgraded(_ file: JSONValue) -> JSONValue? {
             switch self {
-            case .v2: nil
+            case .v2: Self.withAgents(file)
+            case .v3: nil
             }
+        }
+
+        /// The one agent servers had in version 2.
+        private static let onlyAgent = "claude"
+
+        private static func withAgents(_ file: JSONValue) -> JSONValue? {
+            guard var list = file.objectValue, let servers = list["servers"]?.arrayValue else { return file }
+            list["servers"] = .array(servers.map(withAgents(ofServer:)))
+            return .object(list)
+        }
+
+        private static func withAgents(ofServer entry: JSONValue) -> JSONValue {
+            guard var server = entry.objectValue else { return entry }
+            var agent: [String: JSONValue] = [:]
+            agent["signInMethod"] = server.removeValue(forKey: "signInMethod")
+            agent["tokenSince"] = server.removeValue(forKey: "tokenSince")
+            agent["syncsInstructions"] = server.removeValue(forKey: "syncInstructions") ?? true
+            server["setUpAgents"] = [onlyAgent: .object(agent)]
+            if var known = server["known"]?.objectValue {
+                var told: [String: JSONValue] = [:]
+                told["version"] = known.removeValue(forKey: "claudeVersion")
+                told["account"] = known.removeValue(forKey: "account")
+                known["toldAgents"] = told.isEmpty ? [:] : [onlyAgent: .object(told)]
+                server["known"] = .object(known)
+            }
+            return .object(server)
         }
     }
 

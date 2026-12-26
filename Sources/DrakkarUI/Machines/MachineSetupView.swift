@@ -91,7 +91,8 @@ struct MachineSetupView: View {
                     Text(".").font(fonts.field).foregroundStyle(Theme.Color.textMuted.color)
                 }
             }
-            // Downloading Claude Code and the sign-in go through it: it is chosen before Install.
+            if model.offeredAgents.count > 1 { SetupAgentChoice(model: model) }
+            // Downloading the agents and their sign-ins go through it: it is chosen before Install.
             if let proxy = model.proxy, proxy.offersChoice { SetupProxyChoice(proxy: proxy) }
         }
     }
@@ -128,11 +129,11 @@ struct MachineSetupView: View {
                 ForEach(model.installItems) { item in installRow(item) }
             }
             SetupNote(
-                "Everything goes to `\(model.hostFolder)`. Your own claude on the server, if any, stays as it is: "
-                    + "Drakkar's agents use their own copy and config, and Drakkar updates them."
+                "Everything goes to `\(model.hostFolder)`. Your own agents on the server, if any, stay as they are: "
+                    + "Drakkar's use their own copy and config, and Drakkar updates them."
             )
             SetupNote(
-                "The host needs no internet for this: the binary comes from this Mac. Claude Code downloads from claude.ai."
+                "The host needs no internet for this: the binary comes from this Mac. \(model.downloadsNote)"
             )
         }
     }
@@ -149,6 +150,7 @@ struct MachineSetupView: View {
                     }
                 }
                 .frame(width: MachineMetrics.icon)
+                if let agent = item.agent { Text.agentMark(agent, font: fonts.nsFont(DesignTokens.Text.body)) }
                 Text(item.title).font(fonts.field).foregroundStyle(
                     (item.progress == .waiting ? Theme.Color.textMuted : Theme.Color.textBody).color
                 )
@@ -170,7 +172,7 @@ struct MachineSetupView: View {
                 CommandBox(text: output).padding(.leading, MachineMetrics.icon + DesignTokens.Space.s10)
                     .padding(.top, MachineMetrics.commandGap - DesignTokens.Space.s4)
                 // A download the proxy may have failed: it changes here, and the install goes again.
-                if model.claudeDownloadFailed, item.id == model.installItems.last?.id, let proxy = model.proxy {
+                if item.downloadFailed, let proxy = model.proxy {
                     SetupProxyInstallLine(proxy: proxy).padding(.top, DesignTokens.Space.s4)
                 }
             }
@@ -178,44 +180,25 @@ struct MachineSetupView: View {
     }
 
     private func progressText(_ item: InstallItem) -> String {
-        if case .running(let share) = item.progress { return "\(Int((share * 100).rounded()))%" }
+        // A download whose size nobody told shows no share.
+        if case .running(let share) = item.progress { return share > 0 ? "\(Int((share * 100).rounded()))%" : "" }
         return item.detail
     }
 
     // MARK: - Sign-in
 
     @ViewBuilder private var signIn: some View {
-        if let signedIn = model.signedIn {
-            HStack(spacing: DesignTokens.Space.s8) {
-                MachineIcon(icon: .check, color: Theme.Color.statusDone, size: MachineMetrics.mark)
-                Text("Signed in as \(signedIn.account) · \(signedIn.method.title)")
-                    .font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
-                Spacer(minLength: 0)
-                if model.choosesSignIn {
-                    SettingsLink(title: "Keep this sign-in", font: fonts.field) { model.keepSignIn() }
-                } else {
-                    SettingsLink(title: "Change", font: fonts.field) { model.changeSignIn() }
-                }
+        if let signIn = model.shownSignIn {
+            AgentSignInStep(model: signIn, proxy: model.proxy, confirm: model.confirm, openInTab: model.openInTab)
+            if model.asksToSyncConnections(at: signIn.agent) {
+                CheckLine(
+                    title: "Sync connections to the server",
+                    note: "Values are stored as files only your user on the server can read. Turn it off any time in "
+                        + "Settings › Machines.",
+                    isOn: model.syncConnections
+                ) { model.syncConnections.toggle() }
             }
-            SetupNote("Drakkar checked `claude auth status` in its Claude config on the server.")
         }
-        if model.choosesSignIn {
-            Text(model.signedIn == nil ? "How Claude agents on the server sign in" : "Sign in another way")
-                .font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
-            SetupSignInWays(model: model)
-        }
-        CheckLine(
-            title: "Sync my Claude instructions to the server",
-            note: "CLAUDE.md, skills, agents and commands from this Mac's ~/.claude. Sign-in, history and "
-                + "settings.json stay separate.",
-            isOn: model.syncInstructions
-        ) { model.syncInstructions.toggle() }
-        CheckLine(
-            title: "Sync connections to the server",
-            note: "Values are stored as files only your user on the server can read. Turn it off any time in "
-                + "Settings › Machines.",
-            isOn: model.syncConnections
-        ) { model.syncConnections.toggle() }
     }
 
     // MARK: - Git
@@ -333,8 +316,8 @@ struct MachineSetupView: View {
                             KitAlertMark()
                         } else if let icon = line.icon {
                             MachineIcon(icon: icon)
-                        } else {
-                            Text.agentMark(.claude, font: fonts.nsFont(DesignTokens.Text.body))
+                        } else if let agent = line.agent {
+                            Text.agentMark(agent, font: fonts.nsFont(DesignTokens.Text.body))
                         }
                     }
                     .frame(width: MachineMetrics.icon)
@@ -357,6 +340,7 @@ struct MachineSetupView: View {
 
     private struct SummaryLine {
         var icon: Icon?
+        var agent: AgentKind?
         var text: String
         var warns = false
         /// A step left for later: the server's page sets it up.
@@ -365,12 +349,17 @@ struct MachineSetupView: View {
 
     private var summary: [SummaryLine] {
         var lines: [SummaryLine] = []
-        let versions = model.installItems.compactMap { item -> String? in
+        let versions = model.installItems.filter { $0.progress == .done }.compactMap { item -> String? in
             ["Upload ", "Install "].first { item.title.hasPrefix($0) }.map { String(item.title.dropFirst($0.count)) }
         }
         if !versions.isEmpty { lines.append(SummaryLine(icon: .server, text: versions.joined(separator: " · "))) }
-        if let signedIn = model.signedIn {
-            lines.append(SummaryLine(icon: nil, text: "\(signedIn.method.title) · \(signedIn.account)"))
+        for agent in model.steps.compactMap(\.signInAgent) {
+            guard let signedIn = model.signIn(of: agent)?.signedIn else {
+                let text = "\(agent.displayName) sign-in skipped · sign in from the server's page"
+                lines.append(SummaryLine(agent: agent, text: text, muted: true))
+                continue
+            }
+            lines.append(SummaryLine(agent: agent, text: "\(signedIn.way(of: agent)) · \(signedIn.account)"))
         }
         let access = model.hostings.compactMap { hosting -> String? in
             switch hosting.access {
@@ -409,7 +398,7 @@ struct MachineSetupView: View {
                 KitButton(title: "Cancel setup", style: .plain) { model.cancelSetup() }
             }
             if let skip = model.skipTitle {
-                KitButton(title: skip, style: .plain) { model.skip() }
+                KitButton(title: skip, style: .plain) { model.skip() }.help(model.skipTip ?? "")
             }
             if model.hasBack {
                 KitButton(title: "Back", style: .plain) { model.back() }
@@ -445,6 +434,7 @@ struct SetupCardHeader: View {
 /// the right.
 struct SetupCardBody<Page: View>: View {
     var model: MachineSetupModel?
+    var agents: [AgentKind] = []
     @ViewBuilder var page: Page
 
     var body: some View {
@@ -452,7 +442,7 @@ struct SetupCardBody<Page: View>: View {
             .padding(.leading, MachineSetupMetrics.listWidth + 1)
             .overlay(alignment: .topLeading) {
                 HStack(alignment: .top, spacing: 0) {
-                    SetupStepList(model: model)
+                    SetupStepList(model: model, agents: agents)
                     Theme.Color.borderDivider.color.frame(width: 1)
                 }
             }
@@ -462,10 +452,13 @@ struct SetupCardBody<Page: View>: View {
 /// The steps on the left of the card; greyed and still while the setup is not there yet.
 struct SetupStepList: View {
     var model: MachineSetupModel?
+    var agents: [AgentKind] = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: DesignTokens.Space.s2) {
-            ForEach(SetupStep.listed, id: \.self) { step in SetupStepRow(model: model, step: step) }
+            ForEach(model?.steps ?? SetupStep.listed(for: agents), id: \.self) { step in
+                SetupStepRow(model: model, step: step)
+            }
         }
         .padding(DesignTokens.Space.s10)
         .frame(width: MachineSetupMetrics.listWidth, alignment: .topLeading)

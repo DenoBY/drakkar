@@ -8,7 +8,7 @@ import Observation
 /// What the setups of a project's workspaces take from the app: the user's answers to "Run this setup?" and the
 /// setups a server runs itself.
 @MainActor
-protocol WorkspaceSetupsApp: AnyObject {
+protocol WorkspaceSetupsApp: ProjectMachineAgents {
     var settings: Settings { get }
     /// What is kept about each project.
     var preferencesApp: any SavedPreferencesApp { get }

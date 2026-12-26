@@ -412,9 +412,11 @@ class Server:
             self.extra_roots = list(params.get("extraRoots") or [])
             return {}
         if method == "account/read":
-            signed_out = os.environ.get("FAKE_CODEX_SIGNED_OUT")
-            return {"account": None if signed_out else {"type": "chatgpt"}, "requiresOpenaiAuth": True}
+            return {"account": account(), "requiresOpenaiAuth": True}
         if method == "account/rateLimits/read":
+            if read_login().get("revoked"):
+                raise Refused(-32603, "Your access token could not be refreshed because your refresh token was "
+                                      "revoked. Please log out and sign in again.")
             now = int(time.time())
             return {"rateLimits": {
                 "limitId": "codex", "limitName": None,
@@ -1097,6 +1099,66 @@ def run_window(options, words):
             show(PROMPT)
 
 
+def login_file():
+    beside_the_home = os.path.expanduser("~/fake-login.json")
+    if os.path.exists(beside_the_home):
+        return beside_the_home
+    home = os.environ.get("CODEX_HOME") or os.path.expanduser("~/.codex")
+    return os.path.join(home, "fake-login.json")
+
+
+def read_login():
+    try:
+        with open(login_file()) as file:
+            return json.load(file)
+    except OSError:
+        return {}
+
+
+def keep_login(login):
+    with open(login_file(), "w") as file:
+        json.dump(login, file)
+
+
+def account():
+    """Who is signed in: as `fake-login.json` tells, else a ChatGPT account unless the environment says no one."""
+    if os.path.exists(login_file()):
+        return read_login().get("account")
+    return None if os.environ.get("FAKE_CODEX_SIGNED_OUT") else {"type": "chatgpt"}
+
+
+def run_login(arguments):
+    say = lambda text: print(text, file=sys.stderr, flush=True)
+    home = os.environ.get("CODEX_HOME")
+    if home and not os.path.isdir(home):
+        say('Error loading configuration: CODEX_HOME points to "%s", but that path does not exist' % home)
+        sys.exit(1)
+    if arguments == ["status"]:
+        kind = (account() or {}).get("type")
+        say({None: "Not logged in", "apiKey": "API key configured - sk-***"}.get(kind, "Logged in using ChatGPT"))
+        sys.exit(0 if kind else 1)
+    if arguments == ["--with-api-key"]:
+        if not sys.stdin.read().strip():
+            say("No API key provided via stdin.")
+            sys.exit(1)
+        keep_login({"account": {"type": "apiKey"}})
+        say("API key saved.")
+        return
+    if arguments != ["--device-auth"]:
+        fail("fake codex signs in only with --device-auth or --with-api-key")
+    if read_login().get("refused"):
+        say("Error logging in: device code request failed with status 403 Forbidden")
+        sys.exit(1)
+    print("\nWelcome to Codex [v\033[90m0.180.0\033[0m]\n\nFollow these steps to sign in with ChatGPT using device code "
+          "authorization:\n\n1. Open this link in your browser and sign in to your account\n"
+          "   \033[94mhttps://auth.openai.com/codex/device\033[0m\n\n"
+          "2. Enter this one-time code \033[90m(expires in 15 minutes)\033[0m\n   \033[94mFAKE-C0DE1\033[0m\n", flush=True)
+    while not read_login().get("entered"):
+        time.sleep(0.2)
+    keep_login({"account": {"type": "chatgpt", "email": "sam@example.com", "planType": "plus"}})
+    say("Successfully logged in")
+
+
 def run_queue(options):
     for flag in ("--remote", "--thread", "--message"):
         if flag not in options:
@@ -1137,7 +1199,7 @@ def run_exec(settings, options, words):
             file.write("\n".join(sys.argv[1:]) + "\n")
         with open(os.path.join(record, "stdin"), "w") as file:
             file.write(question)
-    if os.environ.get("FAKE_CODEX_SIGNED_OUT"):
+    if account() is None:
         print("Error: Not logged in. Run `codex login` or set CODEX_API_KEY.", file=sys.stderr)
         sys.exit(1)
     resumed = words[2] if words[1:2] == ["resume"] else None
@@ -1176,10 +1238,13 @@ def main():
             sys.exit(1)
         print("codex-cli " + version)
         return
-    if arguments == ["login", "status"]:
-        signed_out = os.environ.get("FAKE_CODEX_SIGNED_OUT")
-        print("Not logged in" if signed_out else "Logged in using ChatGPT", file=sys.stderr)
-        sys.exit(1 if signed_out else 0)
+    if arguments[:1] == ["login"]:
+        run_login(arguments[1:])
+        return
+    if arguments == ["logout"]:
+        keep_login({})
+        print("Successfully logged out", file=sys.stderr)
+        return
     settings, options, words = {}, {}, []
     while arguments:
         argument = arguments.pop(0)

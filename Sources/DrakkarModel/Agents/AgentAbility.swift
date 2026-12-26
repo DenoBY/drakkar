@@ -6,7 +6,10 @@ package enum AgentAbility: Sendable, Hashable, CaseIterable {
     case automations
     /// Runs what a flow keeps for this agent alone: its hooks, subagents and skills.
     case flows
+    /// Runs in the tabs and workspaces of a server, whose host installs it and signs it in.
     case servers
+    /// Its sessions go with a workspace that moves to another machine.
+    case moves
 }
 
 extension AgentKind {
@@ -21,7 +24,8 @@ extension AgentKind {
     }
 
     package func isAble(to ability: AgentAbility, onServer: Bool) -> Bool {
-        isAble(to: ability) && (!onServer || isAble(to: .servers))
+        guard onServer, let definition else { return isAble(to: ability) }
+        return definition.serverAbilities.contains(ability)
     }
 }
 

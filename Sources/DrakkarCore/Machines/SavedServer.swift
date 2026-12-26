@@ -1,3 +1,4 @@
+import DrakkarModel
 import Foundation
 
 /// A server of the machine list as this Mac keeps it: how ssh reaches it and what the user decided for it.
@@ -13,12 +14,8 @@ package struct SavedServer: Codable, Hashable, Sendable, Identifiable {
     package var keyFile: String?
     /// The id its host gave on the first connect; another host at the address is never taken for it.
     package var hostId: String?
-    /// How its Claude Code was signed in during the setup, by the screens' name of the way: `account`, `token`,
-    /// `apiKey`.
-    package var signInMethod: String?
-    /// When the setup-token was given: it lasts a year.
-    package var tokenSince: Date?
-    package var syncInstructions: Bool
+    /// The agents the setup put there, by the names of their kinds.
+    private var setUpAgents: [String: SavedServerAgent]
     /// Whether the user agreed to sync this Mac's connections to it: off until the setup asks, as they carry secrets.
     package var syncConnections: Bool
     /// Whether the setup went past the sign-in: an unfinished one shows on the machine.
@@ -46,7 +43,7 @@ package struct SavedServer: Codable, Hashable, Sendable, Identifiable {
         configHost: String? = nil,
         keyFile: String? = nil,
         hostId: String? = nil,
-        syncInstructions: Bool = true,
+        agents: [AgentKind: SavedServerAgent] = [.impliedAgent: SavedServerAgent()],
         syncConnections: Bool = false,
         setupFinished: Bool = false
     ) {
@@ -56,9 +53,40 @@ package struct SavedServer: Codable, Hashable, Sendable, Identifiable {
         self.configHost = configHost
         self.keyFile = keyFile
         self.hostId = hostId
-        self.syncInstructions = syncInstructions
+        setUpAgents = Dictionary(uniqueKeysWithValues: agents.map { ($0.rawValue, $1) })
         self.syncConnections = syncConnections
         self.setupFinished = setupFinished
+    }
+
+    package var agents: [AgentKind] { AgentKind.agents.filter { self[$0] != nil } }
+
+    /// What the user decided of an agent there; `nil` for one the server was not given.
+    package subscript(agent: AgentKind) -> SavedServerAgent? {
+        get { setUpAgents[agent.rawValue] }
+        set { setUpAgents[agent.rawValue] = newValue }
+    }
+
+    /// The agents that can start there, as far as it told: those installed and signed in, all of them until it told.
+    package var startableAgents: [AgentKind] {
+        let known = agents.filter { known?[$0]?.version != nil }
+        let there = known.isEmpty ? agents : known
+        let signedIn = there.filter { self[$0]?.signInMethod != nil }
+        return signedIn.isEmpty ? there : signedIn
+    }
+
+    package var syncsInstructions: Bool { agents.contains { self[$0]?.syncsInstructions == true } }
+}
+
+package struct SavedServerAgent: Codable, Hashable, Sendable {
+    package var signInMethod: AgentSignInMethod?
+    /// When a token was given: it lasts a year.
+    package var tokenSince: Date?
+    package var syncsInstructions: Bool
+
+    package init(signInMethod: AgentSignInMethod? = nil, tokenSince: Date? = nil, syncsInstructions: Bool = true) {
+        self.signInMethod = signInMethod
+        self.tokenSince = tokenSince
+        self.syncsInstructions = syncsInstructions
     }
 }
 
@@ -70,49 +98,60 @@ package struct ServerFacts: Codable, Hashable, Sendable {
     package var architecture: String?
     /// The host's build, such as `0.1.0 (1842)`.
     package var hostBuild: String?
-    /// The version of its agent, such as `2.1.96`.
-    package var agentVersion: String?
-    /// The account its agents are signed in with.
-    package var account: String?
+    /// What it told of its agents, by the names of their kinds.
+    private var toldAgents: [String: ServerAgentFacts]
     /// Whether its git has its key; `nil` before it was read.
     package var hasGitKey: Bool?
     /// `name · email` of the commits made there.
     package var commits: String?
 
-    private enum CodingKeys: String, CodingKey {
-        case system, architecture, hostBuild, account, hasGitKey, commits
-        case agentVersion = "claudeVersion"
-    }
-
     package init(
         system: String? = nil,
         architecture: String? = nil,
         hostBuild: String? = nil,
-        agentVersion: String? = nil,
-        account: String? = nil,
+        agents: [AgentKind: ServerAgentFacts] = [:],
         hasGitKey: Bool? = nil,
         commits: String? = nil
     ) {
         self.system = system
         self.architecture = architecture
         self.hostBuild = hostBuild
-        self.agentVersion = agentVersion
-        self.account = account
         self.hasGitKey = hasGitKey
         self.commits = commits
+        toldAgents = Dictionary(uniqueKeysWithValues: agents.map { ($0.rawValue, $1) })
+    }
+
+    package subscript(agent: AgentKind) -> ServerAgentFacts? {
+        get { toldAgents[agent.rawValue] }
+        set { toldAgents[agent.rawValue] = newValue }
     }
 
     /// These facts with what `newer` tells in place of theirs: a fact `newer` does not have yet stays.
     package func overlaid(with newer: ServerFacts) -> ServerFacts {
-        ServerFacts(
+        var facts = ServerFacts(
             system: newer.system ?? system,
             architecture: newer.architecture ?? architecture,
             hostBuild: newer.hostBuild ?? hostBuild,
-            agentVersion: newer.agentVersion ?? agentVersion,
-            account: newer.account ?? account,
             hasGitKey: newer.hasGitKey ?? hasGitKey,
             commits: newer.commits ?? commits
         )
+        for agent in AgentKind.agents where self[agent] != nil || newer[agent] != nil {
+            facts[agent] = ServerAgentFacts(
+                version: newer[agent]?.version ?? self[agent]?.version,
+                account: newer[agent]?.account ?? self[agent]?.account
+            )
+        }
+        return facts
+    }
+}
+
+package struct ServerAgentFacts: Codable, Hashable, Sendable {
+    package var version: String?
+    package var account: String?
+
+    package init(version: String? = nil, account: String? = nil) {
+        self.version = version
+        self.account = account
     }
 }
 

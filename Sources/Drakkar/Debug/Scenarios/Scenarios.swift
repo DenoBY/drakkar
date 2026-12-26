@@ -157,6 +157,7 @@ enum Scenarios {
         ("workspace-settings-ignore-machines", WorkspaceSettingsIgnoreMachinesScenario.scenario),
         ("server-move", ServerMoveScenario.scenario),
         ("workspace-move", WorkspaceMoveScenario.scenario),
+        ("server-codex", ServerCodexScenario.scenario),
         ("server-scratch", ServerScratchScenario.scenario),
         ("server-offline", ServerOfflineScenario.scenario),
         ("server-review-send", ServerReviewSendScenario.scenario),
@@ -466,14 +467,22 @@ enum Scenarios {
     /// The fifth column of ``listing`` for a run of ``tools``.
     static let manual = "manual"
 
-    /// One line per scenario: its name, block, summary, covered paths, what it needs (`server`, ``manual``, both or
-    /// nothing) and the whole seconds a launch may take, a tab between them and a space between the paths.
+    /// `server` for a scenario that connects one, `server agents` for one whose agents work there.
+    private static func server(of scenario: Scenario) -> String {
+        guard scenario.needsServer else { return "" }
+        return scenario.serverRunsAgents ? "server agents" : "server"
+    }
+
+    /// One line per scenario: its name, block, summary, covered paths, what it needs (`server`, `agents` there,
+    /// ``manual`` or nothing) and the whole seconds a launch may take, a tab between them and a space between the paths.
     static var listing: String {
         let rows = catalog.names.compactMap { name in
-            catalog[name].map { row(name, $0, needs: $0.needsServer ? "server" : "") }
+            catalog[name].map { row(name, $0, needs: server(of: $0)) }
         }
         let manualRows = tools.names.compactMap { name in
-            tools[name].map { row(name, $0, needs: $0.needsServer ? "server \(manual)" : manual) }
+            tools[name].map {
+                row(name, $0, needs: [server(of: $0), manual].filter { !$0.isEmpty }.joined(separator: " "))
+            }
         }
         return (rows + manualRows).joined(separator: "\n")
     }

@@ -169,16 +169,16 @@ enum DrakkarHostCommand {
         storage: HostStorage,
         daemon: any HostDaemonControl
     ) -> DaemonEngine {
-        let agent = serverAgent(platform: platform)
-        let setup = agent.setup
+        let agents = serverAgents(platform: platform)
+        let agentProxy = serverProxy()
         let home = (try? HostFolder.ofCurrentUser())?.home ?? ProcessInfo.processInfo.environment["HOME"] ?? "/"
         let connections = ConnectionStore(
             folder: storage.folder?.appending(path: ConnectionStore.folderName, directoryHint: .isDirectory),
             log: platform.log,
-            proxy: { setup.givenProxy() }
+            proxy: { agentProxy.kept() }
         )
         let automations = automationFolder(log: platform.log).map { folder in
-            var parts = automationParts(folder: folder, platform: platform, connections: connections, agent: agent)
+            var parts = automationParts(folder: folder, platform: platform, connections: connections, agents: agents)
             parts.runProcesses = AutomationRunLauncher(program: parts.program, dataFolder: folder, log: platform.log)
             return parts
         }
@@ -187,24 +187,26 @@ enum DrakkarHostCommand {
             identity: HostEngine.Identity(hostId: hostId, build: hostBuild),
             platform: platform,
             storage: storage,
-            adapters: HostAgentAdapters([agent.adapter]),
+            adapters: HostAgentAdapters(agents.map(\.adapter)),
             home: URL(filePath: home, directoryHint: .isDirectory),
             parts: ServerEngineParts(
-                gitAccess: gitAccess(home: home, platform: platform, proxy: { setup.proxy() }),
+                gitAccess: gitAccess(home: home, platform: platform, proxy: { agentProxy.ofPrograms() }),
                 languageServers: languageServers(),
                 connections: connections,
                 automations: automations.map { .kept($0) } ?? .folderRefused,
-                ask: askParts(platform: platform, agent: agent),
+                ask: askParts(platform: platform, agents: agents),
                 daemon: SchedulingDaemon(daemon: daemon, scheduler: scheduler),
                 flowPlugins: flowPlugins(log: platform.log),
                 configuration: connectionConfiguration(),
                 retireWait: retireWait()
             )
         )
-        // The agent's own updater is off: the host keeps its versions current itself.
-        // `DRAKKAR_HOST_NO_CLAUDE_UPDATES` keeps the tests' fake agent, with no download.
-        if ProcessInfo.processInfo.environment["DRAKKAR_HOST_NO_CLAUDE_UPDATES"] == nil {
-            engine.background.follow { await setup.keepCurrent(every: agentUpdateInterval) }
+        // The agents' own updaters are off: the host keeps their versions current itself.
+        // `DRAKKAR_HOST_NO_AGENT_UPDATES` keeps the tests' fake agents, with no download.
+        if ProcessInfo.processInfo.environment["DRAKKAR_HOST_NO_AGENT_UPDATES"] == nil {
+            for agent in agents {
+                engine.background.follow { await agent.setup.keepCurrent(every: agentUpdateInterval) }
+            }
         }
         // The host's folder and, as a rule, the projects and their workspaces live in the home: its disk is watched.
         let lowDisk = lowDiskMark()
@@ -223,9 +225,13 @@ enum DrakkarHostCommand {
             engine,
             stops: [
                 // Only the next daemon starts runs; those under way go on in their own processes.
-                ServiceGroup.Entry("the scheduler of automations", waits: stop) { await scheduler.runner?.retire() },
-                ServiceGroup.Entry("the agent's downloads", waits: stop) { await setup.stopInstalls() },
+                ServiceGroup.Entry("the scheduler of automations", waits: stop) { await scheduler.runner?.retire() }
             ]
+                + agents.map { agent in
+                    ServiceGroup.Entry("the downloads of \(agent.adapter.agent.productName)", waits: stop) {
+                        await agent.setup.stopInstalls()
+                    }
+                }
         )
     }
 
@@ -253,21 +259,21 @@ enum DrakkarHostCommand {
     }
 
     /// What the server's automations work with, in this machine's folder of them `folder`: the daemon's scheduler,
-    /// a run's own process and a run's MCP server alike; the agent is `agent` as the host keeps it.
+    /// a run's own process and a run's MCP server alike; the agents are those of `agents` that run automations here.
     private static func automationParts(
         folder: URL,
         platform: LinuxPlatform,
         connections: ConnectionStore,
-        agent: ServerAgent
+        agents: [ServerAgent]
     ) -> AutomationRunnerParts {
         let program = Spawn.ownProgram ?? CommandLine.arguments[0]
         let processes = platform.processes
         let table = platform.processTable
-        let setup = agent.setup
+        let agents = agents.filter { $0.adapter.kind.isAble(to: .automations, onServer: true) }
         var parts = AutomationRunnerParts(
             folder: folder,
-            agents: [agent.adapter.kind: setup.headlessRunner(processes: processes)],
-            sessions: [agent.adapter.agent.sessionVariables],
+            agents: runners(of: agents, processes: processes),
+            sessions: AgentDefinitions.known.sessionVariables,
             connections: ServerAutomationConnections(
                 store: connections,
                 program: program,
@@ -276,7 +282,7 @@ enum DrakkarHostCommand {
                 machineFolder: folder
             ),
             processes: processes,
-            loading: agent.adapter.agent.flowLoadCommands,
+            loading: AgentDefinitions.known.flowLoadCommands,
             hashing: platform.sha256,
             watcher: platform.watcher,
             trash: { try platform.moveToTrash($0) },
@@ -286,7 +292,7 @@ enum DrakkarHostCommand {
             leftBehind: MachineProcesses(table: table),
             allPIDs: { Set(table.allPIDs()) },
             resolveEnvironment: {
-                ProcessInfo.processInfo.environment.merging(setup.agentEnvironment()) { _, agents in agents }
+                environment(of: agents)
             },
             // No window is ever there on a server: the clients read the journal when they connect.
             appIsRunning: { false },
@@ -297,16 +303,28 @@ enum DrakkarHostCommand {
         return parts
     }
 
-    /// What the server answers questions about its copies' code with: `agent` as the host keeps it, started as an
-    /// automation's agent is.
-    private static func askParts(platform: LinuxPlatform, agent: ServerAgent) -> AskParts {
-        let setup = agent.setup
+    /// What the server answers questions about its copies' code with: those of `agents` that answer them here, started
+    /// as an automation's agent is.
+    private static func askParts(platform: LinuxPlatform, agents: [ServerAgent]) -> AskParts {
+        let agents = agents.filter { $0.adapter.kind.isAble(to: .ask, onServer: true) }
         return AskParts(
-            agents: [agent.adapter.kind: setup.headlessRunner(processes: platform.processes)],
-            environment: {
-                ProcessInfo.processInfo.environment.merging(setup.agentEnvironment()) { _, agents in agents }
-            }
+            agents: runners(of: agents, processes: platform.processes),
+            environment: { environment(of: agents) }
         )
+    }
+
+    private static func runners(of agents: [ServerAgent], processes: any ProcessRunner)
+        -> [AgentKind: any AgentHeadlessRunning & AgentAskRunning]
+    {
+        Dictionary(
+            uniqueKeysWithValues: agents.map { ($0.adapter.kind, $0.setup.headlessRunner(processes: processes)) }
+        )
+    }
+
+    private static func environment(of agents: [ServerAgent]) -> [String: String] {
+        agents.reduce(into: ProcessInfo.processInfo.environment) { environment, agent in
+            environment.merge(agent.setup.agentEnvironment()) { _, own in own }
+        }
     }
 
     /// What `drakkar-host automation-run`, `mcp-run`, `mcp-launch` and `mcp-ssh` work on: the daemon's files, without a
@@ -315,7 +333,7 @@ enum DrakkarHostCommand {
         /// This machine's folder of automations.
         let data: URL
         let platform: LinuxPlatform
-        let agent: ServerAgent
+        let agents: [ServerAgent]
         let connections: ConnectionStore
 
         init?() {
@@ -325,12 +343,13 @@ enum DrakkarHostCommand {
             else { return nil }
             platform = LinuxPlatform(logFile: try? folder.logFile(), process: "automation")
             data = URL(filePath: machine, directoryHint: .isDirectory)
-            agent = serverAgent(platform: platform)
+            agents = serverAgents(platform: platform)
+            let agentProxy = serverProxy()
             connections = ConnectionStore(
                 folder: URL(filePath: state, directoryHint: .isDirectory)
                     .appending(path: ConnectionStore.folderName, directoryHint: .isDirectory),
                 log: platform.log,
-                proxy: { [agent] in agent.setup.givenProxy() }
+                proxy: { agentProxy.kept() }
             )
         }
     }
@@ -345,7 +364,7 @@ enum DrakkarHostCommand {
             folder: setup.data,
             platform: setup.platform,
             connections: setup.connections,
-            agent: setup.agent
+            agents: setup.agents
         )
         return await AutomationRunCommand.run(run, parts: parts)
     }
@@ -360,7 +379,7 @@ enum DrakkarHostCommand {
             folder: setup.data,
             platform: setup.platform,
             connections: setup.connections,
-            agent: setup.agent
+            agents: setup.agents
         )
         let machine = AutomationRunServer.Machine(
             // A server lists no projects by name: an automation there has its project.
@@ -534,23 +553,46 @@ enum DrakkarHostCommand {
     /// How often the host looks for a newer version of its agent.
     private static let agentUpdateInterval: Duration = .seconds(6 * 60 * 60)
 
-    /// The agent the host installs and signs in for its agents in `~/.drakkar-host`, apart from the user's own.
-    private static func serverAgent(platform: LinuxPlatform) -> ServerAgent {
-        let environment = ProcessInfo.processInfo.environment
+    /// The proxy of the server, which every agent, download and connection goes through.
+    private static func serverProxy() -> HostAgentProxy {
+        HostAgentProxy(secrets: serverFolders().secrets, hostEnvironment: ProcessInfo.processInfo.environment)
+    }
+
+    private static func serverFolders() -> ServerHostFolders {
         let folder = try? HostFolder.ofCurrentUser()
-        let home = folder?.home ?? environment["HOME"] ?? "/"
+        let home = folder?.home ?? ProcessInfo.processInfo.environment["HOME"] ?? "/"
         let root = folder?.path ?? home + "/.drakkar-host"
-        let host = ServerHostFolders(
+        return ServerHostFolders(
             root: URL(filePath: root, directoryHint: .isDirectory),
             secrets: URL(filePath: root + "/secrets", directoryHint: .isDirectory),
             home: home,
             machine: folder?.machineKey ?? "unknown"
         )
-        return ClaudeHostAdapter.onServer(
-            in: host,
-            platform: platform,
-            hostEnvironment: environment
-        )
+    }
+
+    /// The agents the host installs and signs in for its agents in `~/.drakkar-host`, apart from the user's own.
+    private static func serverAgents(platform: LinuxPlatform) -> [ServerAgent] {
+        let environment = ProcessInfo.processInfo.environment
+        let host = serverFolders()
+        var agents = [ClaudeHostAdapter.onServer(in: host, platform: platform, hostEnvironment: environment)]
+        do {
+            let folder = try HostFolder.ofCurrentUser()
+            agents.append(
+                CodexHostAdapter.onServer(
+                    in: host,
+                    platform: platform,
+                    hostEnvironment: environment,
+                    sockets: CodexSockets(
+                        temporary: URL(filePath: try folder.runFolder(), directoryHint: .isDirectory),
+                        support: URL(filePath: try folder.machineSupportFolder(), directoryHint: .isDirectory)
+                    ),
+                    dialer: CodexSocketDialer()
+                )
+            )
+        } catch {
+            platform.log.error("\(AgentKind.codex.productName) is off: no folder for its tabs", error: error)
+        }
+        return agents
     }
 
     /// The options of `daemon`, `nil` for an unknown one.

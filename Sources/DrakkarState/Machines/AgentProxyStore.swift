@@ -62,8 +62,8 @@ package enum ProxyMachine: Hashable, Sendable {
 package enum AgentProxyCheckState: Hashable, Sendable {
     /// It runs.
     case checking
-    /// It ended with `result` at `at`.
-    case checked(AgentProxyCheck, at: Date)
+    /// It ended at `at`, with what each agent of the machine got from its own host.
+    case checked([AgentProxyCheck], at: Date)
     /// The server does not answer: Drakkar checks once it does.
     case waitsForConnection
     /// The server's host refused the proxy, for `reason`: its agents start with the one before until it takes it,
@@ -88,7 +88,7 @@ package final class AgentProxyStore {
     /// The password of This Mac's Custom.
     package private(set) var macPassword = ""
     /// The HTTP or HTTPS proxy of This Mac's agents' own settings, `nil` without one.
-    package private(set) var agentSettingsProxy: AgentProxy?
+    package private(set) var agentSettingsProxy: AgentOwnProxy?
     /// The last check of each machine, as it stands.
     package private(set) var checks: [ProxyMachine: AgentProxyCheckState] = [:]
     /// The servers whose host refused the last proxy sent, by name.
@@ -229,7 +229,7 @@ package final class AgentProxyStore {
     /// The setting on the first start: Custom with the proxy of This Mac's agents' own settings, marked imported, else
     /// None; once for the life of Drakkar's settings.
     private func importAgentSettingsProxy() async {
-        guard let found = agentSettingsProxy else {
+        guard let found = agentSettingsProxy?.proxy else {
             mac = MacProxySetting()
             delegate?.saveMacProxy(mac)
             return
@@ -290,7 +290,7 @@ package final class AgentProxyStore {
     /// environment they start in; what This Mac's check goes through.
     package var macAgentsProxy: AgentProxy? {
         guard mac.mode == .none else { return macProxy }
-        return agentSettingsProxy ?? AgentProxy.inEnvironment(services.environment)
+        return agentSettingsProxy?.proxy ?? AgentProxy.inEnvironment(services.environment)
     }
 
     /// The server's setting; Same as This Mac when it has none.
@@ -567,7 +567,8 @@ package final class AgentProxyStore {
         let changed = changed || undelivered[name]?.changed == true
         let refusal: HostError?
         do throws(HostError) {
-            try await HostAgentSetupClient(client: client, kind: .serverAgent).setProxy(proxy)
+            // One proxy for every agent of the server: its host keeps it once, whichever agent the call names.
+            try await HostAgentSetupClient(client: client, kind: .impliedAgent).setProxy(proxy)
             refusal = nil
         } catch {
             refusal = error
@@ -654,7 +655,7 @@ package final class AgentProxyStore {
             task = Task { [weak self] in
                 let result = await check(proxy, agents)
                 guard !Task.isCancelled else { return }
-                self?.checked(machine, result)
+                self?.checked(machine, [result])
             }
         case .server(let name):
             guard let client = answering(name) else {
@@ -662,29 +663,38 @@ package final class AgentProxyStore {
                 checking[machine] = nil
                 return
             }
+            let agents = machines.server(named: name)?.agents ?? []
             task = Task { [weak self] in
-                let result: AgentProxyCheck?
-                do throws(HostError) {
-                    result = try await HostAgentSetupClient(client: client, kind: .serverAgent).checkProxy()
-                } catch {
-                    result = nil
-                }
+                let results = await Self.checks(of: agents, through: client)
                 // Re-check after await: the server may have been renamed or removed meanwhile.
                 guard !Task.isCancelled, let self, let name = serverName(of: client) else { return }
-                guard let result else {
+                guard let results else {
                     // A server that dropped checks once it is back.
                     checks[.server(name)] = nil
                     checking[.server(name)] = nil
                     return
                 }
-                checked(.server(name), result)
+                checked(.server(name), results)
             }
         }
         checking[machine] = task
     }
 
-    private func checked(_ machine: ProxyMachine, _ result: AgentProxyCheck) {
-        checks[machine] = .checked(result, at: now())
+    /// What the hosts of `agents` answer the server of `client`; `nil` when it dropped meanwhile.
+    private static func checks(of agents: [AgentKind], through client: HostClient) async -> [AgentProxyCheck]? {
+        var results: [AgentProxyCheck] = []
+        for agent in agents {
+            do throws(HostError) {
+                results.append(try await HostAgentSetupClient(client: client, kind: agent).checkProxy())
+            } catch {
+                return nil
+            }
+        }
+        return results
+    }
+
+    private func checked(_ machine: ProxyMachine, _ results: [AgentProxyCheck]) {
+        checks[machine] = .checked(results, at: now())
         checking[machine] = nil
     }
 
@@ -695,11 +705,11 @@ package final class AgentProxyStore {
     /// - Returns: Whether either changed.
     @discardableResult
     private func takeAgentSettings() async -> Bool {
-        var proxy: AgentProxy?
+        var proxy: AgentOwnProxy?
         var noProxy: [String: String] = [:]
         for agent in AgentKind.agents {
             guard let found = await services.settings[agent]?.read() else { continue }
-            proxy = proxy ?? found.proxy
+            proxy = proxy ?? found.proxy.map { AgentOwnProxy(agent: agent, proxy: $0) }
             noProxy.merge(found.exceptions) { first, _ in first }
         }
         guard proxy != agentSettingsProxy || noProxy != agentSettingsNoProxy else { return false }

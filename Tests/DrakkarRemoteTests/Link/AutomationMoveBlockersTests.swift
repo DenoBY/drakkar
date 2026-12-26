@@ -1,3 +1,4 @@
+import DrakkarModel
 import DrakkarState
 import DrakkarTestSupport
 import Testing
@@ -46,10 +47,10 @@ struct AutomationMoveBlockersTests {
         let counts = Sheet.Counts()
         let blocker: @MainActor () -> MoveBlocker? = {
             counts.reads += 1
-            return SettingsAutomationMachines.blocker(of: machines.machine(named: "dev-1")?.health)
+            return SettingsAutomationMachines.blocker(of: machines.machine(named: "dev-1")?.health, for: .claude)
         }
         var facts = AutomationMoveFacts(automation: "Nightly audit", from: "This Mac", to: "dev-1")
-        facts.blocker = SettingsAutomationMachines.blocker(of: machines.machine(named: "dev-1")?.health)
+        facts.blocker = SettingsAutomationMachines.blocker(of: machines.machine(named: "dev-1")?.health, for: .claude)
         let model = MoveAutomationModel(facts: facts, mover: Mover()) {}
         let follower = AutomationMoveBlockers(model: model, blocker: blocker) { counts.lifted += 1 }
         return Sheet(model: model, follower: follower, counts: counts)
@@ -70,7 +71,7 @@ struct AutomationMoveBlockersTests {
     }
 
     @Test func signInAgainLiftsTheExpiredSignIn() async {
-        health(.failed(.signInExpired))
+        health(.failed(.signInExpired([.claude])))
         let sheet = sheet()
         #expect(sheet.model.sheet.blocker?.link == "Sign in again…")
         health(.online)

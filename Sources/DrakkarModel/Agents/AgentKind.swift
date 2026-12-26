@@ -20,9 +20,6 @@ package enum AgentKind: String, Sendable, Hashable, Codable, CaseIterable {
     /// whichever agent is the main one now.
     package static let impliedAgent = AgentKind.claude
 
-    /// The agent a server's host installs and signs in for its agents (`agentSetup.*`).
-    package static let serverAgent = AgentKind.claude
-
     /// Whether it is a coding agent, with a session, a status and hooks, rather than a shell.
     package var isAgent: Bool { self != .shell }
 

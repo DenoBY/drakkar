@@ -1,3 +1,4 @@
+import DrakkarModel
 import DrakkarState
 import Foundation
 import Testing
@@ -7,7 +8,7 @@ struct MachineMarksTests {
     static let thisMac = MachineSummary(name: "This Mac", address: "MacBook Pro", kind: .thisMac)
     static let dev1 = MachineSummary(name: "dev-1", address: "deploy@10.0.4.12")
     static let home = MachineSummary(name: "home", address: "me@home", health: .offline(since: "14:02"))
-    static let dev2 = MachineSummary(name: "dev-2", address: "me@dev-2", health: .failed(.signInExpired))
+    static let dev2 = MachineSummary(name: "dev-2", address: "me@dev-2", health: .failed(.signInExpired([.claude])))
 
     func marks(servers: [MachineSummary] = [dev1, home, dev2]) -> MachineMarks {
         MachineMarks(machines: MachinesModel(thisMac: Self.thisMac, servers: servers))
@@ -60,17 +61,44 @@ struct MachineMarksTests {
         marks.places[.workspace("/w/fix")] = "This Mac"
         // The place's main checkout, its workspace, and an agent's copy no list marks: all on dev-1.
         for copy in ["/srv/primrose", "/srv/primrose-ws/ring", "/srv/primrose/.claude/worktrees/a1"] {
-            #expect(marks.link(ofCopy: copy, place: "/srv/primrose", onServer: true) == .reconnecting)
+            #expect(marks.link(ofCopy: copy, place: "/srv/primrose", onServer: true, running: .claude) == .reconnecting)
             #expect(marks.machine(ofCopy: copy, place: "/srv/primrose", onServer: true) == Self.dev1)
         }
         // A workspace moved to a server is marked there, whatever place lists it.
         #expect(
-            marks.link(ofCopy: "/srv/primrose-ws/ring", place: "/Users/me/primrose", onServer: false) == .reconnecting
+            marks.link(
+                ofCopy: "/srv/primrose-ws/ring",
+                place: "/Users/me/primrose",
+                onServer: false,
+                running: .claude
+            ) == .reconnecting
         )
-        #expect(marks.link(ofCopy: "/Users/me/primrose", place: "/Users/me/primrose", onServer: false) == nil)
-        #expect(marks.link(ofCopy: "/w/fix", place: "/w", onServer: false) == nil)
+        #expect(
+            marks.link(ofCopy: "/Users/me/primrose", place: "/Users/me/primrose", onServer: false, running: .claude)
+                == nil
+        )
+        #expect(marks.link(ofCopy: "/w/fix", place: "/w", onServer: false, running: .claude) == nil)
         marks.links["dev-1"] = nil
-        #expect(marks.link(ofCopy: "/srv/primrose", place: "/srv/primrose", onServer: true) == nil)
+        #expect(marks.link(ofCopy: "/srv/primrose", place: "/srv/primrose", onServer: true, running: .claude) == nil)
+    }
+
+    @Test(
+        "An expired sign-in shows only in the panes of its own agent; any other link in every pane",
+        arguments: AgentKind.agents.filter { $0 != .claude }
+    )
+    func anExpiredSignInIsItsAgentsOwn(agent: AgentKind) {
+        #expect(PaneLink.signInExpired([agent]).of(.claude) == nil)
+        #expect(PaneLink.signInExpired([agent]).of(.shell) == nil)
+        #expect(PaneLink.signInExpired([.claude, agent]).of(agent) == .signInExpired([agent]))
+        #expect(PaneLink.reconnecting.of(.shell) == .reconnecting)
+        let marks = marks()
+        marks.links["dev-1"] = .signInExpired([agent])
+        marks.places[.branch("/srv/primrose")] = "dev-1"
+        func link(running kind: AgentKind) -> PaneLink? {
+            marks.link(ofCopy: "/srv/primrose", place: "/srv/primrose", onServer: true, running: kind)
+        }
+        #expect(link(running: agent) == .signInExpired([agent]))
+        #expect(link(running: .claude) == nil)
     }
 
     @Test func theBannersNameEachMachineOnceOfflineFirst() {
@@ -84,7 +112,7 @@ struct MachineMarksTests {
         #expect(banners[0].text == "No connection to home since 14:02")
         #expect(banners[0].request == .reconnect("home"))
         #expect(banners[1].action == "Sign in…")
-        #expect(banners[1].request == .signIn("dev-2"))
+        #expect(banners[1].request == .signIn("dev-2", .claude))
         #expect(marks.isOffline(.workspace("/b")))
         #expect(!marks.isOffline(.workspace("/a")))
     }
@@ -112,7 +140,7 @@ struct MachineMarksTests {
         #expect(PaneLink.detached(since: "14:20").strip(on: "dev-1").title == "Detached: dev-1 is offline since 14:20.")
         #expect(PaneLink.reconnecting.rowNote(after: "working") == "working · reconnecting")
         #expect(PaneLink.detached(since: "14:20").rowNote(after: "working") == "was working")
-        #expect(PaneLink.signInExpired.rowNote(after: "working") == "sign-in expired")
+        #expect(PaneLink.signInExpired([.claude]).rowNote(after: "working") == "sign-in expired")
         #expect(PaneLink.reconnecting.strip(on: "dev-1", isAgent: false).note == "The shell keeps running there.")
         #expect(
             PaneLink.detached(since: "14:20").strip(on: "dev-1", isAgent: false).note
@@ -148,7 +176,7 @@ struct MachineMarksTests {
             stayingAgent: .codex
         )
         #expect(targets.map(\.isEnabled) == [false])
-        #expect(targets.first?.note == "Codex doesn't run there yet")
+        #expect(targets.first?.note == "Codex sessions don't move yet")
     }
 
     @Test func welcomeCountsAGroupsProjectsOnTheMachineFolded() {
@@ -173,7 +201,7 @@ struct MachineMarksTests {
         #expect(bell.rows.map(\.kind) == [.problem, .attention])
         #expect(bell.hasProblem)
         #expect(bell.problemTitles == ["Claude sign-in expired on dev-2"])
-        #expect(bell.request(of: bell.rows[0]) == .signIn("dev-2"))
+        #expect(bell.request(of: bell.rows[0]) == .signIn("dev-2", .claude))
         #expect(bell.request(of: bell.rows[1]) == .showKey("dev-3"))
         // The yellow row counts until the history shows it.
         #expect(bell.missed == 1)
@@ -190,8 +218,16 @@ struct MachineMarksTests {
 
     @Test func theBellAndTheBannersGoByTheReasonNotByItsWords() {
         let servers = [
-            MachineSummary(name: "a", address: "me@a", health: .attention(.signInExpiring(days: 1, method: .token))),
-            MachineSummary(name: "b", address: "me@b", health: .attention(.signInExpiring(days: 2, method: .account))),
+            MachineSummary(
+                name: "a",
+                address: "me@a",
+                health: .attention(.signInExpiring(.claude, days: 1, method: .token))
+            ),
+            MachineSummary(
+                name: "b",
+                address: "me@b",
+                health: .attention(.signInExpiring(.claude, days: 2, method: .account))
+            ),
             MachineSummary(name: "c", address: "me@c", health: .attention(.lowDisk)),
             // A host failure whose words name a sign-in is still not a sign-in.
             MachineSummary(
@@ -209,7 +245,7 @@ struct MachineMarksTests {
             ]
         )
         #expect(bell.rows.map(\.text)[1...2] == ["a · setup-token", "b · Claude account"])
-        #expect(bell.rows.map(bell.request(of:)) == [nil, .signIn("a"), .signIn("b"), nil])
+        #expect(bell.rows.map(bell.request(of:)) == [nil, .signIn("a", .claude), .signIn("b", .claude), nil])
         #expect(
             servers.map(\.health.word) == [
                 "setup-token expires in 1 day", "sign-in expires in 2 days", "low on disk space",
@@ -263,11 +299,11 @@ struct MachineMarksTests {
         let dev3 = MachineSummary(
             name: "dev-3",
             address: "me@dev-3",
-            health: .attention(.signInExpiring(days: 3, method: .token))
+            health: .attention(.signInExpiring(.claude, days: 3, method: .token))
         )
         let machines = MachinesModel(thisMac: Self.thisMac, servers: [dev3])
         var detail = MachineDetail()
-        detail.signIn = SignInFacts(method: .token, until: "11 Nov")
+        detail.agents[.claude] = MachineAgentFacts(signIn: SignInFacts(method: .token, until: "11 Nov"))
         machines.details["dev-3"] = detail
         #expect(Self.bell(machines).rows.map(\.text) == ["dev-3 · setup-token, until 11 Nov"])
     }

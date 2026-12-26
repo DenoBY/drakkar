@@ -13,6 +13,9 @@ package enum AgentProxyCheck: Codable, Hashable, Sendable {
     case proxyRefusedSignIn
     /// Nothing answered at `endpoint`: the proxy's `host:port`, or the agents' host's without a proxy.
     case unreachable(endpoint: String)
+    /// The agents' host answered, and refused the machine itself: its maker does not serve every country and network,
+    /// and another way out, such as a proxy, may help `program`.
+    case refused(maker: String, program: String, status: Int)
     /// Something else, in curl's words or the proxy's status, such as a refused TLS or a 403.
     case failed(String)
 
@@ -22,17 +25,37 @@ package enum AgentProxyCheck: Codable, Hashable, Sendable {
         return false
     }
 
+    /// The checks of several agents' hosts in one: the first that did not reach its own, else all the hosts.
+    package static func summary(_ checks: [AgentProxyCheck]) -> AgentProxyCheck? {
+        if let failed = checks.first(where: { !$0.isReached }) { return failed }
+        var hosts: [String] = []
+        var slowest = 0
+        var isProxied = false
+        for case .reached(let host, let milliseconds, let throughProxy) in checks {
+            hosts.append(host)
+            slowest = max(slowest, milliseconds)
+            isProxied = throughProxy
+        }
+        guard !hosts.isEmpty else { return nil }
+        return .reached(host: hosts.joined(separator: " and "), milliseconds: slowest, throughProxy: isProxied)
+    }
+
     /// The words of the status line, `from` naming the server the check ran on.
     ///
-    /// - Parameter machine: The server's name; `nil` for This Mac.
+    /// - Parameters:
+    ///   - machine: The server's name; `nil` leaves the machine unnamed.
+    ///   - isServer: Whether the machine is a server rather than This Mac.
     /// - Returns: Such as `Reaches api.anthropic.com from dev-1`.
-    package func words(from machine: String? = nil) -> String {
+    package func words(from machine: String? = nil, isServer: Bool = false) -> String {
         let from = machine.map { " from \($0)" } ?? ""
         switch self {
         case .reached(let host, _, let throughProxy):
             return "Reaches \(host)" + (throughProxy ? "" : " directly") + from
         case .proxyRefusedSignIn: return "Proxy refused the sign-in (407)"
         case .unreachable(let endpoint): return "Can't reach \(endpoint)" + from
+        case .refused(let maker, let program, let status):
+            let place = machine ?? (isServer ? "this server" : "this Mac")
+            return "\(maker) refuses \(place) (\(status)): \(program) may need a proxy"
         case .failed(let reason): return reason
         }
     }
@@ -42,7 +65,7 @@ package enum AgentProxyCheck: Codable, Hashable, Sendable {
         switch self {
         case .reached(_, let milliseconds, _): "\(milliseconds) ms"
         case .proxyRefusedSignIn: "check User and Password"
-        case .unreachable, .failed: nil
+        case .unreachable, .refused, .failed: nil
         }
     }
 }
@@ -53,16 +76,32 @@ package enum AgentProxyCheck: Codable, Hashable, Sendable {
 /// answer is read into an ``AgentProxyCheck``.
 ///
 /// The proxy goes in the environment, not on the command line, where any user of the machine would read its
-/// password. Any HTTP answer of the host counts: the check is whether it is reached, not whether a request is valid.
+/// password. Any HTTP answer of the host counts, but the refusal of a machine: the check is whether it is reached, not
+/// whether a request is valid.
 package struct AgentProxyProbe: Hashable, Sendable {
     /// The host the agents talk to, asked over HTTPS.
     package let host: String
+    /// Whose host it is and the program it is for, where it answers 403 to machines it does not serve; `nil` for one
+    /// whose every answer means it is reached.
+    package let refusal: Refusal?
     /// Seconds curl may take to connect, and in all.
     static let connectLimit = "10"
     static let totalLimit = "20"
 
-    package init(host: String) {
+    package struct Refusal: Hashable, Sendable {
+        package let maker: String
+        package let program: String
+        fileprivate static let status = 403
+
+        package init(maker: String, program: String) {
+            self.maker = maker
+            self.program = program
+        }
+    }
+
+    package init(host: String, refusal: Refusal? = nil) {
         self.host = host
+        self.refusal = refusal
     }
 
     /// The arguments of `curl`.
@@ -99,6 +138,9 @@ package struct AgentProxyProbe: Hashable, Sendable {
         let http = fields.count > 1 ? Int(fields[1]) ?? 0 : 0
         let seconds = fields.count > 2 ? Double(fields[2]) ?? 0 : 0
         if connect == 407 || http == 407 { return .proxyRefusedSignIn }
+        if status == 0, http == Refusal.status, let refusal {
+            return .refused(maker: refusal.maker, program: refusal.program, status: http)
+        }
         if status == 0, http > 0 {
             return .reached(host: host, milliseconds: Int((seconds * 1000).rounded()), throughProxy: proxy != nil)
         }

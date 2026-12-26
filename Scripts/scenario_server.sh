@@ -4,7 +4,7 @@
 # signs in with a key pair made for it, and the ssh config the scenario's app reads instead of ~/.ssh/config
 # (DRAKKAR_SSH_CONFIG). Nothing of the user's ~/.ssh, agent or known_hosts is read or written.
 #
-# Usage: Scripts/scenario_server.sh start <folder> <owner pid>
+# Usage: Scripts/scenario_server.sh start <folder> <owner pid> [<stage of the Dockerfile>]
 #            makes the key pair in <folder>, starts the container and waits for its sshd, then writes
 #            <folder>/ssh_config (Host dev-1), <folder>/host_key.pub (the server's host key) and
 #            <folder>/container; the app's ssh keeps the host key it trusts in <folder>/known_hosts
@@ -42,6 +42,7 @@ owner_gone() {
 start() {
     folder=$1
     owner=$2
+    stage=$3
     if ! "$docker" info --format '{{.ServerVersion}}' >/dev/null 2>&1; then
         echo "Docker does not run: the scenario's server cannot start." >&2
         exit 1
@@ -55,6 +56,7 @@ start() {
     done
     # shellcheck disable=SC2086 # one flag and name a word
     image=$("$docker" build -q --label "$label" --label "$owner_key=$owner" $proxies \
+        --target "$stage" \
         -f Tests/DrakkarHostTests/Fixtures/linux-host/scenario.Dockerfile Tests/DrakkarHostTests/Fixtures/linux-host)
     printf '%s\n' "$image" >"$folder/image"
     # Named as its Host in the config: a shell's prompt shows dev-1, not the container's id.
@@ -113,15 +115,15 @@ stop() {
 
 case ${1:-} in
 start)
-    [ $# -eq 3 ] || { echo "Usage: $0 start <folder> <owner pid>" >&2 && exit 64; }
-    start "$2" "$3"
+    [ $# -eq 3 ] || [ $# -eq 4 ] || { echo "Usage: $0 start <folder> <owner pid> [<stage>]" >&2 && exit 64; }
+    start "$2" "$3" "${4:-server}"
     ;;
 stop)
     [ $# -eq 2 ] || { echo "Usage: $0 stop <folder>" >&2 && exit 64; }
     stop "$2"
     ;;
 *)
-    echo "Usage: $0 start <folder> <owner pid> | stop <folder>" >&2
+    echo "Usage: $0 start <folder> <owner pid> [<stage>] | stop <folder>" >&2
     exit 64
     ;;
 esac

@@ -62,7 +62,7 @@ protocol AgentSetupCalls: Sendable {
     func answer(_ call: AgentSetupCall) async throws -> CallReply
 }
 
-/// The `agentSetup.*` group, or its other name `claude.*`: each call goes to the setup of the agent it names.
+/// The `agentSetup.*` group: each call goes to the setup of the agent it names.
 struct AgentSetupGroup: CallService {
     let group: String
     /// What answers the calls of each agent a server's host sets up.

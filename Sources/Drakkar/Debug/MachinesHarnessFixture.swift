@@ -12,13 +12,15 @@ import Foundation
 /// States (`DRAKKAR_HARNESS=app`): machines-welcome, -welcome-none (no server yet), -welcome-filter (dev-1's
 /// projects); machines-connect-<pick, empty, connecting, hostkey, code, nokey, nokey-shown, nokey-password,
 /// nokey-wrong, nokey-missing, nokey-added, unreachable, notlinux>; machines-setup-<req, req-block, req-password,
-/// req-running, req-fixed, req-failed, install, signin, signin-signed, signin-token, signin-failed, git, project,
+/// req-running, req-fixed, req-failed, req-agents (Claude and Codex to choose from), install, signin, signin-signed,
+/// signin-token, signin-failed, signin-codex (its code), signin-codex-refused (OpenAI's 403), git, project,
 /// done, loading, loading-failed, card-git, card-signin, card-commits, card-project, card-fix (the cards of one task
 /// the links of a server's page open)>; machines-reconnect-<password, code, jump, refused> (Connect a server of a saved server whose ssh asks);
 /// The proxy states (machines-setup-req-proxy…, settings-proxy…) — ``ProxyHarnessFixture``.
 /// settings-machines-<dev, left (setup card not ended, no key, no project yet, host restarting), home, dev2, dev3, dev4 (setup not finished),
-/// mac, empty, remove, remove-stopping, remove-failed, remove-offline, remove-shared (both ticked, dev-1's home shared
-/// with 2 other servers)>. `DRAKKAR_HARNESS=window` with nw-machines, -menu, -dev, -only: New
+/// codex (dev-1 with Claude and Codex), codex-expired (the Codex sign-in there), codex-missing (Codex not installed),
+/// codex-refused (OpenAI refuses dev-1), mac, empty, remove, remove-stopping, remove-failed, remove-offline,
+/// remove-shared (both ticked, dev-1's home shared with 2 other servers)>. `DRAKKAR_HARNESS=window` with nw-machines, -menu, -dev, -only: New
 /// workspace of a project on this Mac and dev-1.
 @MainActor
 enum MachinesHarnessFixture {
@@ -32,7 +34,7 @@ enum MachinesHarnessFixture {
     static let dev2 = MachineSummary(
         name: "dev-2",
         address: "deno@dev-2.example.net",
-        health: .failed(.signInExpired)
+        health: .failed(.signInExpired([.claude]))
     )
     static let dev3 = MachineSummary(name: "dev-3", address: "deno@dev-3.example.net", health: .updating)
     static let dev4 = MachineSummary(
@@ -51,6 +53,7 @@ enum MachinesHarnessFixture {
     /// The machines of `state`; the projects under `~/Projects` named `drakkar`, `Primrose` and `apex_lap` have
     /// server places; backend lives only on dev-1.
     static func machines(for state: String, projects: URL) -> MachinesModel {
+        let dev1 = dev1(for: state)
         var servers = state.hasSuffix("-none") || state.hasSuffix("-empty") ? [] : [dev1, home, dev2, dev3]
         if state == "settings-machines-dev4" { servers.insert(dev4, at: 1) }
         let model = MachinesModel(thisMac: thisMac, servers: servers, details: details(for: state))
@@ -85,6 +88,12 @@ enum MachinesHarnessFixture {
         return model
     }
 
+    private static func dev1(for state: String) -> MachineSummary {
+        var machine = dev1
+        if state == "settings-machines-codex-expired" { machine.health = .attention(.signInExpired([.codex])) }
+        return machine
+    }
+
     /// How Remove machine of dev-1 goes in `state`: stopping its host, or it did not stop.
     private static func removal(for state: String) -> MachineRemoval? {
         switch state {
@@ -109,7 +118,29 @@ enum MachinesHarnessFixture {
             details[dev1.name]?.projects = []
             details[dev1.name]?.restarting = true
         }
+        if state.hasPrefix("settings-machines-codex") {
+            details[dev1.name]?.offeredAgents = [.claude, .codex]
+            details[dev1.name]?.agents[.claude] = MachineAgentFacts(
+                version: "2.1.97",
+                sameAsThisMac: true,
+                signIn: SignInFacts(method: .account, account: "deno@example.com")
+            )
+            details[dev1.name]?.agents[.codex] = codex(for: state)
+            if state != "settings-machines-codex-missing" {
+                details[dev1.name]?.sync?.instructed = [.claude, .codex]
+            }
+        }
         return details
+    }
+
+    private static func codex(for state: String) -> MachineAgentFacts {
+        guard state != "settings-machines-codex-missing" else { return MachineAgentFacts(isMissing: true) }
+        let expiredOn = state == "settings-machines-codex-expired" ? "24 Dec" : nil
+        return MachineAgentFacts(
+            version: "0.180.0",
+            sameAsThisMac: true,
+            signIn: SignInFacts(method: .account, account: "deno@example.com", expiredOn: expiredOn)
+        )
     }
 
     private static var details: [String: MachineDetail] {
@@ -123,8 +154,11 @@ enum MachinesHarnessFixture {
         dev1.workingAgents = 2
         dev1.connectedFor = "3 days"
         dev1.timeZone = "Etc/UTC"
-        dev1.claude = ClaudeFacts(version: "2.1.96", updatingTo: "2.1.97")
-        dev1.signIn = SignInFacts(method: .account, account: "deno@example.com")
+        dev1.agents[.claude] = MachineAgentFacts(
+            version: "2.1.96",
+            updatingTo: "2.1.97",
+            signIn: SignInFacts(method: .account, account: "deno@example.com")
+        )
         dev1.git = GitFacts()
         dev1.commits = "Novak.J · deno@example.com"
         dev1.projects = [
@@ -148,7 +182,7 @@ enum MachinesHarnessFixture {
                 root: URL(filePath: "/Users/me/Projects/sundial")
             ),
         ]
-        dev1.sync = SyncFacts(connections: true, synced: 5, instructions: true)
+        dev1.sync = SyncFacts(connections: true, synced: 5, instructions: true, instructed: [.claude])
         dev1.setupCardDone = true
 
         var home = MachineDetail()
@@ -156,8 +190,8 @@ enum MachinesHarnessFixture {
         home.hostVersion = "0.1.0 (1842)"
         home.asOf = "14:02"
         home.lastError = "ssh: connect to host home-server.local port 22: Operation timed out."
-        home.signIn = SignInFacts(method: .token, until: "3 Sep 2027")
-        home.sync = SyncFacts(connections: true, instructions: true)
+        home.agents[.claude] = MachineAgentFacts(signIn: SignInFacts(method: .token, until: "3 Sep 2027"))
+        home.sync = SyncFacts(connections: true, instructions: true, instructed: [.claude])
         home.projects = [MachineProject(name: "website", path: "~/website", workspaces: 1)]
 
         var dev2 = MachineDetail()
@@ -165,7 +199,9 @@ enum MachinesHarnessFixture {
         dev2.architecture = "x86_64"
         dev2.hostVersion = "0.1.0 (1842)"
         dev2.uptime = "12 days"
-        dev2.signIn = SignInFacts(method: .account, account: "deno@example.com", expiredOn: "6 Nov")
+        dev2.agents[.claude] = MachineAgentFacts(
+            signIn: SignInFacts(method: .account, account: "deno@example.com", expiredOn: "6 Nov")
+        )
         dev2.git = GitFacts(unreachableOrigin: "gitlab.com:acme/api")
 
         var dev3 = MachineDetail()
@@ -173,7 +209,7 @@ enum MachinesHarnessFixture {
         dev3.architecture = "aarch64"
         dev3.hostVersion = "0.1.0 (1842)"
         dev3.updating = HostUpdate(from: "0.1.0", to: "0.2.0", share: 0.68)
-        dev3.signIn = SignInFacts(method: .token, daysLeft: 12)
+        dev3.agents[.claude] = MachineAgentFacts(signIn: SignInFacts(method: .token, daysLeft: 12))
         dev3.noSystemd = true
 
         var dev4 = MachineDetail()
@@ -183,15 +219,15 @@ enum MachinesHarnessFixture {
         dev4.fromSSHConfig = true
         dev4.hostVersion = "0.1.0 (1842)"
         dev4.uptime = "2 hours"
-        dev4.claude = ClaudeFacts(version: "2.1.96")
+        dev4.agents[.claude] = MachineAgentFacts(version: "2.1.96")
         dev4.git = .noKey
-        dev4.setupStep = .signIn
+        dev4.setupStep = .signIn(.claude)
 
         var mac = MachineDetail()
         mac.system = "macOS 27"
         mac.architecture = "arm64"
         mac.hostVersion = "0.1.0 (1842)"
-        mac.claude = ClaudeFacts(version: "2.1.89", ownPath: "~/.local/bin")
+        mac.agents[.claude] = MachineAgentFacts(version: "2.1.89", ownPath: "~/.local/bin")
         mac.projects = (1...6).map { MachineProject(name: "p\($0)", path: "", workspaces: 0) }
 
         return [
@@ -310,11 +346,12 @@ enum MachinesHarnessFixture {
             machine: "dev-4",
             subtitle: "deploy@dev-4.example.net · Ubuntu 24.04 · x86_64",
             requirements: requirements(blocking: step == "req-block"),
+            agents: step == "req-agents" || step.hasPrefix("signin-codex") ? [.claude, .codex] : [.claude],
             setting: setting
         )
         fill(model, installing: step == "install")
         if let task = task(of: step) {
-            model.signedIn = ClaudeSignedIn(account: "deno@example.com", method: .account)
+            model.signIn(of: .claude)?.signedIn = AgentSignedIn(account: "deno@example.com", method: .account)
             model.accessChecked("github.com", .fetchAndPush)
             model.accessChecked("gitlab.com", .denied("Permission denied (publickey)"))
             model.projectsThere = ["backend"]
@@ -331,7 +368,7 @@ enum MachinesHarnessFixture {
     private static func task(of step: String) -> SetupTask? {
         switch step {
         case "card-git": .gitAccess
-        case "card-signin": .signIn
+        case "card-signin": .signIn(.claude)
         case "card-commits": .commits
         case "card-project": .addProject
         case "card-fix": .fix(.sandbox)
@@ -399,9 +436,12 @@ enum MachinesHarnessFixture {
         model.installItems = [
             InstallItem("Install Drakkar on the server", detail: "0.1.0", progress: .done),
             InstallItem("Start Drakkar on the server", detail: "keeps running after you log out", progress: .done),
-            InstallItem("Install Claude Code 2.1.89", progress: installing ? .running(0.62) : .done),
+            InstallItem("Install Claude Code 2.1.89", progress: installing ? .running(0.62) : .done, agent: .claude),
         ]
-        model.signInURL = "https://claude.ai/oauth/authorize?code=true&client_id=9d1c…&state=Xk2p"
+        if model.agents.contains(.codex) {
+            model.installItems.append(InstallItem("Install Codex 0.180.0", progress: .done, agent: .codex))
+        }
+        model.signIn(of: .claude)?.page = "https://claude.ai/oauth/authorize?code=true&client_id=9d1c…&state=Xk2p"
         model.serverKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGk2…r7Qw drakkar@dev-4"
         model.hostings = [
             GitHosting(
@@ -455,23 +495,42 @@ enum MachinesHarnessFixture {
         model.confirm()
         guard step != "install" else { return }
         model.confirm()
+        let account = AgentSignedIn(account: "deno@example.com", method: .account)
+        if step.hasPrefix("signin-codex") {
+            model.signedIn(.claude, account)
+            signInCodex(model, isRefused: step == "signin-codex-refused")
+            return
+        }
         if step.hasPrefix("signin") {
-            if step == "signin-signed" {
-                model.signedIn = ClaudeSignedIn(account: "deno@example.com", method: .account)
-            }
-            if step == "signin-token" { model.method = .token }
+            if step == "signin-signed" { model.signIn(of: .claude)?.signedIn = account }
+            if step == "signin-token" { model.signIn(of: .claude)?.method = .token }
             if step == "signin-failed" {
-                model.signInFailed("OAuth error: Invalid code. Please make sure the full code was copied.")
+                model.signInFailed(
+                    .claude,
+                    .words("OAuth error: Invalid code. Please make sure the full code was copied.")
+                )
             }
             return
         }
-        model.signedIn(ClaudeSignedIn(account: "deno@example.com", method: .account))
+        model.signedIn(.claude, account)
         model.accessChecked("github.com", .fetchAndPush)
         model.accessChecked("gitlab.com", .denied("Permission denied (publickey)"))
         guard step != "git" else { return }
         model.confirm()
         guard step != "project" else { return }
         model.placed("drakkar", path: "~/projects/drakkar")
+    }
+
+    private static func signInCodex(_ model: MachineSetupModel, isRefused: Bool) {
+        guard !isRefused else {
+            model.signInFailed(.codex, .refusedServer("OpenAI refused this server (403)"))
+            return
+        }
+        model.signIn(of: .codex)?.code = AgentSignInCode(
+            "WXYZ-12345",
+            page: "https://auth.openai.com/codex/device",
+            expiresAt: Date(timeIntervalSinceNow: 14 * 60 + 30)
+        )
     }
 
     // MARK: - New workspace
@@ -548,10 +607,10 @@ private final class QuietSetupOpening: MachineSetupOpeningDelegate {
 final class SampleSetting: MachineSetting {
     func fix(_ requirement: ServerRequirement.Kind, sudoPassword: String) {}
     func checkAgain() {}
-    func install() {}
-    func prepareSignIn(_ method: ClaudeSignInMethod?) {}
-    func signIn(_ method: ClaudeSignInMethod, secret: String) {}
-    func keepSync(instructions: Bool, connections: Bool) {}
+    func install(_ agents: [AgentKind]) {}
+    func prepareSignIn(of agent: AgentKind, _ method: AgentSignInMethod?) {}
+    func signIn(_ agent: AgentKind, _ method: AgentSignInMethod, secret: String) {}
+    func keepSync(of agent: AgentKind, instructions: Bool, connections: Bool) {}
     func checkAccess(_ hosting: String) {}
     func setIdentity(name: String, email: String) {}
     func addProject(_ name: String) {}

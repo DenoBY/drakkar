@@ -1,4 +1,3 @@
-import DrakkarMachineLink
 import DrakkarModel
 import DrakkarProtocol
 import DrakkarRemote
@@ -6,6 +5,8 @@ import DrakkarState
 import DrakkarTestSupport
 import Foundation
 import Testing
+
+@testable import DrakkarMachineLink
 
 /// The setup of a server over a fake ssh and a host in memory that answers `agentSetup.*` and `gitAccess.*`.
 @MainActor
@@ -71,7 +72,20 @@ struct ServerSetterTests {
         try await host.answer("gitAccess.hosting.check", with: GitRemoteAccess.reachable)
     }
 
-    func setter(delegate: (any ServerSetterDelegate)? = nil) throws -> ServerSetter {
+    nonisolated static let claude = MacAgent(
+        version: AgentVersion("2.1.90"),
+        instructions: { Self.instructions },
+        settings: {
+            let carried = ClaudeSettingsTransfer.carried(from: ["model": .string("opus"), "hooks": .object([:])])
+            return MacAgent.Settings(carried: .object(carried.settings), left: carried.skipped)
+        }
+    )
+    nonisolated static let codex = MacAgent(version: AgentVersion("0.180.0"), instructions: { [] })
+
+    func setter(
+        agents: [AgentKind: MacAgent] = [.claude: Self.claude],
+        delegate: (any ServerSetterDelegate)? = nil
+    ) throws -> ServerSetter {
         let server = ConnectedServer(
             target: ConnectTarget(name: "dev-4", address: "deploy@dev-4", configHost: "dev-4"),
             session: session,
@@ -79,9 +93,7 @@ struct ServerSetterTests {
             keyFile: nil
         )
         let mac = MacSide(
-            claudeVersion: AgentVersion("2.1.90"),
-            instructions: { Self.instructions },
-            settings: { .object(["model": .string("opus"), "hooks": .object([:])]) },
+            agents: agents,
             giveProxy: { name, client in
                 let proxy =
                     name == "dev-4" ? AgentProxy(address: "http://proxy.example:3128", user: "u", password: "p") : nil
@@ -141,15 +153,16 @@ struct ServerSetterTests {
         #expect(settings.objectValue?["settingsSync"]?.objectValue?["settings"] == .object(["model": .string("opus")]))
 
         model.confirm()
-        #expect(model.step == .signIn)
-        model.method = .token
-        model.signInSecret = "sk-ant-oat01-x"
+        #expect(model.step == .signIn(.claude))
+        let signIn = try #require(model.signIn(of: .claude))
+        signIn.method = .token
+        signIn.secret = "sk-ant-oat01-x"
         model.syncConnections = false
         model.confirm()
         #expect(await eventually { model.step == .git })
-        #expect(model.signedIn == ClaudeSignedIn(account: "Token from this Mac", method: .token))
-        #expect(told.signedIn == .token)
-        #expect(told.kept.map { [$0.0, $0.1] } == [true, false])
+        #expect(signIn.signedIn == AgentSignedIn(account: "Token from this Mac", method: .token))
+        #expect(told.signedIn == [.claude: .token])
+        #expect(told.kept == [.claude: [true, false]])
         let token = try #require(await host.params(of: "agentSetup.auth.setToken").first ?? nil)
         #expect(token.objectValue?["authSetToken"]?.objectValue?["value"] == .string("sk-ant-oat01-x"))
         #expect(await eventually { await !host.params(of: "agentSetup.instructions.sync").isEmpty })
@@ -205,10 +218,187 @@ struct ServerSetterTests {
         #expect(await eventually { model.isInstalled })
         #expect(
             setter.settingsLeft == [
-                AgentSettingsSkip(key: "hooks", reason: .macProgram),
-                AgentSettingsSkip(key: "model", reason: .macOnly),
+                .claude: [
+                    AgentSettingsSkip(key: "hooks", reason: .macProgram),
+                    AgentSettingsSkip(key: "model", reason: .macOnly),
+                ]
             ]
         )
+        await remote.stop()
+    }
+
+    /// The agents the calls of `method` were for, in order.
+    private func agents(of method: String) async -> [String?] {
+        await host.params(of: method).map { $0?.objectValue?["agent"]?.stringValue }
+    }
+
+    /// The host has neither agent, and none is signed in.
+    private func lacksBothAgents() async throws {
+        for agent in [AgentKind.claude, .codex] {
+            try await host.answer("agentSetup.status", for: agent, with: AgentSetupStatus(installed: []))
+            try await host.answer(
+                "agentSetup.auth.status",
+                for: agent,
+                with: AgentAuthStatus(method: .none, signedIn: false)
+            )
+        }
+    }
+
+    @Test("Both agents of this Mac are installed, each in its version and with a sign-in of its own")
+    func installsBothAgents() async throws {
+        try await lacksBothAgents()
+        let claude = try #require(AgentVersion("2.1.90"))
+        let codex = try #require(AgentVersion("0.180.0"))
+        try await host.stream("agentSetup.install", for: .claude, [AgentInstallLine.installed(claude)])
+        try await host.stream(
+            "agentSetup.install",
+            for: .codex,
+            [AgentInstallLine.downloading(version: codex, received: 1, total: 0), .installed(codex)]
+        )
+        let told = SetupTold()
+        let setter = try setter(agents: [.claude: Self.claude, .codex: Self.codex], delegate: told)
+        let model = setter.makeModel()
+        #expect(model.offeredAgents == [.claude, .codex])
+        model.confirm()
+        #expect(await eventually { model.isInstalled })
+        #expect(told.put == [.claude, .codex])
+        #expect(
+            model.installItems.map(\.title) == [
+                "Install Drakkar on the server", "Start Drakkar on the server", "Install Claude Code 2.1.90",
+                "Install Codex 0.180.0",
+            ]
+        )
+        #expect(model.installItems.map(\.progress) == [.done, .done, .done, .done])
+        #expect(await agents(of: "agentSetup.install") == ["claude", "codex"])
+        // Codex's settings stay on the Mac.
+        #expect(await agents(of: "agentSetup.settings.sync") == ["claude"])
+        #expect(
+            model.steps == [.requirements, .install, .signIn(.claude), .signIn(.codex), .git, .project, .done]
+        )
+        await remote.stop()
+    }
+
+    @Test("A download that fails for one agent leaves the other installed, and goes again alone with a new proxy")
+    func aFailedDownloadOfOneAgentDoesNotHoldTheOther() async throws {
+        try await lacksBothAgents()
+        let claude = try #require(AgentVersion("2.1.90"))
+        let codex = try #require(AgentVersion("0.180.0"))
+        try await host.stream(
+            "agentSetup.install",
+            for: .claude,
+            [AgentInstallLine.failed(.downloadFailed("curl: (7) no route"))]
+        )
+        try await host.stream("agentSetup.install", for: .codex, [AgentInstallLine.installed(codex)])
+        let setter = try setter(agents: [.claude: Self.claude, .codex: Self.codex])
+        let model = setter.makeModel()
+        model.confirm()
+        #expect(await eventually { model.isInstalled })
+        #expect(
+            model.installItems.map(\.progress)
+                == [.done, .done, .failed("The download failed: curl: (7) no route"), .done]
+        )
+        #expect(model.installItems.map(\.downloadFailed) == [false, false, true, false])
+        #expect(model.steps == [.requirements, .install, .signIn(.codex), .git, .project, .done])
+
+        #expect(await eventually { !setter.isInstalling })
+        try await host.stream("agentSetup.install", for: .claude, [AgentInstallLine.installed(claude)])
+        setter.proxyChanged()
+        #expect(await eventually { model.installItems.allSatisfy { $0.progress == .done } })
+        #expect(await agents(of: "agentSetup.install") == ["claude", "codex", "claude"])
+        #expect(model.steps.contains(.signIn(.claude)))
+        await remote.stop()
+    }
+
+    private struct CodexSignIn {
+        let setter: ServerSetter
+        let model: MachineSetupModel
+        let signIn: AgentSignInModel
+    }
+
+    /// The setup of a server that has Codex, at its sign-in.
+    private func codexSignIn(delegate: (any ServerSetterDelegate)? = nil) async throws -> CodexSignIn {
+        let version = try #require(AgentVersion("0.180.0"))
+        try await host.answer("agentSetup.status", for: .codex, with: AgentSetupStatus(installed: [version]))
+        try await host.answer(
+            "agentSetup.auth.status",
+            for: .codex,
+            with: AgentAuthStatus(method: .none, signedIn: false),
+            AgentAuthStatus(method: .account, signedIn: true, email: "me@example.com")
+        )
+        let setter = try setter(agents: [.codex: Self.codex], delegate: delegate)
+        let model = setter.makeModel()
+        model.confirm()
+        // The look at its sign-in is over once the install is: the next one finds it signed in.
+        #expect(await eventually { model.isInstalled && !setter.isInstalling })
+        model.confirm()
+        #expect(model.step == .signIn(.codex))
+        return CodexSignIn(setter: setter, model: model, signIn: try #require(model.signIn(of: .codex)))
+    }
+
+    @Test("OpenAI's refusal of the server reaches the sign-in as one of the server, not of the account")
+    func aRefusalByTheMakerIsOfTheServer() async throws {
+        try await host.stream(
+            "agentSetup.auth.login",
+            for: .codex,
+            [AgentLoginLine.failed(.refusedByMaker(status: 403))]
+        )
+        let codex = try await codexSignIn()
+        let (setter, model, signIn) = (codex.setter, codex.model, codex.signIn)
+        #expect(await eventually { signIn.failure == .refusedServer("OpenAI refused this server (403)") })
+        #expect(signIn.isRefused && signIn.signedIn == nil && signIn.code == nil)
+        #expect(model.step == .signIn(.codex))
+        setter.close()
+        await remote.stop()
+    }
+
+    @Test("A sign-in the server had already is told with its way, so the machine list knows the agent is signed in")
+    func aSignInFoundIsTold() async throws {
+        let version = try #require(AgentVersion("0.180.0"))
+        try await host.answer("agentSetup.status", for: .codex, with: AgentSetupStatus(installed: [version]))
+        try await host.answer(
+            "agentSetup.auth.status",
+            for: .codex,
+            with: AgentAuthStatus(method: .apiKey, signedIn: true)
+        )
+        let told = SetupTold()
+        let setter = try setter(agents: [.codex: Self.codex], delegate: told)
+        let model = setter.makeModel()
+        model.confirm()
+        #expect(await eventually { model.isInstalled && !setter.isInstalling })
+        #expect(told.found == [.codex: .apiKey])
+        #expect(told.signedIn.isEmpty)
+        #expect(model.signIn(of: .codex)?.signedIn?.method == .apiKey)
+        setter.close()
+        await remote.stop()
+    }
+
+    @Test("The code of an account shows, and once it is entered the sign-in counts with nothing more to click")
+    func aCodeEnteredSignsInByItself() async throws {
+        let entered = Latch()
+        let page = "https://auth.openai.com/codex/device"
+        let expiresAt = Date(timeIntervalSince1970: 1_800_000_000)
+        try await host.stream(
+            "agentSetup.auth.login",
+            for: .codex,
+            [AgentLoginLine.enterCode("WXYZ-12345", page: page, expiresAt: expiresAt)],
+            then: entered,
+            [.signedIn]
+        )
+        let told = SetupTold()
+        let codex = try await codexSignIn(delegate: told)
+        let (setter, model, signIn) = (codex.setter, codex.model, codex.signIn)
+        #expect(await eventually { signIn.code != nil })
+        #expect(signIn.code == AgentSignInCode("WXYZ-12345", page: page, expiresAt: expiresAt))
+        #expect(signIn.signedIn == nil && told.signedIn.isEmpty)
+
+        entered.open()
+        #expect(await eventually { model.step == .git })
+        #expect(signIn.signedIn == AgentSignedIn(account: "me@example.com", method: .account))
+        #expect(signIn.code == nil)
+        #expect(told.signedIn == [.codex: .account])
+        #expect(told.kept[.codex] != nil)
+        #expect(await host.params(of: "agentSetup.auth.submitCode").isEmpty)
+        setter.close()
         await remote.stop()
     }
 
@@ -219,8 +409,8 @@ struct ServerSetterTests {
         model.confirm()
         #expect(await eventually { model.serverKey == "ssh-ed25519 AAAAsrv drakkar@dev-4" })
         model.serverKey = ""
-        await setter.resume(at: .signIn)
-        #expect(model.step == .signIn)
+        await setter.resume(at: .signIn(.claude))
+        #expect(model.step == .signIn(.claude))
         #expect(model.serverKey == "ssh-ed25519 AAAAsrv drakkar@dev-4")
     }
 
@@ -234,7 +424,7 @@ struct ServerSetterTests {
             remote: remote,
             installer: installer,
             build: "100",
-            mac: MacSide(claudeVersion: nil, instructions: { [] }, settings: { nil }),
+            mac: MacSide(agents: [:]),
             delegate: nil
         )
         let model = setter.makeModel()
@@ -257,7 +447,7 @@ struct ServerSetterTests {
             remote: remote,
             installer: installer,
             build: "100",
-            mac: MacSide(claudeVersion: nil, instructions: { [] }, settings: { nil }),
+            mac: MacSide(agents: [:]),
             delegate: nil
         )
         let model = setter.makeModel()
@@ -310,17 +500,33 @@ extension ServerConnectorTests {
 /// What a setup told the machine list of its sign-in and consents.
 @MainActor
 private final class SetupTold: ServerSetterDelegate {
-    private(set) var signedIn: ClaudeSignInMethod?
-    private(set) var kept: (Bool, Bool)?
+    private(set) var put: [AgentKind] = []
+    private(set) var signedIn: [AgentKind: AgentSignInMethod] = [:]
+    private(set) var found: [AgentKind: AgentSignInMethod] = [:]
+    /// Of each agent: whether its instructions sync, and whether the connections do.
+    private(set) var kept: [AgentKind: [Bool]] = [:]
 
     func currentName(of setter: ServerSetter) -> String? { nil }
 
-    func setter(_ setter: ServerSetter, signedIn method: ClaudeSignInMethod, at date: Date) {
-        signedIn = method
+    func setter(_ setter: ServerSetter, puts agents: [AgentKind]) {
+        put = agents
     }
 
-    func setter(_ setter: ServerSetter, keptSync instructions: Bool, connections: Bool) {
-        kept = (instructions, connections)
+    func setter(_ setter: ServerSetter, signedIn agent: AgentKind, _ method: AgentSignInMethod, at date: Date) {
+        signedIn[agent] = method
+    }
+
+    func setter(_ setter: ServerSetter, found method: AgentSignInMethod, signInOf agent: AgentKind) {
+        found[agent] = method
+    }
+
+    func setter(
+        _ setter: ServerSetter,
+        keptSyncOf agent: AgentKind,
+        instructions: Bool,
+        connections: Bool
+    ) {
+        kept[agent] = [instructions, connections]
     }
 
     func setter(_ setter: ServerSetter, addsProject project: String) {}

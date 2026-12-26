@@ -87,7 +87,7 @@ final class AutomationMoveRunner: AutomationMoving {
     func resolve(_ blocker: MoveBlocker) {
         switch blocker {
         case .offline: perform(.reconnect(route.to))
-        case .signedOut: perform(.signIn(route.to))
+        case .signedOut(let agent): perform(.signIn(route.to, agent))
         // An automation's move does not look at this Mac's sign-in: its runs start the agent this Mac's way.
         case .signedOutHere: break
         case .connectionsOff:

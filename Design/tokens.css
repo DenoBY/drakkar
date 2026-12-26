@@ -305,6 +305,9 @@
   --text-mono-large-size: 14px;
   --text-mono-large-line: 20px;
   --text-mono-large-weight: 400;
+  --text-mono-large-strong-size: 14px;
+  --text-mono-large-strong-line: 20px;
+  --text-mono-large-strong-weight: 500;
   --text-mono-body-size: 13px;
   --text-mono-body-line: 18px;
   --text-mono-body-weight: 400;
@@ -363,6 +366,7 @@
 .t-editor { font: 400 13px/22px var(--font-mono); }
 .t-editor-strong { font: 500 13px/22px var(--font-mono); }
 .t-mono-large { font: 400 14px/20px var(--font-mono); }
+.t-mono-large-strong { font: 500 14px/20px var(--font-mono); letter-spacing: 0.08em; }
 .t-mono-body { font: 400 13px/18px var(--font-mono); }
 .t-mono-body-bold { font: 700 13px/18px var(--font-mono); }
 .t-mono-row { font: 400 12.5px/18px var(--font-mono); }

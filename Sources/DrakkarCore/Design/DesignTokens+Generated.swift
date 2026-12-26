@@ -349,6 +349,8 @@ extension DesignTokens {
         package static let editorStrong = Base.editorStrong
         /// A folder name in mono after a dialog's title.
         package static var monoLarge: TextStyle { Base.monoLarge.scaled(by: InterfaceScale.factor) }
+        /// A code to type elsewhere: the sign-in of an agent on a server.
+        package static var monoLargeStrong: TextStyle { Base.monoLargeStrong.scaled(by: InterfaceScale.factor) }
         /// Mono text beside body text: the query of Find in files, a file name being typed.
         package static var monoBody: TextStyle { Base.monoBody.scaled(by: InterfaceScale.factor) }
         /// A name in bold mono that leads a title or a group: the file of Rename, a project of Run setup.
@@ -398,6 +400,7 @@ extension DesignTokens {
             package static let editor = TextStyle(family: Font.mono, size: 13, lineHeight: 22, weight: 400, tracking: 0)
             package static let editorStrong = TextStyle(family: Font.mono, size: 13, lineHeight: 22, weight: 500, tracking: 0)
             package static let monoLarge = TextStyle(family: Font.mono, size: 14, lineHeight: 20, weight: 400, tracking: 0)
+            package static let monoLargeStrong = TextStyle(family: Font.mono, size: 14, lineHeight: 20, weight: 500, tracking: 0.08)
             package static let monoBody = TextStyle(family: Font.mono, size: 13, lineHeight: 18, weight: 400, tracking: 0)
             package static let monoBodyBold = TextStyle(family: Font.mono, size: 13, lineHeight: 18, weight: 700, tracking: 0)
             package static let monoRow = TextStyle(family: Font.mono, size: 12.5, lineHeight: 18, weight: 400, tracking: 0)

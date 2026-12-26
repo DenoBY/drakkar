@@ -11,7 +11,7 @@ typealias ProjectApp = ProjectStoreApp & ProjectWindowApp & ProjectViewApp & Wor
     & ProjectWorktreesApp & WorkspaceRemovalsApp & TabPlacesApp
 
 /// What a project's store itself calls on the app it is open in.
-typealias ProjectStoreApp = ProjectPreferencesApp & ProjectAgentsApp & ProjectStoresApp
+typealias ProjectStoreApp = ProjectMachineAgents & ProjectPreferencesApp & ProjectAgentsApp & ProjectStoresApp
 
 /// The settings and saved preferences a project reads and changes.
 @MainActor

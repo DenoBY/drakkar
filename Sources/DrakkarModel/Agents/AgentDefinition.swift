@@ -35,6 +35,11 @@ package protocol AgentDefinition: Sendable {
     var takesTypedText: Bool { get }
     /// What of Drakkar it works with beyond a tab of this Mac; screens offer it nowhere else.
     var abilities: Set<AgentAbility> { get }
+    /// Those of ``abilities`` it has on a server too; an agent that runs on servers has them all there unless it says
+    /// so.
+    var serverAbilities: Set<AgentAbility> { get }
+    /// What a server needs for it and how it signs in there; `nil` for an agent that runs on no server.
+    var serverSetup: AgentServerSetup? { get }
     var tellsCost: Bool { get }
     /// Whether it tells how full its context is.
     var tellsContext: Bool { get }
@@ -102,6 +107,8 @@ package protocol AgentDefinition: Sendable {
 }
 
 extension AgentDefinition {
+    package var serverAbilities: Set<AgentAbility> { abilities.contains(.servers) ? abilities : [] }
+
     /// What its flow dialect runs as it loads text; an agent that runs no flows runs nothing.
     package var flowLoadCommands: any FlowLoadCommands {
         flowDialect ?? AnyAgentLoadCommands([])

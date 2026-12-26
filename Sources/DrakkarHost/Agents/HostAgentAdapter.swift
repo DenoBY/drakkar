@@ -53,6 +53,10 @@ package protocol HostAgentAdapter: Sendable {
     /// named no address; `nil` for an agent that has no such place.
     func liveSourceAddress(ofPane agentID: String) -> String?
 
+    /// Where the agent of a pane tells of itself since before this host started, as after an update of a server's host;
+    /// `nil` when nothing tells there now.
+    func liveSourceLeft(ofPane agentID: String) -> String?
+
     /// Writes the files a session of an automation goes on with in a terminal: the servers of its run and the skills
     /// of the automation, as its run had them.
     ///
@@ -125,6 +129,8 @@ extension HostAgentAdapter {
     package func liveSource(at address: String, ofPane agentID: String) -> AsyncStream<AgentLiveNews>? { nil }
 
     package func liveSourceAddress(ofPane agentID: String) -> String? { nil }
+
+    package func liveSourceLeft(ofPane agentID: String) -> String? { nil }
 
     package func newHookReader() -> any AgentHookReader { hookReader.init() }
 

@@ -20,9 +20,9 @@ import DrakkarProtocol
 ///
 /// Everything goes through Claude Code's documented commands (`auth status --json`, `auth login`, `auth logout`)
 /// with the agents' environment, so what it says is what the agents get.
-package actor ClaudeAuth {
+package actor ClaudeAuth: HostAgentSignIn {
     private let folders: ClaudeSetupFolders
-    private let installer: ClaudeInstaller
+    private let installer: AgentInstaller
     private let runner: any ProcessRunner
     private let environment: @Sendable () -> [String: String]
     /// The sign-ins under way, by the id the client gave: where their code goes.
@@ -40,10 +40,10 @@ package actor ClaudeAuth {
     ///   - installer: The Claude Code the host installed.
     ///   - runner: Runs Claude Code's sign-in and status.
     ///   - environment: The variables of the Claude Code the host runs, without the sign-in's
-    ///     (``HostClaudeEnvironment/variables(folders:proxy:signIn:language:)``).
+    ///     (``ClaudeSetup/variables(folders:proxy:signIn:language:)``).
     package init(
         folders: ClaudeSetupFolders,
-        installer: ClaudeInstaller,
+        installer: AgentInstaller,
         runner: any ProcessRunner,
         environment: @escaping @Sendable () -> [String: String]
     ) {
@@ -58,7 +58,6 @@ package actor ClaudeAuth {
         kept().map { (name: Self.variable(of: $0.kind), value: $0.value) }
     }
 
-    /// How the agents are signed in now.
     package func status() async throws(AgentSetupFailure) -> AgentAuthStatus {
         let claude = try binary()
         let token = kept()
@@ -124,7 +123,6 @@ package actor ClaudeAuth {
         }
     }
 
-    /// Signs the account out and forgets a kept token.
     package func logout() async throws(AgentSetupFailure) {
         do {
             try StoredFile.remove(folders.token)
@@ -238,7 +236,7 @@ package actor ClaudeAuth {
     }
 
     private nonisolated var keptToken: VersionedFile<KeptToken> {
-        folders.stored(folders.token, versions: KeptTokenVersions.self)
+        folders.agent.stored(folders.token, versions: KeptTokenVersions.self)
     }
 
     enum KeptTokenVersions: Int, DataFileVersions {

@@ -54,7 +54,7 @@ extension ServerMachinesTests {
         let after = try #require(machines.model.details["hetzner"])
         #expect(after.hostVersion == before.hostVersion)
         #expect(after.commits == before.commits)
-        #expect(after.signIn == before.signIn)
+        #expect(after.agents[.claude]?.signIn == before.agents[.claude]?.signIn)
         #expect(after.git == before.git)
         #expect(machines.model.details["dev-1"] == nil)
         #expect(await host.params(of: "host.initialize").count == connects)

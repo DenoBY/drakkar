@@ -31,7 +31,7 @@ package struct MoveTarget: Hashable, Sendable {
             if let stayingAgent {
                 return MoveTarget(
                     machine: machine,
-                    note: "\(stayingAgent.displayName) doesn't run there yet",
+                    note: "\(stayingAgent.displayName) sessions don't move yet",
                     isEnabled: false
                 )
             }

@@ -504,6 +504,16 @@ final class EngineTurns {
         followLiveSource(at: address, ofPane: agentID, kind: event.agent, on: engine)
     }
 
+    /// Follows the agent of a pane a client placed, which works since before this host started.
+    func followLiveSource(leftInPane agentID: String, on engine: isolated some TurnsEngine) {
+        guard waits.paneSources[agentID] == nil else { return }
+        for kind in AgentKind.agents {
+            guard let address = adapters[kind]?.liveSourceLeft(ofPane: agentID) else { continue }
+            followLiveSource(at: address, ofPane: agentID, kind: kind, on: engine)
+            return
+        }
+    }
+
     /// A session two processes run tells nothing.
     func adopt(
         _ live: [AgentPresence],

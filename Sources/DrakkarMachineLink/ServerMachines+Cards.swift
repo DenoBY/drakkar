@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarModel
 import DrakkarProtocol
 import DrakkarRemote
 import DrakkarState
@@ -137,7 +138,15 @@ extension ServerMachines {
 
     /// Shows the setup's card, or the card of `task`, at once, a spinner in it until its setup comes.
     private func showOpening(_ name: String, subtitle: String, task: SetupTask? = nil) -> SetupOpener {
-        let card = MachineSetupOpening(machine: name, subtitle: subtitle, task: task, delegate: self)
+        // The first setup offers this Mac's agents; a server set up shows its own.
+        let agents = store.server(named: name).flatMap { $0.setupFinished ? $0.agents : nil } ?? macAgents
+        let card = MachineSetupOpening(
+            machine: name,
+            subtitle: subtitle,
+            task: task,
+            agents: agents.isEmpty ? [.impliedAgent] : agents,
+            delegate: self
+        )
         let opener = SetupOpener(name: name, card: card, shown: kit.show(.setup(card)))
         opening = opener
         return opener
@@ -206,15 +215,24 @@ extension ServerMachines {
         // Re-check after await: the card may have been closed, or the server gone or renamed.
         guard isOpen(opener, of: name, remote: remote), let current = currentName(of: remote) else { return }
         name = current
-        let model = setter.makeModel()
+        let saved = store.server(named: name)
+        // A setup from its first step offers all this Mac's agents; one taken up again, those the server was given.
+        var chosen = resumed == nil ? nil : saved?.agents
+        if case .step(_, _, let agent?)? = resumed {
+            chosen = AgentKind.agents.filter { $0 == agent || saved?[$0] != nil }
+        }
+        let model = setter.makeModel(chosen: chosen)
+        if let saved, saved.setupFinished { Self.keepConsents(of: saved, in: model) }
         for (hosting, access) in git.accessChecked(of: name) { model.accessChecked(hosting, access) }
         model.projectsThere = Set((projects[name] ?? []).map(\.name))
         model.delegate = self
         model.offersCancel = store.server(named: name)?.setupFinished == false
-        model.proxy = agentProxy.map { SetupProxy(source: $0, server: name, isNew: resumed == nil) }
+        model.proxy = agentProxy.map {
+            SetupProxy(source: $0, server: name, agents: model.agents, isNew: resumed == nil)
+        }
         if let resumed {
             switch resumed {
-            case .step(let step, _): await setter.resume(at: step)
+            case .step(let step, _, _): await setter.resume(at: step)
             case .card(let task): await setter.openCard(task)
             }
             // Re-check after await: the card may have been closed, or the server gone or renamed.
@@ -225,8 +243,17 @@ extension ServerMachines {
         installsGoingOn[ObjectIdentifier(remote)] = nil
         setup = SetupCard(name: name, setter: setter, model: model, shown: opener.shown)
         opener.card.loaded(model)
-        // Set up… of a pane whose server lacks Claude Code: Install, as its button on Requirements would.
-        if resumed == .step(.requirements, installs: true) { model.confirm() }
+        // Set up… of a pane whose server lacks the agent, and Install… of the server's page: as the button of
+        // Requirements would.
+        if case .step(.requirements, installs: true, _)? = resumed { model.confirm() }
+    }
+
+    /// The setup of a server set up before begins with what the user agreed to sync there: connections carry secrets.
+    private static func keepConsents(of server: SavedServer, in model: MachineSetupModel) {
+        model.syncConnections = server.syncConnections
+        for agent in server.agents {
+            model.signIn(of: agent)?.syncsInstructions = server[agent]?.syncsInstructions ?? true
+        }
     }
 
     /// Whether the card of `opener` still waits for its setup, its server still there; it goes when not.
@@ -320,14 +347,13 @@ extension ServerMachines {
         }
     }
 
-    /// Reads the server's Claude sign-in again, after the setup changed it.
-    private func lookAtClaude(_ name: String) {
-        guard let remote = remotes[name] else { return }
+    private func lookAtSignIns(_ name: String) {
+        guard let remote = remotes[name], let agents = store.server(named: name)?.agents else { return }
         Task {
-            let claude = try? await HostAgentSetupClient(client: remote.client, kind: .serverAgent).authStatus()
+            guard let signIns = try? await Self.signIns(of: agents, through: remote.client) else { return }
             // Re-check after await: the server may have gone, or been renamed.
             guard let name = currentName(of: remote) else { return }
-            updateClaude(name, claude)
+            updateSignIns(name, signIns)
         }
     }
 }
@@ -338,24 +364,50 @@ extension ServerMachines: ServerSetterDelegate {
         currentName(of: setter.remote)
     }
 
-    package func setter(_ setter: ServerSetter, signedIn method: ClaudeSignInMethod, at date: Date) {
+    package func setter(_ setter: ServerSetter, puts agents: [AgentKind]) {
         guard let name = currentName(of: setter.remote) else { return }
         store.update(name) { saved in
-            saved.signInMethod = method.rawValue
-            saved.tokenSince = method == .token ? date : nil
+            for agent in agents where saved[agent] == nil { saved[agent] = SavedServerAgent() }
+            // Only a server still being set up drops an agent: later it has the agent already.
+            guard !saved.setupFinished else { return }
+            for agent in saved.agents where !agents.contains(agent) { saved[agent] = nil }
         }
-        lookAtClaude(name)
     }
 
-    package func setter(_ setter: ServerSetter, keptSync instructions: Bool, connections: Bool) {
+    package func setter(_ setter: ServerSetter, signedIn agent: AgentKind, _ method: AgentSignInMethod, at date: Date) {
         guard let name = currentName(of: setter.remote) else { return }
         store.update(name) { saved in
-            saved.syncInstructions = instructions
+            var kept = saved[agent] ?? SavedServerAgent()
+            kept.signInMethod = method
+            kept.tokenSince = method == .token ? date : nil
+            saved[agent] = kept
+        }
+        signedIn(name, agent)
+        lookAtSignIns(name)
+    }
+
+    package func setter(_ setter: ServerSetter, found method: AgentSignInMethod, signInOf agent: AgentKind) {
+        guard let name = currentName(of: setter.remote), let saved = store.server(named: name),
+            saved.agents.contains(agent), saved[agent]?.signInMethod == nil
+        else { return }
+        store.update(name) { $0[agent]?.signInMethod = method }
+        lookAtSignIns(name)
+    }
+
+    package func setter(
+        _ setter: ServerSetter,
+        keptSyncOf agent: AgentKind,
+        instructions: Bool,
+        connections: Bool
+    ) {
+        guard let name = currentName(of: setter.remote) else { return }
+        store.update(name) { saved in
+            saved[agent]?.syncsInstructions = instructions
             saved.syncConnections = connections
             saved.setupFinished = true
             saved.setupStep = nil
         }
-        lookAtClaude(name)
+        lookAtSignIns(name)
     }
 
     package func setter(_ setter: ServerSetter, addsProject project: String) {
@@ -367,7 +419,7 @@ extension ServerMachines: ServerSetterDelegate {
 
     package func agentInstalled(by setter: ServerSetter) {
         guard let name = currentName(of: setter.remote) else { return }
-        lookAtClaudeVersion(name)
+        lookAtAgentVersions(name)
         places?.agentInstalled(on: name)
     }
 

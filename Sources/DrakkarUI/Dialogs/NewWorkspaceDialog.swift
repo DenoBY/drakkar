@@ -20,11 +20,11 @@ final class AgentSwitch: SegmentedControl {
     var columnWidth: CGFloat { isHidden ? 0 : fittingSize.width + NewWorkspaceMetrics.columnGap }
 
     /// Shows `kind` as chosen, and the agents the chosen machine cannot run in grey.
-    func show(_ kind: AgentKind, isAble: (AgentKind) -> Bool = { _ in true }) {
+    func show(_ kind: AgentKind, on machine: String? = nil, isAble: (AgentKind) -> Bool = { _ in true }) {
         for (index, agent) in kinds.enumerated() {
             let able = isAble(agent)
             setEnabled(able, at: index)
-            setHint(able ? nil : "Not on servers yet", at: index)
+            setHint(able ? nil : "Not on \(machine ?? "this machine")", at: index)
         }
         choice = kinds.firstIndex(of: kind)
     }
@@ -243,7 +243,7 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
             machineButton.show(icon: current.machine.icon)
             machineButton.show(name: current.machine.name, extra: current.path)
         }
-        agents.show(form.agent, isAble: form.isAble)
+        agents.show(form.agent, on: form.machines?.current?.machine.name, isAble: form.isAble)
         baseButton.show(name: form.base, extra: form.baseDetail)
         baseNote.attributedStringValue = Self.text(form.baseNote)
         elsewhere.show(form.baseElsewhere, base: form.base)

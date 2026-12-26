@@ -6,8 +6,8 @@ import DrakkarState
 import DrakkarUI
 import Foundation
 
-/// What Settings › Machines says of this Mac, as its host and its agents' claude tell it: what it is, its system, this
-/// Drakkar's build and the claude its agents start.
+/// What Settings › Machines says of this Mac, as its host and its agents' programs tell it: what it is, its system,
+/// this Drakkar's build and the agents its tabs start.
 enum ThisMacFacts {
     private static let log = DrakkarLog(.machines)
 
@@ -19,10 +19,11 @@ enum ThisMacFacts {
     /// The panel's facts but its projects, which the window counts, and what this Mac is.
     ///
     /// - Parameters:
-    ///   - facts: Finds the claude this Mac's agents start.
+    ///   - programs: Finds the agents this Mac's tabs start.
     ///   - host: This Mac's host, which tells its system and what it is (`host.check`).
     /// - Returns: The facts, and what this Mac is, such as `MacBook Pro`.
-    static func detail(_ facts: MacSetupFacts, host: HostClient) async -> (detail: MachineDetail, model: String?) {
+    static func detail(_ programs: MacAgentPrograms, host: HostClient) async -> (detail: MachineDetail, model: String?)
+    {
         var detail = MachineDetail()
         var machine: HostMachine?
         do {
@@ -33,8 +34,8 @@ enum ThisMacFacts {
         detail.system = machine?.system
         detail.architecture = architecture
         detail.hostVersion = HostBuildName.app()
-        if let claude = await facts.claude() {
-            detail.claude = ClaudeFacts(version: "\(claude.version)", ownPath: shown(claude.folder))
+        detail.agents = await programs.found().mapValues { program in
+            MachineAgentFacts(version: "\(program.version)", ownPath: shown(program.folder))
         }
         return (detail, machine?.model)
     }

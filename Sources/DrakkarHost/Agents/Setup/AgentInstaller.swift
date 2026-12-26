@@ -14,17 +14,17 @@ import DrakkarProtocol
     import Musl
 #endif
 
-/// Installs Claude Code for a server's agents into the host's own folder, beside the versions there, and keeps the
-/// newest released one there.
+/// Installs an agent for a server's agents into the host's own folder, beside the versions there, and keeps the newest
+/// released one there.
 ///
-/// It downloads what Claude Code's own installer does, the binary the release's `manifest.json` names for the
-/// machine, and checks its SHA-256 against the manifest; it does not run `claude install`, which would make the
-/// user's own `~/.local/bin/claude`. For the same reason the agents run with Claude Code's updater off
-/// (``HostClaudeEnvironment/noUpdater``), and ``keepCurrent(every:)`` installs a newer release instead: agents move to
-/// new releases as Claude Code's own updater would move them, only within the host's folder. Running agents stay on
-/// their version; a version is removed once a newer one is in and no process runs it.
-package actor ClaudeInstaller {
-    private let folders: ClaudeSetupFolders
+/// It downloads what the agent's own installer does (``AgentReleases``) and checks it against the release's checksum;
+/// it does not run that installer, which would make the user's own program. For the same reason the agents run with
+/// their own updater off, and ``keepCurrent(every:)`` installs a newer release instead, only within the host's folder.
+/// Running agents stay on their version; a version is removed once a newer one is in and no process runs it.
+package actor AgentInstaller {
+    private let agent: AgentKind
+    private let releases: any AgentReleases
+    private let folders: AgentSetupFolders
     private let runner: any ProcessRunner
     private let platform: any HostPlatform
     private let proxy: @Sendable () -> [String: String]
@@ -47,27 +47,33 @@ package actor ClaudeInstaller {
     /// A version another machine of the home marked this recently is left alone: it may run there.
     static let markLifetime: TimeInterval = 24 * 60 * 60
 
-    /// The machine's platform in Claude Code's releases, such as `linux-arm64-musl`; `nil` for one without builds.
+    /// The machine's platform in the agent's releases, such as `linux-arm64-musl`; `nil` for one without builds.
     package nonisolated let platformName: String?
 
     /// Installs into `folders` for the machine `platform` is, its downloads through `proxy`.
     ///
     /// - Parameters:
+    ///   - agent: Which agent it is.
+    ///   - releases: Where its releases are.
     ///   - folders: Where the versions go.
     ///   - platform: The machine: its programs, CPU, running processes and log.
     ///   - proxy: The proxy variables the downloads go through, read for each.
     package init(
-        folders: ClaudeSetupFolders,
+        _ agent: AgentKind,
+        releases: any AgentReleases,
+        folders: AgentSetupFolders,
         platform: any HostPlatform,
         proxy: @escaping @Sendable () -> [String: String]
     ) {
+        self.agent = agent
+        self.releases = releases
         self.folders = folders
         self.platform = platform
         runner = platform.processes
         self.proxy = proxy
         platformName =
             platform.system.os == "linux"
-            ? ClaudeReleaseManifest.linuxPlatform(arch: platform.system.arch, musl: Self.hasMusl()) : nil
+            ? releases.linuxPlatform(arch: platform.system.arch, musl: Self.hasMusl()) : nil
     }
 
     /// The versions installed for this machine's platform, oldest first.
@@ -78,7 +84,7 @@ package actor ClaudeInstaller {
         return names.compactMap(AgentVersion.init)
             .filter {
                 FileManager.default.isExecutableFile(
-                    atPath: folders.binary(of: $0, for: platformName).path(percentEncoded: false)
+                    atPath: program(of: $0, for: platformName).path(percentEncoded: false)
                 )
             }
             .sorted()
@@ -87,7 +93,11 @@ package actor ClaudeInstaller {
     /// The binary new agents start: the newest installed.
     package nonisolated func current() -> URL? {
         guard let platformName, let newest = installed().last else { return nil }
-        return folders.binary(of: newest, for: platformName)
+        return program(of: newest, for: platformName)
+    }
+
+    private nonisolated func program(of version: AgentVersion, for platform: String) -> URL {
+        folders.folder(of: version, for: platform).appending(path: releases.program, directoryHint: .notDirectory)
     }
 
     /// Installs `version`, the newest released when `nil`, telling how it goes.
@@ -117,9 +127,9 @@ package actor ClaudeInstaller {
     /// Installs the newest release now and every `interval`, and removes the versions nothing runs.
     package func keepCurrent(every interval: Duration) async {
         while !Task.isCancelled {
-            // A machine the user never installed Claude Code on gets none by itself.
+            // A machine the user never installed the agent on gets none by itself.
             if !installed().isEmpty, case .failed(let failure) = await installed(ofLines: install(nil)) {
-                platform.log.error("Claude Code could not be kept current", error: failure)
+                platform.log.error("\(agent.productName) could not be kept current", error: failure)
             }
             removeUnused()
             try? await Task.sleep(for: interval)
@@ -133,8 +143,8 @@ package actor ClaudeInstaller {
         let versions = installed()
         let others = otherMachinesMarks()
         for version in versions {
-            let binary = folders.binary(of: version, for: platformName)
-            let path = binary.path(percentEncoded: false)
+            let folder = folders.folder(of: version, for: platformName)
+            let path = program(of: version, for: platformName).path(percentEncoded: false)
             let mark = "\(version)-\(platformName)"
             if running.contains(path) {
                 touch(folders.marks.appending(path: "\(mark)@\(folders.machine)", directoryHint: .notDirectory))
@@ -142,11 +152,11 @@ package actor ClaudeInstaller {
             }
             guard version != versions.last, !others.contains(mark), !Self.changedRecently(path) else { continue }
             do {
-                try FileManager.default.removeItem(at: binary.deletingLastPathComponent())
+                try FileManager.default.removeItem(at: folder)
                 // The version's folder goes once no platform is left in it.
-                rmdir(binary.deletingLastPathComponent().deletingLastPathComponent().path(percentEncoded: false))
+                rmdir(folder.deletingLastPathComponent().path(percentEncoded: false))
             } catch {
-                platform.log.error("An old version of Claude Code could not be removed", error: error)
+                platform.log.error("An old version of \(agent.productName) could not be removed", error: error)
             }
         }
     }
@@ -182,7 +192,7 @@ package actor ClaudeInstaller {
     ) async {
         let version: AgentVersion
         do throws(AgentSetupFailure) {
-            if let asked { version = asked } else { version = try await latest() }
+            if let asked { version = asked } else { version = try await releases.latest(fetch) }
         } catch {
             continuation.yield(.failed(error))
             continuation.finish()
@@ -235,27 +245,28 @@ package actor ClaudeInstaller {
         }
     }
 
-    /// Downloads, checks and puts in place the binary of `version`.
     private func download(_ version: AgentVersion) async throws(AgentSetupFailure) {
-        let manifest = try await self.manifest(of: version)
         guard let name = platformName else {
             throw .unsupportedPlatform("\(platform.system.os) \(platform.system.arch)")
         }
-        guard let release = manifest.platforms[name] else { throw .unsupportedPlatform(name) }
-        let binary = folders.binary(of: version, for: name)
-        let folder = binary.deletingLastPathComponent()
-        let part = folder.appending(path: "claude.\(UUID().uuidString).part", directoryHint: .notDirectory)
+        var release = try await releases.download(of: version, for: name, fetch)
+        if release.size == nil { release.size = await size(at: release.url) }
+        let total = release.size
+        let folder = folders.folder(of: version, for: name)
+        let coming = folder.deletingLastPathComponent()
+            .appending(path: "\(name).\(UUID().uuidString).part", directoryHint: .isDirectory)
+        let unpacked = coming.appending(path: "version", directoryHint: .isDirectory)
+        let part = coming.appending(path: "download", directoryHint: .notDirectory)
         do {
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(at: unpacked, withIntermediateDirectories: true)
         } catch {
             throw .diskFailed(ErrorText.of(error))
         }
-        defer { unlink(part.path(percentEncoded: false)) }
-        let url = "\(ClaudeReleaseManifest.base)/\(version)/\(name)/\(release.binary)"
+        defer { try? FileManager.default.removeItem(at: coming) }
         let progress = Task {
             while !Task.isCancelled {
                 self.report(
-                    .downloading(version: version, received: Self.size(of: part), total: release.size),
+                    .downloading(version: version, received: Self.size(of: part), total: total ?? 0),
                     of: version
                 )
                 try? await Task.sleep(for: Self.progressInterval)
@@ -263,38 +274,70 @@ package actor ClaudeInstaller {
         }
         defer { progress.cancel() }
         // A download that stalls fails: an install hung on it would hold every later one of its version.
-        _ = try await curl(["--speed-limit", "1024", "--speed-time", "60", "-o", part.path(percentEncoded: false), url])
+        _ = try await curl([
+            "--speed-limit", "1024", "--speed-time", "60", "-o", part.path(percentEncoded: false), release.url,
+        ])
         progress.cancel()
-        report(.downloading(version: version, received: release.size, total: release.size), of: version)
-        guard try await sha256(of: part) == release.checksum.lowercased() else { throw .checksumMismatch }
-        let path = part.path(percentEncoded: false)
-        guard chmod(path, 0o755) == 0, rename(path, binary.path(percentEncoded: false)) == 0 else {
+        let size = Self.size(of: part)
+        report(.downloading(version: version, received: size, total: total ?? size), of: version)
+        guard try await checksum(release.checksum, of: part) == release.checksum.hex else { throw .checksumMismatch }
+        let program = unpacked.appending(path: releases.program, directoryHint: .notDirectory)
+            .path(percentEncoded: false)
+        switch release.content {
+        case .program:
+            guard rename(part.path(percentEncoded: false), program) == 0 else {
+                throw .diskFailed(ErrorText.of(errno: errno))
+            }
+        case .archive(let depth): try await unpack(part, into: unpacked, depth: depth)
+        }
+        // The time an archive gives the program is its release's: a version just in would look unused for long.
+        guard chmod(program, 0o755) == 0, utimes(program, nil) == 0 else {
             throw .diskFailed(ErrorText.of(errno: errno))
         }
+        try putInPlace(unpacked, as: folder)
     }
 
-    /// The newest version released.
-    private func latest() async throws(AgentSetupFailure) -> AgentVersion {
-        let text = try await curl(["-m", Self.smallFileLimit, "\(ClaudeReleaseManifest.base)/latest"])
-        guard let version = AgentVersion(text.lossyUTF8.trimming(.whitespacesAndNewlines)) else {
-            throw .downloadFailed("The release server named no version.")
-        }
-        return version
-    }
-
-    private func manifest(of version: AgentVersion) async throws(AgentSetupFailure) -> ClaudeReleaseManifest {
-        let data: Data
+    /// Makes `unpacked` the version's `folder`, over what an install that broke off left there.
+    private func putInPlace(_ unpacked: URL, as folder: URL) throws(AgentSetupFailure) {
         do {
-            data = try await curl(["-m", Self.smallFileLimit, "\(ClaudeReleaseManifest.base)/\(version)/manifest.json"])
-        } catch .downloadFailed(let reason) where reason.contains("404") {
-            throw .unknownVersion(version.description)
+            if FileManager.default.fileExists(atPath: folder.path(percentEncoded: false)) {
+                try FileManager.default.removeItem(at: folder)
+            }
+            try FileManager.default.moveItem(at: unpacked, to: folder)
+        } catch {
+            throw .diskFailed(ErrorText.of(error))
         }
-        guard let manifest = try? JSONDecoder().decode(ClaudeReleaseManifest.self, from: data),
-            manifest.version == version
-        else {
-            throw .downloadFailed("The release's manifest does not read.")
+    }
+
+    /// The size the server gives the file at `url`, `nil` when it gives none: only the progress needs it.
+    ///
+    /// It asks for the first byte: the npm registry tells no size to a `HEAD`.
+    private func size(at url: String) async -> Int? {
+        let asked = ["-m", Self.smallFileLimit, "-r", "0-0", "-o", "/dev/null", "-D", "-", url]
+        guard let headers = try? await curl(asked) else { return nil }
+        return headers.lossyUTF8.split(whereSeparator: \.isNewline).compactMap { line -> Int? in
+            guard line.lowercased().hasPrefix("content-range:"), let total = line.split(separator: "/").last else {
+                return nil
+            }
+            return Int(total.trimming(.whitespaces))
+        }.last
+    }
+
+    private func unpack(_ archive: URL, into folder: URL, depth: Int) async throws(AgentSetupFailure) {
+        let result = try await run(
+            "tar",
+            [
+                "-xzf", archive.path(percentEncoded: false), "-C", folder.path(percentEncoded: false),
+                "--strip-components=\(depth)",
+            ]
+        )
+        guard result.succeeded else {
+            throw .diskFailed(result.stderrText.trimming(.whitespacesAndNewlines))
         }
-        return manifest
+    }
+
+    private nonisolated var fetch: AgentReleaseFetch {
+        { url async throws(AgentSetupFailure) in try await self.curl(["-m", Self.smallFileLimit, url]) }
     }
 
     /// Runs `curl` on `arguments` through the proxy, failing on an HTTP error.
@@ -302,7 +345,7 @@ package actor ClaudeInstaller {
         var request = ProcessRequest(
             executable: "curl",
             arguments: ["-fsSL", "--retry", "2", "--connect-timeout", "20"] + arguments,
-            environment: proxy().merging(["PATH": HostClaudeEnvironment.systemPath, "HOME": folders.home]) { $1 }
+            environment: proxy().merging(["PATH": HostAgentEnvironment.systemPath, "HOME": folders.home]) { $1 }
         )
         request.inheritsEnvironment = false
         let result: ProcessResult
@@ -319,22 +362,25 @@ package actor ClaudeInstaller {
         return result.stdout
     }
 
-    private func sha256(of file: URL) async throws(AgentSetupFailure) -> String {
-        var request = ProcessRequest(executable: "sha256sum", arguments: [file.path(percentEncoded: false)])
-        request.environment = ["PATH": HostClaudeEnvironment.systemPath]
-        request.inheritsEnvironment = false
-        let result: ProcessResult
-        do {
-            result = try await runner.run(request)
-        } catch ProcessError.executableNotFound {
-            throw .missingProgram("sha256sum")
-        } catch {
-            throw .diskFailed(ErrorText.of(error))
-        }
+    private func checksum(_ checksum: AgentDownload.Checksum, of file: URL) async throws(AgentSetupFailure) -> String {
+        let result = try await run(checksum.program, [file.path(percentEncoded: false)])
         guard result.succeeded, let word = result.stdoutText.split(separator: " ").first else {
             throw .diskFailed(result.stderrText.trimming(.whitespacesAndNewlines))
         }
         return word.lowercased()
+    }
+
+    private func run(_ program: String, _ arguments: [String]) async throws(AgentSetupFailure) -> ProcessResult {
+        var request = ProcessRequest(executable: program, arguments: arguments)
+        request.environment = ["PATH": HostAgentEnvironment.systemPath]
+        request.inheritsEnvironment = false
+        do {
+            return try await runner.run(request)
+        } catch ProcessError.executableNotFound {
+            throw .missingProgram(program)
+        } catch {
+            throw .diskFailed(ErrorText.of(error))
+        }
     }
 
     /// The installed lines' end: `.installed` or `.failed`.
@@ -344,7 +390,7 @@ package actor ClaudeInstaller {
         return last
     }
 
-    /// Whether the machine's C library is musl, as Claude Code's installer tells.
+    /// Whether the machine's C library is musl, as the agents' installers tell.
     nonisolated static func hasMusl() -> Bool {
         ["/lib/libc.musl-x86_64.so.1", "/lib/libc.musl-aarch64.so.1"].contains {
             FileManager.default.fileExists(atPath: $0)
@@ -356,7 +402,7 @@ package actor ClaudeInstaller {
         return stat(file.path(percentEncoded: false), &status) == 0 ? Int(status.st_size) : 0
     }
 
-    /// Seconds `latest` and a manifest may take, as curl's `-m`.
+    /// Seconds a small file of a release server may take, as curl's `-m`.
     static let smallFileLimit = "30"
 
     private nonisolated static func changedRecently(_ path: String) -> Bool {

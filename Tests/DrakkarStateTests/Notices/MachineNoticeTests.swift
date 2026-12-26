@@ -28,8 +28,14 @@ struct MachineNoticeTests {
     }
 
     @Test func anExpiredSignInNamesTheAgentsThatWait() {
-        let words = MachineNotice.signInExpired(machine: "dev-1", agents: ["ring-buffer", "fix-reattach"]).words
+        let words = MachineNotice.signInExpired(
+            .claude,
+            machine: "dev-1",
+            workspaces: ["ring-buffer", "fix-reattach"]
+        ).words
         #expect(words.title == "Sign in to Claude on dev-1")
+        let codex = MachineNotice.signInExpired(.codex, machine: "dev-1", workspaces: []).words
+        #expect(codex.title == "Sign in to Codex on dev-1")
         #expect(words.detail == "The sign-in expired. ring-buffer and 1 more agent wait.")
         #expect(MachineNotice.waiting(["a", "b", "c"]) == "The sign-in expired. a and 2 more agents wait.")
         #expect(MachineNotice.waiting(["a"]) == "The sign-in expired. a's agent waits.")
@@ -37,7 +43,13 @@ struct MachineNoticeTests {
     }
 
     @Test func aConcernOnlyTheBellKeepsIsNeverMissed() {
-        let concern = MachineConcern(machine: "dev-3", title: "t", text: "x", link: "Sign in again…", fix: .signIn)
+        let concern = MachineConcern(
+            machine: "dev-3",
+            title: "t",
+            text: "x",
+            link: "Sign in again…",
+            fix: .signIn(.claude)
+        )
         #expect(!NoticeContent.machine(.attention(concern)).awaitsReaction)
         #expect(NoticeContent.machine(.restarted(machine: "dev-1", sessions: 1, at: "03:12")).awaitsReaction)
     }

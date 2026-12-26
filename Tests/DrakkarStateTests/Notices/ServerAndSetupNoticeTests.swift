@@ -18,7 +18,7 @@ struct ServerAndSetupNoticeTests {
         let center = harness.store.noticeCenter
         harness.store.appNotices.post(.linkLost(machine: "dev-1", reconnecting: true))
         harness.store.appNotices.post(.updateFailed(machine: "dev-2", reason: "The server has no home folder."))
-        harness.store.appNotices.post(.signInExpired(machine: "dev-3", agents: []))
+        harness.store.appNotices.post(.signInExpired(.claude, machine: "dev-3", workspaces: []))
         let shown = center.stacks.values.joined()
         #expect(shown.count == 3)
         #expect(shown.allSatisfy { $0.category == .server })

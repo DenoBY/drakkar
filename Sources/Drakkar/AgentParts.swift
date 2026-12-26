@@ -1,4 +1,5 @@
 import DrakkarHost
+import DrakkarMachineLink
 import DrakkarModel
 import DrakkarProtocol
 import DrakkarServices
@@ -20,8 +21,16 @@ protocol AgentParts: BackgroundAgentParts {
     func adapter(shim: ShellIntegration) -> any AgentAdapter
     var proxySettings: AgentProxySettings? { get }
     var oldFlows: (any OldFlows)? { get }
+    var onServers: ServerAgentParts? { get }
     /// Moves the agent's sessions with a workspace; `nil` for an agent whose sessions stay.
     var moveAgent: (@Sendable (_ configuredPath: String?, _ proxy: AgentProxy?) -> any MoveAgent)? { get }
+}
+
+struct ServerAgentParts: Sendable {
+    /// The program this Mac's agents start with the path of Settings and the proxy given: a server's should be the same.
+    let program: @Sendable (_ configuredPath: String?, _ proxy: AgentProxy?) async -> MacAgentProgram?
+    let instructions: @Sendable () async throws -> [AgentInstructionFile]
+    var settings: @Sendable () async throws -> MacAgent.Settings? = { nil }
 }
 
 enum AgentAssembly {

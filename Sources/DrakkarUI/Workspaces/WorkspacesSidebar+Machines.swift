@@ -42,7 +42,8 @@ extension WorkspacesSidebar {
             return
         }
         guard content.machine != nil else { return }
-        if let link = marks.link(ofCopy: path, place: root, onServer: store.isServerPlace) {
+        let agent = store.agent(of: workspace)
+        if let link = marks.link(ofCopy: path, place: root, onServer: store.isServerPlace, running: agent) {
             content.note = link.rowNote(after: content.note)
             switch link {
             case .lost, .signInExpired:

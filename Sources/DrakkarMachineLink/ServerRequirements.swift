@@ -1,3 +1,4 @@
+import DrakkarModel
 import DrakkarProtocol
 import DrakkarRemote
 import DrakkarState
@@ -172,8 +173,10 @@ package struct ServerRequirements: Sendable {
     package let check: ServerCheck
     /// The server's name, as the lines name it.
     package let machine: String
+    package let agents: [AgentKind]
 
-    package init(_ check: ServerCheck, machine: String = "the server") {
+    package init(_ check: ServerCheck, machine: String = "the server", agents: [AgentKind]) {
+        self.agents = agents
         self.check = check
         self.machine = machine
     }
@@ -189,7 +192,7 @@ package struct ServerRequirements: Sendable {
     package func fix(_ kind: ServerRequirement.Kind) -> FixCommand? {
         let library = check.cLibrary
         switch kind {
-        case .tools: return FixCommand.install(missingForClaude, on: library)
+        case .tools: return FixCommand.install(missingPackages, on: library)
         case .installTools:
             return FixCommand.install(["gzip", "coreutils"], on: library)
         case .ssh: return FixCommand.install(["openssh-client"], on: library)
@@ -242,36 +245,54 @@ package struct ServerRequirements: Sendable {
         return ServerRequirement(
             .memory,
             .warning,
-            title: "Memory: \(memory ?? "") — Claude Code needs \(Self.size(ServerCheck.minimumMemoryBytes))",
+            title:
+                "Memory: \(memory ?? "") — \(agents.productNames) \(agents.count > 1 ? "need" : "needs") \(Self.size(ServerCheck.minimumMemoryBytes))",
             detail: memory ?? "",
-            why: ("Memory.", "Claude Code may stop on a server with less.")
+            why: ("Memory.", "\(agents.productNames) may stop on a server with less.")
         )
     }
 
-    /// What Claude Code needs on the server: curl for its install, and bash and ripgrep on Alpine, whose
-    /// libraries it needs too.
-    private var missingForClaude: [String] {
-        let wanted = check.cLibrary == .musl ? ["bash", "curl", "rg"] : ["curl"]
-        let missing = wanted.filter { check.tools[$0] == nil }.map { $0 == "rg" ? "ripgrep" : $0 }
-        guard !missing.isEmpty else { return [] }
-        return check.cLibrary == .musl ? missing + ["libgcc", "libstdc++"] : missing
+    private var lacking: [AgentKind] { agents.filter { !missingTools(of: $0).isEmpty } }
+
+    private func missingTools(of agent: AgentKind) -> [String] {
+        guard let setup = agent.serverSetup else { return [] }
+        let isMusl = check.cLibrary == .musl
+        let missing = (isMusl ? setup.muslTools : setup.tools).filter { check.tools[$0] == nil }
+            .map { $0 == "rg" ? "ripgrep" : $0 }
+        return missing.isEmpty ? [] : missing + (isMusl ? setup.muslPackages : [])
+    }
+
+    private var missingPackages: [String] {
+        var seen = Set<String>()
+        return agents.flatMap(missingTools(of:)).filter { seen.insert($0).inserted }
     }
 
     private var tools: ServerRequirement {
         let found = ["git", "bash", "curl"].filter { check.tools[$0] != nil }
-        let missing = missingForClaude
+        let missing = missingPackages
         guard !missing.isEmpty else {
             return ServerRequirement(.tools, .met, title: found.isEmpty ? "Tools" : found.joined(separator: ", "))
         }
         return ServerRequirement(
             .tools,
             .warning,
-            title: "Claude Code needs \(missing.joined(separator: ", "))",
-            detail: "Claude Code doesn't install",
-            why: ("Claude Code", "installs with curl; on Alpine it also needs bash, ripgrep and the C++ runtime."),
+            title: "\(lacking.productNames) \(lacking.count > 1 ? "need" : "needs") \(missing.joined(separator: ", "))",
+            detail: "\(lacking.productNames) \(lacking.count > 1 ? "don't" : "doesn't") install",
+            why: (lacking.productNames, toolsReason),
             command: fix(.tools)?.shown,
-            fixedTitle: "Claude Code has what it needs"
+            fixedTitle: "\(lacking.productNames) \(lacking.count > 1 ? "have what they need" : "has what it needs")"
         )
+    }
+
+    private var toolsReason: String {
+        let installs = lacking.count > 1 ? "install" : "installs"
+        guard check.cLibrary == .musl else {
+            return "\(installs) with curl, and \(missingPackages.joined(separator: ", ")) "
+                + "must be there."
+        }
+        return lacking.contains { !($0.serverSetup?.muslPackages ?? []).isEmpty }
+            ? "\(installs) with curl; on Alpine it also needs bash, ripgrep and the C++ runtime."
+            : "\(installs) with curl, and its tabs run with bash."
     }
 
     private var home: ServerRequirement? {

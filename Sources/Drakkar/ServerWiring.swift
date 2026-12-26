@@ -61,15 +61,9 @@ struct ServerWiring {
             return nil
         }
         let binaries = HostBinaries(folder: Bundle.main.resourceURL?.path(percentEncoded: false) ?? "", build: build)
-        guard let claude = agents[.serverAgent] as? ClaudeParts else {
-            log.error("No servers this run: this Mac has no agent to set them up with")
-            return nil
-        }
-        let facts = MacSetupFacts(home: environment.home) { @MainActor [weak store] in
-            claude.program.installation(
-                configuredPath: store?.settings.agentPaths[.serverAgent],
-                proxy: store?.agentProxy?.macProxy
-            )
+        let key = MacPublicKey(home: environment.home)
+        let programs = MacAgentPrograms(parts: agents.compactMapValues(\.onServers)) { @MainActor [weak store] agent in
+            (store?.settings.agentPaths[agent], store?.agentProxy?.macProxy)
         }
         let places = PlaceSheets(app: store) {
             switch NSApp.keyWindow?.windowController {
@@ -97,16 +91,14 @@ struct ServerWiring {
             makeInstaller: { shell in HostInstaller(shell: shell, binaries: binaries) },
             systemEvents: MacSystemEvents(),
             sshHosts: { await SSHConfigHosts.read(options) },
-            publicKey: { try facts.publicKey() },
+            publicKey: { try key.read() },
             pickKeyFile: { await pickKeyFile(in: environment.home.appending(path: ".ssh")) },
             mac: { [weak store] in
                 // git config outside a repository is the user's own, as the commits of a new clone take it.
                 let home = environment.home
                 let known = await store?.serverPlaces.projectsWithOrigins() ?? []
                 return MacSide(
-                    claudeVersion: await facts.claudeVersion(),
-                    instructions: { try await claude.folders.instructionFiles() },
-                    settings: { try await claude.folders.settings() },
+                    agents: await programs.forServers(),
                     giveProxy: giveProxy,
                     origins: GitHostings.origins(of: known),
                     projects: places.setupChoices(of: known),
@@ -120,10 +112,10 @@ struct ServerWiring {
             tellBellRow: { [weak store] row in store.flatMap { MachineNews.tell(row, in: $0) } },
             withdrawBellRow: { [weak store] id in store?.appNotices.withdrawMachineNotice(id) },
             activities: store.activities,
-            macClaudeVersion: { await facts.claudeVersion() },
+            macAgentVersions: { await programs.found().mapValues(\.version) },
             placedOrigins: { [weak store] host in await store?.serverPlaces.placedOrigins(on: host) ?? [] }
         )
-        kit.publicKeyPath = MacSetupFacts.publicKeyPath
+        kit.publicKeyPath = MacPublicKey.path
         let machines = ServerMachines(
             store: store.machines,
             thisMac: MachineSummary(name: "This Mac", address: ThisMacFacts.listLine(model: nil), kind: .thisMac),
@@ -134,7 +126,7 @@ struct ServerWiring {
         )
         let thisMacHost = store.machines.thisMac.client
         Task { [weak machines] in
-            let (detail, model) = await ThisMacFacts.detail(facts, host: thisMacHost)
+            let (detail, model) = await ThisMacFacts.detail(programs, host: thisMacHost)
             machines?.thisMacFacts = detail
             machines?.model.thisMac.address = ThisMacFacts.listLine(model: model)
         }

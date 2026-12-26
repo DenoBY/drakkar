@@ -57,10 +57,9 @@ package struct HostAgentSetupClient: Sendable {
         try await call(.authStatus, as: AgentAuthStatus.self)
     }
 
-    /// Starts a sign-in with an account: its id, for ``submit(_:to:)``, and its lines.
-    package func login() -> (id: UUID, lines: AsyncStream<AgentLoginLine>) {
-        let id = UUID()
-        return (id, lines(of: .authLogin(id: id), stop: .stop(id: id)))
+    /// Starts a sign-in with an account under `id`, for ``submit(_:to:)``, and tells how it goes.
+    package func login(_ id: UUID) -> AsyncStream<AgentLoginLine> {
+        lines(of: .authLogin(id: id), stop: .stop(id: id))
     }
 
     /// The code the sign-in page showed.

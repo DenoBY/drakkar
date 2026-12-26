@@ -30,10 +30,10 @@ struct NoLanguageServers: LanguageServerScanning {
 final class QuietSetting: MachineSetting {
     func fix(_ requirement: ServerRequirement.Kind, sudoPassword: String) {}
     func checkAgain() {}
-    func install() {}
-    func prepareSignIn(_ method: ClaudeSignInMethod?) {}
-    func signIn(_ method: ClaudeSignInMethod, secret: String) {}
-    func keepSync(instructions: Bool, connections: Bool) {}
+    func install(_ agents: [AgentKind]) {}
+    func prepareSignIn(of agent: AgentKind, _ method: AgentSignInMethod?) {}
+    func signIn(_ agent: AgentKind, _ method: AgentSignInMethod, secret: String) {}
+    func keepSync(of agent: AgentKind, instructions: Bool, connections: Bool) {}
     func checkAccess(_ hosting: String) {}
     func setIdentity(name: String, email: String) {}
     func addProject(_ name: String) {}

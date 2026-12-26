@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 import SwiftUI
 
@@ -70,7 +71,7 @@ extension MachineHealth {
     /// something waits for the user, red when its agents do not work; `nil` while updating, which spins.
     var dot: DotStyle? {
         switch self {
-        case .online: .done
+        case .online, .attention(.signInExpired): .done
         case .connecting: .workingRing
         case .offline: .quiet
         case .updating: nil
@@ -82,7 +83,7 @@ extension MachineHealth {
     /// The colour of the status word.
     var wordColor: RGBA {
         switch self {
-        case .online: Theme.Color.statusDone
+        case .online, .attention(.signInExpired): Theme.Color.statusDone
         case .connecting, .updating: Theme.Color.textMuted
         case .offline: Theme.Color.textMuted
         case .attention: Theme.Color.statusWaiting
@@ -190,6 +191,7 @@ struct CheckLine: View {
     var note: String?
     var isOn: Bool
     var isEnabled = true
+    var agent: AgentKind?
     var toggle: () -> Void
     @Environment(\.settingsFonts) private var fonts
 
@@ -198,6 +200,7 @@ struct CheckLine: View {
             KitCheckbox(isOn: isOn, isEnabled: isEnabled, toggle: toggle)
                 .accessibilityLabel(title)
                 .padding(.top, DesignTokens.Space.s2)
+            if let agent { Text.agentMark(agent, font: fonts.nsFont(DesignTokens.Text.body)) }
             VStack(alignment: .leading, spacing: DesignTokens.Space.s2) {
                 MachineText.rich(title, fonts: fonts).foregroundStyle(
                     (isEnabled ? Theme.Color.textBody : Theme.Color.textDisabled).color

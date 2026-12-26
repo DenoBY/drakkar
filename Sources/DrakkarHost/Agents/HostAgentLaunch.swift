@@ -86,7 +86,9 @@ enum HostAgentLaunch {
             session: params.session,
             addedFolders: added,
             profile: profile,
+            folder: cwd,
             flowFolders: parts.flowFolders,
+            asksTrust: params.asksTrust ?? false,
             files: parts.files.files,
             movedWorkspace: parts.sessionByWorkspaceID
                 ? params.placement.workspace?.id.flatMap(UUID.init(uuidString:)) : nil,
@@ -101,7 +103,7 @@ enum HostAgentLaunch {
             throw .internal
         }
         environment.merge(command.environment) { _, own in own }
-        let line = [parts.program.path(percentEncoded: false)] + command.arguments
+        let line = command.line(of: parts.program)
         let terminal = TerminalOpenParams(
             cwd: cwd,
             command: line,

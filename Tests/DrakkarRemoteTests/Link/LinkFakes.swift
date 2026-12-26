@@ -20,12 +20,44 @@ actor ScriptedHost {
     /// The methods whose calls are answered only once their latch opens.
     private var held: [String: Latch] = [:]
 
+    private struct Lines {
+        var first: [UInt8]
+        var held: Latch?
+        var rest: [UInt8]
+    }
+
+    private var streams: [String: [Lines]] = [:]
+    private var nextStream: UInt32 = 1
+
     func tell(home: String?) {
         self.home = home
     }
 
     func answer<Result: Encodable>(_ method: String, with results: Result...) throws {
         answers[method] = try results.map { try JSONValue(encoding: $0) }
+    }
+
+    /// The answers of `method` to the calls for `agent`, before those to any agent's.
+    func answer<Result: Encodable>(_ method: String, for agent: AgentKind, with results: Result...) throws {
+        answers[Self.key(method, agent.rawValue)] = try results.map { try JSONValue(encoding: $0) }
+    }
+
+    /// Answers one more call of `method` for `agent` with a stream of `lines`, then of `rest` once `latch` opens.
+    func stream<Line: Encodable>(
+        _ method: String,
+        for agent: AgentKind,
+        _ lines: [Line],
+        then latch: Latch? = nil,
+        _ rest: [Line] = []
+    ) throws {
+        let answer = Lines(first: try Self.bytes(lines), held: latch, rest: try Self.bytes(rest))
+        streams[Self.key(method, agent.rawValue), default: []].append(answer)
+    }
+
+    private static func key(_ method: String, _ agent: String) -> String { "\(method) \(agent)" }
+
+    private static func bytes(_ lines: [some Encodable]) throws -> [UInt8] {
+        try lines.flatMap { try RPCCoding.encode($0) + Array("\n".utf8) }
     }
 
     /// Holds the answer of each call of `method` until `latch` opens.
@@ -68,7 +100,16 @@ actor ScriptedHost {
 
     private func answer(_ message: [UInt8], on connection: FrameConnection) {
         guard case .request(let id, let method) = try? RPCEnvelope(json: message) else { return }
-        calls.append((method, try? JSONDecoder().decode(Request.self, from: Data(message)).params))
+        let params = try? JSONDecoder().decode(Request.self, from: Data(message)).params
+        calls.append((method, params))
+        let own = params?.objectValue?["agent"]?.stringValue.map { Self.key(method, $0) } ?? method
+        if var queue = streams[own], !queue.isEmpty {
+            let lines = queue.removeFirst()
+            streams[own] = queue
+            open(lines, answering: id, on: connection)
+            return
+        }
+        let key = answers[own] == nil ? method : own
         let reply: [UInt8]?
         if method == RPCMethod.initialize.name {
             let result = InitializeResult(
@@ -83,9 +124,9 @@ actor ScriptedHost {
                 home: home
             )
             reply = try? RPCCoding.encode(RPCSuccess(id: id, result: result))
-        } else if var queue = answers[method], let next = queue.first {
+        } else if var queue = answers[key], let next = queue.first {
             if queue.count > 1 { queue.removeFirst() }
-            answers[method] = queue
+            answers[key] = queue
             reply = try? RPCCoding.encode(RPCSuccess(id: id, result: next))
         } else {
             reply = try? RPCCoding.encode(RPCFailure(id: id, error: RPCErrorObject(.notFound)))
@@ -95,6 +136,21 @@ actor ScriptedHost {
         Task {
             await latch.wait()
             self.send(reply, on: connection)
+        }
+    }
+
+    private func open(_ lines: Lines, answering id: RequestID, on connection: FrameConnection) {
+        let stream = nextStream
+        nextStream += 1
+        guard let reply = try? RPCCoding.encode(RPCSuccess(id: id, result: StreamedAnswer(streamId: stream))) else {
+            return
+        }
+        send(reply, on: connection)
+        Task {
+            try? await connection.write(DataChunk(stream: stream, offset: 0, bytes: lines.first))
+            await lines.held?.wait()
+            let offset = UInt64(lines.first.count)
+            try? await connection.write(DataChunk(stream: stream, offset: offset, flags: .end, bytes: lines.rest))
         }
     }
 
