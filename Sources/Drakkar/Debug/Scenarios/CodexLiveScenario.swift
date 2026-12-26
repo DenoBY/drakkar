@@ -21,7 +21,7 @@ enum CodexLiveScenario {
         timeLimit: .seconds(400)
     ) { s in
         let repo = try await s.prepare("Make kiwi, and let its tabs run the user's Codex") {
-            try await useProgramOfUser(s)
+            try await useProgramOfUser(s, trustingFolder: false)
             return try await s.disk.makeGitRepository("kiwi")
         }
         let window = try await s.openProject(repo)
@@ -98,9 +98,10 @@ enum CodexLiveScenario {
         await s.shot("live-resumed", of: window)
     }
 
-    static func useProgramOfUser(_ s: ScenarioContext) async throws {
+    static func useProgramOfUser(_ s: ScenarioContext, trustingFolder: Bool) async throws {
         var settings = s.app.store.settings
-        settings.agentPaths[.codex] = try program(in: s.root.url).path(percentEncoded: false)
+        let program = try program(in: s.root.url, trustingFolder: trustingFolder)
+        settings.agentPaths[.codex] = program.path(percentEncoded: false)
         await s.app.store.appSettings.save(settings)
         let check = await s.app.store.agentPrograms.check(.codex, .full)
         try s.check(check.found != nil, "the user's Codex", got: "\(check)")
@@ -123,7 +124,7 @@ enum CodexLiveScenario {
     }
 
     /// The user's own Codex with their own folder, which a scenario's `HOME` hides, on the cheapest model.
-    private static func program(in root: URL) throws -> URL {
+    private static func program(in root: URL, trustingFolder: Bool) throws -> URL {
         let home = NSHomeDirectoryForUser(NSUserName()) ?? NSHomeDirectory()
         let script = root.appending(path: "users-codex", directoryHint: .notDirectory)
         let text = """
@@ -133,7 +134,7 @@ enum CodexLiveScenario {
             for word in "$@"; do
               if [ "$word" = app-server ]; then
                 # Without it the question of trust would write the scenario's folder to the user's settings.
-                trust="projects={\\"$(pwd -P)\\"={trust_level=\\"trusted\\"}}"
+                trust="projects={\\"$(pwd -P)\\"={trust_level=\\"\(trustingFolder ? "trusted" : "untrusted")\\"}}"
                 set -- -c "$trust" -c 'model="gpt-6-luna"' -c 'model_reasoning_effort="low"' "$@"
                 break
               fi

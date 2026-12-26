@@ -19,7 +19,7 @@ enum CodexFlowLiveScenario {
         timeLimit: .seconds(500)
     ) { s in
         let repo = try await s.prepare("Make kiwi with a flow for the user's Codex") {
-            try await CodexLiveScenario.useProgramOfUser(s)
+            try await CodexLiveScenario.useProgramOfUser(s, trustingFolder: true)
             let flows = s.app.store.flows
             _ = try await flows.createFlow(named: "Lantern")
             for line in lines { try await flows.saveLine(line, in: slug, approvedByUser: true) }
