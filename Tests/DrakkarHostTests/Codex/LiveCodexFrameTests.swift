@@ -298,7 +298,8 @@ struct LiveCodexFrameTests {
         let patch = "*** Begin Patch\n*** Add File: \(shared.folder)/auto/data/patched\n+hi\n*** End Patch"
         let calls = [
             "cat '\(shared.folder)/project/b.txt'; echo no >'\(shared.folder)/project/no'; cat '\(shared.stray)'",
-            "/bin/zsh -c 'cat <<X >data/kept\ntext\nX'", "apply_patch <<'E'\n\(patch)\nE",
+            "/bin/zsh -c 'cat <<X >data/kept\ntext\nX'", "/bin/bash -c 'cat <<X >data/kept-by-bash\ntext\nX'",
+            "apply_patch <<'E'\n\(patch)\nE",
         ].map { ["cmd": $0] }
         var request = AgentHeadlessRequest(
             folder: URL(filePath: shared.folder + "/auto"),
@@ -313,7 +314,7 @@ struct LiveCodexFrameTests {
         let outputs = try String(contentsOf: fixture.temp.url.appending(path: "outputs"), encoding: .utf8)
         #expect(outputs.contains("project-text") && !outputs.contains("stray-text"), "\(outputs)")
         let data = try FileManager.default.contentsOfDirectory(atPath: shared.folder + "/auto/data").sorted()
-        #expect(data == ["kept", "patched"], "\(outputs)")
+        #expect(data == ["kept", "kept-by-bash", "patched"], "\(outputs)")
         #expect(try FileManager.default.contentsOfDirectory(atPath: shared.folder + "/project") == ["b.txt"])
     }
 
