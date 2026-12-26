@@ -798,8 +798,7 @@ private struct MainAgentControl: View {
             var segment = SettingsSegment(
                 id: agent.rawValue,
                 label: agent.displayName,
-                mark: agent.mark,
-                markColor: agent.markColor
+                agent: agent
             )
             if case .unready(.tooOld(let found, let minimum)) = model.programs[agent] {
                 segment.isEnabled = false

@@ -136,7 +136,7 @@ final class AppScreensHarness {
         if state == "firstrun-missing" || state == "firstrun-two" { AgentKind.tried.withLock { $0 = [.codex] } }
         let locator: any AgentLocator =
             switch state {
-            case "firstrun-missing": MissingClaude()
+            case "firstrun-missing": MissingAgent(command: "claude")
             case "firstrun-two": InstalledAgent()
             default: LoginShellAgentLocator.claude(runner: runner)
             }
@@ -772,8 +772,13 @@ final class AppScreensHarness {
 }
 
 /// Finds no claude, as on a Mac without Claude Code.
-struct MissingClaude: AgentLocator {
-    let lookupDescription = LoginShellAgentLocator.lookupDescription(of: "claude")
+struct MissingAgent: AgentLocator {
+    let lookupDescription: String
+
+    init(command: String) {
+        lookupDescription = LoginShellAgentLocator.lookupDescription(of: command)
+    }
+
     func locate(configuredPath: String?) async -> AgentLocation { .notFound(configuredPath: nil) }
     func forget() async {}
 }

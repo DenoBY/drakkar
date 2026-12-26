@@ -62,7 +62,10 @@ struct CodexParts: AgentParts {
     private var locator: any AgentLocator {
         let real = LoginShellAgentLocator.codex(runner: SystemProcessRunner())
         #if DEBUG
-            if let standIn { return HarnessLocator(program: standIn, command: "codex", asked: real) }
+            if let standIn {
+                return LoginShellAgentLocator.isExecutableFile(standIn.path(percentEncoded: false))
+                    ? HarnessLocator(program: standIn, command: "codex", asked: real) : MissingAgent(command: "codex")
+            }
         #endif
         return real
     }

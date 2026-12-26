@@ -24,7 +24,7 @@ enum AgentUnreadyScenario {
             "An old Codex says so in its tab; Open Claude here starts Claude in its place; Update runs codex update in "
             + "a new tab, then the tab asks to sign in; Sign in… runs codex login, then Codex starts; refused hooks show "
             + "an amber strip, which Restart takes away; Settings › Agents makes Codex the main one and + lists it first",
-        triedAgents: [.codex]
+        otherAgents: [.codex]
     ) { s in
         let codexFolder = s.root.url.appending(path: "codex-stand-in", directoryHint: .isDirectory)
         let repo = try await s.prepare("Make fig, and give its tabs an old Codex") {

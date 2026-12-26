@@ -108,11 +108,7 @@ final class ScenarioRun {
         self.recorder = recorder
         var environment = LaunchEnvironment.scenario(
             root: root.url,
-            standIns: [
-                .claude: fakeClaude,
-                .codex: fakeClaude.deletingLastPathComponent()
-                    .appending(path: "fake-codex.sh", directoryHint: .notDirectory),
-            ]
+            standIns: Self.standIns(of: scenario, beside: fakeClaude)
         )
         if scenario.looksOfficial {
             environment.officialLook = OfficialBuildLook(folder: environment.folder)
@@ -124,8 +120,18 @@ final class ScenarioRun {
             environment.checksForUpdates = true
         }
         if scenario.usesStandInBrowser { environment.browser = ScenarioBrowser() }
-        AgentKind.tried.withLock { $0 = scenario.triedAgents }
+        AgentKind.tried.withLock { $0 = scenario.otherAgents }
         self.environment = environment
+    }
+
+    private static func standIns(of scenario: Scenario, beside fakeClaude: URL) -> [AgentKind: URL] {
+        let scripts = fakeClaude.deletingLastPathComponent()
+        let others = AgentKind.agents.filter { $0 != .claude }.map { kind in
+            let missingInsteadOfTheUsersOwn = "no-\(kind.name)"
+            let program = scenario.otherAgents.contains(kind) ? "fake-\(kind.name).sh" : missingInsteadOfTheUsersOwn
+            return (kind, scripts.appending(path: program, directoryHint: .notDirectory))
+        }
+        return Dictionary(uniqueKeysWithValues: [(.claude, fakeClaude)] + others)
     }
 
     /// The run the environment asks for, with its root emptied; `nil` when it cannot run, after the

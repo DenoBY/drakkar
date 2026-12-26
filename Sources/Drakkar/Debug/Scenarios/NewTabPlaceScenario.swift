@@ -110,6 +110,11 @@ enum NewTabPlaceScenario {
             try s.user.press("t", .command, in: window)
         } expect: {
             _ = try s.ui.menuItem("Shell", in: window)
+            try s.check(
+                window.firstResponder is PopupMenu,
+                "the menu with the keyboard",
+                got: window.firstResponder.map { "\(type(of: $0))" } ?? "nothing"
+            )
             try expect()
         }
     }

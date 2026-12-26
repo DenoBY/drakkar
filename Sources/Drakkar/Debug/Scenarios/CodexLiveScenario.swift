@@ -17,7 +17,7 @@ enum CodexLiveScenario {
         summary:
             "The user's Codex, five short turns of gpt-6-luna: an answer, an edit and a commit it asks for, Esc, a killed "
             + "server and Restart",
-        triedAgents: [.codex],
+        otherAgents: [.codex],
         timeLimit: .seconds(400)
     ) { s in
         let repo = try await s.prepare("Make kiwi, and let its tabs run the user's Codex") {

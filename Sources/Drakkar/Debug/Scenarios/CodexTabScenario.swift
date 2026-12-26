@@ -26,7 +26,7 @@ enum CodexTabScenario {
             + "dies: the tab ends over Restart, which goes on with the session; a Claude tab in the same folder keeps "
             + "its own status; the next launch resumes Codex's session",
         launches: 2,
-        triedAgents: [.codex]
+        otherAgents: [.codex]
     ) { s in
         if s.launch == 1 {
             try await firstLaunch(s)
