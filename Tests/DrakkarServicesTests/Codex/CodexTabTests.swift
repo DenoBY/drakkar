@@ -185,7 +185,11 @@ struct CodexTabTests {
         #expect(refusals.map(\.line) == ["codex/hooks/new", "codex/agents/reviewer.toml"])
         #expect(refusals.first?.answer.contains(words) == true)
         #expect(refusals.last?.answer.hasSuffix("unknown field `brand_new`") == true)
-        #expect(await eventually { run.cautions == [refusals.first.map { .hooksLeftOut(names: ["new"], firstAnswer: $0.answer) }] })
+        #expect(
+            await eventually {
+                run.cautions == [refusals.first.map { .hooksLeftOut(names: ["new"], firstAnswer: $0.answer) }]
+            }
+        )
         run.type("/exit")
         _ = await run.ends()
         #expect(await run.leavesNothing())

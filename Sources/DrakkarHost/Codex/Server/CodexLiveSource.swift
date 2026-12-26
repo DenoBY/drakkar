@@ -64,7 +64,8 @@ struct CodexLiveSource: Sendable {
                 wasAsking = asks
             }
             if asks { limit = clock.now + Self.startLimit }
-            guard clock.now < limit, (try? await Task.sleep(for: asks ? Self.askingInterval : Self.pollInterval)) != nil else { return false }
+            guard clock.now < limit, (try? await Task.sleep(for: asks ? Self.askingInterval : Self.pollInterval)) != nil
+            else { return false }
         }
         if wasAsking { news.yield(.notice(.turn(agentID: pane, .startAsks(nil), origin: nil))) }
         return true
