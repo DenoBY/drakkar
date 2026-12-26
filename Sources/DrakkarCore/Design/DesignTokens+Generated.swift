@@ -51,6 +51,8 @@ extension DesignTokens {
         package static let accentTextHover = RGBA(hex: 0xFFC66D)
         /// Claude's mark, the official starburst; nowhere else.
         package static let claudeMark = RGBA(hex: 0xD97757)
+        /// Codex's mark, OpenAI's own; nowhere else.
+        package static let codexMark = RGBA(hex: 0xCDD3DA)
         /// Agent is working: status dot, filter chip, hunk header text. Blue.
         package static let statusWorking = RGBA(hex: 0x77A6CB)
         /// 3px halo around a live working dot.

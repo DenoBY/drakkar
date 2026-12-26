@@ -15,7 +15,7 @@ extension LaunchEnvironment {
         #if DEBUG
             if let fakeClaude = standIns[.claude] { return HarnessLocator(claude: fakeClaude) }
         #endif
-        return LoginShellClaudeLocator(runner: runner)
+        return LoginShellAgentLocator.claude(runner: runner)
     }
 
     /// How this launch's headless runs find claude: a scenario's stand-in before any claude in `PATH`.

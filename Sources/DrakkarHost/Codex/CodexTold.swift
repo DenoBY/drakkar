@@ -1,0 +1,74 @@
+import DrakkarModel
+import Synchronization
+
+/// What Codex's hooks told that its live source has no words for: the source says that a thread waits or a turn failed,
+/// the hooks say for what and why.
+final class CodexTold: Sendable {
+    private struct Session {
+        /// The question of each thread that may wait for the user, by the thread's id.
+        var asks: [String: AgentAsk.Draft] = [:]
+        var failure: String?
+        var subagents: Set<String> = []
+        var model: String?
+    }
+
+    private let sessions = Mutex<[String: Session]>([:])
+
+    func note(_ event: CodexHookEvent) {
+        sessions.withLock { sessions in
+            if event.name == .sessionEnd {
+                sessions[event.sessionID] = nil
+            } else {
+                Self.note(event, in: &sessions[event.sessionID, default: Session()])
+            }
+        }
+    }
+
+    /// What the thread last asked leave for, until it goes on; Codex may not have put it to the user.
+    func ask(ofThread thread: String) -> AgentAsk.Draft? {
+        sessions.withLock { $0.values.lazy.compactMap { $0.asks[thread] }.first }
+    }
+
+    /// Why the last model request of the session's main agent failed, `nil` once one completed or the user wrote again.
+    func failure(ofSession session: String) -> String? {
+        sessions.withLock { $0[session]?.failure }
+    }
+
+    func parent(ofThread thread: String) -> String? {
+        sessions.withLock { $0.first { $0.value.subagents.contains(thread) }?.key }
+    }
+
+    func model(ofSession session: String) -> String? {
+        sessions.withLock { $0[session]?.model }
+    }
+
+    func forget(session: String) {
+        sessions.withLock { $0[session] = nil }
+    }
+
+    private static func note(_ event: CodexHookEvent, in session: inout Session) {
+        if event.subagentID == nil { noteMain(event, in: &session) }
+        switch event.name {
+        case .permissionRequest:
+            session.asks[event.threadID] = event.ask
+        case .preToolUse, .postToolUse, .userPromptSubmit, .stop, .interrupt:
+            session.asks[event.threadID] = nil
+        case .subagentStart:
+            session.subagents.insert(event.threadID)
+        case .subagentStop:
+            session.asks[event.threadID] = nil
+            session.subagents.remove(event.threadID)
+        case .sessionStart, .sessionEnd, .postModelRequest, .other:
+            break
+        }
+    }
+
+    private static func noteMain(_ event: CodexHookEvent, in session: inout Session) {
+        if let model = event.model { session.model = model }
+        if event.name == .userPromptSubmit {
+            session.failure = nil
+        } else if event.name == .postModelRequest {
+            session.failure = event.status == "failed" ? event.error : nil
+        }
+    }
+}

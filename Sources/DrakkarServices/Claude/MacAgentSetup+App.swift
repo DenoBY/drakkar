@@ -18,7 +18,7 @@ extension MacAgentSetup {
             shim: shim.map {
                 Shim(
                     file: $0.shim(of: ClaudeAgent.shellCommand),
-                    fallbacks: LoginShellClaudeLocator.knownPaths(home: home),
+                    fallbacks: LoginShellAgentLocator.claudePaths(home: home),
                     claude: claude
                 )
             }

@@ -41,6 +41,8 @@ package final class FlowsStore {
     @ObservationIgnored weak var app: (any FlowsApp)?
     /// The agents a flow may have a folder for.
     @ObservationIgnored package let agents: [AgentKind]
+    /// The agents a flow is built for.
+    @ObservationIgnored private let packedAgents: [AgentKind]
     /// The words no flow name may start with: those every agent reserves in its plugins.
     @ObservationIgnored package let reservedNames: [String]
     /// What every agent runs by itself as it loads a skill's text, which approvals ask Allow for.
@@ -75,6 +77,7 @@ package final class FlowsStore {
         agents: [AgentKind]? = nil
     ) {
         self.agents = agents ?? definitions.flowAgents
+        packedAgents = agents ?? definitions.packedAgents
         reservedNames = definitions.reservedFlowNames
         loading = definitions.flowLoadCommands
         self.store = store
@@ -464,7 +467,7 @@ package final class FlowsStore {
         }
         let project = Self.folderURL(key)
         return Dictionary(
-            uniqueKeysWithValues: agents.map { ($0, plugins.projectFolder(forProject: project, of: $0)) }
+            uniqueKeysWithValues: packedAgents.map { ($0, plugins.projectFolder(forProject: project, of: $0)) }
         )
     }
 

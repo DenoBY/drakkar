@@ -631,7 +631,7 @@ struct AppStateStoreTests {
             {"version": 4, "groups": [], "projects": [{"id": "6F9619FF-8B86-4011-B42D-00C04FC964FF", "root": "file:///Users/dev/Projects/sundial/", "name": "sundial"}, {"root": 7, "name": "x"}],
              "windows": [{"projects": [{"root": "file:///Users/dev/Projects/sundial/", "workspaces": [
                {"path": "file:///Users/dev/Projects/sundial/", "selectedTab": 2,
-                "tabs": [\#(pane("codex")), \#(pane("claude")), \#(pane("shell"))]}]}]}]}
+                "tabs": [\#(pane("gemini")), \#(pane("claude")), \#(pane("shell"))]}]}]}]}
             """#
         let file = try folder.write(text, to: "state.json")
         let state = try #require(try await FileAppStateStore(file: file).load())

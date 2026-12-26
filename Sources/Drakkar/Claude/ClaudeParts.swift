@@ -25,12 +25,13 @@ struct ClaudeParts: AgentParts {
 
     var hostAdapter: any HostAgentAdapter { ClaudeHostAdapter(folders: folders) }
 
-    func headlessRunner(_ processes: any ProcessRunner, proxy: @escaping AgentProxyReading) -> any AgentHeadlessRunning
+    func headlessRunner(_ processes: any ProcessRunner, proxy: @escaping AgentProxyReading)
+        -> (any AgentHeadlessRunning)?
     {
         headless.runner(processes, proxy: proxy)
     }
 
-    func askRunner(_ processes: any ProcessRunner, proxy: @escaping AgentProxyReading) -> any AgentAskRunning {
+    func askRunner(_ processes: any ProcessRunner, proxy: @escaping AgentProxyReading) -> (any AgentAskRunning)? {
         headless.runner(processes, proxy: proxy, sessionFolders: folders)
     }
 
@@ -56,7 +57,7 @@ struct ClaudeParts: AgentParts {
 
     var oldFlows: (any OldFlows)? { ClaudeOldFlows() }
 
-    var moveAgent: @Sendable (_ configuredPath: String?, _ proxy: AgentProxy?) -> any MoveAgent {
+    var moveAgent: (@Sendable (_ configuredPath: String?, _ proxy: AgentProxy?) -> any MoveAgent)? {
         { [program] path, proxy in LocalClaude(program.installation(configuredPath: path, proxy: proxy)) }
     }
 
@@ -111,7 +112,8 @@ struct ClaudeBackgroundParts: BackgroundAgentParts {
         headless = .background(environment: environment)
     }
 
-    func headlessRunner(_ processes: any ProcessRunner, proxy: @escaping AgentProxyReading) -> any AgentHeadlessRunning
+    func headlessRunner(_ processes: any ProcessRunner, proxy: @escaping AgentProxyReading)
+        -> (any AgentHeadlessRunning)?
     {
         headless.runner(processes, proxy: proxy)
     }

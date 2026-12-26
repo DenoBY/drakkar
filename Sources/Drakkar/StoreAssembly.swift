@@ -152,12 +152,12 @@ enum StoreAssembly {
         services.agentProxy = AgentProxyServices(
             keychain: environment.proxyKeychain,
             settings: agents.compactMapValues(\.proxySettings),
-            check: { [definitions = adapters.agents.all] in
+            check: { [definitions = adapters.agents.all.filter { AgentKind.offered.contains($0.kind) }] in
                 await MacAgentProxy.check($0, for: definitions, runner: runner)
             },
             environment: services.environment
         )
-        services.thisMacMoveAgents = agents.mapValues(\.moveAgent)
+        services.thisMacMoveAgents = agents.compactMapValues(\.moveAgent)
         return services
     }
 

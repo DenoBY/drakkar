@@ -101,6 +101,12 @@ extension HostEngine {
         _ = hooks.order.enqueue { await self.isolated { $0.turns.takeLive(notice, on: $0) } }
     }
 
+    nonisolated func queueLive(_ running: [AgentPresence], of kind: AgentKind, inPane agentID: String) {
+        _ = hooks.order.enqueue {
+            await self.isolated { $0.turns.adopt(running, by: kind, of: agentID, on: $0) }
+        }
+    }
+
     /// Queues what a client played straight into its own store in place of an agent's hooks, as a test or a
     /// scenario's stand-in for an agent does, after every hook queued before it: the pane's turn and the machine's work
     /// take an event and the engine keeps a status line's usage, as for a hook it read, and tells neither: the client

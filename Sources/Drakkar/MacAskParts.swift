@@ -20,7 +20,7 @@ enum MacAskParts {
     ) -> AskParts {
         let processes = SystemProcessRunner()
         return AskParts(
-            agents: agents.mapValues { parts in
+            agents: agents.compactMapValues { parts in
                 parts.askRunner(processes) {
                     await MacAgentProxy.proxy(settings: settings(), keychain: proxyKeychain)
                 }

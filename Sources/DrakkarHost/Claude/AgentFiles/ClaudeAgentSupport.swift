@@ -185,7 +185,7 @@ package enum ClaudeAgentSupport {
             let proxyFile = folder.appending(path: ClaudeShim.proxyFileName, directoryHint: .notDirectory)
             var shimProxy: URL?
             do {
-                try ClaudeShim.writeProxy(profile.env, to: proxyFile)
+                try ShellShim.writeProxy(profile.env, to: proxyFile)
                 shimProxy = proxyFile
             } catch {
                 written.leftOut.append(error)

@@ -114,6 +114,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 NSApp.activate()
                 return
             }
+            let tried = ProcessInfo.processInfo.environment["DRAKKAR_TRIED_AGENTS"]?.split(separator: ",") ?? []
+            AgentKind.tried.withLock { $0 = tried.compactMap { AgentKind(rawValue: String($0)) } }
         #endif
         let environment = LaunchEnvironment.user(folder: folder)
         if stopsForNewerData(environment) { return }

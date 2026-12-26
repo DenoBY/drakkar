@@ -794,7 +794,7 @@ struct AutomationRunnerTests {
 
     /// Claude without a terminal as the background program runs it, which finds `claude` as the app does.
     private func realAgent() -> ClaudeHeadlessRunner {
-        let locator = LoginShellClaudeLocator(runner: FakeProcessRunner())
+        let locator = LoginShellAgentLocator.claude(runner: FakeProcessRunner())
         // The fake `claude` is a script, slower to start under a loaded parallel run than the real one.
         return ClaudeHeadlessRunner(runner: SystemProcessRunner(), versionTimeout: .seconds(600)) {
             await locator.locate(configuredPath: $0)

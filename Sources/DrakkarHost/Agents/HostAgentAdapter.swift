@@ -18,6 +18,9 @@ package protocol HostAgentAdapter: Sendable {
     var agent: any AgentDefinition { get }
     /// Reads the agent's hooks.
     var hookReader: any AgentHookReader.Type { get }
+    /// The reader that keeps what the hooks told, for the life of the host; an agent whose live source needs the same
+    /// shares it with the reader here.
+    func newHookReader() -> any AgentHookReader
     /// The folders the agent writes in its normal work, writable from any workspace.
     var alwaysWritable: [URL] { get }
     /// The agent as a server's host installs and signs it in for its agents; `nil` where they run the user's own, as
@@ -35,7 +38,13 @@ package protocol HostAgentAdapter: Sendable {
     func liveSource(over sessions: AgentSessions) -> AsyncStream<AgentLiveNews>?
 
     /// The address came with a call of a client: the adapter follows none but a place its own start could have made.
-    func liveSource(at address: String, ofPane agentID: String) -> AsyncStream<AgentNotice>?
+    ///
+    /// The stream ends when that place is gone: the pane's next hook opens it again (``liveSourceAddress(ofPane:)``).
+    func liveSource(at address: String, ofPane agentID: String) -> AsyncStream<AgentLiveNews>?
+
+    /// Where the agent of a pane tells of itself besides its hooks, for one a person started in a shell, whose start
+    /// named no address; `nil` for an agent that has no such place.
+    func liveSourceAddress(ofPane agentID: String) -> String?
 
     /// Writes the files a session of an automation goes on with in a terminal: the servers of its run and the skills
     /// of the automation, as its run had them.
@@ -89,7 +98,11 @@ package enum AgentLiveNews: Sendable {
 }
 
 extension HostAgentAdapter {
-    package func liveSource(at address: String, ofPane agentID: String) -> AsyncStream<AgentNotice>? { nil }
+    package func liveSource(at address: String, ofPane agentID: String) -> AsyncStream<AgentLiveNews>? { nil }
+
+    package func liveSourceAddress(ofPane agentID: String) -> String? { nil }
+
+    package func newHookReader() -> any AgentHookReader { hookReader.init() }
 
     /// The agent it runs.
     package var kind: AgentKind { agent.kind }

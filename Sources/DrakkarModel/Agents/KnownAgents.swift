@@ -3,15 +3,31 @@
 #else
     import Foundation
 #endif
+#if DEBUG
+    import Synchronization
+#endif
 
 extension AgentDefinitions {
     /// The agents of this build: the one list a new agent joins.
-    package static let known = AgentDefinitions([ClaudeAgent()])
+    package static let known = AgentDefinitions([ClaudeAgent(), CodexAgent()])
 }
 
 extension AgentKind {
     /// The agents a user may pick, in the order of ``agents``: one still being built is known, not offered.
-    package static let offered: [AgentKind] = [.claude]
+    package static var offered: [AgentKind] {
+        #if DEBUG
+            let tried = tried.withLock { $0 }
+            return agents.filter { ready.contains($0) || tried.contains($0) }
+        #else
+            return ready
+        #endif
+    }
+
+    #if DEBUG
+        package static let tried = Mutex<[AgentKind]>([])
+    #endif
+
+    private static let ready: [AgentKind] = [.claude]
 
     /// What the agent of this kind is, `nil` for a shell.
     package var definition: (any AgentDefinition)? {

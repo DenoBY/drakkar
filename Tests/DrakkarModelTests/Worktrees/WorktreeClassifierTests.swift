@@ -7,7 +7,7 @@ struct WorktreeClassifierTests {
         mainRoot: URL(filePath: "/Users/me/repo", directoryHint: .isDirectory),
         drakkarRoot: URL(filePath: "/Users/me/.drakkar/worktrees", directoryHint: .isDirectory),
         home: URL(filePath: "/Users/me", directoryHint: .isDirectory),
-        agents: TestAgents.registry
+        agents: AgentRegistry(TestAgents.registry.all + [CodexAgent.profile])
     )
 
     func entry(_ path: String, lock: String? = nil) -> Worktree {
@@ -231,6 +231,6 @@ struct WorktreeClassifierTests {
 
     @Test("An agent Drakkar only recognises keeps the worktrees it makes")
     func recognisedNotDisposable() {
-        #expect(AgentWorktreeConventions.recognized.first { $0.id == "codex" }?.isDisposable(name: "bg-1") == false)
+        #expect(AgentWorktreeConventions.recognized.first { $0.id == "cursor" }?.isDisposable(name: "bg-1") == false)
     }
 }

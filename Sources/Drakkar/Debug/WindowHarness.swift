@@ -2290,7 +2290,7 @@ private struct DemoFinder: AgentProjectFinder {
 }
 
 private actor DemoLocator: AgentLocator {
-    nonisolated let lookupDescription = LoginShellClaudeLocator.lookupDescription()
+    nonisolated let lookupDescription = LoginShellAgentLocator.lookupDescription(of: "claude")
     private let claude: URL
     private var missing = false
 

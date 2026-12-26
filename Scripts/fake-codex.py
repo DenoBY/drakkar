@@ -1,0 +1,975 @@
+"""The program behind fake-codex.sh, which describes what it does. Python 3.9, standard library only."""
+import base64
+import collections
+import hashlib
+import json
+import os
+import queue
+import re
+import shlex
+import signal
+import socket
+import struct
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import uuid
+
+EVENTS = ("PreModelRequest PostModelRequest PreToolUse PermissionRequest PostToolUse PreCompact PostCompact "
+          "SessionStart SessionEnd UserPromptSubmit SubagentStart SubagentStop Stop Interrupt").split()
+HANDLER_KEYS = {"type", "command", "commandWindows", "timeout", "async", "statusMessage", "onFailure",
+                "includeWorkspaceRoots", "additionalContextLimit"}
+VALUE_FLAGS = {"-c", "--config", "-m", "--model", "-p", "--profile", "-s", "--sandbox", "-a", "--ask-for-approval",
+               "-C", "--cd", "-i", "--image", "--add-dir", "--enable", "--disable", "--remote", "--listen",
+               "--thread", "--message"}
+PROMPT = "› "
+ESC = "\x1b"
+HIGH_DEMAND = "We’re currently experiencing high demand, which may cause temporary errors."
+USAGE_LIMIT = "You’ve hit your usage limit. Try again later."
+
+
+def fail(text):
+    sys.stderr.write("Error: %s\n" % text)
+    sys.exit(1)
+
+
+def compact(value, **options):
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"), **options)
+
+
+def toml(text):
+    """The value of a `-c key=value`: inline TOML, or the text itself when it is not."""
+    token = re.compile(r'\s*("(?:[^"\\]|\\.)*"|\'[^\']*\'|[\[\]{},=]|[^\s\[\]{},=]+)')
+    tokens = token.findall(text)
+
+    def scalar(word):
+        if word[0] == '"':
+            return json.loads(word, strict=False)
+        if word[0] == "'":
+            return word[1:-1]
+        if word in ("true", "false"):
+            return word == "true"
+        return int(word)
+
+    def value():
+        word = tokens.pop(0)
+        if word == "[":
+            items = []
+            while tokens[0] != "]":
+                items.append(value())
+                if tokens[0] == ",":
+                    tokens.pop(0)
+            tokens.pop(0)
+            return items
+        if word == "{":
+            table = {}
+            while tokens[0] != "}":
+                key = tokens.pop(0)
+                if tokens.pop(0) != "=":
+                    raise ValueError(text)
+                table[scalar(key) if key[0] in "\"'" else key] = value()
+                if tokens[0] == ",":
+                    tokens.pop(0)
+            tokens.pop(0)
+            return table
+        return scalar(word)
+
+    try:
+        parsed = value()
+        if tokens:
+            raise ValueError(text)
+        return parsed
+    except (ValueError, IndexError):
+        return text
+
+
+class Hook:
+    def __init__(self, event, group_index, index, group, handler, trusted):
+        snake = re.sub(r"(?<!^)([A-Z])", r"_\1", event).lower()
+        self.event = event
+        self.matcher = group.get("matcher")
+        self.command = handler.get("command", "")
+        self.timeout = handler.get("timeout", 1 if event in ("SessionEnd", "Interrupt") else 600)
+        self.blocks_on_failure = handler.get("onFailure") == "block"
+        self.key = "/<session-flags>/config.toml:%s:%d:%d" % (snake, group_index, index)
+        identity = {"async": handler.get("async", False), "command": self.command, "timeout": self.timeout,
+                    "type": "command"}
+        identity.update({key: handler[key] for key in ("onFailure", "statusMessage") if key in handler})
+        whole = {"event_name": snake, "hooks": [identity]}
+        if self.matcher is not None:
+            whole["matcher"] = self.matcher
+        self.hash = "sha256:" + hashlib.sha256(compact(whole, sort_keys=True).encode()).hexdigest()
+        known = (trusted.get(self.key) or {}).get("trusted_hash")
+        self.trust = "trusted" if known == self.hash else "modified" if known else "untrusted"
+
+    def listed(self):
+        return {"key": self.key, "eventName": self.event[0].lower() + self.event[1:], "handlerType": "command",
+                "command": self.command, "matcher": self.matcher, "timeoutSec": self.timeout,
+                "source": "sessionFlags", "enabled": True, "currentHash": self.hash, "trustStatus": self.trust}
+
+    def matches(self, subjects):
+        return self.matcher in (None, "", "*") or not subjects or any(
+            re.fullmatch(self.matcher, subject) for subject in subjects)
+
+
+def read_hooks(settings):
+    def unknown(field):
+        fail("unknown configuration field `hooks.%s` for -c/--config. "
+             "Use a dedicated flag or set the key in config.toml." % field)
+
+    trusted = settings.get("hooks.state", {})
+    if not isinstance(trusted, dict):
+        fail("invalid type: expected a map\nin `hooks.state`")
+    hooks = []
+    for name, groups in settings.items():
+        if not name.startswith("hooks.") or name.startswith("hooks.state"):
+            continue
+        event = name[len("hooks."):]
+        if event not in EVENTS:
+            unknown(event)
+        if not isinstance(groups, list):
+            fail("invalid type: expected a sequence\nin `%s`" % name)
+        for group_index, group in enumerate(groups):
+            for key in set(group) - {"matcher", "hooks"}:
+                unknown("%s.%s" % (event, key))
+            for index, handler in enumerate(group.get("hooks", [])):
+                for key in set(handler) - HANDLER_KEYS:
+                    unknown("%s.hooks.%s" % (event, key))
+                hooks.append(Hook(event, group_index, index, group, handler, trusted))
+    return sorted(hooks, key=lambda hook: EVENTS.index(hook.event))
+
+
+class Channel:
+    """One end of a WebSocket. Sending never waits for the other side."""
+
+    def __init__(self, connection, is_client):
+        self.connection = connection
+        self.reader = connection.makefile("rb")
+        self.is_client = is_client
+        self.outgoing = queue.Queue()
+
+    def upgrade(self):
+        first = self.reader.readline()
+        headers = {}
+        while True:
+            line = self.reader.readline().decode("latin-1").strip()
+            if not line:
+                break
+            name, _, value = line.partition(":")
+            headers[name.strip().lower()] = value.strip()
+        if self.is_client:
+            if b" 101 " not in first:
+                raise OSError("no upgrade")
+        else:
+            key = headers.get("sec-websocket-key")
+            if not first.startswith(b"GET ") or not key:
+                self.connection.sendall(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n")
+                raise OSError("not a WebSocket request")
+            digest = hashlib.sha1((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest()
+            self.connection.sendall(("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n"
+                                     "Connection: Upgrade\r\nSec-WebSocket-Accept: %s\r\n\r\n"
+                                     % base64.b64encode(digest).decode()).encode())
+        threading.Thread(target=self.write_all, daemon=True).start()
+
+    def write_all(self):
+        while True:
+            opcode, payload = self.outgoing.get()
+            length = len(payload)
+            mask_bit = 0x80 if self.is_client else 0
+            if length < 126:
+                head = struct.pack("!BB", 0x80 | opcode, mask_bit | length)
+            elif length < 65536:
+                head = struct.pack("!BBH", 0x80 | opcode, mask_bit | 126, length)
+            else:
+                head = struct.pack("!BBQ", 0x80 | opcode, mask_bit | 127, length)
+            if self.is_client:
+                mask = os.urandom(4)
+                head, payload = head + mask, unmask(payload, mask)
+            try:
+                self.connection.sendall(head + payload)
+                if opcode == 8:
+                    self.connection.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                return
+            if opcode == 8:
+                return
+
+    def send(self, message):
+        self.outgoing.put((1, compact(message).encode("utf-8", "surrogateescape")))
+
+    def exactly(self, count):
+        data = self.reader.read(count)
+        if len(data) < count:
+            raise EOFError
+        return data
+
+    def receive(self):
+        """The next text message, or None when the connection is over."""
+        parts = []
+        try:
+            while True:
+                first, second = self.exactly(2)
+                length = second & 0x7F
+                if length == 126:
+                    length = struct.unpack("!H", self.exactly(2))[0]
+                elif length == 127:
+                    length = struct.unpack("!Q", self.exactly(8))[0]
+                if bool(second & 0x80) == self.is_client:
+                    self.outgoing.put((8, struct.pack("!H", 1002)))
+                    return None
+                mask = None if self.is_client else self.exactly(4)
+                payload = self.exactly(length)
+                if mask:
+                    payload = unmask(payload, mask)
+                opcode = first & 0x0F
+                if opcode == 8:
+                    self.outgoing.put((8, payload[:2]))
+                    return None
+                if opcode == 9:
+                    self.outgoing.put((10, payload))
+                elif opcode in (0, 1, 2):
+                    parts.append(payload)
+                    if first & 0x80:
+                        return b"".join(parts).decode("utf-8", "replace")
+        except (OSError, EOFError, ValueError):
+            return None
+
+
+def unmask(data, mask):
+    if not data:
+        return data
+    pad = (mask * (len(data) // 4 + 1))[:len(data)]
+    return (int.from_bytes(data, "big") ^ int.from_bytes(pad, "big")).to_bytes(len(data), "big")
+
+
+class Refused(Exception):
+    def __init__(self, code, message):
+        super().__init__(message)
+        self.code = code
+
+
+class Interrupted(Exception):
+    pass
+
+
+class Left(Exception):
+    pass
+
+
+class Client:
+    def __init__(self, send):
+        self.send = send
+        self.name = None
+        self.session = None  # Only a window has one.
+
+
+class Server:
+    def __init__(self, settings):
+        self.hooks = read_hooks(settings)
+        self.model = settings.get("model", "gpt-6-luna")
+        self.effort = settings.get("model_reasoning_effort", "low")
+        self.home = os.environ.get("CODEX_HOME") or os.path.expanduser("~/.codex")
+        self.lock = threading.RLock()
+        self.clients = []
+        self.threads = collections.OrderedDict()
+        self.sessions = {}
+        self.extra_roots = []
+        self.is_limited = False
+        self.asked = 0
+        self.running = set()
+        self.running_lock = threading.Lock()
+
+
+    def handle(self, client, text):
+        try:
+            message = json.loads(text)
+        except ValueError:
+            return
+        if "method" not in message:
+            self.answered(client)
+            return
+        if "id" not in message:
+            return
+        try:
+            with self.lock:
+                result = self.answer(client, message["method"], message.get("params") or {})
+                client.send({"id": message["id"], "result": result})
+                if message["method"] == "initialize":
+                    self.clients.append(client)
+                elif message["method"] == "fake/open":
+                    client.session.announce()
+        except Refused as error:
+            client.send({"id": message["id"], "error": {"code": error.code, "message": str(error)}})
+
+    def answer(self, client, method, params):
+        if method == "initialize":
+            if client.name is not None:
+                raise Refused(-32600, "Already initialized")
+            client.name = (params.get("clientInfo") or {}).get("name") or "unknown"
+            return {"userAgent": "%s/0.180.0 (Mac OS; arm64) fake" % client.name, "codexHome": self.home,
+                    "platformFamily": "unix", "platformOs": "macos"}
+        if client.name is None:
+            raise Refused(-32600, "Not initialized")
+        if method == "hooks/list":
+            listed = [hook.listed() for hook in self.hooks]
+            return {"data": [{"cwd": cwd, "hooks": listed, "warnings": [], "errors": []}
+                             for cwd in params.get("cwds") or [os.getcwd()]]}
+        if method == "thread/loaded/list":
+            return {"data": list(self.threads), "nextCursor": None}
+        if method == "thread/read":
+            thread = self.threads.get(params.get("threadId"))
+            if thread is None:
+                raise Refused(-32600, "thread not loaded: %s" % params.get("threadId"))
+            return {"thread": thread}
+        if method == "skills/extraRoots/set":
+            self.extra_roots = list(params.get("extraRoots") or [])
+            return {}
+        if method == "account/rateLimits/read":
+            now = int(time.time())
+            return {"rateLimits": {
+                "limitId": "codex", "limitName": None,
+                "primary": {"usedPercent": 100 if self.is_limited else 12, "windowDurationMins": 300,
+                            "resetsAt": now + 3 * 3600},
+                "secondary": {"usedPercent": 34, "windowDurationMins": 10080, "resetsAt": now + 3 * 86400},
+                "credits": None, "planType": None,
+                "rateLimitReachedType": "primary" if self.is_limited else None}}
+        if method == "fake/open":
+            client.session = Session(self, client, params)
+            return {"thread": client.session.thread}
+        if method == "fake/line" and client.session:
+            client.session.type(params["text"])
+            return {}
+        if method == "fake/queue":
+            session = self.sessions.get(params["threadId"])
+            if session is None:
+                raise Refused(-32600, "thread not found: %s" % params["threadId"])
+            session.enqueue(params["text"])
+            return {"id": str(uuid.uuid4())}
+        raise Refused(-32601, "Method not found: %s" % method)
+
+    def broadcast(self, method, params, **fields):
+        message = dict({"method": method, "params": params}, **fields)
+        if "id" not in message:
+            message["emittedAtMs"] = int(time.time() * 1000)
+        with self.lock:
+            for client in self.clients:
+                client.send(message)
+
+    def answered(self, client):
+        if client.session:
+            return
+        with self.lock:
+            for window in self.clients:
+                if window.session:
+                    window.send({"method": "fake/print",
+                                 "params": {"text": "Answered by a client: %s\n" % client.name}})
+
+    def left(self, client):
+        with self.lock:
+            if client in self.clients:
+                self.clients.remove(client)
+
+
+    def new_thread(self, cwd, identifier=None, **fields):
+        identifier = identifier or str(uuid.uuid4())
+        thread = {"id": identifier, "sessionId": identifier, "forkedFromId": None, "parentThreadId": None,
+                  "ephemeral": False, "model": self.model, "reasoningEffort": self.effort,
+                  "status": {"type": "idle"}, "cwd": cwd, "threadSource": "user", "turns": []}
+        thread.update(fields)
+        if not thread["ephemeral"]:
+            with self.lock:
+                self.threads[identifier] = thread
+        return thread
+
+    def set_status(self, thread, kind, flags=None):
+        status = {"type": kind}
+        if kind == "active":
+            status["activeFlags"] = flags or []
+        with self.lock:
+            thread["status"] = status
+            if kind == "notLoaded":
+                self.threads.pop(thread["id"], None)
+            self.broadcast("thread/status/changed", {"threadId": thread["id"], "status": status})
+
+
+    def run(self, hook, payload, cwd):
+        """Exit status, stdout and stderr of a hook; the status is None when it did not end in time."""
+        with tempfile.TemporaryFile() as given, tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
+            given.write(compact(payload).encode("utf-8", "surrogateescape"))
+            given.seek(0)
+            with self.running_lock:
+                process = subprocess.Popen(["/bin/sh", "-c", hook.command], stdin=given, stdout=out, stderr=err,
+                                           cwd=cwd, start_new_session=True)
+                self.running.add(process)
+            try:
+                status = process.wait(hook.timeout)
+            except subprocess.TimeoutExpired:
+                kill_group(process)
+                process.wait()
+                status = None
+            with self.running_lock:
+                self.running.discard(process)
+            out.seek(0)
+            err.seek(0)
+            return status, out.read().decode("utf-8", "replace"), err.read().decode("utf-8", "replace")
+
+    def end(self, status):
+        self.running_lock.acquire()
+        for process in self.running:
+            kill_group(process)
+        os._exit(status)
+
+
+def kill_group(process):
+    try:
+        os.killpg(process.pid, signal.SIGKILL)
+    except OSError:
+        pass
+
+
+Outcome = collections.namedtuple("Outcome", "refusal context is_allowed")
+
+
+class Session:
+    """What one window shows: its thread and the turns typed or queued into it, one at a time."""
+
+    def __init__(self, server, client, params):
+        self.server = server
+        self.client = client
+        self.cwd = params["cwd"]
+        self.typed = collections.deque()
+        self.queued = collections.deque()
+        self.changed = threading.Condition()
+        self.turn = None
+        self.child = None
+        self.source = "startup"
+        if params.get("resume"):
+            self.source = "resume"
+            self.thread = server.new_thread(self.cwd, params["resume"])
+        else:
+            self.thread = server.new_thread(self.cwd, forkedFromId=params.get("fork"))
+        self.is_titled = self.source == "resume"
+        server.sessions[self.thread["id"]] = self
+        threading.Thread(target=self.serve, daemon=True).start()
+
+    def announce(self):
+        if self.source == "resume":
+            self.server.set_status(self.thread, "idle")
+        else:
+            self.server.broadcast("thread/started", {"thread": self.thread})
+
+
+    def type(self, text):
+        if text == "crash":
+            self.server.end(1)
+        with self.changed:
+            self.typed.append(text)
+            self.changed.notify()
+
+    def enqueue(self, text):
+        with self.changed:
+            self.queued.append(text)
+            self.changed.notify()
+
+    def next_line(self):
+        with self.changed:
+            while not self.queued and not self.typed:
+                self.changed.wait()
+            if self.typed:
+                return self.typed.popleft()
+            text = self.queued.popleft()
+        self.print(text + "\n")
+        return text
+
+    def wait_for(self, expected):
+        """Waits inside a turn for the line that ends the wait; queued messages stay for the next turn."""
+        while True:
+            with self.changed:
+                while not self.typed:
+                    self.changed.wait()
+                text = self.typed.popleft()
+            if ESC in text:
+                raise Interrupted
+            if text == "/exit":
+                raise Left
+            if text.strip() == expected:
+                return
+
+    def print(self, text):
+        self.client.send({"method": "fake/print", "params": {"text": text}})
+
+
+    def hook(self, event, subjects=(), child=None, **fields):
+        thread = self.thread
+        payload = {"session_id": thread["id"]}
+        if event not in ("SessionStart", "SessionEnd"):
+            payload["turn_id"] = self.turn
+        if child:
+            payload.update(agent_id=child["id"], agent_type="worker")
+        payload.update(transcript_path=self.transcript(child or thread), cwd=self.cwd, hook_event_name=event)
+        if event != "SessionEnd":
+            payload["model"] = thread["model"]
+        if event not in ("SessionEnd", "PostModelRequest"):
+            payload["permission_mode"] = "default"
+        payload.update(fields)
+        refusal, contexts, is_allowed = None, [], False
+        for hook in self.server.hooks:
+            if hook.event != event or hook.trust != "trusted" or not hook.matches(subjects):
+                continue
+            refused, context, allowed = self.run(hook, payload)
+            refusal = refusal or refused
+            contexts += [context] if context else []
+            is_allowed = is_allowed or allowed
+        return Outcome(refusal, "\n".join(contexts), is_allowed and not refusal)
+
+    def run(self, hook, payload):
+        try:
+            status, out, err = self.server.run(hook, payload, self.cwd)
+        except OSError as error:
+            status, out, err = 1, "", str(error)
+        out, err = out.strip(), err.strip()
+        if status == 2:
+            return err or "refused by a hook", None, False
+        problem, said = None, {}
+        if status is None:
+            problem = "timed out after %s s" % hook.timeout
+        elif status != 0:
+            problem = err or "exit status %d" % status
+        elif out[:1] in ("{", "["):
+            try:
+                said = json.loads(out)
+            except ValueError:
+                problem = "invalid JSON"
+            if not isinstance(said, dict):
+                problem, said = "not a JSON object", {}
+        elif out and hook.event in ("SessionStart", "UserPromptSubmit"):
+            return None, out, False
+        if problem:
+            self.print("%s hook failed: %s\n" % (hook.event, problem))
+            return ("hook failed: " + problem if hook.blocks_on_failure else None), None, False
+        specific = said.get("hookSpecificOutput") or {}
+        decision = specific.get("decision") or {}
+        refusal = None
+        if specific.get("permissionDecision") == "deny":
+            refusal = specific.get("permissionDecisionReason") or "no reason"
+        elif decision.get("behavior") == "deny":
+            refusal = decision.get("message") or "no reason"
+        elif said.get("decision") == "block":
+            refusal = said.get("reason") or "no reason"
+        return refusal, specific.get("additionalContext"), decision.get("behavior") == "allow"
+
+    def transcript(self, thread):
+        return "%s/sessions/rollout-%s.jsonl" % (self.server.home, thread["id"])
+
+
+    def serve(self):
+        while True:
+            text = self.next_line()
+            try:
+                self.take(text)
+            except Interrupted:
+                self.interrupt()
+            except Left:
+                self.hook("SessionEnd", reason="other")
+                self.client.send({"method": "fake/exit", "params": {}})
+                return
+            self.print(PROMPT)
+
+    def take(self, text):
+        word, _, rest = text.partition(" ")
+        if not text.strip() or ESC in text:
+            return
+        if text == "/exit":
+            raise Left
+        if text in ("/new", "/clear"):
+            self.reopen("clear" if text == "/clear" else "startup")
+        elif text == "skills":
+            self.print("".join(root + "\n" for root in self.server.extra_roots) or "No extra skills.\n")
+        elif word == "env" and rest:
+            value = os.environ.get(rest)
+            self.print("%s unset\n" % rest if value is None else "%s=%s\n" % (rest, value))
+        elif word == "args" and rest:
+            with open(os.path.join(self.cwd, rest), "w") as file:
+                file.write("".join(argument + "\n" for argument in sys.argv[1:]))
+            self.print("Arguments written.\n")
+        else:
+            self.start_turn(text, word, rest.strip())
+
+    def reopen(self, source):
+        with self.server.lock:
+            self.server.sessions.pop(self.thread["id"], None)
+            self.thread = self.server.new_thread(self.cwd)
+            self.server.sessions[self.thread["id"]] = self
+            self.source = source
+            self.is_titled = False
+            self.client.send({"method": "fake/thread", "params": {"threadId": self.thread["id"]}})
+            self.announce()
+
+    def start_turn(self, text, word, rest):
+        self.turn = str(uuid.uuid4())
+        if self.source:
+            source, self.source = self.source, None
+            context = self.hook("SessionStart", (source,), source=source).context
+            self.print("Context: %s\n" % (context or "none"))
+        self.server.set_status(self.thread, "active")
+        prompt = self.hook("UserPromptSubmit", prompt=text)
+        if prompt.context:
+            self.print("Prompt context: %s\n" % prompt.context)
+        if prompt.refusal:
+            self.print("Prompt refused: %s\n" % prompt.refusal)
+            self.server.set_status(self.thread, "idle")
+            return
+        self.title()
+        if text == "work":
+            self.print("Working.\n")
+            self.wait_for("done")
+            self.finish("Done.")
+        elif text == "fail":
+            self.fail(HIGH_DEMAND)
+        elif text == "limit":
+            self.server.is_limited = True
+            self.fail(USAGE_LIMIT)
+        elif word == "run" and rest:
+            self.finish(self.command(rest, self.thread) or "Ran %s." % rest)
+        elif word == "patch" and rest:
+            self.finish(self.patch(rest))
+        elif word == "child" and rest:
+            self.finish(self.subagent(rest))
+        else:
+            self.finish("Fake codex: " + text)
+
+    def title(self):
+        """The hidden thread codex opens on the first prompt to name the session."""
+        if self.is_titled:
+            return
+        self.is_titled = True
+        hidden = self.server.new_thread(self.cwd, ephemeral=True, threadSource="thread_title")
+        self.server.broadcast("thread/started", {"thread": hidden})
+        for kind in ("active", "idle", "notLoaded"):
+            self.server.set_status(hidden, kind)
+        self.server.broadcast("thread/closed", {"threadId": hidden["id"]})
+
+    def finish(self, text):
+        is_again = False
+        while True:
+            self.print(text + "\n")
+            reason = self.hook("Stop", stop_hook_active=is_again, last_assistant_message=text).refusal
+            if not reason:
+                break
+            text, is_again = "Fake codex: " + reason, True
+        self.server.set_status(self.thread, "idle")
+
+    def fail(self, error):
+        self.hook("PostModelRequest", kind="sampling", request_id=str(uuid.uuid4()), attempt_number=1,
+                  thread_id=self.thread["id"], status="failed", error=error, token_usage=None, response_id=None)
+        self.server.set_status(self.thread, "systemError")
+        self.print("Failed.\n")
+
+    def interrupt(self):
+        self.hook("Interrupt")
+        if self.child:
+            self.end_child()
+        self.server.set_status(self.thread, "idle")
+        self.print("Interrupted.\n")
+
+    def command(self, command, thread):
+        """Asks for a command in the thread; the text that ends the turn when a hook refuses it."""
+        child = thread if thread is self.child else None
+        use = "exec-" + str(uuid.uuid4())
+        given = {"command": command}
+        refusal = self.hook("PreToolUse", ("Bash",), child, tool_name="Bash", tool_input=given,
+                            tool_use_id=use).refusal
+        if refusal:
+            return "Command refused: " + refusal
+        asked = dict(given, description="Do you want to allow this command?",
+                     sandbox_permissions="require_escalated")
+        permission = self.hook("PermissionRequest", ("Bash",), child, tool_name="Bash", tool_input=asked)
+        if permission.refusal:
+            return "Command refused: " + permission.refusal
+        if not permission.is_allowed:
+            self.server.set_status(thread, "active", ["waitingOnApproval"])
+            request = self.ask(command, thread, use) if child else None
+            self.print("Allow %s? (y)\n" % command)
+            try:
+                self.wait_for("y")
+            finally:
+                if child:
+                    self.server.broadcast("serverRequest/resolved",
+                                          {"threadId": thread["id"], "requestId": request})
+            self.server.set_status(thread, "active")
+        self.hook("PostToolUse", ("Bash",), child, tool_name="Bash", tool_input=given, tool_response="",
+                  tool_use_id=use)
+        return None
+
+    def ask(self, command, thread, use):
+        with self.server.lock:
+            request = self.server.asked
+            self.server.asked += 1
+            self.server.broadcast("item/commandExecution/requestApproval", {
+                "kind": "command", "threadId": thread["id"], "turnId": self.turn, "itemId": use,
+                "startedAtMs": int(time.time() * 1000), "environmentId": "local", "reason": None,
+                "command": "/bin/zsh -lc " + shlex.quote(command), "cwd": self.cwd,
+                "commandActions": [{"type": "unknown", "command": command}]}, id=request)
+        return request
+
+    def patch(self, rest):
+        try:
+            paths = shlex.split(rest)
+        except ValueError:
+            paths = rest.split()
+        text, changed = "*** Begin Patch\n", ""
+        for path in paths:
+            if os.path.exists(os.path.join(self.cwd, path)):
+                text += "*** Update File: %s\n@@\n-old\n+new\n" % path
+                changed += "M %s\n" % path
+            else:
+                text += "*** Add File: %s\n+new\n" % path
+                changed += "A %s\n" % path
+        fields = {"tool_name": "apply_patch", "tool_input": {"command": text + "*** End Patch"},
+                  "tool_use_id": "exec-" + str(uuid.uuid4()), "tool_target_is_remote": False}
+        names = ("apply_patch", "Edit", "Write")
+        refusal = self.hook("PreToolUse", names, **fields).refusal
+        if refusal:
+            return "Edit refused: " + refusal
+        self.hook("PostToolUse", names, tool_response="Exit code: 0\nWall time: 0.0 seconds\nOutput:\nSuccess. "
+                  "Updated the following files:\n" + changed, **fields)
+        return "Edit allowed."
+
+    def subagent(self, command):
+        self.child = child = self.server.new_thread(self.cwd, parentThreadId=self.thread["id"],
+                                                    sessionId=self.thread["id"], threadSource="subagent")
+        self.server.set_status(child, "idle")
+        self.server.set_status(child, "active")
+        self.hook("SubagentStart", ("worker",), child)
+        text = self.command(command, child) or "Child ran %s." % command
+        self.hook("SubagentStop", ("worker",), child, transcript_path=self.transcript(self.thread),
+                  agent_transcript_path=self.transcript(child), stop_hook_active=False, last_assistant_message=text)
+        self.end_child()
+        return text
+
+    def end_child(self):
+        child, self.child = self.child, None
+        self.server.set_status(child, "idle")
+        self.server.set_status(child, "notLoaded")
+
+
+def serve_stdio(server):
+    def send(message):
+        sys.stdout.buffer.write((compact(message) + "\n").encode("utf-8", "surrogateescape"))
+        sys.stdout.buffer.flush()
+
+    client = Client(send)
+    for line in iter(sys.stdin.buffer.readline, b""):
+        server.handle(client, line.decode("utf-8", "replace"))
+
+
+def serve_socket(server, path):
+    listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        listener.connect(path)
+        fail("%s is in use" % path)
+    except OSError:
+        listener.close()
+    try:
+        if os.path.exists(path):
+            os.unlink(path)
+        listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        listener.bind(path)
+        listener.listen(16)
+    except OSError as error:
+        fail("cannot listen on %s: %s" % (path, error))
+
+    def stop(*_):
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+        server.end(0)
+
+    for number in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        if signal.getsignal(number) != signal.SIG_IGN:
+            signal.signal(number, stop)
+
+    def serve(connection):
+        channel = Channel(connection, is_client=False)
+        client = Client(channel.send)
+        try:
+            channel.upgrade()
+            for text in iter(channel.receive, None):
+                server.handle(client, text)
+        except OSError:
+            pass
+        server.left(client)
+        channel.outgoing.put((8, b""))
+
+    while True:
+        connection, _ = listener.accept()
+        threading.Thread(target=serve, args=(connection,), daemon=True).start()
+
+
+class Remote:
+    """A connection to the server for the window and `queue`."""
+
+    def __init__(self, address, name):
+        path = address[len("unix://"):] if address.startswith("unix://") else address
+        connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            connection.connect(path)
+            connection.sendall(("GET / HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                                "Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: %s\r\n\r\n"
+                                % base64.b64encode(os.urandom(16)).decode()).encode())
+            self.channel = Channel(connection, is_client=True)
+            self.channel.upgrade()
+        except OSError as error:
+            fail("cannot connect to %s: %s" % (path, error))
+        self.last = 0
+        self.waiting = collections.deque()
+        self.call("initialize", {"clientInfo": {"name": name, "version": "0.180.0"}})
+        self.channel.send({"method": "initialized"})
+
+    def request(self, method, params):
+        self.last += 1
+        self.channel.send({"id": self.last, "method": method, "params": params})
+
+    def call(self, method, params):
+        self.request(method, params)
+        while True:
+            text = self.channel.receive()
+            if text is None:
+                fail("the server went away")
+            message = json.loads(text)
+            if message.get("id") == self.last and "method" not in message:
+                if "error" in message:
+                    fail(message["error"]["message"])
+                return message["result"]
+            self.waiting.append(message)
+
+    def messages(self):
+        while self.waiting:
+            yield self.waiting.popleft()
+        for text in iter(self.channel.receive, None):
+            yield json.loads(text)
+
+
+def show(text):
+    sys.stdout.buffer.write(text.encode("utf-8", "surrogateescape"))
+    sys.stdout.buffer.flush()
+
+
+def run_window(options, words):
+    cwd = os.path.realpath(options.get("-C") or options.get("--cd") or os.getcwd())
+    opening = {"cwd": cwd}
+    if words and words[0] in ("resume", "fork"):
+        if len(words) < 2:
+            fail("%s needs a session id" % words[0])
+        opening[words[0]] = words[1]
+        words = words[2:]
+    remote = Remote(options["--remote"], "codex-tui")
+    state = {"is_connected": True, "is_leaving": False}
+
+    def banner(thread):
+        show("Fake codex\n%s\n" % thread)
+
+    def listen():
+        try:
+            for message in remote.messages():
+                method, params = message.get("method"), message.get("params") or {}
+                if method == "fake/print":
+                    show(params["text"])
+                elif method == "fake/thread":
+                    banner(params["threadId"])
+                elif method == "fake/exit":
+                    os._exit(0)
+            state["is_connected"] = False
+            if state["is_leaving"]:
+                os._exit(0)
+            show("\nConnection lost.\n" + PROMPT)
+        except OSError:
+            os._exit(0)
+
+    def send(text):
+        remote.request("fake/line", {"text": text})
+
+    banner(remote.call("fake/open", opening)["thread"]["id"])
+    show(PROMPT)
+    if words:
+        show(words[0] + "\n")
+        send(words[0])
+    threading.Thread(target=listen, daemon=True).start()
+    while True:
+        try:
+            line = sys.stdin.buffer.readline()
+        except OSError:
+            line = b""
+        if not line:
+            os._exit(0)
+        text = line.decode("utf-8", "replace").rstrip("\r\n")
+        state["is_leaving"] = state["is_leaving"] or text == "/exit"
+        if state["is_connected"]:
+            send(text)
+        elif state["is_leaving"]:
+            os._exit(0)
+        else:
+            show(PROMPT)
+
+
+def run_queue(options):
+    for flag in ("--remote", "--thread", "--message"):
+        if flag not in options:
+            fail("queue needs %s" % flag)
+    result = Remote(options["--remote"], "codex-queue").call(
+        "fake/queue", {"threadId": options["--thread"], "text": options["--message"]})
+    print("Queued message %s for thread %s." % (result["id"], options["--thread"]))
+
+
+def main():
+    arguments = sys.argv[1:]
+    if arguments[:1] in (["--version"], ["-V"]):
+        version = os.environ.get("FAKE_CODEX_VERSION", "0.180.0")
+        if not version:
+            sys.exit(1)
+        print("codex-cli " + version)
+        return
+    settings, options, words = {}, {}, []
+    while arguments:
+        argument = arguments.pop(0)
+        if argument == "--":
+            words += arguments
+            break
+        flag, equals, value = argument.partition("=")
+        if argument.startswith("--") and equals:
+            pass
+        elif argument in VALUE_FLAGS:
+            if not arguments:
+                fail("a value is required for '%s'" % argument)
+            flag, value = argument, arguments.pop(0)
+        elif argument.startswith("-") and argument != "-":
+            continue
+        else:
+            words.append(argument)
+            continue
+        if flag in ("-c", "--config"):
+            key, _, value = value.partition("=")
+            settings[key.strip()] = toml(value.strip())
+        else:
+            options[flag] = value
+
+    if words[:1] == ["app-server"]:
+        server = Server(settings)
+        listen = options.get("--listen", "stdio://")
+        if listen.startswith("unix://"):
+            serve_socket(server, listen[len("unix://"):])
+        serve_stdio(server)
+    elif words[:1] == ["queue"]:
+        run_queue(options)
+    elif "--remote" in options:
+        run_window(options, words)
+    else:
+        fail("fake codex has no window without --remote")
+
+
+if signal.getsignal(signal.SIGINT) != signal.SIG_IGN:
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+main()

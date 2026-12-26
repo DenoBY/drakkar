@@ -483,12 +483,29 @@ final class EngineTurns {
         waits.paneSources.removeValue(forKey: agentID)?.cancel()
         guard let address, let told = adapters[kind]?.liveSource(at: address, ofPane: agentID) else { return }
         waits.paneSources[agentID] = engine.background.follow { [weak engine] in
-            for await notice in told { engine?.queueLive(notice) }
+            for await news in told {
+                switch news {
+                case .running(let live): engine?.queueLive(live, of: kind, inPane: agentID)
+                case .notice(let notice): engine?.queueLive(notice)
+                }
+            }
+            await engine?.isolated {
+                // Cancelled, it was replaced by the source of the pane's next start.
+                if !Task.isCancelled { $0.turns.waits.paneSources[agentID] = nil }
+            }
         }
     }
 
+    /// Follows the agent that a person started in a shell pane, once its first hook tells there is one.
+    func followLiveSource(ofPaneThatTold event: AgentEvent, on engine: isolated some TurnsEngine) {
+        guard let agentID = event.paneID, waits.paneSources[agentID] == nil, !event.endsSession,
+            let address = adapters[event.agent]?.liveSourceAddress(ofPane: agentID)
+        else { return }
+        followLiveSource(at: address, ofPane: agentID, kind: event.agent, on: engine)
+    }
+
     /// A session two processes run tells nothing.
-    private func adopt(
+    func adopt(
         _ live: [AgentPresence],
         by kind: AgentKind,
         of only: String? = nil,

@@ -1061,8 +1061,18 @@ final class ReviewHarness {
 // MARK: - Stand-in services
 
 struct HarnessLocator: AgentLocator {
-    let lookupDescription = LoginShellClaudeLocator.lookupDescription()
-    let claude: URL
+    let lookupDescription: String
+    let program: URL
+
+    init(program: URL, command: String) {
+        self.program = program
+        lookupDescription = LoginShellAgentLocator.lookupDescription(of: command)
+    }
+
+    init(claude: URL) {
+        self.init(program: claude, command: "claude")
+    }
+
     func locate(configuredPath: String?) async -> AgentLocation {
         // As the real one: a path in Settings that names no program means no agent.
         if let configuredPath, !FileManager.default.isExecutableFile(atPath: configuredPath) {
@@ -1070,7 +1080,7 @@ struct HarnessLocator: AgentLocator {
         }
         // A program set in Settings runs, as with the real one: a scenario's own stand-in, or the replayed sessions
         // of site-shots and promo (ReplayClaude).
-        return .found(configuredPath.map { URL(filePath: $0) } ?? claude)
+        return .found(configuredPath.map { URL(filePath: $0) } ?? program)
     }
 
     func forget() async {}
