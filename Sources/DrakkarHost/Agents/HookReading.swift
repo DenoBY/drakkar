@@ -87,10 +87,11 @@ struct HookReading: Sendable {
     /// Answers a flow check of a session that started before agents ran the checks themselves: nothing is blocked, and
     /// the first one of each pane tells the user what to do.
     func retiredFlowCheckAnswer(to request: HookRequest) -> HookAnswer {
-        guard let pane = request.agentID, let dialect = adapters[request.agent]?.agent.flowDialect,
+        guard let pane = request.agentID,
+            let notice = adapters[request.agent]?.hookReader.noticeOutput(RetiredFlowCheckNotices.text),
             flowCheckNotices.isFirst(ofPane: pane)
         else { return .empty }
-        return HookAnswer(output: dialect.hookNotice(RetiredFlowCheckNotices.text))
+        return .json(notice)
     }
 
     /// The note of the move a session's agent reads with its first prompt here, the prompt the hook just read told:

@@ -8,7 +8,7 @@ import Testing
 /// The name of a file of a line typed over its text, New flow and the height of the fields on Settings › Flows.
 extension FlowsPageTests {
     private static func started() async -> (flows: FlowsStore, page: FlowsPageState) {
-        let flows = FlowsStore(store: FakeFlowStore([defaultFlow]), plugins: nil, dialect: flowDialect)
+        let flows = FlowsStore(store: FakeFlowStore([defaultFlow]), plugins: nil, definitions: .known)
         await flows.start()
         let page = FlowsPageState(reservedNames: flowDialect.reservedNames)
         page.select(.line(plan))

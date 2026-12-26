@@ -140,7 +140,7 @@ package actor HostEngine {
         preferences = folders.preferences
         flows = EngineFlows(
             kept: folders.flows,
-            builder: folders.flowPluginBuilder,
+            builders: folders.flowPluginBuilders,
             fold: given.flowFold
         )
         places = folders.places

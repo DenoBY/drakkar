@@ -88,10 +88,6 @@ package struct ClaudeHostAdapter: HostAgentAdapter {
         AgentLiveNews.running(sessions.store.liveSessionUpdates())
     }
 
-    package func flowPluginRoot(in folder: URL) -> URL {
-        ClaudeFlowPlugin.root(in: folder)
-    }
-
     package func writeAutomationSessionFiles(
         servers: [AgentMCPServer],
         automation: URL,

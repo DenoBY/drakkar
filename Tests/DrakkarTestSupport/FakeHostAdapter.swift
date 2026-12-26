@@ -40,10 +40,6 @@
             AgentSessions(store: ListedSessions(summaries: summaries), projects: { _ in [] }, mover: NothingToMove())
         }
 
-        package func flowPluginRoot(in folder: URL) -> URL {
-            folder.appending(path: "fake-flows", directoryHint: .isDirectory)
-        }
-
         package func writeAutomationSessionFiles(
             servers: [AgentMCPServer],
             automation: URL,

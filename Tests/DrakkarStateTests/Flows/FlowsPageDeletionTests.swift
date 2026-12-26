@@ -48,7 +48,7 @@ extension FlowsPageTests {
     @Test("Undo works for two minutes with the page gone; past that it no longer does")
     func undoOutlivesThePage() async throws {
         let hand = HandClock()
-        let flows = FlowsStore(store: FakeFlowStore([Self.defaultFlow]), plugins: nil, dialect: flowDialect)
+        let flows = FlowsStore(store: FakeFlowStore([Self.defaultFlow]), plugins: nil, definitions: .known)
         flows.deletions.clock = hand.clock
         await flows.start()
         var page: FlowsPageState? = FlowsPageState(reservedNames: flowDialect.reservedNames)

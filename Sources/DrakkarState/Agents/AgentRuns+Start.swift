@@ -143,7 +143,7 @@ extension AgentRuns {
         await startAgent(in: pane, start: start) {
             guard let owner = self.delegate?.owner(of: pane)?.0 else { return false }
             let root = owner.project.root
-            flowFolders = await self.flows.preparePluginFolders(forProject: root)
+            flowFolders = await self.flows.preparePluginFolders(forProject: root, of: pane.kind)
             // A workspace's agent is its project's: bindings name the project it belongs to.
             let project = (owner.owner ?? owner).project.root.path(percentEncoded: false)
             secrets = await self.connections.agentEnvironment(for: .project(project))

@@ -97,7 +97,7 @@ enum ThisMacEngine {
     /// Where this Mac's agents' flow plugins are built: in the data folder `folder`, the projects' folders named by the
     /// app's FlowSlug, as its windows name them.
     static func flowPluginSetup(in folder: URL) -> FlowPluginSetup {
-        FlowPluginSetup(root: ClaudeFlowPlugin.root(in: folder), name: ClaudeFlowPlugins.folderName)
+        FlowPluginSetup(folder: folder, name: MacFlowPlugins.folderName)
     }
 
     /// Where this Mac's host finds the editors' language servers: the user's shell `PATH` and the folders a Dock

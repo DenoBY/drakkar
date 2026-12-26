@@ -26,9 +26,51 @@ struct FlowPluginBuilderTests {
 
     /// A builder whose plugins' root is a new folder, which the caller removes.
     private static func builder() throws -> (FlowPluginBuilder, URL) {
-        let root = try LocalDisk().makeFolder(named: "flow-plugins")
-        return (FlowPluginBuilder(setup: FlowPluginSetup(root: root), platform: InProcessHost.systemPlatform), root)
+        let data = try LocalDisk().makeFolder(named: "flow-plugins-data")
+        return (
+            builder(of: .claude, dialect: ClaudeFlowDialect(), in: data), FlowPluginLayout.root(of: .claude, in: data)
+        )
     }
+
+    private static func builder(of agent: AgentKind, dialect: any FlowDialect, in data: URL) -> FlowPluginBuilder {
+        FlowPluginBuilder(
+            agent: agent,
+            dialect: dialect,
+            setup: FlowPluginSetup(folder: data),
+            platform: InProcessHost.systemPlatform
+        )
+    }
+
+    #if DEBUG
+        private struct OneFileDialect: FlowDialect {
+            let rulesLimit = 100
+            let reservedNames: [String] = []
+            func hookFolder(_ name: String) -> String { name }
+            func loadCommands(in text: String) -> [String] { [] }
+            func runs(inFile text: String) -> [String] { [] }
+            func files(of flow: Flow, log: DrakkarLog?) -> [String: FlowPluginFile] {
+                ["all.txt": FlowPluginFile(data: Data(flow.lines.map(\.text).joined(separator: "|").utf8))]
+            }
+        }
+
+        @Test("Each agent's flow is packed its own way in its own folder")
+        func eachAgentsOwnPackaging() async throws {
+            let data = try LocalDisk().makeFolder(named: "flow-plugins-data")
+            defer { try? FileManager.default.removeItem(at: data) }
+            let flow = Flow(slug: "work", name: "Work", lines: [.skill("a", "One."), .skill("b", "Two.")])
+            let project = FlowPluginProject(root: URL(filePath: "/p/app", directoryHint: .isDirectory), flow: "work")
+            let claude = Self.builder(of: .claude, dialect: ClaudeFlowDialect(), in: data)
+            let fake = Self.builder(of: .fake, dialect: OneFileDialect(), in: data)
+            _ = await claude.sync(flows: [flow], projects: [project])
+            let built = try #require(await fake.sync(flows: [flow], projects: [project])[project.root]?.first)
+            #expect(built.path(percentEncoded: false).contains("/flow-plugins/fake/built/"))
+            #expect(
+                try FileManager.default.contentsOfDirectory(atPath: built.path(percentEncoded: false)) == ["all.txt"]
+            )
+            #expect(try String(contentsOf: built.appending(path: "all.txt"), encoding: .utf8) == "One.|Two.")
+            #expect(claude.projectFolder(forProject: project.root) != fake.projectFolder(forProject: project.root))
+        }
+    #endif
 
     @Test("plugin.json names the plugin drakkar whatever the flow is called")
     func manifest() throws {
@@ -267,11 +309,11 @@ struct FlowPluginBuilderTests {
         let root = URL(filePath: "/Users/dev/Projects/My App/", directoryHint: .isDirectory)
         // The first 6 bytes of the SHA-256 of the path without its trailing slash.
         let digest = SHA256Digest.hex(of: Data("/Users/dev/Projects/My App".utf8)).prefix(12)
-        #expect(ClaudeFlowPlugin.projectKey(for: root) == "my-app-\(digest)")
-        #expect(ClaudeFlowPlugin.plainName(of: "Claude-Tools_2") == "tools-2")
-        #expect(ClaudeFlowPlugin.plainName(of: "Проект") == "project")
-        #expect(ClaudeFlowPlugin.plainName(of: String(repeating: "a", count: 60)).count == 48)
-        let named = ClaudeFlowPlugin.projectKey(for: URL(filePath: "/p/Проект")) { _ in "proekt" }
+        #expect(FlowPluginLayout.projectKey(for: root) == "my-app-\(digest)")
+        #expect(FlowPluginLayout.plainName(of: "Claude-Tools_2") == "tools-2")
+        #expect(FlowPluginLayout.plainName(of: "Проект") == "project")
+        #expect(FlowPluginLayout.plainName(of: String(repeating: "a", count: 60)).count == 48)
+        let named = FlowPluginLayout.projectKey(for: URL(filePath: "/p/Проект")) { _ in "proekt" }
         #expect(named.hasPrefix("proekt-"))
     }
 }

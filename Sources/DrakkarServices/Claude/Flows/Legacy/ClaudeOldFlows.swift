@@ -157,7 +157,7 @@ package struct ClaudeOldFlows: OldFlows {
                 text:
                     "This flow loaded the plugin `\(name)`. Flows load no plugins now: install it in Claude Code itself, "
                     + "with `claude plugin`. The copy Drakkar loaded is still in its data folder, in "
-                    + "\(ClaudeFlowPlugin.folderName)/claude/imported/.\n"
+                    + "\(FlowPluginLayout.folderName)/claude/imported/.\n"
             )
         case .roleDone, .messageCommand, .toolCheck, .finishCheck, .rawHook:
             return OldFlowHooks.hook(of: line, named: place.name)

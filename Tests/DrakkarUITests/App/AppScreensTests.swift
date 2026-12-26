@@ -12,7 +12,7 @@ import Testing
 @Suite("App screens")
 struct AppScreensTests {
     /// Every row of Settings, with the default agent's flow words.
-    private static let settings = SettingsCatalog.entries(flows: ClaudeFlowDialect())
+    private static let settings = SettingsCatalog.entries(flowAgents: [.claude])
     private static let settingsPath = "~/Library/Application Support/Drakkar/settings.json"
 
     private static func settingsModel(_ bench: BenchProject) -> SettingsModel {

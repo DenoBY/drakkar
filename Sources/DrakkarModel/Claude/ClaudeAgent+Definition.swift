@@ -11,7 +11,9 @@ extension ClaudeAgent {
     /// session its marker: the shim would take every run for a nested one and skip the hooks.
     package static let shellCommand = ShellCommand(
         name: "claude",
-        emptiedVariables: [DrakkarEnvironment.agentID, ClaudeCommandLine.insideClaude]
+        agent: .claude,
+        emptiedVariables: [DrakkarEnvironment.agentID, ClaudeCommandLine.insideClaude],
+        flowPluginsVariable: ShellVariables.flowPlugins
     )
 
     package var kind: AgentKind { .claude }

@@ -56,7 +56,7 @@ struct AgentLaunches: Sendable {
                 scratchFolder = scratch.path
             }
         } else if let project = params.placement.workspace?.project {
-            flowFolders = await engine.flowPluginFolders(ofProject: project)
+            flowFolders = await engine.flowPluginFolders(ofProject: project, agent: params.agent)
             bound = .project(project)
         }
         // The plain secrets bound to its project, every one for Scratch, under everything the launch sets itself.

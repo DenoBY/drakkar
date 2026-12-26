@@ -63,12 +63,17 @@ package protocol AgentHookReader: Sendable {
     static func editRefusal(_ reason: String) -> [UInt8]
     /// The agent's output to the hook of a starting session or subagent that adds `context` at `moment`.
     static func contextOutput(_ context: String, at moment: AgentContextMoment) -> [UInt8]
+    static func noticeOutput(_ text: String) -> [UInt8]?
     /// The event a parsed hook tells, `nil` for one Drakkar does not follow or another reader parsed.
     mutating func event(from hook: ParsedHook, at now: Date) -> AgentEvent?
     /// Forgets what it keeps of `session`.
     mutating func forget(session: String)
     /// What the last hook read has to log, once.
     mutating func takeLog() -> AgentHookLog?
+}
+
+extension AgentHookReader {
+    package static func noticeOutput(_ text: String) -> [UInt8]? { nil }
 }
 
 /// The agents of a host as their hooks tell: the events read from each hook, and the last of each agent.

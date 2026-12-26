@@ -382,11 +382,10 @@ enum SettingsKey: String, CaseIterable {
 
 /// Every searchable row, page by page, in the words the pages show.
 enum SettingsCatalog {
-    /// Every row; the rows of flow lines also take the words of `dialect`, the default agent's.
-    static func entries(flows dialect: any FlowDialect) -> [SettingsEntry] {
+    static func entries(flowAgents: [AgentKind]) -> [SettingsEntry] {
         SettingsKey.allCases.map { key in
             var entry = key.entry
-            if key == .flowLines { entry.words += FlowsPage.lineSearchWords(dialect: dialect) }
+            if key == .flowLines { entry.words += FlowsPage.lineSearchWords(agents: flowAgents) }
             return entry
         } + fixedEntries
     }

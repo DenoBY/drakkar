@@ -136,7 +136,7 @@ enum StoreAssembly {
                 oldFlows: ClaudeOldFlows(),
                 trash: environment.flowTrash
             ),
-            flowPlugins: ClaudeFlowPlugins(folder: folder),
+            flowPlugins: MacFlowPlugins(folder: folder),
             backlog: HostBacklogStorage(client: client, failed: ThisMacHost.failed),
             preferences: HostProjectPreferences(client: client, failed: ThisMacHost.failed),
             commandLines: DarwinProcessTable(),

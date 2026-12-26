@@ -32,7 +32,7 @@ struct SettingsCatalogPagesTests {
                 actions: .quiet()
             )
             model.show(page)
-            entries = SettingsCatalog.entries(flows: app.flows.dialect)
+            entries = SettingsCatalog.entries(flowAgents: [.claude])
             let view = NSHostingView(rootView: SettingsRootView(model: model))
             // Tall enough for the longest page: a row under the fold has no element yet.
             view.frame = NSRect(x: 0, y: 0, width: 1200, height: 2400)

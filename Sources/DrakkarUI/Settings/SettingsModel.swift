@@ -189,7 +189,7 @@ package final class SettingsModel {
         self.actions = actions
         agentProxy = app.agentProxy
         flowsPage = FlowsPageState(reservedNames: app.flows.reservedNames)
-        catalog = SettingsCatalog.entries(flows: app.flows.dialect)
+        catalog = SettingsCatalog.entries(flowAgents: app.flows.agents)
         results = catalog
         self.updates = updates
         self.languages = languages

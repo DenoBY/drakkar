@@ -8,14 +8,11 @@
 package struct ClaudeFlowDialect: FlowDialect {
     package init() {}
 
-    package var agent: AgentKind { .claude }
-
     /// Claude Code keeps hook context small, so longer rules are cut.
     package var rulesLimit: Int { 10_000 }
 
-    /// `systemMessage` is shown to the user and decides nothing.
-    package func hookNotice(_ text: String) -> Data? {
-        try? JSONEncoder().encode(["systemMessage": text])
+    package func files(of flow: Flow, log: DrakkarLog?) -> [String: FlowPluginFile] {
+        ClaudeFlowPlugin.files(of: flow, log: log)
     }
 
     /// The prefixes Claude Code refuses in the names of plugins' skills and agents.

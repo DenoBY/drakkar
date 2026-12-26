@@ -2,14 +2,14 @@ import DrakkarModel
 import DrakkarProtocol
 
 protocol AgentLaunchEngine: AreaEngine {
-    func flowPluginFolders(ofProject project: String) async -> [String]
+    func flowPluginFolders(ofProject project: String, agent: AgentKind) async -> [String]
     func connectionEnvironment(for target: ConnectionTarget) async -> [String: String]
     func startedInScratch(_ agentID: String, folder: String)
 }
 
 extension HostEngine: AgentLaunchEngine {
-    func flowPluginFolders(ofProject project: String) async -> [String] {
-        await flows.pluginFolders(of: [project], on: self).first?.folders ?? []
+    func flowPluginFolders(ofProject project: String, agent: AgentKind) async -> [String] {
+        await flows.pluginFolders(of: [project], on: self).first { $0.agent == agent }?.folders ?? []
     }
 
     func connectionEnvironment(for target: ConnectionTarget) async -> [String: String] {

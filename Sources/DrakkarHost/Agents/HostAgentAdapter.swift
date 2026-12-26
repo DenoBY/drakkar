@@ -36,9 +36,6 @@ package protocol HostAgentAdapter: Sendable {
 
     func liveSource(at address: String, ofPane agentID: String) -> AsyncStream<AgentNotice>?
 
-    /// Returns the root of the agent's flow plugins in the data folder `folder`.
-    func flowPluginRoot(in folder: URL) -> URL
-
     /// Writes the files a session of an automation goes on with in a terminal: the servers of its run and the skills
     /// of the automation, as its run had them.
     ///

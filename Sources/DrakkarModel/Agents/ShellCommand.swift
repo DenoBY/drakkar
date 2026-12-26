@@ -6,8 +6,17 @@ package struct ShellCommand: Sendable, Hashable {
     /// Variables a shell pane empties: a Drakkar started from inside the agent inherits them, and the
     /// shim would take every run for a nested one. libghostty cannot unset, so they are emptied.
     package var emptiedVariables: [String]
+    package var agent: AgentKind
+    package var flowPluginsVariable: String?
 
-    package init(name: String, emptiedVariables: [String] = []) {
+    package init(
+        name: String,
+        agent: AgentKind,
+        emptiedVariables: [String] = [],
+        flowPluginsVariable: String? = nil
+    ) {
+        self.agent = agent
+        self.flowPluginsVariable = flowPluginsVariable
         self.name = name
         self.emptiedVariables = emptiedVariables
     }
