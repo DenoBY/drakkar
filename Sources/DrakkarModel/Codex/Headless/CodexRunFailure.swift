@@ -14,18 +14,35 @@ package enum CodexRunFailure: String, Sendable, CaseIterable {
     package init?(_ words: String, hasOwnProvider: Bool = false) {
         let known: [(String, Self)] = [
             ("Not logged in", .notSignedIn), ("401 Unauthorized", .notSignedIn),
-            ("sign in again", .notSignedIn),
+            ("sign in again", .notSignedIn), ("routing discovery unauthorized", .notSignedIn),
             ("Country, region, or territory not supported", .regionBlocked), ("403 Forbidden", .regionBlocked),
-            ("waiting for network", .offline), ("no rollout found", .sessionGone),
+            ("waiting for network", .offline), ("routing discovery timed out", .offline),
+            ("no rollout found", .sessionGone),
         ]
         guard let found = known.first(where: { words.contains($0.0) }), !hasOwnProvider || found.1 == .sessionGone
         else { return nil }
         self = found.1
     }
 
+    /// With a ChatGPT account Codex first asks OpenAI where to send its requests, and tells of a refusal there only that
+    /// it failed: the status is in what it prints besides.
+    package init?(_ words: String, printing errorOutput: String, hasOwnProvider: Bool) {
+        if let known = Self(words, hasOwnProvider: hasOwnProvider) {
+            self = known
+        } else if words.contains("workspace routing discovery failed"),
+            errorOutput.contains("unexpected status 403 Forbidden")
+        {
+            self = .regionBlocked
+        } else {
+            return nil
+        }
+    }
+
     package var reason: String {
         switch self {
-        case .notSignedIn: "Codex is not signed in. Run codex login in a terminal and try again."
+        case .notSignedIn:
+            "Codex is not signed in. Run codex login in a terminal, for a server sign in from Settings › Machines, and "
+                + "try again."
         case .regionBlocked:
             "OpenAI refused the request for where it came from (HTTP 403). Check your VPN, or the proxy in "
                 + "Settings › Proxy, and try again."
@@ -39,8 +56,9 @@ package enum CodexRunFailure: String, Sendable, CaseIterable {
         case .notSignedIn:
             RunFailureExplanation(
                 title: "Codex is not signed in",
-                reason: "OpenAI takes no requests from this Mac’s Codex until you sign in.",
-                whatToDo: "Run codex login in a terminal, then run the automation again."
+                reason: "OpenAI takes no requests from this Codex until you sign in.",
+                whatToDo: "Run codex login in a terminal, for a server sign in from Settings › Machines, then run the "
+                    + "automation again."
             )
         case .regionBlocked:
             RunFailureExplanation(

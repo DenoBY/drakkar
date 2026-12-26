@@ -51,7 +51,9 @@ package struct CodexRunReader: Sendable {
         _ = read(line: pending)
         pending = Data()
         let words = failureWords(exitStatus: exitStatus, errorOutput: errorOutput)
-        let known = words.flatMap { CodexRunFailure($0, hasOwnProvider: hasOwnProvider) }
+        let known = words.flatMap {
+            CodexRunFailure($0, printing: errorOutput.lossyUTF8, hasOwnProvider: hasOwnProvider)
+        }
         return AgentHeadlessResult(
             sessionID: sessionID,
             isError: words != nil,

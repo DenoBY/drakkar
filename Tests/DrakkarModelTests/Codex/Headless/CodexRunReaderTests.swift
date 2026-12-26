@@ -162,6 +162,17 @@ struct CodexRunReaderTests {
         }
         #expect(CodexAgent().headlessFailureExplanation(of: "network_edge_blocked") == nil)
     }
+
+    @Test("A refusal hidden behind the failed search for the account's address is told by the status Codex prints")
+    func refusalWhileRouting() {
+        func failure(printing errorOutput: String, hasOwnProvider: Bool = false) -> CodexRunFailure? {
+            CodexRunFailure("workspace routing discovery failed", printing: errorOutput, hasOwnProvider: hasOwnProvider)
+        }
+        let refused = "ERROR failed to refresh available models: unexpected status 403 Forbidden: <html>"
+        #expect(failure(printing: refused) == .regionBlocked)
+        #expect(failure(printing: #"WARN MCP server unavailable reason="HTTP 403 Forbidden""#) == nil)
+        #expect(CodexRunFailure("You’ve hit your usage limit.", printing: refused, hasOwnProvider: false) == nil)
+    }
 }
 
 private struct ToldFailure: Sendable {
@@ -173,7 +184,8 @@ private struct ToldFailure: Sendable {
 private let toldFailures = [
     ToldFailure(
         message: "unexpected status 401 Unauthorized: Missing bearer, url: https://api/v1/responses",
-        reason: "Codex is not signed in. Run codex login in a terminal and try again.",
+        reason: "Codex is not signed in. Run codex login in a terminal, for a server sign in from Settings › Machines, "
+            + "and try again.",
         code: "not_signed_in"
     ),
     ToldFailure(
