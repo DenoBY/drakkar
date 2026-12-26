@@ -52,7 +52,7 @@ final class CodexTabStand: Sendable {
             sockets: sockets,
             proxy: proxy
         )
-        launcher = CodexLauncher(endpoint: endpoint, files: files)
+        launcher = CodexLauncher(endpoint: endpoint, files: files, question: { _, _, _, _ in nil })
     }
 
     func courier(to session: String, isFromUser: Bool = false) -> AgentCourier? {
@@ -83,10 +83,10 @@ final class CodexTabStand: Sendable {
         asksTrust: Bool = false,
         environment: [String: String] = [:],
         inTerminal: Bool = false
-    ) throws -> CodexTabRun {
+    ) async throws -> CodexTabRun {
         let program = URL(filePath: #filePath).deletingLastPathComponent()
             .appending(path: "../../../Scripts/fake-codex.sh").standardizedFileURL
-        var launch = try launcher.launch(
+        var launch = try await launcher.launch(
             start,
             program: program,
             agentID: pane,

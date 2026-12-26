@@ -227,11 +227,18 @@ extension AgentRuns {
             }
             let launch: AgentLaunch
             do {
-                launch = try launcher.launch(start, program: found.program, agentID: pane.agentID, in: startPlace.place)
+                launch = try await launcher.launch(
+                    start,
+                    program: found.program,
+                    agentID: pane.agentID,
+                    in: startPlace.place
+                )
             } catch {
                 cannotLaunchAgent(in: pane, start: start)
                 return
             }
+            // Re-check after await: the pane may have been closed meanwhile.
+            guard runningAgent(pane.agentID) != nil else { return }
             pane.launch.unlaunched = nil
             pane.launch.unready = nil
             await openTerminal(of: launch, in: pane, start: start, environment: startPlace.environment)

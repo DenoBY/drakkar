@@ -18,7 +18,7 @@ struct CodexTrustTests {
     func answers(key: String, level: String) async throws {
         let stand = try await TrustStand()
         let folder = try stand.tab.folder.folder("a project")
-        let run = try stand.start(in: folder)
+        let run = try await stand.start(in: folder)
         #expect(await run.prints("2. Continue without trust"))
         #expect(run.output.contains("a project"))
         #expect(await eventually { run.questionsAndNilOnceAnswered == [Self.question] })
@@ -32,7 +32,7 @@ struct CodexTrustTests {
         _ = await run.ends()
         #expect(await run.leavesNothing())
 
-        let again = try stand.start(in: folder)
+        let again = try await stand.start(in: folder)
         _ = try #require(await again.session)
         #expect(!again.output.contains(Self.question) && again.questionsAndNilOnceAnswered.isEmpty)
         again.type("/exit")
@@ -43,7 +43,7 @@ struct CodexTrustTests {
     func arrows() async throws {
         let stand = try await TrustStand()
         let folder = try stand.tab.folder.folder("p")
-        let run = try stand.start(in: folder)
+        let run = try await stand.start(in: folder)
         run.press("\r")
         #expect(await run.prints("› 1. Trust and continue"))
         run.press("\u{1B}[B")
@@ -59,7 +59,7 @@ struct CodexTrustTests {
     @Test("The end of a pasted text is no key", arguments: ["0123456789abcdef1", "0123456789abcdef\r"])
     func pasted(text: String) async throws {
         let stand = try await TrustStand()
-        let run = try stand.start(in: stand.tab.folder.folder("p"))
+        let run = try await stand.start(in: stand.tab.folder.folder("p"))
         #expect(await run.prints("2. Continue without trust"))
         run.press(text)
         try await Task.sleep(for: .milliseconds(600))
@@ -76,7 +76,7 @@ struct CodexTrustTests {
         let stand = try await TrustStand()
         let folder = try stand.tab.folder.folder("p")
         try stand.tab.folder.write("not toml", to: "p/.codex/config.toml")
-        let run = try stand.start(in: folder)
+        let run = try await stand.start(in: folder)
         #expect(await run.prints("2. Continue without trust"))
         run.press("1")
         #expect(await run.prints("Codex saved your answer, but can't read the .codex settings of this folder."))
@@ -92,7 +92,7 @@ struct CodexTrustTests {
         let folder = try stand.tab.folder.folder(name)
         let link = stand.tab.folder.url.appending(path: "link")
         try FileManager.default.createSymbolicLink(at: link, withDestinationURL: folder)
-        let run = try stand.start(in: link)
+        let run = try await stand.start(in: link)
         #expect(await run.prints(TrustStand.path(folder)))
         #expect(await run.prints("2. Continue without trust"))
         run.press("1")
@@ -107,7 +107,7 @@ struct CodexTrustTests {
     @Test("A path that would not show as it is gets no question and no trust", arguments: ["a\u{9B}2Jb", "a\u{202E}b"])
     func hiddenPath(name: String) async throws {
         let stand = try await TrustStand()
-        let run = try stand.start(in: stand.tab.folder.folder(name))
+        let run = try await stand.start(in: stand.tab.folder.folder(name))
         _ = try #require(await run.session)
         #expect(run.output.contains("Codex runs without trust here"))
         #expect(!run.output.contains(Self.question) && stand.kept.isEmpty)
@@ -125,7 +125,7 @@ struct CodexTrustTests {
         ] {
             try await TempRepository.git(words, in: main)
         }
-        let first = try stand.start(in: main.deletingLastPathComponent().appending(path: "ws-1"))
+        let first = try await stand.start(in: main.deletingLastPathComponent().appending(path: "ws-1"))
         #expect(await first.prints("2. Continue without trust"))
         first.press("1")
         _ = try #require(await first.session)
@@ -133,7 +133,7 @@ struct CodexTrustTests {
         first.type("/exit")
         _ = await first.ends()
 
-        let second = try stand.start(in: main.deletingLastPathComponent().appending(path: "ws-2"), asks: false)
+        let second = try await stand.start(in: main.deletingLastPathComponent().appending(path: "ws-2"), asks: false)
         _ = try #require(await second.session)
         second.type("trust")
         #expect(await second.prints("Trust: trusted"))
@@ -146,7 +146,7 @@ struct CodexTrustTests {
         let stand = try await TrustStand()
         let project = try stand.tab.folder.folder("several")
         for name in ["ws-1", "ws-2"] {
-            let run = try stand.start(in: stand.tab.folder.folder(name), project: project)
+            let run = try await stand.start(in: stand.tab.folder.folder(name), project: project)
             if name == "ws-1" {
                 #expect(await run.prints("2. Continue without trust"))
                 run.press("1")
@@ -164,7 +164,7 @@ struct CodexTrustTests {
     @Test("A start that may not ask goes on without trust")
     func noQuestion() async throws {
         let stand = try await TrustStand()
-        let run = try stand.start(in: stand.tab.folder.folder("p"), asks: false)
+        let run = try await stand.start(in: stand.tab.folder.folder("p"), asks: false)
         _ = try #require(await run.session)
         run.type("trust")
         #expect(await run.prints("Trust: not asked"))
@@ -176,7 +176,7 @@ struct CodexTrustTests {
     @Test("An answer Codex did not keep leaves the tab without trust, and it says so")
     func unsaved() async throws {
         let stand = try await TrustStand(keepsAnswers: false)
-        let run = try stand.start(in: stand.tab.folder.folder("p"))
+        let run = try await stand.start(in: stand.tab.folder.folder("p"))
         #expect(await run.prints("2. Continue without trust"))
         run.press("1")
         _ = try #require(await run.session)
@@ -190,7 +190,7 @@ struct CodexTrustTests {
     @Test("A tab that ends at the question leaves nothing", arguments: ["Ctrl-C", "closed"])
     func ended(how: String) async throws {
         let stand = try await TrustStand()
-        let run = try stand.start(in: stand.tab.folder.folder("p"))
+        let run = try await stand.start(in: stand.tab.folder.folder("p"))
         #expect(await run.prints("2. Continue without trust"))
         #expect(await eventually { run.questionsAndNilOnceAnswered == [Self.question] })
         if how == "closed" { kill(run.processID, SIGKILL) } else { run.press("\u{3}") }
@@ -205,7 +205,7 @@ struct CodexTrustTests {
     @Test("What Codex tells of the user's settings stays out of the terminal and Drakkar's folder")
     func secrets() async throws {
         let stand = try await TrustStand()
-        let run = try stand.start(in: stand.tab.folder.folder("p"))
+        let run = try await stand.start(in: stand.tab.folder.folder("p"))
         #expect(await run.prints("2. Continue without trust"))
         run.press("1")
         _ = try #require(await run.session)
@@ -239,10 +239,10 @@ private struct TrustStand {
 
     static func path(_ folder: URL) -> String { PathKey.real(folder) }
 
-    func start(in folder: URL, project: URL? = nil, asks: Bool = true) throws -> CodexTabRun {
+    func start(in folder: URL, project: URL? = nil, asks: Bool = true) async throws -> CodexTabRun {
         var environment = ["CODEX_HOME": home.path(percentEncoded: false)]
         environment[WorkspaceEnvironment.groupProject] = project.map(PathKey.plain)
-        return try tab.start(
+        return try await tab.start(
             in: folder,
             asksTrust: asks,
             environment: environment,

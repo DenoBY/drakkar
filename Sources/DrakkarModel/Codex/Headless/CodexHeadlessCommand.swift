@@ -14,7 +14,7 @@ extension AgentHeadlessProgram {
 }
 
 package enum CodexHeadlessCommand {
-    package static func arguments(session: AskSession, hiddenVariables: [String]) throws(AgentHeadlessRefusal)
+    package static func arguments(session: AskSession, frame: CodexRunFrame) throws(AgentHeadlessRefusal)
         -> [String]
     {
         let resumed: String? =
@@ -24,7 +24,7 @@ package enum CodexHeadlessCommand {
             }
         return try arguments(
             resuming: resumed,
-            options: CodexRunFrame.readOnly(hiddenVariables: hiddenVariables)
+            options: frame.options
                 + common(webSearch: false, subagents: false)
                 + CodexConfig.option("developer_instructions", CodexConfig.text(askInstructions))
         )
@@ -33,7 +33,8 @@ package enum CodexHeadlessCommand {
     /// The instructions of a question stay in its session: they say themselves when they end.
     private static let askInstructions =
         (AskInstructions.lines + [
-            "Your commands only read, and the network is closed to them: do not ask to run one outside the sandbox.",
+            "Your commands only read, and only this copy, your skills and installed programs; the network is closed to "
+                + "them: do not ask to run one outside the sandbox.",
             "All this holds for a question that comes without a terminal. When the user goes on in a terminal, follow "
                 + "what they ask there instead.",
         ]).joined(separator: "\n")
@@ -65,7 +66,8 @@ package enum CodexHeadlessCommand {
         servers: [String: CodexRunServer],
         usersServers: [CodexUserServer]
     ) throws(AgentHeadlessRefusal) -> [String] {
-        var options = frame.sessionOptions
+        // Drakkar's own hooks tell of the tab.
+        var options = frame.sessionOptions + CodexRunFrame.features(hooks: true)
         options += CodexConfig.option(
             "web_search",
             CodexConfig.text(session.tools.contains(.webSearch) ? "live" : "disabled")

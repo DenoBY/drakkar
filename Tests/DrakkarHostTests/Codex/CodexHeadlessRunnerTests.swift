@@ -267,6 +267,80 @@ struct CodexHeadlessRunnerTests {
         }
     }
 
+    @Test("A question reads its copy, the repositories of the copy and the user's skills, and writes nothing")
+    func questionReads() async throws {
+        let fixture = try Fixture()
+        for path in ["skills/one", "elsewhere/two", "main/.git/worktrees/api"] { _ = try fixture.temp.folder(path) }
+        _ = try fixture.temp.folder(".agents/skills/shared")
+        _ = try fixture.temp.folder(".codex/skills/own")
+        for (link, target) in ["two": "elsewhere/two", "home": ""] {
+            try FileManager.default.createSymbolicLink(
+                at: fixture.temp.url.appending(path: ".codex/skills/\(link)"),
+                withDestinationURL: fixture.temp.url.appending(path: target)
+            )
+        }
+        try fixture.temp.write("../..\n", to: "main/.git/worktrees/api/commondir")
+        let gitdir = PathKey.plain(fixture.temp.url.appending(path: "main/.git/worktrees/api"))
+        try fixture.temp.write("gitdir: \(gitdir)\n", to: "place/api/.git")
+        _ = try await Self.events(fixture.runner.ask(fixture.question()))
+        let arguments = try fixture.recorded("args")
+        let root = PathKey.real(fixture.temp.url)
+        for path in ["place", "fake", "main/.git", ".codex/skills", "elsewhere/two", ".agents/skills"] {
+            #expect(arguments.contains("\"\(root)/\(path)\"=\"read\""), "\(path)")
+        }
+        #expect(arguments.contains(#"":minimal"="read""#) && !arguments.contains(":root"))
+        #expect(arguments.contains("\"\(root)/.codex/auth.json\"=\"deny\"") && !arguments.contains("\"\(root)\""))
+        #expect(!arguments.contains("=\"write\"") && arguments.contains("network={enabled=false}"))
+    }
+
+    @Test(
+        "A tab gets the frame of a question while Codex keeps it with the session, whoever left it there",
+        arguments: [
+            ([profiled("turn_context", "drakkar")], true),
+            (
+                [
+                    profiled("turn_context", "drakkar"),
+                    #"{"type":"response_item","payload":{"output":"turn_context"}}"#,
+                ], true
+            ),
+            ([profiled("thread_settings_applied", nil), profiled("thread_settings_applied", "drakkar")], true),
+            ([profiled("turn_context", "drakkar"), profiled("thread_settings_applied", nil)], false),
+            ([profiled("turn_context", ":workspace")], false),
+            ([#"{"type":"session_meta","payload":{"cwd":"/x"}}"#], false),
+        ]
+    )
+    func questionInTab(lines: [String], isFramed: Bool) async throws {
+        let fixture = try Fixture()
+        let id = "01a2b15d-0663-7171-9758-3be6cbe5f27d"
+        try fixture.temp.write(
+            lines.joined(separator: "\n") + "\n",
+            to: ".codex/sessions/2026/12/26/rollout-2026-12-26T10-00-00-\(id).jsonl"
+        )
+        let sessions = CodexSessionFiles(
+            codex: { [environment = fixture.environment] _ in
+                CodexProgram(executable: fixture.program, environment: environment)
+            },
+            processes: TestProcesses()
+        )
+        let flow = try fixture.temp.folder("flow")
+        let found = await sessions.question(id, about: fixture.folder, besides: [flow], program: fixture.program)
+        #expect((found != nil) == isFramed)
+        guard let found else { return }
+        let options = found.options.joined(separator: "\n")
+        #expect(found.program == PathKey.real(fixture.program))
+        #expect(options.contains("permissions={drakkar={") && options.contains(#"approval_policy="on-request""#))
+        #expect(options.contains("\"\(PathKey.real(flow))\"=\"read\"") && !options.contains("=\"write\""))
+        #expect(!options.contains("mcp_servers") && !options.contains("features."))
+    }
+
+    private static func profiled(_ kind: String, _ profile: String?) -> String {
+        let active = profile.map { #","active_permission_profile":{"id":"\#($0)"}"# } ?? ""
+        let settings = #""approval_policy":"never"\#(active)"#
+        return kind == "turn_context"
+            ? #"{"type":"turn_context","payload":{\#(settings)}}"#
+            : #"{"type":"event_msg","payload":{"type":"\#(kind)","thread_settings":{\#(settings)}}}"#
+    }
+
     @Test("A project that holds Drakkar's own data starts nothing")
     func projectAroundData() async throws {
         let fixture = try Fixture()
@@ -303,7 +377,7 @@ struct CodexHeadlessRunnerTests {
         config: String?,
         tools: [AgentHeadlessTool],
         reachesNetwork: Bool = false
-    ) async throws -> CodexAutomationFiles {
+    ) async throws -> CodexContinuation {
         let environment = fixture.environment.merging(config.map { ["FAKE_CODEX_CONFIG": $0] } ?? [:]) { $1 }
         let sessions = CodexSessionFiles(
             codex: { [program = fixture.program] _ in CodexProgram(executable: program, environment: environment) },

@@ -22,6 +22,11 @@ enum ProgramReads {
     }
 
     static func gitFolders(ofProject project: String) -> [String] {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: project)) ?? []
+        return ([project] + names.map { PathText.appending($0, to: project) }).flatMap(gitFolders(ofRepository:))
+    }
+
+    private static func gitFolders(ofRepository project: String) -> [String] {
         let file = URL(filePath: PathText.appending(".git", to: project), directoryHint: .notDirectory)
         guard let text = try? String(contentsOf: file, encoding: .utf8), let written = GitParser.gitdir(text) else {
             return []

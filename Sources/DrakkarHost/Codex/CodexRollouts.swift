@@ -9,6 +9,7 @@ import DrakkarModel
 extension CodexFolders {
     private static let firstLineLimit = 1 << 20
     private static let pieceBytes = 1 << 16
+    private static let lineKindLimit = 200
 
     /// Codex names the file of a conversation `sessions/<year>/<month>/<day>/rollout-<time>-<id>.jsonl`.
     func rollout(ofSession id: String) -> URL? { Self.newest("-\(id).jsonl", in: sessions, depth: 3) }
@@ -27,6 +28,28 @@ extension CodexFolders {
             return (try? JSONDecoder().decode(JSONValue.self, from: line))?["payload"]?["cwd"]?.stringValue
         }
         return nil
+    }
+
+    func lastPermissionProfile(ofSession id: String) -> String? {
+        guard let file = rollout(ofSession: id),
+            var rest = try? Data(contentsOf: file, options: .mappedIfSafe)[...]
+        else { return nil }
+        while !rest.isEmpty {
+            let start = rest.lastIndex(of: UInt8(ascii: "\n")).map { $0 + 1 } ?? rest.startIndex
+            if let settings = Self.settings(in: rest[start...]) {
+                return settings["active_permission_profile"]?["id"]?.stringValue
+            }
+            rest = rest[..<start].dropLast()
+        }
+        return nil
+    }
+
+    private static func settings(in line: Data) -> JSONValue? {
+        let beginning = line.prefix(lineKindLimit).lossyUTF8
+        guard beginning.contains(#""turn_context""#) || beginning.contains(#""thread_settings_applied""#),
+            let item = try? JSONDecoder().decode(JSONValue.self, from: line)
+        else { return nil }
+        return item["type"]?.stringValue == "turn_context" ? item["payload"] : item["payload"]?["thread_settings"]
     }
 
     private static func newest(_ suffix: String, in folder: URL, depth: Int) -> URL? {

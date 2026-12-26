@@ -73,13 +73,14 @@ package struct CodexHeadlessRunner: AgentHeadlessRunning, AgentAskRunning {
             purpose: "questions about code",
             stop: request.stop
         )
+        let codex = CodexInstallation(program: program)
         let (copy, files) = try HeadlessAgentRuns.place(of: request)
         defer { try? FileManager.default.removeItem(atPath: files) }
         var process = ProcessRequest(
-            executable: program,
+            executable: codex.program,
             arguments: try CodexHeadlessCommand.arguments(
                 session: request.session,
-                hiddenVariables: Self.hiddenVariables(reachesNetwork: false)
+                frame: CodexRunFrame.question(about: copy, by: codex, environment: variables)
             ),
             currentDirectory: URL(filePath: copy, directoryHint: .isDirectory),
             environment: variables,
@@ -173,8 +174,11 @@ package struct CodexHeadlessRunner: AgentHeadlessRunning, AgentAskRunning {
         PathKey.real(folders(of: variables).signIn)
     }
 
-    private static func folders(of variables: [String: String]) -> CodexFolders {
-        let home = variables["HOME"] ?? PathKey.plain(FileManager.default.homeDirectoryForCurrentUser)
-        return CodexFolders(environment: variables, home: home)
+    static func folders(of variables: [String: String]) -> CodexFolders {
+        CodexFolders(environment: variables, home: home(of: variables))
+    }
+
+    static func home(of variables: [String: String]) -> String {
+        variables["HOME"] ?? PathKey.plain(FileManager.default.homeDirectoryForCurrentUser)
     }
 }

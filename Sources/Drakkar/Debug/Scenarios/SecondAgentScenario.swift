@@ -20,6 +20,7 @@ enum SecondAgentScenario {
             "Sources/DrakkarUI/Ask/",
             "Sources/DrakkarModel/Codex/Headless/",
             "Sources/DrakkarHost/Codex/Headless/",
+            "Sources/DrakkarHost/Codex/CodexRollouts.swift",
             "Sources/DrakkarHost/Agents/Headless/",
             "Sources/DrakkarState/Scratch/",
             "Sources/DrakkarUI/Scratch/ScratchTabStrip.swift",
@@ -28,7 +29,8 @@ enum SecondAgentScenario {
         ),
         summary:
             "Ask offers Claude and Codex until the first question; Codex answers, a follow-up resumes its own session and "
-            + "Open in terminal goes on with it; the list of conversations marks whose each is; Scratch opens Codex "
+            + "Open in terminal goes on with it in the same frame; the list of conversations marks whose each is; Scratch "
+            + "opens Codex "
             + "from +, in the permission mode Settings give it, with text typed and not sent; the next launch goes "
             + "on with its session",
         launches: 2,
@@ -94,6 +96,13 @@ enum SecondAgentScenario {
             try s.check(marked, "Codex's mark in the row", got: "none")
         }
         await s.shot("ask-list", of: window)
+        try await s.prepare("Codex keeps the frame of the question with its session, as the real one") {
+            let folder = s.root.url.appending(path: "home/.codex/sessions/2026/12/26", directoryHint: .isDirectory)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let settings = #"{"type":"turn_context","payload":{"active_permission_profile":{"id":"drakkar"}}}"#
+            let file = folder.appending(path: "rollout-2026-12-26T10-00-00-\(first.sessionID).jsonl")
+            try Data((settings + "\n").utf8).write(to: file)
+        }
         try await s.step("Click Open in terminal", within: .seconds(30)) {
             try s.user.press(try s.ui.menuItem("Open in terminal", in: window))
         } expect: {
@@ -103,6 +112,20 @@ enum SecondAgentScenario {
             try s.check(screen.contains(first.sessionID), "the same session in its window", got: s.tail(screen))
         }
         await s.shot("ask-in-terminal", of: window)
+        let records = LaunchEnvironment.scenarioFolder(root: s.root.url).url
+            .appending(path: "codex/tabs", directoryHint: .isDirectory)
+        try await s.step("Look at its server's options: the frame of the question, and leave to ask") {
+        } expect: {
+            let names =
+                (try? FileManager.default.contentsOfDirectory(atPath: records.path(percentEncoded: false))) ?? []
+            let file = try s.found(names.first { $0.hasSuffix(".options") }, "its options", got: "\(names)")
+            let options = try String(contentsOf: records.appending(path: file), encoding: .utf8)
+            for word in [
+                "permissions={drakkar={", "\"\(PathKey.real(copy))\"=\"read\"", #"approval_policy="on-request""#,
+                "network={enabled=false}",
+            ] { try s.check(options.contains(word), word, got: options) }
+            try s.check(!options.contains(#"="write""#), "nothing to write", got: options)
+        }
     }
 
     private static func agentButton(_ name: String, in window: NSWindow, s: ScenarioContext) throws -> ChromeButton {

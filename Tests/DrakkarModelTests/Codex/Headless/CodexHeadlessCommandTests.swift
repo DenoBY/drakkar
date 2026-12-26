@@ -25,11 +25,22 @@ struct CodexHeadlessCommandTests {
 
     @Test("The frame: nothing of the user's config or rules, writing and the network closed, no question to ask")
     func frame() {
-        let options = CodexRunFrame(hidden: ["/home/.codex/auth.json"], hiddenVariables: ["B", "A"]).options
+        let options = CodexRunFrame(
+            readable: ["/data", "/copy"],
+            writable: ["/data"],
+            hidden: ["/home/.codex/auth.json"],
+            hiddenVariables: ["B", "A"]
+        ).options
+        #if canImport(Darwin)
+            let shared = #","/private/tmp"="deny","/private/var/tmp"="deny""#
+        #else
+            let shared = ""
+        #endif
         #expect(options.contains("--ignore-user-config") && options.contains("--ignore-rules"))
         #expect(
             options.contains(
-                #"permissions={drakkar={filesystem={":minimal"="read","/home/.codex/auth.json"="deny"},network={enabled=false}}}"#
+                #"permissions={drakkar={filesystem={":minimal"="read","/data"="write","/copy"="read","#
+                    + #""/home/.codex/auth.json"="deny"\#(shared)},network={enabled=false}}}"#
             )
         )
         #expect(options.contains(#"default_permissions="drakkar""#))
@@ -42,21 +53,20 @@ struct CodexHeadlessCommandTests {
 
     @Test("A question names the whole frame again when it goes on, in the place of a new session's")
     func question() throws {
-        let new = try CodexHeadlessCommand.arguments(session: .new("any"), hiddenVariables: ["HTTPS_PROXY"])
-        let resumed = try CodexHeadlessCommand.arguments(
-            session: .resume(Self.session),
-            hiddenVariables: ["HTTPS_PROXY"]
-        )
+        let frame = CodexRunFrame(readable: ["/copy"], hiddenVariables: ["HTTPS_PROXY"])
+        let new = try CodexHeadlessCommand.arguments(session: .new("any"), frame: frame)
+        let resumed = try CodexHeadlessCommand.arguments(session: .resume(Self.session), frame: frame)
         #expect(new.first == "exec" && new.last == "-" && !new.contains("any"))
         #expect(resumed == ["exec", "resume"] + new.dropFirst().dropLast() + [Self.session, "-"])
         #expect(new.contains("--json") && new.contains("agents.enabled=false"))
         #expect(new.firstIndex(of: "--web-search").map { new[$0 + 1] } == "disabled")
         for option in [
-            "--ignore-user-config", "--ignore-rules", #"sandbox_mode="read-only""#, #"approval_policy="on-request""#,
+            "--ignore-user-config", "--ignore-rules", #"default_permissions="drakkar""#, #"approval_policy="never""#,
             "features.hooks=false", #"shell_environment_policy={exclude=["HTTPS_PROXY"]}"#,
         ] {
             #expect(new.contains(option), "\(option)")
         }
+        #expect(!new.contains { $0.contains("sandbox_mode") || $0.contains("=\"write\"") })
         let told = try #require(new.first { $0.hasPrefix("developer_instructions=") })
         #expect(told.contains("You cannot edit files"))
     }
@@ -64,7 +74,7 @@ struct CodexHeadlessCommandTests {
     @Test("A session or a model that could read as an option is refused", arguments: ["--help", "-c", ""])
     func optionLike(value: String) {
         #expect(throws: AgentHeadlessRefusal.self) {
-            try CodexHeadlessCommand.arguments(session: .resume(value), hiddenVariables: [])
+            try CodexHeadlessCommand.arguments(session: .resume(value), frame: CodexRunFrame())
         }
         #expect(throws: AgentHeadlessRefusal.self) {
             try CodexHeadlessCommand.arguments(
@@ -91,7 +101,7 @@ struct CodexHeadlessCommandTests {
         #expect(words.contains("agents.enabled=true") && words.contains("project_doc_max_bytes=0"))
         #expect(words.firstIndex(of: "--web-search").map { words[$0 + 1] } == "live")
         #expect(words.firstIndex(of: "--model").map { words[$0 + 1] } == "gpt-6-luna")
-        #expect(words.contains { $0.contains(#""/a/data"="write"},network={enabled=true}"#) })
+        #expect(words.contains { $0.contains(#""/a/data"="write""#) && $0.contains("network={enabled=true}") })
         #expect(words.contains(#"developer_instructions="skills""#))
         let named = try #require(words.first { $0.hasPrefix("mcp_servers.primrose_logs=") })
         #expect(named.contains(#"url="https://logs/mcp",env_http_headers={"Authorization"="DRAKKAR_MCP_0_0"}"#))
@@ -108,3 +118,20 @@ struct CodexHeadlessCommandTests {
         }
     }
 }
+
+#if canImport(Darwin)
+    @Suite("Shared temporary folders of a Codex run")
+    struct CodexSharedTemporaryTests {
+        @Test("They are closed, except one that is itself what the run reads or writes")
+        func closed() {
+            let inside = CodexRunFrame(readable: ["/private/tmp/project"], writable: ["/private/tmp/run"]).options
+            #expect(
+                inside.contains {
+                    $0.contains(#""/private/tmp/project"="read""#) && $0.contains(#""/private/tmp"="deny""#)
+                }
+            )
+            let itself = CodexRunFrame(readable: ["/private/tmp"]).options
+            #expect(!itself.contains { $0.contains(#""/private/tmp"="deny""#) })
+        }
+    }
+#endif

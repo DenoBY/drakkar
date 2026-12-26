@@ -186,7 +186,7 @@ package protocol AgentLauncher: Sendable {
         program: URL,
         agentID: String,
         in place: AgentLaunchPlace
-    ) throws(AgentLaunchError) -> AgentLaunch
+    ) async throws(AgentLaunchError) -> AgentLaunch
 }
 
 /// Where an agent starts in a pane and what it may read besides.

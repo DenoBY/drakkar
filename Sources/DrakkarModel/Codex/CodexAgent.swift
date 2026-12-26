@@ -116,13 +116,13 @@ package struct CodexAgent: AgentDefinition {
     package func command(for request: AgentCommandRequest) throws(AgentLaunchError) -> AgentCommand {
         guard let files = request.files.read(as: CodexLaunchFiles.self) else { throw .filesMissing }
         let server: [String]
-        var automation: [String: String] = [:]
+        var environment: [String: String] = [:]
         switch request.profile {
-        case .regular: server = []
+        case .regular: (server, environment) = (files.question?.options ?? [], files.question?.environment ?? [:])
         case .clean(let mode): server = CodexPermissionMode(mode).serverOptions
         case .automationSession(_, let own, _):
-            guard let files = own.read(as: CodexAutomationFiles.self) else { throw .filesMissing }
-            (server, automation) = (files.options, files.environment)
+            guard let files = own.read(as: CodexContinuation.self) else { throw .filesMissing }
+            (server, environment) = (files.options, files.environment)
         }
         let prompt = request.session.prompt.map { ["--", $0] } ?? []
         let socket = files.sockets.path(forPane: request.agentID)
@@ -130,7 +130,7 @@ package struct CodexAgent: AgentDefinition {
         return AgentCommand(
             arguments: [socket, flow ?? "", Self.skills(for: request, flow: flow) ?? ""] + server + ["--"]
                 + Self.words(of: request.session) + prompt,
-            environment: automation.merging([
+            environment: environment.merging([
                 DrakkarEnvironment.agentID: request.agentID,
                 DrakkarEnvironment.token: request.token,
                 DrakkarEnvironment.hookURL: request.hookURL,
