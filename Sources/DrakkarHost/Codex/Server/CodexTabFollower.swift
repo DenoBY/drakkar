@@ -13,6 +13,7 @@ import DrakkarProtocol
 enum CodexRequest: Hashable, Sendable {
     case initialize
     case skills([String])
+    case knownSkills(folder: String)
     case rights(CodexTabRights, thread: String)
     case hooks
     case loadedThreads
@@ -23,6 +24,7 @@ enum CodexRequest: Hashable, Sendable {
         switch self {
         case .initialize: "initialize"
         case .skills: "skills/extraRoots/set"
+        case .knownSkills: "skills/list"
         case .rights: "thread/settings/update"
         case .hooks: "hooks/list"
         case .loadedThreads: "thread/loaded/list"
@@ -39,6 +41,7 @@ enum CodexRequest: Hashable, Sendable {
                 "capabilities": ["experimentalApi": true],
             ]
         case .skills(let roots): ["extraRoots": .array(roots.map(JSONValue.string))]
+        case .knownSkills(let folder): ["cwds": [.string(folder)]]
         case .rights(let rights, let thread): rights.settings(ofThread: thread)
         case .hooks: ["cwds": ["/"]]
         case .loadedThreads, .limits: [:]
@@ -60,7 +63,9 @@ struct CodexTabFollower {
 
     struct Tab: Sendable {
         var processID: Int32
-        var skills: [String] = []
+        var flowSkills: [String] = []
+        var folder = ""
+        var projectSkills: CodexProjectSkills?
         /// How many hooks Codex was given, Drakkar's among them.
         var hooks = 0
         /// The options of its server besides Drakkar's.
@@ -70,17 +75,24 @@ struct CodexTabFollower {
 
     private let pane: String
     private let told: CodexTold
+    private let context: (URL) -> CodexContext
     private var tab = Tab(processID: 0)
     private var session: Thread?
     private var rights: CodexTabRights?
     private var usage = AgentUsage()
+    private var sessionFile: URL?
     private var waitingSubagents: Set<String> = []
     /// The turn failed, and whether at a usage limit is being asked.
     private var isFailing = false
 
-    init(pane: String, told: CodexTold) {
+    init(
+        pane: String,
+        told: CodexTold,
+        context: @escaping (URL) -> CodexContext = CodexFolders.context
+    ) {
         self.pane = pane
         self.told = told
+        self.context = context
     }
 
     mutating func connect(to tab: Tab) -> [Step] {
@@ -88,7 +100,8 @@ struct CodexTabFollower {
         let isFirst = self.tab.processID == 0
         self.tab = tab
         if session == nil { rights = CodexTabRights(options: tab.options) }
-        var setup: [CodexRequest] = tab.skills.isEmpty ? [] : [.skills(tab.skills)]
+        var setup: [CodexRequest] = tab.flowSkills.isEmpty ? [] : [.skills(tab.flowSkills)]
+        if tab.projectSkills != nil { setup.append(.knownSkills(folder: tab.folder)) }
         if let rights, let session { setup.append(.rights(rights, thread: session.id)) }
         let refusals = isFirst ? [Step.tell(.notice(.flowRefusals(agentID: pane, tab.refusals)))] : []
         return refusals + (setup + [.hooks, .loadedThreads, .limits]).map(Step.ask)
@@ -119,6 +132,8 @@ struct CodexTabFollower {
         switch request {
         case .initialize, .skills:
             return []
+        case .knownSkills:
+            return give(tab.projectSkills, besides: answer)
         case .rights:
             if answer != nil { rights = nil }
             return []
@@ -140,6 +155,7 @@ struct CodexTabFollower {
         if thread.id == session?.id {
             session = thread
             noteModel(of: thread)
+            noteContext()
             return tellUsage()
         }
         // A conversation the window went back to is older than the one it left, and works.
@@ -153,11 +169,23 @@ struct CodexTabFollower {
         session = thread
         waitingSubagents = []
         isFailing = false
+        sessionFile = nil
         noteModel(of: thread)
+        noteContext()
         let isFirst = reason == .startup
         let own = isFirst ? rights.map { [Step.ask(.rights($0, thread: thread.id))] } ?? [] : []
         if !isFirst { rights = nil }
         return own + [event(.sessionStarted(reason: reason, title: nil), at: now)].compactMap(\.self) + tellUsage()
+    }
+
+    private func give(_ skills: CodexProjectSkills?, besides answer: JSONValue?) -> [Step] {
+        let known = (answer?["data"]?.arrayValue ?? []).flatMap { $0["skills"]?.arrayValue ?? [] }.compactMap { skill in
+            skill["name"]?.stringValue.flatMap { name in
+                skill["path"]?.stringValue.map { CodexProjectSkills.KnownToCodex(name: name, file: $0) }
+            }
+        }
+        guard answer != nil, let roots = skills?.roots(besides: known), !roots.isEmpty else { return [] }
+        return [.ask(.skills(tab.flowSkills + roots))]
     }
 
     // MARK: - Status
@@ -229,12 +257,25 @@ struct CodexTabFollower {
         return trusted.count >= max(CodexServerOptions.events.count, tab.hooks)
     }
 
-    // MARK: - Model and limits
+    // MARK: - Model, context and limits
 
     private mutating func noteModel(of thread: Thread) {
         usage.sessionID = thread.id
         usage.model = thread.model ?? told.model(ofSession: thread.id)
         usage.effort = thread.effort
+        sessionFile = thread.file ?? sessionFile
+    }
+
+    mutating func takeToldContext() -> [Step] {
+        guard let session, let tokens = told.contextTokens(ofSession: session.id) else { return [] }
+        noteContext(taking: tokens)
+        return tellUsage()
+    }
+
+    private mutating func noteContext(taking tokens: Int? = nil) {
+        var written = sessionFile.map(context) ?? CodexContext()
+        written.usedTokens = tokens ?? written.usedTokens
+        usage.context = written.usage
     }
 
     private mutating func takeLimits(_ limits: JSONValue?) {
@@ -313,6 +354,7 @@ extension CodexTabFollower {
         var model: String?
         var effort: String?
         var status: Status
+        var file: URL?
 
         init?(_ value: JSONValue?) {
             guard let value, let id = value["id"]?.stringValue, UUID(uuidString: id) != nil else { return nil }
@@ -322,6 +364,7 @@ extension CodexTabFollower {
             model = value["model"]?.stringValue
             effort = value["reasoningEffort"]?.stringValue
             status = Status(value["status"]) ?? .other
+            file = value["path"]?.stringValue.map { URL(filePath: $0, directoryHint: .notDirectory) }
         }
     }
 }

@@ -39,6 +39,31 @@ struct CodexTrustTests {
         _ = await again.ends()
     }
 
+    @Test(
+        "A project's skill that sets up servers comes only with trust",
+        arguments: [("1", ".claude/skills\r\n"), ("2", ".claude/skills/plan\r\n")]
+    )
+    func skills(key: String, given: String) async throws {
+        let stand = try await TrustStand()
+        let folder = try stand.tab.folder.folder("p")
+        try stand.tab.folder.write("Plans.", to: "p/.claude/skills/plan/SKILL.md")
+        try stand.tab.folder.write("Tidies.", to: "p/.claude/skills/tidy/SKILL.md")
+        try stand.tab.folder.write("dependencies:\n  tools: []\n", to: "p/.claude/skills/tidy/agents/openai.yaml")
+        let run = try await stand.start(in: folder)
+        #expect(await run.prints("2. Continue without trust"))
+        run.press(key)
+        _ = try #require(await run.session)
+        #expect(
+            await eventually {
+                run.type("skills")
+                return run.output.contains(given)
+            }
+        )
+        #expect(!run.output.contains(".claude/skills/tidy"))
+        run.type("/exit")
+        _ = await run.ends()
+    }
+
     @Test("The arrows move the choice, and what was typed before the question does not answer it")
     func arrows() async throws {
         let stand = try await TrustStand()

@@ -49,25 +49,43 @@ extension CodexFolders {
     }
 
     private static func lastSettings(ofSession id: String, in file: URL) -> JSONValue? {
-        guard var rest = try? Data(contentsOf: file, options: .mappedIfSafe)[...]
-        else { return nil }
         var lastTurn: JSONValue?
+        var settings: JSONValue?
+        readBackwards(file, kinds: ["turn_context", "thread_settings_applied"]) { item in
+            guard let payload = item["payload"] else { return true }
+            // As Codex picks them: a running turn may write down permissions already changed.
+            if payload["thread_id"]?.stringValue == id {
+                settings = payload["thread_settings"]
+                return false
+            }
+            if lastTurn == nil, item["type"]?.stringValue == "turn_context" { lastTurn = payload }
+            return true
+        }
+        return settings ?? lastTurn
+    }
+
+    static func context(in file: URL) -> CodexContext {
+        var context = CodexContext()
+        readBackwards(file, kinds: ["token_count", "task_started"]) { item in
+            context.fillGaps(from: item)
+            return context.usedTokens == nil || context.windowSize == nil
+        }
+        return context
+    }
+
+    private static func readBackwards(_ file: URL, kinds: [String], whileTrue take: (JSONValue) -> Bool) {
+        guard var rest = try? Data(contentsOf: file, options: .mappedIfSafe)[...] else { return }
+        let names = kinds.map { "\"\($0)\"" }
         while !rest.isEmpty {
             let start = rest.lastIndex(of: UInt8(ascii: "\n")).map { $0 + 1 } ?? rest.startIndex
-            if let item = settingsItem(in: rest[start...]), let payload = item["payload"] {
-                // As Codex picks them: a running turn may write down permissions already changed.
-                if payload["thread_id"]?.stringValue == id { return payload["thread_settings"] }
-                if lastTurn == nil, item["type"]?.stringValue == "turn_context" { lastTurn = payload }
+            let line = rest[start...]
+            let beginning = line.prefix(lineKindLimit).lossyUTF8
+            if names.contains(where: beginning.contains),
+                let item = try? JSONDecoder().decode(JSONValue.self, from: line), !take(item)
+            {
+                return
             }
             rest = rest[..<start].dropLast()
         }
-        return lastTurn
-    }
-
-    private static func settingsItem(in line: Data) -> JSONValue? {
-        let beginning = line.prefix(lineKindLimit).lossyUTF8
-        guard beginning.contains(#""turn_context""#) || beginning.contains(#""thread_settings_applied""#)
-        else { return nil }
-        return try? JSONDecoder().decode(JSONValue.self, from: line)
     }
 }

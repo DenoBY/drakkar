@@ -221,6 +221,52 @@ struct CodexTabFollowerTests {
         #expect(tab.notify("thread/status/changed", idle).presences.map(\.status) == [.idle])
     }
 
+    @Test("The context is what the session's file tells, then each request's own as its hook tells it")
+    func context() throws {
+        var tab = Tab(showing: Self.session, context: CodexContext(windowSize: 258_400))
+        #expect(tab.takeTold().usages.isEmpty)
+        try tab.hook(Self.request(tokens: 60_000))
+        let told = tab.takeTold().usages.last
+        #expect(told?.context == AgentUsage.Context(usedTokens: 60_000, windowSize: 258_400, percent: 19))
+        #expect(told?.model == "gpt-6-luna")
+
+        tab.files.context = CodexContext(usedTokens: 20_000, windowSize: 258_400)
+        let compacted = tab.answer(to: .thread(Self.session), Self.started(Self.session)).usages.last
+        #expect(compacted?.context?.usedTokens == 20_000)
+    }
+
+    @Test("A new conversation takes no context of the one before it")
+    func contextOfNew() throws {
+        var tab = Tab(showing: Self.session, context: CodexContext(windowSize: 258_400))
+        try tab.hook(Self.request(tokens: 60_000))
+        #expect(tab.takeTold().usages.last?.context != nil)
+        tab.files.context = CodexContext()
+        let news = tab.notify("thread/started", Self.started(Self.other))
+        #expect(news.usages.last?.sessionID == Self.other && news.usages.last?.context == nil)
+        #expect(tab.takeTold().usages.isEmpty)
+    }
+
+    private static func request(tokens: Int) -> String {
+        CodexHookSamples.modelRequestCompleted
+            .replacing(#""total_tokens": 2"#, with: #""total_tokens": \#(tokens)"#)
+    }
+
+    @Test("The project's skills follow the flow's once Codex told which it has, and one of a flow's name stays out")
+    func projectSkills() {
+        var tab = Tab()
+        let skills = ["tidy", "plan"].map {
+            CodexProjectSkills.Skill(folder: "/shop/.claude/skills/\($0)", text: "", otherFiles: [])
+        }
+        let project = CodexProjectSkills(folder: "/shop/.claude/skills", isTrusted: true, skills: skills)
+        let asked = tab.connect(
+            CodexTabFollower.Tab(processID: 42, flowSkills: ["/flow/skills"], folder: "/shop", projectSkills: project)
+        ).asked
+        #expect(asked.prefix(2) == [.skills(["/flow/skills"]), .knownSkills(folder: "/shop")])
+        let known = #"{"data":[{"cwd":"/shop","skills":[{"name":"plan","path":"/flow/skills/plan/SKILL.md"}]}]}"#
+        let given = tab.answer(to: .knownSkills(folder: "/shop"), known).asked
+        #expect(given == [.skills(["/flow/skills", "/shop/.claude/skills/tidy"])])
+    }
+
     // MARK: - Messages
 
     private static func thread(
@@ -231,7 +277,7 @@ struct CodexTabFollowerTests {
     ) -> String {
         #"""
         {"id":"\#(id)","sessionId":"\#(id)","forkedFromId":null,"parentThreadId":null,"ephemeral":\#(ephemeral),
-        "model":"gpt-6-luna","reasoningEffort":"low","createdAt":\#(createdAt),"status":\#(status)}
+        "path":"/codex/rollout.jsonl","model":"gpt-6-luna","reasoningEffort":"low","createdAt":\#(createdAt),"status":\#(status)}
         """#
     }
 
@@ -248,19 +294,29 @@ struct CodexTabFollowerTests {
         status(id, #"{"type":"active","activeFlags":["waitingOnApproval"]}"#)
     }
 
+    private final class Files {
+        var context: CodexContext
+        init(_ context: CodexContext) { self.context = context }
+    }
+
     private struct Tab {
+        let files: Files
         private let told = CodexTold()
         private var follower: CodexTabFollower
         private let now = Date(timeIntervalSince1970: 1_798_243_600)
 
-        init(showing session: String? = nil) {
-            follower = CodexTabFollower(pane: "pane-1", told: told)
+        init(showing session: String? = nil, context: CodexContext = CodexContext()) {
+            let files = Files(context)
+            self.files = files
+            follower = CodexTabFollower(pane: "pane-1", told: told) { _ in files.context }
             if let session { _ = notify("thread/started", CodexTabFollowerTests.started(session)) }
         }
 
         func hook(_ sample: String) throws {
             told.note(try CodexHookEvent(json: Data(sample.utf8), agentID: "pane-1"))
         }
+
+        mutating func takeTold() -> [CodexTabFollower.Step] { follower.takeToldContext() }
 
         mutating func connect(_ tab: CodexTabFollower.Tab) -> [CodexTabFollower.Step] { follower.connect(to: tab) }
 

@@ -133,7 +133,7 @@
     package struct FakeFlowDialect: FlowDialect {
         package init() {}
 
-        package var rulesLimit: Int { 300 }
+        package var rulesLimit: Int? { 300 }
         package var reservedNames: [String] { [] }
         package func hookFolder(_ name: String) -> String { "fake/\(name)" }
         package func files(of flow: Flow, log: DrakkarLog?) -> [String: FlowPluginFile] { [:] }

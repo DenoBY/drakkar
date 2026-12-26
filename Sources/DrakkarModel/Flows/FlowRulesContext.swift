@@ -23,9 +23,9 @@ package struct FlowRulesContext: Sendable, Hashable {
     /// - Parameters:
     ///   - flow: The project's flow.
     ///   - agent: The agent whose session starts.
-    ///   - limit: The longest text the agent takes (`FlowDialect.rulesLimit`); rules past it are cut
+    ///   - limit: The longest text the agent takes (`FlowDialect.rulesLimit`), `nil` for any; rules past it are cut
     ///     at a line break with a note saying so.
-    package init?(flow: Flow, agent: AgentKind, limit: Int) {
+    package init?(flow: Flow, agent: AgentKind, limit: Int?) {
         let lines = flow.working(for: agent)
         guard !lines.isEmpty else { return nil }
         let rules: [String] = lines.compactMap { line in
@@ -43,7 +43,7 @@ package struct FlowRulesContext: Sendable, Hashable {
         }
         let header = "Rules of the Drakkar flow \"\(flow.name)\" for this project; follow them."
         let full = ([header] + rules).joined(separator: "\n\n")
-        guard full.count + ending.count > limit else {
+        guard let limit, full.count + ending.count > limit else {
             text = full + ending
             omitted = 0
             return

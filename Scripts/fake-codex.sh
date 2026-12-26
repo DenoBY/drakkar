@@ -59,6 +59,8 @@
 #   `Edit refused: <reason>`;
 # - `child <command>` is `run` in a subagent: the child's thread waits for the approval and every client gets the
 #   request; `y` prints `Child ran <command>.`;
+# - `compact` prints `Compacted.`: the context is 20 000 tokens again, which only the session's file tells; an answer adds
+#   30 000;
 # - `fail` prints `Failed.`: the model request failed and the thread is in systemError;
 # - `limit` does the same for a used up limit, which account/rateLimits/read then reports.
 # A command a hook refuses prints `Command refused: <reason>`. While `work`, `run` or `child` waits, a line holding

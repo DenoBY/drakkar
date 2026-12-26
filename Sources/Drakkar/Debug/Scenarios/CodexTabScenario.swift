@@ -22,8 +22,8 @@ enum CodexTabScenario {
             "Scripts/fake-codex.py",
         ),
         summary:
-            "+ opens Codex, whose session is known before its first prompt; a command it asks for shows needs you and "
-            + "what for, y sets it to work and done; Esc leaves it idle, a failed turn shows its error; its server "
+            "+ opens Codex, whose session is known before its first prompt and which gets the project's skills; a command it asks for shows needs you and "
+            + "what for, y sets it to work and done, and the context it took shows below; Esc leaves it idle, a failed turn shows its error; its server "
             + "dies: the tab ends over Restart, which goes on with the session; a Claude tab in the same folder keeps "
             + "its own status; the next launch resumes Codex's session",
         launches: 2,
@@ -37,7 +37,12 @@ enum CodexTabScenario {
     }
 
     private static func firstLaunch(_ s: ScenarioContext) async throws {
-        let repo = try await s.prepare("Make shop") { try await s.disk.makeGitRepository("shop") }
+        let repo = try await s.prepare("Make shop with a skill of its own") {
+            let repo = try await s.disk.makeGitRepository("shop")
+            let skill = "---\nname: tidy\ndescription: Tidies the shop.\n---\n"
+            try s.disk.write(skill, to: ".claude/skills/tidy/SKILL.md", in: repo)
+            return repo
+        }
         let window = try await s.openProject(repo)
         let project = try s.ui.project(at: repo)
         let codex = try await open(.codex, banner: "Fake codex", in: project, window: window, s: s)
@@ -50,6 +55,11 @@ enum CodexTabScenario {
         }
         await s.shot("codex-opened", of: window)
 
+        try await s.step("Ask the server which folders of skills it was given") {
+            s.user.type("skills\n", in: window)
+        } expect: {
+            try requireScreen(".claude/skills", of: codex, s: s)
+        }
         try await asks(codex, window: window, s: s)
         try await interruptedAndFailed(codex, window: window, s: s)
         try await besideClaude(codex, window: window, project: project, s: s)
@@ -93,7 +103,9 @@ enum CodexTabScenario {
         } expect: {
             try requireScreen(note, of: codex, s: s)
             try requireStatus(.done, of: codex, s: s)
+            _ = try s.ui.label("gpt-6-luna · low · 19% of 258K", in: window)
         }
+        await s.shot("codex-context", of: window)
     }
 
     private static func interruptedAndFailed(_ codex: PaneModel, window: NSWindow, s: ScenarioContext) async throws {
@@ -184,6 +196,7 @@ enum CodexTabScenario {
             try requireScreen("Fake codex", of: codex, s: s)
             try requireStatus(.idle, of: codex, s: s)
             try ScenarioCheckFailure.requireEqual(codex.sessionID, session, "its session")
+            _ = try s.ui.label("gpt-6-luna · low · 32% of 258K", in: window)
         }
         try await s.step("Write to it") {
             s.user.type("hello again\n", in: window)

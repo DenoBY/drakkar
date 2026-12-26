@@ -122,6 +122,11 @@ struct CodexTabTests {
         #expect(!words.contains("sandbox_mode"))
         #expect(words.contains("features.default_mode_request_user_input=true"))
         #expect(words.contains("suppress_unstable_features_warning=true"))
+        #expect(words.contains("project_doc_max_bytes=262144"))
+        for event in ["SessionStart", "UserPromptSubmit", "SubagentStart"] {
+            let hook = words.split(separator: "\n").first { $0.hasPrefix("hooks.\(event)=") }
+            #expect(hook?.contains("additionalContextLimit=0") == true)
+        }
         run.type("env DRAKKAR_PLANS")
         #expect(await run.prints("DRAKKAR_PLANS="))
         let plans = try #require(run.output.split(separator: "DRAKKAR_PLANS=").last?.split(separator: "\n").first)
@@ -132,6 +137,40 @@ struct CodexTabTests {
         #expect(await run.prints("HTTPS_PROXY=http://me:pw@proxy.example:8080"))
         run.type("skills")
         #expect(await run.prints(skills.path(percentEncoded: false).trimmingCharacters(in: ["/"])))
+        run.type("/exit")
+        _ = await run.ends()
+    }
+
+    @Test("The user's own limit of a project's instructions stays")
+    func usersDocumentLimit() async throws {
+        let tab = try await CodexTabStand()
+        let home = try tab.folder.folder("home")
+        try tab.folder.write("project_doc_max_bytes = 40000\n", to: "home/config.toml")
+        let run = try await tab.start(environment: ["CODEX_HOME": home.path(percentEncoded: false)])
+        _ = try #require(await run.session)
+        run.type("args \(tab.folder.url.path(percentEncoded: false))args")
+        #expect(await run.prints("Arguments written."))
+        let words = try String(contentsOf: tab.folder.url.appending(path: "args"), encoding: .utf8)
+        #expect(!words.contains("project_doc_max_bytes"))
+        run.type("/exit")
+        _ = await run.ends()
+    }
+
+    @Test("The tab tells the context of each turn, less after a compaction, and none in a new conversation")
+    func context() async throws {
+        let tab = try await CodexTabStand()
+        let home = try tab.folder.folder("home")
+        let run = try await tab.start(environment: ["CODEX_HOME": home.path(percentEncoded: false)])
+        _ = try #require(await run.session)
+        let told = { run.news.compactMap { if case .notice(.usage(_, _, let usage)) = $0 { usage } else { nil } }.last }
+        run.type("one")
+        #expect(await eventually { told()?.context?.usedTokens == 30_000 })
+        run.type("two")
+        #expect(await eventually { told()?.context?.usedTokens == 60_000 && told()?.context?.percent == 19 })
+        run.type("compact")
+        #expect(await eventually { told()?.context?.usedTokens == 20_000 })
+        run.type("/new")
+        #expect(await eventually { told().map { $0.sessionID != nil && $0.context == nil } ?? false })
         run.type("/exit")
         _ = await run.ends()
     }

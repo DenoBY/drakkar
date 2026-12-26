@@ -10,8 +10,8 @@
 /// The agent's adapter supplies it; the flow model and the page know only this, and no list of its events, tools or
 /// keys: those grow without Drakkar.
 package protocol FlowDialect: FlowLoadCommands {
-    /// The longest Always rules block a starting session gets.
-    var rulesLimit: Int { get }
+    /// The longest Always rules block a starting session gets, in characters; `nil` for an agent that takes any.
+    var rulesLimit: Int? { get }
 
     /// Words the agent keeps for its own skills and agents: no name in its plugins is one or starts with
     /// `<word>-`.
