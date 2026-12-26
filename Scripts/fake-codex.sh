@@ -1,0 +1,50 @@
+#!/bin/sh
+# Stands in for OpenAI's codex 0.180.0 in the end-to-end scenarios (Scripts/scenarios.sh): the app-server and
+# the window Drakkar runs beside it, with codex's hooks, socket messages and exit behaviour. No network, nothing
+# kept on disk. The program is fake-codex.py; the shapes are copied from a real 0.180.0.
+#
+# `--version` prints FAKE_CODEX_VERSION, by default 0.180.0; a set but empty one prints nothing and fails.
+#
+# `[-c k=v]... app-server` speaks JSON-RPC on stdin and stdout, one message a line, until stdin ends:
+# `initialize`, `hooks/list` with codex's own hashes, and the other requests below.
+#
+# `[-c k=v]... app-server --listen unix://<path>` speaks the same over WebSocket to any number of clients:
+# thread/loaded/list, thread/read, skills/extraRoots/set, hooks/list, account/rateLimits/read. An unknown method
+# gets error -32601. Every client that sent `initialize` sees thread/started, thread/status/changed and the
+# approval requests. Hooks come as `-c hooks.<Event>=[...]` and run only with their hash in `-c hooks.state={...}`;
+# an unknown event or key is refused at the start, as codex does.
+#
+# `[resume <id>|fork <id>] [prompt] --remote unix://<path>` is the window. It prints `Fake codex`, the thread id and
+# the prompt `› `. Any id can be resumed. When the server goes away it prints `Connection lost.` and stays until
+# `/exit`, a signal or the end of its terminal, as the real one does. Closing it runs no hook.
+#
+# `queue --remote unix://<path> --thread <id> --message <text>` prints `Queued message <uuid> for thread <id>.`; the
+# text is taken as a typed line once the running turn ends.
+#
+# The first turn of a session runs SessionStart and prints `Context: ` and the context Drakkar adds, or
+# `Context: none`. Every turn runs UserPromptSubmit and, unless interrupted or failed, Stop; a Stop that blocks goes
+# on with `Fake codex: <reason>` and a second Stop. A hook that breaks prints `<Event> hook failed: <why>`.
+#
+# Lines that start a turn:
+# - any other text answers `Fake codex: <text>`;
+# - `work` prints `Working.` and goes on until a line `done`, which prints `Done.`;
+# - `run <command>` asks `Allow <command>? (y)`; `y` prints `Ran <command>.` without running it;
+# - `patch <path>...` sends one apply_patch with all the files, writes none of them, and prints `Edit allowed.` or
+#   `Edit refused: <reason>`;
+# - `child <command>` is `run` in a subagent: the child's thread waits for the approval and every client gets the
+#   request; `y` prints `Child ran <command>.`;
+# - `fail` prints `Failed.`: the model request failed and the thread is in systemError;
+# - `limit` does the same for a used up limit, which account/rateLimits/read then reports.
+# A command a hook refuses prints `Command refused: <reason>`. While `work`, `run` or `child` waits, a line holding
+# the Esc byte prints `Interrupted.`, and any other line is ignored.
+#
+# Lines that do not:
+# - `/new` and `/clear` open another thread and print the banner again;
+# - `/exit` runs SessionEnd and ends the window with status 0; `crash` ends the server with status 1;
+# - `args <file>` writes the server's arguments to <file>, one a line, and prints `Arguments written.`;
+# - `skills` prints the extra skill roots, one a line, or `No extra skills.`;
+# - `env <NAME>` prints `<NAME>=<value>` from the server's environment, or `<NAME> unset`.
+#
+# A client other than the window that answers an approval request makes the window print
+# `Answered by a client: <name>`: Drakkar must leave the question to the person.
+exec /usr/bin/env python3 "$(dirname "$0")/fake-codex.py" "$@"

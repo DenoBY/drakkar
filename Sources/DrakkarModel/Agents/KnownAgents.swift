@@ -6,12 +6,24 @@
 
 extension AgentDefinitions {
     /// The agents of this build: the one list a new agent joins.
-    package static let known = AgentDefinitions([ClaudeAgent()])
+    package static let known = AgentDefinitions([ClaudeAgent(), CodexAgent()])
 }
 
 extension AgentKind {
     /// The agents a user may pick, in the order of ``agents``: one still being built is known, not offered.
-    package static let offered: [AgentKind] = [.claude]
+    #if DEBUG
+        package static var offered: [AgentKind] {
+            let tried = ProcessInfo.processInfo.environment[triedAgentsVariable]?.split(separator: ",") ?? []
+            return ready + agents.filter { agent in tried.contains { $0 == agent.rawValue } }
+        }
+
+        /// Names the agents still being built that a debug build offers too, separated by commas.
+        package static let triedAgentsVariable = "DRAKKAR_TRIED_AGENTS"
+    #else
+        package static var offered: [AgentKind] { ready }
+    #endif
+
+    private static let ready: [AgentKind] = [.claude]
 
     /// What the agent of this kind is, `nil` for a shell.
     package var definition: (any AgentDefinition)? {

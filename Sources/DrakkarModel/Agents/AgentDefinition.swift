@@ -117,6 +117,8 @@ package struct AgentDefinitions: Sendable {
     package let shellCommands: [ShellCommand]
     /// The agents that run flows, each with a folder of its own in one.
     package let flowAgents: [AgentKind]
+    /// The agents a flow is built for: those of ``flowAgents``, and one still being built, which has no folder yet.
+    package let packedAgents: [AgentKind]
     /// The words every agent reserves for the skills and agents of its plugins, which no flow name may start with: a
     /// flow is built into each agent's plugin.
     package let reservedFlowNames: [String]
@@ -139,7 +141,8 @@ package struct AgentDefinitions: Sendable {
         registry = AgentRegistry(all.map(\.profile))
         sessionVariables = all.map(\.sessionVariables)
         shellCommands = all.compactMap(\.shellCommand)
-        flowAgents = all.filter { $0.flowDialect != nil }.map(\.kind)
+        flowAgents = all.filter { $0.flowDialect != nil && AgentKind.offered.contains($0.kind) }.map(\.kind)
+        packedAgents = all.filter { $0.flowDialect != nil }.map(\.kind)
         reservedFlowNames = all.flatMap { $0.flowDialect?.reservedNames ?? [] }.filter { seen.insert($0).inserted }
         flowLoadCommands = AnyAgentLoadCommands(all.map(\.flowLoadCommands))
     }

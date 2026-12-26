@@ -40,9 +40,9 @@ passed_force=${DRAKKAR_FORCE:-0}
 # first commit would land in this repository instead of the scratch one.
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
 # Run from a Drakkar tab, the scenario's app would inherit its hook address and token and reach the running app;
-# Claude Code's own variables (CLAUDE_CONFIG_DIR, ANTHROPIC_API_KEY, those of a session this runs in) would point a
-# claude it starts at the user's config and account.
-for name in $(env | sed -En 's/^((DRAKKAR|CLAUDE|ANTHROPIC)_[A-Za-z0-9_]*|CLAUDECODE)=.*/\1/p'); do unset "$name"; done
+# the agents' own variables (CLAUDE_CONFIG_DIR, ANTHROPIC_API_KEY, CODEX_HOME, those of a session this runs in) would point an
+# agent it starts at the user's config and account.
+for name in $(env | sed -En 's/^((DRAKKAR|CLAUDE|ANTHROPIC|CODEX|OPENAI)_[A-Za-z0-9_]*|CLAUDECODE)=.*/\1/p'); do unset "$name"; done
 cd "$(dirname "$0")/.." || exit 2
 here=$(pwd)
 

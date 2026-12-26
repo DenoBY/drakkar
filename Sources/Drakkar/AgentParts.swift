@@ -9,20 +9,23 @@ typealias AgentProxyReading = @Sendable () async -> AgentProxy?
 
 protocol BackgroundAgentParts {
     var hostAdapter: any HostAgentAdapter { get }
-    func headlessRunner(_ processes: any ProcessRunner, proxy: @escaping AgentProxyReading) -> any AgentHeadlessRunning
+    /// Runs the agent without a terminal; `nil` for an agent that has no such runs.
+    func headlessRunner(_ processes: any ProcessRunner, proxy: @escaping AgentProxyReading)
+        -> (any AgentHeadlessRunning)?
 }
 
 protocol AgentParts: BackgroundAgentParts {
-    func askRunner(_ processes: any ProcessRunner, proxy: @escaping AgentProxyReading) -> any AgentAskRunning
+    func askRunner(_ processes: any ProcessRunner, proxy: @escaping AgentProxyReading) -> (any AgentAskRunning)?
     func adapter(shim: ShellIntegration) -> any AgentAdapter
     var proxySettings: AgentProxySettings? { get }
     var oldFlows: (any OldFlows)? { get }
-    var moveAgent: @Sendable (_ configuredPath: String?, _ proxy: AgentProxy?) -> any MoveAgent { get }
+    /// Moves the agent's sessions with a workspace; `nil` for an agent whose sessions stay.
+    var moveAgent: (@Sendable (_ configuredPath: String?, _ proxy: AgentProxy?) -> any MoveAgent)? { get }
 }
 
 enum AgentAssembly {
     static func app(_ environment: LaunchEnvironment) -> [AgentKind: any AgentParts] {
-        [.claude: ClaudeParts(environment: environment)]
+        [.claude: ClaudeParts(environment: environment), .codex: CodexParts(environment: environment)]
     }
 
     static func background(environment: [String: String]) -> [AgentKind: any BackgroundAgentParts] {

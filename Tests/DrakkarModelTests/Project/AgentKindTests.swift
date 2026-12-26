@@ -43,7 +43,7 @@ func variableOwner() {
 #if DEBUG
     @Test("The tests' own agent is known and never offered to a user")
     func fakeAgentIsNotOffered() {
-        #expect(AgentKind.agents == [.claude, .fake])
+        #expect(AgentKind.agents == [.claude, .codex, .fake])
         #expect(AgentKind.fake.isAgent)
         #expect(!AgentKind.offered.contains(.fake))
     }

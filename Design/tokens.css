@@ -25,6 +25,7 @@
   --accent-text: #DA8A4C;
   --accent-text-hover: var(--status-waiting);
   --claude-mark: #D97757;
+  --codex-mark: var(--text-body);
   --status-working: #77A6CB;
   --status-working-halo: rgba(119,166,203,.22);
   --status-waiting: #FFC66D;

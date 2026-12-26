@@ -1,0 +1,64 @@
+import DrakkarModel
+import Foundation
+
+/// Runs the user's own Codex in this Mac's panes.
+package struct CodexAdapter: AgentAdapter {
+    package let agent: any AgentDefinition = CodexAgent()
+    package let locator: any AgentLocator
+    private let writeFiles: @Sendable (HookEndpoint, _ proxy: [String: String]) throws -> CodexLaunchFiles
+
+    /// - Parameters:
+    ///   - locator: Finds `codex`.
+    ///   - writeFiles: Writes what a tab starts with for an endpoint, with the proxy variables Codex gets.
+    package init(
+        locator: any AgentLocator,
+        writeFiles: @escaping @Sendable (HookEndpoint, _ proxy: [String: String]) throws -> CodexLaunchFiles
+    ) {
+        self.locator = locator
+        self.writeFiles = writeFiles
+    }
+
+    /// Codex takes a proxy only from its environment, so the scripts it starts with read it from an owner-only file:
+    /// the password stays out of the panes' shells and off command lines.
+    package func launcher(
+        for endpoint: HookEndpoint,
+        environment: [String: String],
+        proxy: AgentProxy?
+    ) throws -> any AgentLauncher {
+        CodexLauncher(endpoint: endpoint, files: try writeFiles(endpoint, proxy?.variables ?? [:]))
+    }
+}
+
+struct CodexLauncher: AgentLauncher {
+    let endpoint: HookEndpoint
+    let files: CodexLaunchFiles
+
+    func launch(
+        _ start: AgentStart,
+        program: URL,
+        agentID: String,
+        in place: AgentLaunchPlace
+    ) throws(AgentLaunchError) -> AgentLaunch {
+        let command = try CodexAgent().command(
+            for: AgentCommandRequest(
+                session: start,
+                addedFolders: place.additionalDirectories.map { $0.path(percentEncoded: false) },
+                profile: place.profile,
+                flowFolders: place.flowFolders.map { $0.path(percentEncoded: false) },
+                files: AgentOwnValue(files),
+                agentID: agentID,
+                hookURL: endpoint.url.absoluteString,
+                token: endpoint.token
+            )
+        )
+        let secrets = place.secrets.filter { !$0.key.hasPrefix("DRAKKAR_") }
+        return AgentLaunch(
+            executable: files.tab,
+            arguments: [program.path(percentEncoded: false)] + command.arguments,
+            environment: secrets.merging(command.environment) { _, own in own },
+            workingDirectory: place.directory,
+            sessionID: start.runningSession,
+            liveSourceAddress: command.liveSourceAddress
+        )
+    }
+}

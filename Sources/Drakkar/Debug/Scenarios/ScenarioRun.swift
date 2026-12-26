@@ -106,7 +106,11 @@ final class ScenarioRun {
         self.launch = launch
         self.takesShots = takesShots
         self.recorder = recorder
-        var environment = LaunchEnvironment.scenario(root: root.url, standIns: [.claude: fakeClaude])
+        var environment = LaunchEnvironment.scenario(root: root.url, standIns: [
+            .claude: fakeClaude,
+            .codex: fakeClaude.deletingLastPathComponent()
+                .appending(path: "fake-codex.sh", directoryHint: .notDirectory),
+        ])
         if scenario.looksOfficial {
             environment.officialLook = OfficialBuildLook(folder: environment.folder)
             // Its updater is the stand-in, which asks nobody.
@@ -117,6 +121,10 @@ final class ScenarioRun {
             environment.checksForUpdates = true
         }
         if scenario.usesStandInBrowser { environment.browser = ScenarioBrowser() }
+        if !scenario.triedAgents.isEmpty {
+            environment.processVariables[AgentKind.triedAgentsVariable] =
+                scenario.triedAgents.map(\.rawValue).joined(separator: ",")
+        }
         self.environment = environment
     }
 

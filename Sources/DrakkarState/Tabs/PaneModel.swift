@@ -187,7 +187,7 @@ package final class PaneModel: Identifiable {
     /// Set when the agent went idle because its usage limit started over, until its next event.
     var limitEnded: Bool { turn.limitEnded }
     /// How the agent's last turn ended: what a workspace it works in reports to the agent that created it.
-    var lastTurnEnd: AgentTurnEnd? { turn.lastTurnEnd }
+    package var lastTurnEnd: AgentTurnEnd? { turn.lastTurnEnd }
     /// The session the agent ended to go on in another one, which its next session start names.
     var leftSession: String? { turn.leftSession }
 

@@ -1,0 +1,115 @@
+import DrakkarModel
+import DrakkarProtocol
+
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
+
+/// Follows the server of one Codex tab from the start of the tab to its end, over dropped connections.
+struct CodexLiveSource: Sendable {
+    /// How long a tab may take to start its server: the login shell before it, and Codex told its hooks' hashes.
+    static let startLimit = Duration.seconds(60)
+    private static let pollInterval = Duration.milliseconds(50)
+    private static let reconnectDelays: [Duration] = [.milliseconds(100), .milliseconds(500), .seconds(2), .seconds(5)]
+
+    let socket: String
+    let pane: String
+    let told: CodexTold
+    let dialer: any CodexServerDialing
+    var log: DrakkarLog?
+
+    func news() -> AsyncStream<AgentLiveNews> {
+        AsyncStream { continuation in
+            let following = Task {
+                await follow(telling: continuation)
+                continuation.finish()
+            }
+            continuation.onTermination = { _ in following.cancel() }
+        }
+    }
+
+    private func follow(telling news: AsyncStream<AgentLiveNews>.Continuation) async {
+        guard await appears() else { return }
+        var follower = CodexTabFollower(pane: pane, told: told)
+        var lost = 0
+        // The tab removes its socket as it ends.
+        while !Task.isCancelled, isThere {
+            do {
+                try await talk(&follower, telling: news) { lost = 0 }
+            } catch {
+                if lost == 0 { log?.error("The server of a Codex tab dropped the connection", error: error) }
+            }
+            guard lost < Self.reconnectDelays.count else { return }
+            try? await Task.sleep(for: Self.reconnectDelays[lost])
+            lost += 1
+        }
+    }
+
+    private var isThere: Bool { FileManager.default.fileExists(atPath: socket) }
+
+    private func appears() async -> Bool {
+        let clock = ContinuousClock()
+        let limit = clock.now + Self.startLimit
+        while !isThere {
+            guard clock.now < limit, (try? await Task.sleep(for: Self.pollInterval)) != nil else { return false }
+        }
+        return true
+    }
+
+    /// Follows one connection until the server closes it.
+    ///
+    /// Its own requests to clients, such as an approval, are never answered: the window's user does.
+    private func talk(
+        _ follower: inout CodexTabFollower,
+        telling news: AsyncStream<AgentLiveNews>.Continuation,
+        connected: () -> Void
+    ) async throws {
+        let wire = try await CodexWebSocketWire.open(dialer.connect(to: socket))
+        defer { wire.close() }
+        var asked: [Int: CodexRequest] = [:]
+        var lastID = 0
+        func take(_ steps: [CodexTabFollower.Step]) async throws {
+            for step in steps {
+                switch step {
+                case .tell(let told): news.yield(told)
+                case .ask(let request):
+                    lastID += 1
+                    asked[lastID] = request
+                    let message: JSONValue = [
+                        "id": .number(Double(lastID)), "method": .string(request.method), "params": request.parameters,
+                    ]
+                    try await wire.send(JSONEncoder().encode(message).lossyUTF8)
+                }
+            }
+        }
+        try await take([.ask(.initialize)])
+        while let text = try await wire.next() {
+            guard let message = try? JSONDecoder().decode(JSONValue.self, from: Data(text.utf8)) else { continue }
+            if let method = message["method"]?.stringValue {
+                guard message["id"] == nil else { continue }
+                try await take(follower.take(notification: method, message["params"] ?? .null, at: Date()))
+            } else if let id = message["id"]?.intValue, let request = asked.removeValue(forKey: id) {
+                if request == .initialize {
+                    connected()
+                    try await wire.send(#"{"method":"initialized"}"#)
+                    try await take(follower.connect(to: processID, skills: skills))
+                } else {
+                    try await take(follower.take(message["result"], to: request, at: Date()))
+                }
+            }
+        }
+    }
+
+    private var processID: Int32 {
+        beside(CodexSockets.processFile(of: socket)).first.flatMap { Int32($0) } ?? 0
+    }
+
+    private var skills: [String] { beside(CodexSockets.skillsFile(of: socket)) }
+
+    private func beside(_ path: String) -> [String] {
+        let text = (try? String(contentsOf: URL(filePath: path), encoding: .utf8)) ?? ""
+        return text.split(separator: "\n").map(String.init)
+    }
+}
