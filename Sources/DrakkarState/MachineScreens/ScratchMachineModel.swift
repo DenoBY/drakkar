@@ -5,7 +5,7 @@ import Observation
 
 /// What the Scratch window asks of the machines.
 package enum ScratchMachineRequest: Hashable, Sendable {
-    case newTab(ScratchTabKind, on: String)
+    case newTab(AgentKind, on: String)
     /// Sign in again… on the machine named.
     case signIn(String)
 }
@@ -60,8 +60,8 @@ package final class ScratchMachineModel {
         row.machine.flatMap { names[$0] }.flatMap(machines.machine(named:))
     }
 
-    package func openTab(_ kind: ScratchTabKind, on name: String) {
-        delegate?.perform(.newTab(kind, on: name))
+    package func openTab(running program: AgentKind, on name: String) {
+        delegate?.perform(.newTab(program, on: name))
     }
 
     package func signIn(for tab: ScratchTab) {

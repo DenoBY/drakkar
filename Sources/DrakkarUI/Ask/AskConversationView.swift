@@ -25,6 +25,7 @@ package final class AskConversationView: FlippedView, MarkdownPreviewOwner {
     var onStop: (() -> Void)?
     var onAskAgain: (() -> Void)?
     var onChoose: (() -> Void)?
+    var onAskInstead: ((AgentKind) -> Void)?
 
     private let scroll = ChromeScrollView()
     private let column = FlippedView()
@@ -60,6 +61,7 @@ package final class AskConversationView: FlippedView, MarkdownPreviewOwner {
         askAgain.onPress = { [weak self] in self?.onAskAgain?() }
         live.onStop = { [weak self] in self?.onStop?() }
         notFound.onChoose = { [weak self] in self?.onChoose?() }
+        notFound.onAskInstead = { [weak self] in self?.onAskInstead?($0) }
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.tracksContentWidth = true
@@ -107,7 +109,7 @@ package final class AskConversationView: FlippedView, MarkdownPreviewOwner {
             failure?.view.isHidden = true
             askAgain.isHidden = true
             notFound.isHidden = false
-            notFound.show(content.agent, choosable: true)
+            notFound.show(content.agent, choosable: true, other: nil)
         case .running, .done:
             failure?.view.isHidden = true
             askAgain.isHidden = true
@@ -126,10 +128,10 @@ package final class AskConversationView: FlippedView, MarkdownPreviewOwner {
         return view
     }
 
-    /// Hides Choose… of a missing program: the copy is on a server, where a program of this Mac does nothing.
-    func allowsChoosing(_ allows: Bool) {
+    /// On a server Choose… would pick a program of this Mac, which does nothing there.
+    func offerInstead(_ other: AgentKind?, choosable: Bool) {
         guard let shown, case .programNotFound = shown.answer else { return }
-        notFound.show(shown.agent, choosable: allows)
+        notFound.show(shown.agent, choosable: choosable, other: other)
     }
 
     /// Asks the page for the height of its text; again once that answer is in when the text or width changed since.

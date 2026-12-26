@@ -9,10 +9,11 @@ import DrakkarProtocol
 
 /// What Drakkar asks a tab's server.
 ///
-/// It starts, resumes and answers nothing: the window drives the agent.
+/// It starts, resumes and answers nothing: the window drives the agent. All it sets is what the tab was started with.
 enum CodexRequest: Hashable, Sendable {
     case initialize
     case skills([String])
+    case rights(CodexTabRights, thread: String)
     case hooks
     case loadedThreads
     case thread(String)
@@ -22,6 +23,7 @@ enum CodexRequest: Hashable, Sendable {
         switch self {
         case .initialize: "initialize"
         case .skills: "skills/extraRoots/set"
+        case .rights: "thread/settings/update"
         case .hooks: "hooks/list"
         case .loadedThreads: "thread/loaded/list"
         case .thread: "thread/read"
@@ -37,6 +39,7 @@ enum CodexRequest: Hashable, Sendable {
                 "capabilities": ["experimentalApi": true],
             ]
         case .skills(let roots): ["extraRoots": .array(roots.map(JSONValue.string))]
+        case .rights(let rights, let thread): rights.settings(ofThread: thread)
         case .hooks: ["cwds": ["/"]]
         case .loadedThreads, .limits: [:]
         case .thread(let id): ["threadId": .string(id)]
@@ -60,6 +63,8 @@ struct CodexTabFollower {
         var skills: [String] = []
         /// How many hooks Codex was given, Drakkar's among them.
         var hooks = 0
+        /// The options of its server besides Drakkar's.
+        var options: [String] = []
         var refusals: [FlowRefusal] = []
     }
 
@@ -67,6 +72,7 @@ struct CodexTabFollower {
     private let told: CodexTold
     private var tab = Tab(processID: 0)
     private var session: Thread?
+    private var rights: CodexTabRights?
     private var usage = AgentUsage()
     private var waitingSubagents: Set<String> = []
     /// The turn failed, and whether at a usage limit is being asked.
@@ -81,7 +87,9 @@ struct CodexTabFollower {
         // A tab connected again tells what it started with, while its flow may have changed since.
         let isFirst = self.tab.processID == 0
         self.tab = tab
-        let setup: [CodexRequest] = tab.skills.isEmpty ? [] : [.skills(tab.skills)]
+        if session == nil { rights = CodexTabRights(options: tab.options) }
+        var setup: [CodexRequest] = tab.skills.isEmpty ? [] : [.skills(tab.skills)]
+        if let rights, let session { setup.append(.rights(rights, thread: session.id)) }
         let refusals = isFirst ? [Step.tell(.notice(.flowRefusals(agentID: pane, tab.refusals)))] : []
         return refusals + (setup + [.hooks, .loadedThreads, .limits]).map(Step.ask)
     }
@@ -110,6 +118,9 @@ struct CodexTabFollower {
     mutating func take(_ answer: JSONValue?, to request: CodexRequest, at now: Date) -> [Step] {
         switch request {
         case .initialize, .skills:
+            return []
+        case .rights:
+            if answer != nil { rights = nil }
             return []
         case .hooks:
             let refused = tab.refusals.first(where: \.isOfHooks).map { AgentCaution.flowRefused($0.answer) }
@@ -143,7 +154,10 @@ struct CodexTabFollower {
         waitingSubagents = []
         isFailing = false
         noteModel(of: thread)
-        return [event(.sessionStarted(reason: reason, title: nil), at: now)].compactMap(\.self) + tellUsage()
+        let isFirst = reason == .startup
+        let own = isFirst ? rights.map { [Step.ask(.rights($0, thread: thread.id))] } ?? [] : []
+        if !isFirst { rights = nil }
+        return own + [event(.sessionStarted(reason: reason, title: nil), at: now)].compactMap(\.self) + tellUsage()
     }
 
     // MARK: - Status

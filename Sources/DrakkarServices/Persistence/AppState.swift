@@ -107,6 +107,8 @@ package struct ScratchTabRecord: Sendable, Hashable, Codable, Identifiable {
     /// The tab's own id, which a macOS banner of an earlier run names.
     package var id: UUID
     package var kind: ScratchTabKind
+    /// The agent of an agent's tab; `nil` for a shell and in what a Drakkar with one agent wrote.
+    package var agent: AgentKind?
     /// The session of an agent's tab; `nil` before its first and for a shell.
     package var session: String?
     /// The folder its program started in; `nil` before it did.
@@ -120,6 +122,7 @@ package struct ScratchTabRecord: Sendable, Hashable, Codable, Identifiable {
     package init(
         id: UUID,
         kind: ScratchTabKind,
+        agent: AgentKind? = nil,
         session: String? = nil,
         folder: URL? = nil,
         machine: HostID? = nil,
@@ -128,6 +131,7 @@ package struct ScratchTabRecord: Sendable, Hashable, Codable, Identifiable {
     ) {
         self.id = id
         self.kind = kind
+        self.agent = agent
         self.session = session
         self.folder = folder
         self.machine = machine

@@ -5,6 +5,8 @@
 #endif
 
 /// The session a question goes to: a new one under an id the asker chose, or one asked before.
+///
+/// An agent that names its sessions itself takes no id: a new one goes by the id of ``AgentHeadlessEvent/started(sessionID:)``.
 package enum AskSession: Codable, Sendable, Hashable {
     case new(String)
     case resume(String)

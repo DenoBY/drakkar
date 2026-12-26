@@ -181,7 +181,7 @@ package final class ScratchWindowController: NSWindowController, NSWindowDelegat
         let newTab = Keymap.keys(ofCommand: "newTab", in: store.settings.keymap).map { " or \($0)" } ?? ""
         return NoTabMessage(
             text: "Open a tab with +\(newTab), or resume an earlier session.",
-            agent: store.scratch.mainAgent,
+            agent: store.scratch.mainAgent(on: store.scratch.lastMachine),
             open: { [weak strip] kind in strip?.openTab(kind) }
         )
     }

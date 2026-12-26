@@ -19,18 +19,17 @@ struct SettingsDecodingTests {
     func scratchSettings() throws {
         #expect(try decode("{}").scratch == ScratchSettings())
         #expect(ScratchSettings().folder == nil)
-        #expect(ScratchSettings().permissionMode == .manual)
-        let bad = try decode(#"{"scratch":{"folder":"~/Notes","permissionMode":"bogus"}}"#)
-        #expect(bad.scratch == ScratchSettings(folder: "~/Notes", permissionMode: .manual))
-        #expect(
-            try decode(#"{"scratch":{"folder":3,"permissionMode":"plan"}}"#).scratch.permissionMode
-                == ClaudePermissionMode.plan.id
-        )
+        #expect(ScratchSettings()[permissionModeOf: .codex] == .manual)
+        let bad = try decode(#"{"scratch":{"folder":"~/Notes","permissionModes":{"claude":"bogus","codex":"plan"}}}"#)
+        #expect(bad.scratch == ScratchSettings(folder: "~/Notes"))
+        let own = try decode(#"{"scratch":{"folder":3,"permissionModes":{"claude":"plan","codex":"fullAccess"}}}"#)
+        #expect(own.scratch[permissionModeOf: .claude] == ClaudePermissionMode.plan.id)
+        #expect(own.scratch[permissionModeOf: .codex] == CodexPermissionMode.fullAccess.id)
         #expect(try decode(#"{"scratch":3}"#).scratch == ScratchSettings())
         var settings = Settings()
         settings.scratch = ScratchSettings(
             folder: "/tmp/notes",
-            permissionMode: ClaudePermissionMode.bypassPermissions.id
+            permissionModes: [.claude: ClaudePermissionMode.bypassPermissions.id]
         )
         let data = try JSONEncoder().encode(settings)
         #expect(try JSONDecoder().decode(Settings.self, from: data).scratch == settings.scratch)
@@ -172,7 +171,7 @@ struct SettingsDecodingTests {
     func knownNestedSettings() throws {
         let settings = try JSONDecoder().decode(Settings.self, from: Data(#"{"scratch": {"folder": "/s"}}"#.utf8))
         let written = try JSONValue(encoding: settings)
-        #expect(written["scratch"]?["permissionMode"] != nil)
+        #expect(written["scratch"]?["permissionModes"] != nil)
     }
 
     @Test("Data that is not an object fails")

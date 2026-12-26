@@ -45,6 +45,10 @@ enum AskPanelText {
         return liveCode.lines == nil ? "Ask about this file…" : "Ask about the selection…"
     }
 
+    static let agentToolTip = "Who answers this conversation"
+
+    static func askInstead(_ agent: AgentKind) -> String { "Ask \(agent.displayName) instead" }
+
     static func words(of activity: AskActivity) -> String {
         switch activity {
         case .thinking: "Thinking…"

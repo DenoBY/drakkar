@@ -113,6 +113,24 @@
             #expect(await eventually { added.pane?.kind == .fake })
         }
 
+        @Test("A Scratch tab picked for another agent starts it in its own mode, and keeps it over a relaunch")
+        func scratchPick() async throws {
+            let harness = harness(chosen: .claude)
+            harness.settings.current.withLock {
+                $0.scratch[permissionModeOf: .claude] = ClaudePermissionMode.plan.id
+                $0.scratch[permissionModeOf: .fake] = FakeAgent.free
+            }
+            _ = await harness.open()
+            let scratch = harness.store.scratch
+            let tab = scratch.newTab(running: .fake, on: nil)
+            #expect(await eventually { tab.pane?.kind == .fake })
+            #expect(tab.saved.agent == .fake)
+
+            let restored = ScratchTab(restoring: tab.saved, store: scratch)
+            #expect(restored.agent == .fake)
+            #expect(scratch.newTab(running: .shell, on: nil).saved.agent == nil)
+        }
+
         @Test("A Scratch tab keeps its agent for its next session after the main one changed")
         func scratchKeepsAgent() async throws {
             let harness = harness(chosen: .claude)

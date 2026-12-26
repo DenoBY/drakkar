@@ -169,7 +169,10 @@ struct ScratchStoreTests {
     func relaunchResumes() async throws {
         let saved = state(on: "s1", sessions: [record("s1")])
         let fixture = try await fixture(
-            settings: ScratchSettings(folder: "/elsewhere", permissionMode: ClaudePermissionMode.acceptEdits.id),
+            settings: ScratchSettings(
+                folder: "/elsewhere",
+                permissionModes: [.claude: ClaudePermissionMode.acceptEdits.id]
+            ),
             saved: saved
         )
         let pane = try await fixture.openWindow()
@@ -310,7 +313,7 @@ struct ScratchStoreTests {
 
         var settings = fixture.app.settings
         settings.scratch.folder = Self.notes.path(percentEncoded: false)
-        settings.scratch.permissionMode = ClaudePermissionMode.plan.id
+        settings.scratch[permissionModeOf: .claude] = ClaudePermissionMode.plan.id
         await fixture.app.appSettings.save(settings)
         #expect(fixture.scratch.activeTab?.pane === first)
         #expect(fixture.scratch.activeTab?.session == session)

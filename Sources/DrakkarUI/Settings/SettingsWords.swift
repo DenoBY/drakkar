@@ -9,6 +9,7 @@ enum SettingsHeading: String, CaseIterable {
     case theme = "THEME"
     case fonts = "FONTS"
     case programs = "PROGRAMS"
+    case permissionMode = "PERMISSION MODE"
     case statusBar = "STATUS BAR"
     case sidebar = "SIDEBAR"
     case workspaces = "WORKSPACES"

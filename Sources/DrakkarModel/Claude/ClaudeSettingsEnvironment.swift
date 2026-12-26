@@ -12,10 +12,7 @@
 /// user's settings. Which file is read is up to the machine: `CLAUDE_CONFIG_DIR`, else `.claude` in `HOME`.
 package enum ClaudeSettingsEnvironment {
     /// The proxy variables, in both spellings tools read.
-    package static let proxyNames: Set<String> = {
-        let upper = ["HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "NO_PROXY"]
-        return Set(upper + upper.map { $0.lowercased() })
-    }()
+    package static let proxyNames = AgentProxy.variableNames
 
     /// Returns the variables of `env` in a settings file's `data` a start needs.
     ///

@@ -51,8 +51,10 @@ package final class AskPanelView: Surface {
         conversation.onStop = { [weak self] in self?.stop() }
         conversation.onAskAgain = { [weak self] in self?.askAgain() }
         conversation.onChoose = { [weak self] in self?.chooseProgram() }
+        conversation.onAskInstead = { [weak self] agent in self?.change(to: agent) }
         input.onSend = { [weak self] text in self?.send(text) }
         input.onEscape = { [weak self] in self?.onEscape?() }
+        input.onPickAgent = { [weak self] in self?.showAgents() }
         input.onDismissCode = { [weak self] in self?.ask.dismissLiveCode() }
         [header, empty, conversation, input].forEach(addSubview)
         loop = ObservationLoop { [weak self] in self?.render() }
@@ -94,13 +96,16 @@ package final class AskPanelView: Surface {
         guard let copy = ask.copy else {
             title.show(title: nil, opens: false)
             input.show(liveCode: nil, hasConversation: false)
+            input.show(agent: nil)
             showEmpty(hasOtherConversations: false)
             return
         }
         let open = ask.openConversation(of: copy)
         let others = ask.conversations(of: copy)
         title.show(title: open?.title, opens: open != nil || !others.isEmpty)
+        let changeable = ask.changeableAgent(in: copy)
         input.show(liveCode: ask.liveCode(in: copy), hasConversation: open != nil)
+        input.show(agent: changeable)
         guard let open else {
             showEmpty(hasOtherConversations: !others.isEmpty)
             return
@@ -117,7 +122,10 @@ package final class AskPanelView: Surface {
                 location: location(of: copy)
             )
         )
-        conversation.allowsChoosing(!place.isServerPlace)
+        conversation.offerInstead(
+            changeable == nil ? nil : ask.agentChoices.first { $0 != open.agent },
+            choosable: !place.isServerPlace
+        )
         needsLayout = true
     }
 
@@ -166,9 +174,31 @@ package final class AskPanelView: Surface {
     }
 
     private func chooseProgram() {
-        guard let window, let app = project.windowApp, let copy = ask.copy else { return }
-        let agent = ask.openConversation(of: copy)?.agent ?? project.askAgent
+        guard let window, let app = project.windowApp, let copy = ask.copy,
+            let agent = ask.openConversation(of: copy)?.agent
+        else { return }
         AgentProgramPanel.ask(for: agent, over: window, app: app)
+    }
+
+    private func change(to agent: AgentKind) {
+        guard let copy = ask.copy else { return }
+        ask.change(agentIn: copy, to: agent)
+    }
+
+    private func showAgents() {
+        guard let window, let copy = ask.copy, let current = ask.changeableAgent(in: copy) else { return }
+        let entries = ask.agentChoices.map { agent in
+            var item = MenuItem(agent.menuTitle, glyph: agent.mark) { [weak self] in self?.change(to: agent) }
+            item.iconColor = agent.markColor
+            item.tick = agent == current
+            item.isCurrent = agent == current
+            return MenuEntry.item(item)
+        }
+        let menu = PopupMenu(entries, width: AskMetrics.agentMenuWidth)
+        input.isPickingAgent = true
+        menu.show(in: window, anchor: input.agentAnchor, placement: .aboveTrailing) { [weak self] in
+            self?.input.isPickingAgent = false
+        }
     }
 
     private func open(_ reference: FileReference) {
@@ -186,6 +216,7 @@ package final class AskPanelView: Surface {
             var item = MenuItem(conversation.title) { ask.open(conversation.sessionID) }
             item.tick = conversation.sessionID == open?.sessionID
             item.isCurrent = item.tick == true
+            if ask.tellsAgents { item.showMark(of: conversation.agent) }
             entries.append(.item(item))
         }
         entries.append(.divider)
@@ -196,6 +227,7 @@ package final class AskPanelView: Surface {
             let id = open.sessionID
             var terminal = MenuItem("Open in terminal") { Task { await ask.openInTerminal(id) } }
             terminal.tick = false
+            terminal.isEnabled = ask.canOpenInTerminal(id)
             var finish = MenuItem("Finish conversation") { ask.finish(id) }
             finish.tick = false
             entries += [.divider, .item(terminal), .item(finish)]

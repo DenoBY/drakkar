@@ -81,7 +81,7 @@ struct CodexShim: Sendable, Hashable {
             # The folder the link leads to now: the link moves on when the flow changes.
             flow=$(cd -P "${\(CodexVariables.flowPlugins):-/nonexistent}/\(FlowPluginLayout.pluginName)" 2>/dev/null && pwd -P)
             socket=\(sockets)$(printf '%s' "$\(shell.paneID)" | tr 'A-Z' 'a-z' | tr -cd 'a-z0-9' | cut -c1-16).sock
-            set -- \(quote(files.tab.path(percentEncoded: false))) "$real" "$socket" "$flow" "${server[@]}" -- "${window[@]}"
+            set -- \(quote(files.tab.path(percentEncoded: false))) "$real" "$socket" "$flow" "${flow:+$flow/\(FlowPlace.Kind.skill.folder)}" "${server[@]}" -- "${window[@]}"
             \(ShellShim.startWithSecrets)
 
             """

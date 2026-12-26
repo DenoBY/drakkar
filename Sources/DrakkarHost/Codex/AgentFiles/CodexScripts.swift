@@ -25,7 +25,8 @@ enum CodexScripts {
         """
     }
 
-    /// Runs one Codex tab: `tab <codex> <socket> <folder of its flow, or ""> [server options…] -- [window's words…]`.
+    /// Runs one Codex tab: `tab <codex> <socket> <flow> <skills> [server options…] -- [window's words…]`, the two folders
+    /// empty for none.
     ///
     /// The server lives as long as the tab, whichever way it ends: a process of its own watches both, as the window
     /// outlives a closed terminal and a server that died.
@@ -38,8 +39,8 @@ enum CodexScripts {
             #!/bin/bash
             # Written by Drakkar on every launch; do not edit. Runs the Codex of one Drakkar tab: its server, with
             # Drakkar's hooks and tools, and its window. Your ~/.codex/config.toml stays as it is.
-            program=$1 socket=$2 flow=$3
-            shift 3
+            program=$1 socket=$2 flow=$3 skills=$4
+            shift 4
             own=()
             while [ $# -gt 0 ] && [ "$1" != -- ]; do own+=("$1"); shift; done
             shift
@@ -86,7 +87,8 @@ enum CodexScripts {
             echo "$server" >"$record.pid"
             printf '%s' "$program" >"$record.program"
             printf '%s' "$count" >"$record.hooks"
-            if [ -n "$flow" ] && [ -d "$flow/skills" ]; then printf '%s\\n' "$flow/skills" >"$record.skills"; fi
+            if [ -d "$skills" ]; then printf '%s\\n' "$skills" >"$record.skills"; fi
+            if [ ${#own[@]} -gt 0 ]; then printf '%s\\n' "${own[@]}" >"$record.options"; fi
             # Once this tab is gone, the next one of the pane may already have its own records there.
             is_current() { [ "$(cat "$record.pid" 2>/dev/null)" = "$server" ]; }
             tab=$$

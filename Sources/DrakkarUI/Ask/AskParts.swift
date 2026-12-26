@@ -31,6 +31,9 @@ enum AskMetrics {
     static let fieldHeight = Scale.length(64)
     static let fieldLine = CGFloat(DesignTokens.Text.body.lineHeight)
     static let hintHeight = CGFloat(DesignTokens.Text.monoSmall.lineHeight)
+    static let agentHeight: CGFloat = DesignTokens.Size.s22
+    static let agentPadding: CGFloat = DesignTokens.Space.s6
+    static let agentMenuWidth = Scale.length(190)
     static let chipHeight: CGFloat = DesignTokens.Size.s22
     static let chipPadding: CGFloat = DesignTokens.Space.s4
     static let chipGap: CGFloat = DesignTokens.Space.s6
@@ -302,15 +305,19 @@ package final class AskLiveLine: FlippedView {
     }
 }
 
-/// `Claude not found in your PATH` in a red box, `How to install · Choose…` under it: the agent's program is not
-/// on the copy's machine.
+/// `Codex not found in your PATH` in a red box, `Ask Claude instead · How to install · Choose…` under it: the agent's
+/// program is not on the copy's machine.
 package final class AskNotFoundBox: Surface {
     var onChoose: (() -> Void)?
+    var onAskInstead: ((AgentKind) -> Void)?
     private let message = TextLabel("", font: Typography.row, color: Theme.Color.statusError).wraps()
+    private let askInstead = ChromeButton("", style: .link)
+    private let firstSeparator = TextLabel(" · ", font: Typography.row, color: Theme.Color.textBody)
     private let install = ChromeButton("How to install", style: .link)
     private let separator = TextLabel(" · ", font: Typography.row, color: Theme.Color.textBody)
     private let choose = ChromeButton("Choose…", style: .link)
     private var agent: AgentKind?
+    private var other: AgentKind?
 
     init() {
         super.init(
@@ -318,13 +325,17 @@ package final class AskNotFoundBox: Surface {
             border: Theme.Color.statusError,
             cornerRadius: DesignTokens.Radius.sm
         )
+        askInstead.textFont = Typography.row
+        askInstead.onPress = { [weak self] in
+            if let other = self?.other { self?.onAskInstead?(other) }
+        }
         install.textFont = Typography.row
         choose.textFont = Typography.row
         install.onPress = { [weak self] in
             if let guide = self?.agent?.installGuide { NSWorkspace.shared.open(guide) }
         }
         choose.onPress = { [weak self] in self?.onChoose?() }
-        [message, install, separator, choose].forEach(addSubview)
+        [message, askInstead, firstSeparator, install, separator, choose].forEach(addSubview)
     }
 
     @available(*, unavailable)
@@ -332,9 +343,12 @@ package final class AskNotFoundBox: Surface {
         fatalError("init(coder:) is not supported")
     }
 
-    /// Says the program of `agent` was not found; with `choosable`, Choose… picks a program of this Mac.
-    func show(_ agent: AgentKind, choosable: Bool) {
+    func show(_ agent: AgentKind, choosable: Bool, other: AgentKind?) {
         self.agent = agent
+        self.other = other
+        askInstead.title = other.map(AskPanelText.askInstead) ?? ""
+        askInstead.isHidden = other == nil
+        firstSeparator.isHidden = other == nil
         message.stringValue = AskPanelText.notFound(agent)
         separator.isHidden = !choosable
         choose.isHidden = !choosable
@@ -360,7 +374,7 @@ package final class AskNotFoundBox: Surface {
             message.frame = NSRect(x: insets.left, y: insets.top, width: inner, height: messageHeight)
             var x = insets.left
             let y = insets.top + messageHeight + DesignTokens.Space.s2
-            for view in [install, separator, choose] where !view.isHidden {
+            for view in [askInstead, firstSeparator, install, separator, choose] where !view.isHidden {
                 let viewWidth = (view as? ChromeButton)?.intrinsicContentSize.width ?? separator.fittingWidth
                 view.frame = NSRect(x: x, y: y, width: viewWidth, height: row)
                 x += viewWidth

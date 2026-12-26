@@ -43,7 +43,7 @@ extension ServerAgents {
             environment: [:],
             size: size,
             placement: placement,
-            profile: .clean(permissionMode: appSettings.settings.scratch.permissionMode)
+            profile: .clean(permissionMode: appSettings.settings.scratch[permissionModeOf: pane.kind])
         )
         pane.launch.unlaunched = nil
         pane.launch.unready = nil

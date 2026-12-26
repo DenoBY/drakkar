@@ -5,6 +5,11 @@
 #endif
 
 extension AgentProxy {
+    package static let variableNames: Set<String> = {
+        let upper = ["HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "NO_PROXY"]
+        return Set(upper + upper.map { $0.lowercased() })
+    }()
+
     /// True for a `NO_PROXY` entry that names only this machine: a loopback host, or a range inside 127.0.0.0/8.
     private static func isLoopback(entry: String) -> Bool {
         let parts = entry.split(separator: "/", maxSplits: 1, omittingEmptySubsequences: false)

@@ -104,19 +104,9 @@ struct CodexSessions: SessionStore {
         return Array(found.values)
     }
 
-    /// Codex names the file of a conversation `sessions/<year>/<month>/<day>/rollout-<time>-<id>.jsonl`.
     @concurrent
     func hasTranscript(ofSession sessionID: String) async -> Bool? {
-        Self.holds("-\(sessionID).jsonl", in: folders.sessions, depth: 3)
-    }
-
-    /// Whether a file `depth` folders down in `folder` ends with `suffix`; the newest dates are looked through first.
-    private static func holds(_ suffix: String, in folder: URL, depth: Int) -> Bool {
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false))) ?? []
-        guard depth > 0 else { return names.contains { $0.hasSuffix(suffix) } }
-        return names.sorted(by: >).contains {
-            holds(suffix, in: folder.appending(path: $0, directoryHint: .isDirectory), depth: depth - 1)
-        }
+        folders.rollout(ofSession: sessionID) != nil
     }
 }
 

@@ -28,6 +28,8 @@ final class ScriptedAsker: AgentAskRunning {
         }
     }
 
+    /// The sessions the agent names itself, in order; none for one that takes the id of the question.
+    private let ownSessions: Mutex<[String]>
     let requests = Mutex<[AgentAskRequest]>([])
     /// The replies of the next questions in order; a plain answer once they run out.
     let replies = Mutex<[Reply]>([])
@@ -35,12 +37,15 @@ final class ScriptedAsker: AgentAskRunning {
     let registry = Mutex<FakeSessions?>(nil)
     let release = Latch()
 
+    init(ownSessions: [String] = []) { self.ownSessions = Mutex(ownSessions) }
+
     var asked: [AgentAskRequest] { requests.withLock { $0 } }
 
     func ask(_ request: AgentAskRequest) -> AsyncThrowingStream<AgentHeadlessEvent, any Error> {
         requests.withLock { $0.append(request) }
         let reply = replies.withLock { $0.isEmpty ? .answer("Because resume needs it.") : $0.removeFirst() }
-        let session = request.session.id
+        let named: String? = if case .new = request.session { nextOwnSession() } else { nil }
+        let session = named ?? request.session.id
         let registry = registry.withLock { $0 }
         let release = release
         return AsyncThrowingStream { continuation in
@@ -82,6 +87,10 @@ final class ScriptedAsker: AgentAskRunning {
             }
         }
     }
+}
+
+extension ScriptedAsker {
+    private func nextOwnSession() -> String? { ownSessions.withLock { $0.isEmpty ? nil : $0.removeFirst() } }
 }
 
 @MainActor

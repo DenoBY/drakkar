@@ -99,6 +99,9 @@ struct CodexLiveSource: Sendable {
                     try await wire.send(#"{"method":"initialized"}"#)
                     try await take(follower.connect(to: tab))
                 } else {
+                    if case .rights = request, message["result"] == nil {
+                        log?.error("A resumed Codex session kept its own permissions", detail: text)
+                    }
                     try await take(follower.take(message["result"], to: request, at: Date()))
                 }
             }
@@ -110,6 +113,7 @@ struct CodexLiveSource: Sendable {
             processID: lines(of: .process).first.flatMap { Int32($0) } ?? 0,
             skills: lines(of: .skills),
             hooks: lines(of: .hooks).first.flatMap { Int($0) } ?? 0,
+            options: lines(of: .options),
             refusals: CodexFlowRefusals.read(text(of: .refused))
         )
     }

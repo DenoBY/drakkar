@@ -22,12 +22,15 @@ package final class AgentPrograms {
     /// The agents installed on this Mac, the main one always and first: a missing one says so in its tab.
     package var choices: [AgentKind] { installed(among: AgentKind.offered, first: appSettings.settings.mainAgent) }
 
-    package func choices(for ability: AgentAbility) -> [AgentKind] {
-        installed(among: AgentKind.offered(for: ability), first: appSettings.settings.mainAgent(for: ability))
+    package func choices(for ability: AgentAbility, onServer: Bool = false) -> [AgentKind] {
+        installed(
+            among: AgentKind.offered(for: ability, onServer: onServer),
+            first: appSettings.settings.mainAgent(for: ability, onServer: onServer)
+        )
     }
 
     private func installed(among agents: [AgentKind], first: AgentKind) -> [AgentKind] {
-        agents.filter { $0 == first || isInstalled($0) }.leading(with: first)
+        [first] + agents.filter { $0 != first && isInstalled($0) }
     }
 
     /// ``choices`` that are there: empty while no agent is installed.
