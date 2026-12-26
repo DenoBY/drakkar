@@ -112,6 +112,8 @@ struct CodexHeadlessRunnerTests {
             let root = PathKey.plain(temp.url)
             try temp.write("gitdir: \(root)/\(git)\n", to: "\(worktree)/.git")
             try temp.write("\(root)/\(worktree)/.git\n", to: "\(git)/gitdir")
+            try temp.write("ref: refs/heads/main\n", to: "\(git)/../../HEAD")
+            _ = try temp.folder("\(git)/../../objects")
         }
 
         func recorded(_ name: String) throws -> String {
@@ -253,10 +255,7 @@ struct CodexHeadlessRunnerTests {
         for path in [".gitconfig", ".config/git/ignore", ".config/git/credentials"] {
             try fixture.temp.write("x", to: path)
         }
-        let common = try fixture.temp.folder("main/.git/worktrees/one")
-        let project = PathKey.plain(fixture.temp.url.appending(path: "project"))
-        try fixture.temp.write("\(project)/.git\n", to: "main/.git/worktrees/one/gitdir")
-        try fixture.temp.write("gitdir: \(PathKey.plain(common))\n", to: "project/.git")
+        try fixture.linkWorktree("project", to: "main/.git/worktrees/one")
         var request = fixture.automation(tools: [.shell], adding: ["PATH": PathKey.plain(tools)])
         request.project = fixture.temp.url.appending(path: "project", directoryHint: .isDirectory)
         _ = try await Self.events(fixture.runner.runHeadless(request))
@@ -322,6 +321,20 @@ struct CodexHeadlessRunnerTests {
         _ = try await Self.events(fixture.runner.ask(fixture.question()))
         let arguments = try fixture.recorded("args")
         for path in ["secret", "theirs", "other"] { #expect(!arguments.contains("\"\(root)/\(path)"), "\(path)") }
+        #expect(!arguments.contains("\"\(root)/place/fake"))
+    }
+
+    @Test("A copy in a folder named worktrees does not pass for a repository's own", arguments: ["copy", "."])
+    func copyAmongWorktrees(asked: String) async throws {
+        let fixture = try Fixture()
+        try fixture.temp.write("x/.git\n", to: "worktrees/copy/gitdir")
+        try fixture.temp.write("gitdir: ..\n", to: "worktrees/copy/x/.git")
+        try fixture.temp.write("../y/.git\n", to: "worktrees/evil/gitdir")
+        try fixture.temp.write("gitdir: ../evil\n", to: "worktrees/y/.git")
+        var question = fixture.question()
+        question.copy = fixture.temp.url.appending(path: "worktrees/\(asked)").standardizedFileURL
+        _ = try await Self.events(fixture.runner.ask(question))
+        #expect(!(try fixture.recorded("args")).contains("\"\(PathKey.real(fixture.temp.url))\"="))
     }
 
     @Test(

@@ -23,7 +23,8 @@ enum ProgramReads {
 
     static func gitFolders(ofProject project: String) -> [String] {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: project)) ?? []
-        return ([project] + names.map { PathText.appending($0, to: project) }).compactMap(gitFolder(ofWorktree:))
+        return ([project] + names.map { PathText.appending($0, to: project) })
+            .compactMap(gitFolder(ofWorktree:)).filter { !PathKey.isWithin($0, project) }
     }
 
     /// Whatever a project's files say, only a repository that itself names this folder as its worktree is opened:
@@ -38,7 +39,12 @@ enum ProgramReads {
             let back = line(of: "gitdir", in: folder).map({ resolved($0, from: folder) }),
             PathText.lastPart(of: back) == ".git", PathKey.real(PathText.parent(of: back)) == worktree
         else { return nil }
-        return PathText.parent(of: worktrees)
+        let repository = PathText.parent(of: worktrees)
+        // A copy in a folder named `worktrees` could pass its own files for a repository's.
+        let isRepository = ["HEAD", "objects"].allSatisfy {
+            FileManager.default.fileExists(atPath: PathText.appending($0, to: repository))
+        }
+        return isRepository ? repository : nil
     }
 
     private static func line(of file: String, in folder: String) -> String? {
