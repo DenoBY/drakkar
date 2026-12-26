@@ -22,6 +22,8 @@ struct Scenario {
     let launches: Int
     /// Whether it connects a Linux server: `Scripts/scenarios.sh` starts one for it (`Scripts/scenario_server.sh`).
     let needsServer: Bool
+    /// Whether that server has what a stand-in of Codex runs with (the stage `agents` of its Dockerfile).
+    let serverRunsAgents: Bool
     /// Whether the app looks like the official build (``OfficialBuildLook``): pictures for the website.
     let looksOfficial: Bool
     /// Whether the app runs an official build's version with ``PlayedUpdater``, which the scenario plays an update on.
@@ -46,6 +48,7 @@ struct Scenario {
         interfaceFontSize: Double? = nil,
         launches: Int = 1,
         needsServer: Bool = false,
+        serverRunsAgents: Bool = false,
         looksOfficial: Bool = false,
         playsUpdates: Bool = false,
         usesStandInBrowser: Bool = false,
@@ -63,6 +66,7 @@ struct Scenario {
         self.interfaceFontSize = interfaceFontSize
         self.launches = max(1, launches)
         self.needsServer = needsServer
+        self.serverRunsAgents = serverRunsAgents
         self.looksOfficial = looksOfficial
         self.playsUpdates = playsUpdates
         self.usesStandInBrowser = usesStandInBrowser

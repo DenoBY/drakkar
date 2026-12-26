@@ -21,7 +21,7 @@ enum ServerConnectScenario {
             "Sources/Drakkar/Debug/Scenarios/ServerProbes.swift",
             "Sources/DrakkarCore/Machines/",
             "Sources/DrakkarServices/Persistence/MachineListStore.swift",
-            "Sources/DrakkarServices/Claude/MacSetupFacts.swift",
+            "Sources/DrakkarServices/Agents/MacPublicKey.swift",
             "Sources/DrakkarMachineLink/",
             "Sources/DrakkarRemote/",
             "Sources/DrakkarState/MachineScreens/ConnectServerModel.swift",
@@ -49,6 +49,7 @@ enum ServerConnectScenario {
             "Sources/DrakkarUI/Settings/SettingsMachinesPage.swift",
             "Sources/DrakkarUI/Welcome/WelcomeSidebar.swift",
             "Sources/DrakkarUI/Welcome/WelcomeWindowController.swift",
+            "Sources/DrakkarHost/Agents/Setup/",
             "Sources/DrakkarHost/Claude/Setup/",
             "Sources/DrakkarHostLinux/",
             "Sources/drakkar-host/",
@@ -81,13 +82,8 @@ enum ServerConnectScenario {
 
     // MARK: - First launch
 
-    /// Connects `server` from Welcome and installs Drakkar there; `atRequirements` runs while the setup shows what the
-    /// server has and lacks, before Install.
-    static func connect(
-        _ server: ScenarioServer,
-        s: ScenarioContext,
-        atRequirements: (@MainActor (NSWindow) async throws -> Void)? = nil
-    ) async throws {
+    /// Connects `server` from Welcome up to the setup's Requirements, trusting its host key; returns Welcome's window.
+    static func reachRequirements(_ server: ScenarioServer, s: ScenarioContext) async throws -> NSWindow {
         let welcome = try await lookAtWelcome(s)
         try await s.step("Look at the machines") {
         } expect: {
@@ -138,6 +134,24 @@ enum ServerConnectScenario {
             try s.check(s.ui.showsText("Set up server", in: welcome), "the setup", got: "not yet")
             try s.check(!s.ui.showsText("Connect a server", in: welcome), "Connect a server closed", got: "still up")
             try s.check(server.hostKeyTrusted, "the host key in the config's known_hosts", got: "not there")
+            let install = try installButton(in: welcome, s: s)
+            try s.check(install.isEnabled, "Install enabled: nothing blocks it", got: "disabled")
+            let saved = try SavedMachines.read(in: s.root).servers
+            try s.check(saved.map(\.name) == [server.name], "\(server.name) saved", got: "\(saved.map(\.name))")
+            try s.check(saved[0].configHost == server.name, "saved as the config's host", got: "\(saved[0])")
+            try s.check(saved[0].hostId == nil, "no host id before the host runs", got: saved[0].hostId ?? "")
+            try s.ui.requireMachineCardFits(in: welcome)
+        }
+        return welcome
+    }
+
+    private static func lookAtRequirements(
+        _ server: ScenarioServer,
+        in welcome: NSWindow,
+        s: ScenarioContext
+    ) async throws {
+        try await s.step("Look at what the server has and lacks") {
+        } expect: {
             // What the server has and lacks: no curl, bash or ripgrep for Claude Code, no bubblewrap.
             let linux = ["Linux aarch64", "Linux x86_64"].contains { s.ui.showsText($0, in: welcome) }
             try s.check(linux, "Linux and its CPU", got: "not there")
@@ -150,15 +164,19 @@ enum ServerConnectScenario {
                 s.ui.showsText("Sandbox for commands: \($0)", in: welcome)
             }
             try s.check(sandbox, "Sandbox for commands: bubblewrap missing", got: "not there")
-            let install = try installButton(in: welcome, s: s)
-            try s.check(install.isEnabled, "Install enabled: nothing blocks it", got: "disabled")
-            let saved = try SavedMachines.read(in: s.root).servers
-            try s.check(saved.map(\.name) == [server.name], "\(server.name) saved", got: "\(saved.map(\.name))")
-            try s.check(saved[0].configHost == server.name, "saved as the config's host", got: "\(saved[0])")
-            try s.check(saved[0].hostId == nil, "no host id before the host runs", got: saved[0].hostId ?? "")
-            try s.ui.requireMachineCardFits(in: welcome)
         }
         await s.shot("requirements", of: welcome)
+    }
+
+    /// Connects `server` from Welcome and installs Drakkar there; `atRequirements` runs while the setup shows what the
+    /// server has and lacks, before Install.
+    static func connect(
+        _ server: ScenarioServer,
+        s: ScenarioContext,
+        atRequirements: (@MainActor (NSWindow) async throws -> Void)? = nil
+    ) async throws {
+        let welcome = try await reachRequirements(server, s: s)
+        try await lookAtRequirements(server, in: welcome, s: s)
         try await atRequirements?(welcome)
 
         var hostId = ""
@@ -383,7 +401,7 @@ enum ServerConnectScenario {
     }
 
     /// The setup's Install: the footer's, after the step of that name in the list on the left.
-    private static func installButton(
+    static func installButton(
         in welcome: NSWindow,
         s: ScenarioContext
     ) throws(ScenarioCheckFailure) -> AccessibleElement {
@@ -405,6 +423,7 @@ enum ServerConnectScenario {
     static func openMachines(
         from welcome: NSWindow,
         server: ScenarioServer,
+        status: String = "setup not finished",
         s: ScenarioContext
     ) async throws -> NSWindow {
         var shown: NSWindow?
@@ -432,7 +451,7 @@ enum ServerConnectScenario {
             try s.user.press(try s.ui.accessibleButton("Machines", in: settings))
         } expect: {
             let row = try s.ui.accessibleButton(server.name, in: settings)
-            try ScenarioCheckFailure.requireEqual(row.value, "setup not finished", "\(server.name)'s status")
+            try ScenarioCheckFailure.requireEqual(row.value, status, "\(server.name)'s status")
             _ = try s.ui.accessibleButton("This Mac", in: settings)
             // The port is the ssh config's, not ssh's default.
             try s.check(

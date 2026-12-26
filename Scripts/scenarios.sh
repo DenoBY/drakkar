@@ -320,6 +320,11 @@ esac
 pid=""
 # The background films of take_shots, each a subshell around window_recording.
 recorders=""
+# The server's stage of scenario.Dockerfile a scenario needs.
+server_stage() {
+    case " $(needs "$1") " in *" agents "*) echo agents ;; *) echo server ;; esac
+}
+
 # The folder of the running scenario's server (Scripts/scenario_server.sh), while it has one.
 server=""
 
@@ -489,7 +494,7 @@ for name in "$@"; do
         server=$(mktemp -d "${tmp%/}/dss-XXXXXXXX") || exit 2
         if [ -n "$host_failure" ]; then
             outcome="SCENARIO $name FAIL step=server: $host_failure"
-        elif Scripts/scenario_server.sh start "$server" $$ >"$out/server.log" 2>&1; then
+        elif Scripts/scenario_server.sh start "$server" $$ "$(server_stage "$name")" >"$out/server.log" 2>&1; then
             ssh_config=$server/ssh_config
         else
             outcome="SCENARIO $name FAIL step=server: its server did not start, see $out/server.log"
