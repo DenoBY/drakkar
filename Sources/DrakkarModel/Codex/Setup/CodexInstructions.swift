@@ -6,8 +6,10 @@ package enum CodexInstructions {
     static let skills = "skills"
     package static let roots = files.union([skills])
 
-    /// Whether `path`, relative to `~/.codex` with `/` between its parts, is a file of the instructions: a path of
-    /// nothing but plain names. Codex lays its own skills in `skills/.system` on every machine, and no hidden file of
+    /// Whether `path`, relative to `~/.codex` with `/` between its parts, is a file of the instructions, a path of
+    /// nothing but plain names.
+    ///
+    /// Codex lays its own skills in `skills/.system` on every machine, and no hidden file of
     /// the Mac goes either.
     package static func holds(_ path: String) -> Bool {
         let parts = path.split(separator: "/", omittingEmptySubsequences: false)

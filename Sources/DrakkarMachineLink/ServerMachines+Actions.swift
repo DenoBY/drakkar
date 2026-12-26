@@ -39,7 +39,9 @@ extension ServerMachines {
     func resumeOfSetup(_ name: String) -> SetupResume? {
         guard let saved = store.server(named: name) else { return nil }
         let step = saved.setupStep.flatMap(SetupStep.init(key:))
-        guard saved.setupFinished else { return step.flatMap { $0 == .requirements || $0 == .install ? nil : .step($0) } }
+        guard saved.setupFinished else {
+            return step.flatMap { $0 == .requirements || $0 == .install ? nil : .step($0) }
+        }
         return .step(step ?? (git.hasKey(name) ? .project : .git))
     }
 

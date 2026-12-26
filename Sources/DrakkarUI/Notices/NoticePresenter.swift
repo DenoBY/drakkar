@@ -362,7 +362,9 @@ package final class NoticePresenter {
             actions = goToTab(of: notice, inHistory: inHistory, title: "Show")
         case .signInExpired(let agent, let machine, _):
             face = NoticeFace(mark: .dot(.error), words)
-            actions = [open("Sign in…", of: notice) { [weak self] in self?.perform(.signIn(machine, agent), on: machine) }]
+            actions = [
+                open("Sign in…", of: notice) { [weak self] in self?.perform(.signIn(machine, agent), on: machine) }
+            ]
         case .attention(let concern):
             face = NoticeFace(mark: .dot(.waiting), words)
             let request: MachineAction? =

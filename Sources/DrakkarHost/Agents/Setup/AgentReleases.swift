@@ -12,11 +12,7 @@ package protocol AgentReleases: Sendable {
     /// The agent's program inside the folder of a version, such as `bin/codex`.
     var program: String { get }
 
-    /// The machine's name in the releases, `nil` for a CPU without builds.
-    ///
-    /// - Parameters:
-    ///   - arch: The CPU as Linux names it: `aarch64` or `x86_64`.
-    ///   - musl: Whether the machine's C library is musl, as on Alpine.
+    /// The machine's name in the releases, `nil` for a CPU without builds; `arch` is `aarch64` or `x86_64`.
     func linuxPlatform(arch: String, musl: Bool) -> String?
 
     func latest(_ fetch: AgentReleaseFetch) async throws(AgentSetupFailure) -> AgentVersion

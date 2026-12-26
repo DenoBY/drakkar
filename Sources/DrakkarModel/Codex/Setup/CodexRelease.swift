@@ -36,7 +36,8 @@ package struct CodexRelease: Decodable, Hashable, Sendable {
     /// The SHA-512 of the package in hex, `nil` for a digest of another kind.
     package var sha512: String? {
         let kind = "sha512-"
-        guard dist.integrity.hasPrefix(kind), let digest = Data(base64Encoded: String(dist.integrity.dropFirst(kind.count))),
+        guard dist.integrity.hasPrefix(kind),
+            let digest = Data(base64Encoded: String(dist.integrity.dropFirst(kind.count))),
             digest.count == 64
         else { return nil }
         return digest.map { byte in

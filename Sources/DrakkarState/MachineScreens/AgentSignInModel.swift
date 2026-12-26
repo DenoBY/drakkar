@@ -27,7 +27,6 @@ package struct AgentSignInCode: Hashable, Sendable {
     /// The page without its scheme: `auth.openai.com/codex/device`.
     package var shownPage: String { page.replacing(/^https:\/\//, with: "") }
 
-    /// Its time left in words: `It expires in 14 min.`
     package func expiry(now: Date) -> String {
         let minutes = Int((expiresAt.timeIntervalSince(now) / 60).rounded(.down))
         return minutes > 0 ? "It expires in \(minutes) min." : "It expires in less than a minute."
@@ -43,7 +42,9 @@ package enum AgentSignInFailure: Hashable, Sendable {
 }
 
 /// How one agent signs in on a server: the ways, the page or the code of the account, the secret pasted, and what came
-/// of the last try. A step of the setup and a card of its own show it.
+/// of the last try.
+///
+/// A step of the setup and a card of its own show it.
 @Observable
 @MainActor
 package final class AgentSignInModel {

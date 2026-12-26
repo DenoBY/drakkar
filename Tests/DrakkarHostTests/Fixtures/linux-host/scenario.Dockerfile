@@ -13,4 +13,4 @@ ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
 
 # The server of a scenario whose agents work there: what Codex's tabs run with, and python3 for its stand-in.
 FROM server AS agents
-RUN apk add --no-cache bash curl python3
+RUN apk add --no-cache bash bubblewrap curl python3 socat

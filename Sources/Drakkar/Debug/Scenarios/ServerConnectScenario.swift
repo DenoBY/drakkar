@@ -456,19 +456,19 @@ enum ServerConnectScenario {
             // The port is the ssh config's, not ssh's default.
             try s.check(
                 s.ui.accessibleElements(in: settings).contains {
-                    $0.name.hasPrefix("setup not finished · ") && $0.name.contains("drakkar@127.0.0.1:\(server.port) ")
+                    $0.name.hasPrefix("\(status) · ") && $0.name.contains("drakkar@127.0.0.1:\(server.port) ")
                 },
                 "the headline of \(server.name): its status, address and the config's port \(server.port)",
-                got: s.ui.accessibleElements(in: settings).first { $0.name.hasPrefix("setup not finished · ") }?.name
+                got: s.ui.accessibleElements(in: settings).first { $0.name.hasPrefix("\(status) · ") }?.name
                     ?? "none"
             )
             // What its host told of its machine: the system after the status, how long the host is up, and that no
             // systemd keeps it (the server is a container without one).
             let names = s.ui.accessibleElements(in: settings).map(\.name)
             try s.check(
-                names.contains { $0.hasPrefix("setup not finished · Alpine Linux") },
+                names.contains { $0.hasPrefix("\(status) · Alpine Linux") },
                 "the system \(server.name)'s host tells, after its status",
-                got: names.first { $0.hasPrefix("setup not finished · ") } ?? "none"
+                got: names.first { $0.hasPrefix("\(status) · ") } ?? "none"
             )
             try s.check(
                 names.contains { $0.contains(" · up ") },

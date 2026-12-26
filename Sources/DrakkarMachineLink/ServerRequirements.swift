@@ -245,7 +245,8 @@ package struct ServerRequirements: Sendable {
         return ServerRequirement(
             .memory,
             .warning,
-            title: "Memory: \(memory ?? "") — \(agents.productNames) \(agents.count > 1 ? "need" : "needs") \(Self.size(ServerCheck.minimumMemoryBytes))",
+            title:
+                "Memory: \(memory ?? "") — \(agents.productNames) \(agents.count > 1 ? "need" : "needs") \(Self.size(ServerCheck.minimumMemoryBytes))",
             detail: memory ?? "",
             why: ("Memory.", "\(agents.productNames) may stop on a server with less.")
         )
@@ -285,8 +286,10 @@ package struct ServerRequirements: Sendable {
 
     private var toolsReason: String {
         let installs = lacking.count > 1 ? "install" : "installs"
-        guard check.cLibrary == .musl else { return "\(installs) with curl, and \(missingPackages.joined(separator: ", ")) "
-            + "must be there." }
+        guard check.cLibrary == .musl else {
+            return "\(installs) with curl, and \(missingPackages.joined(separator: ", ")) "
+                + "must be there."
+        }
         return lacking.contains { !($0.serverSetup?.muslPackages ?? []).isEmpty }
             ? "\(installs) with curl; on Alpine it also needs bash, ripgrep and the C++ runtime."
             : "\(installs) with curl, and its tabs run with bash."

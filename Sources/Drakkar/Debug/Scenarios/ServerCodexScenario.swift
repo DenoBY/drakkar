@@ -25,6 +25,8 @@ enum ServerCodexScenario {
             "Sources/DrakkarState/MachineScreens/AgentSignInModel.swift",
             "Sources/DrakkarUI/Machines/AgentSignInView.swift",
             "Sources/DrakkarMachineLink/ServerSetter.swift",
+            "Sources/DrakkarState/Project/Places/ProjectMachineAgents.swift",
+            "Sources/Drakkar/MacAgentPrograms.swift",
             "Scripts/fake-codex.py",
         ),
         summary:
@@ -79,6 +81,7 @@ enum ServerCodexScenario {
         } expect: {
             try s.check(s.ui.showsText("Sync my Claude instructions to the server", in: window), "Claude", got: "no")
             try s.check(s.ui.showsText("Sync connections to the server", in: window), "connections", got: "no")
+            try s.check(try button("Continue", in: window, s: s).isEnabled, "Claude signed in", got: "not yet")
         }
         try await s.step("Click Continue: Codex's turn, which OpenAI refuses", within: .seconds(30)) {
             try s.user.press(try button("Continue", in: window, s: s))
@@ -265,8 +268,11 @@ enum ServerCodexScenario {
         )
         try await s.step("Look at \(server.name)'s page", within: .seconds(30)) {
         } expect: {
-            try s.check(s.ui.showsText("online", in: machines), "the server online", got: "not there")
-            try s.check(s.ui.showsText("Claude agents keep working.", in: machines), "who works", got: "not there")
+            try s.check(s.ui.showsText(startingWith: "online · ", in: machines), "the server online", got: "not there")
+            let working = s.ui.accessibleElements(in: machines).contains {
+                $0.name.hasSuffix("Claude agents keep working.")
+            }
+            try s.check(working, "who works", got: "not there")
             _ = try button("Sign in again…", in: machines, s: s)
         }
         await s.shot("page-expired", of: machines)

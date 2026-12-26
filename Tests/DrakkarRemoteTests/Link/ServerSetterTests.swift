@@ -351,6 +351,27 @@ struct ServerSetterTests {
         await remote.stop()
     }
 
+    @Test("A sign-in the server had already is told with its way, so the machine list knows the agent is signed in")
+    func aSignInFoundIsTold() async throws {
+        let version = try #require(AgentVersion("0.180.0"))
+        try await host.answer("agentSetup.status", for: .codex, with: AgentSetupStatus(installed: [version]))
+        try await host.answer(
+            "agentSetup.auth.status",
+            for: .codex,
+            with: AgentAuthStatus(method: .apiKey, signedIn: true)
+        )
+        let told = SetupTold()
+        let setter = try setter(agents: [.codex: Self.codex], delegate: told)
+        let model = setter.makeModel()
+        model.confirm()
+        #expect(await eventually { model.isInstalled && !setter.isInstalling })
+        #expect(told.found == [.codex: .apiKey])
+        #expect(told.signedIn.isEmpty)
+        #expect(model.signIn(of: .codex)?.signedIn?.method == .apiKey)
+        setter.close()
+        await remote.stop()
+    }
+
     @Test("The code of an account shows, and once it is entered the sign-in counts with nothing more to click")
     func aCodeEnteredSignsInByItself() async throws {
         let entered = Latch()
@@ -481,6 +502,7 @@ extension ServerConnectorTests {
 private final class SetupTold: ServerSetterDelegate {
     private(set) var put: [AgentKind] = []
     private(set) var signedIn: [AgentKind: AgentSignInMethod] = [:]
+    private(set) var found: [AgentKind: AgentSignInMethod] = [:]
     /// Of each agent: whether its instructions sync, and whether the connections do.
     private(set) var kept: [AgentKind: [Bool]] = [:]
 
@@ -492,6 +514,10 @@ private final class SetupTold: ServerSetterDelegate {
 
     func setter(_ setter: ServerSetter, signedIn agent: AgentKind, _ method: AgentSignInMethod, at date: Date) {
         signedIn[agent] = method
+    }
+
+    func setter(_ setter: ServerSetter, found method: AgentSignInMethod, signInOf agent: AgentKind) {
+        found[agent] = method
     }
 
     func setter(

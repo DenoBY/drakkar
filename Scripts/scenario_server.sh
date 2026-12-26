@@ -42,7 +42,7 @@ owner_gone() {
 start() {
     folder=$1
     owner=$2
-    stage=${3:-server}
+    stage=$3
     if ! "$docker" info --format '{{.ServerVersion}}' >/dev/null 2>&1; then
         echo "Docker does not run: the scenario's server cannot start." >&2
         exit 1
@@ -115,15 +115,15 @@ stop() {
 
 case ${1:-} in
 start)
-    [ $# -eq 3 ] || { echo "Usage: $0 start <folder> <owner pid>" >&2 && exit 64; }
-    start "$2" "$3"
+    [ $# -eq 3 ] || [ $# -eq 4 ] || { echo "Usage: $0 start <folder> <owner pid> [<stage>]" >&2 && exit 64; }
+    start "$2" "$3" "${4:-server}"
     ;;
 stop)
     [ $# -eq 2 ] || { echo "Usage: $0 stop <folder>" >&2 && exit 64; }
     stop "$2"
     ;;
 *)
-    echo "Usage: $0 start <folder> <owner pid> | stop <folder>" >&2
+    echo "Usage: $0 start <folder> <owner pid> [<stage>] | stop <folder>" >&2
     exit 64
     ;;
 esac

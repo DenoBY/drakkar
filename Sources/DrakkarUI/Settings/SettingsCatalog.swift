@@ -267,7 +267,8 @@ enum SettingsKey: String, CaseIterable {
                 nil,
                 "Machines",
                 words: [
-                    "Connect a server", "server", "ssh", "drakkar-host", AgentKind.offered(for: .servers).productNames, "sign-in",
+                    "Connect a server", "server", "ssh", "drakkar-host", AgentKind.offered(for: .servers).productNames,
+                    "sign-in",
                     "Git access", SettingsWords.removeMachine, SettingsWords.syncConnections,
                     SettingsWords.syncInstructions, "Logs", "Restart host",
                 ]

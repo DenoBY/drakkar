@@ -242,7 +242,8 @@ private struct AgentSignInWays: View {
     @ViewBuilder private func refusal(_ title: String) -> some View {
         ProblemBox(
             reason: title,
-            detail: "It refuses some countries and hosting networks, so the code can't be asked for. Send the server's agents through a proxy, then try again."
+            detail:
+                "It refuses some countries and hosting networks, so the code can't be asked for. Send the server's agents through a proxy, then try again."
         ) { EmptyView() }
         if let proxy { SetupProxyChoice(proxy: proxy, note: proxy.noteAtSignIn, isDivided: false) }
         tryAgainBeside

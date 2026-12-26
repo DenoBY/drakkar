@@ -456,7 +456,9 @@ struct SetupStepList: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: DesignTokens.Space.s2) {
-            ForEach(model?.steps ?? SetupStep.listed(for: agents), id: \.self) { step in SetupStepRow(model: model, step: step) }
+            ForEach(model?.steps ?? SetupStep.listed(for: agents), id: \.self) { step in
+                SetupStepRow(model: model, step: step)
+            }
         }
         .padding(DesignTokens.Space.s10)
         .frame(width: MachineSetupMetrics.listWidth, alignment: .topLeading)

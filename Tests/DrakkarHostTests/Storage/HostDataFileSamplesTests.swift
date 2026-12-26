@@ -98,9 +98,13 @@ struct HostDataFileSamplesTests {
             let folders = claudeFolders(in: folder)
             return folders.agent.stored(folders.token, versions: ClaudeAuth.KeptTokenVersions.self)
         },
-        .of("instructions.json") { await AgentInstructionsSync(folders: claudeFolders(in: $0).agent) { _ in true }.instructionsList },
+        .of("instructions.json") {
+            await AgentInstructionsSync(folders: claudeFolders(in: $0).agent) { _ in true }.instructionsList
+        },
         .of("settings-carried.json") { await ClaudeSettingsSync(folders: claudeFolders(in: $0)).carriedSettings },
-        .of("claude-proxy.json") { HostAgentProxy(secrets: claudeFolders(in: $0).agent.secrets, hostEnvironment: [:]).stored },
+        .of("claude-proxy.json") {
+            HostAgentProxy(secrets: claudeFolders(in: $0).agent.secrets, hostEnvironment: [:]).stored
+        },
     ]
 
     private static let connectionsSamples: [DataFileSamples] = [

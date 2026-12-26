@@ -1,6 +1,8 @@
 import Foundation
 
-/// This Mac's public key, which Add this Mac's key puts on a server. Read only: Drakkar never writes `~/.ssh`.
+/// This Mac's public key, which Add this Mac's key puts on a server.
+///
+/// Read only: Drakkar never writes `~/.ssh`.
 package struct MacPublicKey: Sendable {
     private let home: URL
 

@@ -72,6 +72,8 @@ package protocol ServerSetterDelegate: AnyObject {
     func setter(_ setter: ServerSetter, puts agents: [AgentKind])
     /// Takes a sign-in that took: the machine keeps how, and since when for a token.
     func setter(_ setter: ServerSetter, signedIn agent: AgentKind, _ method: AgentSignInMethod, at date: Date)
+    /// Takes a sign-in the server had before the setup looked: the machine keeps how, unless it knows.
+    func setter(_ setter: ServerSetter, found method: AgentSignInMethod, signInOf agent: AgentKind)
     /// Takes the step of an agent signed in left forward: the machine keeps the user's consents, and is set up.
     func setter(_ setter: ServerSetter, keptSyncOf agent: AgentKind, instructions: Bool, connections: Bool)
     /// Add <project>… of the first project.
@@ -155,9 +157,7 @@ package final class ServerSetter: MachineSetting {
         return offered.isEmpty ? [.impliedAgent] : offered
     }
 
-    /// The card's model, its requirements from the first look and what comes from this Mac filled in.
-    ///
-    /// - Parameter chosen: The agents the server was given; `nil` offers all of this Mac's.
+    /// The card's model for the `chosen` agents, those the server was given; `nil` offers all of this Mac's.
     package func makeModel(chosen: [AgentKind]? = nil) -> MachineSetupModel {
         // One the server has goes on there though this Mac no longer has it.
         let offered = AgentKind.agents.filter { offeredAgents.contains($0) || chosen?.contains($0) == true }
@@ -412,7 +412,8 @@ package final class ServerSetter: MachineSetting {
     /// Shows the sign-ins the server has; without one, asks the account's page of the first ahead.
     private func lookAtSignIns() async {
         for agent in agents { await lookAtSignIn(of: agent) }
-        guard let first = model?.steps.lazy.compactMap(\.signInAgent).first, let signIn = model?.signIn(of: first), signIn.choosesWay,
+        guard let first = model?.steps.lazy.compactMap(\.signInAgent).first, let signIn = model?.signIn(of: first),
+            signIn.choosesWay,
             signIn.way?.paste != nil
         else { return }
         prepareSignIn(of: first, signIn.method)
@@ -420,7 +421,9 @@ package final class ServerSetter: MachineSetting {
 
     private func lookAtSignIn(of agent: AgentKind) async {
         guard let status = try? await client(of: agent).authStatus(), status.signedIn else { return }
-        model?.signIn(of: agent)?.signedIn = Self.signedIn(agent, status)
+        let found = Self.signedIn(agent, status)
+        delegate?.setter(self, found: found.method, signInOf: agent)
+        model?.signIn(of: agent)?.signedIn = found
     }
 
     package func prepareSignIn(of agent: AgentKind, _ method: AgentSignInMethod?) {

@@ -225,7 +225,7 @@ enum DrakkarHostCommand {
             engine,
             stops: [
                 // Only the next daemon starts runs; those under way go on in their own processes.
-                ServiceGroup.Entry("the scheduler of automations", waits: stop) { await scheduler.runner?.retire() },
+                ServiceGroup.Entry("the scheduler of automations", waits: stop) { await scheduler.runner?.retire() }
             ]
                 + agents.map { agent in
                     ServiceGroup.Entry("the downloads of \(agent.adapter.agent.productName)", waits: stop) {
@@ -316,7 +316,9 @@ enum DrakkarHostCommand {
     private static func runners(of agents: [ServerAgent], processes: any ProcessRunner)
         -> [AgentKind: any AgentHeadlessRunning & AgentAskRunning]
     {
-        Dictionary(uniqueKeysWithValues: agents.map { ($0.adapter.kind, $0.setup.headlessRunner(processes: processes)) })
+        Dictionary(
+            uniqueKeysWithValues: agents.map { ($0.adapter.kind, $0.setup.headlessRunner(processes: processes)) }
+        )
     }
 
     private static func environment(of agents: [ServerAgent]) -> [String: String] {

@@ -22,7 +22,8 @@ enum ThisMacFacts {
     ///   - programs: Finds the agents this Mac's tabs start.
     ///   - host: This Mac's host, which tells its system and what it is (`host.check`).
     /// - Returns: The facts, and what this Mac is, such as `MacBook Pro`.
-    static func detail(_ programs: MacAgentPrograms, host: HostClient) async -> (detail: MachineDetail, model: String?) {
+    static func detail(_ programs: MacAgentPrograms, host: HostClient) async -> (detail: MachineDetail, model: String?)
+    {
         var detail = MachineDetail()
         var machine: HostMachine?
         do {

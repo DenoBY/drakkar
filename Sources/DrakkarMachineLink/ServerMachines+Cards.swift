@@ -218,14 +218,18 @@ extension ServerMachines {
         let saved = store.server(named: name)
         // A setup from its first step offers all this Mac's agents; one taken up again, those the server was given.
         var chosen = resumed == nil ? nil : saved?.agents
-        if case .step(_, _, let agent?)? = resumed { chosen = AgentKind.agents.filter { $0 == agent || saved?[$0] != nil } }
+        if case .step(_, _, let agent?)? = resumed {
+            chosen = AgentKind.agents.filter { $0 == agent || saved?[$0] != nil }
+        }
         let model = setter.makeModel(chosen: chosen)
         if let saved, saved.setupFinished { Self.keepConsents(of: saved, in: model) }
         for (hosting, access) in git.accessChecked(of: name) { model.accessChecked(hosting, access) }
         model.projectsThere = Set((projects[name] ?? []).map(\.name))
         model.delegate = self
         model.offersCancel = store.server(named: name)?.setupFinished == false
-        model.proxy = agentProxy.map { SetupProxy(source: $0, server: name, agents: model.agents, isNew: resumed == nil) }
+        model.proxy = agentProxy.map {
+            SetupProxy(source: $0, server: name, agents: model.agents, isNew: resumed == nil)
+        }
         if let resumed {
             switch resumed {
             case .step(let step, _, _): await setter.resume(at: step)
@@ -378,6 +382,14 @@ extension ServerMachines: ServerSetterDelegate {
             kept.tokenSince = method == .token ? date : nil
             saved[agent] = kept
         }
+        lookAtSignIns(name)
+    }
+
+    package func setter(_ setter: ServerSetter, found method: AgentSignInMethod, signInOf agent: AgentKind) {
+        guard let name = currentName(of: setter.remote), let saved = store.server(named: name),
+            saved.agents.contains(agent), saved[agent]?.signInMethod == nil
+        else { return }
+        store.update(name) { $0[agent]?.signInMethod = method }
         lookAtSignIns(name)
     }
 

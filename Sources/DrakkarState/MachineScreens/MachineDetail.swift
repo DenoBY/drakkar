@@ -427,7 +427,9 @@ extension MachineSummary {
         }
     }
 
-    /// The red box of an expired sign-in: who waits, and who goes on. It signs in the first of several.
+    /// The red box of an expired sign-in: who waits, and who goes on.
+    ///
+    /// It signs in the first of several.
     private func signInBanner(
         _ detail: MachineDetail,
         of agents: [AgentKind],

@@ -412,11 +412,11 @@ package final class MachineSetupModel {
         steps.compactMap(\.signInAgent).first { $0 == agent || signIn(of: $0)?.signedIn != nil } == agent
     }
 
-    /// Where the agents download from: `Claude Code downloads from claude.ai, Codex from npmjs.org.`
     package var downloadsNote: String {
         let sources = agents.compactMap { agent in agent.serverSetup.map { (agent.productName, $0.source) } }
         guard let first = sources.first else { return "" }
-        return (["\(first.0) downloads from \(first.1)"]
+        return
+            (["\(first.0) downloads from \(first.1)"]
             + sources.dropFirst().map { "\($0.0) from \($0.1)" }).joined(separator: ", ") + "."
     }
 
@@ -529,8 +529,9 @@ package final class MachineSetupModel {
         requirements.contains { $0.verdict == .blocking && $0.fix != .fixed }
     }
 
-    /// Whether the install finished: the host works and has an agent. One that failed to install does not hold the
-    /// others.
+    /// Whether the install finished: the host works and has an agent.
+    ///
+    /// One that failed to install does not hold the others.
     package var isInstalled: Bool {
         !installItems.isEmpty
             && installItems.allSatisfy { $0.progress == .done || ($0.agent != nil && $0.progress.isFailed) }
@@ -595,7 +596,9 @@ package final class MachineSetupModel {
         case .install: return [close]
         case .signIn:
             guard let signIn = shownSignIn, signIn.choosesWay else { return [KeyHint("↵", "continue"), close] }
-            return (signIn.actionTitle.map { [KeyHint("↵", $0 == "Try again" ? "try again" : "sign in")] } ?? []) + [close]
+            return (signIn.actionTitle.map { [KeyHint("↵", $0 == "Try again" ? "try again" : "sign in")] } ?? []) + [
+                close
+            ]
         case .git, .project: return [KeyHint("↵", "continue"), close]
         case .done: return [KeyHint("↵", "done"), close]
         }

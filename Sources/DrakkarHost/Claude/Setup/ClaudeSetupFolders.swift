@@ -6,8 +6,9 @@ import DrakkarModel
     import Foundation
 #endif
 
-/// Where a server's host keeps the Claude Code it installs for its agents, apart from the user's own: the folders of
-/// every such agent, and
+/// Where a server's host keeps the Claude Code it installs for its agents, apart from the user's own.
+///
+/// The folders of every such agent, and:
 ///
 /// ```
 /// <claude>/settings-carried.json the keys of settings.json the client carried the last time
