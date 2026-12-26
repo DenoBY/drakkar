@@ -94,7 +94,8 @@ package struct ClaudeShim: Sendable, Hashable {
             } ?? ""
         let addDir = ClaudeCommandLine.addDirOption
         let lookup =
-            claude.map { "real=\(quote($0.path(percentEncoded: false)))" } ?? ShellShim.programLookup("claude", fallbacks: fallbacks)
+            claude.map { "real=\(quote($0.path(percentEncoded: false)))" }
+            ?? ShellShim.programLookup("claude", fallbacks: fallbacks)
         let shell = ShellVariables.self
         let loadProxy =
             proxyFile.map {

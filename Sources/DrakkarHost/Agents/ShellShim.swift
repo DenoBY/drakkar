@@ -60,8 +60,7 @@ package enum ShellShim {
         """
     }
 
-    /// Runs the words of the script with ``secretsRequest``'s variables, which can't change the script's own nor show among
-    /// the arguments of a process.
+    /// The secrets can't change the script's own variables, nor show among the arguments of a process.
     static var startWithSecrets: String {
         #"""
         if [ -n "$secrets" ]; then
