@@ -114,12 +114,12 @@ struct LiveCodexFrameTests {
                 commandCheck: { [check = temp.url.appending(path: "fake/check")] _ in
                     [check.path(percentEncoded: false)]
                 },
+                hiddenFolders: [],
                 locate: { [program] _ in .found(program) },
                 searchesPath: false
             )
         }
 
-        /// Stands in for Drakkar's own check, which another suite holds.
         func writeCheck() throws {
             _ = try temp.writeProgram(
                 "#!/bin/sh\ncase \"$(cat)\" in *forbidden*) echo not-this-one >&2; exit 2 ;; *broken*) exit 1 ;; esac\n",
@@ -242,7 +242,9 @@ struct LiveCodexFrameTests {
                 )
             )
         var tab = codex
-        tab.options = CodexConfig.option("mcp_servers.drakkar", #"{url="http://127.0.0.1:1"}"#) + files.options
+        tab.options =
+            CodexConfig.option("mcp_servers.drakkar", #"{url="http://127.0.0.1:1"}"#)
+            + CodexConfig.option("sandbox_workspace_write.writable_roots", #"["/private/var/empty"]"#) + files.options
         let resume = CodexQuestion(
             method: "thread/resume",
             parameters: ["threadId": .string(try #require(ended?.sessionID))]
@@ -250,5 +252,8 @@ struct LiveCodexFrameTests {
         let thread = try await tab.answer(to: resume, with: TestProcesses())
         #expect(thread["activePermissionProfile"]?["id"]?.stringValue == "drakkar")
         #expect(thread["sandbox"]?["networkAccess"]?.boolValue == false)
+        let writable = thread["sandbox"]?["writableRoots"]?.arrayValue?.compactMap(\.stringValue) ?? []
+        #expect(!writable.isEmpty && !writable.contains { $0.contains("empty") }, "\(writable)")
+        #expect(thread["approvalsReviewer"]?.stringValue == "user")
     }
 }

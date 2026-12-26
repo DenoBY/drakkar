@@ -11,8 +11,7 @@ struct CodexRuns {
     let standIn: URL?
     let support: AppSupportFolder
 
-    /// The scripts and the proxy's password of Codex's tabs.
-    var hiddenFolders: [URL] { [support.url.appending(path: "codex", directoryHint: .isDirectory)] }
+    var hiddenFolders: [URL] { [support.url] }
 
     var locator: any AgentLocator {
         let real = LoginShellAgentLocator.codex(runner: SystemProcessRunner())

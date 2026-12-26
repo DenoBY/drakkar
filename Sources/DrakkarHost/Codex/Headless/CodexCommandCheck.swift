@@ -27,10 +27,10 @@ struct CodexCommandCheck {
     func trusted(by codex: CodexProgram, processes: any ProcessRunner) async throws(AgentHeadlessRefusal) -> [String] {
         var asked = codex
         asked.options = hook
-        guard let known = await Self.hook(told: asked, processes) else { throw Self.refusal }
+        guard let known = try await Self.hook(told: asked, processes) else { throw Self.refusal() }
         let state = "{\(CodexConfig.text(known.key))={trusted_hash=\(CodexConfig.text(known.hash))}}"
         asked.options = hook + CodexConfig.option("hooks.state", state)
-        guard await Self.hook(told: asked, processes)?.isTrusted == true else { throw Self.refusal }
+        guard try await Self.hook(told: asked, processes)?.isTrusted == true else { throw Self.refusal() }
         return asked.options
     }
 
@@ -40,8 +40,15 @@ struct CodexCommandCheck {
         var isTrusted: Bool
     }
 
-    private static func hook(told codex: CodexProgram, _ processes: any ProcessRunner) async -> Told? {
-        guard let answer = try? await codex.answer(to: .hooks, with: processes) else { return nil }
+    private static func hook(told codex: CodexProgram, _ processes: any ProcessRunner)
+        async throws(AgentHeadlessRefusal) -> Told?
+    {
+        let answer: JSONValue
+        do throws(CodexQuestionError) {
+            answer = try await codex.answer(to: .hooks, with: processes)
+        } catch {
+            throw refusal(" " + ErrorText.of(error))
+        }
         let hooks = (answer["data"]?.arrayValue ?? []).flatMap { $0["hooks"]?.arrayValue ?? [] }
         return hooks.lazy.compactMap { hook in
             guard let key = hook["key"]?.stringValue, key.hasPrefix(source),
@@ -51,9 +58,11 @@ struct CodexCommandCheck {
         }.first
     }
 
-    private static let refusal = AgentHeadlessRefusal(
+    private static func refusal(_ reason: String = "") -> AgentHeadlessRefusal {
+        AgentHeadlessRefusal(
         cause: .filesNotWritten,
         description: "Codex did not take Drakkar's check of commands, so nothing would hold it to the ones this "
-            + "automation turned on. Run it again, or turn on any command in its Tools."
+            + "automation turned on. Run it again, or turn on any command in its Tools.\(reason)"
     )
+    }
 }

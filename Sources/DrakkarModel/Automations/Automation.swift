@@ -77,11 +77,17 @@ package struct Automation: Sendable, Hashable, Codable {
     }
 
     /// Its settings for a session `agent` began: the session stays with that agent when the automation has another now.
+    ///
+    /// An agent that never closes the network to commands gets none while the automation keeps it closed.
     package func continued(by agent: AgentKind) -> Automation {
         guard agent != self.agent else { return self }
         var continued = self
         continued.agent = agent
         continued.model = nil
+        let closesNetwork = { (kind: AgentKind) in kind.definition?.automationTools.contains(.network) == true }
+        if closesNetwork(self.agent), !reachesNetwork, !closesNetwork(agent) {
+            continued.tools.removeAll { AgentHeadlessTool(name: $0, folders: [])?.runsCommands == true }
+        }
         return continued
     }
 

@@ -1,8 +1,8 @@
 /// The sandbox alone holds a run, on every start: a resumed session restores none of it.
 package struct CodexRunFrame: Sendable, Hashable {
     private static let profile = "drakkar"
-    /// Codex's own ways past the frame, or into a run nobody watches.
     private static let hooks = "hooks"
+    /// Codex's own ways past the frame, or into a run nobody watches.
     private static let featuresOff = [
         "apps", "plugins", "goals", "browser_use", "computer_use", "image_generation", "daemon_auto_start",
     ]
@@ -34,6 +34,8 @@ package struct CodexRunFrame: Sendable, Hashable {
     /// The session opens only with a profile of the name it was saved with. Drakkar's own hooks tell of the tab.
     package var sessionOptions: [String] {
         access + CodexConfig.option("approval_policy", CodexConfig.text("on-request"))
+            // Codex may let a subagent of its own answer otherwise.
+            + CodexConfig.option("approvals_reviewer", CodexConfig.text("user"))
             + Self.commands(without: hiddenVariables) + Self.features(hooks: true)
     }
 

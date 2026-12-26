@@ -644,7 +644,7 @@ package struct InboxItem: Sendable, Hashable, Codable {
         try container.encode(id, forKey: .id)
         try container.encode(automationID, forKey: .automationID)
         try container.encode(automationName, forKey: .automationName)
-        try container.encode(agent, forKey: .agent)
+        if agent != .impliedAgent { try container.encode(agent, forKey: .agent) }
         try container.encodeIfPresent(projectPath, forKey: .projectPath)
         try container.encodeIfPresent(runID, forKey: .runID)
         try container.encodeIfPresent(sessionID, forKey: .sessionID)

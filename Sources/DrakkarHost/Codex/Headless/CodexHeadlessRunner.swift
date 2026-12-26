@@ -23,7 +23,7 @@ package struct CodexHeadlessRunner: AgentHeadlessRunning, AgentAskRunning {
         versionTimeout: Duration = .seconds(5),
         proxy: @escaping @Sendable () async -> AgentProxy? = { nil },
         commandCheck: @escaping @Sendable (_ allowed: [String]) -> [String],
-        hiddenFolders: [URL] = [],
+        hiddenFolders: [URL],
         locate: @escaping @Sendable (_ configuredPath: String?) async -> AgentLocation,
         searchesPath: Bool = true
     ) {
@@ -114,9 +114,10 @@ package struct CodexHeadlessRunner: AgentHeadlessRunning, AgentAskRunning {
             variables: variables
         )
         variables.merge(files.variables) { _, own in own }
+        variables.merge(Self.noPagers) { _, own in own }
         let frame = CodexRunFrame(
             writable: [place.data, files.temporary],
-            hidden: [files.secrets, Self.signIn(of: variables)] + hiddenFolders.map(PathKey.real(_:)),
+            hidden: [files.secrets, Self.signIn(of: variables)] + DrakkarSecrets.hidden(hiddenFolders, besides: place),
             reachesNetwork: request.reachesNetwork,
             hiddenVariables: Self.hiddenVariables(reachesNetwork: request.reachesNetwork) + files.headerVariables,
             commandCheck: try await commandCheck(
@@ -152,6 +153,9 @@ package struct CodexHeadlessRunner: AgentHeadlessRunning, AgentAskRunning {
         }
         return try await CodexCommandCheck(program: commandCheck(allowed)).trusted(by: codex, processes: runs.runner)
     }
+
+    /// No hook sees what the agent types into a running command, and a pager runs what is typed after `!`.
+    static let noPagers = ["PAGER": "cat", "GIT_PAGER": "cat", "LESSSECURE": "1"]
 
     static var environment: AgentHeadlessEnvironment {
         AgentHeadlessEnvironment(

@@ -222,6 +222,7 @@ struct CodexHeadlessRunnerTests {
         #expect(checked.contains(#"onFailure="block""#) && checked.contains("features.hooks=true"))
         #expect(checked.contains(#"hooks.state={"/<session-flags>/x:0:0"={trusted_hash="sha256:h"}}"#))
         #expect(checked.contains("/own\"=\"deny\""))
+        #expect(try fixture.recorded("env").contains("GIT_PAGER=cat"))
         _ = try await Self.events(fixture.runner.runHeadless(fixture.automation(tools: [.shell])))
         let any = try fixture.recorded("args")
         #expect(any.contains("features.hooks=false") && !any.contains("hooks.PreToolUse"))
@@ -236,6 +237,27 @@ struct CodexHeadlessRunnerTests {
         }
         #expect(refusal?.description.contains("check of commands") == true)
         #expect(!FileManager.default.fileExists(atPath: fixture.record.appending(path: "args").path()))
+    }
+
+    @Test("Drakkar's own data is closed to a run but its own folders, the files of another run too")
+    func hiddenData() throws {
+        let temp = try TempFolder()
+        for path in ["automations/mine/data", "automations/other", "runs/mine/agent", "runs/other/agent", "codex"] {
+            _ = try temp.folder(path)
+        }
+        try temp.write("password", to: "hooks.json")
+        let root = PathKey.real(temp.url)
+        let place = try AgentHeadlessPlace(
+            folder: "\(root)/automations/mine",
+            data: "\(root)/automations/mine/data",
+            files: "\(root)/runs/mine/agent",
+            project: nil,
+            isFolder: { _ in true }
+        )
+        #expect(
+            DrakkarSecrets.hidden([temp.url], besides: place)
+                == ["automations/other", "codex", "hooks.json", "runs/other"].map { "\(root)/\($0)" }
+        )
     }
 
     private static func session(
@@ -279,7 +301,8 @@ struct CodexHeadlessRunnerTests {
         #expect(options.contains(#""web"={url="http://127.0.0.1:1",enabled=false}"#))
         #expect(options.contains(#""drakkar_run"={command="#) && options.contains(#""inbox_report""#))
         #expect(!options.contains("hidden1") && !options.contains("--ignore-user-config"))
-        #expect(CodexTabRights(options: files.options)?.approval == "on-request")
+        let rights = CodexTabRights(options: files.options)
+        #expect(rights?.approval == "on-request" && rights?.reviewer == "user")
         #expect(files.environment["TMPDIR"]?.hasSuffix("/tmp") == true)
     }
 

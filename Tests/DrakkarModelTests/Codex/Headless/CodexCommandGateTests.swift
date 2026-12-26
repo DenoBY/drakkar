@@ -12,8 +12,8 @@ struct CodexCommandGateTests {
         arguments: [
             "git log", "git log --oneline -3 -- 'a b.txt'", "git   log | head -5", "npm test 2>&1 | tail -20",
             "ls -la && cat PROMPT.md; pwd", "cat data/*.json 2>/dev/null", "rg -n \"foo|bar\" src", "sed -n '1,120p' a.txt",
-            "sed -n '1,2p;5p' a", "find . -name '*.swift' -maxdepth 2", "grep -rn x . || true", "echo \"$HOME costs 5$\"",
-            "[ -f a.txt ] && wc -l a.txt", "jq '.a | keys' data/x.json", "cat a \\\n b", "sort a.txt | uniq -c",
+            "sed -n '1,2p;5p' a", "find . -name '*.swift' -maxdepth 2", "grep -rn x . || true", "echo \"$HOME costs 5\"",
+            "wc -l a.txt; rg -l foo -g '*.swift'", "grep -A3 -rn 'имя' src", "sort -t, -k2 a", "jq '.a | keys' data/x.json", "sort a.txt | uniq -c",
             "apply_patch <<'EOF'\n*** Begin Patch\n*** Add File: data/a\n+$(x)\n*** End Patch\nEOF\n",
         ]
     )
@@ -33,7 +33,11 @@ struct CodexCommandGateTests {
             "sed -i s/a/b/ a", "sed -n '1e rm a' a", "sed -n '1p' -i a", "sed -n '1w x' a", "sed p a", "grep --filter='*:rm' x",
             "cat 'a", "cat \"a", "cat a \\", "ls {-a,-b}", "ls >/dev/nullx", "ls 2>&1x", "eval ls", "command rm a", "xargs rm",
             "cat a\r\nrm a", "git\u{2028}log", "apply_patch <<EOF\n$(rm a)\nEOF", "apply_patch <<'EOF'\nx\nEOF\nrm a",
-            "apply_patch <<'EOF'\nx\nEOF\nrm a\nEOF", "ls $'\\x3b' $(rm)", "env ls", "sh -c ls", "ls #\nrm a",
+            "apply_patch <<'EOF'\nx\nEOF\nrm a\nEOF", "ls $'\\x3b' $(rm)", "find . \"-ex\\\nec\" touch a ';'", "echo \"$\\\n(rm a)\"", "find . $\"-exec\" rm ';'", "cat a \\\n b",
+            "cat a\\\r\nrm a", "echo \"$(\u{301};rm a)\"", "echo `\u{301}rm a`", "find . \u{37E}echo -exec rm ';'",
+            "apply_patch <<'EOF'\nx\r\nEOF\nrm a\nEOF", "printf -v 'functions[cat]' %s rm; cat a", "test -v 'a[$(rm)]'",
+            "find . $=X", "ls $X[1]", "ls $X:h", "rg -.z x", "sort -uo a b", "find . -fprint a", "cat a\u{7F}", "[ -f a ]",
+            "env ls", "sh -c ls", "ls #\nrm a",
         ]
     )
     func refused(command: String) {
@@ -59,6 +63,7 @@ struct CodexCommandGateTests {
         #expect(refusal(#"{"tool_name":"mcp__drakkar__inbox_report","tool_input":{"command":"rm"}}"#) == nil)
         #expect(refusal(#"{"tool_name":"other","tool_input":{"command":"rm a"}}"#) != nil)
         #expect(refusal(#"{"tool_name":"update_plan","tool_input":{}}"#) == nil)
+        #expect(refusal(#"{"tool_name":"other","tool_input":{"command":["rm"]}}"#) != nil)
         for broken in ["", "{", "[]", #"{"tool_name":"Bash"}"#, #"{"tool_name":"Bash","tool_input":{"command":1}}"#] {
             #expect(refusal(broken) != nil)
         }

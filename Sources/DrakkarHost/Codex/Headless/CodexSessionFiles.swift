@@ -30,8 +30,8 @@ package struct CodexSessionFiles: Sendable {
         guard let codex = await codex(session.configuredProgram) else {
             throw AgentHeadlessRefusal(cause: .programNotFound, description: "Codex was not found on this Mac.")
         }
-        let usersServers = try await usersServers(of: codex)
         let place = try HeadlessAgentRuns.place(of: session)
+        let usersServers = try await usersServers(of: codex, in: place.folder)
         let files = try CodexRunFiles(
             servers: session.mcpServers,
             tools: session.tools,
@@ -44,7 +44,7 @@ package struct CodexSessionFiles: Sendable {
         let frame = CodexRunFrame(
             writable: (runsAnyCommand ? [place.data] : []) + [files.temporary],
             hidden: [files.secrets, CodexHeadlessRunner.signIn(of: codex.environment)]
-                + hiddenFolders.map(PathKey.real(_:)),
+                + DrakkarSecrets.hidden(hiddenFolders, besides: place),
             reachesNetwork: reachesNetwork,
             hiddenVariables: CodexHeadlessRunner.hiddenVariables(reachesNetwork: reachesNetwork)
                 + files.headerVariables + ["DRAKKAR_*"]
@@ -60,7 +60,7 @@ package struct CodexSessionFiles: Sendable {
                 servers: servers,
                 usersServers: usersServers
             ),
-            environment: files.variables
+            environment: files.variables.merging(CodexHeadlessRunner.noPagers) { own, _ in own }
         )
     }
 
@@ -71,10 +71,10 @@ package struct CodexSessionFiles: Sendable {
         return free
     }
 
-    private func usersServers(of codex: CodexProgram) async throws(AgentHeadlessRefusal) -> [CodexUserServer] {
+    private func usersServers(of codex: CodexProgram, in folder: String) async throws(AgentHeadlessRefusal) -> [CodexUserServer] {
         let answer: JSONValue
         do throws(CodexQuestionError) {
-            answer = try await codex.answer(to: .config, with: processes)
+            answer = try await codex.answer(to: .config(in: folder), with: processes)
         } catch {
             throw Self.unread(ErrorText.of(error))
         }
