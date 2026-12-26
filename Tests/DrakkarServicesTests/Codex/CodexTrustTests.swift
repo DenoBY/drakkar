@@ -34,7 +34,7 @@ struct CodexTrustTests {
 
         let again = try stand.start(in: folder)
         _ = try #require(await again.session)
-        #expect(!again.output.contains(Self.question) && again.questions.isEmpty)
+        #expect(!again.output.contains(Self.question) && again.questionsAndNilOnceAnswered.isEmpty)
         again.type("/exit")
         _ = await again.ends()
     }
