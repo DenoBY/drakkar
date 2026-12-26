@@ -260,6 +260,11 @@ enum CodexAutomationsScenario {
             _ = try run.row(title)
         }
         _ = try await run.selectRow(title)
+        try await s.step("Look at its card: the answers and Continue in terminal") {
+        } expect: {
+            _ = try run.pressable("Restart")
+            _ = try run.iconButton("Continue in terminal")
+        }
         await s.shot("inbox-question", of: run.window)
         return item
     }
