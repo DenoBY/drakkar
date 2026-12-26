@@ -36,6 +36,7 @@ struct WorkspaceGroupToolTests {
         let opened = try #require(server.terminals.opened.withLock { $0.first })
         #expect(opened.environment[WorkspaceEnvironment.projects] == "api")
         #expect(opened.environment[WorkspaceEnvironment.group] == WorkspaceEnvironment.path(of: group.folder))
+        #expect(opened.environment[WorkspaceEnvironment.groupProject]?.isEmpty == false)
         // The main checkout's agent adds a project to it, as Add project does.
         let tool = DrakkarMCPTools.addWorkspaceProject
         let added = await server.call(tool, #"{"project":"web","workspace":"endpoint"}"#)

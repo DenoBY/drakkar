@@ -39,6 +39,8 @@ package struct AgentTurnEnd: Sendable, Hashable {
 package enum AgentTurnFact: Sendable, Hashable, Codable {
     /// The agent's program starts on `session` when it is known; `withPrompt` when its prompt goes with it.
     case launched(withPrompt: Bool, session: String?)
+    /// The start of the agent's program asks the user this before the agent runs; `nil` once it is answered.
+    case startAsks(String?)
     /// The agent's program could not start.
     case launchFailed
     /// The agent's program was not found.
@@ -96,6 +98,7 @@ package struct AgentTurn: Sendable, Hashable {
     ///
     /// An agent launched with its prompt starts until that prompt is submitted, past its session start.
     package var isStarting = false
+    package private(set) var startQuestion: String?
     /// True from a launch with its prompt already sent until the agent's first event after its session start.
     package var startsWithPrompt = false
     /// Set for a moment after the registry made the agent idle, until its next event: the end of its turn may
@@ -141,7 +144,7 @@ package struct AgentTurn: Sendable, Hashable {
     /// ``status`` as it shows: a retired agent and a code of 0, the usual `/exit`, are idle; a starting agent works.
     package var ownStatus: AgentStatus {
         if isRetired || exit?.code == 0 { return .idle }
-        return isStarting ? .working : status
+        return isStarting ? (startQuestion == nil ? .working : .needsYou) : status
     }
 
     /// Takes a fact besides the agent's events at `now`.
@@ -163,6 +166,8 @@ package struct AgentTurn: Sendable, Hashable {
         switch fact {
         case .launched(let withPrompt, let session):
             launch(withPrompt: withPrompt, session: session)
+        case .startAsks(let question):
+            askAtStart(question)
         case .launchFailed:
             isStarting = false
             status = .error
@@ -240,6 +245,7 @@ package struct AgentTurn: Sendable, Hashable {
     /// when its prompt goes with it, so it starts until that prompt is submitted.
     package mutating func launch(withPrompt: Bool, session: String? = nil) {
         isStarting = true
+        askAtStart(nil)
         startsWithPrompt = withPrompt
         status = .idle
         background = AgentBackground()
@@ -247,6 +253,13 @@ package struct AgentTurn: Sendable, Hashable {
         isRetired = false
         leaveSession()
         sessionID = session
+    }
+
+    private mutating func askAtStart(_ question: String?) {
+        let asked = isStarting ? question : nil
+        guard asked != startQuestion else { return }
+        startQuestion = asked
+        ask = asked.map { AgentAsk(verb: .answer, subject: $0) }
     }
 
     /// Takes one of the agent's events, or one of its subagents'.
@@ -260,6 +273,7 @@ package struct AgentTurn: Sendable, Hashable {
         // An event says what the registry's idle only guessed.
         idleSettle = nil
         limitEnded = false
+        askAtStart(nil)
         // Idle between its session's start and its prompt, a workspace's agent would release the agent that
         // created the workspace for a moment, and that agent's wait for the report would end with nothing.
         if !event.startsSession || !startsWithPrompt {
@@ -440,6 +454,7 @@ package struct AgentTurn: Sendable, Hashable {
     package mutating func noteExit(code: Int32, now: Date) {
         exit = PaneExit(code: code, date: now)
         isStarting = false
+        askAtStart(nil)
         hold.wakeOpen = false
         // A gone agent has no idle to settle: a pending settle would keep it busy until the grace ends.
         idleSettle = nil

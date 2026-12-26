@@ -59,6 +59,7 @@ struct CodexLauncher: AgentLauncher {
                 profile: place.profile,
                 folder: place.directory.path(percentEncoded: false),
                 flowFolders: place.flowFolders.map { $0.path(percentEncoded: false) },
+                asksTrust: place.asksTrust,
                 files: AgentOwnValue(files),
                 agentID: agentID,
                 hookURL: endpoint.url.absoluteString,

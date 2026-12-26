@@ -30,6 +30,7 @@ package struct AgentCommandRequest: Sendable, Hashable {
     package var folder: String?
     /// The folders the agent's flow packaging built from the project's flow, which only a regular start gets.
     package var flowFolders: [String]
+    package var asksTrust: Bool
     package var files: AgentOwnValue
     /// The workspace whose id names the folder of the session to resume, where a move put it; `nil` for a session that
     /// lies where the agent itself looks for it.
@@ -47,6 +48,7 @@ package struct AgentCommandRequest: Sendable, Hashable {
         profile: AgentLaunchProfile,
         folder: String? = nil,
         flowFolders: [String],
+        asksTrust: Bool = false,
         files: AgentOwnValue,
         movedWorkspace: UUID? = nil,
         agentID: String,
@@ -58,6 +60,7 @@ package struct AgentCommandRequest: Sendable, Hashable {
         self.profile = profile
         self.folder = folder
         self.flowFolders = flowFolders
+        self.asksTrust = asksTrust
         self.files = files
         self.movedWorkspace = movedWorkspace
         self.agentID = agentID

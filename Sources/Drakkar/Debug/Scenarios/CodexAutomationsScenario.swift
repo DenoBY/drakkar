@@ -288,7 +288,7 @@ enum CodexAutomationsScenario {
             let options = try String(contentsOf: records.appending(path: file), encoding: .utf8)
             for word in [
                 "permissions={drakkar={", #"default_permissions="drakkar""#, #"approval_policy="on-request""#,
-                "network={enabled=false}", "mcp_servers={\"drakkar\"=",
+                "network={enabled=false}", "mcp_servers={\"drakkar\"=", #""own"={command="false",enabled=false}"#,
             ] { try s.check(options.contains(word), word, got: options) }
         }
         await s.shot("inbox-terminal", of: window)

@@ -199,6 +199,8 @@ package struct AgentLaunchPlace: Sendable, Hashable {
     package var flowFolders: [URL]
     /// What Drakkar gives the agent.
     package var profile: AgentLaunchProfile
+    /// False for a start no person made: nobody would answer in its terminal.
+    package var asksTrust: Bool
     /// The plain secrets bound to its project, all of them for Scratch, or those turned on for its automation, by
     /// variable: under everything Drakkar sets.
     package var secrets: [String: String]
@@ -208,8 +210,10 @@ package struct AgentLaunchPlace: Sendable, Hashable {
         additionalDirectories: [URL] = [],
         flowFolders: [URL] = [],
         profile: AgentLaunchProfile = .regular,
+        asksTrust: Bool = false,
         secrets: [String: String] = [:]
     ) {
+        self.asksTrust = asksTrust
         self.secrets = secrets
         self.directory = directory
         self.additionalDirectories = additionalDirectories

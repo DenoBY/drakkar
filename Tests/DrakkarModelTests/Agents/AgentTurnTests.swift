@@ -46,6 +46,22 @@ struct AgentTurnTests {
         #expect(turn.statusSetAt == now.addingTimeInterval(10))
     }
 
+    @Test("A start that asks the user needs them until it is answered, then goes on starting")
+    func startAsks() {
+        var turn = AgentTurn()
+        turn.take(.startAsks("Trust?"), now: now)
+        #expect(turn == AgentTurn())
+        turn.launch(withPrompt: true)
+        turn.take(.startAsks("Trust?"), now: now)
+        #expect(turn.ownStatus == .needsYou && turn.isStarting)
+        #expect(turn.ask?.line == "Asks you · Trust?")
+        turn.take(.startAsks(nil), now: now)
+        #expect(turn.ownStatus == .working && turn.ask == nil)
+        turn.take(.startAsks("Trust?"), now: now)
+        turn.noteExit(code: 130, now: now)
+        #expect(turn.ownStatus == .exited(code: 130) && turn.ask == nil && turn.startQuestion == nil)
+    }
+
     @Test("A launch with its prompt starts past its session start, until the prompt")
     func startsUntilPrompt() {
         var turn = AgentTurn()

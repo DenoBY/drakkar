@@ -5,4 +5,18 @@ package enum AgentCaution: Codable, Hashable, Sendable {
     case hooksRefused
     /// The agent didn't take the hooks of its flow and works without them: what it said.
     case flowRefused(String)
+    case hooksLeftOut(names: [String], firstAnswer: String)
+
+    package init?(refusals: [FlowRefusal]) {
+        if let all = refusals.first(where: { $0.line == nil }) {
+            self = .flowRefused(all.answer)
+            return
+        }
+        let hooks = refusals.compactMap { refusal in
+            refusal.line.flatMap { FlowPlace.parse($0, agents: AgentKind.agents)?.place }
+                .flatMap { $0.kind == .hook ? (name: $0.name, answer: refusal.answer) : nil }
+        }
+        guard let first = hooks.first else { return nil }
+        self = .hooksLeftOut(names: hooks.map(\.name), firstAnswer: first.answer)
+    }
 }

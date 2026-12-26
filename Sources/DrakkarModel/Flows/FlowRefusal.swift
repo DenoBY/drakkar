@@ -8,9 +8,4 @@ package struct FlowRefusal: Codable, Hashable, Sendable {
         self.line = line
         self.answer = answer
     }
-
-    package var isOfHooks: Bool {
-        guard let line else { return true }
-        return FlowPlace.parse(line, agents: AgentKind.agents)?.place.kind != .subagent
-    }
 }

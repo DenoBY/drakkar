@@ -103,6 +103,7 @@ struct GroupAgentTests {
         #expect(PathKey.normalized(tab.workspacePath) == PathKey.normalized(group.folder))
         let environment = root.worktrees.workspaceEnvironment(of: tab)
         #expect(environment[WorkspaceEnvironment.group] == WorkspaceEnvironment.path(of: group.folder))
+        #expect(environment[WorkspaceEnvironment.groupProject] == WorkspaceEnvironment.path(of: root.project.root))
         #expect(environment[WorkspaceEnvironment.workspace] == "ws-1")
         #expect(environment[WorkspaceEnvironment.agentWorktrees]?.hasSuffix("/agents/ws-1") == true)
         // The folder's panes get the whole block, ten ports for each project of the folder, and its projects.

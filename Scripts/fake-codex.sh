@@ -6,9 +6,13 @@
 #
 # `login status` exits with 1 while FAKE_CODEX_SIGNED_OUT is set; `account/read` then needs an OpenAI account.
 # With FAKE_CODEX_REFUSES_HOOKS set no hook is trusted, whatever hashes it gets.
+# With FAKE_CODEX_MOST_HOOKS=<n> it does not start with more hooks than that.
+# Every folder is trusted, unless CODEX_HOME has a `fake-trust.json`: that holds the answers by folder, `{}` for none, and
+# takes those of `config/value/write` while it can be written. `config/read` fails for a trusted folder whose
+# `.codex/config.toml` has no `=`.
 #
 # `[-c k=v]... app-server` speaks JSON-RPC on stdin and stdout, one message a line, until stdin ends:
-# `initialize`, `hooks/list` with codex's own hashes, `config/read`, `experimentalFeature/list`, and the other requests
+# `initialize`, `hooks/list` with codex's own hashes, `config/read`, `config/value/write`, `experimentalFeature/list`, and the other requests
 # below.
 #
 # Conversations with a prompt are kept in `sessions/` of CODEX_HOME, else `$HOME/.codex`, never in the user's own
@@ -58,6 +62,7 @@
 # - `/exit` runs SessionEnd and ends the window with status 0; `crash` ends the server with status 1;
 # - `args <file>` writes the server's arguments to <file>, one a line, and prints `Arguments written.`;
 # - `skills` prints the extra skill roots, one a line, or `No extra skills.`;
+# - `trust` prints what the server knew of the folder as it started: `trusted`, `untrusted` or `not asked`;
 # - `rights` prints the sandbox and the approval policy a client set with thread/settings/update;
 # - `env <NAME>` prints `<NAME>=<value>` from the server's environment, or `<NAME> unset`.
 #
