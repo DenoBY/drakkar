@@ -72,7 +72,7 @@ struct CodexLiveSource: Sendable {
 
     /// A tab killed outright leaves its record: only one whose process lives asks.
     private var isAsking: Bool {
-        lines(of: .trustAskingProcess).first.flatMap { Int32($0) }.map { kill($0, 0) == 0 } ?? false
+        lines(of: .trustAskingProcess).first.flatMap { Int32($0) }.map(MachineProcesses.isAlive) ?? false
     }
 
     /// Follows one connection until the server closes it.
