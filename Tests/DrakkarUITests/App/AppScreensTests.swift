@@ -436,10 +436,12 @@ struct AppScreensTests {
 
     @Test("The main agent's hint names Ask, Scratch and the Inbox only where the agent works there")
     func mainAgentHint() {
-        let tail = "; you can pick another one there. Automations and conversations you have keep their agent."
+        let pick = "; you can pick another one there. "
+        let tail = pick + "Automations and conversations you have keep their agent."
         #expect(
             SettingsPageView.mainAgentHint(newWorkspace: "⌘N", inAsk: true, inScratch: true, inInbox: true)
-                == "Opens with ⌘N, in a new tab, Ask, Scratch and tasks from the Inbox" + tail
+                == "Opens with ⌘N, in a new tab, Ask and Scratch" + pick
+                + "Tasks from the Inbox start it too. Automations and conversations you have keep their agent."
         )
         #expect(
             SettingsPageView.mainAgentHint(newWorkspace: "⌘N", inAsk: false, inScratch: false, inInbox: false)

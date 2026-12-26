@@ -77,8 +77,8 @@ enum CodexAutomationsScenario {
         } expect: {
             try s.check(
                 s.ui.showsText(
-                    "Opens with ⌘N, in a new tab, Ask, Scratch and tasks from the Inbox; you can pick another one "
-                        + "there. Automations and conversations you have keep their agent.",
+                    "Opens with ⌘N, in a new tab, Ask and Scratch; you can pick another one there. Tasks from the "
+                        + "Inbox start it too. Automations and conversations you have keep their agent.",
                     in: settings
                 ),
                 "the hint",
