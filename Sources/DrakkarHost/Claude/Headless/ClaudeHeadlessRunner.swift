@@ -151,6 +151,50 @@ package struct ClaudeHeadlessRunner: AgentHeadlessRunning, AgentAskRunning {
         try await runs.follow(process, reader: ClaudeStreamParser(tellsReads: true), outputsStdout: false, emit: emit)
     }
 
+    package func models(
+        configuredProgram: String?,
+        environment: [String: String],
+        within limit: Duration = .seconds(15)
+    ) async throws -> [AgentModel] {
+        let start = try await start(
+            environment: environment,
+            configuredProgram: configuredProgram,
+            purpose: "automations"
+        ) { settings in
+            ClaudeHeadlessEnvironment.variables(
+                environment: environment,
+                sessions: [ClaudeAgent.sessionVariables],
+                settings: settings
+            )
+        }
+        let files = FileManager.default.temporaryDirectory
+            .appending(path: "drakkar-models-\(UUID().uuidString.lowercased())", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: files) }
+        var settingsFile: String?
+        if !start.proxy.isEmpty {
+            try HeadlessAgentRuns.makeFolder(PathKey.plain(files))
+            settingsFile = try ClaudeRunFiles.writeSettings(
+                ClaudeModelsQuestion.settings(env: start.proxy),
+                in: PathKey.plain(files)
+            )
+        }
+        var process = ProcessRequest(
+            executable: start.program,
+            arguments: ClaudeModelsQuestion.arguments(settingsFile: settingsFile),
+            currentDirectory: URL(filePath: "/", directoryHint: .isDirectory),
+            environment: start.variables,
+            input: ClaudeModelsQuestion.input,
+            timeout: limit
+        )
+        process.inheritsEnvironment = false
+        process.stopsProcessGroup = true
+        let result = try await runs.runner.run(process)
+        guard let models = ClaudeModelsQuestion.models(in: result.stdout) else {
+            throw ClaudeToldNoModels(status: result.status)
+        }
+        return models
+    }
+
     /// The folder of the transcripts of the sessions that ran in `copy`, at its real path, in ``sessionFolders`` or
     /// as `claude` finds its own folder with `environment`; `nil` before any session ran there.
     private func sessionFolder(of copy: URL, environment: [String: String]) -> String? {

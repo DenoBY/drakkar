@@ -42,6 +42,9 @@
 # `auth status --json` answers as claude does: signed in, or signed out with status 1 when
 # FAKE_CLAUDE_SIGNED_OUT is set.
 #
+# `-p --input-format stream-json` answers the `initialize` request on stdin with the models claude's picker offers,
+# and ends: none of the variables below touches it.
+#
 # `-p` reads the prompt from stdin to its end and answers in stream-json, as claude does:
 # - FAKE_CLAUDE_RECORD=<folder> keeps what it got: `args` (one a line), `stdin`, `env`, `cwd`, and a copy
 #   of what lives only as long as the run: `mcp-config` with `mcp-config-mode`, `plugin-files`, and `settings`
@@ -65,6 +68,7 @@ mcp_config=
 plugin=
 plugins=
 partial=
+asked=
 esc=$(printf '\033')
 if [ "${1-}" = auth ] && [ "${2-}" = status ]; then
     if [ -n "${FAKE_CLAUDE_SIGNED_OUT:-}" ]; then
@@ -81,6 +85,7 @@ for argument in "$@"; do
     [ "$previous" = --mcp-config ] && mcp_config=$argument
     [ "$previous" = --plugin-dir ] && plugin=$argument && plugins="$plugins$argument
 "
+    [ "$previous" = --input-format ] && asked=1
     [ "$argument" = -p ] && headless=1
     [ "$argument" = --include-partial-messages ] && partial=1
     if [ "$argument" = --version ]; then
@@ -96,6 +101,18 @@ done
 json() {
     printf '%s' "$settings" | /usr/bin/plutil -extract "$1" raw -o - - 2>/dev/null
 }
+if [ -n "$asked" ]; then
+    IFS= read -r question
+    case $question in
+        *'"subtype":"initialize"'*)
+            models='{"value":"default","displayName":"Default (recommended)"},{"value":"opus","displayName":"Opus 5.6"}'
+            models="$models,"'{"value":"fable","displayName":"Fable 5.2"},{"value":"sonnet","displayName":"Sonnet 5.6"}'
+            models="$models,"'{"value":"claude-opus-5","displayName":"Opus 5","overflow":true}'
+            printf '{"type":"control_response","response":{"subtype":"success","request_id":"models","response":{"models":[%s]}}}\n' "$models"
+            ;;
+    esac
+    exit 0
+fi
 if [ -n "$headless" ]; then
     if [ -n "${FAKE_CLAUDE_RECORD:-}" ]; then
         /bin/cat >"$FAKE_CLAUDE_RECORD/stdin"

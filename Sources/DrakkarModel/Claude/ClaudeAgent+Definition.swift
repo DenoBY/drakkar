@@ -38,8 +38,8 @@ extension ClaudeAgent {
     package var permissionModes: [AgentPermissionMode] { ClaudePermissionMode.allCases.map(\.mode) }
     package var models: [AgentModel] {
         [
-            AgentModel(id: "opus", label: "Opus"), AgentModel(id: "sonnet", label: "Sonnet"),
-            AgentModel(id: "haiku", label: "Haiku"),
+            AgentModel(id: "opus", label: "Opus"), AgentModel(id: "fable", label: "Fable"),
+            AgentModel(id: "sonnet", label: "Sonnet"), AgentModel(id: "haiku", label: "Haiku"),
         ]
     }
     package var newAutomationModel: String? { "sonnet" }
