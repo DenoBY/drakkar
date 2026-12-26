@@ -153,7 +153,7 @@ enum StoreAssembly {
             keychain: environment.proxyKeychain,
             settings: agents.compactMapValues(\.proxySettings),
             check: { [definitions = adapters.agents] proxy, agents in
-                await MacAgentProxy.check(proxy, for: agents.reversed().compactMap { definitions[$0] }, runner: runner)
+                await MacAgentProxy.check(proxy, for: agents.compactMap { definitions[$0] }, runner: runner)
             },
             environment: services.environment
         )

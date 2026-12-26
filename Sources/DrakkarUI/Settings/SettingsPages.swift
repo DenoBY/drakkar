@@ -632,11 +632,11 @@ struct SettingsPageView: View {
     static func mainAgentHint(newWorkspace keys: String?, inAsk: Bool, inScratch: Bool, inInbox: Bool) -> String {
         var places = [
             keys.map { "with \($0)" }, "in a new tab", inAsk ? "Ask" : nil, inScratch ? "Scratch" : nil,
-            inInbox ? "tasks from the Inbox" : nil,
         ].compactMap(\.self)
         let last = places.removeLast()
         let opens = places.isEmpty ? last : "\(places.joined(separator: ", ")) and \(last)"
         return "Opens \(opens); you can pick another one there. "
+            + (inInbox ? "Tasks from the Inbox start it too. " : "")
             + "Automations and conversations you have keep their agent."
     }
 

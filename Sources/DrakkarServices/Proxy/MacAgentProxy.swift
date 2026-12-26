@@ -48,12 +48,13 @@ package enum MacAgentProxy {
         for agents: [any AgentDefinition],
         runner: any ProcessRunner
     ) async -> AgentProxyCheck {
-        var last = AgentProxyCheck.failed("No agent to check for")
+        var checks: [AgentProxyCheck] = []
         for agent in agents {
-            last = await check(proxy, probe: agent.proxyProbe, runner: runner)
-            guard last.isReached else { return last }
+            let check = await check(proxy, probe: agent.proxyProbe, runner: runner)
+            guard check.isReached else { return check }
+            checks.append(check)
         }
-        return last
+        return AgentProxyCheck.summary(checks) ?? .failed("No agent to check for")
     }
 
     /// Asks the host an agent talks to from This Mac through `proxy`, as the agent would.
