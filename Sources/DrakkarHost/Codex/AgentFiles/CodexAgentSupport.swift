@@ -30,7 +30,7 @@ package enum CodexAgentSupport {
     ///   - address: The hook server.
     ///   - folder: The machine's folder of agents' files; Codex's go into `codex/` in it.
     ///   - sockets: Where the tabs' servers listen.
-    ///   - user: The lists of the user's config that Drakkar's would replace.
+    ///   - user: The list of the user's config that Drakkar's would replace.
     ///   - proxy: The proxy variables Codex starts with; none leaves the pane's own.
     ///   - shim: The `codex` of the machine's shells, `nil` for none.
     /// - Returns: What a start needs.

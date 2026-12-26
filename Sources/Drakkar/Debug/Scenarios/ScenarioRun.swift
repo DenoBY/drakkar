@@ -121,10 +121,7 @@ final class ScenarioRun {
             environment.checksForUpdates = true
         }
         if scenario.usesStandInBrowser { environment.browser = ScenarioBrowser() }
-        if !scenario.triedAgents.isEmpty {
-            environment.processVariables[AgentKind.triedAgentsVariable] =
-                scenario.triedAgents.map(\.rawValue).joined(separator: ",")
-        }
+        AgentKind.tried.withLock { $0 = scenario.triedAgents }
         self.environment = environment
     }
 

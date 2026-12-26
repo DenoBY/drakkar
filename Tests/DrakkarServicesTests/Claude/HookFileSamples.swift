@@ -1376,11 +1376,12 @@ if [ -n "$add_dirs" ]; then
   # The folders go first: --add-dir takes several values, and the option after them ends the list.
   while [ "$kept" -gt 0 ]; do set -- "$@" "$1"; shift; kept=$((kept - 1)); done
 fi
+set -- "$real" "$@"
 if [ -n "$secrets" ]; then
-  # Set where they can't change the shim's own variables.
-  exec /bin/sh -c 'eval "$1"; shift; exec "$@"' sh "$secrets" "$real" "$@"
+  export DRAKKAR_SECRETS="$secrets"
+  exec /bin/sh -c 'eval "unset DRAKKAR_SECRETS; $DRAKKAR_SECRETS"; exec "$@"' sh "$@"
 fi
-exec "$real" "$@"
+exec "$@"
 
 """###
 }

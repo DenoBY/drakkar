@@ -103,7 +103,12 @@ struct CodexTabTests {
         let session = try #require(await run.session)
         run.type("work")
         #expect(await run.prints("Working."))
-        let courier = CodexCourier(processes: SystemProcessRunner(), socket: run.socket, session: session)
+        let courier = CodexCourier(
+            processes: SystemProcessRunner(),
+            sockets: tab.sockets,
+            pane: tab.pane,
+            session: session
+        )
         #expect(await courier.hand("--report: ws-1 is done"))
         run.type("done")
         #expect(await run.prints("Fake codex: --report: ws-1 is done"))
@@ -112,47 +117,23 @@ struct CodexTabTests {
         #expect(await courier.hand("late") == false)
     }
 
-    @Test("The server of a workspace may commit there, gets the skills and the proxy; its settings hold no secret")
+    @Test("The server gets the skills and the proxy, keeps the user's sandbox, and its settings hold no secret")
     func settings() async throws {
         let tab = try await CodexTabStand(proxy: ["HTTPS_PROXY": "http://me:pw@proxy.example:8080"])
-        let main = try tab.folder.folder("main/.git/worktrees/ws-1")
-        let workspace = try tab.folder.folder("ws-1")
-        try tab.folder.write("gitdir: \(main.path(percentEncoded: false).dropLast())\n", to: "ws-1/.git")
         let skills = try tab.folder.folder("flow/skills")
-        let run = try tab.start(
-            in: workspace,
-            flows: [skills.deletingLastPathComponent()],
-            environment: [WorkspaceEnvironment.workspace: "ws-1"]
-        )
+        let run = try tab.start(flows: [skills.deletingLastPathComponent()])
         _ = try #require(await run.session)
 
         run.type("args \(tab.folder.url.path(percentEncoded: false))args")
         #expect(await run.prints("Arguments written."))
         let words = try String(contentsOf: tab.folder.url.appending(path: "args"), encoding: .utf8)
-        let git = tab.folder.url.path(percentEncoded: false) + "main/.git"
-        let open = ["\(git)/worktrees/ws-1", "\(git)/objects", "\(git)/refs", "\(git)/logs"]
-        #expect(
-            words.contains(#"sandbox_workspace_write.writable_roots=["/caches",\#(CodexConfig.list(open).dropFirst())"#)
-        )
         #expect(!words.contains("t0k") && !words.contains("pw@"))
+        #expect(!words.contains("writable_roots") && !words.contains("sandbox_mode"))
 
         run.type("env HTTPS_PROXY")
         #expect(await run.prints("HTTPS_PROXY=http://me:pw@proxy.example:8080"))
         run.type("skills")
         #expect(await run.prints(skills.path(percentEncoded: false).trimmingCharacters(in: ["/"])))
-        run.type("/exit")
-        _ = await run.ends()
-    }
-
-    @Test("Outside a workspace Codex keeps the sandbox of the user's config")
-    func outsideWorkspace() async throws {
-        let tab = try await CodexTabStand()
-        let run = try tab.start()
-        _ = try #require(await run.session)
-        run.type("args \(tab.folder.url.path(percentEncoded: false))args")
-        #expect(await run.prints("Arguments written."))
-        let words = try String(contentsOf: tab.folder.url.appending(path: "args"), encoding: .utf8)
-        #expect(!words.contains("writable_roots") && !words.contains("sandbox_mode"))
         run.type("/exit")
         _ = await run.ends()
     }
@@ -164,14 +145,16 @@ private final class CodexTabStand: Sendable {
     private let server: LocalHookServer
     private let launcher: any AgentLauncher
     private let host: CodexHostAdapter
-    private let pane: String
+    let pane: String
+    let sockets: CodexSockets
 
     init(proxy: [String: String] = [:], refusingEdits reason: String? = nil) async throws {
         let pane = UUID().uuidString
         self.pane = pane
         folder = try TempFolder()
         // The path of a socket has to be short, so the sockets of the tests are where the app's are.
-        let sockets = CodexSockets(temporary: FileManager.default.temporaryDirectory)
+        let sockets = CodexSockets(temporary: FileManager.default.temporaryDirectory, support: folder.url)
+        self.sockets = sockets
         host = CodexHostAdapter(
             folders: CodexFolders(root: folder.url),
             sockets: sockets,
@@ -189,13 +172,10 @@ private final class CodexTabStand: Sendable {
         receiver.contextAnswers.withLock { $0[pane] = Data(CodexHookReader.contextOutput("Rule", at: .sessionStart)) }
         server = LocalHookServer(receiver: receiver, token: "t0k")
         let endpoint = try await server.start()
-        var user = CodexUserConfig()
-        user.writableRoots = ["/caches"]
         let files = try CodexAgentSupport.write(
             for: endpoint.address,
             in: folder.url,
             sockets: sockets,
-            user: user,
             proxy: proxy
         )
         launcher = CodexLauncher(endpoint: endpoint, files: files)
@@ -205,9 +185,7 @@ private final class CodexTabStand: Sendable {
 
     func start(
         _ start: AgentStart = .new(),
-        in directory: URL? = nil,
-        flows: [URL] = [],
-        environment: [String: String] = [:]
+        flows: [URL] = []
     ) throws -> CodexTabRun {
         let program = URL(filePath: #filePath).deletingLastPathComponent()
             .appending(path: "../../../Scripts/fake-codex.sh").standardizedFileURL
@@ -215,11 +193,16 @@ private final class CodexTabStand: Sendable {
             start,
             program: program,
             agentID: pane,
-            in: AgentLaunchPlace(directory: directory ?? folder.url, flowFolders: flows)
+            in: AgentLaunchPlace(directory: folder.url, flowFolders: flows)
         )
         let address = try #require(launch.liveSourceAddress)
         let source = try #require(host.liveSource(at: address, ofPane: pane))
-        return try CodexTabRun(launch, environment: environment, socket: address, source: source)
+        return try CodexTabRun(
+            launch,
+            socket: address,
+            window: sockets.path(of: .window, ofPane: pane),
+            source: source
+        )
     }
 }
 
@@ -229,15 +212,17 @@ private final class CodexTabRun: Sendable {
     private let printed = Collected<String>()
     private let told = Collected<AgentLiveNews>()
     private let following: Task<Void, Never>
-    let socket: String
+    private let socket: String
+    private let window: String
 
     init(
         _ launch: AgentLaunch,
-        environment: [String: String],
         socket: String,
+        window: String,
         source: AsyncStream<AgentLiveNews>
     ) throws {
         self.socket = socket
+        self.window = window
         let output = Pipe()
         process.executableURL = launch.executable
         process.arguments = launch.arguments
@@ -245,7 +230,7 @@ private final class CodexTabRun: Sendable {
         // A failed test prints what the tab printed: never the developer's own proxy with its password.
         process.environment = ProcessInfo.processInfo.environment
             .filter { !$0.key.uppercased().hasSuffix("_PROXY") }
-            .merging(launch.environment) { _, own in own }.merging(environment) { _, own in own }
+            .merging(launch.environment) { _, own in own }
         process.standardInput = input
         process.standardOutput = output
         process.standardError = output
@@ -271,7 +256,7 @@ private final class CodexTabRun: Sendable {
     var windowProcess: Int32? {
         get async {
             await eventuallyRead {
-                (try? String(contentsOfFile: self.socket + ".window", encoding: .utf8))
+                (try? String(contentsOfFile: self.window, encoding: .utf8))
                     .flatMap { Int32($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
             }
         }
@@ -293,10 +278,8 @@ private final class CodexTabRun: Sendable {
     /// Whether every process that names the tab's socket is gone, and its files with it.
     func leavesNothing() async -> Bool {
         await eventually {
-            let folder = URL(filePath: self.socket).deletingLastPathComponent()
-            let name = URL(filePath: self.socket).lastPathComponent
-            let files = (try? FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false))) ?? []
-            return !files.contains { $0.hasPrefix(name) } && Self.commands(naming: self.socket).isEmpty
+            let isThere = [self.socket, self.window].contains { FileManager.default.fileExists(atPath: $0) }
+            return !isThere && Self.commands(naming: self.socket).isEmpty
         }
     }
 

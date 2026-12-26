@@ -86,11 +86,7 @@ struct CodexShim: Sendable, Hashable {
             done
             socket=\(sockets)$(printf '%s' "$\(shell.paneID)" | tr 'A-Z' 'a-z' | tr -cd 'a-z0-9' | cut -c1-16).sock
             set -- \(quote(files.tab.path(percentEncoded: false))) "$real" "$socket" "$skills" "${server[@]}" -- "${window[@]}"
-            if [ -n "$secrets" ]; then
-              # Set where they can't change the shim's own variables.
-              exec /bin/sh -c 'eval "$1"; shift; exec "$@"' sh "$secrets" "$@"
-            fi
-            exec "$@"
+            \(ShellShim.startWithSecrets)
 
             """
     }

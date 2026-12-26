@@ -7,7 +7,7 @@ import Foundation
 
 struct CodexParts: AgentParts {
     private let folders: CodexFolders
-    private let sockets = CodexSockets(temporary: FileManager.default.temporaryDirectory)
+    private let sockets: CodexSockets
     private let support: AppSupportFolder
     private let home: URL
     private let standIn: URL?
@@ -18,6 +18,7 @@ struct CodexParts: AgentParts {
                 CodexFolders(root: $0.home.appending(path: ".codex", directoryHint: .isDirectory))
             } ?? CodexFolders(environment: ProcessInfo.processInfo.environment, home: NSHomeDirectory())
         support = environment.folder
+        sockets = CodexSockets(temporary: FileManager.default.temporaryDirectory, support: support.url)
         home = environment.home
         standIn = environment.standIns[.codex]
     }

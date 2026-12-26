@@ -13,18 +13,22 @@ struct CodexCourier: Sendable {
     private static let timeout = Duration.seconds(20)
 
     let processes: any ProcessRunner
-    let socket: String
+    let sockets: CodexSockets
+    let pane: String
     let session: String
     var log: DrakkarLog?
 
     func hand(_ text: String) async -> Bool {
         guard
-            let program = try? String(contentsOf: URL(filePath: CodexSockets.programFile(of: socket)), encoding: .utf8)
+            let program = try? String(
+                contentsOf: URL(filePath: sockets.path(of: .program, ofPane: pane)),
+                encoding: .utf8
+            )
         else { return false }
         let request = ProcessRequest(
             executable: program,
             arguments: [
-                "queue", "--remote", "unix://\(socket)", "--thread", session, "--message=\(text)",
+                "queue", "--remote", "unix://\(sockets.path(forPane: pane))", "--thread", session, "--message=\(text)",
             ],
             timeout: Self.timeout
         )

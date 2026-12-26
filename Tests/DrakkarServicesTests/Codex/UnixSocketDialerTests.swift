@@ -58,8 +58,14 @@ struct UnixSocketDialerTests {
         let peer = try listener.accept()
         defer { Darwin.close(peer) }
 
-        let reading = Task { try await link.read() }
-        try await Task.sleep(for: .milliseconds(50))
+        let (firstRead, told) = AsyncStream.makeStream(of: Void.self)
+        let reading = Task {
+            _ = try await link.read()
+            told.finish()
+            return try await link.read()
+        }
+        _ = Darwin.write(peer, "a", 1)
+        for await _ in firstRead {}
         reading.cancel()
         await #expect(throws: CancellationError.self) { try await reading.value }
         await #expect(throws: (any Error).self) { try await link.write([1]) }
@@ -71,8 +77,16 @@ struct UnixSocketDialerTests {
         let listener = try UnixListener(path: folder.path("shut"))
         defer { listener.stop() }
         let link = try await UnixSocketDialer().link(to: folder.path("shut"))
-        let reading = Task { try await link.read() }
-        try await Task.sleep(for: .milliseconds(50))
+        let peer = try listener.accept()
+        defer { Darwin.close(peer) }
+        let (firstRead, told) = AsyncStream.makeStream(of: Void.self)
+        let reading = Task {
+            _ = try await link.read()
+            told.finish()
+            return try await link.read()
+        }
+        _ = Darwin.write(peer, "a", 1)
+        for await _ in firstRead {}
         link.close()
         _ = await reading.result
     }

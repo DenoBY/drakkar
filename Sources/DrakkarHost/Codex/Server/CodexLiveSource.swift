@@ -14,7 +14,7 @@ struct CodexLiveSource: Sendable {
     private static let pollInterval = Duration.milliseconds(50)
     private static let reconnectDelays: [Duration] = [.milliseconds(100), .milliseconds(500), .seconds(2), .seconds(5)]
 
-    let socket: String
+    let sockets: CodexSockets
     let pane: String
     let told: CodexTold
     let dialer: any CodexServerDialing
@@ -47,8 +47,11 @@ struct CodexLiveSource: Sendable {
         }
     }
 
+    private var socket: String { sockets.path(forPane: pane) }
     private var isThere: Bool { FileManager.default.fileExists(atPath: socket) }
 
+    /// Waits for the socket by looking: folder events come late and for every program's temporary files, and the wait is
+    /// a start's, seconds long.
     private func appears() async -> Bool {
         let clock = ContinuousClock()
         let limit = clock.now + Self.startLimit
@@ -103,13 +106,14 @@ struct CodexLiveSource: Sendable {
     }
 
     private var processID: Int32 {
-        beside(CodexSockets.processFile(of: socket)).first.flatMap { Int32($0) } ?? 0
+        lines(of: .process).first.flatMap { Int32($0) } ?? 0
     }
 
-    private var skills: [String] { beside(CodexSockets.skillsFile(of: socket)) }
+    private var skills: [String] { lines(of: .skills) }
 
-    private func beside(_ path: String) -> [String] {
-        let text = (try? String(contentsOf: URL(filePath: path), encoding: .utf8)) ?? ""
+    private func lines(of record: CodexSockets.Record) -> [String] {
+        let file = URL(filePath: sockets.path(of: record, ofPane: pane))
+        let text = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
         return text.split(separator: "\n").map(String.init)
     }
 }

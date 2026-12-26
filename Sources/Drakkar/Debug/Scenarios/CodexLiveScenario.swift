@@ -15,8 +15,8 @@ enum CodexLiveScenario {
         block: .workspaces,
         covers: ScenarioPaths("Sources/DrakkarHost/Codex/"),
         summary:
-            "The user's Codex, five short turns of gpt-6-luna: an answer, an edit it asks for, Esc, a killed server and "
-            + "Restart, a text of Drakkar",
+            "The user's Codex, five short turns of gpt-6-luna: an answer, an edit and a commit it asks for, Esc, a killed "
+            + "server and Restart",
         triedAgents: [.codex],
         timeLimit: .seconds(400)
     ) { s in
@@ -55,6 +55,16 @@ enum CodexLiveScenario {
             try s.check(FileManager.default.fileExists(atPath: note), "note.txt", got: "no file")
         }
 
+        let commit = "Commit note.txt with git, message: note. Ask for leave when the sandbox stops you."
+        try await write(commit, until: .needsYou, in: codex, window: window, s: s)
+        try s.check(codex.ask?.verb == .run, "a question about a command", got: codex.ask?.line ?? "none")
+        await s.shot("live-asks-commit", of: window)
+        try await s.step("Press Esc: no commit", within: .seconds(20)) {
+            s.user.pressInFocus("\u{1B}", [], in: window)
+        } expect: {
+            try CodexTabScenario.requireStatus(.idle, of: codex, s: s)
+        }
+
         try await write("Run the command: sleep 45", until: .working, in: codex, window: window, s: s)
         try await s.step("Once it runs, press Esc", within: .seconds(30)) {
         } expect: {
@@ -66,10 +76,11 @@ enum CodexLiveScenario {
             try CodexTabScenario.requireStatus(.idle, of: codex, s: s)
         }
 
-        let sockets = CodexSockets(temporary: FileManager.default.temporaryDirectory)
-        let socket = sockets.path(forPane: codex.agentID)
+        let support = LaunchEnvironment.scenarioFolder(root: s.root.url).url
+        let sockets = CodexSockets(temporary: FileManager.default.temporaryDirectory, support: support)
+        let record = sockets.path(of: .process, ofPane: codex.agentID)
         try await s.step("Its server is killed", within: .seconds(20)) {
-            let text = try? String(contentsOfFile: CodexSockets.processFile(of: socket), encoding: .utf8)
+            let text = try? String(contentsOfFile: record, encoding: .utf8)
             if let server = text.flatMap({ Int32($0.trimmingCharacters(in: .whitespacesAndNewlines)) }) {
                 kill(server, SIGKILL)
             }

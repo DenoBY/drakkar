@@ -60,6 +60,18 @@ package enum ShellShim {
         """
     }
 
+    /// Runs the words of the script with ``secretsRequest``'s variables, which can't change the script's own nor show among
+    /// the arguments of a process.
+    static var startWithSecrets: String {
+        #"""
+        if [ -n "$secrets" ]; then
+          export DRAKKAR_SECRETS="$secrets"
+          exec /bin/sh -c 'eval "unset DRAKKAR_SECRETS; $DRAKKAR_SECRETS"; exec "$@"' sh "$@"
+        fi
+        exec "$@"
+        """#
+    }
+
     /// Adds loopback to the proxy exceptions: a proxy would refuse the calls of Drakkar's hooks and tools.
     static var loopbackExceptions: String {
         """

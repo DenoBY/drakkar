@@ -22,7 +22,10 @@ struct CodexHostAdapterTests {
 
     @Test("The adapter follows only the socket its own start of the pane makes")
     func address() {
-        let sockets = CodexSockets(temporary: FileManager.default.temporaryDirectory)
+        let sockets = CodexSockets(
+            temporary: FileManager.default.temporaryDirectory,
+            support: FileManager.default.temporaryDirectory
+        )
         let adapter = CodexHostAdapter(
             folders: CodexFolders(environment: [:], home: "/Users/dev"),
             sockets: sockets,

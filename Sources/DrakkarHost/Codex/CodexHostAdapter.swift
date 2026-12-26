@@ -38,7 +38,7 @@ package struct CodexHostAdapter: HostAgentAdapter {
 
     package func liveSource(at address: String, ofPane agentID: String) -> AsyncStream<AgentLiveNews>? {
         guard address == sockets.path(forPane: agentID) else { return nil }
-        return CodexLiveSource(socket: address, pane: agentID, told: told, dialer: dialer, log: log).news()
+        return CodexLiveSource(sockets: sockets, pane: agentID, told: told, dialer: dialer, log: log).news()
     }
 
     package func liveSourceAddress(ofPane agentID: String) -> String? { sockets.path(forPane: agentID) }

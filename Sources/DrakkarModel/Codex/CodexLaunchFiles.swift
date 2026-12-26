@@ -21,23 +21,37 @@ package struct CodexLaunchFiles: Sendable, Hashable {
 /// The path of a socket is at most 103 bytes on macOS, so the names are short and the folder is the system's own
 /// temporary one.
 package struct CodexSockets: Sendable, Hashable {
-    package var folder: URL
+    package enum Record: String {
+        case process = "pid"
+        case window
+        case program
+        case skills
+    }
 
-    package init(temporary: URL) {
+    package var folder: URL
+    private var records: URL
+
+    /// - Parameters:
+    ///   - temporary: The system's temporary folder. The sandbox of an agent opens it, so only the sockets go there.
+    ///   - support: The machine's folder of agents' files.
+    package init(temporary: URL, support: URL) {
         folder = temporary.appending(path: "drakkar-codex", directoryHint: .isDirectory)
+        records = support.appending(path: "codex/tabs", directoryHint: .isDirectory)
     }
 
     package func path(forPane agentID: String) -> String {
-        let name = agentID.lowercased().filter { $0.isASCII && ($0.isLetter || $0.isNumber) }.prefix(16)
-        return folder.appending(path: "\(name).sock", directoryHint: .notDirectory).path(percentEncoded: false)
+        file("\(Self.name(ofPane: agentID)).sock", in: folder)
     }
 
-    /// The file beside a socket that holds the pid of its server.
-    package static func processFile(of socket: String) -> String { socket + ".pid" }
+    package func path(of record: Record, ofPane agentID: String) -> String {
+        file("\(Self.name(ofPane: agentID)).\(record.rawValue)", in: records)
+    }
 
-    /// The file beside a socket that holds the path of the Codex its tab runs.
-    package static func programFile(of socket: String) -> String { socket + ".program" }
+    private func file(_ name: String, in folder: URL) -> String {
+        folder.appending(path: name, directoryHint: .notDirectory).path(percentEncoded: false)
+    }
 
-    /// The file beside a socket that lists the skill folders of its tab, one per line.
-    package static func skillsFile(of socket: String) -> String { socket + ".skills" }
+    private static func name(ofPane agentID: String) -> String {
+        String(agentID.lowercased().filter { $0.isASCII && ($0.isLetter || $0.isNumber) }.prefix(16))
+    }
 }

@@ -3,6 +3,9 @@
 #else
     import Foundation
 #endif
+#if DEBUG
+    import Synchronization
+#endif
 
 extension AgentDefinitions {
     /// The agents of this build: the one list a new agent joins.
@@ -11,16 +14,17 @@ extension AgentDefinitions {
 
 extension AgentKind {
     /// The agents a user may pick, in the order of ``agents``: one still being built is known, not offered.
-    #if DEBUG
-        package static var offered: [AgentKind] {
-            let tried = ProcessInfo.processInfo.environment[triedAgentsVariable]?.split(separator: ",") ?? []
-            return ready + agents.filter { agent in tried.contains { $0 == agent.rawValue } }
-        }
+    package static var offered: [AgentKind] {
+        #if DEBUG
+            let tried = tried.withLock { $0 }
+            return agents.filter { ready.contains($0) || tried.contains($0) }
+        #else
+            return ready
+        #endif
+    }
 
-        /// Names the agents still being built that a debug build offers too, separated by commas.
-        package static let triedAgentsVariable = "DRAKKAR_TRIED_AGENTS"
-    #else
-        package static var offered: [AgentKind] { ready }
+    #if DEBUG
+        package static let tried = Mutex<[AgentKind]>([])
     #endif
 
     private static let ready: [AgentKind] = [.claude]

@@ -6,7 +6,10 @@ import Testing
 struct CodexAgentTests {
     private let files = CodexLaunchFiles(
         tab: URL(filePath: "/support/codex/tab"),
-        sockets: CodexSockets(temporary: URL(filePath: "/tmp", directoryHint: .isDirectory))
+        sockets: CodexSockets(
+            temporary: URL(filePath: "/tmp", directoryHint: .isDirectory),
+            support: URL(filePath: "/support", directoryHint: .isDirectory)
+        )
     )
     private static let session = "01a2afab-6772-7133-9368-21f24950978b"
     private static let pane = "7B0E3A52-1C9D-4F60-8E11-0A2B3C4D5E6F"
@@ -67,23 +70,19 @@ struct CodexAgentTests {
         let config = CodexUserConfig(
             toml: """
                 model = "gpt-6-luna"
-                project_doc_fallback_filenames = ["NOTES.md"]
-
-                [sandbox_workspace_write]
-                network_access = true
-                writable_roots = [ # shared caches
-                  "/Users/dev/a \\"b\\"", # the ] of a comment
-                  '/opt/cache',
+                project_doc_fallback_filenames = [ # the ] of a comment
+                  "NOTES \\"b\\".md",
+                  'TEAM.md',
                 ]
 
                 [profiles.other]
                 project_doc_fallback_filenames = ["OTHER.md"]
                 """
         )
-        #expect(config.projectDocuments == ["NOTES.md"])
-        #expect(config.writableRoots == [#"/Users/dev/a "b""#, "/opt/cache"])
-        #expect(CodexUserConfig(toml: "sandbox_workspace_write.writable_roots = ['/x']").writableRoots == ["/x"])
-        #expect(CodexUserConfig(toml: "").writableRoots.isEmpty)
+        #expect(config.projectDocuments == [#"NOTES "b".md"#, "TEAM.md"])
+        #expect(
+            CodexUserConfig(toml: "[profiles.other]\nproject_doc_fallback_filenames = ['X']").projectDocuments.isEmpty
+        )
     }
 
     private func request(

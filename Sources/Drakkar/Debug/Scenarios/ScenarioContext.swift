@@ -29,7 +29,6 @@ struct Scenario {
     /// Whether the pages the app opens go to ``ScenarioBrowser`` (``ScenarioApp/browser``) instead of the user's
     /// browser: a sign-in at ``ScenarioOAuthServer`` then comes back on its own.
     let usesStandInBrowser: Bool
-    /// The agents still being built that the app offers for the run (`DRAKKAR_TRIED_AGENTS`).
     let triedAgents: [AgentKind]
     /// How long each launch may take, ``ScenarioRun/timeLimit`` when `nil`; `Scripts/scenarios.sh` reads it from the
     /// listing and stops a launch that hangs a minute past it.
