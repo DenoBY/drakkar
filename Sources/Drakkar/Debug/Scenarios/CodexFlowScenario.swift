@@ -18,7 +18,9 @@ enum CodexFlowScenario {
             "Sources/DrakkarHost/Codex/AgentFiles/",
             "Sources/DrakkarHost/Codex/Server/",
             "Sources/DrakkarState/Flows/",
-            "Sources/DrakkarUI/Settings/SettingsFlow",
+            "Sources/DrakkarUI/Settings/SettingsFlowsPage.swift",
+            "Sources/DrakkarUI/Settings/SettingsFlowTree.swift",
+            "Sources/DrakkarUI/Settings/SettingsFlowLine.swift",
             "Scripts/fake-codex.py",
         ),
         summary: "A check of the flow's Codex part refuses an edit in a Codex tab, one that waits for Allow never "
