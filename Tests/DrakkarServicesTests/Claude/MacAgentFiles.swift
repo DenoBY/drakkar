@@ -5,7 +5,7 @@ import Foundation
 
 @testable import DrakkarServices
 
-/// This Mac's agent files as the composition root writes them (`ThisMacHost.writeAgentFiles`): the host's
+/// This Mac's agent files as the composition root writes them (`ClaudeParts.writeAgentFiles`): the host's
 /// ``ClaudeAgentSupport`` with the profile of ``MacAgentSetup/thisMac(shim:home:claude:)``.
 enum MacAgentFiles {
     /// Writes the files of this Mac's profile into `folder`, the shim into the shells of `shim`.

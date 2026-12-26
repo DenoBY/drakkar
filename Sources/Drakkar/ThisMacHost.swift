@@ -27,47 +27,6 @@ enum ThisMacHost {
 
     private nonisolated static let storageLog = DrakkarLog(.storage)
 
-    /// Writes the files this Mac's agents start with, as the host writes a server's: its profile has every file and
-    /// the `claude` shim of the shells of `shim`.
-    ///
-    /// What could not be written besides the settings is logged and left out: agents then start without the tools,
-    /// shells without status.
-    ///
-    /// - Parameters:
-    ///   - endpoint: The hook server's address and token.
-    ///   - folder: The app's data folder.
-    ///   - shim: The shell integration to write the `claude` shim into; `nil` writes none.
-    ///   - home: The home folder whose install folders the shim tries when `claude` is not on `PATH`.
-    ///   - claude: The program the shim runs in place of the user's `claude`; `nil` looks for theirs.
-    ///   - env: The variables the settings files put over the user's and the project's: the proxy Drakkar sets, else
-    ///     the exceptions that keep the hooks out of the user's own.
-    /// - Returns: The files written.
-    /// - Throws: ``AgentFileFailure`` when the hook settings could not be written.
-    nonisolated static func writeAgentFiles(
-        for endpoint: HookEndpoint,
-        in folder: AppSupportFolder,
-        shim: ShellIntegration?,
-        home: URL = FileManager.default.homeDirectoryForCurrentUser,
-        claude: URL? = nil,
-        env: [String: String] = [:]
-    ) throws -> ClaudeLaunchFiles {
-        let profile = ClaudeAgentSupport.Profile.mac(.thisMac(shim: shim, home: home, claude: claude), env: env)
-        let written = try ClaudeAgentSupport.write(for: endpoint.address, profile: profile, in: folder.url)
-        for failure in written.leftOut {
-            agentLog.error(
-                "Not written: \(failure.reason)",
-                detail: failure.path
-            )
-        }
-        return ClaudeLaunchFiles(
-            settings: written.settings,
-            mcpConfig: written.mcpConfig,
-            cleanSettings: written.cleanSettings
-        )
-    }
-
-    private nonisolated static let agentLog = DrakkarLog(.agents)
-
     /// Logs a call to the host that failed and that its client answers without, such as with an empty result.
     nonisolated static let failed: CallFailure = { method, error in
         log.error("\(method) failed: \(error.kind)")

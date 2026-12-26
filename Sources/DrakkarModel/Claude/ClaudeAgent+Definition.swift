@@ -35,6 +35,7 @@ extension ClaudeAgent {
         ]
     }
     package var newAutomationModel: String? { "sonnet" }
+    package var proxyProbe: AgentProxyProbe { .claude }
     package var shellCommand: ShellCommand? { Self.shellCommand }
     package var sessionMessageTool: String? { "SendMessage" }
 

@@ -42,7 +42,7 @@ struct ServerWiring {
         store: AppStore,
         build: String,
         environment: LaunchEnvironment,
-        thisMacClaude: ThisMacClaude,
+        agents: [AgentKind: any AgentParts],
         git: HostGitClient,
         show: @escaping (MachineCardForm) -> any MachineCardShown
     ) -> ServerWiring? {
@@ -62,13 +62,16 @@ struct ServerWiring {
             return nil
         }
         let binaries = HostBinaries(folder: Bundle.main.resourceURL?.path(percentEncoded: false) ?? "", build: build)
+        guard let claude = agents[.serverAgent] as? ClaudeParts else {
+            log.error("No servers this run: this Mac has no agent to set them up with")
+            return nil
+        }
         let facts = MacSetupFacts(home: environment.home) { @MainActor [weak store] in
-            thisMacClaude.installation(
-                configuredPath: store?.settings.agentPaths[.claude],
+            claude.program.installation(
+                configuredPath: store?.settings.agentPaths[.serverAgent],
                 proxy: store?.agentProxy?.macProxy
             )
         }
-        let claude = environment.claudeFolders
         let places = PlaceSheets(app: store) {
             switch NSApp.keyWindow?.windowController {
             case is SettingsWindowController: .settings
@@ -103,8 +106,8 @@ struct ServerWiring {
                 let known = await store?.serverPlaces.projectsWithOrigins() ?? []
                 return MacSide(
                     claudeVersion: await facts.claudeVersion(),
-                    instructions: { try await claude.instructionFiles() },
-                    settings: { try await claude.settings() },
+                    instructions: { try await claude.folders.instructionFiles() },
+                    settings: { try await claude.folders.settings() },
                     giveProxy: giveProxy,
                     origins: GitHostings.origins(of: known),
                     projects: places.setupChoices(of: known),

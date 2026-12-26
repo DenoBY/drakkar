@@ -72,7 +72,7 @@ final class GitHarness {
                         locator: LoginShellClaudeLocator(runner: runner),
                         writeHookFiles: { endpoint, _ in
                             ClaudeLaunchFiles(
-                                settings: try ThisMacHost.writeAgentFiles(for: endpoint, in: folder, shim: nil).settings
+                                settings: try ClaudeParts.writeAgentFiles(for: endpoint, in: folder, shim: nil).settings
                             )
                         }
                     )

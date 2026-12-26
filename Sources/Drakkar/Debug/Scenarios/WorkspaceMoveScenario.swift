@@ -20,7 +20,7 @@ enum WorkspaceMoveScenario {
     static let scenario = Scenario(
         block: .machines,
         covers: ScenarioPaths(
-            "Sources/Drakkar/ThisMacClaude.swift",
+            "Sources/Drakkar/Claude/ThisMacClaude.swift",
             "Sources/DrakkarMachineLink/PlaceSheets+Move.swift",
             "Sources/DrakkarMachineLink/WorkspaceMoveRunner.swift",
             "Sources/DrakkarState/Claude/LocalClaude.swift",

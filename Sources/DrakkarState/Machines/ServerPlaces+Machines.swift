@@ -168,7 +168,7 @@ extension ServerPlaces {
     /// This Mac's agent of `kind` as a move of a workspace to or from this Mac reaches it: its program of Settings,
     /// else the one the lookup finds, run through This Mac's proxy; `nil` when the window has none to give.
     package func thisMacMoveAgent(_ kind: AgentKind) -> (any MoveAgent)? {
-        services.thisMacMoveAgent?(kind, appSettings.settings.agentPaths[kind], agentProxy?.macProxy)
+        services.thisMacMoveAgents[kind]?(appSettings.settings.agentPaths[kind], agentProxy?.macProxy)
     }
 }
 

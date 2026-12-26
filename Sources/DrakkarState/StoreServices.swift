@@ -92,10 +92,9 @@ package struct StoreServices: Sendable {
     package var connectionsSource: (any ConnectionsSourceReading)?
     /// What the proxy of the agents takes; `nil` leaves the machines' agents without one from Drakkar.
     package var agentProxy: AgentProxyServices?
-    /// This Mac's agent of a kind as a move of a workspace reaches it, given its program of Settings and the proxy
-    /// Drakkar sets for this Mac's agents, which its update downloads through; `nil` leaves this Mac's agents out of
-    /// moves, which then check only a server's.
-    package var thisMacMoveAgent: (@Sendable (AgentKind, String?, AgentProxy?) -> (any MoveAgent)?)?
+    /// This Mac's agents as a move of a workspace reaches them, each given its program of Settings and the proxy Drakkar
+    /// sets for this Mac's agents, which its update downloads through; a move leaves out an agent without one here.
+    package var thisMacMoveAgents: [AgentKind: @Sendable (String?, AgentProxy?) -> any MoveAgent] = [:]
     // swiftlint:disable:previous state_closure_var - handed to the store before it is made
 
     package init(

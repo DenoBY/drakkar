@@ -270,7 +270,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             store: store,
             build: AppBuild.build,
             environment: environment,
-            thisMacClaude: mac.claude,
+            agents: mac.agents,
             git: thisMacGit,
             show: { form in MachineCard.show(form, app: store) }
         )

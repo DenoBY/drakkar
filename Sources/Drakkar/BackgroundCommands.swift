@@ -50,7 +50,7 @@ enum BackgroundCommands {
                 trash: FileFlowStore.systemTrash,
                 banners: { _ in },
                 settings: settings,
-                headlessClaude: .background(environment: environment)
+                agents: AgentAssembly.background(environment: environment)
             )
             let machine = AutomationRunServer.Machine(
                 projects: {
@@ -99,9 +99,9 @@ enum BackgroundCommands {
         let engine = HostEngine.scheduler(
             identity: HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: HostBuildName.app()),
             platform: platform,
-            adapters: HostAgentAdapters([
-                ClaudeHostAdapter(folders: ClaudeFolders(environment: environment, home: NSHomeDirectory()))
-            ]),
+            adapters: HostAgentAdapters(
+                AgentAssembly.background(environment: environment).values.map(\.hostAdapter)
+            ),
             keepAwake: await settings().keepAwakeWhileWorking
         )
         let sounds = BannerSounds()
@@ -114,7 +114,7 @@ enum BackgroundCommands {
                 settings: settings
             ),
             settings: settings,
-            headlessClaude: .background(environment: environment)
+            agents: AgentAssembly.background(environment: environment)
         )
         let runner = AutomationRunner(parts: parts, news: engine.automationNews)
         let following = followKeepAwake(of: engine, in: folder, settings: settings)

@@ -60,7 +60,7 @@ struct ScenarioApp {
 ///
 /// Run with `DRAKKAR_HARNESS=scenario`, `DRAKKAR_SCENARIO=<name>` (one of ``Scenarios/catalog``),
 /// `DRAKKAR_SCENARIO_ROOT=<folder>` and `DRAKKAR_FAKE_CLAUDE=<program standing in for claude>`. The app
-/// launches with ``LaunchEnvironment/scenario(root:fakeClaude:)``, the scenario does what a user does,
+/// launches with ``LaunchEnvironment/scenario(root:standIns:)``, the scenario does what a user does,
 /// the report goes to `<root>/report.json` and the last stdout line is ``ScenarioReport/outcomeLine``.
 /// A scenario of several launches runs once per launch, `DRAKKAR_SCENARIO_LAUNCH=<n>` on the same root; each launch
 /// but the last ends with ``ScenarioReport/relaunchLine(_:)`` once it passed.
@@ -106,7 +106,7 @@ final class ScenarioRun {
         self.launch = launch
         self.takesShots = takesShots
         self.recorder = recorder
-        var environment = LaunchEnvironment.scenario(root: root.url, fakeClaude: fakeClaude)
+        var environment = LaunchEnvironment.scenario(root: root.url, standIns: [.claude: fakeClaude])
         if scenario.looksOfficial {
             environment.officialLook = OfficialBuildLook(folder: environment.folder)
             // Its updater is the stand-in, which asks nobody.

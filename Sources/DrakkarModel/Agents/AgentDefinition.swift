@@ -37,6 +37,7 @@ package protocol AgentDefinition: Sendable {
     var permissionModes: [AgentPermissionMode] { get }
     var models: [AgentModel] { get }
     var newAutomationModel: String? { get }
+    var proxyProbe: AgentProxyProbe { get }
     /// The command the agent puts in Drakkar's shells, whose runs report to their pane; `nil` for none.
     var shellCommand: ShellCommand? { get }
     /// The agent's own tool that messages another running session of it by name; `nil` for none.

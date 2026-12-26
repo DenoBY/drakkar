@@ -29,7 +29,7 @@ enum HarnessMac {
         return ThisMacEngine.make(
             trash: { _ = try trash($0) },
             storage: storage,
-            claude: claude,
+            adapters: HostAgentAdapters([ClaudeHostAdapter(folders: claude)]),
             home: home,
             parts: MacEngineParts(
                 languageServers: languageServers,
@@ -54,7 +54,7 @@ enum HarnessMac {
             trash: trash,
             banners: { _ in },
             settings: { Settings() },
-            headlessClaude: HeadlessClaude(locator: { _ in MissingClaude() }, searchesPath: false)
+            agents: [:]
         )
     }
 }

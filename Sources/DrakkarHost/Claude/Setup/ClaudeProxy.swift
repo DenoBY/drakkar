@@ -87,7 +87,7 @@ package struct ClaudeProxy: Sendable {
             status: result.status,
             output: result.stdoutText,
             errorOutput: result.stderrText,
-            proxy: proxy ?? ClaudeSettingsProxy.proxy(fromEnvironment: variables)
+            proxy: proxy ?? AgentProxy.inEnvironment(variables)
         )
     }
 }
