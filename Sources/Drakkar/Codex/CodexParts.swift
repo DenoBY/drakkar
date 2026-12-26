@@ -55,6 +55,7 @@ struct CodexParts: AgentParts {
 
     func adapter(shim: ShellIntegration) -> any AgentAdapter {
         let (folders, sockets, support, home, standIn) = (folders, sockets, support, home, standIn)
+        let scenarioHome = scenarioHome
         // A Codex still being built stays out of the shells of those who are not offered it.
         let typed =
             AgentKind.offered.contains(.codex)
@@ -69,7 +70,7 @@ struct CodexParts: AgentParts {
                 in: support.url,
                 sockets: sockets,
                 user: CodexUserConfig(toml: (try? String(contentsOf: folders.config, encoding: .utf8)) ?? ""),
-                proxy: proxy,
+                proxy: proxy.merging(scenarioHome) { $1 },
                 shim: typed
             )
         }

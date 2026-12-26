@@ -109,8 +109,12 @@ enum CodexSessionsScenario {
         window: NSWindow,
         s: ScenarioContext
     ) async throws {
-        try await s.step("Click Rename and type a name") {
+        try await s.step("Click Rename") {
             try s.user.press(try s.ui.sessionButton("Rename", in: window))
+        } expect: {
+            try s.check(window.firstResponder is NSTextView, "the name focused", got: "\(s.ui.focus(in: window))")
+        }
+        try await s.step("Type a name and press Return") {
             s.user.type("\(name)\n", in: window)
         } expect: {
             _ = try s.ui.drawnRow(name, inListLabeled: "Sessions", in: window)
