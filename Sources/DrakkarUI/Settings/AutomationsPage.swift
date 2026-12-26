@@ -347,18 +347,28 @@ extension AutomationsPage {
         return start + ", and the secrets turned on in Tools: \(variables)."
     }
 
-    /// The rows of the Built-in group after Commands, by their names in `tools`.
-    static let builtInTools = [
-        AutomationToolName.webSearchName, AutomationToolName.webFetchName, AutomationToolName.subagentsName,
-    ]
-    /// The rows of the Built-in group: Commands and ``builtInTools``.
-    static let builtInRowCount = builtInTools.count + 1
+    /// The rows of the Built-in group after Commands that `agent` has, by their names in `tools`.
+    static func builtInTools(for agent: AgentKind) -> [String] {
+        (agent.definition?.automationTools ?? []).filter { $0 != .anyCommand }.map(\.name)
+    }
+
+    /// The rows of the Built-in group of `agent`: Commands and ``builtInTools(for:)``.
+    static func builtInRowCount(for agent: AgentKind) -> Int { builtInTools(for: agent).count + 1 }
+
+    /// Why a tool that is on does nothing for `agent`: it was turned on for another one.
+    static func whyNotUsed(_ tool: String, by agent: AgentKind) -> String {
+        if tool == AutomationToolName.networkName {
+            return "\(agent.displayName)’s commands reach the network without it"
+        }
+        let other = AgentKind.offered(for: .automations).first { builtInTools(for: $0).contains(tool) }
+        return "Not in \(agent.displayName)" + (other.map { " · was on for \($0.displayName)" } ?? "")
+    }
 
     /// Whether `name` is one of the agent's own tools, which the Built-in group shows.
     static func isBuiltIn(_ name: String) -> Bool {
         switch AutomationToolName(name) {
         case .server?, .secret?, nil: false
-        case .anyCommand?, .command?, .webSearch?, .webFetch?, .subagents?: true
+        case .anyCommand?, .command?, .network?, .webSearch?, .webFetch?, .subagents?: true
         }
     }
 
@@ -394,23 +404,27 @@ extension AutomationsPage {
     }
 
     /// How many rows of the Built-in group `tools` turn on.
-    static func builtInCount(in tools: [String]) -> Int {
-        (commands(in: tools) == .off ? 0 : 1) + builtInTools.count(where: tools.contains)
+    static func builtInCount(in tools: [String], for agent: AgentKind) -> Int {
+        (commands(in: tools) == .off ? 0 : 1) + builtInTools(for: agent).count(where: tools.contains)
     }
 
     /// `tools` after a click on the Built-in box: all on turns all off, otherwise the rest turns on.
     ///
     /// Commands off turns on any command; a list of commands stays as it is.
-    static func togglingBuiltIn(in tools: [String]) -> [String] {
-        guard builtInCount(in: tools) < builtInRowCount else { return tools.filter { !isBuiltIn($0) } }
+    static func togglingBuiltIn(in tools: [String], for agent: AgentKind) -> [String] {
+        let rows = builtInTools(for: agent)
+        guard builtInCount(in: tools, for: agent) < builtInRowCount(for: agent) else {
+            return tools.filter { !isCommand($0) && !rows.contains($0) }
+        }
         var result = commands(in: tools) == .off ? tools + [AutomationToolName.anyCommandName] : tools
-        result += builtInTools.filter { !result.contains($0) }
+        result += rows.filter { !result.contains($0) }
         return result
     }
 
     /// The count beside Tools: the rows `tools` turn on, a list of commands being the one row Commands.
-    static func toolRowsOn(in tools: [String]) -> Int {
-        tools.count { !isCommand($0) } + (commands(in: tools) == .off ? 0 : 1)
+    static func toolRowsOn(in tools: [String], for agent: AgentKind) -> Int {
+        let rows = builtInTools(for: agent)
+        return tools.count { !isCommand($0) && (!isBuiltIn($0) || rows.contains($0)) } + (commands(in: tools) == .off ? 0 : 1)
     }
 
     /// The groups of the Tools tab: each connection with what it offers, and what stays on without a connection
@@ -704,6 +718,7 @@ extension AutomationsPage {
     /// The name the Built-in group and Allow give a tool of the agent's own other than a command: `Web search`.
     static func builtInTitle(_ name: String) -> String? {
         switch AutomationToolName(name) {
+        case .network?: "Network"
         case .webSearch?: "Web search"
         case .webFetch?: "Web fetch"
         case .subagents?: "Subagents"

@@ -53,8 +53,8 @@ package enum AgentHeadlessTool: Sendable, Hashable {
         case .webFetch: self = .webFetch
         case .subagents: self = .subagents
         case .server(let server, let tool): self = .mcp(server: server, tool: tool)
-        // A secret is in the environment, no tool of the agent.
-        case .secret, nil: return nil
+        // A secret is in the environment and the network is a property of the run: neither is a tool of the agent.
+        case .network, .secret, nil: return nil
         }
     }
 
@@ -85,17 +85,36 @@ package enum AgentHeadlessTool: Sendable, Hashable {
 package struct AgentSessionRequest: Sendable, Hashable {
     /// The automation's folder, whose skills are copied: check the folder before this.
     package var folder: URL
+    /// The only place the automation may write, inside ``folder``.
+    package var dataFolder: URL
     /// A folder for this session's files alone, outside ``folder``: what they hold can be secret.
     package var filesFolder: URL
     package var mcpServers: [AgentMCPServer]
+    package var tools: [AgentHeadlessTool]
+    package var reachesNetwork: Bool
     /// The model the session goes on with, `nil` for the agent's default.
     package var model: String?
+    /// The path of the agent's program from Settings, `nil` or empty to look for it.
+    package var configuredProgram: String?
 
-    package init(folder: URL, filesFolder: URL, mcpServers: [AgentMCPServer], model: String? = nil) {
+    package init(
+        folder: URL,
+        dataFolder: URL,
+        filesFolder: URL,
+        mcpServers: [AgentMCPServer],
+        tools: [AgentHeadlessTool] = [],
+        reachesNetwork: Bool = false,
+        model: String? = nil,
+        configuredProgram: String? = nil
+    ) {
         self.folder = folder
+        self.dataFolder = dataFolder
         self.filesFolder = filesFolder
         self.mcpServers = mcpServers
+        self.tools = tools
+        self.reachesNetwork = reachesNetwork
         self.model = model
+        self.configuredProgram = configuredProgram
     }
 }
 

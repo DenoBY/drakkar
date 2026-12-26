@@ -96,8 +96,11 @@ struct LiveCodexFrameTests {
                 """
                 #!/bin/sh
                 [ "$1" = --version ] && exec '\(codex)' --version
-                exec '\(codex)' "$@" -m probe -c 'model_provider="probe"' \\
-                    -c 'model_providers={probe={name="probe",base_url="http://127.0.0.1:\(port)/v1",wire_api="responses"}}'
+                probe='model_providers={probe={name="probe",base_url="http://127.0.0.1:\(port)/v1",wire_api="responses"}}'
+                for word in "$@"; do
+                    [ "$word" = app-server ] && exec '\(codex)' -c 'model_provider="probe"' -c "$probe" "$@"
+                done
+                exec '\(codex)' "$@" -m probe -c 'model_provider="probe"' -c "$probe"
 
                 """,
                 to: "fake/codex"
@@ -108,8 +111,19 @@ struct LiveCodexFrameTests {
             CodexHeadlessRunner(
                 runner: TestProcesses(),
                 proxy: { AgentProxy(address: "http://127.0.0.1:1", user: "me", password: "hush") },
+                commandCheck: { [check = temp.url.appending(path: "fake/check")] _ in
+                    [check.path(percentEncoded: false)]
+                },
                 locate: { [program] _ in .found(program) },
                 searchesPath: false
+            )
+        }
+
+        /// Stands in for Drakkar's own check, which another suite holds.
+        func writeCheck() throws {
+            _ = try temp.writeProgram(
+                "#!/bin/sh\ncase \"$(cat)\" in *forbidden*) echo not-this-one >&2; exit 2 ;; *broken*) exit 1 ;; esac\n",
+                to: "fake/check"
             )
         }
 
@@ -184,7 +198,7 @@ struct LiveCodexFrameTests {
             filesFolder: fixture.temp.url.appending(path: "run"),
             prompt: "CALLS:" + (try JSONEncoder().encode(calls)).lossyUTF8,
             mcpServers: [AgentMCPServer(name: "silent", transport: .stdio(secret))],
-            tools: [.mcp(server: "silent", tool: "x")],
+            tools: [.shell, .mcp(server: "silent", tool: "x")],
             environment: fixture.environment
         )
         for try await _ in fixture.runner.runHeadless(request) {}
@@ -192,5 +206,49 @@ struct LiveCodexFrameTests {
         #expect(outputs.contains("kept") && !outputs.contains("hidden"))
         #expect(try String(contentsOf: data.appending(path: "kept"), encoding: .utf8) == "text\n")
         #expect(!(try fixture.left.contains("a.txt.new")))
+    }
+
+    @Test("Drakkar's check of commands holds a run, and the session goes on in a terminal in the same frame")
+    func checkedCommands() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.model.terminate() }
+        try fixture.writeCheck()
+        let data = try fixture.temp.folder("copy/data")
+        let calls = ["echo a >data/a", "echo forbidden >data/b", "echo broken >data/c"].map { ["cmd": $0] }
+        let request = AgentHeadlessRequest(
+            folder: fixture.copy,
+            dataFolder: data,
+            filesFolder: fixture.temp.url.appending(path: "run"),
+            prompt: "CALLS:" + (try JSONEncoder().encode(calls)).lossyUTF8,
+            tools: [],
+            environment: fixture.environment
+        )
+        var ended: AgentHeadlessResult?
+        for try await event in fixture.runner.runHeadless(request) {
+            if case .finished(let result) = event { ended = result }
+        }
+        #expect(try FileManager.default.contentsOfDirectory(atPath: data.path(percentEncoded: false)) == ["a"])
+        #expect(ended?.permissionDenials == ["bash", "bash"])
+
+        let codex = CodexProgram(executable: fixture.program, environment: fixture.environment)
+        let files = try await CodexSessionFiles(codex: { _ in codex }, processes: TestProcesses(), hiddenFolders: [])
+            .write(
+                AgentSessionRequest(
+                    folder: fixture.copy,
+                    dataFolder: data,
+                    filesFolder: fixture.temp.url.appending(path: "session"),
+                    mcpServers: [AgentMCPServer(name: "drakkar", transport: .stdio(MCPStdioServer(command: "/bin/cat")))],
+                    tools: [.shell, .mcp(server: "drakkar", tool: "x")]
+                )
+            )
+        var tab = codex
+        tab.options = CodexConfig.option("mcp_servers.drakkar", #"{url="http://127.0.0.1:1"}"#) + files.options
+        let resume = CodexQuestion(
+            method: "thread/resume",
+            parameters: ["threadId": .string(try #require(ended?.sessionID))]
+        )
+        let thread = try await tab.answer(to: resume, with: TestProcesses())
+        #expect(thread["activePermissionProfile"]?["id"]?.stringValue == "drakkar")
+        #expect(thread["sandbox"]?["networkAccess"]?.boolValue == false)
     }
 }

@@ -1,4 +1,5 @@
 import DrakkarState
+import DrakkarModel
 import Foundation
 import Testing
 
@@ -306,7 +307,7 @@ struct MachineSheetsTests {
         )
         machines.places = ["morning": "dev-1"]
         #expect(
-            machines.runsNote(of: "morning")
+            machines.runsNote(of: "morning", mode: .off)
                 == "Runs only while drakkar-host is up: no systemd on dev-1. The result comes to this Inbox when "
                 + "Drakkar connects."
         )
@@ -780,7 +781,13 @@ struct MachineSheetsTests {
         #expect(machines.label(of: "morning") == nil)
         #expect(machines.label(of: "chats") == home)
         #expect(machines.isReadOnly("chats"))
-        #expect(machines.runsNote(of: "morning").hasPrefix("Runs on this Mac"))
+        #expect(
+            AutomationRunMode.allCases.map { machines.runsNote(of: "morning", mode: $0) } == [
+                "Runs on this Mac, also while Drakkar is closed. Needs the Mac on and you logged in.",
+                "Runs on this Mac while Drakkar is open.",
+                "Runs on this Mac, only with Run now: the schedule is off for all automations.",
+            ]
+        )
         machines.pick("This Mac", for: "morning", named: "Morning logs")
         #expect(machines.sheet == nil)
         machines.pick("dev-1", for: "morning", named: "Morning logs")

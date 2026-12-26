@@ -444,6 +444,7 @@ package struct AutomationRunServer: Sendable {
                     id: UUID(),
                     automationID: automation.id,
                     automationName: automation.name,
+                    agent: run.ranBy,
                     projectPath: automation.projectPath,
                     runID: run.id,
                     sessionID: run.sessionID,

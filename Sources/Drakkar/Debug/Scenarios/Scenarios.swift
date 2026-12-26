@@ -51,6 +51,7 @@ enum Scenarios {
         ("codex-tab", CodexTabScenario.scenario),
         ("codex-sessions", CodexSessionsScenario.scenario),
         ("second-agent", SecondAgentScenario.scenario),
+        ("codex-automations", CodexAutomationsScenario.scenario),
         ("agent-unready", AgentUnreadyScenario.scenario),
         ("project-switch-focus", ProjectSwitchFocusScenario.scenario),
         ("flow-sets", FlowSetsScenario.scenario),

@@ -120,6 +120,7 @@ struct AutomationToolsTab: View {
     }
 
     private static let builtInTools = [
+        BuiltInTool(name: AutomationToolName.networkName, about: "Let commands reach the network"),
         BuiltInTool(name: AutomationToolName.webSearchName, about: "Search the web"),
         BuiltInTool(name: AutomationToolName.webFetchName, about: "Read a page by its address"),
         BuiltInTool(
@@ -130,25 +131,39 @@ struct AutomationToolsTab: View {
     ]
 
     private var builtInGroup: some View {
-        let count = AutomationsPage.builtInCount(in: automation.tools)
-        let total = AutomationsPage.builtInRowCount
+        let agent = automation.agent
+        let count = AutomationsPage.builtInCount(in: automation.tools, for: agent)
+        let total = AutomationsPage.builtInRowCount(for: agent)
         let mark: KitCheckboxBox.Mark = count == 0 ? .off : count == total ? .on : .mixed
         return VStack(alignment: .leading, spacing: 0) {
             groupRow(name: "Built-in", mark: mark, count: "\(count) of \(total)", failed: false) {
-                change { AutomationsPage.togglingBuiltIn(in: $0) }
+                change { AutomationsPage.togglingBuiltIn(in: $0, for: agent) }
             }
             commandsRow(AutomationsPage.commands(in: automation.tools))
             ForEach(Self.builtInTools, id: \.name) { tool in
-                toolRow(
-                    name: tool.name,
-                    title: tool.title,
-                    about: tool.about,
-                    isOn: automation.tools.contains(tool.name),
-                    isWord: true
-                )
-                if let hint = tool.hint { self.hint(hint) }
+                let isOn = automation.tools.contains(tool.name)
+                if AutomationsPage.builtInTools(for: agent).contains(tool.name) {
+                    toolRow(name: tool.name, title: tool.title, about: tool.about, isOn: isOn, isWord: true)
+                    if let hint = builtInHint(tool, isOn: isOn) { self.hint(hint) }
+                } else if isOn {
+                    toolRow(
+                        name: tool.name,
+                        title: tool.title,
+                        about: AutomationsPage.whyNotUsed(tool.name, by: agent),
+                        isOn: false,
+                        isWord: true,
+                        isUsed: false
+                    )
+                }
             }
         }
+    }
+
+    private func builtInHint(_ tool: BuiltInTool, isOn: Bool) -> String? {
+        guard tool.name == AutomationToolName.networkName else { return tool.hint }
+        return isOn
+            ? "Commands can send what they read anywhere. Turn it on only for automations you trust."
+            : "Off: curl, git fetch and the like fail. Connections work either way."
     }
 
     /// Commands: its box is on or off, and the words beside it say how much is on.
@@ -196,12 +211,9 @@ struct AutomationToolsTab: View {
         switch commands {
         case .off: EmptyView()
         case .any:
-            hint("Runs any command; it reads only this automation's folder and the project, and writes only to data/.")
+            if let notes = automation.agent.definition?.automationCommandNotes { hint(notes.any) }
         case .only:
-            hint(
-                "Read-only commands like ls, cat and grep also run, only inside this automation’s folders and its "
-                    + "project."
-            )
+            if let notes = automation.agent.definition?.automationCommandNotes { hint(notes.only) }
         }
     }
 
@@ -372,12 +384,14 @@ struct AutomationToolsTab: View {
     }
 
     /// The row of the tool named `name`, shown as `title` when it has one: a word in the body font, not a name.
+    /// One the agent does not use only says so.
     private func toolRow(
         name: String,
         title: String? = nil,
         about: String,
         isOn: Bool,
-        isWord: Bool = false
+        isWord: Bool = false,
+        isUsed: Bool = true
     ) -> some View {
         Button {
             toggle([name])
@@ -386,7 +400,7 @@ struct AutomationToolsTab: View {
                 KitCheckboxBox(mark: isOn ? .on : .off)
                 Text(title ?? name)
                     .font(isWord ? fonts.field : fonts.mono)
-                    .foregroundStyle(Theme.Color.textBody.color)
+                    .foregroundStyle((isUsed ? Theme.Color.textBody : Theme.Color.textDisabled).color)
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .frame(width: AutomationsMetrics.toolNameWidth, alignment: .leading)
@@ -404,6 +418,7 @@ struct AutomationToolsTab: View {
             .contentShape(Rectangle())
         }
         .settingsButtonStyle()
+        .disabled(!isUsed)
         .accessibilityLabel(title ?? name)
         .accessibilityAddTraits(.isToggle)
         .accessibilityValue(isOn ? "on" : "off")

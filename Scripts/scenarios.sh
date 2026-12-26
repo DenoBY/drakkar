@@ -512,6 +512,7 @@ for name in "$@"; do
             DRAKKAR_SCENARIO_LAUNCH="$launch" \
             DRAKKAR_SCENARIO_SHOTS="$shots" \
             DRAKKAR_FAKE_CLAUDE="$fake_claude" \
+            DRAKKAR_FAKE_CODEX="${fake_claude%/*}/fake-codex.sh" \
             DRAKKAR_SSH_CONFIG="$ssh_config" \
             GIT_CONFIG_GLOBAL=/dev/null \
             GIT_CONFIG_NOSYSTEM=1 \

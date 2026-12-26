@@ -32,6 +32,36 @@ package enum CodexRunFailure: String, Sendable, CaseIterable {
         }
     }
 
+    package var explanation: RunFailureExplanation {
+        switch self {
+        case .notSignedIn:
+            RunFailureExplanation(
+                title: "Codex is not signed in",
+                reason: "OpenAI takes no requests from this Mac’s Codex until you sign in.",
+                whatToDo: "Run codex login in a terminal, then run the automation again."
+            )
+        case .regionBlocked:
+            RunFailureExplanation(
+                title: "OpenAI refused the request (HTTP 403)",
+                reason: "The network the request came from isn’t allowed — usually an unsupported region, a VPN, a proxy "
+                    + "or a hosting network. Signing in again won’t change this.",
+                whatToDo: "Check your VPN, or the proxy in Settings › Proxy, and run again."
+            )
+        case .offline:
+            RunFailureExplanation(
+                title: "Codex can’t reach OpenAI",
+                reason: "Codex kept waiting for the network, so the run was stopped.",
+                whatToDo: "Check your network, or the proxy in Settings › Proxy, and run again."
+            )
+        case .sessionGone:
+            RunFailureExplanation(
+                title: "This conversation is gone",
+                reason: "Codex no longer has the session of this conversation, so it can’t go on.",
+                whatToDo: "Run the automation again to start a new one."
+            )
+        }
+    }
+
     /// Codex passes some answers of the server on as they came, in JSON.
     static func words(of message: String) -> String {
         guard let object = try? JSONDecoder().decode(JSONValue.self, from: Data(message.utf8)) else { return message }

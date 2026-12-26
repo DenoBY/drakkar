@@ -11,9 +11,24 @@ struct CodexHeadlessRunnerTests {
     ///
     /// - FAKE_CODEX_RECORD=<folder> keeps `args` (one a line), `stdin`, `env`, `cwd` and `server`, the script of the
     ///   first server;
+    /// - FAKE_CODEX_DISTRUSTS=1 trusts no hook, whatever hash it gets;
     /// - FAKE_CODEX_OFFLINE=1 waits for the network until it is stopped.
     private static let fakeCodexScript = #"""
         #!/bin/sh
+        for word in "$@"; do
+            [ "$word" = app-server ] || continue
+            [ -n "${FAKE_CODEX_DISTRUSTS:-}" ] && trust=untrusted
+            case "$*" in *'hooks.state={"/<session-flags>/x:0:0"={trusted_hash="sha256:h"}}'*) trust=${trust:-trusted} ;; esac
+            while read -r line; do
+                id=$(printf '%s' "$line" | /usr/bin/sed -nE 's/.*"id":([0-9]+).*/\1/p')
+                case "$line" in
+                    *'hooks/list'* | *'hooks\/list'*) echo "{\"id\":$id,\"result\":{\"data\":[{\"hooks\":[{\"key\":\"/home/hooks.json:0:0\",\"currentHash\":\"u\",\"trustStatus\":\"trusted\"},{\"key\":\"/<session-flags>/x:0:0\",\"currentHash\":\"sha256:h\",\"trustStatus\":\"${trust:-untrusted}\"}]}]}}" ;;
+                    *'config/read'* | *'config\/read'*) echo "{\"id\":$id,\"result\":{\"config\":${FAKE_CODEX_CONFIG:-null}}}" ;;
+                    *) [ -z "$id" ] || echo "{\"id\":$id,\"result\":{}}" ;;
+                esac
+            done
+            exit 0
+        done
         [ "$1" = --version ] && { echo "codex-cli ${FAKE_CODEX_VERSION-0.180.0}"; exit 0; }
         [ -z "${FAKE_CODEX_RECORD:-}" ] || /usr/bin/env >"$FAKE_CODEX_RECORD/env"
         PATH=/usr/bin:/bin
@@ -57,6 +72,8 @@ struct CodexHeadlessRunnerTests {
             CodexHeadlessRunner(
                 runner: TestProcesses(),
                 proxy: { [proxy] in proxy },
+                commandCheck: { ["/Drakkar app", "check"] + $0 },
+                hiddenFolders: [temp.url.appending(path: "own", directoryHint: .isDirectory)],
                 locate: { [program] _ in .found(program) },
                 searchesPath: false
             )
@@ -77,6 +94,17 @@ struct CodexHeadlessRunnerTests {
                 filesFolder: files,
                 question: "Who?",
                 session: session,
+                environment: environment.merging(variables) { _, new in new }
+            )
+        }
+
+        func automation(tools: [AgentHeadlessTool], adding variables: [String: String] = [:]) -> AgentHeadlessRequest {
+            AgentHeadlessRequest(
+                folder: folder,
+                dataFolder: folder.appending(path: "data"),
+                filesFolder: files,
+                prompt: "Go",
+                tools: tools,
                 environment: environment.merging(variables) { _, new in new }
             )
         }
@@ -183,6 +211,93 @@ struct CodexHeadlessRunnerTests {
         let environment = try fixture.recorded("env")
         #expect(environment.contains("MY_TOKEN=given") && environment.contains("=hidden2"))
         #expect(!FileManager.default.fileExists(atPath: fixture.files.path(percentEncoded: false)))
+    }
+
+    @Test("Commands not all turned on go through Drakkar's check, trusted by its hash; any command needs none")
+    func commandCheck() async throws {
+        let fixture = try Fixture()
+        _ = try await Self.events(fixture.runner.runHeadless(fixture.automation(tools: [.command("git log"), .webSearch])))
+        let checked = try fixture.recorded("args")
+        #expect(checked.contains(#"command="'/Drakkar app' check 'git log'""#), "\(checked)")
+        #expect(checked.contains(#"onFailure="block""#) && checked.contains("features.hooks=true"))
+        #expect(checked.contains(#"hooks.state={"/<session-flags>/x:0:0"={trusted_hash="sha256:h"}}"#))
+        #expect(checked.contains("/own\"=\"deny\""))
+        _ = try await Self.events(fixture.runner.runHeadless(fixture.automation(tools: [.shell])))
+        let any = try fixture.recorded("args")
+        #expect(any.contains("features.hooks=false") && !any.contains("hooks.PreToolUse"))
+    }
+
+    @Test("A Codex that does not trust the check of commands starts nothing")
+    func distrustedCheck() async throws {
+        let fixture = try Fixture()
+        let request = fixture.automation(tools: [], adding: ["FAKE_CODEX_DISTRUSTS": "1"])
+        let refusal = await #expect(throws: AgentHeadlessRefusal.self) {
+            try await Self.events(fixture.runner.runHeadless(request))
+        }
+        #expect(refusal?.description.contains("check of commands") == true)
+        #expect(!FileManager.default.fileExists(atPath: fixture.record.appending(path: "args").path()))
+    }
+
+    private static func session(
+        _ fixture: Fixture,
+        config: String?,
+        tools: [AgentHeadlessTool],
+        reachesNetwork: Bool = false
+    ) async throws -> CodexAutomationFiles {
+        let environment = fixture.environment.merging(config.map { ["FAKE_CODEX_CONFIG": $0] } ?? [:]) { $1 }
+        let sessions = CodexSessionFiles(
+            codex: { [program = fixture.program] _ in CodexProgram(executable: program, environment: environment) },
+            processes: TestProcesses(),
+            hiddenFolders: []
+        )
+        let own = MCPStdioServer(command: "Drakkar", args: ["mcp:run"], env: ["KEY": "hidden1"])
+        return try await sessions.write(
+            AgentSessionRequest(
+                folder: fixture.folder,
+                dataFolder: fixture.folder.appending(path: "data"),
+                filesFolder: fixture.files,
+                mcpServers: [AgentMCPServer(name: "drakkar", transport: .stdio(own))],
+                tools: [.mcp(server: "drakkar", tool: "inbox_report")] + tools,
+                reachesNetwork: reachesNetwork,
+                model: "gpt-6-luna"
+            )
+        )
+    }
+
+    @Test("A session in a terminal keeps the frame of its run, asks to leave it and turns the user's servers off")
+    func session() async throws {
+        let fixture = try Fixture()
+        let config = #"{"mcp_servers":{"my logs":{"command":"x"},"web":{"url":"https://w"},"drakkar":{"url":"u"}}}"#
+        let files = try await Self.session(fixture, config: config, tools: [.shell], reachesNetwork: true)
+        let options = files.options.joined(separator: "\n")
+        #expect(options.contains("permissions={drakkar={") && options.contains("network={enabled=true}"))
+        #expect(options.contains("/data\"=\"write\"") && options.contains("/secrets\"=\"deny\""))
+        #expect(options.contains(#"default_permissions="drakkar""#))
+        #expect(options.contains(#"approval_policy="on-request""#) && options.contains(#"web_search="disabled""#))
+        #expect(options.contains("DRAKKAR_*") && options.contains("features.hooks=true"))
+        #expect(options.contains(#""my logs"={command="false",enabled=false}"#))
+        #expect(options.contains(#""web"={url="http://127.0.0.1:1",enabled=false}"#))
+        #expect(options.contains(#""drakkar_run"={command="#) && options.contains(#""inbox_report""#))
+        #expect(!options.contains("hidden1") && !options.contains("--ignore-user-config"))
+        #expect(CodexTabRights(options: files.options)?.approval == "on-request")
+        #expect(files.environment["TMPDIR"]?.hasSuffix("/tmp") == true)
+    }
+
+    @Test("Without any command turned on, a session in a terminal only reads until the user allows more")
+    func readingSession() async throws {
+        let fixture = try Fixture()
+        let files = try await Self.session(fixture, config: "{}", tools: [.command("git log")], reachesNetwork: true)
+        let options = files.options.joined(separator: "\n")
+        #expect(!options.contains("/data\"=\"write\"") && options.contains("network={enabled=false}"))
+    }
+
+    @Test("A session does not go on when Codex does not tell the user's servers")
+    func unreadConfig() async throws {
+        let fixture = try Fixture()
+        let refusal = await #expect(throws: AgentHeadlessRefusal.self) {
+            try await Self.session(fixture, config: nil, tools: [])
+        }
+        #expect(refusal?.description.contains("config.toml") == true)
     }
 
     @Test("Only a session that ran in the folder is given to codex delete")

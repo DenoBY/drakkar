@@ -76,6 +76,18 @@ package struct Automation: Sendable, Hashable, Codable {
         tools.contains { AgentHeadlessTool(name: $0, folders: [])?.runsCommands == true }
     }
 
+    /// Its settings for a session `agent` began: the session stays with that agent when the automation has another now.
+    package func continued(by agent: AgentKind) -> Automation {
+        guard agent != self.agent else { return self }
+        var continued = self
+        continued.agent = agent
+        continued.model = nil
+        return continued
+    }
+
+    /// True when commands of its agent may reach the network; only an agent that closes it to them asks.
+    package var reachesNetwork: Bool { tools.contains(AutomationToolName.networkName) }
+
     /// How long after a firing it may still run.
     package var missedWindow: Duration {
         .seconds(missedWithinHours * 3600)

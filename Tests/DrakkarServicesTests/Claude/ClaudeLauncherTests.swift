@@ -509,6 +509,7 @@ struct ClaudeLauncherTests {
         )
         let session = AgentSessionRequest(
             folder: directory,
+            dataFolder: directory.appending(path: "data", directoryHint: .isDirectory),
             filesFolder: directory.appending(path: "run", directoryHint: .isDirectory),
             mcpServers: [],
             model: "--help"

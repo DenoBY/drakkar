@@ -241,6 +241,24 @@ struct AutomationRecordsTests {
         }
     }
 
+    @Test("An Inbox item keeps the agent of its run; one written before the field is Claude's")
+    func itemAgent() throws {
+        let item = InboxItem(
+            id: UUID(),
+            automationID: UUID(),
+            automationName: "Logs",
+            agent: .codex,
+            createdAt: Date(timeIntervalSince1970: 0),
+            title: "Done",
+            kind: .digest
+        )
+        let data = try item.encoded()
+        #expect(try InboxItem.parse(data).agent == .codex)
+        guard case .object(var fields) = try JSONDecoder().decode(JSONValue.self, from: data) else { return }
+        fields["agent"] = nil
+        #expect(try InboxItem.parse(JSONEncoder().encode(JSONValue.object(fields))).agent == .claude)
+    }
+
     @Test("A run an older host tells of without an agent reads, its agent unknown")
     func runOfOlderHost() throws {
         let run = AutomationRun(id: Self.runID, automationID: Self.automationID, status: .done, startedAt: Self.when)

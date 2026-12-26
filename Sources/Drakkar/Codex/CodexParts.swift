@@ -5,6 +5,75 @@ import DrakkarServices
 import DrakkarState
 import Foundation
 
+/// What every process of Drakkar runs Codex without a terminal with, the app and its background program alike.
+struct CodexRuns {
+    /// `nil` looks for the user's own Codex.
+    let standIn: URL?
+    let support: AppSupportFolder
+
+    /// The scripts and the proxy's password of Codex's tabs.
+    var hiddenFolders: [URL] { [support.url.appending(path: "codex", directoryHint: .isDirectory)] }
+
+    var locator: any AgentLocator {
+        let real = LoginShellAgentLocator.codex(runner: SystemProcessRunner())
+        #if DEBUG
+            if let standIn {
+                return LoginShellAgentLocator.isExecutableFile(standIn.path(percentEncoded: false))
+                    ? HarnessLocator(program: standIn, command: "codex", asked: real) : MissingAgent(command: "codex")
+            }
+        #endif
+        return real
+    }
+
+    func runner(_ processes: any ProcessRunner, proxy: @escaping AgentProxyReading) -> CodexHeadlessRunner {
+        let locator = locator
+        return CodexHeadlessRunner(
+            runner: processes,
+            proxy: proxy,
+            commandCheck: { [BackgroundCommands.program] + AutomationCommand.commandCheck(allowed: $0).arguments },
+            hiddenFolders: hiddenFolders,
+            locate: { await locator.locate(configuredPath: $0) },
+            searchesPath: standIn == nil
+        )
+    }
+}
+
+struct CodexBackgroundParts: BackgroundAgentParts {
+    /// A background program a scenario's app started takes the scenario's stand-in, which `DRAKKAR_FAKE_CODEX` names in
+    /// the environment it inherited.
+    private let runs: CodexRuns
+    private let folders: CodexFolders
+
+    init(environment: [String: String]) {
+        var standIn: URL?
+        #if DEBUG
+            if environment["DRAKKAR_HARNESS"] == ScenarioRun.harness {
+                // Never the user's own: without a stand-in there is none.
+                standIn = URL(filePath: environment["DRAKKAR_FAKE_CODEX"] ?? "/nowhere/codex")
+            }
+        #endif
+        runs = CodexRuns(standIn: standIn, support: AppSupportFolder.current(environment: environment))
+        folders = CodexFolders(environment: environment, home: NSHomeDirectory())
+    }
+
+    func hostAdapter(path: @escaping AgentPathReading, proxy: @escaping AgentProxyReading) -> any HostAgentAdapter {
+        CodexHostAdapter(
+            folders: folders,
+            sockets: CodexSockets(temporary: FileManager.default.temporaryDirectory, support: runs.support.url),
+            dialer: UnixSocketDialer(),
+            processes: SystemProcessRunner(),
+            program: { nil },
+            log: DrakkarLog(.agents)
+        )
+    }
+
+    func headlessRunner(_ processes: any ProcessRunner, proxy: @escaping AgentProxyReading)
+        -> (any AgentHeadlessRunning)?
+    {
+        runs.runner(processes, proxy: proxy)
+    }
+}
+
 struct CodexParts: AgentParts {
     private let folders: CodexFolders
     private let sockets: CodexSockets
@@ -13,6 +82,7 @@ struct CodexParts: AgentParts {
     private let standIn: URL?
     private let locator: any AgentLocator
     private let scenarioHome: [String: String]
+    private let runs: CodexRuns
 
     init(environment: LaunchEnvironment) {
         folders =
@@ -24,7 +94,8 @@ struct CodexParts: AgentParts {
         home = environment.home
         standIn = environment.standIns[.codex]
         scenarioHome = environment.homes == nil ? [:] : ["CODEX_HOME": PathKey.plain(folders.root)]
-        locator = Self.locator(standIn: standIn)
+        runs = CodexRuns(standIn: standIn, support: support)
+        locator = runs.locator
     }
 
     func hostAdapter(path: @escaping AgentPathReading, proxy: @escaping AgentProxyReading) -> any HostAgentAdapter {
@@ -50,21 +121,11 @@ struct CodexParts: AgentParts {
     func headlessRunner(_ processes: any ProcessRunner, proxy: @escaping AgentProxyReading)
         -> (any AgentHeadlessRunning)?
     {
-        runner(processes, proxy: proxy)
+        runs.runner(processes, proxy: proxy)
     }
 
     func askRunner(_ processes: any ProcessRunner, proxy: @escaping AgentProxyReading) -> (any AgentAskRunning)? {
-        runner(processes, proxy: proxy)
-    }
-
-    private func runner(_ processes: any ProcessRunner, proxy: @escaping AgentProxyReading) -> CodexHeadlessRunner {
-        let locator = locator
-        return CodexHeadlessRunner(
-            runner: processes,
-            proxy: proxy,
-            locate: { await locator.locate(configuredPath: $0) },
-            searchesPath: standIn == nil
-        )
+        runs.runner(processes, proxy: proxy)
     }
 
     func adapter(shim: ShellIntegration) -> any AgentAdapter {
@@ -78,7 +139,18 @@ struct CodexParts: AgentParts {
                 fallbacks: LoginShellAgentLocator.codexPaths(home: home),
                 program: standIn
             ) : nil
-        return CodexAdapter(locator: locator) { endpoint, proxy in
+        let sessions = CodexSessionFiles(
+            codex: { [locator] path in
+                guard case .found(let program) = await locator.locate(configuredPath: path) else { return nil }
+                return CodexProgram(
+                    executable: program,
+                    environment: SessionEnvironment.current.merging(scenarioHome) { $1 }
+                )
+            },
+            processes: SystemProcessRunner(),
+            hiddenFolders: runs.hiddenFolders
+        )
+        let writeFiles: @Sendable (HookEndpoint, [String: String]) throws -> CodexLaunchFiles = { endpoint, proxy in
             try CodexAgentSupport.write(
                 for: endpoint.address,
                 in: support.url,
@@ -88,20 +160,12 @@ struct CodexParts: AgentParts {
                 shim: typed
             )
         }
+        return CodexAdapter(locator: locator, writeFiles: writeFiles) { session throws(AgentHeadlessRefusal) in
+            try await sessions.write(session)
+        }
     }
 
     var proxySettings: AgentProxySettings? { nil }
     var oldFlows: (any OldFlows)? { nil }
     var moveAgent: (@Sendable (_ configuredPath: String?, _ proxy: AgentProxy?) -> any MoveAgent)? { nil }
-
-    private static func locator(standIn: URL?) -> any AgentLocator {
-        let real = LoginShellAgentLocator.codex(runner: SystemProcessRunner())
-        #if DEBUG
-            if let standIn {
-                return LoginShellAgentLocator.isExecutableFile(standIn.path(percentEncoded: false))
-                    ? HarnessLocator(program: standIn, command: "codex", asked: real) : MissingAgent(command: "codex")
-            }
-        #endif
-        return real
-    }
 }

@@ -1270,6 +1270,35 @@ struct AutomationRunnerTests {
         }
     }
 
+    @Test("An answer goes on with the agent that asked, not the one the automation has now; the run's own model stays out")
+    func answerToEarlierAgent() async throws {
+        let fixture = try AutomationRunnerFixture()
+        let entry = try await fixture.make(ticked: false) {
+            $0.model = "sonnet"
+            $0.tools = [AutomationToolName.networkName]
+        }
+        let session = UUID().uuidString
+        let item = InboxItem(
+            id: UUID(),
+            automationID: try fixture.id(of: entry),
+            automationName: "Morning logs",
+            agent: .shell,
+            sessionID: session,
+            createdAt: fixture.clock.now,
+            title: "Restart it?",
+            kind: .question(options: [InboxOption(label: "Yes", outcome: "I restart it")], answer: nil)
+        )
+        try fixture.inbox.write(item)
+        try fixture.requests.submit(.answer(itemID: item.id, label: "Yes"), now: fixture.clock.now)
+        let runner = fixture.runner()
+        await runner.tick()
+        #expect(await eventually { fixture.otherAgent.requests.count == 1 })
+        #expect(fixture.agent.requests.isEmpty)
+        let request = try #require(fixture.otherAgent.requests.first)
+        #expect(request.resumeSessionID == session && request.model == nil && request.reachesNetwork)
+        #expect(try fixture.records(of: entry).first?.agent == .shell)
+    }
+
     // MARK: - Untrusted requests
 
     @Test("Requests are checked: what is no request goes, what names nothing starts nothing")

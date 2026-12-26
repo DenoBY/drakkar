@@ -1,3 +1,4 @@
+import DrakkarCore
 import DrakkarModel
 import DrakkarServices
 import Foundation
@@ -19,6 +20,7 @@ protocol AutomationsApp: AutomationNoticesApp, MachineCachesApp, AgentRequestOri
     var inboxOfAutomations: any AutomationsInbox { get }
     var connectionsOfAutomations: any AutomationsConnections { get }
     var services: StoreServices { get }
+    var settings: Settings { get }
 }
 
 extension AppStore: AutomationsApp {

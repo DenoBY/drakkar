@@ -36,7 +36,13 @@ struct AgentProgramsTests {
         programs = AgentPrograms(
             adapters: AgentAdapterSet([
                 ClaudeAdapter(locator: claude, writeHookFiles: { _, _ in throw NoFiles() }),
-                CodexAdapter(locator: codex, writeFiles: { _, _ in throw NoFiles() }),
+                CodexAdapter(
+                    locator: codex,
+                    writeFiles: { _, _ in throw NoFiles() },
+                    writeAutomationFiles: { _ throws(AgentHeadlessRefusal) in
+                        throw AgentHeadlessRefusal(cause: .programNotFound, description: "none")
+                    }
+                ),
             ]),
             appSettings: harness.store.appSettings
         )

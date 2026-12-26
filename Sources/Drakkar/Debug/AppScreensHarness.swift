@@ -151,7 +151,10 @@ final class AppScreensHarness {
             adapters.append(
                 CodexAdapter(
                     locator: locator,
-                    writeFiles: { _, _ in CodexLaunchFiles(tab: URL(filePath: "/dev/null"), sockets: sockets) }
+                    writeFiles: { _, _ in CodexLaunchFiles(tab: URL(filePath: "/dev/null"), sockets: sockets) },
+                    writeAutomationFiles: { _ throws(AgentHeadlessRefusal) in
+                        throw AgentHeadlessRefusal(cause: .programNotFound, description: "none")
+                    }
                 )
             )
         }

@@ -232,9 +232,16 @@ package final class InboxPanes: InboxSessions {
         return try await adapter.writeSessionFiles(
             AgentSessionRequest(
                 folder: session.folder,
+                dataFolder: session.folder.appending(path: AutomationHashParts.dataFolder, directoryHint: .isDirectory),
                 filesFolder: folder.files(ofItem: session.itemID),
                 mcpServers: servers,
-                model: session.automation.model
+                tools: AutomationAgentServers.tools(
+                    of: session.automation,
+                    folders: app?.connectionsOfInbox.snapshot.folderNames ?? []
+                ),
+                reachesNetwork: session.automation.reachesNetwork,
+                model: session.automation.model,
+                configuredProgram: app?.settings.agentPaths[session.automation.agent]
             )
         )
     }

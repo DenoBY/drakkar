@@ -13,6 +13,8 @@ package enum AutomationToolName: Sendable, Hashable {
     case anyCommand
     /// One command with whatever arguments it is given, such as `bash(git log)`.
     case command(String)
+    /// Lets commands reach the network, for an agent that closes it to them (``AgentDefinition/automationTools``).
+    case network
     case webSearch
     case webFetch
     case subagents
@@ -28,6 +30,7 @@ package enum AutomationToolName: Sendable, Hashable {
 
     /// The name of ``anyCommand``.
     package static let anyCommandName = "bash"
+    package static let networkName = "network"
     package static let webSearchName = "web-search"
     package static let webFetchName = "web-fetch"
     package static let subagentsName = "subagents"
@@ -54,6 +57,7 @@ package enum AutomationToolName: Sendable, Hashable {
     package init?(_ name: String, folders: Set<String>) {
         switch name {
         case Self.anyCommandName: self = .anyCommand
+        case Self.networkName: self = .network
         case Self.webSearchName: self = .webSearch
         case Self.webFetchName: self = .webFetch
         case Self.subagentsName: self = .subagents
@@ -77,6 +81,7 @@ package enum AutomationToolName: Sendable, Hashable {
         switch self {
         case .anyCommand: Self.anyCommandName
         case .command(let command): "\(Self.anyCommandName)(\(command))"
+        case .network: Self.networkName
         case .webSearch: Self.webSearchName
         case .webFetch: Self.webFetchName
         case .subagents: Self.subagentsName
@@ -108,8 +113,8 @@ package enum AutomationToolName: Sendable, Hashable {
             if let command = Self.command(in: name), let problem = commandProblem(command) {
                 return "\(name): the command \(problem)."
             }
-            return "\(name) is not a tool: use \(anyCommandName), \(anyCommandName)(<command>), \(webSearchName), "
-                + "\(webFetchName), \(subagentsName), <connection>.<tool> or \(secretName)(<connection>)."
+            return "\(name) is not a tool: use \(anyCommandName), \(anyCommandName)(<command>), \(networkName), "
+                + "\(webSearchName), \(webFetchName), \(subagentsName), <connection>.<tool> or \(secretName)(<connection>)."
         }
         let commands = names.filter { if case .command? = Self($0) { true } else { false } }
         if names.contains(anyCommandName), let command = commands.first {

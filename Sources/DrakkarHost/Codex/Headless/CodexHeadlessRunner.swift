@@ -12,11 +12,18 @@ extension CodexRunReader: HeadlessOutputReader {}
 package struct CodexHeadlessRunner: AgentHeadlessRunning, AgentAskRunning {
     private let runs: HeadlessAgentRuns
     private let proxy: @Sendable () async -> AgentProxy?
+    private let commandCheck: @Sendable (_ allowed: [String]) -> [String]
+    private let hiddenFolders: [URL]
 
+    /// - Parameters:
+    ///   - commandCheck: The words that run ``CodexCommandGate`` over a call from standard input.
+    ///   - hiddenFolders: Folders with secrets of Drakkar's own, which the commands of a run don't read.
     package init(
         runner: any ProcessRunner,
         versionTimeout: Duration = .seconds(5),
         proxy: @escaping @Sendable () async -> AgentProxy? = { nil },
+        commandCheck: @escaping @Sendable (_ allowed: [String]) -> [String],
+        hiddenFolders: [URL] = [],
         locate: @escaping @Sendable (_ configuredPath: String?) async -> AgentLocation,
         searchesPath: Bool = true
     ) {
@@ -28,6 +35,8 @@ package struct CodexHeadlessRunner: AgentHeadlessRunning, AgentAskRunning {
             searchesPath: searchesPath
         )
         self.proxy = proxy
+        self.commandCheck = commandCheck
+        self.hiddenFolders = hiddenFolders
     }
 
     package func runHeadless(_ request: AgentHeadlessRequest) -> AsyncThrowingStream<AgentHeadlessEvent, any Error> {
@@ -107,9 +116,13 @@ package struct CodexHeadlessRunner: AgentHeadlessRunning, AgentAskRunning {
         variables.merge(files.variables) { _, own in own }
         let frame = CodexRunFrame(
             writable: [place.data, files.temporary],
-            hidden: [files.secrets, Self.signIn(of: variables)],
+            hidden: [files.secrets, Self.signIn(of: variables)] + hiddenFolders.map(PathKey.real(_:)),
             reachesNetwork: request.reachesNetwork,
-            hiddenVariables: Self.hiddenVariables(reachesNetwork: request.reachesNetwork) + files.headerVariables
+            hiddenVariables: Self.hiddenVariables(reachesNetwork: request.reachesNetwork) + files.headerVariables,
+            commandCheck: try await commandCheck(
+                of: request.tools,
+                on: CodexProgram(executable: URL(filePath: program), environment: variables)
+            )
         )
         var process = ProcessRequest(
             executable: program,
@@ -130,7 +143,17 @@ package struct CodexHeadlessRunner: AgentHeadlessRunning, AgentAskRunning {
         try await runs.follow(process, reader: CodexRunReader(servers: request.mcpServers.map(\.name)), emit: emit)
     }
 
-    private static var environment: AgentHeadlessEnvironment {
+    private func commandCheck(of tools: [AgentHeadlessTool], on codex: CodexProgram)
+        async throws(AgentHeadlessRefusal) -> [String]?
+    {
+        guard !tools.contains(.shell) else { return nil }
+        let allowed = tools.compactMap { tool -> String? in
+            if case .command(let command) = tool { command } else { nil }
+        }
+        return try await CodexCommandCheck(program: commandCheck(allowed)).trusted(by: codex, processes: runs.runner)
+    }
+
+    static var environment: AgentHeadlessEnvironment {
         AgentHeadlessEnvironment(
             sessions: AgentDefinitions.known.all.map(\.sessionVariables),
             isSignIn: CodexVariables.signIn.contains
@@ -142,11 +165,11 @@ package struct CodexHeadlessRunner: AgentHeadlessRunning, AgentAskRunning {
     }
 
     /// The proxy's password is in its URL; commands that reach no network need neither.
-    private static func hiddenVariables(reachesNetwork: Bool) -> [String] {
+    static func hiddenVariables(reachesNetwork: Bool) -> [String] {
         CodexVariables.signIn + (reachesNetwork ? [] : Array(AgentProxy.variableNames))
     }
 
-    private static func signIn(of variables: [String: String]) -> String {
+    static func signIn(of variables: [String: String]) -> String {
         PathKey.real(folders(of: variables).signIn)
     }
 

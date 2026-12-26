@@ -73,7 +73,7 @@ struct AutomationSessions: Sendable {
         let folder: URL
         switch await store.check(item.automationID, inFolder: entry.slug) {
         case .ready(let ready, let readyFolder, _):
-            automation = ready
+            automation = ready.continued(by: item.agent)
             folder = readyFolder
         case .waitsForAllow:
             throw Self.sessionRefusal(.waitsForAllow(automation: entry.displayName))

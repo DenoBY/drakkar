@@ -321,6 +321,8 @@ class Server:
             listed = [hook.listed() for hook in self.hooks]
             return {"data": [{"cwd": cwd, "hooks": listed, "warnings": [], "errors": []}
                              for cwd in params.get("cwds") or [os.getcwd()]]}
+        if method == "config/read":
+            return {"config": {"mcp_servers": {}}, "origins": {}}
         if method == "thread/loaded/list":
             return {"data": list(self.threads), "nextCursor": None}
         if method == "thread/read":
@@ -1013,6 +1015,28 @@ def run_queue(options):
     print("Queued message %s for thread %s." % (result["id"], options["--thread"]))
 
 
+def refused_by_hooks(settings, command):
+    call = json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": command}})
+    hooks = [hook for hook in read_hooks(settings) if hook.event == "PreToolUse" and hook.trust == "trusted"]
+    return any(subprocess.run(["/bin/sh", "-c", hook.command], input=call.encode(), stderr=subprocess.DEVNULL)
+               .returncode for hook in hooks)
+
+
+def call_server(program, tool, arguments):
+    server = subprocess.Popen([program], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+
+    def ask(number, method, params):
+        server.stdin.write(json.dumps({"jsonrpc": "2.0", "id": number, "method": method, "params": params}) + "\n")
+        server.stdin.flush()
+        return server.stdout.readline()
+
+    ask(1, "initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
+                          "clientInfo": {"name": "codex", "version": "0.180.0"}})
+    ask(2, "tools/call", {"name": tool, "arguments": arguments})
+    server.stdin.close()
+    server.wait(10)
+
+
 def run_exec(settings, options, words):
     """One answer without a terminal, as `codex exec --json` prints it."""
     question = sys.stdin.read()
@@ -1033,9 +1057,21 @@ def run_exec(settings, options, words):
     say("thread.started", thread_id=resumed or str(uuid.uuid4()))
     say("turn.started")
     say("item.completed", item={"id": "item_0", "type": "agent_message", "text": "I'll look.", "phase": "commentary"})
-    command = {"id": "item_1", "type": "command_execution", "command": "/bin/zsh -lc 'cat app.py'"}
-    say("item.started", item=dict(command, status="in_progress"))
-    say("item.completed", item=dict(command, status="completed", exit_code=0))
+    commands = [line[4:] for line in question.splitlines() if line.startswith("try ")] or ["cat app.py"]
+    for index, text in enumerate(commands):
+        if refused_by_hooks(settings, text):
+            say("item.completed", item={"id": "try_%d" % index, "type": "tool_call", "tool": "exec_command"})
+            continue
+        command = {"id": "try_%d" % index, "type": "command_execution", "command": "/bin/zsh -lc '%s'" % text}
+        say("item.started", item=dict(command, status="in_progress"))
+        say("item.completed", item=dict(command, status="completed", exit_code=0))
+    for line in question.splitlines():
+        if line.startswith("mcp "):
+            tool, _, given = line[4:].partition(" ")
+            call = {"id": "mcp", "type": "mcp_tool_call", "server": "drakkar", "tool": tool}
+            say("item.started", item=dict(call, status="in_progress"))
+            call_server(settings["mcp_servers.drakkar"]["command"], tool, json.loads(given or "{}"))
+            say("item.completed", item=dict(call, status="completed"))
     answer = os.environ.get("FAKE_CODEX_TEXT") or "Fake codex: " + question.strip().splitlines()[-1]
     say("item.completed", item={"id": "item_2", "type": "agent_message", "text": answer, "phase": "final_answer"})
     say("turn.completed", usage={"input_tokens": 3, "cached_input_tokens": 0, "output_tokens": 2})

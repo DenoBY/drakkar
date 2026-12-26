@@ -331,7 +331,7 @@ struct AutomationsStoreTests {
 
     // MARK: - Failures
 
-    @Test("A failure's code is explained by Drakkar or by the agent of its automation; an unknown code is not")
+    @Test("A failure's code is explained by Drakkar or by the agent of its run; an unknown code is not")
     func failureExplanation() async throws {
         let fixture = try AutomationsFixture()
         await fixture.app.start(launchDirectory: nil)
@@ -343,12 +343,9 @@ struct AutomationsStoreTests {
         let automations = fixture.automations
 
         let blocked = try failure("network_edge_blocked", id)
-        #expect(automations.agent(of: blocked) == entry.automation?.agent)
         let title = automations.failureExplanation(of: blocked)?.title
         #expect(title == "Network blocked before Anthropic’s API (HTTP 403)")
-        // The automation is gone: the default agent explains its codes.
         let orphan = try failure("network_edge_blocked", UUID())
-        #expect(automations.agent(of: orphan) == .impliedAgent)
         #expect(automations.failureExplanation(of: orphan)?.link?.title == "Supported regions")
 
         let timeout = try failure(RunFailureCode.timeout, id)

@@ -15,7 +15,8 @@
 # thread/list, thread/read and thread/name/set work on them.
 #
 # `[-c k=v]... app-server --listen unix://<path>` speaks the same over WebSocket to any number of clients:
-# thread/loaded/list, thread/read, thread/settings/update, skills/extraRoots/set, hooks/list, account/rateLimits/read. An unknown method
+# thread/loaded/list, thread/read, thread/settings/update, skills/extraRoots/set, hooks/list, config/read (no server of
+# the user's), account/rateLimits/read. An unknown method
 # gets error -32601. Every client that sent `initialize` sees thread/started, thread/status/changed and the
 # approval requests. Hooks come as `-c hooks.<Event>=[...]` and run only with their hash in `-c hooks.state={...}`;
 # an unknown event or key is refused at the start, as codex does.
@@ -29,7 +30,9 @@
 #
 # `exec [resume <id>] [options] -` answers the question on stdin as `codex exec --json` does, a remark and a command
 # first: FAKE_CODEX_TEXT, by default `Fake codex: ` and the question's last line. FAKE_CODEX_RECORD=<folder> keeps its
-# `args`, one a line, and `stdin`.
+# `args`, one a line, and `stdin`. A line of the question may be instead:
+# - `mcp <tool> <json arguments>`: calls the tool of the server `drakkar` of `-c mcp_servers.drakkar={...}`;
+# - `try <command>`: gives the command to the PreToolUse hooks, prints it as run or as a refused call, never runs it.
 #
 # The first turn of a session runs SessionStart and prints `Context: ` and the context Drakkar adds, or
 # `Context: none`. Every turn runs UserPromptSubmit and, unless interrupted or failed, Stop; a Stop that blocks goes

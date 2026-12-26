@@ -86,6 +86,7 @@ extension AgentToolParams: Codable {
         var projects: [ListedProject]
         var takenNames: [String]
         var place: String?
+        var newAgent: AgentKind?
 
         init(_ facts: AutomationToolFacts, inScratch: Bool) {
             self.inScratch = inScratch
@@ -93,10 +94,17 @@ extension AgentToolParams: Codable {
             projects = facts.projects
             takenNames = facts.takenNames
             place = facts.place
+            newAgent = facts.newAgent
         }
 
         var facts: AutomationToolFacts {
-            AutomationToolFacts(machine: machine, projects: projects, takenNames: takenNames, place: place)
+            AutomationToolFacts(
+                machine: machine,
+                projects: projects,
+                takenNames: takenNames,
+                place: place,
+                newAgent: newAgent
+            )
         }
     }
 

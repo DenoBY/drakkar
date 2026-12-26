@@ -115,13 +115,8 @@ package struct ClaudeStreamParser: Sendable {
 
     /// `run ended with an error · 0 tokens`: how a `result` line says the run ended.
     private static func ending(of result: JSONValue) -> String {
-        let spent = tokens(in: result["usage"]).map { " · " + tokensText($0.total) } ?? ""
+        let spent = tokens(in: result["usage"]).map { " · " + $0.words } ?? ""
         return (isFailure(result) ? "run ended with an error" : "run ended") + spent
-    }
-
-    /// `512 tokens`, `18.4k tokens`.
-    private static func tokensText(_ count: Int) -> String {
-        count < 1000 ? "\(count) tokens" : "\((Double(count) / 1000).onePlace)k tokens"
     }
 
     /// Whether a `result` line tells a failure: no verdict counts as one, and so does a kind of end that names

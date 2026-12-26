@@ -167,7 +167,8 @@ final class AutomationToolBroker {
         return AutomationToolFacts(
             machine: machine,
             projects: app?.toolProjects ?? [],
-            takenNames: taken.flatMap(\.names)
+            takenNames: taken.flatMap(\.names),
+            newAgent: automations?.agentOfNew(on: host)
         )
     }
 
