@@ -50,7 +50,7 @@ enum ThisMacHost {
         home: URL = FileManager.default.homeDirectoryForCurrentUser,
         claude: URL? = nil,
         env: [String: String] = [:]
-    ) throws -> HookFiles {
+    ) throws -> ClaudeLaunchFiles {
         let profile = ClaudeAgentSupport.Profile.mac(.thisMac(shim: shim, home: home, claude: claude), env: env)
         let written = try ClaudeAgentSupport.write(for: endpoint.address, profile: profile, in: folder.url)
         for failure in written.leftOut {
@@ -59,7 +59,11 @@ enum ThisMacHost {
                 detail: failure.path
             )
         }
-        return HookFiles(settings: written.settings, mcpConfig: written.mcpConfig, cleanSettings: written.cleanSettings)
+        return ClaudeLaunchFiles(
+            settings: written.settings,
+            mcpConfig: written.mcpConfig,
+            cleanSettings: written.cleanSettings
+        )
     }
 
     private nonisolated static let agentLog = DrakkarLog(.agents)

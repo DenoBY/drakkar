@@ -21,7 +21,7 @@ enum ServerConnectionCallScenario {
         covers: ScenarioPaths(
             "Sources/DrakkarHost/Connections/ServerConnectionGateway.swift",
             "Sources/DrakkarHost/Tools/ConnectionTools.swift",
-            "Sources/DrakkarHost/Claude/HostAgentLaunch.swift",
+            "Sources/DrakkarHost/Agents/HostAgentLaunch.swift",
             "Sources/DrakkarHost/Connections/MCPCurlTransport.swift",
             "Sources/DrakkarLocalFiles/Connections/",
             "Sources/DrakkarHost/Connections/EngineConnections+Calls.swift",

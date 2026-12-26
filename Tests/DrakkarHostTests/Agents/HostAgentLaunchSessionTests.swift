@@ -29,15 +29,20 @@ struct HostAgentLaunchSessionTests {
         let files = AgentLaunchFiles(
             hookURL: "http://127.0.0.1:4000/hook",
             token: "t",
-            settings: URL(filePath: "/h/settings.json"),
-            mcpConfig: URL(filePath: "/h/mcp.json"),
-            cleanSettings: URL(filePath: "/h/clean.json")
+            files: AgentOwnValue(
+                ClaudeLaunchFiles(
+                    settings: URL(filePath: "/h/settings.json"),
+                    mcpConfig: URL(filePath: "/h/mcp.json"),
+                    cleanSettings: URL(filePath: "/h/clean.json")
+                )
+            ),
+            allowCleanStart: true
         )
         let launch = AutomationSessionLaunch(
             folder: "/home/dev/.drakkar-host/machines/k/state/automations/night-logs",
             project: "/home/dev/projects/sundial",
             tools: [],
-            files: AgentSessionFiles(mcpConfig: URL(filePath: "/s/mcp.json"), plugin: nil),
+            files: AgentOwnValue(ClaudeAutomationFiles(mcpConfig: URL(filePath: "/s/mcp.json"), plugin: nil)),
             model: "sonnet"
         )
         let terminal = try HostAgentLaunch.terminal(
@@ -46,12 +51,12 @@ struct HostAgentLaunchSessionTests {
                 agent: ClaudeAgent(),
                 program: URL(filePath: "/home/dev/.drakkar-host/claude/bin/claude"),
                 files: files,
-                pluginFolders: ["/plugins"],
+                flowFolders: ["/plugins"],
                 environment: ["CLAUDE_CONFIG_DIR": "/home/dev/.drakkar-host/claude/config"],
                 sessionByWorkspaceID: false,
                 automationSession: launch
             )
-        )
+        ).terminal
         let arguments = Array(try #require(terminal.command).dropFirst())
         #expect(terminal.cwd == launch.folder)
         #expect(arguments.contains(session))

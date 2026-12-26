@@ -8,19 +8,26 @@
         package let agent: any AgentDefinition = FakeAgent()
         package let setup: (any HostAgentSetup)?
         private let live: AsyncStream<AgentLiveNews>?
+        private let liveStart: @Sendable (_ address: String, _ agentID: String) -> AsyncStream<AgentNotice>?
         private let summaries: [SessionSummary]
 
         package init(
             setup: (any HostAgentSetup)? = nil,
             live: AsyncStream<AgentLiveNews>? = nil,
+            liveStart: @escaping @Sendable (String, String) -> AsyncStream<AgentNotice>? = { _, _ in nil },
             summaries: [SessionSummary] = []
         ) {
             self.setup = setup
             self.live = live
+            self.liveStart = liveStart
             self.summaries = summaries
         }
 
         package func liveSource(over sessions: AgentSessions) -> AsyncStream<AgentLiveNews>? { live }
+
+        package func liveSource(at address: String, ofPane agentID: String) -> AsyncStream<AgentNotice>? {
+            liveStart(address, agentID)
+        }
 
         package var hookReader: any AgentHookReader.Type { FakeHookReader.self }
         package var alwaysWritable: [URL] { [] }
@@ -42,7 +49,7 @@
             automation: URL,
             model: String?,
             into folder: URL
-        ) throws(AgentHeadlessRefusal) -> (folder: String, files: AgentSessionFiles) {
+        ) throws(AgentHeadlessRefusal) -> (folder: String, files: AgentOwnValue) {
             throw AgentHeadlessRefusal(cause: .filesNotWritten, description: "Fake Agent runs no automations")
         }
 
@@ -53,7 +60,8 @@
             env: [String: String]
         ) throws(AgentFileFailure) -> (files: AgentLaunchFiles, leftOut: [AgentFileFailure]) {
             let hooks = folders.support.appending(path: "fake-hooks.json", directoryHint: .notDirectory)
-            return (AgentLaunchFiles(hookURL: hookURL, token: token, settings: hooks, mcpConfig: nil), [])
+            let files = AgentOwnValue(FakeLaunchFiles(hooks: hooks.path(percentEncoded: false)))
+            return (AgentLaunchFiles(hookURL: hookURL, token: token, files: files, allowCleanStart: false), [])
         }
     }
 

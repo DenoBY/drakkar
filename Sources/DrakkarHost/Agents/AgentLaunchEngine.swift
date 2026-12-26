@@ -18,7 +18,7 @@ extension HostEngine: AgentLaunchEngine {
 
     func startedInScratch(_ agentID: String, folder: String) { turns.startedInScratch(agentID, folder: folder) }
 
-    func agentTerminal(for params: AgentRunParams) async throws(HostError) -> TerminalOpenParams {
+    func agentTerminal(for params: AgentRunParams) async throws(HostError) -> AgentTerminal {
         try await launches.terminal(for: params, on: self)
     }
 

@@ -1,6 +1,7 @@
 #if DEBUG
 import AppKit
 import DrakkarHost
+import DrakkarModel
 import DrakkarHostDarwin
 import DrakkarProtocol
 import DrakkarServices
@@ -70,7 +71,7 @@ final class GitHarness {
                     ClaudeAdapter(
                         locator: LoginShellClaudeLocator(runner: runner),
                         writeHookFiles: { endpoint, _ in
-                            HookFiles(
+                            ClaudeLaunchFiles(
                                 settings: try ThisMacHost.writeAgentFiles(for: endpoint, in: folder, shim: nil).settings
                             )
                         }

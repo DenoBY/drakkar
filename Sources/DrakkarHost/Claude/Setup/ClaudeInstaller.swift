@@ -100,7 +100,7 @@ package actor ClaudeInstaller {
         continuation.onTermination = { _ in Task { await self.drop(id) } }
         // The read of the release manifest runs `curl` too.
         let started = downloads.follow { await self.start(version, listener: id, continuation) }
-        if !started {
+        if started == nil {
             continuation.yield(.failed(Self.stopped))
             continuation.finish()
         }
@@ -210,7 +210,7 @@ package actor ClaudeInstaller {
             }
             await self.finish(version, with: end)
         }
-        if !started { finish(version, with: .failed(Self.stopped)) }
+        if started == nil { finish(version, with: .failed(Self.stopped)) }
     }
 
     private func report(_ line: ClaudeInstallLine, of version: ClaudeVersion) {

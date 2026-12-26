@@ -236,7 +236,7 @@ struct WorkspaceCreateToolTests {
         #expect(await restarted.isolated { $0.creations.starts.waiting.values.map(\.wait) } == [waiting.wait])
         // The Mac's answer that reaches the restarted engine starts the waiting child's agent.
         await restarted.useAgentFiles(
-            AgentLaunchFiles(
+            .claude(
                 hookURL: "http://127.0.0.1:4100/hook",
                 token: "secret-token",
                 settings: server.root.appending(path: "support/claude-hooks.json"),

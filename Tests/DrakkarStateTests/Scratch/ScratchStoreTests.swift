@@ -78,7 +78,9 @@ struct ScratchStoreTests {
         cleanSettings: URL? = URL(filePath: "/hooks-clean.json")
     ) -> Harness {
         let harness = Harness(
-            writeHookSettings: { _ in HookFiles(settings: URL(filePath: "/hooks.json"), cleanSettings: cleanSettings) },
+            writeHookSettings: { _ in
+                ClaudeLaunchFiles(settings: URL(filePath: "/hooks.json"), cleanSettings: cleanSettings)
+            },
             supportFolder: Self.support,
             turns: .harness(
                 wakeGrace: .milliseconds(50),

@@ -97,9 +97,9 @@ package struct ClaudeHostAdapter: HostAgentAdapter {
         automation: URL,
         model: String?,
         into folder: URL
-    ) throws(AgentHeadlessRefusal) -> (folder: String, files: AgentSessionFiles) {
+    ) throws(AgentHeadlessRefusal) -> (folder: String, files: AgentOwnValue) {
         let written = try ClaudeSessionFiles(servers: servers, automation: automation, model: model, into: folder)
-        return (written.folder, written.files)
+        return (written.folder, AgentOwnValue(written.files))
     }
 
     package func writeServerFiles(
@@ -113,9 +113,14 @@ package struct ClaudeHostAdapter: HostAgentAdapter {
         let files = AgentLaunchFiles(
             hookURL: hookURL,
             token: token,
-            settings: written.settings,
-            mcpConfig: written.mcpConfig,
-            cleanSettings: written.cleanSettings
+            files: AgentOwnValue(
+                ClaudeLaunchFiles(
+                    settings: written.settings,
+                    mcpConfig: written.mcpConfig,
+                    cleanSettings: written.cleanSettings
+                )
+            ),
+            allowCleanStart: written.cleanSettings != nil
         )
         return (files, written.leftOut)
     }

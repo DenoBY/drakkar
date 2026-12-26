@@ -51,7 +51,10 @@ struct ScratchTabsTests {
     ) async throws -> Fixture {
         let harness = Harness(
             writeHookSettings: { _ in
-                HookFiles(settings: URL(filePath: "/hooks.json"), cleanSettings: URL(filePath: "/hooks-clean.json"))
+                ClaudeLaunchFiles(
+                    settings: URL(filePath: "/hooks.json"),
+                    cleanSettings: URL(filePath: "/hooks-clean.json")
+                )
             },
             supportFolder: Self.support
         )

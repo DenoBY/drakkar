@@ -72,7 +72,8 @@ package protocol AgentDefinition: Sendable {
     ///
     /// - Parameter request: The session, folders, profile, files and hook address of the start.
     /// - Returns: The arguments after the program and the variables the start sets.
-    func command(for request: AgentCommandRequest) -> AgentCommand
+    /// - Throws: ``AgentLaunchError`` when files are missing.
+    func command(for request: AgentCommandRequest) throws(AgentLaunchError) -> AgentCommand
     /// The id for a new conversation, which its start names; `nil` for an agent that picks one itself and tells it with
     /// its first event.
     func newSessionID() -> String?

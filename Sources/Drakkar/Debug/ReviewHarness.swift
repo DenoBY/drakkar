@@ -99,7 +99,7 @@ final class ReviewHarness {
             adapters: AgentAdapterSet([
                 ClaudeAdapter(
                     locator: HarnessLocator(claude: claude),
-                    writeHookFiles: { _, _ in HookFiles(settings: URL(filePath: "/dev/null")) }
+                    writeHookFiles: { _, _ in ClaudeLaunchFiles(settings: URL(filePath: "/dev/null")) }
                 )
             ]),
             hookServer: HarnessHookServer(),

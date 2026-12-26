@@ -34,6 +34,8 @@ package protocol HostAgentAdapter: Sendable {
     /// for an agent with nothing else to tell.
     func liveSource(over sessions: AgentSessions) -> AsyncStream<AgentLiveNews>?
 
+    func liveSource(at address: String, ofPane agentID: String) -> AsyncStream<AgentNotice>?
+
     /// Returns the root of the agent's flow plugins in the data folder `folder`.
     func flowPluginRoot(in folder: URL) -> URL
 
@@ -52,7 +54,7 @@ package protocol HostAgentAdapter: Sendable {
         automation: URL,
         model: String?,
         into folder: URL
-    ) throws(AgentHeadlessRefusal) -> (folder: String, files: AgentSessionFiles)
+    ) throws(AgentHeadlessRefusal) -> (folder: String, files: AgentOwnValue)
 
     /// Writes the files the agents a server's host launches start with, for its hook endpoint, into the host's
     /// `support/` folder, replacing those of an earlier start.
@@ -89,6 +91,8 @@ package enum AgentLiveNews: Sendable {
 }
 
 extension HostAgentAdapter {
+    package func liveSource(at address: String, ofPane agentID: String) -> AsyncStream<AgentNotice>? { nil }
+
     /// The agent it runs.
     package var kind: AgentKind { agent.kind }
 }

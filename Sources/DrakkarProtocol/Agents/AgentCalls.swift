@@ -144,6 +144,7 @@ package struct AgentStartParams: Codable, Hashable, Sendable {
     /// True when the agent's prompt goes with its start, so it starts until that prompt is submitted; `nil` from a
     /// client that does not tell.
     package var withPrompt: Bool?
+    package var liveSourceAddress: String?
 
     package init(
         agent: AgentKind,
@@ -154,8 +155,10 @@ package struct AgentStartParams: Codable, Hashable, Sendable {
         environment: [String: String],
         size: TerminalSize,
         placement: AgentPlacement? = nil,
-        withPrompt: Bool? = nil
+        withPrompt: Bool? = nil,
+        liveSourceAddress: String? = nil
     ) {
+        self.liveSourceAddress = liveSourceAddress
         self.agent = agent
         self.sessionID = sessionID
         self.cwd = cwd

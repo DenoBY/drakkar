@@ -166,6 +166,7 @@ struct AutomationSessionRefusalTests {
         )
         #expect(launch.model == automation.model)
         #expect(launch.project == nil)
-        #expect(launch.files.mcpConfig.path(percentEncoded: false).contains(agent.uuidString.lowercased()))
+        let files = try #require(launch.files.read(as: ClaudeAutomationFiles.self))
+        #expect(files.mcpConfig.path(percentEncoded: false).contains(agent.uuidString.lowercased()))
     }
 }

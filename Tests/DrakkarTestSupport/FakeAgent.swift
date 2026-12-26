@@ -54,7 +54,8 @@
 
         package func ownsVariable(_ name: String) -> Bool { name.hasPrefix("FAKE_") }
 
-        package func command(for request: AgentCommandRequest) -> AgentCommand {
+        package func command(for request: AgentCommandRequest) throws(AgentLaunchError) -> AgentCommand {
+            guard let files = request.files.read(as: FakeLaunchFiles.self) else { throw .filesMissing }
             let session: [String] =
                 switch request.session {
                 case .new, .request: []
@@ -62,13 +63,24 @@
                 case .fork(let id, _): ["--copy", id]
                 }
             return AgentCommand(
-                arguments: ["--hooks", request.settings] + session + (request.session.prompt.map { ["--", $0] } ?? []),
+                arguments: ["--hooks", files.hooks] + session + (request.session.prompt.map { ["--", $0] } ?? []),
                 environment: [
                     DrakkarEnvironment.agentID: request.agentID,
                     DrakkarEnvironment.token: request.token,
                     DrakkarEnvironment.hookURL: request.hookURL,
-                ]
+                ],
+                liveSourceAddress: files.socket
             )
+        }
+    }
+
+    package struct FakeLaunchFiles: Sendable, Hashable {
+        package var hooks: String
+        package var socket: String?
+
+        package init(hooks: String, socket: String? = nil) {
+            self.hooks = hooks
+            self.socket = socket
         }
     }
 

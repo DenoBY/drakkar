@@ -102,7 +102,7 @@ final class SessionsHarness {
                 ClaudeAdapter(
                     locator: LoginShellClaudeLocator(runner: runner),
                     writeHookFiles: { endpoint, _ in
-                        HookFiles(
+                        ClaudeLaunchFiles(
                             settings: try ThisMacHost.writeAgentFiles(for: endpoint, in: support, shim: nil).settings
                         )
                     }

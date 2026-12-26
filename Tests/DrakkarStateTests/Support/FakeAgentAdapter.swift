@@ -51,14 +51,13 @@ extension AgentUnderTest {
             agentID: String,
             in place: AgentLaunchPlace
         ) throws(AgentLaunchError) -> AgentLaunch {
-            let command = FakeAgent().command(
+            let command = try FakeAgent().command(
                 for: AgentCommandRequest(
                     session: start,
                     addedFolders: [],
                     profile: place.profile,
-                    pluginFolders: [],
-                    settings: "/fake-hooks.json",
-                    mcpConfig: nil,
+                    flowFolders: [],
+                    files: AgentOwnValue(FakeLaunchFiles(hooks: "/fake-hooks.json")),
                     agentID: agentID,
                     hookURL: endpoint.url.absoluteString,
                     token: endpoint.token
@@ -69,7 +68,8 @@ extension AgentUnderTest {
                 arguments: command.arguments,
                 environment: command.environment,
                 workingDirectory: place.directory,
-                sessionID: start.runningSession
+                sessionID: start.runningSession,
+                liveSourceAddress: command.liveSourceAddress
             )
         }
     }

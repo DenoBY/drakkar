@@ -147,7 +147,7 @@ final class AppScreensHarness {
                 adapters: AgentAdapterSet([
                     ClaudeAdapter(
                         locator: locator,
-                        writeHookFiles: { _, _ in HookFiles(settings: URL(filePath: "/dev/null")) }
+                        writeHookFiles: { _, _ in ClaudeLaunchFiles(settings: URL(filePath: "/dev/null")) }
                     )
                 ]),
                 hookServer: LocalHookServer(receiver: thisMacHooks),

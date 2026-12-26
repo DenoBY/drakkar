@@ -844,12 +844,13 @@ final class WorkspaceCreations {
         )
         let session: TerminalSessionID
         do {
-            let terminal = try await engine.agentTerminal(for: params)
+            let launch = try await engine.agentTerminal(for: params)
             // Re-check after await: the workspace may have been deleted meanwhile.
             guard Self.isThere(start) else { return }
             engine.places.place(placement)
+            engine.followLiveSource(at: launch.liveSourceAddress, ofPane: agentID, kind: start.agent)
             await queueLaunch(of: agentID, agent: start.agent, session: sessionID, on: engine)
-            guard case .session(let opened) = try await engine.terminals.open(terminal) else {
+            guard case .session(let opened) = try await engine.terminals.open(launch.terminal) else {
                 throw HostError.refused(.notOnThisMachine)
             }
             session = opened

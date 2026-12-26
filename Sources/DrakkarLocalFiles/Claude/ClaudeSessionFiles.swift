@@ -12,7 +12,7 @@ import DrakkarModel
 package struct ClaudeSessionFiles {
     /// The automation's folder at its real path, where the session ran.
     package let folder: String
-    package let files: AgentSessionFiles
+    package let files: ClaudeAutomationFiles
 
     /// Writes the files.
     ///
@@ -32,7 +32,7 @@ package struct ClaudeSessionFiles {
         let real = PathKey.real(automation)
         let written = try ClaudeRunFiles(servers: servers, automation: real, files: folder.path(percentEncoded: false))
         self.folder = real
-        files = AgentSessionFiles(
+        files = ClaudeAutomationFiles(
             mcpConfig: URL(filePath: written.mcpConfig, directoryHint: .notDirectory),
             plugin: written.plugin.map { URL(filePath: $0, directoryHint: .isDirectory) }
         )
