@@ -28,6 +28,8 @@ package enum WorkspaceEnvironment {
     /// The folder of a workspace of a folder of several repositories, where its agent runs: the
     /// `worktree-create` hook makes a copy of every project of it for a subagent started anywhere inside.
     package static let group = "DRAKKAR_WORKSPACE_GROUP"
+    /// The folder of several repositories that ``group`` is a workspace of: git does not know it.
+    package static let groupProject = "DRAKKAR_GROUP_PROJECT"
     /// The projects of a workspace of a folder of several repositories, one name per line, in the folder's order.
     package static let projects = "DRAKKAR_PROJECTS"
     /// The first port of the block of a workspace of a folder of several repositories, where each project's
@@ -35,7 +37,8 @@ package enum WorkspaceEnvironment {
     package static let groupPortBase = "DRAKKAR_GROUP_PORT_BASE"
     /// The variables Drakkar sets per workspace.
     private static let names: Set<String> = [
-        workspace, index, key, port, portBase, portCount, agentWorktrees, group, projects, groupPortBase,
+        workspace, index, key, port, portBase, portCount, agentWorktrees, group, groupProject, projects,
+        groupPortBase,
     ]
 
     /// Returns whether Drakkar sets `name` per workspace; its own environment never holds one, so each

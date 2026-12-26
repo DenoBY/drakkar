@@ -71,6 +71,8 @@ enum CodexScripts {
             drop_records
 
             [ -d "$flow" ] || flow=
+            asks_trust=${\(CodexVariables.asksTrust)-}
+            unset \(CodexVariables.asksTrust)
             if [ -n "$flow" ]; then export \(CodexVariables.flow)="$flow"; else unset \(CodexVariables.flow); fi
             find "$here" -maxdepth 1 -name 'ask.*' -mmin +5 -exec rm -rf {} + 2>/dev/null
             place=${PWD##*/}-$(printf '%s' "$PWD" | cksum | cut -d ' ' -f 1)
@@ -80,8 +82,14 @@ enum CodexScripts {
             plans_folder=$(cd -P "$\(CodexVariables.plans)" && pwd -P)
 
             \(trust)
+            if [ -n "$remark" ]; then
+              printf '%s\\n' "$remark"
+              # The window takes the whole screen: until a key, or long enough to read.
+              read -rsn 1 -t 5
+            fi
 
-            "$program" "${hooks[@]}" -c "hooks.state={$trusted}" "${others[@]}" "${roles[@]}" "${added[@]}" "${own[@]}" \\
+            "$program" "${hooks[@]}" -c "hooks.state={$trusted}" "${others[@]}" "${roles[@]}" "${added[@]}" \\
+              "${inherited[@]}" "${own[@]}" \\
               app-server --listen "unix://$socket" </dev/null >/dev/null 2>"$record.log" &
             server=$!
             echo "$server" >"$record.pid"
@@ -137,8 +145,8 @@ enum CodexScripts {
     /// Sets `hooks`, `roles` and `added` to options of the server, `trusted` to the hashes of the hooks as this Codex tells
     /// them and `count` to their number; what Codex does not take of the flow goes to the record `refused`.
     ///
-    /// An event, a key or a kind of hook Codex does not know keeps its server from starting, and only Codex knows which: a
-    /// flow it refuses is left without its hooks, and each is asked about by itself, so its page says which.
+    /// An event, a key or a kind of hook Codex does not know keeps its server from starting, and only Codex knows which:
+    /// each hook of a flow it refuses is asked about by itself, and the tab goes without the refused ones.
     private static var trust: String {
         let request = { (id: Int, method: String, parameters: String) in
             #"{"id":\#(id),"method":"\#(method)","params":\#(parameters)}"#
@@ -170,26 +178,33 @@ enum CodexScripts {
                   }'
               )
             }
-            # Asks a server with `hooks` and the options given; `told` is what it answers, `said` its last words.
-            ask() {
-              told= said=
+            # Asks a server with the options given the requests of `requests`, $1 of them; `told` is what it answers, `said`
+            # its last words.
+            converse() {
+              replies=$1 told= said=
+              shift
               asking=$(mktemp -d "${here}ask.XXXXXX") && mkfifo "$asking/in" || return 1
-              # The user's config holds keys of their servers: only the list asked for is kept.
-              "$program" "${hooks[@]}" "$@" app-server <"$asking/in" 2>"$asking/err" > >(awk '
-                /"id":3[,}]/ {
-                  has = match($0, /"writable_roots":\[("([^"\\]|\\.)*",?)*\]/)
-                  $0 = "{\"id\":3,\"result\":{" (has ? substr($0, RSTART, RLENGTH) : "") "}}"
+              # The user's config holds keys of their servers: only the list and the answer about the folder are kept.
+              "$program" "$@" app-server <"$asking/in" 2>"$asking/err" > >(TRUST_KEYS=$trust_keys awk '
+                /"id":3[,}]/ && !/"result":/ { $0 = "{\"id\":3,\"error\":{}}" }
+                /"id":3[,}]/ && /"result":/ {
+                  kept = match($0, /"writable_roots":\[("([^"\\]|\\.)*",?)*\]/) ? substr($0, RSTART, RLENGTH) "," : ""
+                  level = ""
+                  n = split(ENVIRON["TRUST_KEYS"], keys, "\n")
+                  for (i = 1; i <= n && level == ""; i++) {
+                    if (keys[i] == "" || !(at = index($0, keys[i]))) continue
+                    rest = substr($0, at + length(keys[i]))
+                    level = rest ~ /^trusted"/ ? "trusted" : rest ~ /^untrusted"/ ? "untrusted" : ""
+                  }
+                  $0 = "{\"id\":3,\"result\":{" kept "\"trust\":\"" level "\"}}"
                 }
                 { print; fflush() }' >"$asking/out") &
               asked=$!
               # Open both ways, so a Codex that ended at once neither blocks nor kills this script.
               exec 4<>"$asking/in"
-              printf '%s\n' '\#(hello)' '{"method":"initialized"}' \
-                '\#(request(2, "hooks/list", #"{"cwds":["/"]}"#))' \
-                "{\"id\":3,\"method\":\"config/read\",\"params\":{\"cwd\":$(quote "$PWD")}}" \
-                '\#(request(4, "experimentalFeature/list", "{}"))' >&4
+              printf '%s\n' '\#(hello)' '{"method":"initialized"}' "${requests[@]}" >&4
               for _ in $(seq 400); do
-                [ "$(grep -cE '"id":[234][,}]' "$asking/out")" -ge 3 ] || ! kill -0 "$asked" 2>/dev/null && break
+                [ "$(grep -cE '"id":[2345][,}]' "$asking/out")" -ge "$replies" ] || ! kill -0 "$asked" 2>/dev/null && break
                 sleep 0.025
               done
               exec 4>&-
@@ -199,6 +214,15 @@ enum CodexScripts {
               wait "$asked" 2>/dev/null
               told=$(cat "$asking/out") said=$(cat "$asking/err")
               rm -rf "$asking"
+            }
+            # Asks a server with `hooks` and the options given what the tab has to know.
+            ask() {
+              requests=(
+                '\#(request(2, "hooks/list", #"{"cwds":["/"]}"#))'
+                "{\"id\":3,\"method\":\"config/read\",\"params\":{\"cwd\":$(quote "$PWD")}}"
+                '\#(request(4, "experimentalFeature/list", "{}"))'
+              )
+              converse 3 "${hooks[@]}" "${inherited[@]}" "$@"
             }
             answer() { printf '%s\n' "$told" | grep -E "\"id\":$1[,}]" | grep '"result":'; }
             # Whether the server took Drakkar's hooks and all of the rows $1.
@@ -210,7 +234,8 @@ enum CodexScripts {
             refuse() { printf '\036%s\n%s\n' "$1" "$2" >>"$record.refused"; }
             why() { if [ -n "$(answer 2)" ]; then answer 2; else printf '%s\n' "$said"; fi; }
 
-            rows= roles=() added=() trusted=
+            rows= roles=() added=() inherited=() trusted= remark=
+            \#(trustPlaces)
             if [ -n "$flow" ]; then
               rows=$(cat "$flow/\#(CodexFlowHook.listName)" 2>/dev/null)
               for role in "$flow"/\#(FlowPlace.Kind.subagent.folder)/*.toml; do
@@ -219,9 +244,9 @@ enum CodexScripts {
                 roles+=(-c "agents.${role_name%.toml}={config_file=$(quote "$role")}")
               done
             fi
-            # Leaves out what Codex does not start with: each subagent, and all hooks for one of them.
+            # Leaves out what Codex does not start with, and all hooks when it takes them only one by one.
             find_refused() {
-              whole=$(why) began=$SECONDS
+              began=$SECONDS
               every_role=("${roles[@]}") roles=()
               take_hooks ''
               ask
@@ -232,20 +257,20 @@ enum CodexScripts {
                 role_name=${role#agents.}
                 if takes ''; then roles+=(-c "$role"); else refuse "\#(subagents)/${role_name%%=*}.toml" "$(why)"; fi
               done
-              is_whole=1
+              kept=
               while IFS= read -r line <&3; do
-                [ $((SECONDS - began)) -lt \#(searchSeconds) ] || break
                 these=$(printf '%s\n' "$rows" | grep -F "$tab_key$line$tab_key")
-                take_hooks "$these"
-                ask
-                takes "$these" || { is_whole= && refuse "$line" "$(why)"; }
+                if [ $((SECONDS - began)) -lt \#(searchSeconds) ]; then
+                  take_hooks "$these"
+                  ask
+                  takes "$these" || { refuse "$line" "$(why)"; continue; }
+                fi
+                kept+=$these$'\n'
               done 3< <(printf '%s\n' "$rows" | cut -f 3 | sort -u)
-              take_hooks "$rows"
-              if [ -n "$is_whole" ]; then
-                ask "${roles[@]}"
-                if takes "$rows"; then return; fi
-                refuse '' "$whole"
-              fi
+              take_hooks "$kept"
+              ask "${roles[@]}"
+              if takes "$kept"; then return; fi
+              refuse '' "$(why)"
               take_hooks ''
               ask "${roles[@]}"
               takes ''
@@ -253,6 +278,7 @@ enum CodexScripts {
             take_hooks "$rows"
             ask "${roles[@]}"
             takes "$rows" || find_refused
+            \#(trustQuestion)
             trusted=$(answer 2 | grep -oE '"(key|currentHash)":"[^"]*"' | awk -F'"' '
               $2 == "key" { key = index($4, "/<session-flags>/") == 1 ? $4 : "" }
               $2 == "currentHash" && key != "" {
@@ -288,6 +314,118 @@ enum CodexScripts {
             fi
             """#
     }
+
+    /// Codex looks for an answer about the folder itself, its repository and, for a worktree, the main folder of that. A
+    /// workspace of a folder of several repositories is in none, so the server is told the answer about that folder.
+    private static let trustPlaces = #"""
+        folder=$(pwd -P) inherits=
+        repository=${folder%/}
+        while [ -n "$repository" ] && [ ! -e "$repository/.git" ]; do repository=${repository%/*}; done
+        if [ -n "$repository" ]; then
+          trust_folder=$repository
+          if [ -f "$repository/.git" ]; then
+            git_folder=$(sed -n 's/^gitdir: *//p' "$repository/.git" | head -n 1)
+            case $git_folder in /*) ;; *) git_folder=$repository/$git_folder ;; esac
+            case $git_folder in
+              */.git/worktrees/*) trust_folder=$(cd -P "${git_folder%/worktrees/*}/.." 2>/dev/null && pwd -P) ;;
+            esac
+            [ -n "$trust_folder" ] || trust_folder=$repository
+          fi
+        else
+          trust_folder=$(cd -P "${\#(WorkspaceEnvironment.groupProject):-$folder}" 2>/dev/null && pwd -P)
+          [ -n "$trust_folder" ] || trust_folder=$folder
+          [ "$trust_folder" = "$folder" ] || inherits=1
+        fi
+        trust_keys=$(for place in "$PWD" "$folder" "$repository" "$trust_folder"; do
+          [ -z "$place" ] || printf '%s:{"trust_level":"\n' "$(quote "$place")"
+        done)
+        """#
+
+    /// `codex --remote` never asks whether to trust the folder and takes it for an untrusted one.
+    private static let trustQuestion = #"""
+        trust_level() { answer 3 | sed -n 's/.*"trust":"\([a-z]*\)".*/\1/p'; }
+        # Whether the path is shown as it is: a control character would drive the terminal, one of direction hide the name.
+        is_plain() {
+          [ "$folder" -ef "$PWD" ] || return 1
+          ! printf '%s' "$PWD$trust_folder" | LC_ALL=C tr '\n' '\001' \
+            | LC_ALL=C grep -qE $'[\001-\037\177]|\302[\200-\237]|\342\200[\216\217\250-\256]|\342\201[\246-\251]'
+        }
+        leave_question() {
+          printf '\033[?25h\033[?1049l'
+          stty "$terminal" 2>/dev/null
+        }
+        # Takes what waits to be read, and tells whether there was any.
+        drain() {
+          drained=1
+          stty min 0 time 1
+          while [ "$(dd bs=1024 count=1 2>/dev/null | wc -c)" -gt 0 ]; do drained=0; done
+          stty min 1 time 0
+          return $drained
+        }
+        # Sets `level` to the person's answer. Each key is one read, so an arrow is told from Esc; one that more comes with
+        # is the end of a pasted text.
+        ask_trust() {
+          terminal=$(stty -g)
+          trap 'leave_question; drop_records' EXIT
+          stty -icanon -echo -icrnl
+          # What was typed before the question is no answer to it.
+          drain
+          printf '%s' "$$" >"$record.asking"
+          printf '\033[?1049h\033[?25l\033[H\033[2J\n  \033[1m%s\033[m\n  %s\n\n  %s\n\n\0337' \
+            "\#(trustTitle)" "$trust_folder" \
+            "Codex can read, edit and run files here, and use the project's .codex settings."
+          level=trusted
+          while :; do
+            if [ "$level" = trusted ]; then
+              printf '\0338\033[J\033[36m› %s\033[m\n  %s' '1. Trust and continue' '2. Continue without trust'
+            else
+              printf '\0338\033[J  %s\n\033[36m› %s\033[m' '1. Trust and continue' '2. Continue without trust'
+            fi
+            key=$(dd bs=16 count=1 2>/dev/null; printf .)
+            if [ "$key" != . ] && drain; then continue; fi
+            case ${key%.} in
+              '') exit 1 ;;
+              $'\033[A' | $'\033OA') level=trusted ;;
+              $'\033[B' | $'\033OB') level=untrusted ;;
+              1) level=trusted; break ;;
+              2 | $'\033') level=untrusted; break ;;
+              $'\r' | $'\n') break ;;
+            esac
+          done
+          leave_question
+          rm -f "$record.asking"
+          trap - EXIT
+        }
+        save_trust() {
+          requests=("{\"id\":5,\"method\":\"config/value/write\",\"params\":{\"keyPath\":$(
+            quote "projects.$(quote "$trust_folder").trust_level"
+          ),\"value\":\"$level\",\"mergeStrategy\":\"upsert\"}}")
+          converse 1
+          is_saved=$(answer 5)
+          ask "${roles[@]}"
+          [ -n "$is_saved" ]
+        }
+        level=$(trust_level)
+        if [ -z "$level" ] && [ -n "$asks_trust" ] && [ -n "$(answer 3)" ] && [ -t 0 ] && [ -t 1 ]; then
+          if ! is_plain; then
+            remark="Codex runs without trust here: the path of this folder has characters that can't be shown."
+          else
+            ask_trust
+            if ! save_trust; then
+              level=
+              remark="Codex didn't save your answer: this tab runs without trust, and the next one asks again."
+            elif [ -z "$(answer 3)" ]; then
+              remark="Codex saved your answer, but can't read the .codex settings of this folder."
+            fi
+          fi
+        fi
+        if [ -n "$inherits" ] && [ "$level" = trusted ]; then
+          inherited=(-c "projects={$(quote "$folder")={trust_level=\"trusted\"}}")
+          ask "${roles[@]}"
+        fi
+        """#
+
+    static let trustTitle = "Trust this folder?"
 
     private static let searchSeconds = 15
 

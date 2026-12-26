@@ -103,7 +103,7 @@ enum AgentNotices {
                 sessionID: turn.sessionID ?? event?.sessionID,
                 folder: event?.cwd?.path(percentEncoded: false),
                 body: event.flatMap(words(of:)) ?? turn.statusDetail,
-                ask: noticeKind == .needsYou ? event.flatMap(ask(of:)) : nil
+                ask: noticeKind == .needsYou ? event.map(ask(of:)) ?? startAsk(of: turn) : nil
             )
             return Outcome(posted: [notice])
         }
@@ -142,6 +142,10 @@ enum AgentNotices {
         case .limitReached(let message, _): message
         default: nil
         }
+    }
+
+    private static func startAsk(of turn: AgentTurn) -> AgentAsk.Draft? {
+        turn.startQuestion.map { AgentAsk.Draft(verb: .answer, subject: .text($0)) }
     }
 
     private static func ask(of event: AgentEvent) -> AgentAsk.Draft? {

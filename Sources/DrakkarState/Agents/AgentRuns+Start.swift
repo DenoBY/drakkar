@@ -126,6 +126,7 @@ extension AgentRuns {
                     place: AgentLaunchPlace(
                         directory: pane.directory,
                         profile: .clean(permissionMode: self.settings.scratch[permissionModeOf: pane.kind]),
+                        asksTrust: true,
                         secrets: secrets
                     )
                 )
@@ -157,6 +158,7 @@ extension AgentRuns {
                     directory: pane.directory,
                     additionalDirectories: project.worktrees.additionalDirectories(of: tab),
                     flowFolders: flowFolders,
+                    asksTrust: project.workspace(of: tab).record.createdBy == .user,
                     secrets: secrets
                 ),
                 environment: project.worktrees.workspaceEnvironment(of: tab)

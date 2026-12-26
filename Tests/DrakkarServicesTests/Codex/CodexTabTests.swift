@@ -3,7 +3,6 @@ import DrakkarModel
 import DrakkarProtocol
 import DrakkarTestSupport
 import Foundation
-import Synchronization
 import Testing
 
 @testable import DrakkarHost
@@ -161,7 +160,7 @@ struct CodexTabTests {
     }
 
     @Test(
-        "A hook Codex does not know leaves the tab without the flow's hooks, with Drakkar's, and its words",
+        "A hook Codex does not know is left out alone, with its words",
         arguments: [
             (#""Notification": [{"hooks": [{"type": "command", "command": "true"}]}]"#, "`hooks.Notification`"),
             (
@@ -174,22 +173,36 @@ struct CodexTabTests {
     )
     func refusedFlow(events: String, words: String) async throws {
         let tab = try await CodexTabStand()
-        let good = Self.hook("gate", ["PreToolUse": Self.command("exit 2")])
+        let good = Self.hook("gate", ["PreToolUse": Self.command("echo no >&2; exit 2")])
         let bad = FlowLine(FlowPlace(agent: .codex, kind: .hook, name: "new"), text: "{\"hooks\": {\(events)}}")
         let role = Self.subagent("reviewer", "brand_new = 1")
         let run = try tab.start(flows: [try tab.build([good, bad, role])])
         _ = try #require(await run.session)
         run.type("patch a.txt")
-        #expect(await run.prints("Edit allowed."))
+        #expect(await run.prints("Edit refused: no"))
         #expect(await eventually { tab.hooks.all.contains { $0.contains(#""Stop""#) } })
         let refusals = try #require(run.refusals.first)
         #expect(refusals.map(\.line) == ["codex/hooks/new", "codex/agents/reviewer.toml"])
         #expect(refusals.first?.answer.contains(words) == true)
         #expect(refusals.last?.answer.hasSuffix("unknown field `brand_new`") == true)
-        #expect(await eventually { run.cautions == [refusals.first.map { .flowRefused($0.answer) }] })
+        #expect(await eventually { run.cautions == [refusals.first.map { .hooksLeftOut(names: ["new"], firstAnswer: $0.answer) }] })
         run.type("/exit")
         _ = await run.ends()
         #expect(await run.leavesNothing())
+    }
+
+    @Test("Hooks Codex takes one by one but not together are all left out")
+    func refusedTogether() async throws {
+        let tab = try await CodexTabStand()
+        let hooks = ["gate", "ring"].map { Self.hook($0, ["PreToolUse": Self.command("exit 2")]) }
+        let run = try tab.start(flows: [try tab.build(hooks)], environment: ["FAKE_CODEX_MOST_HOOKS": "12"])
+        _ = try #require(await run.session)
+        run.type("patch a.txt")
+        #expect(await run.prints("Edit allowed."))
+        #expect(run.refusals == [[FlowRefusal(line: nil, answer: "too many hooks")]])
+        #expect(await eventually { run.cautions == [.flowRefused("too many hooks")] })
+        run.type("/exit")
+        _ = await run.ends()
     }
 
     @Test("A subagent its server does not start with is left out alone; an event without hooks harms none")
@@ -230,218 +243,5 @@ struct CodexTabTests {
 
     private static func subagent(_ name: String, _ text: String) -> FlowLine {
         FlowLine(FlowPlace(agent: .codex, kind: .subagent, name: name), text: "name = \"\(name)\"\n\(text)\n")
-    }
-}
-
-private final class CodexTabStand: Sendable {
-    let folder: TempFolder
-    let hooks = Collected<String>()
-    let prompts = Collected<PromptAuthor>()
-    private let server: LocalHookServer
-    private let launcher: any AgentLauncher
-    private let host: CodexHostAdapter
-    let pane: String
-    let sockets: CodexSockets
-
-    init(proxy: [String: String] = [:], refusingEdits reason: String? = nil) async throws {
-        let pane = UUID().uuidString
-        self.pane = pane
-        folder = try TempFolder()
-        // The path of a socket has to be short, so the sockets of the tests are where the app's are.
-        let sockets = CodexSockets(temporary: FileManager.default.temporaryDirectory, support: folder.url)
-        self.sockets = sockets
-        host = CodexHostAdapter(
-            folders: CodexFolders(root: folder.url),
-            sockets: sockets,
-            dialer: TestDialer(),
-            processes: SystemProcessRunner(),
-            program: { nil }
-        )
-        let reader = Mutex(host.newHookReader())
-        let receiver = RecordingHookReceiver { [hooks, prompts] body, agentID in
-            guard let hook = try? CodexHookReader.parse(hook: [UInt8](body), agentID: agentID) else { return nil }
-            hooks.add(body.lossyUTF8)
-            let event = reader.withLock { $0.event(from: hook, at: Date()) }
-            if case .promptSubmitted(let author, _, _) = event?.kind { prompts.add(author) }
-            return (event, hook.reply)
-        }
-        if let reason {
-            receiver.editAnswers.withLock { $0[pane] = Data(CodexHookReader.editRefusal(reason)) }
-        }
-        receiver.contextAnswers.withLock { $0[pane] = Data(CodexHookReader.contextOutput("Rule", at: .sessionStart)) }
-        server = LocalHookServer(receiver: receiver, token: "t0k")
-        let endpoint = try await server.start()
-        let files = try CodexAgentSupport.write(
-            for: endpoint.address,
-            in: folder.url,
-            sockets: sockets,
-            proxy: proxy
-        )
-        launcher = CodexLauncher(endpoint: endpoint, files: files)
-    }
-
-    func courier(to session: String, isFromUser: Bool = false) -> AgentCourier? {
-        host.courier(to: AgentRecipient(seat: AgentSeat(pane: pane, session: session), isFromUser: isFromUser))
-    }
-
-    /// The folder a flow of `lines` is built into; its path has a space, as the data folder's does.
-    func build(_ lines: [FlowLine]) throws -> URL {
-        let built = folder.url.appending(path: "my data/flow", directoryHint: .isDirectory)
-        for (path, file) in CodexFlowDialect().files(of: Flow(slug: "f", name: "F", lines: lines), log: nil) {
-            let target = built.appending(path: path)
-            try FileManager.default.createDirectory(
-                at: target.deletingLastPathComponent(),
-                withIntermediateDirectories: true
-            )
-            try file.data.write(to: target)
-            if file.executable {
-                try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: target.path)
-            }
-        }
-        return built
-    }
-
-    func start(
-        _ start: AgentStart = .new(),
-        flows: [URL] = []
-    ) throws -> CodexTabRun {
-        let program = URL(filePath: #filePath).deletingLastPathComponent()
-            .appending(path: "../../../Scripts/fake-codex.sh").standardizedFileURL
-        let launch = try launcher.launch(
-            start,
-            program: program,
-            agentID: pane,
-            in: AgentLaunchPlace(directory: folder.url, flowFolders: flows)
-        )
-        let address = try #require(launch.liveSourceAddress)
-        let source = try #require(host.liveSource(at: address, ofPane: pane))
-        return try CodexTabRun(
-            launch,
-            socket: address,
-            window: sockets.path(of: .window, ofPane: pane),
-            source: source
-        )
-    }
-}
-
-private final class CodexTabRun: Sendable {
-    private let process = Process()
-    private let input = Pipe()
-    private let printed = Collected<String>()
-    private let told = Collected<AgentLiveNews>()
-    private let following: Task<Void, Never>
-    private let socket: String
-    private let window: String
-
-    init(
-        _ launch: AgentLaunch,
-        socket: String,
-        window: String,
-        source: AsyncStream<AgentLiveNews>
-    ) throws {
-        self.socket = socket
-        self.window = window
-        let output = Pipe()
-        process.executableURL = launch.executable
-        process.arguments = launch.arguments
-        process.currentDirectoryURL = launch.workingDirectory
-        // A failed test prints what the tab printed: never the developer's own proxy with its password.
-        process.environment = ProcessInfo.processInfo.environment
-            .filter { !$0.key.uppercased().hasSuffix("_PROXY") }
-            .merging(launch.environment) { _, own in own }
-        process.standardInput = input
-        process.standardOutput = output
-        process.standardError = output
-        following = Task { [told] in for await news in source { told.add(news) } }
-        output.fileHandleForReading.readabilityHandler = { [printed] handle in
-            let data = handle.availableData
-            if data.isEmpty { handle.readabilityHandler = nil }
-            printed.add(data.lossyUTF8)
-        }
-        try process.run()
-    }
-
-    deinit { following.cancel() }
-
-    var output: String { printed.all.joined() }
-    var news: [AgentLiveNews] { told.all }
-    var cautions: [AgentCaution?] {
-        news.compactMap { if case .notice(.caution(_, let caution)) = $0 { .some(caution) } else { nil } }
-    }
-    var refusals: [[FlowRefusal]] {
-        news.compactMap { if case .notice(.flowRefusals(_, let refusals)) = $0 { refusals } else { nil } }
-    }
-    var processID: Int32 { process.processIdentifier }
-
-    var session: String? {
-        get async { await eventuallyRead { self.news.compactMap { $0.event?.sessionID }.first } }
-    }
-
-    var windowProcess: Int32? {
-        get async {
-            await eventuallyRead {
-                (try? String(contentsOfFile: self.window, encoding: .utf8))
-                    .flatMap { Int32($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
-            }
-        }
-    }
-
-    func type(_ line: String) { input.fileHandleForWriting.write(Data((line + "\n").utf8)) }
-
-    func prints(_ text: String) async -> Bool {
-        if await eventually({ self.output.contains(text) }) { return true }
-        Issue.record("The tab printed: \(output)")
-        return false
-    }
-
-    func ends() async -> Int32? {
-        guard await eventually({ !self.process.isRunning }) else { return nil }
-        return process.terminationStatus
-    }
-
-    /// Whether every process that names the tab's socket is gone, and its files with it.
-    func leavesNothing() async -> Bool {
-        await eventually {
-            let isThere = [self.socket, self.window].contains { FileManager.default.fileExists(atPath: $0) }
-            return !isThere && Self.commands(naming: self.socket).isEmpty
-        }
-    }
-
-    private static func commands(naming socket: String) -> [String] {
-        let list = Process()
-        let output = Pipe()
-        list.executableURL = URL(filePath: "/bin/ps")
-        list.arguments = ["-wwAo", "command="]
-        list.standardOutput = output
-        guard (try? list.run()) != nil else { return [] }
-        let text = output.fileHandleForReading.readDataToEndOfFile().lossyUTF8
-        list.waitUntilExit()
-        return text.split(separator: "\n").map(String.init).filter { $0.contains(socket) }
-    }
-}
-
-private final class Collected<Item: Sendable>: Sendable {
-    private let items = Mutex<[Item]>([])
-    var all: [Item] { items.withLock { $0 } }
-    func add(_ item: Item) { items.withLock { $0.append(item) } }
-}
-
-private struct TestDialer: CodexServerDialing {
-    func connect(to path: String) async throws -> any CodexByteLink { try await UnixSocketDialer().link(to: path) }
-}
-
-extension UnixSocketLink: CodexByteLink {}
-
-extension AgentLiveNews {
-    fileprivate var event: AgentEvent? {
-        if case .notice(.event(let event)) = self { event } else { nil }
-    }
-    fileprivate var presence: AgentPresence? {
-        if case .running(let live) = self { live.first } else { nil }
-    }
-    /// The command a question asks leave for.
-    fileprivate var asks: String? {
-        guard case .needsUser(_, let ask?) = event?.kind, case .command(let command) = ask.subject else { return nil }
-        return command
     }
 }

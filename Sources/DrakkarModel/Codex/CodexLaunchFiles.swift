@@ -30,6 +30,7 @@ package struct CodexSockets: Sendable, Hashable {
         case hooks
         /// The lines of the flow Codex did not take (``CodexFlowRefusals``).
         case refused
+        case trustAskingProcess = "asking"
     }
 
     package var folder: URL

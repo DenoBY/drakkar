@@ -953,6 +953,7 @@ final class WorkspaceCreations {
             .merging(WorkspaceEnvironment.variables(ports: start.ports)) { _, port in port }
         if let group = start.group {
             environment[WorkspaceEnvironment.group] = WorkspaceEnvironment.path(of: start.workspace.path)
+            environment[WorkspaceEnvironment.groupProject] = WorkspaceEnvironment.path(of: start.project)
             environment.merge(WorkspaceEnvironment.variables(groupPorts: start.ports)) { _, port in port }
             environment.merge(WorkspaceEnvironment.variables(projects: group.projects)) { _, names in names }
         }

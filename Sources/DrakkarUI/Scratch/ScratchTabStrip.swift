@@ -41,7 +41,7 @@ final class ScratchTabStrip {
     /// once its session there is lost; a shell has one only when it did not start.
     private func dot(of tab: ScratchTab) -> DotStyle {
         if let link = machine?.tabs[tab.id]?.link { return link.isQuiet ? .quiet : .error }
-        if tab.isStarting { return .idle }
+        if tab.isStarting, tab.status != .needsYou { return .idle }
         return tab.agent.isAgent || tab.status == .error ? tab.status.dotStyle : .hidden
     }
 
