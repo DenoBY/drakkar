@@ -9,8 +9,8 @@ import Testing
 /// Runs of the real Codex by a real `drakkar-host` on Linux, with a model of the test's own chosen in the `config.toml`
 /// of the server: no account.
 ///
-/// By hand, for a new version of Codex. `DRAKKAR_LIVE_CODEX_SERVER` is a docker container with a user `dev`, `python3`
-/// and `curl`; `/live/drakkar-host` is the host there, `/live/codex` the platform's package of Codex from npm (the
+/// By hand, for a new version of Codex. `DRAKKAR_LIVE_CODEX_SERVER` is a docker container with a user `dev`, whose
+/// shell is `/bin/sh` (the one that ends at a file it cannot read), `python3` and `curl`; `/live/drakkar-host` is the host there, `/live/codex` the platform's package of Codex from npm (the
 /// folder of its `codex-package.json`). `DRAKKAR_LIVE_CODEX_NO_SANDBOX` is the same with a seccomp profile that forbids
 /// user namespaces.
 @Suite(

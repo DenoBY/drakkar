@@ -70,6 +70,9 @@ package struct CodexRunFrame: Sendable, Hashable {
             "{\(Self.profile)={filesystem={\(files)},network={enabled=\(reachesNetwork)}}}"
         )
             + CodexConfig.option("default_permissions", CodexConfig.text(Self.profile))
+            // For a login shell Codex first reads its snapshot of the user's shell, which the frame closes: `sh` ends
+            // there with no word, and the command never runs.
+            + CodexConfig.option("allow_login_shell", "false")
     }
 
     static func commands(without hiddenVariables: [String]) -> [String] {

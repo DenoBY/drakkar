@@ -5,7 +5,7 @@
 package enum CodexRunFeatures {
     static let hooks = "hooks"
     private static let commandsAndEdits: Set<String> = [
-        "shell_tool", "unified_exec", "shell_snapshot", "code_mode_host", "code_mode_interrupt",
+        "shell_tool", "unified_exec", "code_mode_host", "code_mode_interrupt",
     ]
     private static let readingBySandbox: Set<String> = ["view_image"]
     private static let subagents: Set<String> = ["multi_agent"]

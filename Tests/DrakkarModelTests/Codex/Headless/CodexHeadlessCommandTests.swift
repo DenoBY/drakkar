@@ -48,6 +48,7 @@ struct CodexHeadlessCommandTests {
         #expect(options.contains(#"approval_policy="never""#))
         #expect(options.contains(#"shell_environment_policy={exclude=["A","B"]}"#))
         #expect(options.contains("features.hooks=false"))
+        #expect(options.contains("allow_login_shell=false"))
         #expect(options.suffix(4) == ["--disable", "apps", "--disable", "pets"])
     }
 

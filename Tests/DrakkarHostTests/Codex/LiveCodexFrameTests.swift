@@ -8,8 +8,8 @@ import Testing
 /// What holds the runs of the runner, on the real `codex` with a model of the test's own: no account, a throwaway
 /// `CODEX_HOME` whose rules, hooks, servers and settings try to break the frame.
 ///
-/// Off unless asked, for a new version of Codex: `DRAKKAR_LIVE_CODEX=<path of codex> swift test --filter LiveCodexFrame`.
-/// Needs `python3`.
+/// Off unless asked, for a new version of Codex: `DRAKKAR_LIVE_CODEX=<real path of codex> swift test --filter
+/// LiveCodexFrame`. Needs `python3`.
 @Suite(
     "Live Codex frame",
     .serialized,
