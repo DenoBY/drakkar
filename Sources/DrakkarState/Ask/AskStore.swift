@@ -31,6 +31,7 @@ package final class AskStore {
     /// What the panel of each copy shows, by its normalized path; the copy's last unfinished conversation when not
     /// here.
     private var picks: [String: AskPick] = [:]
+    private var pickedAgents: [String: AgentKind] = [:]
     @ObservationIgnored private weak var project: (any AskProject)?
     /// The answers under way, by session.
     @ObservationIgnored private var runs: [String: AskRun] = [:]
@@ -145,11 +146,48 @@ package final class AskStore {
         if let codeInFront { leftOut.insert(codeInFront) }
     }
 
+    // MARK: - Who answers
+
+    package var agentChoices: [AgentKind] { project?.askChoices ?? [] }
+
+    package var tellsAgents: Bool { Set(agentChoices + conversations.map(\.agent)).count > 1 }
+
+    package func agentOfNew(in copy: URL) -> AgentKind? {
+        let choices = agentChoices
+        return pickedAgents[PathKey.normalized(copy)].flatMap { choices.contains($0) ? $0 : nil } ?? choices.first
+    }
+
+    /// Of a new conversation, and of one whose first question found no program.
+    package func changeableAgent(in copy: URL) -> AgentKind? {
+        guard agentChoices.count > 1 else { return nil }
+        guard let open = openConversation(of: copy) else { return agentOfNew(in: copy) }
+        return awaitsItsFirstAgent(open) ? open.agent : nil
+    }
+
+    /// An open conversation whose own agent was not found asks its question again at once.
+    package func change(agentIn copy: URL, to agent: AgentKind) {
+        guard changeableAgent(in: copy) != nil, agentChoices.contains(agent) else { return }
+        guard var open = openConversation(of: copy) else {
+            pickedAgents[PathKey.normalized(copy)] = agent
+            return
+        }
+        guard open.agent != agent else { return }
+        open.agent = agent
+        replace(open)
+        askAgain(open.sessionID)
+    }
+
+    private func awaitsItsFirstAgent(_ conversation: AskConversation) -> Bool {
+        guard case .programNotFound = answerState(of: conversation.sessionID) else { return false }
+        return !conversation.isStarted && conversation.messages.count == 1
+    }
+
     // MARK: - Conversations
 
     /// Starts a new conversation in `copy` (`+`); one whose answer runs goes on into its own conversation.
     package func startNew(in copy: URL) {
         picks[PathKey.normalized(copy)] = .new
+        pickedAgents[PathKey.normalized(copy)] = nil
         leftOut = []
     }
 
@@ -177,7 +215,7 @@ package final class AskStore {
     @discardableResult
     package func send(_ question: String, in copy: URL) -> Bool {
         let question = question.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let project, !question.isEmpty, canSend(in: copy) else { return false }
+        guard !question.isEmpty, canSend(in: copy) else { return false }
         let code = liveCode(in: copy)
         let message = AskMessage(question: question, chips: code.map { [$0.chip] } ?? [])
         var conversation: AskConversation
@@ -192,10 +230,12 @@ package final class AskStore {
             conversation = open
             conversation.messages.append(message)
         } else {
+            guard let agent = agentOfNew(in: copy) else { return false }
+            pickedAgents[PathKey.normalized(copy)] = nil
             let id = Self.newSessionID()
             conversation = AskConversation(
                 sessionID: id,
-                agent: project.askAgent,
+                agent: agent,
                 copy: copy.path(percentEncoded: false),
                 title: Self.title(of: question),
                 isStarted: false,
@@ -265,12 +305,18 @@ package final class AskStore {
         if let conversation = conversation(sessionID) { keep(conversation) }
     }
 
+    /// An agent that names its sessions itself has none before it began.
+    package func canOpenInTerminal(_ sessionID: String) -> Bool {
+        guard let conversation = conversation(sessionID) else { return false }
+        return conversation.isStarted || conversation.agent.definition?.newSessionID() != nil
+    }
+
     /// Continues the conversation of `sessionID` in a terminal tab of its copy; it leaves the panel.
     ///
     /// An answer under way stops first, and the tab starts once its program is gone: the tab resumes the session
     /// rather than forking it.
     package func openInTerminal(_ sessionID: String) async {
-        guard conversation(sessionID) != nil, let project else { return }
+        guard canOpenInTerminal(sessionID), let project else { return }
         if let run = runs.removeValue(forKey: sessionID) {
             do throws(HostError) {
                 try await host?.stop(run.id)
@@ -381,16 +427,21 @@ package final class AskStore {
 
     /// Moves `conversation` to a new session, in place of its own, which the agent may never have begun.
     private func renew(_ conversation: inout AskConversation) {
-        let old = conversation.sessionID
-        let id = Self.newSessionID()
-        conversation.sessionID = id
         conversation.isStarted = false
+        move(&conversation, to: Self.newSessionID())
+    }
+
+    private func move(_ conversation: inout AskConversation, to id: String) {
+        let old = conversation.sessionID
+        conversation.sessionID = id
         if let index = conversations.firstIndex(where: { $0.sessionID == old }) { conversations[index] = conversation }
         let copy = key(of: conversation)
         if picks[copy] == .conversation(old) { picks[copy] = .conversation(id) }
-        answers[old] = nil
-        prompts[old] = nil
-        unseen.remove(old)
+        answers[id] = answers.removeValue(forKey: old)
+        prompts[id] = prompts.removeValue(forKey: old)
+        runs[id] = runs.removeValue(forKey: old)
+        if unseen.remove(old) != nil { unseen.insert(id) }
+        if readingFiles.remove(old) != nil { readingFiles.insert(id) }
         forget(old)
     }
 
@@ -426,13 +477,14 @@ package final class AskStore {
             text: prompt
         )
         let (runID, lines) = host.ask(question)
-        let task = Task { [weak self] in
+        let task = Task { [weak self, asked = id] in
+            var id = asked
             var answer = AskAnswerText()
             var outcome: AskAnswerState?
             for await line in lines {
                 switch line {
-                case .started:
-                    self?.began(id)
+                case .started(let session):
+                    id = self?.began(id, as: session, run: runID) ?? id
                     continue
                 case .textDelta(let piece):
                     self?.note(.thinking, in: id, run: runID)
@@ -467,12 +519,15 @@ package final class AskStore {
         replace(conversation)
     }
 
-    /// Notes that the agent began the session of `sessionID`: the next question resumes it.
-    private func began(_ sessionID: String) {
-        guard var conversation = conversation(sessionID), !conversation.isStarted else { return }
+    /// An agent that names its sessions itself began `named`: the conversation goes by that from now on.
+    private func began(_ sessionID: String, as named: String, run runID: UUID) -> String {
+        guard var conversation = conversation(sessionID), !conversation.isStarted else { return sessionID }
+        // The stop of this run goes on under the session it knows: the next question starts a new one.
+        guard named == sessionID || runs[sessionID]?.id == runID else { return sessionID }
         conversation.isStarted = true
-        replace(conversation)
+        if named == sessionID { replace(conversation) } else { move(&conversation, to: named) }
         keep(conversation)
+        return conversation.sessionID
     }
 
     private func note(_ activity: AskActivity, in sessionID: String, run runID: UUID) {

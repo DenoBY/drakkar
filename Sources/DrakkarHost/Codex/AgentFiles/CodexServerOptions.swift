@@ -37,7 +37,8 @@ struct CodexServerOptions: Sendable, Hashable {
             "tool_timeout_sec=\(HookLimits.standard.connectionCall.components.seconds)",
             #"default_tools_approval_mode="approve""#,
         ]
-        let instructions = user.projectDocuments + ["CLAUDE.md"].filter { !user.projectDocuments.contains($0) }
+        let instructions =
+            user.projectDocuments + [SharedAgentFiles.rules].filter { !user.projectDocuments.contains($0) }
         return CodexConfig.option("mcp_servers.\(MCPProtocol.serverName)", "{\(server.joined(separator: ","))}")
             + CodexConfig.option("project_doc_fallback_filenames", CodexConfig.list(instructions))
             + CodexConfig.option("features.omit_skill_descriptions", "false")

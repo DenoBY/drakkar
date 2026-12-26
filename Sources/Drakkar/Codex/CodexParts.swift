@@ -49,9 +49,23 @@ struct CodexParts: AgentParts {
 
     func headlessRunner(_ processes: any ProcessRunner, proxy: @escaping AgentProxyReading)
         -> (any AgentHeadlessRunning)?
-    { nil }
+    {
+        runner(processes, proxy: proxy)
+    }
 
-    func askRunner(_ processes: any ProcessRunner, proxy: @escaping AgentProxyReading) -> (any AgentAskRunning)? { nil }
+    func askRunner(_ processes: any ProcessRunner, proxy: @escaping AgentProxyReading) -> (any AgentAskRunning)? {
+        runner(processes, proxy: proxy)
+    }
+
+    private func runner(_ processes: any ProcessRunner, proxy: @escaping AgentProxyReading) -> CodexHeadlessRunner {
+        let locator = locator
+        return CodexHeadlessRunner(
+            runner: processes,
+            proxy: proxy,
+            locate: { await locator.locate(configuredPath: $0) },
+            searchesPath: standIn == nil
+        )
+    }
 
     func adapter(shim: ShellIntegration) -> any AgentAdapter {
         let (folders, sockets, support, home, standIn) = (folders, sockets, support, home, standIn)

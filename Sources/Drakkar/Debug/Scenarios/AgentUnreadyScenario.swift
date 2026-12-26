@@ -39,6 +39,10 @@ enum AgentUnreadyScenario {
         }
         let window = try await s.openProject(repo)
         let project = try s.ui.project(at: repo)
+        try await s.step("Wait for the look at the programs of the launch") {
+        } expect: {
+            try s.check(s.app.store.agentPrograms.isInstalled(.codex), "Codex found", got: "not looked for yet")
+        }
 
         let replaced = try await openUnready("too old", in: project, window: window, s: s)
         await s.shot("too-old", of: window)

@@ -4,55 +4,6 @@
     import Foundation
 #endif
 
-/// The folders of a run at their real paths, checked: permission rules compare real paths.
-package struct ClaudeHeadlessPlace: Sendable, Hashable {
-    package let folder: String
-    package let data: String
-    package let files: String
-    package let project: String?
-
-    /// Checks the folders of a run, given at their real paths.
-    ///
-    /// - Parameters:
-    ///   - folder: The automation's folder.
-    ///   - data: The folder the agent writes to.
-    ///   - files: The folder of the run's own files.
-    ///   - project: The folder the agent may read, `nil` for none.
-    ///   - isFolder: Whether a path is a folder or a link to one.
-    /// - Throws: ``AgentHeadlessRefusal`` with `.unusableFolder`.
-    package init(
-        folder: String,
-        data: String,
-        files: String,
-        project: String?,
-        isFolder: (String) -> Bool
-    ) throws(AgentHeadlessRefusal) {
-        self.folder = folder
-        self.data = data
-        self.files = files
-        self.project = project
-        guard isFolder(folder) else { throw Self.refusal("The automation's folder is gone.") }
-        // A link in place of the folder fails here too: it resolves to somewhere else.
-        guard PathKey.isStrictlyInside(data, folder) else {
-            throw Self.refusal("The folder the agent writes to must be a real folder inside the automation's folder.")
-        }
-        guard !PathKey.isWithin(files, folder) else {
-            throw Self.refusal("The files of a run must stay outside the automation's folder.")
-        }
-        // A rule reads the path as a pattern: a `*` would let the agent write in other folders.
-        guard !data.unicodeScalars.contains(where: ScalarSet(charactersIn: "*?[]()\\").contains) else {
-            throw Self.refusal("The agent can't be limited to its data folder: its path has one of * ? [ ] ( ) \\.")
-        }
-        if let project, !isFolder(project) {
-            throw Self.refusal("The project's folder is gone: \(project)")
-        }
-    }
-
-    private static func refusal(_ description: String) -> AgentHeadlessRefusal {
-        AgentHeadlessRefusal(cause: .unusableFolder, description: description)
-    }
-}
-
 /// The `claude` command line of a run without a terminal.
 ///
 /// Every start names the whole set, resumes too: a resumed session restores none of it. The prompt goes through
@@ -93,7 +44,7 @@ package enum ClaudeHeadlessCommand {
     /// - Throws: ``AgentHeadlessRefusal`` with `.unusableValue` for a name that could read as an option.
     package static func arguments(
         for request: AgentHeadlessRequest,
-        place: ClaudeHeadlessPlace,
+        place: AgentHeadlessPlace,
         folderEntries: [String]?,
         mcpConfig: String,
         plugin: String?,
@@ -170,7 +121,7 @@ package enum ClaudeHeadlessCommand {
     /// The tools allowed without asking.
     ///
     /// Never a bare `Read` or `Edit`: a bare one allows every path.
-    private static func allowedTools(of request: AgentHeadlessRequest, place: ClaudeHeadlessPlace) -> [String] {
+    private static func allowedTools(of request: AgentHeadlessRequest, place: AgentHeadlessPlace) -> [String] {
         // Two slashes make the path absolute; `place.data` starts with the second.
         let dataRule = "Edit(/\(place.data)/**)"
         return request.tools.map(permissionName(of:)) + ["Skill", dataRule]
@@ -188,22 +139,8 @@ package enum ClaudeHeadlessCommand {
         // line is refused, as is reading outside the folders; the command's own options are not, such as
         // `git log --output=<any path>`.
         case .command(let command): "\(shellTool)(\(command) *)"
-        case .mcp(let server, let tool): "mcp__\(mcpNamePart(server))__\(mcpNamePart(tool))"
+        case .mcp(let server, let tool): "mcp__\(AgentMCPServer.namePart(server))__\(AgentMCPServer.namePart(tool))"
         }
-    }
-
-    /// `name` as `claude` spells it in a tool's name: every character but letters, digits, `_` and `-` is `_`.
-    ///
-    /// A server's name goes in the `--mcp-config` this way too, so `primrose.landing` is `primrose_landing` there.
-    package static func mcpNamePart(_ name: String) -> String {
-        let allowed = ScalarSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")
-        return String(String.UnicodeScalarView(name.unicodeScalars.map { allowed.contains($0) ? $0 : "_" }))
-    }
-
-    /// Returns the servers' names as general code knows them, by how `claude` spells them.
-    package static func serverNames(of servers: some Sequence<String>) -> [String: String] {
-        // Sorted, so that names a run refuses to hold together still read back the same way each time.
-        Dictionary(servers.sorted().map { (mcpNamePart($0), $0) }) { first, _ in first }
     }
 
     /// Returns the name general code knows `name` by: `Bash` as `bash`, `Agent` as `subagents`,
@@ -213,7 +150,7 @@ package enum ClaudeHeadlessCommand {
     ///
     /// - Parameters:
     ///   - name: The name `claude` gives.
-    ///   - servers: The servers' names by how `claude` spells them (``serverNames(of:)``); one it doesn't hold stays
+    ///   - servers: The servers' names by how `claude` spells them (``AgentMCPServer/names(of:)``); one it doesn't hold stays
     ///     as spelled.
     /// - Returns: The name.
     package static func neutralToolName(_ name: String, servers: [String: String] = [:]) -> String {
@@ -280,11 +217,7 @@ package enum ClaudeHeadlessEnvironment {
         sessions: [SessionVariables],
         settings: [String: String] = [:]
     ) -> [String: String] {
-        // The secrets the user turned on for it go in as they are, a name that reads as a secret too.
-        let secrets = request.secrets.filter { !$0.key.hasPrefix("DRAKKAR_") }
-        return variables(environment: request.environment, sessions: sessions, settings: settings)
-            .merging(secrets) { _, secret in secret }
-            .merging(request.marks) { _, mark in mark }
+        environment(of: sessions).variables(of: request, settings: settings)
     }
 
     /// Returns what a run started from `environment` gives the program, as ``variables(of:sessions:settings:)``
@@ -294,19 +227,11 @@ package enum ClaudeHeadlessEnvironment {
         sessions: [SessionVariables],
         settings: [String: String] = [:]
     ) -> [String: String] {
-        var variables = SessionVariables.cleaned(environment, sessions: sessions).filter { !isLeftOut($0.key) }
-        variables.merge(settings) { _, fromSettings in fromSettings }
-        let noProxy = NoProxy.adding(NoProxy.loopbackHosts, to: [variables["NO_PROXY"], variables["no_proxy"]])
-        variables["NO_PROXY"] = noProxy
-        variables["no_proxy"] = noProxy
-        return variables
+        Self.environment(of: sessions).variables(environment, settings: settings)
     }
 
-    private static func isLeftOut(_ name: String) -> Bool {
-        name.hasPrefix("DRAKKAR_")
-            || surroundingSession.contains(name)
-            || AppProcessVariables.contains(name)
-            || holdsSecret(name)
+    private static func environment(of sessions: [SessionVariables]) -> AgentHeadlessEnvironment {
+        AgentHeadlessEnvironment(sessions: sessions, surroundingSession: surroundingSession, isSignIn: isSignIn)
     }
 
     /// Returns whether `name` reads as a secret and is not one `claude` signs in with.

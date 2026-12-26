@@ -15,8 +15,13 @@ extension AgentKind {
         definition?.abilities.contains(ability) ?? isAgent
     }
 
-    package static func offered(for ability: AgentAbility) -> [AgentKind] {
-        offered.filter { $0.isAble(to: ability) }
+    /// Returns the offered agents that work with `ability`; on a server only those that run there.
+    package static func offered(for ability: AgentAbility, onServer: Bool = false) -> [AgentKind] {
+        offered.filter { $0.isAble(to: ability, onServer: onServer) }
+    }
+
+    package func isAble(to ability: AgentAbility, onServer: Bool) -> Bool {
+        isAble(to: ability) && (!onServer || isAble(to: .servers))
     }
 }
 

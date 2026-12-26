@@ -77,6 +77,7 @@ enum CodexScripts {
             echo "$server" >"$record.pid"
             printf '%s' "$program" >"$record.program"
             if [ -n "$skills" ]; then printf '%s\\n' "$skills" >"$record.skills"; fi
+            if [ ${#own[@]} -gt 0 ]; then printf '%s\\n' "${own[@]}" >"$record.options"; fi
             # Once this tab is gone, the next one of the pane may already have its own records there.
             is_current() { [ "$(cat "$record.pid" 2>/dev/null)" = "$server" ]; }
             tab=$$

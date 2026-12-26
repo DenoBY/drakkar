@@ -11,6 +11,8 @@ import Testing
 @Suite("workspace_setup_guide", .serialized, .hangGuard)
 @MainActor
 struct WorkspaceSetupGuideToolTests {
+    private static let hostAgents = AgentDefinitions([ClaudeAgent()]).registry
+
     /// Calls the guide from a shell pane in the main checkout of the project at `folder`.
     private func guide(
         in disk: DiskWorkspaces,
@@ -36,7 +38,7 @@ struct WorkspaceSetupGuideToolTests {
         let disk = try await DiskWorkspaces()
         let (result, instructions) = try await guide(in: disk, folder: disk.repo())
         #expect(!result.isError)
-        #expect(result.text == WorkspaceSetupGuide.rules(agents: AgentDefinitions.known.registry))
+        #expect(result.text == WorkspaceSetupGuide.rules(agents: Self.hostAgents))
         #expect(!result.text.contains("Projects of a folder"))
         #expect(
             instructions?.contains("Before saving or changing workspace settings, read workspace_setup_guide.") == true
@@ -49,7 +51,7 @@ struct WorkspaceSetupGuideToolTests {
         let (result, _) = try await guide(in: disk, folder: disk.repo("ivroshe"))
         #expect(!result.isError)
         #expect(
-            result.text == WorkspaceSetupGuide.rules(agents: AgentDefinitions.known.registry) + "\n\n"
+            result.text == WorkspaceSetupGuide.rules(agents: Self.hostAgents) + "\n\n"
                 + WorkspaceSetupGuide.folderRules
         )
     }

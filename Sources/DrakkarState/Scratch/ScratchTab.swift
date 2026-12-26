@@ -79,8 +79,7 @@ package final class ScratchTab: Identifiable {
     package internal(set) var session: String?
     /// What ``session`` was called before its agent told it itself.
     var sessionTitle: String?
-    /// The agent the tab started last; `nil` before its first and for a shell.
-    @ObservationIgnored var startedAgent: AgentKind?
+    @ObservationIgnored var pickedAgent: AgentKind?
     /// The machine the program runs on, or is to; `nil` for this Mac.
     package internal(set) var machine: HostID?
     /// The folder the program started in; `nil` before it did.
@@ -126,19 +125,21 @@ package final class ScratchTab: Identifiable {
         sessionTitle = saved.sessionTitle
         folder = saved.folder
         customName = saved.name
+        pickedAgent = saved.agent
     }
 
     // MARK: - Reading
 
-    /// The agent the tab goes on with: its session's, else the one it started; `nil` for a new tab.
+    /// `nil` for a tab of a Drakkar that kept none.
     var ownAgent: AgentKind? {
-        session.flatMap { store?.record(ofSession: $0)?.agent } ?? startedAgent
+        session.flatMap { store?.record(ofSession: $0)?.agent } ?? pickedAgent
     }
 
     /// What the tab's mark stands for: the shell, or an agent, one typed in the shell too.
     package var agent: AgentKind {
         if let pane { return pane.kind }
-        return kind == .shell ? .shell : ownAgent ?? store?.mainAgent ?? Settings().mainAgent(for: .scratch)
+        return kind == .shell
+            ? .shell : ownAgent ?? store?.mainAgent(on: machine) ?? Settings().mainAgent(for: .scratch)
     }
 
     package var screen: ScratchScreen {
@@ -200,6 +201,7 @@ package final class ScratchTab: Identifiable {
         ScratchTabRecord(
             id: id,
             kind: kind,
+            agent: ownAgent,
             session: session,
             folder: folder,
             machine: machine,

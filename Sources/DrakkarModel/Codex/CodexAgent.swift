@@ -57,7 +57,7 @@ package struct CodexAgent: AgentDefinition {
     package var takesTypedText: Bool { false }
     package var minimumVersion: AgentVersion? { AgentVersion("0.180.0") }
     package var updateCommand: String { "codex update" }
-    package var abilities: Set<AgentAbility> { [] }
+    package var abilities: Set<AgentAbility> { [.ask, .scratch] }
     package var instructionFiles: String { "AGENTS.md and skills" }
     package var profile: AgentProfile { Self.profile }
     package var flowDialect: (any FlowDialect)? { CodexFlowDialect() }
@@ -118,7 +118,12 @@ package struct CodexAgent: AgentDefinition {
             }
         let prompt = request.session.prompt.map { ["--", $0] } ?? []
         let socket = files.sockets.path(forPane: request.agentID)
-        let skills = request.profile == .regular ? request.flowFolders.map(CodexFlowDialect.skillsFolder(in:)) : []
+        let skills: [String] =
+            switch request.profile {
+            case .regular: request.flowFolders.map(CodexFlowDialect.skillsFolder(in:))
+            case .clean: request.folder.map { [PathText.appending(SharedAgentFiles.skills, to: $0)] } ?? []
+            case .automationSession: []
+            }
         return AgentCommand(
             arguments: [socket, skills.joined(separator: "\n")] + server + ["--"] + session + prompt,
             environment: [
@@ -135,6 +140,7 @@ package enum CodexVariables {
     /// Codex sets it for the commands it runs.
     package static let insideCodex = "CODEX_THREAD_ID"
     package static let flowPlugins = "DRAKKAR_CODEX_FLOWS"
+    package static let signIn: Set<String> = ["CODEX_API_KEY", "CODEX_ACCESS_TOKEN"]
     static let ofSessions: Set<String> = [
         insideCodex, "CODEX_SESSION_ID", "CODEX_TOOL_CALL_ID", "CODEX_SNAPSHOT_SOURCE",
     ]

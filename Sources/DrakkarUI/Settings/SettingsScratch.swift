@@ -9,7 +9,38 @@ private enum ScratchSettingsMetrics {
     static let warningTop: CGFloat = DesignTokens.Space.s3
 }
 
+enum ScratchSettingsText {
+    static func lead(_ agents: [AgentKind]) -> String {
+        "\(only(agents).map { "A \($0.displayName)" } ?? "An agent") you can ask from anywhere, away from your projects. "
+            + "It can change your automations, connections, flows and any project's backlog, but no workspaces. The "
+            + "folder applies to new sessions; the permission mode, to resumed ones too."
+    }
+
+    static func folderHint(_ agents: [AgentKind], rules: String?) -> String {
+        let start =
+            if let agent = only(agents) {
+                "\(agent.displayName) starts here. Add rules and skills to this folder"
+                    + (rules.map { ": its \($0)" } ?? "")
+            } else {
+                "Agents start here. Add rules and skills to this folder: \(SharedAgentFiles.rules) and "
+                    + "\(SharedAgentFiles.skills), for every agent"
+            }
+        return "\(start). New sessions use it; earlier ones keep their folder."
+    }
+
+    static func folderQuestion(_ agents: [AgentKind]) -> String {
+        only(agents).map { "Choose the folder \($0.displayName) starts in" } ?? "Choose the folder agents start in"
+    }
+
+    private static func only(_ agents: [AgentKind]) -> AgentKind? { agents.count == 1 ? agents.first : nil }
+}
+
 extension SettingsModel {
+    var scratchAgents: [AgentKind] {
+        let choices = app.scratch.agentChoices(onServer: false)
+        return AgentKind.offered.filter(choices.contains)
+    }
+
     /// The folder new Scratch sessions start in, `~/…` for one in the home folder.
     var scratchFolderText: String {
         PathKey.tilde(app.scratch.folderFromSettings, home: .homeDirectory)
@@ -54,7 +85,7 @@ struct ScratchFolderControl: View {
         panel.canChooseFiles = false
         panel.canCreateDirectories = true
         panel.directoryURL = FinderPaths.panelStart(model.app.scratch.folderFromSettings)
-        panel.message = "Choose the folder \(model.settings.mainAgent(for: .scratch).displayName) starts in"
+        panel.message = ScratchSettingsText.folderQuestion(model.scratchAgents)
         panel.prompt = "Use"
         panel.begin { response in
             guard response == .OK, let url = panel.url else { return }
@@ -63,7 +94,7 @@ struct ScratchFolderControl: View {
     }
 }
 
-/// The permission mode's dropdown and what the mode does, as a warning for the unsafe one.
+/// The dropdown of an agent's permission mode and what the mode does, as a warning for the unsafe one.
 struct ScratchModeControl: View {
     /// The modes in the order of the list, the unsafe one behind a divider, with its note.
     static func options(_ modes: [AgentPermissionMode]) -> [SettingsOption] {
@@ -80,11 +111,12 @@ struct ScratchModeControl: View {
     }
 
     var model: SettingsModel
+    var agent: AgentKind
     @Binding var isOpen: Bool
     @Environment(\.settingsFonts) private var fonts
 
-    private var modes: [AgentPermissionMode] { model.settings.mainAgent(for: .scratch).permissionModes }
-    private var selected: AgentPermissionMode.Name { model.settings.scratch.permissionMode }
+    private var modes: [AgentPermissionMode] { agent.permissionModes }
+    private var selected: AgentPermissionMode.Name { model.settings.scratch[permissionModeOf: agent] }
     private var mode: AgentPermissionMode? {
         modes.first { $0.id == selected } ?? modes.first { $0.id == .manual }
     }
@@ -96,7 +128,7 @@ struct ScratchModeControl: View {
                 selected: (mode?.id ?? selected).rawValue,
                 isOpen: $isOpen
             ) { id in
-                model.update { $0.scratch.permissionMode = AgentPermissionMode.Name(rawValue: id) }
+                model.update { $0.scratch[permissionModeOf: agent] = AgentPermissionMode.Name(rawValue: id) }
             }
             // The open list covers the hint under it.
             .zIndex(1)

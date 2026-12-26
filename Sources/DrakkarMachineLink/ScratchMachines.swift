@@ -29,13 +29,13 @@ package final class ScratchMachines: ScratchMachineDelegate, ScratchSignIns {
     package func perform(_ request: ScratchMachineRequest) {
         guard let app, let machines else { return }
         switch request {
-        case .newTab(let kind, let name):
+        case .newTab(let program, let name):
             if name == machines.model.thisMac.name {
-                app.scratch.newTab(kind, on: nil)
+                app.scratch.newTab(running: program, on: nil)
                 return
             }
             guard let host = app.machines.server(named: name)?.hostId else { return }
-            app.scratch.newTab(kind, on: HostID(rawValue: host))
+            app.scratch.newTab(running: program, on: HostID(rawValue: host))
         case .signIn(let name):
             machines.model.perform(.signIn(name))
         }

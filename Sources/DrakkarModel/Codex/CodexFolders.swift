@@ -23,5 +23,7 @@ package struct CodexFolders: Sendable, Hashable {
     }
 
     package var sessions: URL { root.appending(path: "sessions", directoryHint: .isDirectory) }
+    /// The user's sign-in: Drakkar only keeps agents from reading it.
+    package var signIn: URL { root.appending(path: "auth.json", directoryHint: .notDirectory) }
     package var config: URL { root.appending(path: "config.toml", directoryHint: .notDirectory) }
 }

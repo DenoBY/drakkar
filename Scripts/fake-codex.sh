@@ -15,7 +15,7 @@
 # thread/list, thread/read and thread/name/set work on them.
 #
 # `[-c k=v]... app-server --listen unix://<path>` speaks the same over WebSocket to any number of clients:
-# thread/loaded/list, thread/read, skills/extraRoots/set, hooks/list, account/rateLimits/read. An unknown method
+# thread/loaded/list, thread/read, thread/settings/update, skills/extraRoots/set, hooks/list, account/rateLimits/read. An unknown method
 # gets error -32601. Every client that sent `initialize` sees thread/started, thread/status/changed and the
 # approval requests. Hooks come as `-c hooks.<Event>=[...]` and run only with their hash in `-c hooks.state={...}`;
 # an unknown event or key is refused at the start, as codex does.
@@ -26,6 +26,10 @@
 #
 # `queue --remote unix://<path> --thread <id> --message <text>` prints `Queued message <uuid> for thread <id>.`; the
 # text is taken as a typed line once the running turn ends.
+#
+# `exec [resume <id>] [options] -` answers the question on stdin as `codex exec --json` does, a remark and a command
+# first: FAKE_CODEX_TEXT, by default `Fake codex: ` and the question's last line. FAKE_CODEX_RECORD=<folder> keeps its
+# `args`, one a line, and `stdin`.
 #
 # The first turn of a session runs SessionStart and prints `Context: ` and the context Drakkar adds, or
 # `Context: none`. Every turn runs UserPromptSubmit and, unless interrupted or failed, Stop; a Stop that blocks goes
@@ -49,6 +53,7 @@
 # - `/exit` runs SessionEnd and ends the window with status 0; `crash` ends the server with status 1;
 # - `args <file>` writes the server's arguments to <file>, one a line, and prints `Arguments written.`;
 # - `skills` prints the extra skill roots, one a line, or `No extra skills.`;
+# - `rights` prints the sandbox and the approval policy a client set with thread/settings/update;
 # - `env <NAME>` prints `<NAME>=<value>` from the server's environment, or `<NAME> unset`.
 #
 # A client other than the window that answers an approval request makes the window print

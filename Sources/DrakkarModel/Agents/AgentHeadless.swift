@@ -123,6 +123,7 @@ package struct AgentHeadlessRequest: Sendable, Hashable {
     package var resumeSessionID: String?
     package var mcpServers: [AgentMCPServer]
     package var tools: [AgentHeadlessTool]
+    package var reachesNetwork: Bool
     /// A folder the agent may read besides ``folder``, `nil` for none.
     package var project: URL?
     /// The model's name for the agent, `nil` for the agent's default.
@@ -152,6 +153,7 @@ package struct AgentHeadlessRequest: Sendable, Hashable {
         resumeSessionID: String? = nil,
         mcpServers: [AgentMCPServer] = [],
         tools: [AgentHeadlessTool] = [],
+        reachesNetwork: Bool = false,
         project: URL? = nil,
         model: String? = nil,
         configuredProgram: String? = nil,
@@ -167,6 +169,7 @@ package struct AgentHeadlessRequest: Sendable, Hashable {
         self.resumeSessionID = resumeSessionID
         self.mcpServers = mcpServers
         self.tools = tools
+        self.reachesNetwork = reachesNetwork
         self.project = project
         self.model = model
         self.configuredProgram = configuredProgram

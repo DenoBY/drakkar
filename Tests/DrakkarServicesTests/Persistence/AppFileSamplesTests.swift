@@ -27,14 +27,16 @@ struct AppFileSamplesTests {
     func settings() async throws {
         let temp = try TempFolder()
         let file = temp.url.appending(path: "settings.json")
-        let sample = try #require(try Self.readable(JSONValue(encoding: Settings())))
+        guard case .object(var fields) = try JSONValue(encoding: Settings()) else { return }
+        fields["version"] = .number(2)
+        let sample = try #require(try Self.readable(JSONValue.object(fields)))
         try temp.write(sample, to: "settings.json")
         let store = FileSettingsStore(file: file)
         let settings = await store.load()
         try await store.save(settings)
         #expect(try Self.text(of: file) == sample)
 
-        let newer = #"{"version":2}"#
+        let newer = #"{"version":3}"#
         try temp.write(newer, to: "settings.json")
         let other = FileSettingsStore(file: file)
         _ = await other.load()

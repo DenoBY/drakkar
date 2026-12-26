@@ -169,7 +169,7 @@ extension ScratchTab {
     /// - Returns: `nil` while that server does not answer; a start on this Mac for a server gone from the list.
     private func newTarget(on host: HostID?) async -> Target? {
         guard let store else { return nil }
-        let program: Target.Program = kind == .shell ? .shell : .agent(ownAgent ?? store.mainAgent, .new())
+        let program: Target.Program = kind == .shell ? .shell : .agent(ownAgent ?? store.mainAgent(on: host), .new())
         let ownFolder = kind == .shell ? folder : nil
         guard let host else {
             if let ownFolder, await store.folderIsReady(ownFolder) != false {
@@ -208,7 +208,7 @@ extension ScratchTab {
     }
 
     private func startAgent(_ agent: AgentKind, _ start: AgentStart, in folder: URL) {
-        startedAgent = agent
+        pickedAgent = agent
         let pane = PaneModel(kind: agent, directory: folder)
         let start = start.givingID(pane.kind.newSessionID())
         if case .resume = start {

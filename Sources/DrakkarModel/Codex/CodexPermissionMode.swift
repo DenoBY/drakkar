@@ -22,7 +22,8 @@ package enum CodexPermissionMode: String, Sendable, CaseIterable {
             AgentPermissionMode(
                 id: id,
                 label: "Own settings",
-                explanation: "As codex starts in your terminal: ~/.codex/config.toml."
+                explanation: "As codex starts in your terminal: ~/.codex/config.toml. A resumed session keeps "
+                    + "the permissions it had."
             )
         case .askOutsideFolder:
             AgentPermissionMode(

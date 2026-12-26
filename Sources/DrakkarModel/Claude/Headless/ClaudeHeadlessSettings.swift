@@ -30,7 +30,7 @@ package enum ClaudeHeadlessSettings {
     ///   named to the sandbox exactly.
     package static func text(
         for request: AgentHeadlessRequest,
-        place: ClaudeHeadlessPlace,
+        place: AgentHeadlessPlace,
         folderEntries: [String]?,
         env: [String: String] = [:]
     ) throws(AgentHeadlessRefusal) -> String {
@@ -58,7 +58,7 @@ package enum ClaudeHeadlessSettings {
     /// names each entry but the data folder, and the automation's own files even before they exist, which the next
     /// run would read. Another new file at the folder's root stays writable; it changes the folder's hash, so the
     /// next step waits for Allow.
-    private static func sandbox(of place: ClaudeHeadlessPlace, folderEntries: [String]?) throws(AgentHeadlessRefusal)
+    private static func sandbox(of place: AgentHeadlessPlace, folderEntries: [String]?) throws(AgentHeadlessRefusal)
         -> Sandbox
     {
         guard PathText.parent(of: place.data) == place.folder else {

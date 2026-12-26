@@ -205,7 +205,7 @@ enum SettingsKey: String, CaseIterable {
         case .scratchMode:
             row(
                 .scratch,
-                nil,
+                .permissionMode,
                 "Permission mode",
                 words: AgentKind.offered(for: .scratch).flatMap(\.permissionModes).flatMap {
                     [$0.label, $0.explanation]
