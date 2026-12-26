@@ -30,8 +30,8 @@ enum CodexTrustScenario {
             try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
             try Data("{}".utf8).write(to: home.appending(path: "fake-trust.json"))
             return (
-                try await s.disk.makeGitRepository("backend"), try await s.disk.makeGitRepository("shop"),
-                try await s.disk.makeGitRepository("cart")
+                try await s.disk.makeGitRepository("backend"), try await s.disk.makeGitRepository("site"),
+                try await s.disk.makeGitRepository("shop")
             )
         }
 
@@ -71,30 +71,30 @@ enum CodexTrustScenario {
         let next = try await CodexTabScenario.open(.codex, banner: banner, in: project, window: window, s: s)
         try await requireTrust("untrusted", of: next, window: window, s: s)
 
-        let shopWindow = try await s.openProject(trusted)
-        let shop = try s.ui.project(at: trusted)
-        let trusting = try await ask(in: shop, window: shopWindow, s: s)
+        let siteWindow = try await s.openProject(trusted)
+        let site = try s.ui.project(at: trusted)
+        let trusting = try await ask(in: site, window: siteWindow, s: s)
         try await s.step("Press ↵", within: .seconds(30)) {
-            try s.requireTyping(into: trusting, in: shopWindow)
-            s.user.pressInFocus("\r", [], in: shopWindow)
+            try s.requireTyping(into: trusting, in: siteWindow)
+            s.user.pressInFocus("\r", [], in: siteWindow)
         } expect: {
             try requireScreen(banner, of: trusting, s: s)
         }
-        try await requireTrust("trusted", of: trusting, window: shopWindow, s: s)
+        try await requireTrust("trusted", of: trusting, window: siteWindow, s: s)
 
-        let cartWindow = try await s.openProject(made)
-        let cart = try s.ui.project(at: made)
-        let (workspace, _) = try await MergeToolScenario.claudeInNewWorkspace(window: cartWindow, project: cart, s: s)
+        let shopWindow = try await s.openProject(made)
+        let shop = try s.ui.project(at: made)
+        let (workspace, _) = try await MergeToolScenario.claudeInNewWorkspace(window: shopWindow, project: shop, s: s)
         var child: PaneModel?
         try await s.step("claude makes a workspace with Codex in it", within: .seconds(30)) {
             let task = #"{"tasks":[{"task":"Add a cart","name":"cart","type":"feature","agent":"codex"}]}"#
-            s.user.type("mcp \(DrakkarMCPTools.createWorkspaces) \(task)\n", in: cartWindow)
+            s.user.type("mcp \(DrakkarMCPTools.createWorkspaces) \(task)\n", in: shopWindow)
         } expect: {
             let made = try s.found(
-                cart.workspaces.first { $0 !== workspace && $0.record.createdBy == .agent },
+                shop.workspaces.first { $0 !== workspace && $0.record.createdBy == .agent },
                 "the workspace cart"
             )
-            let pane = try s.found(cart.tabs(for: made).first?.agentPane, "its agent")
+            let pane = try s.found(shop.tabs(for: made).first?.agentPane, "its agent")
             try ScenarioCheckFailure.requireEqual(pane.kind, .codex, "its agent")
             try requireScreen("Fake codex: ", of: pane, s: s)
             child = pane
