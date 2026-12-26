@@ -66,20 +66,19 @@ struct CodexAgentTests {
         let profile = AgentLaunchProfile.automationSession(tools: [.shell], files: AgentOwnValue(own), model: nil)
         let command = try CodexAgent().command(for: request(.resume(sessionID: "id"), profile, flows: ["/flows/one"]))
         #expect(Array(command.arguments.dropFirst()) == ["", "", "-c", "a=1", "--", "resume", "id"])
+        #expect(command.line(of: URL(filePath: "/link/codex"))[1] == own.program)
         #expect(command.environment["TMPDIR"] == "/run/tmp" && command.environment["DRAKKAR_TOKEN"] != "x")
         let missing = AgentLaunchProfile.automationSession(tools: [], files: AgentOwnValue("other"), model: nil)
         #expect(throws: AgentLaunchError.self) { try CodexAgent().command(for: request(.new(), missing)) }
     }
 
-    @Test("Codex is offered everywhere on this Mac, in tabs of servers, and nowhere it does not work yet")
+    @Test("Codex is offered everywhere, on servers too, and its workspaces do not move yet")
     func offered() {
         #expect(AgentKind.offered.contains(.codex))
         let able: Set<AgentAbility> = [.ask, .scratch, .inbox, .automations, .flows, .servers]
-        let ableOnServers: Set<AgentAbility> = [.flows, .servers]
         for ability in AgentAbility.allCases {
             #expect(AgentKind.offered(for: ability) == (able.contains(ability) ? [.claude, .codex] : [.claude]))
-            let onServer = AgentKind.offered(for: ability, onServer: true)
-            #expect(onServer == (ableOnServers.contains(ability) ? [.claude, .codex] : [.claude]))
+            #expect(AgentKind.offered(for: ability, onServer: true) == AgentKind.offered(for: ability))
         }
         #expect(AgentDefinitions.known.flowAgents == [.claude, .codex])
         #expect(AgentDefinitions.known.packedAgents.contains(.codex))

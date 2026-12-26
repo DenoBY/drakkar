@@ -92,22 +92,29 @@ struct AutomationSessions: Sendable {
         } catch {
             throw Self.sessionRefusal(ErrorText.of(error))
         }
-        let written: (folder: String, files: AgentOwnValue)
+        let tools = await parts.connections.tools(of: automation)
+        let files: AgentOwnValue
         do throws(AgentHeadlessRefusal) {
-            written = try adapter.writeAutomationSessionFiles(
-                servers: servers,
-                automation: folder,
-                model: automation.model,
-                into: Self.files(in: parts, agent: agent)
+            files = try await adapter.writeAutomationSessionFiles(
+                AgentSessionRequest(
+                    folder: folder,
+                    dataFolder: folder.appending(path: AutomationHashParts.dataFolder, directoryHint: .isDirectory),
+                    filesFolder: Self.files(in: parts, agent: agent),
+                    mcpServers: servers,
+                    tools: tools,
+                    reachesNetwork: automation.reachesNetwork,
+                    project: automation.projectPath.map { URL(filePath: $0, directoryHint: .isDirectory) },
+                    model: automation.model
+                )
             )
         } catch {
             throw Self.sessionRefusal(ErrorText.of(error))
         }
         return AutomationSessionLaunch(
-            folder: written.folder,
+            folder: PathKey.real(folder),
             project: automation.projectPath,
-            tools: await parts.connections.tools(of: automation),
-            files: written.files,
+            tools: tools,
+            files: files,
             model: automation.model,
             secrets: secrets.variables
         )

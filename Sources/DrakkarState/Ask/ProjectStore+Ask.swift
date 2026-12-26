@@ -17,8 +17,7 @@ protocol AskProject: AnyObject {
 
 extension ProjectStore: AskProject {
     package var askChoices: [AgentKind] {
-        app?.agentPrograms.choices(for: .ask, onServer: isServerPlace)
-            ?? [appSettings.mainAgent(for: .ask, onServer: isServerPlace)]
+        app?.agentChoices(for: .ask, on: model.services.server?.id) ?? [appSettings.mainAgent(for: .ask)]
     }
     var isShowingTabs: Bool { viewState.mode == .workspaces }
     var copiesWereListed: Bool { watch.copiesWereListed }

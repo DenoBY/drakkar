@@ -17,7 +17,7 @@ import Testing
     .hangGuard
 )
 struct LiveCodexFrameTests {
-    private static let model = #"""
+    static let model = #"""
         import json, re, sys, time
         from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
         folder = sys.argv[1]

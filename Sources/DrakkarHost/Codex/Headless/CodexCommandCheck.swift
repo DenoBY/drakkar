@@ -6,6 +6,10 @@ import DrakkarModel
     import Foundation
 #endif
 
+/// The command line that answers for a call of a run with the commands `allowed`: it reads the call from stdin and
+/// refuses it with status 2, the reason in stderr.
+package typealias CodexCommandChecking = @Sendable (_ allowed: [String]) -> [String]
+
 /// The hook that asks ``CodexCommandGate`` before each call of a run.
 ///
 /// Codex skips a hook it does not trust without a word, and trusts one by the hash it tells itself.

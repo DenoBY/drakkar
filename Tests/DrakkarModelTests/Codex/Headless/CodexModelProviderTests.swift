@@ -11,13 +11,19 @@ struct CodexModelProviderTests {
     ) throws -> CodexModelProvider? {
         let text = #"{"model":"own","model_provider":"\#(id)","model_providers":{"\#(id)":\#(table)}}"#
         let config = try JSONDecoder().decode(JSONValue.self, from: Data(text.utf8))
-        return try CodexModelProvider(config: config, environment: environment)
+        return try CodexModelProvider(config: config, environment: environment, settingsFile: "~/c.toml")
     }
 
     @Test("Codex's own default provider and a choice of none are no provider to pass on")
     func none() throws {
         #expect(try Self.provider("{}", id: "openai") == nil)
-        #expect(try CodexModelProvider(config: ["model": "own", "model_provider": .null], environment: [:]) == nil)
+        #expect(
+            try CodexModelProvider(
+                config: ["model": "own", "model_provider": .null],
+                environment: [:],
+                settingsFile: "~/c.toml"
+            ) == nil
+        )
     }
 
     @Test("A provider goes on whole, without the fields it does not set")
@@ -42,7 +48,8 @@ struct CodexModelProviderTests {
     private static func addressed(_ text: String) throws -> CodexModelProvider? {
         try CodexModelProvider(
             config: try JSONDecoder().decode(JSONValue.self, from: Data(text.utf8)),
-            environment: [:]
+            environment: [:],
+            settingsFile: "~/c.toml"
         )
     }
 

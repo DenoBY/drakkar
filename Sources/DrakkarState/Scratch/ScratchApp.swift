@@ -5,7 +5,7 @@ import DrakkarServices
 import Foundation
 
 @MainActor
-protocol ScratchApp: AnyObject {
+protocol ScratchApp: MachineAgents {
     var settings: Settings { get }
     var settingsApp: any ProjectSettingsApp { get }
     var machines: MachineStore { get }
@@ -13,7 +13,7 @@ protocol ScratchApp: AnyObject {
     var scratchNotices: any ScratchNotices { get }
     var scratchAgentRuns: any ScratchAgentRuns { get }
     var scratchServerAgents: any ScratchServerAgents { get }
-    func scratchAgentChoices(onServer: Bool) -> [AgentKind]
+    func agentChoices(for ability: AgentAbility, onServerNamed name: String) -> [AgentKind]
     func scheduleSave()
     func visibilityChanged()
 }
@@ -23,7 +23,6 @@ extension AppStore: ScratchApp {
     var scratchNotices: any ScratchNotices { appNotices }
     var scratchAgentRuns: any ScratchAgentRuns { agentRuns }
     var scratchServerAgents: any ScratchServerAgents { serverAgents }
-    func scratchAgentChoices(onServer: Bool) -> [AgentKind] { agentPrograms.choices(for: .scratch, onServer: onServer) }
 }
 
 @MainActor

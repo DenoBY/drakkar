@@ -18,9 +18,16 @@ package struct CodexSetup: AgentSetupParts {
     package let agentProxy: HostAgentProxy
     package let processes: any ProcessRunner
     private let language: String?
+    private let commandCheck: CodexCommandChecking
 
-    package init(folders: AgentSetupFolders, platform: any HostPlatform, hostEnvironment: [String: String]) {
+    package init(
+        folders: AgentSetupFolders,
+        platform: any HostPlatform,
+        hostEnvironment: [String: String],
+        commandCheck: @escaping CodexCommandChecking
+    ) {
         self.folders = folders
+        self.commandCheck = commandCheck
         let proxy = HostAgentProxy(secrets: folders.secrets, hostEnvironment: hostEnvironment)
         agentProxy = proxy
         let installer = AgentInstaller(
@@ -90,14 +97,12 @@ package struct CodexSetup: AgentSetupParts {
         return CodexHeadlessRunner(
             runner: processes,
             proxy: { proxy.kept() },
-            commandCheck: { _ in Self.refusingCheck },
+            commandCheck: commandCheck,
             locate: { _ in installer.current().map(AgentLocation.found) ?? .notFound(configuredPath: nil) },
-            searchesPath: false
+            searchesPath: false,
+            sandboxMayBeForbidden: true
         )
     }
-
-    /// A server runs no automations of Codex, whose commands the check is for: were one run, none would pass.
-    private static let refusingCheck = ["/bin/false"]
 
     package func liesByWorkspaceID(session: String, workspace id: UUID) -> Bool { false }
 

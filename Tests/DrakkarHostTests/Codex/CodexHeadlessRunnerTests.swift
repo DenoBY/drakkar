@@ -12,6 +12,7 @@ struct CodexHeadlessRunnerTests {
     /// - FAKE_CODEX_RECORD=<folder> keeps `args` (one a line), `stdin`, `env`, `cwd` and `server`, the script of the
     ///   first server;
     /// - FAKE_CODEX_DISTRUSTS=1 trusts no hook, whatever hash it gets;
+    /// - FAKE_CODEX_NO_SANDBOX=1 starts no sandbox;
     /// - FAKE_CODEX_OFFLINE=1 waits for the network until it is stopped.
     private static let fakeCodexScript = #"""
         #!/bin/sh
@@ -30,6 +31,12 @@ struct CodexHeadlessRunnerTests {
             done
             exit 0
         done
+        if [ "$1" = sandbox ]; then
+            printf '%s\n' "$@" >"$FAKE_CODEX_RECORD/sandbox"
+            printf '%s' "$CODEX_HOME" >"$FAKE_CODEX_RECORD/sandbox-home"
+            [ -z "${FAKE_CODEX_NO_SANDBOX:-}" ] || { echo "bwrap: No permissions to create a new namespace" >&2; exit 1; }
+            exit 0
+        fi
         [ "$1" = --version ] && { echo "codex-cli ${FAKE_CODEX_VERSION-0.180.0}"; exit 0; }
         [ -z "${FAKE_CODEX_RECORD:-}" ] || /usr/bin/env >"$FAKE_CODEX_RECORD/env"
         PATH=/usr/bin:/bin
@@ -69,13 +76,16 @@ struct CodexHeadlessRunnerTests {
             self.proxy = proxy
         }
 
-        var runner: CodexHeadlessRunner {
+        var runner: CodexHeadlessRunner { runner() }
+
+        func runner(sandboxMayBeForbidden: Bool = false) -> CodexHeadlessRunner {
             CodexHeadlessRunner(
                 runner: TestProcesses(),
                 proxy: { [proxy] in proxy },
                 commandCheck: { ["/Drakkar app", "check"] + $0 },
                 locate: { [program] _ in .found(program) },
-                searchesPath: false
+                searchesPath: false,
+                sandboxMayBeForbidden: sandboxMayBeForbidden
             )
         }
 
@@ -294,6 +304,30 @@ struct CodexHeadlessRunnerTests {
         }
         #expect(refusal?.description.contains("check of commands") == true)
         #expect(!FileManager.default.fileExists(atPath: fixture.record.appending(path: "args").path()))
+    }
+
+    @Test(
+        "Where the machine forbids Codex its sandbox, neither a run nor a question starts, and the words say what to do"
+    )
+    func forbiddenSandbox() async throws {
+        let fixture = try Fixture()
+        let runner = fixture.runner(sandboxMayBeForbidden: true)
+        let forbidden = ["FAKE_CODEX_NO_SANDBOX": "1"]
+        for stream in [
+            runner.runHeadless(fixture.automation(tools: [.shell], adding: forbidden)),
+            runner.ask(fixture.question(adding: forbidden)),
+        ] {
+            let refusal = await #expect(throws: AgentHeadlessRefusal.self) { try await Self.events(stream) }
+            #expect(refusal?.cause == .noSandbox)
+            #expect(refusal?.description.contains("Settings › Machines") == true)
+            #expect(refusal?.description.hasSuffix("bwrap: No permissions to create a new namespace") == true)
+        }
+        #expect(!FileManager.default.fileExists(atPath: fixture.record.appending(path: "args").path()))
+        _ = try await Self.events(runner.runHeadless(fixture.automation(tools: [.shell])))
+        let (tried, ran) = (try fixture.recorded("sandbox"), try fixture.recorded("args"))
+        let frame = try #require(ran.split(separator: "\n").first { $0.hasPrefix("permissions=") })
+        #expect(tried.contains(frame) && tried.hasSuffix("--permission-profile\ndrakkar\n--\ntrue\n"), "\(tried)")
+        #expect(try fixture.recorded("sandbox-home").hasPrefix(PathKey.real(fixture.temp.url) + "/run/agent/"))
     }
 
     @Test("Commands read the automation, its project, Codex and the user's programs, and nothing else")

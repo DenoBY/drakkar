@@ -45,7 +45,8 @@ struct CodexSetupTests {
                     machine: "m1"
                 ),
                 platform: RecordingPlatform(),
-                hostEnvironment: ["HTTPS_PROXY": "http://host:2"]
+                hostEnvironment: ["HTTPS_PROXY": "http://host:2"],
+                commandCheck: { ["/drakkar-host", "command-check"] + $0 }
             )
             let program = root.appending(path: "codex/versions/0.180.0/linux-arm64/bin/codex")
             try ProcessStarts.writeProgram(CodexSetupTests.program, to: program)

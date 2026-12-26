@@ -174,6 +174,7 @@ struct AutomationTools {
                 "\(shown.slug) can't be read: \(shown.brokenReason ?? "its settings are broken"). Ask the user."
             )
         }
+        let choosesAgent = shown == nil || arguments["agent"] != nil
         let automation = try AutomationToolAnswers.settings(
             from: arguments,
             replacing: shown?.asked?.automation ?? shown?.automation,
@@ -186,7 +187,8 @@ struct AutomationTools {
             for: AutomationSaveTarget(
                 machine: facts?.savedOn ?? machine,
                 // swiftlint:disable:next default_agent_fallback - a call without the window's facts comes from a server
-                newAgent: facts?.newAgent ?? .impliedAgent
+                newAgent: facts?.newAgent ?? .impliedAgent,
+                startable: choosesAgent ? await (try? engine())?.adapters.startable(for: .automations) : nil
             )
         )
         try await checkReach(of: automation, given: arguments)

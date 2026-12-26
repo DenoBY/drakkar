@@ -16,7 +16,7 @@ enum ProgramReads {
     static func paths(environment: [String: String]) -> [String] {
         let home = PathKey.real(environment["HOME"] ?? PathKey.plain(FileManager.default.homeDirectoryForCurrentUser))
         let found =
-            programs(environment["PATH"] ?? "", home: home) + gitSettings(environment, home: home) + developerTools
+            programs(environment["PATH"] ?? "", home: home) + gitSettings(environment, home: home) + ofSystem
         var seen: Set<String> = []
         return found.filter { FileManager.default.fileExists(atPath: $0) && seen.insert($0).inserted }
     }
@@ -85,13 +85,15 @@ enum ProgramReads {
     #if canImport(Darwin)
         /// `/usr/bin/git` and `/usr/bin/python3` find the real ones through `xcrun`, whose cache must stay read only: the
         /// user's own programs outside the sandbox go by it.
-        private static var developerTools: [String] {
+        private static var ofSystem: [String] {
             let chosen = PathKey.real("/var/db/xcode_select_link")
             let app = chosen.firstRange(of: ".app/").map { String(chosen[..<$0.lowerBound]) + ".app" }
             let cache = PathText.appending("xcrun_db", to: PathKey.real(FileManager.default.temporaryDirectory))
             return [app ?? chosen, "/Library/Developer", cache]
         }
     #else
-        private static let developerTools: [String] = []
+        /// Its real file lies outside `/etc` where systemd-resolved runs, as on Ubuntu: without it a name resolves to
+        /// nothing.
+        private static var ofSystem: [String] { [PathKey.real("/etc/resolv.conf")] }
     #endif
 }

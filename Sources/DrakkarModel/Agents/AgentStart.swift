@@ -28,6 +28,13 @@ package enum AgentStart: Codable, Hashable, Sendable {
         }
     }
 
+    package var earlierSession: String? {
+        switch self {
+        case .new, .request: nil
+        case .resume(let id), .fork(let id, _): id
+        }
+    }
+
     package var prompt: String? {
         if case .request(_, let prompt) = self { return prompt }
         return nil

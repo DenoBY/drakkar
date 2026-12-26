@@ -20,6 +20,7 @@ enum ServerCodexScenario {
             "Sources/DrakkarHost/Agents/Setup/",
             "Sources/DrakkarHost/Codex/Setup/",
             "Sources/DrakkarHost/Codex/AgentFiles/",
+            "Sources/DrakkarHost/Codex/Headless/",
             "Sources/DrakkarHostLinux/Codex/",
             "Sources/DrakkarModel/Agents/AgentServerSetup.swift",
             "Sources/DrakkarState/MachineScreens/AgentSignInModel.swift",
@@ -33,7 +34,8 @@ enum ServerCodexScenario {
             "Codex and Claude on a Docker server: Requirements offers both, each has its sign-in; OpenAI refuses the "
             + "server and Try again gets a code, which signs in by itself once entered; the server's page has a line for "
             + "each, and an expired Codex sign-in leaves the server online; a tab of Codex there asks about the folder, "
-            + "tells its status, and goes on after the link was lost",
+            + "tells its status, and goes on after the link was lost; an automation of Codex there asks in the Inbox, "
+            + "goes on in a terminal and by an answer; Ask and Scratch offer Codex there",
         launches: 2,
         needsServer: true,
         serverRunsAgents: true,
@@ -221,7 +223,110 @@ enum ServerCodexScenario {
             try CodexTabScenario.requireStatus(.done, of: codex, s: s)
         }
         await s.shot("tab", of: window)
+        let client = try s.found(store.machines.link(of: server.name)?.client, "the client of \(server.name)")
+        let run = InboxRun(s: s, window: window, project: project, repo: repo, morningID: UUID(), chatsID: UUID())
+        try await automate(run, on: server, client: client)
+        try await askAndScratch(on: server, window: window, project: project, s: s)
         try await expire(on: server, codex: codex, window: window, s: s)
+    }
+
+    // MARK: - Without a tab
+
+    private static func automate(_ run: InboxRun, on server: ScenarioServer, client: HostClient) async throws {
+        let s = run.s
+        let automations = s.app.store.automations
+        let id = UUID()
+        let slug = try await s.prepare("An automation of Codex on \(server.name) that may run git log alone") {
+            var automation = Automation(id: id, name: "Importer watch", schedule: .manual)
+            automation.agent = .codex
+            automation.tools = ["bash(git log)"]
+            automation.showInInbox = .always
+            _ = try await HostAutomations(client: client).create(automation, prompt: "Watch.")
+            await automations.refresh()
+            return try s.found(automations.entries.first { $0.automation?.id == id }?.slug, "its row")
+        }
+        let item = try await CodexAutomationsScenario.runs(run, slug: slug)
+        try await s.step("Click Continue in terminal: Codex goes on there with its session", within: .seconds(60)) {
+            try s.user.press(try run.iconButton("Continue in terminal"))
+        } expect: {
+            let pane = try s.found(run.panes.pane(ofItem: item.id), "the item's pane")
+            try ScenarioCheckFailure.requireEqual(pane.kind, .codex, "the pane's agent")
+            try s.check(pane.serverSession != nil, "its session on \(server.name)", got: "none")
+            let session = try s.found(run.inbox.item(item.id)?.sessionID, "the run's session")
+            try requireScreen(session, of: pane, s: s)
+        }
+        await s.shot("inbox-terminal", of: run.window)
+        try await s.step("Look at its server's options on \(server.name): the run's frame") {
+        } expect: {
+            try await requireNewestTabOptions(["permissions={drakkar={", "network={enabled=false}"], on: server, s: s)
+        }
+        try await s.step("The session ends: the card is back", within: .seconds(30)) {
+            run.panes.end(ofItem: item.id)
+        } expect: {
+            _ = try run.pressable("Restart")
+        }
+        try await CodexAutomationsScenario.answer(run, item: item)
+        try await s.step("Press ⌘8: back to the tabs") {
+            try s.user.press("8", .command, in: run.window)
+        } expect: {
+            try s.check(!run.project.viewState.isInboxOpen, "the Inbox closed", got: "open")
+        }
+    }
+
+    private static func askAndScratch(
+        on server: ScenarioServer,
+        window: NSWindow,
+        project: ProjectStore,
+        s: ScenarioContext
+    ) async throws {
+        let store = s.app.store
+        try await s.step("Look at whom Ask offers for the copy on \(server.name)") {
+        } expect: {
+            let place = try s.found(project.places.stores.first, "the store of the place")
+            try ScenarioCheckFailure.requireEqual(place.askChoices, [.claude, .codex], "its agents")
+        }
+        try await s.step("Press ⌘J", within: .seconds(60)) {
+            try s.user.press("j", .command, in: window)
+        } expect: {
+            _ = try s.found(store.scratch.activeTab?.pane, "the Scratch agent")
+        }
+        let scratch = try s.found(
+            NSApp.windows.first { $0.isVisible && $0.windowController is ScratchWindowController },
+            "the Scratch window"
+        )
+        try await s.step("Press ⌘T: + offers Codex on \(server.name) too") {
+            try s.user.press("t", .command, in: scratch)
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(
+                s.ui.menuItems(in: scratch).map { $0.accessibilityLabel() ?? "" },
+                ["Claude", "Codex", "Shell", "Claude", "Codex", "Shell"],
+                "the agents of this Mac and of \(server.name)"
+            )
+        }
+        await s.shot("scratch-menu", of: scratch)
+        try await s.step("Click Codex under \(server.name.uppercased()): it starts in Manual", within: .seconds(60)) {
+            try s.user.press(try s.found(s.ui.menuItems(in: scratch).dropLast().last, "Codex on \(server.name)"))
+        } expect: {
+            let pane = try s.found(store.scratch.activeTab?.pane, "the tab's agent")
+            try ScenarioCheckFailure.requireEqual(pane.kind, .codex, "the tab's agent")
+            try s.check(pane.serverSession != nil, "its session on \(server.name)", got: "none")
+            try await requireNewestTabOptions(
+                [#"sandbox_mode="read-only""#, #"approval_policy="on-request""#],
+                on: server,
+                s: s
+            )
+        }
+        await s.shot("scratch", of: scratch)
+        try await s.prepare("The Scratch window closes") { scratch.close() }
+    }
+
+    private static func requireNewestTabOptions(_ words: [String], on server: ScenarioServer, s: ScenarioContext)
+        async throws
+    {
+        let options = try await server.run(
+            "cat \"$(ls -t ~/.drakkar-host/machines/*/support/codex/tabs/*.options | head -1)\""
+        )
+        for word in words { try s.check(options.contains(word), word, got: options) }
     }
 
     private static func loseLink(

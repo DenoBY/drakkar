@@ -55,25 +55,24 @@ package struct CodexHostAdapter: HostAgentAdapter {
     ///   - host: The host's folders.
     ///   - platform: The machine.
     ///   - hostEnvironment: The host's own environment, for its proxy when the client gave none, and its language.
-    ///   - sockets: Where the tabs' servers listen, the same for every daemon: a new one goes on with the tabs there.
-    ///   - dialer: Connects to the tabs' servers.
+    ///   - parts: What only the host's program knows.
     /// - Returns: The agent, with its setup.
     package static func onServer(
         in host: ServerHostFolders,
         platform: any HostPlatform,
         hostEnvironment: [String: String],
-        sockets: CodexSockets,
-        dialer: any CodexServerDialing
+        parts: CodexServerParts
     ) -> ServerAgent {
         let setup = CodexSetup(
             folders: AgentSetupFolders(AgentKind.codex.hostFolder, in: host),
             platform: platform,
-            hostEnvironment: hostEnvironment
+            hostEnvironment: hostEnvironment,
+            commandCheck: parts.commandCheck
         )
         let adapter = CodexHostAdapter(
             setup: setup,
-            sockets: sockets,
-            dialer: dialer,
+            sockets: parts.sockets,
+            dialer: parts.dialer,
             log: platform.log
         )
         return ServerAgent(adapter: adapter, setup: setup)
@@ -132,13 +131,30 @@ package struct CodexHostAdapter: HostAgentAdapter {
         }
     }
 
-    package func writeAutomationSessionFiles(
-        servers: [AgentMCPServer],
-        automation: URL,
-        model: String?,
-        into folder: URL
-    ) throws(AgentHeadlessRefusal) -> (folder: String, files: AgentOwnValue) {
-        throw AgentHeadlessRefusal(cause: .filesNotWritten, description: "Codex runs no automations on servers yet")
+    private var sessionFiles: CodexSessionFiles {
+        CodexSessionFiles(codex: { [program] _ in await program() }, processes: processes)
+    }
+
+    package nonisolated(nonsending) func writeAutomationSessionFiles(_ session: AgentSessionRequest)
+        async throws(AgentHeadlessRefusal) -> AgentOwnValue
+    {
+        AgentOwnValue(try await sessionFiles.write(session))
+    }
+
+    package nonisolated(nonsending) func files(
+        _ files: AgentOwnValue,
+        goingOnWith session: String,
+        in folder: String,
+        besides folders: [String]
+    ) async -> AgentOwnValue {
+        guard var own = files.read(as: CodexLaunchFiles.self), let program = await program() else { return files }
+        own.question = await sessionFiles.question(
+            session,
+            about: URL(filePath: folder, directoryHint: .isDirectory),
+            besides: folders.map { URL(filePath: $0, directoryHint: .isDirectory) },
+            program: program.executable
+        )
+        return AgentOwnValue(own)
     }
 
     package func writeServerFiles(
@@ -162,6 +178,23 @@ package struct CodexHostAdapter: HostAgentAdapter {
         return (
             AgentLaunchFiles(hookURL: hookURL, token: token, files: AgentOwnValue(files), allowCleanStart: true), []
         )
+    }
+}
+
+package struct CodexServerParts: Sendable {
+    /// Where the tabs' servers listen, the same for every daemon: a new one goes on with the tabs there.
+    let sockets: CodexSockets
+    let dialer: any CodexServerDialing
+    let commandCheck: CodexCommandChecking
+
+    package init(
+        sockets: CodexSockets,
+        dialer: any CodexServerDialing,
+        commandCheck: @escaping CodexCommandChecking
+    ) {
+        self.sockets = sockets
+        self.dialer = dialer
+        self.commandCheck = commandCheck
     }
 }
 

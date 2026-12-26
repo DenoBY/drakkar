@@ -60,7 +60,6 @@ package struct CodexAgent: AgentDefinition {
     package var minimumVersion: AgentVersion? { AgentVersion("0.180.0") }
     package var updateCommand: String { "codex update" }
     package var abilities: Set<AgentAbility> { [.ask, .scratch, .inbox, .automations, .flows, .servers] }
-    package var serverAbilities: Set<AgentAbility> { [.servers, .flows] }
     package var instructionFiles: String { "AGENTS.md and skills" }
     package var profile: AgentProfile { Self.profile }
     package var flowDialect: (any FlowDialect)? { CodexFlowDialect() }
@@ -118,23 +117,25 @@ package struct CodexAgent: AgentDefinition {
     /// Codex refuses permissions on the command line of a resumed session, so they go to the server.
     package func command(for request: AgentCommandRequest) throws(AgentLaunchError) -> AgentCommand {
         guard let files = request.files.read(as: CodexLaunchFiles.self) else { throw .filesMissing }
-        let server: [String]
-        var environment: [String: String] = [:]
+        var continued: CodexContinuation?
+        var server: [String] = []
         switch request.profile {
-        case .regular: (server, environment) = (files.question?.options ?? [], files.question?.environment ?? [:])
+        case .regular: continued = files.question
         case .clean(let mode): server = CodexPermissionMode(mode).serverOptions
         case .automationSession(_, let own, _):
-            guard let files = own.read(as: CodexContinuation.self) else { throw .filesMissing }
-            (server, environment) = (files.options, files.environment)
+            guard let session = own.read(as: CodexContinuation.self) else { throw .filesMissing }
+            continued = session
         }
+        if let continued { server = continued.options }
         let prompt = request.session.prompt.map { ["--", $0] } ?? []
         let socket = files.sockets.path(forPane: request.agentID)
         let flow = request.profile == .regular ? request.flowFolders.first.map(PathKey.plain) : nil
         return AgentCommand(
             starter: files.tab.path(percentEncoded: false),
+            program: continued?.program,
             arguments: [socket, flow ?? "", Self.skills(for: request, flow: flow) ?? ""] + server + ["--"]
                 + Self.words(of: request.session) + prompt,
-            environment: environment.merging([
+            environment: (continued?.environment ?? [:]).merging([
                 DrakkarEnvironment.agentID: request.agentID,
                 DrakkarEnvironment.token: request.token,
                 DrakkarEnvironment.hookURL: request.hookURL,
