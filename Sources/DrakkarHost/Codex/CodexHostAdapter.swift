@@ -31,7 +31,12 @@ package struct CodexHostAdapter: HostAgentAdapter {
     package func copyProbe(on platform: any HostPlatform) -> any AgentCopyProbe { NoCodexCopies() }
 
     package func sessions(on machine: AgentSessionsMachine) -> AgentSessions {
-        AgentSessions(store: CodexSessions(folders: folders), projects: { _ in [] }, mover: NoCodexSessionsToMove())
+        let projects = CodexProjects(home: folders)
+        return AgentSessions(
+            store: CodexSessions(folders: folders),
+            folders: { await projects.folders() },
+            mover: NoCodexSessionsToMove()
+        )
     }
 
     package func liveSource(over sessions: AgentSessions) -> AsyncStream<AgentLiveNews>? { nil }

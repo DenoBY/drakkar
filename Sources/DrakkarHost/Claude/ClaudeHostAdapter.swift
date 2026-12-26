@@ -72,7 +72,7 @@ package struct ClaudeHostAdapter: HostAgentAdapter {
         let projects = ClaudeProjects(home: folders)
         return AgentSessions(
             store: store,
-            projects: { await projects.projects(worktreesRoot: $0) },
+            folders: { await projects.folders() },
             mover: SessionMover(
                 home: folders,
                 folders: machine.moves,

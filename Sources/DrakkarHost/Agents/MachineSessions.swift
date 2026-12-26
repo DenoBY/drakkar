@@ -20,21 +20,22 @@ struct MachineSessions: SessionStore {
         agents.first { $0.kind == agent }?.sessions.store
     }
 
+    /// The folders to open as projects that the agents worked in, newest first.
+    @concurrent
     func projects(worktreesRoot: URL?) async -> [AgentProject] {
-        var byFolder: [String: AgentProject] = [:]
-        for agent in agents {
-            for project in await agent.sessions.projects(worktreesRoot) {
-                byFolder[
-                    PathKey.normalized(project.folder),
-                    default: AgentProject(
-                        folder: project.folder,
-                        sessions: 0,
-                        lastActivity: project.lastActivity
-                    )
-                ].add(project)
-            }
-        }
-        return byFolder.values.sorted { $0.lastActivity > $1.lastActivity }
+        await folders().merged().toOpen(worktreesRoot: worktreesRoot)
+    }
+
+    /// The agents with sessions in `folders` or deeper.
+    @concurrent
+    func agents(in folders: [URL]) async -> [AgentKind] {
+        await self.folders().agents(in: folders)
+    }
+
+    private func folders() async -> [AgentProject] {
+        var told: [AgentProject] = []
+        for agent in agents { told += await agent.sessions.folders() }
+        return told
     }
 
     func sessions(in scope: SessionScope) async -> [SessionSummary] {
@@ -133,12 +134,5 @@ struct MachineSessions: SessionStore {
             }
             continuation.onTermination = { _ in reading.cancel() }
         }
-    }
-}
-
-extension AgentProject {
-    fileprivate mutating func add(_ other: AgentProject) {
-        sessions += other.sessions
-        lastActivity = max(lastActivity, other.lastActivity)
     }
 }

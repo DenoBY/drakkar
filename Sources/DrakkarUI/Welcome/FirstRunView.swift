@@ -22,20 +22,29 @@ enum ShortAge {
     }
 }
 
-/// The first run: the mark, Open folder, folders the agent worked in and a warning without its program.
+/// The first run: the mark, Open folder and the folders the agents worked in; without an agent, installing one first.
 package final class FirstRunView: FlippedView {
     var onOpenFolder: (() -> Void)?
     /// Open folder on a server: the picker of the server named first; `nil` keeps Open folder on this Mac alone.
     var onOpenOnServer: ((String?) -> RemoteFolderModel?)?
     /// The servers Open folder offers besides this Mac.
     var machines: MachinesModel?
-    var onChooseAgent: (() -> Void)?
+    /// Asks where the program of an agent is.
+    var onChooseAgent: ((AgentKind) -> Void)?
     private let welcome: WelcomeStore
     private let scroll = ChromeScrollView()
     private let content = FlippedView()
     private let mark = MarkView()
-    private let warning = AgentWarning()
     private let openButton = WelcomeOpenButton(title: "Open folder…", shortcut: nil)
+    /// Open folder while the first step is another.
+    private let laterOpenButton = ChromeButton("Open folder…", icon: .folder, style: .secondary)
+    private let installHeading = TextLabel(
+        "Install an agent to start",
+        style: DesignTokens.Text.heading,
+        color: Theme.Color.textPrimary
+    )
+    private let installNote = TextLabel("", style: DesignTokens.Text.body, color: Theme.Color.textMuted)
+    private var installRows: [InstallRow] = []
     private let heading = TextLabel(
         "",
         style: DesignTokens.Text.heading,
@@ -58,8 +67,9 @@ package final class FirstRunView: FlippedView {
         scroll.documentView = content
         addSubview(scroll)
         openButton.onPress = { [weak self] in self?.openFolder() }
-        warning.onChoose = { [weak self] in self?.onChooseAgent?() }
-        [mark, warning, openButton, heading, headingNote, nothingFound].forEach(content.addSubview)
+        laterOpenButton.onPress = { [weak self] in self?.openFolder() }
+        [mark, installHeading, installNote, openButton, laterOpenButton, heading, headingNote, nothingFound]
+            .forEach(content.addSubview)
         loop = ObservationLoop { [weak self] in self?.render() }
     }
 
@@ -83,52 +93,69 @@ package final class FirstRunView: FlippedView {
                 MachineSheets.present(picker, over: window)
             }
         )
+        let button = shownOpenButton
         PopupMenu(entries, width: WelcomeMetrics.menuWidth).show(
             in: window,
-            anchor: openButton.convert(openButton.bounds, to: nil),
+            anchor: button.convert(button.bounds, to: nil),
             placement: .belowTrailing,
             onClose: nil
         )
     }
 
-    private func nameAgent() {
-        let product = welcome.agent.productName
-        heading.stringValue = "Found in \(product)"
-        nothingFound.stringValue = "No \(product) projects found yet."
-        let note = NSMutableAttributedString(
-            string: "From ",
-            attributes: [.font: DesignTokens.Text.small.nsFont, .foregroundColor: Theme.Color.textMuted.nsColor]
-        )
-        note.append(
-            NSAttributedString(
-                string: welcome.sessionsFolder,
-                attributes: [
-                    .font: DesignTokens.Text.monoSmall.nsFont, .foregroundColor: Theme.Color.textMuted.nsColor,
-                ]
+    private var shownOpenButton: NSView { openButton.isHidden ? laterOpenButton : openButton }
+
+    /// Heads the folders: of one agent with where it keeps its sessions, of several with their names.
+    private func nameFound(of agents: [AgentKind]) {
+        let names = agents.map(\.productName)
+        guard agents.count == 1, let name = names.first else {
+            heading.stringValue = "Found in your sessions"
+            headingNote.attributedStringValue = Self.note([("\(names.sentenceList) — open one to start", false)])
+            nothingFound.stringValue = "No projects found in your sessions yet."
+            return
+        }
+        heading.stringValue = "Found in \(name)"
+        nothingFound.stringValue = "No \(name) projects found yet."
+        let folder = agents[0].definition?.profile.program?.sessionsFolder ?? ""
+        headingNote.attributedStringValue = Self.note([
+            ("From ", false), (folder, true), (" — open one to start", false),
+        ])
+    }
+
+    private static func note(_ parts: [(text: String, isMono: Bool)]) -> NSAttributedString {
+        let note = NSMutableAttributedString()
+        for part in parts {
+            let style = part.isMono ? DesignTokens.Text.monoSmall : DesignTokens.Text.small
+            note.append(
+                NSAttributedString(
+                    string: part.text,
+                    attributes: [.font: style.nsFont, .foregroundColor: Theme.Color.textMuted.nsColor]
+                )
             )
-        )
-        note.append(
-            NSAttributedString(
-                string: " — open one to start",
-                attributes: [.font: DesignTokens.Text.small.nsFont, .foregroundColor: Theme.Color.textMuted.nsColor]
-            )
-        )
-        headingNote.attributedStringValue = note
+        }
+        return note
     }
 
     private func render() {
-        openButton.showsChevron = onOpenOnServer != nil && machines?.hasServers == true
-        warning.isHidden = !welcome.agentMissing
-        warning.show(welcome.agent, chosenIsWrong: welcome.chosenAgentIsWrong)
-        nameAgent()
+        let agents = welcome.firstRunAgents
+        let missing = agents == .missing
+        let showsChevron = onOpenOnServer != nil && machines?.hasServers == true
+        openButton.showsChevron = showsChevron
+        laterOpenButton.trailingIcon = showsChevron ? .chevronDown : nil
+        openButton.isHidden = missing
+        laterOpenButton.isHidden = !missing
+        installHeading.isHidden = !missing
+        installNote.isHidden = !missing
+        showInstall(missing ? AgentKind.offered : [])
+        var installed: [AgentKind] = []
+        if case .installed(let kinds) = agents { installed = kinds }
+        nameFound(of: installed)
         let found = welcome.firstRunFound
         rows.forEach { $0.removeFromSuperview() }
         rows = found.map { project in
             let row = FoundRow(
-                name: project.folder.lastPathComponent,
+                project,
                 path: welcome.displayPath(of: project.folder),
-                sessions: project.sessions,
-                when: ShortAge.text(since: project.lastActivity)
+                namesAgents: installed.count > 1
             )
             row.onClick = { [weak self] _ in self?.open(project.folder) }
             row.onOpen = { [weak self] in self?.open(project.folder) }
@@ -137,8 +164,20 @@ package final class FirstRunView: FlippedView {
         }
         heading.isHidden = found.isEmpty
         headingNote.isHidden = found.isEmpty
-        nothingFound.isHidden = !found.isEmpty || !welcome.hasScanned
+        nothingFound.isHidden = !found.isEmpty || !welcome.hasScanned || installed.isEmpty
         needsLayout = true
+    }
+
+    private func showInstall(_ agents: [AgentKind]) {
+        let names = agents.map(\.productName).sentenceList
+        installNote.stringValue = "Drakkar runs \(names)." + (agents.count > 1 ? " One is enough." : "")
+        installRows.forEach { $0.removeFromSuperview() }
+        installRows = agents.map { kind in
+            let row = InstallRow(kind, wrongPath: welcome.wrongPath(of: kind))
+            row.onChoose = { [weak self] in self?.onChooseAgent?(kind) }
+            content.addSubview(row)
+            return row
+        }
     }
 
     private func open(_ folder: URL) {
@@ -160,20 +199,29 @@ package final class FirstRunView: FlippedView {
             height: Dims.firstRunMark.height
         )
         y += Dims.firstRunMark.height
-        if !warning.isHidden {
-            y += Dims.warningGap
-            let warningWidth = min(inner, warning.width)
-            warning.frame = NSRect(
-                x: left + (inner - warningWidth) / 2,
-                y: y,
-                width: warningWidth,
-                height: Dims.warningHeight
-            )
-            y += Dims.warningHeight
+        if !installRows.isEmpty {
+            y += Dims.installGap
+            for (label, style) in [(installHeading, DesignTokens.Text.heading), (installNote, DesignTokens.Text.body)] {
+                let labelWidth = min(inner, label.fittingWidth)
+                content.place(
+                    label,
+                    x: left + (inner - labelWidth) / 2,
+                    top: y,
+                    height: style.lineHeight,
+                    width: labelWidth
+                )
+                y += style.lineHeight + Dims.installNoteGap
+            }
+            y += Dims.installListGap
+            for row in installRows {
+                row.frame = NSRect(x: left, y: y, width: inner, height: Dims.foundRowHeight)
+                y += Dims.foundRowHeight
+            }
         }
         y += Dims.buttonGap
-        let buttonWidth = openButton.intrinsicContentSize.width
-        openButton.frame = NSRect(
+        let button = shownOpenButton
+        let buttonWidth = button.intrinsicContentSize.width
+        button.frame = NSRect(
             x: left + (inner - buttonWidth) / 2,
             y: y,
             width: buttonWidth,
@@ -214,29 +262,36 @@ package final class FirstRunView: FlippedView {
     }
 }
 
-/// `Claude not found in your PATH · How to install · Choose…` over the Open folder button; after
-/// Choose… picked something that is not a program, `Claude not found at the path you chose`.
-private final class AgentWarning: Surface {
+/// An agent to install: its mark, name and maker, then How to install and Choose… for one that is there already.
+private final class InstallRow: Surface {
     var onChoose: (() -> Void)?
-    private let dot = StatusDotView(.waiting, diameter: Metrics.dotMedium)
-    private let message = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textPrimary)
-    private var agent: AgentKind?
+    private let mark: TextLabel
+    private let name: TextLabel
+    private let note: TextLabel
     private let install = ChromeButton("How to install", style: .link)
     private let choose = ChromeButton("Choose…", style: .link)
 
-    init() {
-        super.init(
-            background: Theme.Color.promptFill,
-            border: Theme.Color.promptBorder,
-            cornerRadius: DesignTokens.Radius.sm
+    /// `wrongPath` is the path the user chose, where no program is.
+    init(_ kind: AgentKind, wrongPath: String?) {
+        mark = TextLabel(mark: kind, font: DesignTokens.Text.heading.nsFont)
+        name = TextLabel(kind.productName, style: DesignTokens.Text.bodyStrong, color: Theme.Color.textPrimary)
+        note = TextLabel(
+            wrongPath == nil ? kind.definition.map { "by \($0.maker)" } ?? "" : "not found at the path you chose",
+            style: DesignTokens.Text.small,
+            color: wrongPath == nil ? Theme.Color.textMuted : Theme.Color.statusError
         )
-        install.textFont = DesignTokens.Text.small.nsFont
-        choose.textFont = DesignTokens.Text.small.nsFont
-        install.onPress = { [weak self] in
-            if let guide = self?.agent?.installGuide { NSWorkspace.shared.open(guide) }
+        super.init()
+        dividers = [.top]
+        dividerColor = Theme.Color.surfaceTitlebar
+        note.toolTip = wrongPath
+        install.isHidden = kind.installGuide == nil
+        install.onPress = {
+            if let guide = kind.installGuide { NSWorkspace.shared.open(guide) }
         }
+        choose.toolTip = "Already installed? Show where it is"
         choose.onPress = { [weak self] in self?.onChoose?() }
-        [dot, message, install, choose].forEach(addSubview)
+        for link in [install, choose] { link.textFont = DesignTokens.Text.small.nsFont }
+        [mark, name, note, install, choose].forEach(addSubview)
     }
 
     @available(*, unavailable)
@@ -244,72 +299,59 @@ private final class AgentWarning: Surface {
         fatalError("init(coder:) is not supported")
     }
 
-    /// Says where the program of `agent` was not found: on `PATH`, or at the path the user chose.
-    func show(_ agent: AgentKind, chosenIsWrong: Bool) {
-        self.agent = agent
-        let text = NSMutableAttributedString(
-            string: agent.displayName,
-            attributes: [
-                .font: DesignTokens.Text.monoLabel.nsFont,
-                .foregroundColor: Theme.Color.textPrimary.nsColor,
-            ]
-        )
-        text.append(
-            NSAttributedString(
-                string: chosenIsWrong ? " not found at the path you chose" : " not found in your PATH",
-                attributes: [.font: DesignTokens.Text.small.nsFont, .foregroundColor: Theme.Color.textPrimary.nsColor]
-            )
-        )
-        guard message.attributedStringValue != text else { return }
-        message.attributedStringValue = text
-        needsLayout = true
-    }
-
-    var width: CGFloat {
-        let gap = WelcomeMetrics.warningGap2
-        return WelcomeMetrics.warningPadding * 2 + Metrics.dotMedium + gap + message.fittingWidth + gap
-            + WelcomeMetrics.warningSpacer + gap + install.intrinsicContentSize.width + gap
-            + choose.intrinsicContentSize.width
-    }
-
     override func layout() {
         super.layout()
-        let gap = WelcomeMetrics.warningGap2
-        var x = WelcomeMetrics.warningPadding
-        let side = Metrics.dotMedium
-        dot.frame = NSRect(x: x, y: (bounds.height - side) / 2, width: side, height: side)
-        x += side + gap
-        let messageWidth = message.fittingWidth
-        place(message, x: x, height: bounds.height, width: messageWidth)
-        x += messageWidth + gap + WelcomeMetrics.warningSpacer + gap
-        for button in [install, choose] {
-            let width = button.intrinsicContentSize.width
-            button.frame = NSRect(x: x, y: 0, width: width, height: bounds.height)
+        let gap = DesignTokens.Space.s12
+        var right = bounds.width - WelcomeMetrics.rowPadding
+        for link in [choose, install] where !link.isHidden {
+            let width = link.intrinsicContentSize.width
+            link.frame = NSRect(x: right - width, y: 0, width: width, height: bounds.height)
+            right -= width + DesignTokens.Space.s16
+        }
+        var x = WelcomeMetrics.rowPadding
+        for label in [mark, name] {
+            let width = label.fittingWidth
+            place(label, x: x, height: bounds.height, width: width)
             x += width + gap
         }
+        place(note, x: x, height: bounds.height, width: max(0, min(note.fittingWidth, right - x)))
     }
 }
 
-/// A folder the agent worked in: the whole row opens it; Open shows on hover.
+/// A folder the agents worked in: the whole row opens it; Open shows on hover.
 private final class FoundRow: WelcomeHoverRow {
     var onOpen: (() -> Void)?
     private let icon = IconView(.folder, size: WelcomeMetrics.navIcon, color: Theme.Color.textMuted)
     private let name: TextLabel
     private let path: TextLabel
-    private let sessions: TextLabel
+    /// The sessions: one count, or one of each agent behind its mark.
+    private let counts: [TextLabel]
     private let when: TextLabel
     private let open = ChromeButton("Open", style: .secondary)
 
-    init(name: String, path: String, sessions: Int, when: String) {
-        self.name = TextLabel(name, style: DesignTokens.Text.bodyStrong, color: Theme.Color.textPrimary)
+    init(_ project: AgentProject, path: String, namesAgents: Bool) {
+        name = TextLabel(
+            project.folder.lastPathComponent,
+            style: DesignTokens.Text.bodyStrong,
+            color: Theme.Color.textPrimary
+        )
         self.path = TextLabel(path, style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
-        self.sessions = TextLabel(
-            plural(sessions, "session"),
-            style: DesignTokens.Text.small,
+        counts =
+            namesAgents
+            ? project.work.map(Self.count(of:))
+            : [
+                TextLabel(
+                    plural(project.sessions, "session"),
+                    style: DesignTokens.Text.small,
+                    color: Theme.Color.textMuted
+                )
+            ]
+        when = TextLabel(
+            ShortAge.text(since: project.lastActivity),
+            style: DesignTokens.Text.monoSmall,
             color: Theme.Color.textMuted
         )
-        self.when = TextLabel(when, style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
-        self.when.alignment = .right
+        when.alignment = .right
         super.init(cornerRadius: DesignTokens.Radius.sm)
         dividers = [.top]
         dividerColor = Theme.Color.surfaceTitlebar
@@ -317,7 +359,23 @@ private final class FoundRow: WelcomeHoverRow {
         open.textFont = DesignTokens.Text.small.nsFont
         open.isHidden = true
         open.onPress = { [weak self] in self?.onOpen?() }
-        [icon, self.name, self.path, self.sessions, self.when, open].forEach(addSubview)
+        ([icon, name, self.path, when, open] + counts).forEach(addSubview)
+    }
+
+    /// `✻ 12`, the mark in the agent's colour.
+    private static func count(of work: AgentProject.Work) -> TextLabel {
+        let font = DesignTokens.Text.small.nsFont
+        let text = NSMutableAttributedString(attributedString: AgentMark.string(of: work.agent, font: font))
+        text.append(
+            NSAttributedString(
+                string: " \(work.sessions)",
+                attributes: [.font: font, .foregroundColor: Theme.Color.textMuted.nsColor]
+            )
+        )
+        let label = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
+        label.attributedStringValue = text
+        label.toolTip = "\(work.agent.displayName): \(plural(work.sessions, "session"))"
+        return label
     }
 
     @available(*, unavailable)
@@ -348,9 +406,11 @@ private final class FoundRow: WelcomeHoverRow {
         let whenWidth = max(WelcomeMetrics.whenWidth, when.fittingWidth)
         place(when, x: right - whenWidth, height: bounds.height, width: whenWidth)
         right -= whenWidth + gap
-        let sessionsWidth = sessions.fittingWidth
-        place(sessions, x: right - sessionsWidth, height: bounds.height, width: sessionsWidth)
-        right -= sessionsWidth + gap
+        for count in counts.reversed() {
+            let width = count.fittingWidth
+            place(count, x: right - width, height: bounds.height, width: width)
+            right -= width + gap
+        }
         let x = padding + side + gap
         let textWidth = max(0, right - x)
         let nameHeight = DesignTokens.Text.body.lineHeight

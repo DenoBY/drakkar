@@ -42,7 +42,7 @@
         package func sessions(on machine: AgentSessionsMachine) -> AgentSessions { listedSessions }
 
         package var listedSessions: AgentSessions {
-            AgentSessions(store: ListedSessions(summaries: summaries), projects: { _ in [] }, mover: NothingToMove())
+            AgentSessions(store: ListedSessions(summaries: summaries), folders: { [] }, mover: NothingToMove())
         }
 
         package func writeAutomationSessionFiles(

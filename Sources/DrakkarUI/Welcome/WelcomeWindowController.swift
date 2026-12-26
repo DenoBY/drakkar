@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// The window shown while no project is open: the first run, or Welcome with the project list.
@@ -35,7 +36,7 @@ package final class WelcomeWindowController: NSWindowController, NSWindowDelegat
     /// Creates the window.
     ///
     /// - Parameters:
-    ///   - welcome: The list and the folders the agent worked in.
+    ///   - welcome: The list and the folders the agents worked in.
     ///   - app: The store whose notices, activities and known projects the window shows.
     ///   - version: The app version under the name.
     ///   - openFolder: Asks for a folder and opens it.
@@ -65,7 +66,7 @@ package final class WelcomeWindowController: NSWindowController, NSWindowDelegat
         window.delegate = self
         sidebar.onSettings = openSettings
         firstRun.onOpenFolder = openFolder
-        firstRun.onChooseAgent = { [weak self] in self?.chooseAgent() }
+        firstRun.onChooseAgent = { [weak self] in self?.chooseProgram(of: $0) }
         list.onOpenFolder = openFolder
         root.titleBar = titleBar
         root.sidebar = sidebar
@@ -78,6 +79,12 @@ package final class WelcomeWindowController: NSWindowController, NSWindowDelegat
         let presenter = NoticePresenter(store: app, hooks: nil, window: window)
         notices = NoticeStack(store: app, window: window, place: .welcome, presenter: presenter)
         loop = ObservationLoop { [weak self] in self?.render() }
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(appActivated),
+            name: NSApplication.didBecomeActiveNotification,
+            object: nil
+        )
     }
 
     @available(*, unavailable)
@@ -85,7 +92,7 @@ package final class WelcomeWindowController: NSWindowController, NSWindowDelegat
         fatalError("init(coder:) is not supported")
     }
 
-    /// Brings the window forward and looks for folders and the agent's program again.
+    /// Brings the window forward and looks for folders and the agents' programs again.
     package func present() {
         showWindow(nil)
         window?.makeKeyAndOrderFront(nil)
@@ -106,21 +113,16 @@ package final class WelcomeWindowController: NSWindowController, NSWindowDelegat
         root.needsLayout = true
     }
 
-    private func chooseAgent() {
+    /// The user may have installed an agent in another app meanwhile.
+    @objc private func appActivated() {
+        guard window?.isVisible == true, welcome.isFirstRun else { return }
+        Task { [welcome] in await welcome.lookForMissingAgents() }
+    }
+
+    private func chooseProgram(of kind: AgentKind) {
         guard let window else { return }
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = true
-        panel.canChooseDirectories = false
-        panel.allowsMultipleSelection = false
-        panel.treatsFilePackagesAsDirectories = true
-        panel.directoryURL = FinderPaths.panelStart(besideFile: app.settings.agentPaths[welcome.agent])
-        panel.message = "Choose the \(welcome.agent.displayName) program"
-        panel.prompt = "Use"
-        panel.beginSheetModal(for: window) { [weak self] response in
-            guard response == .OK, let url = panel.url else { return }
-            Task { @MainActor [weak self] in
-                await self?.welcome.useAgent(at: url.path(percentEncoded: false))
-            }
+        AgentProgramPanel.ask(for: kind, over: window, configured: app.settings.agentPaths[kind]) { [welcome] path in
+            await welcome.useAgent(kind, at: path)
         }
     }
 

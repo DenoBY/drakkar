@@ -587,8 +587,8 @@ package final class TitleBarView: Surface {
         pickerShown = true
         openButton.isOn = true
         Task { [weak self] in
-            // The ages of recent projects come from the folders the agent knows, read once.
-            if !projectList.hasScanned { await projectList.refresh() }
+            // The ages of recent projects come from the folders the agents know, read once.
+            if !projectList.hasScanned { await projectList.findFolders() }
             // Re-check after await: the window may have closed meanwhile.
             guard let self, self.window === nsWindow else { return }
             self.presentPicker(projectList, in: nsWindow)
@@ -620,7 +620,6 @@ package final class TitleBarView: Surface {
         }
         menu.onOpenRecent = openRecent
         let rows = ProjectRowMenu(
-            welcome: projectList,
             app: store,
             machines: machines,
             window: nsWindow,

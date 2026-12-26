@@ -10,7 +10,6 @@ import DrakkarState
 final class ProjectRowMenu {
     static let width = Scale.length(230)
 
-    private let welcome: WelcomeStore
     private let app: any ProjectRowApp
     private let machines: MachinesModel?
     /// The window the menu and its dialogs show in.
@@ -31,13 +30,11 @@ final class ProjectRowMenu {
     var onDialog: (() -> Void)?
 
     init(
-        welcome: WelcomeStore,
         app: any ProjectRowApp,
         machines: MachinesModel?,
         window: NSWindow,
         noticeWindow: NoticeWindow
     ) {
-        self.welcome = welcome
         self.app = app
         self.machines = machines
         self.window = window
@@ -167,12 +164,7 @@ final class ProjectRowMenu {
             if let open = app.rowWindows.project(at: root), let controller = ProjectWindowController.holding(open) {
                 programs = controller.runningPrograms(of: open)
             }
-            let trash = ProjectTrashDialog(
-                facts,
-                programs: programs,
-                agent: welcome.agent.productName,
-                sessionsFolder: welcome.sessionsFolder
-            )
+            let trash = ProjectTrashDialog(facts, programs: programs)
             let dialog = trash.dialog
             var shown = facts
             let cancel: () -> Void = { [weak dialog] in dialog?.close() }

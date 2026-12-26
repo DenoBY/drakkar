@@ -38,13 +38,6 @@ package struct WorkingCopy: Sendable, Hashable {
     package var name: String
 }
 
-/// Whether an agent's program can be started, for Welcome and Settings › Agents.
-package enum AgentCheck: Sendable, Hashable {
-    case found(path: String)
-    /// Not found by the lookup; `configuredPath` is the path from Settings when that one is wrong.
-    case missing(configuredPath: String?)
-}
-
 // MARK: - Welcome list
 
 extension AppStore {
@@ -173,16 +166,6 @@ extension AppStore {
                 try? await Task.sleep(for: timeout)
                 answer()
             }
-        }
-    }
-
-    /// Where an agent's program is, with the path from Settings when one is set.
-    package func locateAgent(_ kind: AgentKind) async -> AgentCheck {
-        let configured = settings.agentPaths[kind]
-        guard let adapter = services.adapters[kind] else { return .missing(configuredPath: configured) }
-        switch await adapter.locator.locate(configuredPath: configured) {
-        case .found(let executable): return .found(path: executable.path(percentEncoded: false))
-        case .notFound(let configuredPath): return .missing(configuredPath: configuredPath)
         }
     }
 

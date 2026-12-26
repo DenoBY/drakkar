@@ -36,9 +36,11 @@ package enum SessionsCall: Codable, Hashable, Sendable {
     case title(sessionID: String, directory: URL)
     /// Writes what the host keeps of the sessions between runs now.
     case saveIndex
-    /// The folders the agent has worked in that still exist, most recently active first, on a stream; none under
+    /// The folders the agents have worked in that still exist, most recently active first, on a stream; none under
     /// `worktreesRoot`, the configured root of workspaces.
     case projects(worktreesRoot: URL?)
+    /// The agents with sessions in `folders` or deeper, gone folders and copies of repositories included.
+    case agents(folders: [URL])
     /// On the machine a workspace leaves: packs the sessions that ran in it as the bytes of the move's
     /// ``MovePart/sessions`` part, kept out of the agent's folder until the move is done (``SessionsExport``).
     case export(move: UUID, workspace: URL, workspaceID: UUID)
@@ -65,6 +67,7 @@ package enum SessionsCall: Codable, Hashable, Sendable {
         case .title: "sessions.title"
         case .saveIndex: "sessions.saveIndex"
         case .projects: "sessions.projects"
+        case .agents: "sessions.agents"
         case .export: "sessions.export"
         case .import: "sessions.import"
         case .release: "sessions.release"
@@ -77,7 +80,7 @@ package enum SessionsCall: Codable, Hashable, Sendable {
         switch self {
         case .rename, .export, .import, .release, .abort: true
         case .list, .watch, .transcript, .follow, .live, .watchLive, .stop, .hasTranscript, .title, .saveIndex,
-            .projects:
+            .projects, .agents:
             false
         }
     }
