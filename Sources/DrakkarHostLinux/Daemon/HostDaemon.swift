@@ -78,8 +78,8 @@ package actor HostDaemon: HostDaemonControl {
     ///   - replace: Whether to take over from a daemon of this same build too.
     ///   - makeEngine: Builds the engine the daemon serves, for the host of `hostId` on `platform`, which keeps
     ///     its data in `storage`, with what stops before it when the daemon ends.
-    /// - Returns: 0 when a daemon of this build or a newer one already runs; 1 when the daemon could not start. A daemon that
-    ///   started ends its process itself.
+    /// - Returns: 0 when a daemon of this build or a newer one already runs; 1 when the daemon could not start. A
+    ///   daemon that started ends its process itself.
     package static func run(
         build: String,
         replace: Bool,

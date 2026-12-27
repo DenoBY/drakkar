@@ -161,7 +161,9 @@ struct RemoteHostClientInstallTests {
         let remote = remote(installer: installer, build: mac)
         await remote.start()
         #expect(
-            await eventually { if case .online(let result) = await remote.status { result.build == mac } else { false } }
+            await eventually {
+                if case .online(let result) = await remote.status { result.build == mac } else { false }
+            }
         )
         #expect(await installer.installs == 1)
         await remote.stop()

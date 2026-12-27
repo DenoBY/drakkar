@@ -1058,8 +1058,8 @@ package final class ServerMachines {
         case .setSyncInstructions(let name, let on):
             syncInstructions(on, to: name)
             refresh()
-        case .updateDrakkar, .rename, .remove, .restartHost, .logs, .showKey, .changeCommitIdentity, .addProject, .fixSandbox,
-            .retrySync, .askToRemove, .askToUseServer, .useServer, .changeProxy:
+        case .updateDrakkar, .rename, .remove, .restartHost, .logs, .showKey, .changeCommitIdentity, .addProject,
+            .fixSandbox, .retrySync, .askToRemove, .askToUseServer, .useServer, .changeProxy:
             // Change… of the proxy: the Settings window opens its Proxy page itself.
             performInPanel(action)
         }

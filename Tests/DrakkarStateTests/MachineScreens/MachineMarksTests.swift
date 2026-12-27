@@ -164,7 +164,8 @@ struct MachineMarksTests {
         let row = Self.bell(MachinesModel(thisMac: Self.thisMac, servers: [server])).rows.first
         #expect(row?.kind == .problem && row?.title == "Newer Drakkar on dev-1")
         #expect(
-            row?.text == "This server runs Drakkar 0.13.0, and this Mac has 0.12.1. Update Drakkar on this Mac to use it."
+            row?.text
+                == "This server runs Drakkar 0.13.0, and this Mac has 0.12.1. Update Drakkar on this Mac to use it."
         )
         #expect(row?.link == "Update Drakkar…" && row?.request == .updateDrakkar)
     }
