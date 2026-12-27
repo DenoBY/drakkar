@@ -214,9 +214,10 @@ final class SessionsHarness {
         case "rename": press("Rename", in: window)
         case "continue": press("Continue", in: window)
         case "query": type("ghostty", in: window)
-        case "branches": openBranchMenu(in: window)
+        case "branches": openFilterMenu("Branch", in: window)
+        case "agents": openFilterMenu("Agent", in: window)
         case "branch":
-            openBranchMenu(in: window)
+            openFilterMenu("Branch", in: window)
             type("main", inMenuOf: window)
         case "gitlog": project.viewState.toggleGitLog()
         case "empty":
@@ -260,9 +261,9 @@ final class SessionsHarness {
         toggle.mouseDown(with: event)
     }
 
-    private func openBranchMenu(in window: NSWindow) {
+    private func openFilterMenu(_ name: String, in window: NSWindow) {
         _ = views(of: FilterChip.self, in: window.contentView)
-            .first { !$0.isHiddenOrHasHiddenAncestor }?
+            .first { $0.name == name && !$0.isHiddenOrHasHiddenAncestor }?
             .accessibilityPerformPress()
     }
 
@@ -350,6 +351,7 @@ private struct BoardSessions: SessionStore {
         var messages: Int
         var live: AgentPresence.Status?
         var sdk = false
+        var agent = AgentKind.claude
     }
 
     private static let board: [Board] = [
@@ -469,7 +471,8 @@ private struct BoardSessions: SessionStore {
             time: (13, 30),
             title: "Sidebar: one section at a time",
             branch: "main",
-            messages: 22
+            messages: 22,
+            agent: .codex
         ),
         Board(
             id: "s16",
@@ -485,7 +488,8 @@ private struct BoardSessions: SessionStore {
             time: (9, 0),
             title: "Port the session kitten to Swift",
             branch: "main",
-            messages: 74
+            messages: 74,
+            agent: .codex
         ),
         Board(
             id: "s18",
@@ -519,7 +523,7 @@ private struct BoardSessions: SessionStore {
             let updated = date(daysAgo: session.daysAgo, time: session.time)
             return SessionSummary(
                 id: session.id == "s5" ? "7f3a2c1e-4b6d-4e0a-9c3f-2a1b0c9d8e7f" : session.id,
-                agent: .claude,
+                agent: session.agent,
                 cwd: cwd,
                 title: session.title,
                 titleSource: .generated,

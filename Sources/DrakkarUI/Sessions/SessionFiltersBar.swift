@@ -32,6 +32,8 @@ final class SessionFiltersBar: Panel, NSTextFieldDelegate {
     private let queryKey = TextLabel("⌘F", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private let branch = FilterChip(name: "Branch")
     private var branchMenu: PopupMenu?
+    private let agent = FilterChip(name: "Agent")
+    private var agentMenu: PopupMenu?
     /// Machine: the sessions of one machine; shown while they come from more than one.
     private let machine = FilterChip(name: "Machine")
     private var machineMenu: PopupMenu?
@@ -60,6 +62,9 @@ final class SessionFiltersBar: Panel, NSTextFieldDelegate {
         branch.emptyValue = "All"
         branch.onClick = { [weak self] in self?.toggleBranchMenu() }
         branch.onClear = { [weak store] in store?.filter.branch = .all }
+        agent.emptyValue = "All"
+        agent.onClick = { [weak self] in self?.toggleAgentMenu() }
+        agent.onClear = { [weak store] in store?.filter.agent = nil }
         machine.emptyValue = "All"
         machine.isHidden = true
         machine.onClick = { [weak self] in self?.toggleMachineMenu() }
@@ -68,7 +73,7 @@ final class SessionFiltersBar: Panel, NSTextFieldDelegate {
         liveOnly.onFlip = { [weak store] in store?.filter.liveOnly.toggle() }
         sdk.onFlip = { [weak store] in store?.filter.showsSDK.toggle() }
         shown.alignment = .right
-        [queryBox, branch, machine, favourites, liveOnly, sdk, shown].forEach(addSubview)
+        [queryBox, branch, agent, machine, favourites, liveOnly, sdk, shown].forEach(addSubview)
     }
 
     /// Puts the cursor in the text filter (⌘F).
@@ -88,6 +93,7 @@ final class SessionFiltersBar: Panel, NSTextFieldDelegate {
         self.listing = listing
         currentBranch = mainName
         showBranch()
+        showAgent()
         favourites.show(isOn: filter.favouritesOnly, count: listing?.favourites)
         liveOnly.show(isOn: filter.liveOnly, count: listing?.live)
         sdk.show(isOn: filter.showsSDK, count: listing?.sdk)
@@ -228,6 +234,49 @@ final class SessionFiltersBar: Panel, NSTextFieldDelegate {
         return entries
     }
 
+    // MARK: - Agent
+
+    private func showAgent() {
+        let picked = store.filter.agent
+        agent.isHidden = picked == nil && (listing?.agents.count ?? 0) < 2
+        agent.show(value: picked?.menuTitle, isOpen: agentMenu != nil)
+        needsLayout = true
+    }
+
+    private func toggleAgentMenu() {
+        if let agentMenu {
+            agentMenu.close()
+            return
+        }
+        guard let window else { return }
+        let menu = PopupMenu(agentEntries(), width: SessionListMetrics.agentMenuWidth)
+        agentMenu = menu
+        let anchor = agent.convert(agent.bounds, to: nil)
+        menu.show(in: window, anchor: anchor, placement: .belowLeading) { [weak self, weak menu] in
+            guard let self, self.agentMenu === menu else { return }
+            self.agentMenu = nil
+            self.showAgent()
+        }
+        showAgent()
+    }
+
+    private func agentEntries() -> [MenuEntry] {
+        let picked = store.filter.agent
+        var all = MenuItem("All agents") { [weak store] in store?.filter.agent = nil }
+        all.note = "\(listing?.searched ?? 0)"
+        all.tick = picked == nil
+        let agents = (listing?.agents ?? []).map { choice in
+            var item = MenuItem(choice.agent.menuTitle, glyph: choice.agent.mark) { [weak store] in
+                store?.filter.agent = choice.agent
+            }
+            item.iconColor = choice.agent.markColor
+            item.note = "\(choice.sessions)"
+            item.tick = picked == choice.agent
+            return MenuEntry.item(item)
+        }
+        return [.item(all), .divider] + agents
+    }
+
     // MARK: - Text field
 
     func controlTextDidChange(_ notification: Notification) {
@@ -267,6 +316,7 @@ final class SessionFiltersBar: Panel, NSTextFieldDelegate {
         layoutQuery()
         x = queryBox.frame.maxX + Dims.filtersGap
         var controls: [NSView] = branch.isHidden ? [] : [branch]
+        if !agent.isHidden { controls.append(agent) }
         if !machine.isHidden { controls.append(machine) }
         controls += [favourites, liveOnly, sdk]
         for control in controls {

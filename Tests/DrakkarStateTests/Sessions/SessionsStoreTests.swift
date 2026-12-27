@@ -227,6 +227,25 @@ struct SessionListingTests {
         #expect(!SessionFilter(showsSDK: true).narrows)
     }
 
+    @Test("Agent keeps one agent's sessions and counts each one's, sdk ones only while shown")
+    func agentFilter() {
+        var codex = summary("b", branch: "main")
+        codex.agent = .codex
+        var tool = summary("c", isHeadless: true)
+        tool.agent = .codex
+        let rows = [row(summary("a", branch: "main")), row(codex), row(tool)]
+        func listing(_ filter: SessionFilter) -> SessionListing {
+            SessionListing(rows: rows, filter: filter, now: now, calendar: utc)
+        }
+        let picked = listing(SessionFilter(agent: .codex))
+        #expect(picked.rows.map(\.id) == ["b"])
+        #expect(picked.agents.map(\.agent) == [.claude, .codex] && picked.agents.map(\.sessions) == [1, 1])
+        #expect(listing(SessionFilter(showsSDK: true)).agents.map(\.sessions) == [1, 2])
+        #expect(SessionFilter(agent: .codex).narrows)
+        #expect(SessionFilter(agent: .codex).showing(rows[0]).agent == nil)
+        #expect(SessionFilter(agent: .codex).showing(rows[1]).agent == .codex)
+    }
+
     @Test("Favourites narrow with the branch and text filters, keep the day order, and never bring back sdk ones")
     func favouritesFilter() {
         let rows = [

@@ -299,6 +299,7 @@ private final class EmptyResult: NSView {
         case .workspaces: parts.append("workspaces")
         case .branch(let name): parts.append(name)
         }
+        if let agent = filter.agent { parts.append(agent.menuTitle) }
         if filter.favouritesOnly { parts.append("favourites") }
         if filter.liveOnly { parts.append("live only") }
         if parts.isEmpty {

@@ -25,11 +25,17 @@ package nonisolated struct SessionBranchCount: Sendable, Hashable {
     }
 }
 
+package nonisolated struct SessionAgentCount: Sendable, Hashable {
+    package var agent: AgentKind
+    package var sessions: Int
+}
+
 /// The filters row of the Sessions list; every filter applies at once.
 package nonisolated struct SessionFilter: Sendable, Hashable {
     /// Text looked up in the title (which may be the first prompt) and the branch, ignoring case.
     package var text = ""
     package var branch = SessionBranchFilter.all
+    package var agent: AgentKind?
     /// Only sessions running now.
     package var liveOnly = false
     /// Only starred sessions; it narrows like the others and never brings back a hidden one.
@@ -40,12 +46,14 @@ package nonisolated struct SessionFilter: Sendable, Hashable {
     package init(
         text: String = "",
         branch: SessionBranchFilter = .all,
+        agent: AgentKind? = nil,
         liveOnly: Bool = false,
         favouritesOnly: Bool = false,
         showsSDK: Bool = false
     ) {
         self.text = text
         self.branch = branch
+        self.agent = agent
         self.liveOnly = liveOnly
         self.favouritesOnly = favouritesOnly
         self.showsSDK = showsSDK
@@ -58,7 +66,7 @@ package nonisolated struct SessionFilter: Sendable, Hashable {
 
     /// True when a filter that Clear filters resets narrows the list; the sdk toggle is not one.
     package var narrows: Bool {
-        !query.isEmpty || branch != .all || liveOnly || favouritesOnly
+        !query.isEmpty || branch != .all || agent != nil || liveOnly || favouritesOnly
     }
 
     /// True when the lowercased text `query` is in the title or the branch of `row`.
@@ -76,11 +84,16 @@ package nonisolated struct SessionFilter: Sendable, Hashable {
         }
     }
 
+    fileprivate func agentMatches(_ row: SessionRow) -> Bool {
+        agent == nil || agent == row.summary.agent
+    }
+
     /// This filter without what hides `row`; what leaves it in the list stays as the user set it.
     package func showing(_ row: SessionRow) -> SessionFilter {
         var shown = self
         if !Self.text(query.lowercased(), matches: row) { shown.text = "" }
         if !branchMatches(row) { shown.branch = .all }
+        if !agentMatches(row) { shown.agent = nil }
         if !row.liveness.isLive { shown.liveOnly = false }
         if !row.isFavourite { shown.favouritesOnly = false }
         if row.isSDK { shown.showsSDK = true }
@@ -227,6 +240,7 @@ package nonisolated struct SessionListing: Sendable, Hashable {
     package var favourites: Int
     /// Git branches of the sessions the filters looked at, the one with the newest session first.
     package var branches: [SessionBranchCount]
+    package var agents: [SessionAgentCount]
     /// Sessions the filters looked at that ran in agent workspaces, removed ones included.
     package var inWorkspaces: Int
 
@@ -247,10 +261,14 @@ package nonisolated struct SessionListing: Sendable, Hashable {
         let pool = sorted.filter { filter.showsSDK || !$0.isSDK }
         let query = filter.query.lowercased()
         let listed = pool.filter { row in
-            SessionFilter.text(query, matches: row) && filter.branchMatches(row)
+            SessionFilter.text(query, matches: row) && filter.branchMatches(row) && filter.agentMatches(row)
                 && (!filter.liveOnly || row.liveness.isLive) && (!filter.favouritesOnly || row.isFavourite)
         }
         branches = Self.branches(of: pool)
+        agents = AgentKind.agents.compactMap { agent in
+            let sessions = pool.count { $0.summary.agent == agent }
+            return sessions == 0 ? nil : SessionAgentCount(agent: agent, sessions: sessions)
+        }
         favourites = pool.count(where: \.isFavourite)
         inWorkspaces = pool.count { $0.place.isWorkspace }
         var byDay: [SessionDay: [SessionRow]] = [:]
