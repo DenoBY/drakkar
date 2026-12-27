@@ -40,6 +40,7 @@ struct HostCall: Sendable {
     let connection: FrameConnection
     /// The connection of the client that made the call, as its handshake named it.
     let origin: String
+    let peer: HostEngine.Peer
     /// What the call tells the subscribers of topics once it has run.
     let notices = ChangeNotices()
 

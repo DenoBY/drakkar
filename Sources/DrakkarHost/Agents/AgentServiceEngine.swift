@@ -16,6 +16,10 @@ protocol AgentServiceEngine: AreaEngine {
     nonisolated func queueView(_ view: AgentViewParams, from origin: String)
     nonisolated func queueTerminal(_ launch: TerminalLaunch, ofAgent agentID: String)
     func hasEndedIdle(_ agentID: String) -> Bool
+    func wholeAsk(_ id: PendingAsk.ID, for origin: String, as peer: HostEngine.Peer) throws(HostError) -> PendingAsk
+    func answerAsk(_ params: PendingAskAnswerParams, by origin: String, as peer: HostEngine.Peer)
+        async throws(HostError) -> PendingAskOutcome
+    func returnAsk(_ id: PendingAsk.ID)
 }
 
 extension HostEngine: AgentServiceEngine {}

@@ -1,6 +1,5 @@
 import DrakkarModel
 import DrakkarProtocol
-import Synchronization
 
 #if canImport(FoundationEssentials)
     import FoundationEssentials
@@ -13,7 +12,7 @@ struct WorkspaceWorkWaits {
     /// The end of turn of an agent that waits for reports.
     struct ReportWait {
         let id: UUID
-        let delivery: ReportDelivery
+        let delivery: HookDelivery<WorkspaceReportsAnswer>
     }
 
     /// The end of turn of each agent waiting for reports, by pane.
@@ -488,7 +487,7 @@ extension EngineWork {
     ///   none.
     static func waitForReports(ofAgent agentID: String, from engine: some WorkEngine) async -> WorkspaceReportsAnswer? {
         let id = UUID()
-        let delivery = ReportDelivery { [weak engine] in
+        let delivery = HookDelivery<WorkspaceReportsAnswer> { [weak engine] in
             // swiftlint:disable:next unowned_task - a hop into the actor
             Task { await engine?.isolated { $0.work.endReportWait(of: agentID, id: id, on: $0) } }
         }
@@ -519,7 +518,7 @@ extension EngineWork {
     private func openReportWait(
         of agentID: String,
         id: UUID,
-        _ delivery: ReportDelivery,
+        _ delivery: HookDelivery<WorkspaceReportsAnswer>,
         on engine: isolated some WorkEngine
     ) {
         endReportWait(of: agentID, on: engine)
@@ -593,7 +592,7 @@ extension EngineWork {
         let wait = waits.reports[agentID]?.delivery
         guard wait != nil || turn.hold.wakeOpen else { return nil }
         var endOfTurn: AgentCourier?
-        if let wait { endOfTurn = { text in await wait.give(text) } }
+        if let wait { endOfTurn = { text in await wait.give { WorkspaceReportsAnswer(text: text, settle: $0) } } }
         let recipient = AgentRecipient(
             seat: AgentSeat(pane: agentID, session: turn.sessionID),
             endOfTurn: endOfTurn
@@ -838,98 +837,5 @@ enum MessageReader {
         switch self {
         case .creator(let key), .agent(let key): key
         }
-    }
-}
-
-/// The one answer of an agent's wait for reports, from the engine that gives it to the caller that takes it: an answer
-/// given once the caller is gone is settled as never sent, so its reports stay pending.
-final class ReportDelivery: Sendable {
-    private enum Phase {
-        case open
-        case taking(CheckedContinuation<WorkspaceReportsAnswer?, Never>)
-        case given(WorkspaceReportsAnswer?)
-        case closed
-    }
-
-    private let phase = Mutex(Phase.open)
-    private let dropped = Mutex(false)
-    private let onDrop: @Sendable () -> Void
-
-    /// - Parameter onDrop: Called once the caller is gone before an answer.
-    init(onDrop: @escaping @Sendable () -> Void) {
-        self.onDrop = onDrop
-    }
-
-    /// True once the caller is gone.
-    var isDropped: Bool { dropped.withLock { $0 } }
-
-    func give(_ text: String) async -> Bool {
-        let (settled, settle) = AsyncStream.makeStream(of: Bool.self)
-        give(
-            WorkspaceReportsAnswer(text: text) { sent in
-                settle.yield(sent)
-                settle.finish()
-            }
-        )
-        return await settled.first { _ in true } ?? false
-    }
-
-    /// Gives the answer, once; one that nobody takes any more is settled as never sent.
-    func give(_ answer: WorkspaceReportsAnswer?) {
-        let (taker, lost): (CheckedContinuation<WorkspaceReportsAnswer?, Never>?, WorkspaceReportsAnswer?) =
-            phase.withLock { phase in
-                switch phase {
-                case .open:
-                    phase = .given(answer)
-                    return (nil, nil)
-                case .taking(let taker):
-                    phase = .closed
-                    return (taker, nil)
-                case .given, .closed:
-                    return (nil, answer)
-                }
-            }
-        taker?.resume(returning: answer)
-        lost?.settle(false)
-    }
-
-    /// Waits for the answer; cancelled, gives up on it.
-    func take() async -> WorkspaceReportsAnswer? {
-        await withTaskCancellationHandler {
-            await withCheckedContinuation { (taker: CheckedContinuation<WorkspaceReportsAnswer?, Never>) in
-                let given: WorkspaceReportsAnswer?? = phase.withLock { phase in
-                    switch phase {
-                    case .open:
-                        phase = .taking(taker)
-                        return .none
-                    case .given(let answer):
-                        phase = .closed
-                        return .some(answer)
-                    case .taking, .closed:
-                        return .some(nil)
-                    }
-                }
-                if let given { taker.resume(returning: given) }
-            }
-        } onCancel: {
-            drop()
-        }
-    }
-
-    /// The caller is gone: its wait ends, and an answer given meanwhile is settled as never sent.
-    private func drop() {
-        let (taker, lost): (CheckedContinuation<WorkspaceReportsAnswer?, Never>?, WorkspaceReportsAnswer?) =
-            phase.withLock { phase in
-                defer { phase = .closed }
-                switch phase {
-                case .taking(let taker): return (taker, nil)
-                case .given(let answer): return (nil, answer)
-                case .open, .closed: return (nil, nil)
-                }
-            }
-        dropped.withLock { $0 = true }
-        taker?.resume(returning: nil)
-        lost?.settle(false)
-        onDrop()
     }
 }

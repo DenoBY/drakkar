@@ -44,6 +44,9 @@ package struct EventTopic: RawRepresentable, Codable, Hashable, Sendable {
     /// The agents a host started itself in the workspaces its agents created, and the setups that wait before it does;
     /// its state is `{"started": [HostStartedAgent], "waiting": [HostSetupWait], "running": [HostRunningSetup]}`.
     package static let agentStarts = EventTopic(rawValue: "agentStarts")
+    /// What the machine's agents wait for an answer to, away from their terminals too; its state is a list of
+    /// ``PendingAsk``, each as ``PendingAsk/listed(within:)``.
+    package static let pendingAsks = EventTopic(rawValue: "pendingAsks")
 }
 
 /// One entry of a host's event journal.

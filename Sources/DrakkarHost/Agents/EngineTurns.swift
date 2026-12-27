@@ -145,6 +145,7 @@ final class EngineTurns {
         }
         if event.subagentID == nil, kept[agentID]?.turn.owns(event) ?? true {
             engine.followIdleEnd(event, of: agentID)
+            engine.followAsks(event, of: agentID)
         }
         // Its turn goes on or another starts: the next end of turn waits for reports again.
         if event.subagentID == nil, event.isPrompt { engine.endReportWait(of: agentID) }
@@ -298,6 +299,7 @@ final class EngineTurns {
         watchDeadlines(of: agentID, on: engine)
         probeShells(of: agentID, on: engine)
         engine.followIdleEnd(ofTurnOf: agentID)
+        engine.followAsks(ofTurnOf: agentID)
     }
 
     func wakeGrace(of kind: AgentKind) -> Duration {

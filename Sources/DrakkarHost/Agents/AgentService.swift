@@ -168,6 +168,24 @@ struct AgentService: CallService {
             await (try engine()).stopSetup(at: try call.params(AgentSetupStopParams.self).workspace)
             return .value(Empty())
         default:
+            return try await answerAboutAsk(call)
+        }
+    }
+
+    private func answerAboutAsk(_ call: HostCall) async throws -> CallReply {
+        let engine = try engine()
+        switch call.method {
+        case RPCMethod.agentPendingAsk.name:
+            let id = try call.params(PendingAskParams.self).id
+            return .streamed(try await engine.wholeAsk(id, for: call.origin, as: call.peer))
+        case RPCMethod.agentAnswerAsk.name:
+            let params = try call.params(PendingAskAnswerParams.self)
+            return .value(try await engine.answerAsk(params, by: call.origin, as: call.peer))
+        case RPCMethod.agentReturnAsk.name:
+            // Open to every connection: it approves nothing, and a server's window comes over the socket.
+            await engine.returnAsk(try call.params(PendingAskParams.self).id)
+            return .value(Empty())
+        default:
             throw RPCErrorObject(code: RPCErrorObject.methodNotFound, message: call.method)
         }
     }

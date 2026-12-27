@@ -28,6 +28,9 @@ protocol TurnsEngine: AreaEngine {
 
     func followIdleEnd(_ event: AgentEvent, of agentID: String)
     func followIdleEnd(ofTurnOf agentID: String)
+
+    func followAsks(_ event: AgentEvent, of agentID: String)
+    func followAsks(ofTurnOf agentID: String)
 }
 
 extension HostEngine: TurnsEngine {

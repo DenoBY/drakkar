@@ -37,6 +37,10 @@ package enum HostEventBody: Hashable, Sendable {
     /// The client the save names makes it and answers with `agent.settingsSaved`; one that does not show the pane
     /// answers `nil` and the host asks the next.
     case settingsSave(AgentSettingsSave)
+    /// `pendingAsks`, key the ask's id.
+    case askAppeared(PendingAsk)
+    /// `pendingAsks`, key the ask's id: it was answered, or takes no answer any more.
+    case askClosed
     /// `workspaces`, key the workspace's path: a workspace of a project came, changed or went.
     case workspaceListed(WorkspaceListEvent.Kind, WorkspaceListEvent)
     /// `workspaces`, key the workspace's path: a Delete the host runs is about to remove the folders, or ended.
@@ -81,6 +85,7 @@ package enum HostEventBody: Hashable, Sendable {
         case .flowsSynced, .flowProposed, .flowProposalsTaken: .flows
         case .agentStarted, .agentForgotten, .setupWaiting, .setupSettled, .setupRunning, .setupEnded, .settingsSave:
             .agentStarts
+        case .askAppeared, .askClosed: .pendingAsks
         case .workspaceListed, .delete, .trashPurged: .workspaces
         case .changed(let topic, _, _), .unknown(let topic, _, _): topic
         case .connectionCall: .connections
@@ -106,6 +111,8 @@ package enum HostEventBody: Hashable, Sendable {
         case .setupRunning: Kinds.setupRunning
         case .setupEnded: Kinds.setupEnded
         case .settingsSave: Kinds.settingsSave
+        case .askAppeared: Kinds.appeared
+        case .askClosed: Kinds.closed
         case .workspaceListed(let kind, _): kind.rawValue
         case .delete(.retiring): Kinds.deleteRetiring
         case .delete(.ended): Kinds.deleteEnded
@@ -145,6 +152,7 @@ package enum HostEventBody: Hashable, Sendable {
         case .setupWaiting(let wait): wait
         case .setupRunning(let running): running
         case .settingsSave(let save): save
+        case .askAppeared(let ask): ask
         case .workspaceListed(_, let event): event
         case .delete(let news): news
         case .trashPurged(let purge): purge
@@ -153,7 +161,7 @@ package enum HostEventBody: Hashable, Sendable {
         case .connectionsChanged(let change): change
         case .connectionDeleted(let deletion): deletion
         case .connectionDeleteEnded(let end): end
-        case .flowsSynced, .agentForgotten, .setupSettled, .setupEnded, .changed, .unknown: nil
+        case .flowsSynced, .agentForgotten, .setupSettled, .setupEnded, .askClosed, .changed, .unknown: nil
         }
     }
 
@@ -174,6 +182,8 @@ package enum HostEventBody: Hashable, Sendable {
             return flows(kind: kind, payload: payload)
         case (.agentStarts, _):
             return agentStart(kind: kind, payload: payload)
+        case (.pendingAsks, _):
+            return pendingAsk(kind: kind, payload: payload)
         case (.connections, _), (.connectionSignIns, _), (.connectionBook, _):
             return connection(topic: topic, kind: kind, payload: payload)
         case (.workspaces, _):
@@ -203,6 +213,14 @@ package enum HostEventBody: Hashable, Sendable {
         case Kinds.setupRunning: (try? payload.decode(HostRunningSetup.self)).map(Self.setupRunning)
         case Kinds.setupEnded: .setupEnded
         case Kinds.settingsSave: (try? payload.decode(AgentSettingsSave.self)).map(Self.settingsSave)
+        default: nil
+        }
+    }
+
+    private static func pendingAsk(kind: String, payload: JSONValue) -> Self? {
+        switch kind {
+        case Kinds.appeared: (try? payload.decode(PendingAsk.self)).map(Self.askAppeared)
+        case Kinds.closed: .askClosed
         default: nil
         }
     }
@@ -258,6 +276,8 @@ package enum HostEventBody: Hashable, Sendable {
         static let setupRunning = "setupRunning"
         static let setupEnded = "setupEnded"
         static let settingsSave = "settingsSave"
+        static let appeared = "appeared"
+        static let closed = "closed"
         static let deleteRetiring = "workspace.delete.retiring"
         static let deleteEnded = "workspace.delete.ended"
         static let trashPurged = "workspace.trash.purged"
