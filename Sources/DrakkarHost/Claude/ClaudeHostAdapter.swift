@@ -15,6 +15,7 @@ package struct ClaudeHostAdapter: HostAgentAdapter {
     private let claudeSetup: ClaudeSetup?
     private let askModels: @Sendable () async throws -> ToldAgentModels?
     private let log: DrakkarLog?
+    private let asks = ClaudePendingAsks()
 
     /// Claude Code as the user runs it, from `folders`, as on a Mac.
     package init(
@@ -59,6 +60,8 @@ package struct ClaudeHostAdapter: HostAgentAdapter {
     }
 
     package var hookReader: any AgentHookReader.Type { ClaudeHookReader.self }
+    package func newHookReader() -> any AgentHookReader { ClaudeHookReader(asks: asks) }
+    package func pendingAskHookReader() -> (any PendingAskHookReader)? { asks }
     package var alwaysWritable: [URL] { EditGuard.writable(in: folders) }
     package var setup: (any HostAgentSetup)? { claudeSetup }
 
@@ -100,7 +103,7 @@ package struct ClaudeHostAdapter: HostAgentAdapter {
     }
 
     package func liveSource(over sessions: AgentSessions) -> AsyncStream<AgentLiveNews>? {
-        AgentLiveNews.running(sessions.store.liveSessionUpdates())
+        AgentLiveNews.running(sessions.store.liveSessionUpdates()) { asks.note(running: $0) }
     }
 
     package nonisolated(nonsending) func writeAutomationSessionFiles(_ session: AgentSessionRequest)

@@ -31,6 +31,13 @@ extension HostEngine {
             } givenTooLate: {
                 $0.settle?(false)
             }
+        case .ask:
+            let receivedAt = hooks.now()
+            return .now {
+                await EnginePendingAsks.hookAnswer(to: request, receivedAt: receivedAt, from: self)
+            } givenTooLate: {
+                $0.settle?(false)
+            }
         case .flow:
             return .now { self.hooks.retiredFlowCheckAnswer(to: request) }
         case .mcp:

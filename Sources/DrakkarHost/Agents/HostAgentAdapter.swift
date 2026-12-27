@@ -120,10 +120,17 @@ package enum AgentLiveNews: Sendable {
     case running([AgentPresence])
     case notice(AgentNotice)
 
-    package static func running(_ updates: AsyncStream<[AgentPresence]>) -> AsyncStream<AgentLiveNews> {
+    /// `note` sees every update, those a slow reader of the news misses too.
+    package static func running(
+        _ updates: AsyncStream<[AgentPresence]>,
+        note: @escaping @Sendable ([AgentPresence]) -> Void = { _ in }
+    ) -> AsyncStream<AgentLiveNews> {
         AsyncStream(bufferingPolicy: .bufferingNewest(1)) { continuation in
             let reading = Task {
-                for await live in updates { continuation.yield(.running(live)) }
+                for await live in updates {
+                    note(live)
+                    continuation.yield(.running(live))
+                }
                 continuation.finish()
             }
             continuation.onTermination = { _ in reading.cancel() }

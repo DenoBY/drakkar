@@ -24,8 +24,8 @@ struct HookSettingsTests {
         #expect(groups.count == 1)
         #expect(groups[0]["matcher"] == nil)
         let handlers = try #require(groups[0]["hooks"] as? [[String: Any]])
-        // Stop also waits for the reports of the agent's workspaces (``reportsHook()``).
-        #expect(handlers.count == (event == "Stop" ? 2 : 1))
+        // Stop also waits for reports (``reportsHook()``), a question for its answer (``askHook()``).
+        #expect(handlers.count == (["Stop", "PermissionRequest"].contains(event) ? 2 : 1))
         return handlers[0]
     }
 
@@ -66,6 +66,23 @@ struct HookSettingsTests {
         #expect(command.contains("-m \(HookSettings.reportWaitSeconds + 30) "))
         #expect(command.contains("-K /dev/fd/3"))
         #expect(command.hasSuffix("exit 2"))
+    }
+
+    @Test("A question also waits a day at /ask for an answer, in a clean start too")
+    func askHook() throws {
+        for data in [HookSettings.json(for: address), HookSettings.cleanJSON(for: address)] {
+            let file = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+            let hooks = try #require(file["hooks"] as? [String: Any])
+            let groups = try #require(hooks["PermissionRequest"] as? [[String: Any]])
+            let handlers = try #require(groups.first?["hooks"] as? [[String: Any]])
+            #expect(handlers.map { $0["type"] as? String } == ["http", "http"])
+            #expect(
+                handlers.map { $0["url"] as? String } == ["http://127.0.0.1:49152/hook", "http://127.0.0.1:49152/ask"]
+            )
+            #expect(handlers.map { $0["timeout"] as? Int } == [5, 86_400])
+            let headers = handlers.map { $0["headers"] as? [String: String] }
+            #expect(headers[0] != nil && headers[0] == headers[1])
+        }
     }
 
     @Test("This Mac's proxy goes into env of both settings files, which are 0600 then; without one there is no env")

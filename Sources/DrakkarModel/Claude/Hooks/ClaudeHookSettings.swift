@@ -154,6 +154,12 @@ package enum ClaudeHookSettings {
         for event in httpEvents {
             hooks[event] = [Matcher(hooks: [http])]
         }
+        // Claude Code shows the question at once and takes the first answer, the terminal's or this hook's.
+        let ask = Handler.http(
+            url: HookRoute.ask.url(besideHookURL: hookURL),
+            timeout: HookAddress.askWaitSeconds
+        )
+        hooks[ClaudeHookEvent.Name.permissionRequest.rawName] = [Matcher(hooks: [http, ask])]
         // `SubagentStart` takes the same command: its reply adds context to the subagent, which
         // does not inherit the `SessionStart` context of its parent.
         let contextHook = [Matcher(hooks: [.command(sessionStartCommand, timeout: timeoutSeconds)])]

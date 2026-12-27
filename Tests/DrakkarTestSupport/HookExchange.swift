@@ -39,6 +39,9 @@ package struct HookExchange: Sendable, CustomTestStringConvertible {
     private static let session = "1b6e0009-4c2d-4e8f-9a1b-2c3d4e5f6a7b"
     private static let stop = #"{"hook_event_name":"Stop","session_id":"\#(session)","cwd":"/tmp"}"#
 
+    private static let ask =
+        #"{"hook_event_name":"PermissionRequest","session_id":"\#(session)","tool_name":"Bash","tool_input":{"command":"ls"}}"#
+
     private static func mcp(_ method: String, _ params: String = "{}") -> String {
         #"{"jsonrpc":"2.0","id":1,"method":"\#(method)","params":\#(params)}"#
     }
@@ -69,6 +72,9 @@ package struct HookExchange: Sendable, CustomTestStringConvertible {
         ),
         HookExchange("the reports of an unknown pane", to: HookRoute.reports.rawValue, gives: 200),
         HookExchange("the reports of no pane", to: HookRoute.reports.rawValue, from: nil, gives: 200),
+        HookExchange("an ask nobody could answer", to: HookRoute.ask.rawValue, ask, gives: 200),
+        HookExchange("an ask of no pane", to: HookRoute.ask.rawValue, from: nil, ask, gives: 200),
+        HookExchange("an unreadable ask", to: HookRoute.ask.rawValue, "{not json", gives: 200),
         HookExchange(
             "a flow check of a session from before the update",
             to: HookRoute.flow.rawValue + "?line=tests&check=c0ffee&limit=5",

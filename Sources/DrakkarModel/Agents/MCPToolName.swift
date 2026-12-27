@@ -1,5 +1,5 @@
 /// A tool of an MCP server as agents name it in their hooks and transcripts: `mcp__drakkar__backlog_list`.
-struct MCPToolName: Sendable, Hashable {
+package struct MCPToolName: Sendable, Hashable {
     private static let prefix = "mcp__"
 
     var server: String
@@ -25,5 +25,5 @@ struct MCPToolName: Sendable, Hashable {
     /// `drakkar › backlog_list`; `nil` for a name without a server or a tool.
     var title: String? { server.isEmpty || tool.isEmpty ? nil : "\(server) › \(tool)" }
 
-    static func titleOrName(of name: String) -> String { MCPToolName(name)?.title ?? name }
+    package static func titleOrName(of name: String) -> String { MCPToolName(name)?.title ?? name }
 }
