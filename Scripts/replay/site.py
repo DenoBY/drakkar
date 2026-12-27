@@ -3,7 +3,8 @@ and Scripts/replay-codex.py.
 
 The project is SiteSample's bookmarks: every edit here applies to its files as the scenario makes them.
 """
-MODEL = "Opus 5.5"
+MODEL = "Opus 5.6"
+MODEL_ID = "claude-opus-5-6"
 PLAN = "Claude Max"
 LIMITS = {"five_hour": (62, 3.4), "seven_day": (41, 70)}
 CODEX_LIMITS = {"five_hour": (24, 2.2), "seven_day": (31, 100)}
