@@ -13,8 +13,8 @@ package protocol TranscriptViewDelegate: AnyObject {
 
 /// A read-only session transcript drawn as the agent's terminal prints it.
 ///
-/// Prompts are cards with `>`; tool calls are `⏺ Tool(arg)` with output under `⎿` folded to
-/// `… +N lines`; edits show their diff; exploration folds into one line; answers are markdown.
+/// Prompts are cards with `>`, long ones folded; answers are markdown. The calls between them fold into one line
+/// that opens to a row a call, a row to the command and its output; an edit is a row that opens to its diff.
 /// Rows are laid out per block and drawn only when visible, so long sessions stay smooth.
 /// Keys are left to the screen that hosts the view: it calls the methods below.
 package final class TranscriptView: NSView {
@@ -143,7 +143,7 @@ package final class TranscriptView: NSView {
 
     // MARK: - Folding
 
-    /// True when every folded output, diff and exploration is unfolded.
+    /// True when every line that folds something is unfolded.
     package var isAllExpanded: Bool { document.isAllExpanded }
 
     /// Unfolds or folds every block, keeping the line at the top of the view in place.
@@ -222,10 +222,8 @@ package final class TranscriptView: NSView {
         guard document.matches.indices.contains(index) else { return }
         let match = document.matches[index]
         let anchor = scrollAnchor()
-        let wasExpanded = document.blocks[match.block].isExpanded
-        document.reveal(match)
-        if document.blocks[match.block].isExpanded != wasExpanded {
-            canvas.invalidateRows(from: match.block)
+        if let first = document.reveal(match) {
+            canvas.invalidateRows(from: first)
             resizeCanvas()
             restore(anchor)
             delegate?.transcriptViewDidChangeFolding(self)

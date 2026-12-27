@@ -23,14 +23,14 @@ package struct PromptOutline: Sendable, Hashable {
     /// The prompts of `items` in order, each with the result of the items up to the next prompt.
     package static func outline(of items: [TranscriptItem]) -> [PromptOutline] {
         var outlines: [PromptOutline] = []
-        var turn = Turn()
+        var turn = TranscriptTurn()
         var current: (text: String, date: Date?)?
         for item in items {
             if case .prompt(let typed, let date, _) = item {
                 let text = typed.isEmpty ? TranscriptPhrase.pastedText : typed
                 if let current { outlines.append(turn.outline(text: current.text, date: current.date)) }
                 current = (text, date)
-                turn = Turn()
+                turn = TranscriptTurn()
             } else if current != nil {
                 turn.add(item)
             }
@@ -38,88 +38,89 @@ package struct PromptOutline: Sendable, Hashable {
         if let current { outlines.append(turn.outline(text: current.text, date: current.date)) }
         return outlines
     }
+}
 
-    /// What the items of one turn add up to.
-    private struct Turn {
-        var files: Set<String> = []
-        var commits = 0
-        var tools = 0
-        var answers = 0
-        var hasPlan = false
-        var isInterrupted = false
-        var hasError = false
+/// What the items of one turn add up to.
+struct TranscriptTurn {
+    private var files: Set<String> = []
+    private var commits = 0
+    private var tools = 0
+    private var answers = 0
+    private var hasPlan = false
+    private var isInterrupted = false
+    private var hasError = false
+    private(set) var took: Duration?
 
-        mutating func add(_ item: TranscriptItem) {
-            switch item {
-            case .edit(let edit):
-                files.insert(edit.path)
-            case .toolCall(let call):
-                add(call)
-            case .exploration(let exploration):
-                tools += exploration.calls.count
-            case .task(let task):
-                if task.isError { hasError = true }
-            case .answer:
-                answers += 1
-            case .interruption:
-                isInterrupted = true
-            case .notice(_, let isError):
-                if isError { hasError = true }
-            case .prompt, .attachment, .tasks, .peerMessage, .recap:
-                break
+    var changes: [String] {
+        var parts: [String] = []
+        if !files.isEmpty { parts.append(plural(files.count, "file")) }
+        if commits > 0 { parts.append(plural(commits, "commit")) }
+        return parts
+    }
+
+    mutating func add(_ item: TranscriptItem) {
+        switch item {
+        case .edit(let edit):
+            files.insert(edit.path)
+        case .toolCall(let call):
+            add(call)
+        case .task(let task):
+            if task.isError { hasError = true }
+        case .answer:
+            answers += 1
+        case .interruption:
+            isInterrupted = true
+        case .turnEnd(let time):
+            took = (took ?? .zero) + time
+        case .notice(_, let isError):
+            if isError { hasError = true }
+        case .prompt, .attachment, .tasks, .peerMessage, .recap:
+            break
+        }
+    }
+
+    private mutating func add(_ call: ToolCall) {
+        tools += 1
+        switch call.role {
+        case .plan:
+            hasPlan = true
+        case .fileWrite where call.state == .succeeded:
+            files.insert(call.argument)
+        case .shell where call.state == .succeeded && Self.isCommit(call.argument):
+            commits += 1
+        default:
+            break
+        }
+    }
+
+    /// `git commit …` anywhere in the command, as in `git add -A && git -c x=y commit -m …`.
+    private static func isCommit(_ command: String) -> Bool {
+        command.contains(/\bgit(\s+-c\s+\S+|\s+-\S+)*\s+commit\b/)
+    }
+
+    func outline(text: String, date: Date?) -> PromptOutline {
+        var parts = changes
+        if isInterrupted {
+            // What was done before Esc still counts; what was on the way to it does not.
+            return PromptOutline(text: text, date: date, result: parts.joined(separator: " · "), problem: "interrupted")
+        }
+        if parts.isEmpty {
+            // Reads and searches before an answer are the way to it, not the result.
+            if hasPlan {
+                parts.append("plan")
+            } else if answers > 0 {
+                parts.append("answer")
+            } else if tools > 0 {
+                parts.append(plural(tools, "tool call"))
+            } else if !hasError {
+                parts.append("no answer")
             }
         }
-
-        private mutating func add(_ call: ToolCall) {
-            tools += 1
-            switch call.role {
-            case .plan:
-                hasPlan = true
-            case .fileWrite where call.state == .succeeded:
-                files.insert(call.argument)
-            case .shell where call.state == .succeeded && Self.isCommit(call.argument):
-                commits += 1
-            default:
-                break
-            }
-        }
-
-        /// `git commit …` anywhere in the command, as in `git add -A && git -c x=y commit -m …`.
-        private static func isCommit(_ command: String) -> Bool {
-            command.contains(/\bgit(\s+-c\s+\S+|\s+-\S+)*\s+commit\b/)
-        }
-
-        func outline(text: String, date: Date?) -> PromptOutline {
-            var parts: [String] = []
-            if !files.isEmpty { parts.append(plural(files.count, "file")) }
-            if commits > 0 { parts.append(plural(commits, "commit")) }
-            if isInterrupted {
-                // What was done before Esc still counts; what was on the way to it does not.
-                return PromptOutline(
-                    text: text,
-                    date: date,
-                    result: parts.joined(separator: " · "),
-                    problem: "interrupted"
-                )
-            }
-            if parts.isEmpty {
-                // Reads and searches before an answer are the way to it, not the result.
-                if hasPlan {
-                    parts.append("plan")
-                } else if answers > 0 {
-                    parts.append("answer")
-                } else if tools > 0 {
-                    parts.append(plural(tools, "tool call"))
-                } else if !hasError {
-                    parts.append("no answer")
-                }
-            }
-            return PromptOutline(
-                text: text,
-                date: date,
-                result: parts.joined(separator: " · "),
-                problem: hasError ? "error" : nil
-            )
-        }
+        return PromptOutline(
+            text: text,
+            date: date,
+            result: parts.joined(separator: " · "),
+            problem: hasError ? "error" : nil
+        )
     }
 }

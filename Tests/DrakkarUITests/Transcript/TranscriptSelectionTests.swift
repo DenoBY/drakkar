@@ -73,13 +73,13 @@ struct TranscriptSelectionTests {
         #expect(selectAll(document) == text)
     }
 
-    @Test("A folded output copies only the rows it shows, without its label; unfolded, all of it")
+    @Test("Folded steps copy as the line over them; unfolded, with no blank lines between")
     func folded() {
         let call = ToolCall(id: "1", name: "Bash", argument: "make", output: longOutput, state: .succeeded)
         let document = makeDocument([.toolCall(call)])
-        #expect(selectAll(document) == "Bash(make)\nout 1\nout 2\nout 3")
+        #expect(selectAll(document) == "Used 1 tool")
         document.setExpanded(true, block: 0)
-        #expect(document.selectedText == "Bash(make)\n" + longOutput)
+        #expect(document.selectedText == "Used 1 tool\nBash(make)\n" + longOutput)
     }
 
     @Test("A diff copies its code without line numbers and signs; hunks are a blank line apart")
@@ -105,8 +105,9 @@ struct TranscriptSelectionTests {
         )
         let edit = FileEdit(id: "1", path: "a.py", hunks: [first, second], additions: 2, deletions: 1)
         let document = makeDocument([.edit(edit)])
+        document.setExpanded(true, block: 0)
         #expect(
-            selectAll(document) == "Update(a.py)\nUpdated a.py with 2 additions and 1 removal\nold()\nnew()\n\nend()"
+            selectAll(document) == "a.py +2 \u{2212}1\nold()\nnew()\n\nend()"
         )
     }
 
@@ -121,6 +122,7 @@ struct TranscriptSelectionTests {
             lines: [DiffLine(kind: .context, text: "same()", oldNumber: 1, newNumber: 1)]
         )
         let document = makeDocument([.edit(FileEdit(id: "1", path: "a.py", hunks: [hunk], additions: 0, deletions: 0))])
+        document.setExpanded(true, block: 0)
         let row = try #require(document.blocks[0].layout.rows.last)
         let geometry = geometry()
         let y = geometry.paddingTop + row.y + geometry.lineHeight / 2
@@ -190,11 +192,11 @@ struct TranscriptSelectionTests {
             deletions: 0
         )
         let document = makeDocument([.edit(edit)])
-        let line = document.blocks[0].content.lines[2]
-        let word = document.word(at: position(0, 2, 5))
-        #expect(word == position(0, 2, 4)...position(0, 2, 9))
-        let whole = document.line(at: position(0, 2, 1))
-        #expect(whole == position(0, 2, 0)...position(0, 2, line.text.utf16.count))
+        let line = document.blocks[0].content.lines[1]
+        let word = document.word(at: position(0, 1, 5))
+        #expect(word == position(0, 1, 4)...position(0, 1, 9))
+        let whole = document.line(at: position(0, 1, 1))
+        #expect(whole == position(0, 1, 0)...position(0, 1, line.text.utf16.count))
     }
 
     @Test("A triple click in a table picks its row")

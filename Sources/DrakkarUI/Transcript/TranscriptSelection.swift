@@ -244,21 +244,24 @@ extension TranscriptDocument {
 
     /// The selected text as the reader sees it: rows a fold hides, fold labels, gutters, a diff's
     /// numbers and signs left out; wrapped rows joined back into their line, a table's rows one per
-    /// line with cells between tabs; a blank line between blocks and between paragraphs.
+    /// line with cells between tabs; a blank line between blocks and between paragraphs, none between rows of work.
     var selectedText: String {
         guard let selection, selection.anchor != selection.head, geometry != nil else { return "" }
-        var texts: [String] = []
+        var whole = ""
+        var last: Int?
         for index in selection.lower.block...min(selection.upper.block, blocks.count - 1) {
             let lines = selectedLines(of: index, selection: selection)
             guard !lines.isEmpty else { continue }
-            var text = ""
-            for (number, line) in lines.enumerated() {
-                if number > 0 { text += line.startsParagraph ? "\n\n" : "\n" }
-                text += line.text
+            if let last {
+                whole += blocks[last].entry.isWork && blocks[index].entry.isWork ? "\n" : "\n\n"
             }
-            texts.append(text)
+            last = index
+            for (number, line) in lines.enumerated() {
+                if number > 0 { whole += line.startsParagraph ? "\n\n" : "\n" }
+                whole += line.text
+            }
         }
-        return texts.joined(separator: "\n\n")
+        return whole
     }
 
     /// The selected part of a line that a copy takes.

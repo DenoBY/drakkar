@@ -89,6 +89,55 @@ struct TranscriptLayoutTests {
         #expect(layout.height == 78)
     }
 
+    @Test("A long prompt keeps its first rows and its pastes; the label ends the text, folded or open")
+    func longPrompt() {
+        let text = (1...12).map { "line \($0)" }.joined(separator: "\n")
+        let content = builder.content(of: .prompt(text: text, date: nil, pastes: ["a"]))
+        let layout = { (expanded: Bool) in
+            TranscriptBlockLayout.make(
+                content,
+                expanded: expanded,
+                isFirst: true,
+                afterPrompt: false,
+                geometry: geometry(width: 400)
+            )
+        }
+        let folded = layout(false).rows
+        #expect(folded.count == 8 + 1 + 1)
+        #expect(folded[8].kind == .foldLabel(isOpen: false))
+        let open = layout(true).rows
+        #expect(open.count == 12 + 1 + 2)
+        #expect(open[12].kind == .foldLabel(isOpen: true))
+        #expect(TranscriptBlockLayout.foldedRows(content, expanded: false, geometry: geometry(width: 400)) == 4)
+    }
+
+    @Test("The row of a step is cut before its end until it opens; it joins the row above without a gap")
+    func stepRow() {
+        let call = ToolCall(
+            id: "1",
+            name: "Bash",
+            argument: "one two three four",
+            output: "OK",
+            state: .succeeded,
+            role: .shell
+        )
+        let content = builder.content(of: .step(call))
+        let layout = { (expanded: Bool) in
+            TranscriptBlockLayout.make(
+                content,
+                expanded: expanded,
+                isFirst: false,
+                afterPrompt: false,
+                joinsPrevious: true,
+                geometry: geometry()
+            )
+        }
+        // Level 2: 16 columns, 5 of them for the end and the space before it.
+        #expect(layout(false).rows.map(\.range) == [0..<8])
+        #expect(layout(false).height == 20)
+        #expect(layout(true).rows.prefix(2).map(\.range) == [0..<8, 8..<18])
+    }
+
     @Test("The first block has no gap; a block after a card merges the card margin with its gap")
     func gaps() {
         let content = builder.content(of: .answer(markdown: "hi"))
@@ -123,7 +172,9 @@ struct TranscriptLayoutTests {
     func folding() {
         let output = (1...8).map(String.init).joined(separator: "\n")
         let content = builder.content(
-            of: .toolCall(ToolCall(id: "1", name: "Bash", argument: "x", output: output, state: .succeeded))
+            of: .toolCall(
+                ToolCall(id: "1", name: "Ask", argument: "", output: output, state: .succeeded, role: .question)
+            )
         )
         let closed = TranscriptBlockLayout.make(
             content,
@@ -167,12 +218,14 @@ struct TranscriptLayoutTests {
         // Level 2: 240 - 40 - 40 = 160 pt = 16 columns, two five-letter words a row: ten rows.
         let output = (1...20).map { "word\($0 % 10)" }.joined(separator: " ")
         let content = builder.content(
-            of: .toolCall(ToolCall(id: "1", name: "Bash", argument: "x", output: output, state: .succeeded))
+            of: .toolCall(
+                ToolCall(id: "1", name: "Ask", argument: "", output: output, state: .succeeded, role: .question)
+            )
         )
         #expect(content.lines.count == 2)
         #expect(
             render(content, expanded: false) == [
-                "Bash(x)", "word1 word2 ", "word3 word4 ", "word5 word6 ", "… +7 lines",
+                "Ask", "word1 word2 ", "word3 word4 ", "word5 word6 ", "… +7 lines",
             ]
         )
         let open = render(content, expanded: true)
@@ -185,9 +238,16 @@ struct TranscriptLayoutTests {
 
     @Test("Output one row longer than the fold is shown whole")
     func shortOutputNotFolded() {
-        let call = ToolCall(id: "1", name: "Bash", argument: "ls", output: "a\nb\nc\nd", state: .succeeded)
+        let call = ToolCall(
+            id: "1",
+            name: "Ask",
+            argument: "",
+            output: "a\nb\nc\nd",
+            state: .succeeded,
+            role: .question
+        )
         let content = builder.content(of: .toolCall(call))
-        #expect(render(content, expanded: false) == ["Bash(ls)", "a", "b", "c", "d"])
+        #expect(render(content, expanded: false) == ["Ask", "a", "b", "c", "d"])
     }
 
     @Test("A diff's code starts after its numbers and sign; the strip between hunks is Review's height")
@@ -213,22 +273,21 @@ struct TranscriptLayoutTests {
         let geometry = geometry()
         let layout = TranscriptBlockLayout.make(
             content,
-            expanded: false,
+            expanded: true,
             isFirst: true,
             afterPrompt: false,
             geometry: geometry
         )
-        // Header, summary on two rows, code, strip, code.
-        #expect(layout.rows.map(\.line) == [0, 1, 1, 2, 3, 4])
-        #expect(layout.rows[4].height == 24)
-        #expect(layout.rows[5].y == layout.rows[4].y + 24)
+        #expect(layout.rows.map(\.line) == [0, 1, 2, 3])
+        #expect(layout.rows[2].height == 24)
+        #expect(layout.rows[3].y == layout.rows[2].y + 24)
         // Two-digit columns of 20 pt: old to 20, new to 48, the sign from 56, the code from 76.
-        let code = content.lines[2]
+        let code = content.lines[1]
         #expect(geometry.codeInset(of: code) == 76)
-        #expect(geometry.textX(of: code, row: layout.rows[3], inCard: false) == geometry.textX(level: 1) + 76)
+        #expect(geometry.textX(of: code, row: layout.rows[1], inCard: false) == geometry.textX(level: 1) + 76)
         // 76 pt of columns and 30 columns of code are wider than the 180 pt at level 1: the rows scroll together.
         let strip = layout.strips.first
-        #expect(strip?.rows == 3..<6)
+        #expect(strip?.rows == 1..<4)
         #expect(strip?.contentWidth == CGFloat(76 + 300))
         #expect(strip?.fill == nil)
     }

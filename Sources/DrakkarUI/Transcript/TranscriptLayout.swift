@@ -38,10 +38,8 @@ nonisolated struct TranscriptGeometry: Equatable {
     /// X of the text of `row` of `line`, from the left edge of the view: after the `>` in a prompt
     /// card, under the hanging indent on the rows after a line's first.
     func textX(of line: TranscriptLine, row: TranscriptRow, inCard: Bool) -> CGFloat {
-        if inCard {
-            return paddingLeft + cardPadding.width + cardMarkerWidth
-        }
         let hanging = row.isFirst ? 0 : CGFloat(line.hanging) * charWidth
+        if inCard { return cardTextX + hanging }
         return textX(level: line.level) + hanging + codeInset(of: line)
     }
 
@@ -70,6 +68,17 @@ nonisolated struct TranscriptGeometry: Equatable {
     func columns(level: Int) -> Int {
         Int((contentWidth - CGFloat(level) * gutterWidth) / charWidth)
     }
+
+    /// Columns between a row's text and what stands at its right edge, the first of them for the `…` of a cut row.
+    static let trailingGap = 3
+
+    func columns(of line: TranscriptLine, inCard: Bool) -> Int {
+        if inCard { return cardColumns }
+        let trailing = line.trailing.map { TranscriptWrap.width($0.text) + Self.trailingGap } ?? 0
+        return columns(level: line.level) - trailing
+    }
+
+    var cardTextX: CGFloat { paddingLeft + cardPadding.width + cardMarkerWidth }
 
     var cardColumns: Int {
         Int((contentWidth - 2 * cardPadding.width - cardMarkerWidth - cardTimeWidth) / charWidth)
@@ -154,12 +163,14 @@ nonisolated struct TranscriptBlockLayout: Equatable {
     /// Lays out `content` for `geometry`.
     ///
     /// The first block of the transcript gets no gap above it. Below a prompt card the card's bottom
-    /// margin merges with the gap above the block, as CSS margins collapse.
+    /// margin merges with the gap above the block, as CSS margins collapse. A block that `joinsPrevious` goes on
+    /// the list of the one above, without a gap.
     static func make(
         _ content: TranscriptBlockContent,
         expanded: Bool,
         isFirst: Bool,
         afterPrompt: Bool,
+        joinsPrevious: Bool = false,
         geometry: TranscriptGeometry
     ) -> TranscriptBlockLayout {
         switch content.kind {
@@ -167,24 +178,38 @@ nonisolated struct TranscriptBlockLayout: Equatable {
             var rows: [TranscriptRow] = []
             let top = isFirst ? 0 : geometry.promptGap
             var y = top + geometry.cardPadding.height
-            let columns = geometry.cardColumns
+            let folded = foldsRows(content, expanded: expanded, geometry: geometry) ? content.rowFoldLines : nil
             for (index, line) in content.lines.enumerated() where line.visibility.isShown(expanded: expanded) {
-                for (number, range) in TranscriptWrap.rows(line.text, first: columns, rest: columns).enumerated() {
-                    rows.append(TranscriptRow(line: index, range: range, y: y, isFirst: number == 0))
+                let isCut = !expanded && folded?.contains(index) == true
+                let left = isCut ? TranscriptBlockBuilder.promptLines - rows.count : .max
+                if left > 0 {
+                    let columns = geometry.cardColumns
+                    let ranges = TranscriptWrap.rows(
+                        line.text,
+                        first: columns,
+                        rest: columns - line.hanging,
+                        maxRows: left
+                    )
+                    for (number, range) in ranges.enumerated() {
+                        rows.append(TranscriptRow(line: index, range: range, y: y, isFirst: number == 0))
+                        y += geometry.lineHeight
+                    }
+                }
+                if let folded, index == folded.upperBound - 1 {
+                    let end = rows.last(where: { $0.line == index })?.range.upperBound ?? 0
+                    var label = TranscriptRow(line: index, range: end..<end, y: y, isFirst: false)
+                    label.kind = .foldLabel(isOpen: expanded)
+                    rows.append(label)
                     y += geometry.lineHeight
                 }
             }
             let bottom = y + geometry.cardPadding.height
             return TranscriptBlockLayout(rows: rows, height: bottom, card: top...bottom)
         case .plain:
-            var builder = PlainBuilder(geometry: geometry)
+            var builder = PlainBuilder(geometry: geometry, expanded: expanded, joinsPrevious: joinsPrevious)
             let fold = content.rowFold
             for (index, line) in content.lines.enumerated() where line.visibility.isShown(expanded: expanded) {
-                // Folding one row would hide nothing: the label takes its place.
-                if let fold, index == fold.line,
-                    rowCount(content, from: index, expanded: expanded, geometry: geometry, limit: fold.keep + 2)
-                        > fold.keep + 1
-                {
+                if let fold, index == fold.line, foldsRows(content, expanded: expanded, geometry: geometry) {
                     builder.beginFold(keep: fold.keep, isOpen: expanded)
                 }
                 guard builder.add(line, index: index, isFirstInTranscript: isFirst, afterPrompt: afterPrompt) else {
@@ -196,25 +221,35 @@ nonisolated struct TranscriptBlockLayout: Equatable {
         }
     }
 
-    /// Rows the lines from `first` take, counted up to `limit`.
+    private static func foldsRows(_ content: TranscriptBlockContent, expanded: Bool, geometry: TranscriptGeometry)
+        -> Bool
+    {
+        guard let fold = content.rowFold else { return false }
+        // Folding one row would hide nothing: the label takes its place.
+        let limit = fold.keep + 2
+        return rowCount(content, expanded: expanded, geometry: geometry, limit: limit) == limit
+    }
+
+    /// Rows the lines of the fold by rows take, counted up to `limit`.
     private static func rowCount(
         _ content: TranscriptBlockContent,
-        from first: Int,
         expanded: Bool,
         geometry: TranscriptGeometry,
         limit: Int = .max
     ) -> Int {
+        guard let lines = content.rowFoldLines else { return 0 }
+        let inCard = if case .prompt = content.kind { true } else { false }
         var count = 0
-        for line in content.lines[first...] where line.visibility.isShown(expanded: expanded) {
+        for line in content.lines[lines] where line.visibility.isShown(expanded: expanded) {
             if line.wraps, line.table == nil {
-                let columns = geometry.columns(level: line.level)
+                let columns = geometry.columns(of: line, inCard: inCard)
                 let left = limit - count
                 count +=
                     TranscriptWrap.rows(line.text, first: columns, rest: columns - line.hanging, maxRows: left).count
             } else {
                 count += 1
             }
-            if count >= limit { break }
+            if count >= limit { return limit }
         }
         return count
     }
@@ -224,12 +259,14 @@ nonisolated struct TranscriptBlockLayout: Equatable {
     /// Counting wraps every hidden line, so the view asks only for the labels it draws.
     static func foldedRows(_ content: TranscriptBlockContent, expanded: Bool, geometry: TranscriptGeometry) -> Int {
         guard let fold = content.rowFold else { return 0 }
-        return rowCount(content, from: fold.line, expanded: expanded, geometry: geometry) - fold.keep
+        return rowCount(content, expanded: expanded, geometry: geometry) - fold.keep
     }
 
     /// Lays out the lines of a plain block one by one.
     private struct PlainBuilder {
         let geometry: TranscriptGeometry
+        let expanded: Bool
+        let joinsPrevious: Bool
         var rows: [TranscriptRow] = []
         var strips: [TranscriptStrip] = []
         var y: CGFloat = 0
@@ -258,8 +295,10 @@ nonisolated struct TranscriptBlockLayout: Equatable {
             var fill: TranscriptFill?
         }
 
-        init(geometry: TranscriptGeometry) {
+        init(geometry: TranscriptGeometry, expanded: Bool, joinsPrevious: Bool) {
             self.geometry = geometry
+            self.expanded = expanded
+            self.joinsPrevious = joinsPrevious
         }
 
         /// Shows only `keep` more rows, then the fold label; the rows after it show when `isOpen`.
@@ -300,16 +339,16 @@ nonisolated struct TranscriptBlockLayout: Equatable {
             }
             if isFirstShown, afterPrompt {
                 y += max(geometry.gap(line.gap), geometry.cardMarginBottom)
-            } else if !(isFirstInTranscript && isFirstShown) {
+            } else if !isFirstShown || !(isFirstInTranscript || joinsPrevious) {
                 y += geometry.gap(line.gap)
             }
             isFirstShown = false
-            let columns = geometry.columns(level: line.level)
+            let columns = geometry.columns(of: line, inCard: false)
             if let table = line.table {
                 addTable(table, of: line, index: index, columns: columns)
             } else if line.wraps {
                 // A closed fold needs the rows it shows and one more, which turns into its label.
-                let limit = fold.map { $0.isOpen ? Int.max : $0.left + 1 } ?? .max
+                let limit = line.keepsOneRow && !expanded ? 1 : fold.map { $0.isOpen ? .max : $0.left + 1 } ?? .max
                 let ranges = TranscriptWrap.rows(
                     line.text,
                     first: columns,

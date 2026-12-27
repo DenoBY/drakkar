@@ -29,6 +29,7 @@ struct TranscriptRecord: Sendable, Decodable {
     var content: TranscriptContent?
     /// Text of a system record.
     var systemContent: String?
+    var turnMilliseconds: Int?
     /// `info`, `notice`, `warning` or `error` of a system record.
     var level: String?
     var toolUseResult: ToolUseResult?
@@ -70,6 +71,7 @@ struct TranscriptRecord: Sendable, Decodable {
             subtype = record.lenient(String.self, "subtype")
             systemContent = record.lenient(String.self, "content")
             level = record.lenient(String.self, "level")
+            turnMilliseconds = record.lenient(Int.self, "durationMs")
         case "custom-title":
             customTitle = record.lenient(String.self, "customTitle")
         case "ai-title":
@@ -142,6 +144,7 @@ struct ContentBlock: Sendable, Decodable {
     var name: String?
     /// The meaningful input value of a tool use.
     var argument = ""
+    var purpose: String?
     /// The diff of the content a `Write` call wrote, should it make a new file.
     var createdFile: EditPatch?
     /// What a task-list call does to the list.
@@ -168,6 +171,7 @@ struct ContentBlock: Sendable, Decodable {
             let input = block.lenient([String: JSONValue].self, "input")
             self.name = name
             argument = ToolNames.argument(name: name, input: input)
+            purpose = ToolNames.purpose(name: name, input: input)
             if name == "Write" {
                 createdFile = input?["content"]?.stringValue.map(EditPatch.init(created:))
             }
@@ -188,7 +192,7 @@ struct ContentBlock: Sendable, Decodable {
 /// Limits and cleanup of tool output.
 enum ToolOutput {
     /// Output can be tens of megabytes (dumps, logs); an unfolded block scrolls anyway.
-    static let maxLines = 200
+    static let maxLines = ToolCall.maxOutputLines
     static let maxCharacters = 20_000
 
     /// The output without ANSI codes, `<tool_use_error>` tags and system reminders, cut to the limits.

@@ -79,25 +79,27 @@ struct TranscriptBenchmarks {
         for index in 0..<prompts {
             items.append(.prompt(text: "Fix the coupon total for order \(index); it is a cent off", date: nil))
             items.append(
-                .exploration(
-                    Exploration(calls: [
-                        ToolCall(
-                            id: "g\(index)",
-                            name: "Grep",
-                            argument: "coupon",
-                            output: "app/Order.php",
-                            state: .succeeded,
-                            category: .search
-                        ),
-                        ToolCall(
-                            id: "r\(index)",
-                            name: "Read",
-                            argument: "app/Order.php",
-                            output: "",
-                            state: .succeeded,
-                            category: .read
-                        ),
-                    ])
+                .toolCall(
+                    ToolCall(
+                        id: "g\(index)",
+                        name: "Grep",
+                        argument: "coupon",
+                        output: "app/Order.php",
+                        state: .succeeded,
+                        category: .search
+                    )
+                )
+            )
+            items.append(
+                .toolCall(
+                    ToolCall(
+                        id: "r\(index)",
+                        name: "Read",
+                        argument: "app/Order.php",
+                        output: "",
+                        state: .succeeded,
+                        category: .read
+                    )
                 )
             )
             items.append(
@@ -118,7 +120,8 @@ struct TranscriptBenchmarks {
                         name: "Bash",
                         argument: "vendor/bin/phpunit",
                         output: output,
-                        state: .succeeded
+                        state: .succeeded,
+                        role: .shell
                     )
                 )
             )

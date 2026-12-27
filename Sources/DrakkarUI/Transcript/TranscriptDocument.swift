@@ -5,9 +5,12 @@ import Foundation
 ///
 /// A block keeps its lines and layout between changes, so folding one block or appending to a live
 /// session re-lays out only the blocks that changed; the offsets of the rest are a prefix sum.
+/// Steps are blocks of their own after the line that folds them; folded away, they take no height.
 final class TranscriptDocument {
     struct Block {
-        var item: TranscriptItem
+        var entry: TranscriptEntry
+        /// The index of the block that folds this one with the other steps under it.
+        var steps: Int?
         var content: TranscriptBlockContent
         var isExpanded = false
         var layout: TranscriptBlockLayout = .empty
@@ -78,17 +81,25 @@ final class TranscriptDocument {
     @discardableResult
     func update(_ items: [TranscriptItem]) -> Int? {
         var first = 0
-        while first < blocks.count, first < items.count, blocks[first].item == items[first] {
+        let entries = TranscriptEntry.entries(of: items)
+        while first < blocks.count, first < entries.count, blocks[first].entry == entries[first] {
             first += 1
         }
-        guard first < blocks.count || first < items.count else { return nil }
+        guard first < blocks.count || first < entries.count else { return nil }
         // A live item that grew (a call got its result) keeps the fold the reader chose.
         let folds = blocks[first...].map(\.isExpanded)
         blocks.removeSubrange(first...)
         stripOffsets = stripOffsets.filter { $0.key.block < first }
         foldedRowsCache = foldedRowsCache.filter { $0.key < first }
-        for index in first..<items.count {
-            var block = Block(item: items[index], content: builder.content(of: items[index]))
+        var steps = blocks.last.flatMap(\.steps)
+        if case .steps = blocks.last?.entry { steps = first - 1 }
+        for index in first..<entries.count {
+            var block = Block(entry: entries[index], content: builder.content(of: entries[index]))
+            switch entries[index] {
+            case .steps: steps = index
+            case .step: block.steps = steps
+            case .item, .turnEnd: steps = nil
+            }
             block.isExpanded = index - first < folds.count ? folds[index - first] : false
             blocks.append(block)
         }
@@ -103,7 +114,7 @@ final class TranscriptDocument {
     private func rebuildAll() {
         stripOffsets = [:]
         for index in blocks.indices {
-            blocks[index].content = builder.content(of: blocks[index].item)
+            blocks[index].content = builder.content(of: blocks[index].entry)
         }
         clampSelection()
         relayout(from: 0)
@@ -129,18 +140,31 @@ final class TranscriptDocument {
             blocks[index].isExpanded != expanded
         else { return }
         blocks[index].isExpanded = expanded
-        layoutBlock(index)
+        let steps = steps(under: index)
+        // Opening a line over one step to find one more line would be a click for nothing.
+        if steps.count == 1, blocks[steps.lowerBound].content.isFoldable {
+            blocks[steps.lowerBound].isExpanded = expanded
+        }
+        for index in index..<steps.upperBound { layoutBlock(index) }
         updateTops(from: index)
+    }
+
+    private func steps(under index: Int) -> Range<Int> {
+        let start = index + 1
+        return start..<(blocks[start...].firstIndex { $0.steps != index } ?? blocks.count)
+    }
+
+    private func isShown(_ index: Int) -> Bool {
+        blocks[index].steps.map { blocks[$0].isExpanded } ?? true
     }
 
     func setAllExpanded(_ expanded: Bool) {
         var first: Int?
         for index in blocks.indices where blocks[index].content.isFoldable && blocks[index].isExpanded != expanded {
             blocks[index].isExpanded = expanded
-            layoutBlock(index)
             first = first ?? index
         }
-        if let first { updateTops(from: first) }
+        if let first { relayout(from: first) }
     }
 
     // MARK: - Layout
@@ -154,7 +178,7 @@ final class TranscriptDocument {
 
     private func layoutBlock(_ index: Int) {
         foldedRowsCache[index] = nil
-        guard let geometry else {
+        guard let geometry, isShown(index) else {
             blocks[index].layout = .empty
             return
         }
@@ -164,6 +188,7 @@ final class TranscriptDocument {
             expanded: block.isExpanded,
             isFirst: index == 0,
             afterPrompt: index > 0 && blocks[index - 1].isPrompt,
+            joinsPrevious: index > 0 && block.entry.isWork && blocks[index - 1].entry.isWork,
             geometry: geometry
         )
     }
@@ -291,8 +316,13 @@ final class TranscriptDocument {
         return counts
     }
 
-    /// Unfolds the block of `match` when the match is in its folded part.
-    func reveal(_ match: Match) {
+    /// Unfolds what hides `match`: the line over its step, then its block.
+    ///
+    /// - Returns: The index of the first block that changed, `nil` when the match was in sight.
+    @discardableResult
+    func reveal(_ match: Match) -> Int? {
+        let steps = isShown(match.block) ? nil : blocks[match.block].steps
+        if let steps { setExpanded(true, block: steps) }
         let block = blocks[match.block]
         let line = block.content.lines[match.line]
         let isFoldedAway =
@@ -300,7 +330,9 @@ final class TranscriptDocument {
             && !block.layout.shows(line: match.line, offset: match.range.lowerBound)
         if !line.visibility.isShown(expanded: block.isExpanded) || isFoldedAway {
             setExpanded(!block.isExpanded, block: match.block)
+            return steps ?? match.block
         }
+        return steps
     }
 
     /// Top of the row that shows the start of `match`, from the top of the content.

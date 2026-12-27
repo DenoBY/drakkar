@@ -598,8 +598,6 @@ private struct BoardSessions: SessionStore {
             case .edit(var edit):
                 edit.path = move(edit.path)
                 return .edit(edit)
-            case .exploration(let exploration):
-                return .exploration(Exploration(calls: exploration.calls.map(move)))
             default:
                 return item
             }

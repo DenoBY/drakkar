@@ -63,6 +63,7 @@ struct TranscriptDiffGutterTests {
         let document = TranscriptDocument(builder: TranscriptBlockBuilder())
         document.geometry = geometry
         document.update([.edit(edit)])
+        document.setExpanded(true, block: 0)
         return document
     }
 

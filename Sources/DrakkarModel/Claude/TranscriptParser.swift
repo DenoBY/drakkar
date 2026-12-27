@@ -176,6 +176,10 @@ private struct TranscriptBuilder: Sendable {
             addAttachment(record)
         case "system" where record.subtype == "compact_boundary":
             items.append(.notice(text: "Conversation compacted", isError: false))
+        case "system" where record.subtype == "turn_duration":
+            if let milliseconds = record.turnMilliseconds {
+                items.append(.turnEnd(took: .milliseconds(milliseconds)))
+            }
         case "system" where record.subtype == "away_summary":
             let text = cleanText(record.systemContent)
             if !text.isEmpty {
@@ -191,42 +195,29 @@ private struct TranscriptBuilder: Sendable {
         }
     }
 
-    /// Items with consecutive exploration calls folded into one line and consecutive task-list
-    /// calls into the tasks they touched.
+    /// Items with consecutive task-list calls folded into the tasks they touched.
     func finish() -> [TranscriptItem] {
         var folded: [TranscriptItem] = []
-        var exploration: [ToolCall] = []
         // The list is replayed from the start: an update names its task only by id.
         var taskList = TaskListState()
         var touchedTasks: Set<String>?
-        func closeGroups() {
-            if !exploration.isEmpty {
-                folded.append(.exploration(Exploration(calls: exploration)))
-                exploration = []
-            }
+        func closeTasks() {
             if let touched = touchedTasks {
                 folded.append(.tasks(taskList.change(touching: touched)))
                 touchedTasks = nil
             }
         }
         for (index, item) in items.enumerated() {
-            // A failed call stays visible: red output is what people open a transcript for.
-            if case .toolCall(let call) = item, call.state != .failed, call.state != .rejected {
-                if call.category.isExploration {
-                    if touchedTasks != nil { closeGroups() }
-                    exploration.append(call)
-                    continue
-                }
-                if let effect = taskEffects[index] {
-                    if !exploration.isEmpty { closeGroups() }
-                    touchedTasks = (touchedTasks ?? []).union(taskList.apply(effect))
-                    continue
-                }
+            if case .toolCall(let call) = item, call.state != .failed, call.state != .rejected,
+                let effect = taskEffects[index]
+            {
+                touchedTasks = (touchedTasks ?? []).union(taskList.apply(effect))
+                continue
             }
-            closeGroups()
+            closeTasks()
             folded.append(item)
         }
-        closeGroups()
+        closeTasks()
         return folded
     }
 
@@ -323,7 +314,12 @@ private struct TranscriptBuilder: Sendable {
     // MARK: - Tool calls
 
     private mutating func addToolUse(_ block: ContentBlock) {
-        let call = ToolNames.call(id: block.id ?? "", name: block.name ?? "", argument: block.argument)
+        let call = ToolNames.call(
+            id: block.id ?? "",
+            name: block.name ?? "",
+            argument: block.argument,
+            purpose: block.purpose
+        )
         taskEffects[items.count] = block.taskEffect
         if let id = block.id {
             pending[id] = items.count

@@ -90,12 +90,12 @@ package enum TranscriptItem: Codable, Sendable, Hashable {
     case toolCall(ToolCall)
     /// A file edit with its diff.
     case edit(FileEdit)
-    /// Consecutive search, read, listing and fetch calls folded into one line.
-    case exploration(Exploration)
     /// The report of a background task (agent, command, monitor) that finished later.
     case task(BackgroundTask)
     /// The user stopped the agent during the turn.
     case interruption
+    /// The agent ended its turn, `took` after it began.
+    case turnEnd(took: Duration)
     /// A notice such as `Conversation compacted` or an API error.
     case notice(text: String, isError: Bool)
     /// Consecutive calls that changed the agent's task list.
@@ -128,10 +128,13 @@ package struct ToolCall: Codable, Sendable, Hashable {
         case hiddenOutput
         /// Runs a shell command line; ``ToolCall/argument`` is the line.
         case shell
-        /// Writes a whole file; ``ToolCall/argument`` is its path.
+        /// Writes or deletes a whole file; ``ToolCall/argument`` is its path.
         case fileWrite
         case other
     }
+
+    /// Lines of ``output`` kept; one of that many may go on.
+    package static let maxOutputLines = 200
 
     /// The call id the agent records.
     package var id: String
@@ -141,7 +144,11 @@ package struct ToolCall: Codable, Sendable, Hashable {
     ///
     /// Paths are absolute; newlines are kept because commands span lines.
     package var argument: String
-    /// Output under `⎿`, cut to the first 200 lines.
+    /// What the call is for, in the agent's words; `nil` when it does not say.
+    package var purpose: String?
+    /// The path or pattern a shell command looks at, when the agent tells it apart from the command.
+    package var subject: String?
+    /// Output of the call, cut to the first ``maxOutputLines`` lines.
     package var output: String
     /// A line shown instead of folded output: `Read 402 lines`, `Done (3 tool uses · 18s)`.
     package var summary: String?
@@ -149,7 +156,7 @@ package struct ToolCall: Codable, Sendable, Hashable {
     /// Name shown in the transcript, such as `Update` for an edit or `server - tool` for an MCP tool;
     /// ``name`` unless given, `tool` when that is empty.
     package var displayName: String
-    /// What kind of work the call did, which decides whether it folds into an exploration.
+    /// What kind of work the call did, which the line over its steps tells.
     package var category: ToolCategory
     package var role: Role
 
@@ -157,6 +164,8 @@ package struct ToolCall: Codable, Sendable, Hashable {
         id: String,
         name: String,
         argument: String,
+        purpose: String? = nil,
+        subject: String? = nil,
         output: String = "",
         summary: String? = nil,
         state: State = .pending,
@@ -167,6 +176,8 @@ package struct ToolCall: Codable, Sendable, Hashable {
         self.id = id
         self.name = name
         self.argument = argument
+        self.purpose = purpose
+        self.subject = subject
         self.output = output
         self.summary = summary
         self.state = state
@@ -185,7 +196,6 @@ package enum ToolCategory: Codable, Sendable, Hashable {
     /// Anything else: commands, edits, agents, plans.
     case command
 
-    /// True for categories folded into an exploration line.
     package var isExploration: Bool {
         self != .command
     }
@@ -222,51 +232,6 @@ package struct FileEdit: Codable, Sendable, Hashable {
         self.additions = additions
         self.deletions = deletions
         self.createsFile = createsFile
-    }
-}
-
-/// Consecutive search, read, listing and fetch calls shown as one line.
-package struct Exploration: Codable, Sendable, Hashable {
-    package var calls: [ToolCall]
-
-    package init(calls: [ToolCall]) {
-        self.calls = calls
-    }
-
-    /// Distinct search patterns; three searches for one pattern count once.
-    package var patterns: Int { distinct(.search) }
-    /// Distinct files read.
-    package var reads: Int { distinct(.read) }
-    /// Distinct directories listed.
-    package var listings: Int { distinct(.list) }
-    /// Distinct URLs fetched.
-    package var fetches: Int { distinct(.fetch) }
-
-    /// The folded line: `Searched for 2 patterns, read 3 files`.
-    ///
-    /// The order of the phrases is fixed, not the order of the calls, so every group reads alike.
-    package var summary: String {
-        let phrases = [
-            Phrase(amount: patterns, verb: "searched for", one: "pattern", many: "patterns"),
-            Phrase(amount: reads, verb: "read", one: "file", many: "files"),
-            Phrase(amount: listings, verb: "listed", one: "directory", many: "directories"),
-            Phrase(amount: fetches, verb: "fetched", one: "URL", many: "URLs"),
-        ]
-        let text = phrases.filter { $0.amount > 0 }
-            .map { "\($0.verb) \(plural($0.amount, $0.one, $0.many))" }
-            .joined(separator: ", ")
-        return text.prefix(1).uppercased() + text.dropFirst()
-    }
-
-    private struct Phrase {
-        var amount: Int
-        var verb: String
-        var one: String
-        var many: String
-    }
-
-    private func distinct(_ category: ToolCategory) -> Int {
-        Set(calls.filter { $0.category == category }.map(\.argument)).count
     }
 }
 

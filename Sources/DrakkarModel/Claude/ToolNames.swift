@@ -60,6 +60,13 @@ enum ToolNames {
         return ToolArguments.meaning(of: input) ?? ""
     }
 
+    static func purpose(name: String, input: [String: JSONValue]?) -> String? {
+        guard name == "Bash", let text = input?["description"]?.stringValue?.trimming(.whitespacesAndNewlines),
+            !text.isEmpty
+        else { return nil }
+        return TranscriptText.sanitize(text)
+    }
+
     static func category(name: String, argument: String) -> ToolCategory {
         name == "Bash" ? ShellLine.category(of: argument) : categories[name] ?? .command
     }
@@ -78,11 +85,12 @@ enum ToolNames {
     }
 
     /// A call to `name` without its result yet, named and grouped as Claude Code shows it.
-    static func call(id: String, name: String, argument: String) -> ToolCall {
+    static func call(id: String, name: String, argument: String, purpose: String? = nil) -> ToolCall {
         ToolCall(
             id: id,
             name: name,
             argument: argument,
+            purpose: purpose,
             displayName: displayName(name),
             category: category(name: name, argument: argument),
             role: role(name: name)

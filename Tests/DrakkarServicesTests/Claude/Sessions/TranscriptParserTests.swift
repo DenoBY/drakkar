@@ -15,11 +15,12 @@ private func parsed(
     id: String,
     name: String,
     argument: String,
+    purpose: String? = nil,
     output: String = "",
     summary: String? = nil,
     state: ToolCall.State
 ) -> ToolCall {
-    var call = ToolNames.call(id: id, name: name, argument: argument)
+    var call = ToolNames.call(id: id, name: name, argument: argument, purpose: purpose)
     call.output = output
     call.summary = summary
     call.state = state
@@ -70,24 +71,24 @@ struct TranscriptParserTests {
         let expected: [TranscriptItem] = [
             .prompt(text: "Fix the failing test in sundial/core.py", date: date("2026-10-12T14:02:00.000Z")),
             .answer(markdown: "Let me find the test first."),
-            .exploration(
-                Exploration(calls: [
-                    parsed(
-                        id: "toolu_grep",
-                        name: "Grep",
-                        argument: "def solar_noon",
-                        output: "sundial/core.py:36:def solar_noon(longitude: float) -> float:",
-                        state: .succeeded
-                    ),
-                    parsed(
-                        id: "toolu_read",
-                        name: "Read",
-                        argument: "/Users/dev/Projects/sundial/sundial/core.py",
-                        output: "1\timport math\n2\n3\tdef solar_noon(longitude):\n4\t    return 720 - 4 * longitude",
-                        summary: "Read 42 lines",
-                        state: .succeeded
-                    ),
-                ])
+            .toolCall(
+                parsed(
+                    id: "toolu_grep",
+                    name: "Grep",
+                    argument: "def solar_noon",
+                    output: "sundial/core.py:36:def solar_noon(longitude: float) -> float:",
+                    state: .succeeded
+                )
+            ),
+            .toolCall(
+                parsed(
+                    id: "toolu_read",
+                    name: "Read",
+                    argument: "/Users/dev/Projects/sundial/sundial/core.py",
+                    output: "1\timport math\n2\n3\tdef solar_noon(longitude):\n4\t    return 720 - 4 * longitude",
+                    summary: "Read 42 lines",
+                    state: .succeeded
+                )
             ),
             .edit(edit),
             .toolCall(
@@ -95,6 +96,7 @@ struct TranscriptParserTests {
                     id: "toolu_test",
                     name: "Bash",
                     argument: "python -m pytest tests/test_core.py -q",
+                    purpose: "Run the core tests",
                     output: "Exit code 1\nFAILED tests/test_core.py::test_noon\n1 failed, 4 passed in 0.52s",
                     state: .failed
                 )
@@ -110,6 +112,7 @@ struct TranscriptParserTests {
                 )
             ),
             .interruption,
+            .turnEnd(took: .seconds(130)),
         ]
         #expect(items == expected)
     }
@@ -596,12 +599,14 @@ struct TranscriptParserTests {
                 "content": "Switched model",
             ],
             ["type": "system", "subtype": "turn_duration", "uuid": "s3", "durationMs": 1200],
+            ["type": "system", "subtype": "bridge_status", "uuid": "s5", "content": "Connected"],
             ["type": "system", "subtype": "away_summary", "uuid": "s4", "content": "Recap"],
         ])
         #expect(
             Array(items.dropFirst()) == [
                 .notice(text: "Usage limit reached · continuing automatically", isError: false),
                 .notice(text: "Switched model", isError: false),
+                .turnEnd(took: .milliseconds(1200)),
                 .recap("Recap"),
             ]
         )
@@ -768,36 +773,19 @@ struct ToolCallTests {
     }
 }
 
-@Suite("Exploration folding")
-struct ExplorationTests {
-    @Test("Consecutive searches, reads and listings fold; a failed read and other calls break the run")
-    func folding() {
+@Suite("Bash purpose")
+struct PurposeTests {
+    @Test("A Bash call keeps Claude's words for it")
+    func purpose() {
         let items = parse([
-            Fixture.assistant("a1", [Fixture.toolUse("t1", "Grep", ["pattern": "foo"])]),
-            Fixture.result("u1", "t1", "a.swift"),
-            Fixture.assistant("a2", [Fixture.toolUse("t2", "Grep", ["pattern": "foo"])]),
-            Fixture.result("u2", "t2", "a.swift"),
-            Fixture.assistant("a3", [Fixture.toolUse("t3", "Glob", ["pattern": "**/*.md"])]),
-            Fixture.result("u3", "t3", "README.md"),
-            Fixture.assistant("a4", [Fixture.toolUse("t4", "Read", ["file_path": "/p/a.swift"])]),
-            Fixture.result("u4", "t4", "1\tlet a = 1"),
-            Fixture.assistant("a5", [Fixture.toolUse("t5", "Bash", ["command": "ls -la"])]),
-            Fixture.result("u5", "t5", "a.swift"),
-            Fixture.assistant("a6", [Fixture.toolUse("t6", "Read", ["file_path": "/p/missing.swift"])]),
-            Fixture.result("u6", "t6", "File does not exist.", isError: true),
-            Fixture.assistant("a7", [Fixture.toolUse("t7", "WebFetch", ["url": "https://example.com"])]),
-            Fixture.result("u7", "t7", "Example Domain"),
+            Fixture.assistant(
+                "a1",
+                [
+                    Fixture.toolUse("t1", "Bash", ["command": "make", "description": " Build it "]),
+                    Fixture.toolUse("t2", "Bash", ["command": "ls"]),
+                ]
+            )
         ])
-        #expect(items.count == 3)
-        guard case .exploration(let first) = items[0], case .toolCall(let failed) = items[1],
-            case .exploration(let second) = items[2]
-        else {
-            Issue.record("unexpected items \(items)")
-            return
-        }
-        #expect((first.patterns, first.reads, first.listings, first.fetches) == (2, 1, 1, 0))
-        #expect(first.summary == "Searched for 2 patterns, read 1 file, listed 1 directory")
-        #expect(failed.state == .failed)
-        #expect(second.summary == "Fetched 1 URL")
+        #expect(calls(items).map(\.purpose) == ["Build it", nil])
     }
 }

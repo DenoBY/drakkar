@@ -1,5 +1,5 @@
 /// A shell line an agent ran.
-enum ShellLine {
+package enum ShellLine {
     /// The line the user would type for a command recorded as its shell got it: `git status` for
     /// `/bin/zsh -lc 'git status'`; any other command as it is.
     static func inner(of command: String) -> String {
@@ -28,6 +28,15 @@ enum ShellLine {
             }
         }
         return quote == nil ? word : nil
+    }
+
+    /// `command` without the `cd …` it starts with: moving says nothing about the work.
+    package static func withoutMove(_ command: String) -> String {
+        let move = #/\s*cd\s+(?:'[^']*'|"[^"]*"|[^\s;&|'"]+)\s*(?:;|&&|\n)\s*/#
+        guard let match = command.prefixMatch(of: move), match.range.upperBound < command.endIndex else {
+            return command
+        }
+        return String(command[match.range.upperBound...])
     }
 
     private static let programCategories: [String: ToolCategory] = [

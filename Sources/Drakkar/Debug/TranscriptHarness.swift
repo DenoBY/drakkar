@@ -308,15 +308,11 @@ enum TranscriptBoardSample {
                 text: "Tabs die when Drakkar quits. Let the daemon own one pty per session so tabs can reattach.",
                 date: time(14, 2)
             ),
-            .exploration(
-                Exploration(calls: [
-                    call("Grep", "openpty", output: "Found 2 files"),
-                    call("Read", path("daemon/session.py"), summary: "Read 212 lines"),
-                    call("Read", path("daemon/conn.py"), summary: "Read 140 lines"),
-                    call("Grep", "spawn_shell", output: "Found 1 file"),
-                    call("Read", path("Sources/Drakkar/PaneView.swift"), summary: "Read 96 lines"),
-                ])
-            ),
+            .toolCall(call("Grep", "openpty", output: "Found 2 files")),
+            .toolCall(call("Read", path("daemon/session.py"), summary: "Read 212 lines")),
+            .toolCall(call("Read", path("daemon/conn.py"), summary: "Read 140 lines")),
+            .toolCall(call("Grep", "spawn_shell", output: "Found 1 file")),
+            .toolCall(call("Read", path("Sources/Drakkar/PaneView.swift"), summary: "Read 96 lines")),
             .answer(
                 markdown: """
                     Today every tab spawns its own shell in `PaneView`, so the shell dies with the window. Plan:
@@ -361,7 +357,8 @@ enum TranscriptBoardSample {
                         E       AssertionError: b'' != b'$ echo hi\\nhi\\n'
                         1 failed, 4 passed in 0.52s
                         """,
-                    state: .failed
+                    state: .failed,
+                    role: .shell
                 )
             ),
             .answer(markdown: "The replay is empty: the buffer is read before the pty output is drained. Fixing."),
@@ -385,7 +382,8 @@ enum TranscriptBoardSample {
                     name: "Bash",
                     argument: "python -m pytest tests/test_session.py -q",
                     output: "5 passed in 0.41s",
-                    state: .succeeded
+                    state: .succeeded,
+                    role: .shell
                 )
             ),
             .prompt(text: "What happens if two clients attach to the same session?", date: time(14, 31)),
@@ -430,7 +428,8 @@ enum TranscriptBoardSample {
                     name: "Bash",
                     argument: "python -m pytest tests/test_session.py -q",
                     output: "6 passed in 0.44s",
-                    state: .succeeded
+                    state: .succeeded,
+                    role: .shell
                 )
             ),
             .prompt(text: "Commit it.", date: time(15, 20)),
@@ -443,7 +442,8 @@ enum TranscriptBoardSample {
                         [main 5e2c1d0] feat(daemon): one pty per session
                          2 files changed, 29 insertions(+), 5 deletions(-)
                         """,
-                    state: .succeeded
+                    state: .succeeded,
+                    role: .shell
                 )
             ),
             .answer(markdown: "Committed as `5e2c1d0`."),

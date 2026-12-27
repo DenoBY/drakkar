@@ -15,6 +15,13 @@ nonisolated enum TranscriptMarkdown {
         return parser.out
     }
 
+    /// `text` line by line as it was typed, blank lines and indents kept, with its Markdown styled.
+    static func typedLines(_ text: String, level: Int, base: TranscriptInk) -> [TranscriptLine] {
+        var parser = Parser(level: level, base: base)
+        parser.parseTyped(text)
+        return parser.out
+    }
+
     /// Runs for `**bold**`, `__bold__`, `*italic*` and `` `code` `` in `text`; markers are removed.
     ///
     /// The first marker that closes wins; styles do not nest. Markers are ASCII, so the scan is over
@@ -170,6 +177,19 @@ nonisolated enum TranscriptMarkdown {
             flush()
             if let fence {
                 emitCode(fence)
+            }
+        }
+
+        mutating func parseTyped(_ text: String) {
+            var isCode = false
+            for raw in text.split(separator: "\n", omittingEmptySubsequences: false) {
+                if Self.fenceTag(raw) != nil {
+                    isCode.toggle()
+                } else if isCode {
+                    emit(TranscriptLine([TranscriptRun(text: String(raw), ink: base)], level: level))
+                } else if !block(raw) {
+                    emit(TranscriptLine(inline(String(raw), base: base), level: level))
+                }
             }
         }
 

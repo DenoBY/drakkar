@@ -5,16 +5,15 @@ import Foundation
 nonisolated struct TranscriptBlockBuilder {
     /// Folded output shows this many rows at the width of the view, then `… +N lines`, as the agent's terminal does.
     static let outputLines = 3
-    /// A diff folds later: its first rows already tell what the edit did.
-    static let diffLines = 5
     /// A plan folds later still: the first lines are only its title; so does a long task list.
     static let planLines = 10
     /// A message from a peer shorter than this stays on the line that names the sender.
     static let inlineMessage = 100
+    static let promptLines = 8
+    /// The columns of a narrow view: a prompt that fits ``promptLines`` rows of them never folds.
+    private static let narrowRow = 40
     /// An unfolded paste shows this many lines, then `… +N lines`.
     static let pasteLines = 200
-    /// A multi-line command shows this many lines in the call header, then `…`.
-    static let argumentLines = 2
     /// The line of a turn the user stopped.
     static let interruption = "Interrupted by user"
 
@@ -23,6 +22,15 @@ nonisolated struct TranscriptBlockBuilder {
     /// The home folder of the machine the agent runs on: paths inside it are shown with `~`.
     var home: String?
     var timeZone: TimeZone = .current
+
+    func content(of entry: TranscriptEntry) -> TranscriptBlockContent {
+        switch entry {
+        case .item(let item): content(of: item)
+        case .steps(let steps): plain(self.steps(steps))
+        case .step(let call): plain(step(call))
+        case .turnEnd(let words): plain([TranscriptLine([run(words, .muted)], level: 1, gap: .item)])
+        }
+    }
 
     func content(of item: TranscriptItem) -> TranscriptBlockContent {
         switch item {
@@ -36,13 +44,11 @@ nonisolated struct TranscriptBlockBuilder {
             return plain(toolCall(call))
         case .edit(let edit):
             return plain(self.edit(edit))
-        case .exploration(let exploration):
-            return plain(self.exploration(exploration))
         case .task(let task):
             return plain(self.task(task))
         case .tasks(let change):
             return plain(tasks(change))
-        case .interruption, .notice, .peerMessage, .recap:
+        case .interruption, .notice, .peerMessage, .recap, .turnEnd:
             return plain(notice(item))
         }
     }
@@ -75,16 +81,23 @@ nonisolated struct TranscriptBlockBuilder {
 
     /// The typed text, then each paste as a folded row inside the card.
     private func prompt(_ text: String, date: Date?, pastes: [String]) -> TranscriptBlockContent {
-        var lines =
-            text.isEmpty
-            ? []
-            : text.split(separator: "\n", omittingEmptySubsequences: false).map {
-                TranscriptLine([run(String($0), .primary)], level: 0)
-            }
+        var lines = typed(text)
         for paste in pastes {
             lines += self.paste(paste)
         }
         return TranscriptBlockContent(kind: .prompt(time: date.map(time)), lines: lines)
+    }
+
+    private func typed(_ text: String) -> [TranscriptLine] {
+        guard !text.isEmpty else { return [] }
+        let rows = text.split(separator: "\n", omittingEmptySubsequences: false)
+        var lines =
+            rows.count > Self.promptLines
+            ? TranscriptMarkdown.typedLines(text, level: 0, base: .primary)
+            : rows.map { TranscriptLine([run(String($0), .primary)], level: 0) }
+        let mayFold = rows.count > Self.promptLines || text.utf8.count > Self.promptLines * Self.narrowRow
+        if mayFold, !lines.isEmpty { lines[0].rowFold = Self.promptLines }
+        return lines
     }
 
     /// A pasted block inside the prompt card: one row `Pasted text · N lines` that unfolds the first lines, then `… +N lines`.
@@ -139,29 +152,12 @@ nonisolated struct TranscriptBlockBuilder {
         return lines
     }
 
+    /// What the agent asked or proposed, or a file it wrote without a diff; other calls are steps.
     private func toolCall(_ call: ToolCall) -> [TranscriptLine] {
-        // A result whose call is in an earlier session: there is no header to hang it under.
-        if call.name.isEmpty {
-            return foldedOutput(call.output, ink: call.state == .failed ? .error : .muted, first: .item)
+        if call.role == .fileWrite {
+            let ending = run("  " + (call.summary ?? call.displayName), .muted)
+            return [TranscriptLine([run(displayPath(call.argument), .body), ending], level: 1, gap: .item)]
         }
-        var lines = header(call)
-        switch call.state {
-        case .pending:
-            break
-        case .rejected where call.role == .question:
-            // The header says it.
-            break
-        case .rejected:
-            lines.append(output([run("Rejected by user", .error)]))
-        case .failed:
-            lines += foldedOutput(call.output, ink: .error)
-        case .succeeded:
-            lines += succeededOutput(call)
-        }
-        return lines
-    }
-
-    private func header(_ call: ToolCall) -> [TranscriptLine] {
         let ink: TranscriptInk =
             switch call.state {
             case .pending: .muted
@@ -169,51 +165,70 @@ nonisolated struct TranscriptBlockBuilder {
             case .failed, .rejected: .error
             }
         let name = run(call.displayName, .primary, bold: true)
-        if call.role == .question || call.role == .plan || call.argument.isEmpty {
-            return [TranscriptLine([name], level: 1, gutter: .dot(ink), gap: .item)]
+        let head = TranscriptLine([name], level: 1, gutter: .dot(ink), gap: .item)
+        switch call.state {
+        case .pending: return [head]
+        case .rejected where call.role == .question: return [head]
+        case .rejected: return [head, output([run("Rejected by user", .error)])]
+        case .failed: return [head] + foldedOutput(call.output, ink: .error)
+        case .succeeded:
+            return [head] + (call.role == .plan ? plan(call.argument) : foldedOutput(call.output, ink: .muted))
         }
-        var rows = displayPath(call.argument).split(separator: "\n", omittingEmptySubsequences: false)
-        let isCut = rows.count > Self.argumentLines
-        rows = Array(rows.prefix(Self.argumentLines))
-        var lines: [TranscriptLine] = []
-        for (index, row) in rows.enumerated() {
-            let isLast = index == rows.count - 1
-            let text = (index == 0 ? "(" : "  ") + row + (isLast ? (isCut ? "…)" : ")") : "")
-            let runs = index == 0 ? [name, run(text, .terminal)] : [run(text, .terminal)]
-            let hanging = index == 0 ? call.displayName.count + 1 : 0
-            lines.append(
-                TranscriptLine(
-                    runs,
-                    level: 1,
-                    gutter: index == 0 ? .dot(ink) : nil,
-                    hanging: hanging,
-                    gap: index == 0 ? .item : .none
-                )
-            )
-        }
-        return lines
     }
 
-    private func succeededOutput(_ call: ToolCall) -> [TranscriptLine] {
-        switch call.role {
-        case .plan: return plan(call.argument)
-        case .hiddenOutput: return []
-        case .question, .shell, .fileWrite, .other: break
+    private func steps(_ steps: TranscriptSteps) -> [TranscriptLine] {
+        var runs = [run(steps.summary, .muted)]
+        if let problem = steps.problem { runs.append(run("  " + problem, .error)) }
+        return [TranscriptLine(runs, level: 1, gutter: .disclosure, gap: .item, isToggle: true)]
+    }
+
+    private func step(_ call: ToolCall) -> [TranscriptLine] {
+        let isBad = call.state == .failed || call.state == .rejected
+        let title = title(of: call)
+        var body: [TranscriptLine] = []
+        if call.argument != title, call.role == .shell || call.argument.contains("\n") {
+            body = outputRows(call.argument, ink: .primary, level: 3)
         }
+        if call.role != .hiddenOutput {
+            body += outputRows(call.output, ink: .muted, level: 3)
+        }
+        for index in body.indices { body[index].visibility = .expanded }
+        var head = TranscriptLine([run(title, isBad ? .error : .body)], level: 2, keepsOneRow: true)
+        head.trailing = ending(of: call).map { run($0, isBad ? .error : .muted) }
+        if !body.isEmpty {
+            head.gutter = .disclosure
+            head.isToggle = true
+        }
+        return [head] + body
+    }
+
+    private func title(of call: ToolCall) -> String {
+        if call.name.isEmpty { return "Output of an earlier call" }
+        if let purpose = call.purpose { return TranscriptWords.firstLine(purpose) }
+        if let subject = call.subject ?? (call.role == .shell ? nil : call.argument), !subject.isEmpty,
+            let verb = TranscriptWords.verb(call.category)
+        {
+            return "\(verb) \(TranscriptWords.firstLine(displayPath(subject)))"
+        }
+        if call.role == .shell { return TranscriptWords.firstLine(ShellLine.withoutMove(call.argument)) }
+        let argument = TranscriptWords.firstLine(displayPath(call.argument))
+        return argument.isEmpty ? call.displayName : "\(call.displayName)(\(argument))"
+    }
+
+    private func ending(of call: ToolCall) -> String? {
+        let ending = call.category.isExploration ? nil : TranscriptWords.telling(call.output)
+        switch call.state {
+        case .pending: return nil
+        case .rejected: return "rejected"
+        case .failed: return ending ?? "failed"
+        case .succeeded: break
+        }
+        if call.role == .hiddenOutput { return nil }
         if let summary = call.summary {
-            // The agent hides the output behind its summary (`Read 402 lines`); the summary unfolds it.
-            let hasBody = call.output.utf8.contains { $0 > 0x20 }
-            var lines = [output([run(summary, .muted)], isToggle: hasBody)]
-            if hasBody {
-                lines += outputRows(call.output, ink: .muted).map { line in
-                    var line = line
-                    line.visibility = .expanded
-                    return line
-                }
-            }
-            return lines
+            let prefix = call.displayName + " "
+            return summary.hasPrefix(prefix) ? String(summary.dropFirst(prefix.count)) : summary
         }
-        return foldedOutput(call.output, ink: .muted)
+        return ending ?? TranscriptWords.size(call.output)
     }
 
     /// Output under `⎿`: the first rows, then a fold.
@@ -228,12 +243,12 @@ nonisolated struct TranscriptBlockBuilder {
     }
 
     /// One line per line of `text`, blank lines at both ends dropped.
-    private func outputRows(_ text: String, ink: TranscriptInk) -> [TranscriptLine] {
+    private func outputRows(_ text: String, ink: TranscriptInk, level: Int = 2) -> [TranscriptLine] {
         var lines = text.utf8.split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: false)[...]
         while let first = lines.first, first.allSatisfy({ $0 == UInt8(ascii: "\r") }) { lines = lines.dropFirst() }
         while let last = lines.last, last.allSatisfy({ $0 == UInt8(ascii: "\r") }) { lines = lines.dropLast() }
         let ink = ink == .muted ? TranscriptInk.output : ink
-        return lines.map { TranscriptLine([run(String(Substring($0)), ink)], level: 2) }
+        return lines.map { TranscriptLine([run(String(Substring($0)), ink)], level: level) }
     }
 
     private func plan(_ markdown: String) -> [TranscriptLine] {
@@ -246,10 +261,10 @@ nonisolated struct TranscriptBlockBuilder {
     /// Keeps `keep` lines; the rest show after `… +N lines`, which turns into `▾ N more lines`.
     ///
     /// Folds by lines, not rows, because a plan holds tables and code blocks that do not wrap.
-    private func fold(_ lines: [TranscriptLine], keep: Int, level: Int = 2) -> [TranscriptLine] {
+    private func fold(_ lines: [TranscriptLine], keep: Int) -> [TranscriptLine] {
         // Folding one line would hide nothing: the fold label takes its place.
         guard lines.count > keep + 1 else { return lines }
-        let (closed, open) = foldLabels(hidden: lines.count - keep, level: level)
+        let (closed, open) = foldLabels(hidden: lines.count - keep)
         let rest = lines.dropFirst(keep).map { line in
             var line = line
             line.visibility = .expanded
@@ -259,16 +274,16 @@ nonisolated struct TranscriptBlockBuilder {
     }
 
     /// `… +N lines`, shown while folded, and `▾ N more lines`, shown while open; both fold and unfold.
-    private func foldLabels(hidden: Int, level: Int) -> (closed: TranscriptLine, open: TranscriptLine) {
+    private func foldLabels(hidden: Int) -> (closed: TranscriptLine, open: TranscriptLine) {
         let closed = TranscriptLine(
             [run(TranscriptWords.foldLabel(hidden: hidden, isOpen: false), .muted)],
-            level: level,
+            level: 2,
             visibility: .collapsed,
             isToggle: true
         )
         let open = TranscriptLine(
             [run(TranscriptWords.foldLabel(hidden: hidden, isOpen: true), .muted)],
-            level: level,
+            level: 2,
             visibility: .expanded,
             isToggle: true
         )
@@ -276,77 +291,16 @@ nonisolated struct TranscriptBlockBuilder {
     }
 
     private func edit(_ edit: FileEdit) -> [TranscriptLine] {
-        let path = displayPath(edit.path)
-        let name = edit.displayName
-        let head = TranscriptLine(
-            [run(name, .primary, bold: true), run("(\(path))", .terminal)],
-            level: 1,
-            gutter: .dot(.done),
-            hanging: name.count + 1,
-            gap: .item
-        )
-        let text: String
-        if edit.createsFile {
-            text = "Wrote \(plural(edit.additions, "line"))"
-        } else {
-            var counts = [plural(edit.additions, "addition")]
-            if edit.deletions > 0 || edit.additions == 0 {
-                counts.append(plural(edit.deletions, "removal"))
-            }
-            text = "Updated \(path) with \(counts.joined(separator: " and "))"
-        }
-        let summary = output([run(text, .muted)])
-        return [head, summary] + foldDiff(TranscriptEditLines.lines(edit))
-    }
-
-    /// Folds a diff to ``diffLines`` rows from its first change, or shows all its rows when open.
-    ///
-    /// The window moves up when the diff ends sooner. Folded rows end with `… +N lines`, open ones with
-    /// `▾ N more lines`; N counts lines of code.
-    private func foldDiff(_ rows: [TranscriptLine]) -> [TranscriptLine] {
-        let isCode = { (line: TranscriptLine) in if case .line = line.diff { true } else { false } }
-        let code = rows.count(where: isCode)
-        // Folding one line would hide nothing: the fold label takes its place.
-        guard code > Self.diffLines + 1 else { return rows }
-        let firstChange = rows.firstIndex { $0.diff?.isChange == true } ?? 0
-        let start = min(firstChange, max(0, rows.count - Self.diffLines))
-        let window = start..<min(rows.count, start + Self.diffLines)
-        let (closed, open) = foldLabels(hidden: code - rows[window].count(where: isCode), level: 2)
-        let lines = rows.enumerated().map { index, line in
+        var runs = [run(displayPath(edit.path), .body)]
+        if edit.additions > 0 { runs.append(run(" +\(edit.additions)", .done)) }
+        if edit.deletions > 0 { runs.append(run(" \u{2212}\(edit.deletions)", .error)) }
+        let rows = TranscriptEditLines.lines(edit).map { line in
             var line = line
-            if !window.contains(index) { line.visibility = .expanded }
-            return line
-        }
-        return lines + [closed, open]
-    }
-
-    private func exploration(_ exploration: Exploration) -> [TranscriptLine] {
-        let head = TranscriptLine(
-            [run(exploration.summary, .muted)],
-            level: 1,
-            gutter: .dot(.muted),
-            gap: .item,
-            isToggle: true
-        )
-        let calls = exploration.calls.map { call in
-            let argument = TranscriptWords.firstLine(displayPath(call.argument))
-            var runs = [run("\(call.displayName)(\(argument))", .muted)]
-            if let detail = detail(of: call) {
-                runs.append(run(" · \(detail)", .muted))
-            }
-            var line = output(runs)
             line.visibility = .expanded
             return line
         }
-        return [head] + calls
-    }
-
-    /// `212 lines`, `Found 2 files`: what an exploring call found.
-    private func detail(of call: ToolCall) -> String? {
-        let text = call.summary ?? TranscriptWords.firstLine(call.output)
-        guard !text.isEmpty else { return nil }
-        let prefix = call.displayName + " "
-        return text.hasPrefix(prefix) ? String(text.dropFirst(prefix.count)) : text
+        guard !rows.isEmpty else { return [TranscriptLine(runs, level: 1, gap: .item)] }
+        return [TranscriptLine(runs, level: 1, gutter: .disclosure, gap: .item, isToggle: true)] + rows
     }
 
     private func task(_ task: BackgroundTask) -> [TranscriptLine] {
@@ -359,11 +313,7 @@ nonisolated struct TranscriptBlockBuilder {
             }
         var who = "Background task"
         if let call = task.call {
-            who = call.displayName
-            let argument = TranscriptWords.firstLine(displayPath(call.argument))
-            if !argument.isEmpty {
-                who += "(\(argument))"
-            }
+            who = title(of: call)
         }
         let head = "\(who) \(status)"
         var lines = [
@@ -374,8 +324,9 @@ nonisolated struct TranscriptBlockBuilder {
                 gap: .item
             )
         ]
-        // The summary often repeats the header (`Agent "x" finished`): no need to read it twice.
-        let summary = task.summary.trimmingCharacters(in: .whitespacesAndNewlines)
+        // The summary often repeats the header (`Agent "x" finished`), a command's the whole command.
+        let isToldAlready = task.call?.role == .shell && task.status == .completed
+        let summary = isToldAlready ? "" : task.summary.trimmingCharacters(in: .whitespacesAndNewlines)
         if !summary.isEmpty, TranscriptWords.skeleton(summary) != TranscriptWords.skeleton(head) {
             lines += foldedOutput(summary, ink: task.isError ? .error : .muted)
         }
@@ -429,8 +380,8 @@ nonisolated struct TranscriptBlockBuilder {
         TranscriptBlockContent(kind: .plain, lines: lines)
     }
 
-    private func output(_ runs: [TranscriptRun], gap: TranscriptGap = .none, isToggle: Bool = false) -> TranscriptLine {
-        TranscriptLine(runs, level: 2, gutter: .output, gap: gap, isToggle: isToggle)
+    private func output(_ runs: [TranscriptRun], gap: TranscriptGap = .none) -> TranscriptLine {
+        TranscriptLine(runs, level: 2, gutter: .output, gap: gap)
     }
 
     private func run(_ text: String, _ ink: TranscriptInk, bold: Bool = false) -> TranscriptRun {
@@ -455,6 +406,37 @@ nonisolated enum TranscriptWords {
     /// The label of a fold: `… +N lines` while folded, `▾ N more lines` while open.
     static func foldLabel(hidden: Int, isOpen: Bool) -> String {
         isOpen ? "▾ \(hidden) more lines" : "… +\(hidden) lines"
+    }
+
+    static func promptLabel(rows: Int, isOpen: Bool) -> String {
+        isOpen ? "Show less" : "Show all \(rows) lines"
+    }
+
+    static func verb(_ category: ToolCategory) -> String? {
+        switch category {
+        case .search: "Search for"
+        case .read: "Read"
+        case .list: "List"
+        case .fetch: "Fetch"
+        case .command: nil
+        }
+    }
+
+    static let tellingColumns = 40
+
+    /// The last line of `output` when it reads as a result: `OK`, `5 passed in 0.41s`; code and listings do not.
+    static func telling(_ output: String) -> String? {
+        let lines = output.split(separator: "\n")
+        guard lines.count < ToolCall.maxOutputLines, let last = lines.last, let first = last.first, !first.isWhitespace,
+            last.count <= tellingColumns, last.contains(where: \.isLetter), !"{};,(/".contains(last.last ?? " ")
+        else { return nil }
+        return String(last)
+    }
+
+    static func size(_ output: String) -> String? {
+        guard output.utf8.contains(where: { $0 > 0x20 }) else { return nil }
+        let count = output.utf8.count { $0 == UInt8(ascii: "\n") } + 1
+        return count < ToolCall.maxOutputLines ? plural(count, "line") : "\(ToolCall.maxOutputLines)+ lines"
     }
 
     static func firstLine(_ text: String) -> String {

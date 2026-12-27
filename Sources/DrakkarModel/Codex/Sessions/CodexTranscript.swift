@@ -10,8 +10,11 @@ package enum CodexTranscript {
         for (index, turn) in turns.enumerated() {
             for item in turn["items"]?.arrayValue ?? [] { items += Self.items(of: item) }
             items += end(of: turn, isLast: index == turns.count - 1)
+            if let milliseconds = turn["durationMs"]?.doubleValue {
+                items.append(.turnEnd(took: .milliseconds(milliseconds)))
+            }
         }
-        return foldingExplorations(items)
+        return items
     }
 
     private static func end(of turn: JSONValue, isLast: Bool) -> [TranscriptItem] {
@@ -80,7 +83,9 @@ package enum CodexTranscript {
         var attached: [TranscriptItem] = []
         for part in item["content"]?.arrayValue ?? [] {
             switch part["type"]?.stringValue {
-            case "text": typed.append(part["text"]?.stringValue ?? "")
+            case "text":
+                let text = part["text"]?.stringValue ?? ""
+                typed.append(questionReply(text) ?? text)
             case "image", "localImage": attached.append(.attachment(label: "[Image]"))
             case "audio", "localAudio": attached.append(.attachment(label: "[Audio]"))
             case "skill", "mention": attached.append(.attachment(label: part["name"]?.stringValue ?? ""))
@@ -91,6 +96,18 @@ package enum CodexTranscript {
         guard !text.isEmpty || !attached.isEmpty else { return [] }
         let date = item["startedAtMs"]?.doubleValue.map { Date(timeIntervalSince1970: $0 / 1000) }
         return [.prompt(text: text, date: date)] + attached
+    }
+
+    /// The answers the user picked for questions asked past a turn, which Codex records as a message in its own
+    /// markup; `nil` for any other text.
+    private static func questionReply(_ text: String) -> String? {
+        guard let body = TranscriptText.element("send_user_message_question_reply", in: text),
+            let replies = try? JSONDecoder().decode([JSONValue].self, from: Data(body.utf8)), !replies.isEmpty
+        else { return nil }
+        return replies.map { reply in
+            "\(reply["question"]?.stringValue ?? "") → \(reply["answer"]?.stringValue ?? "")"
+        }
+        .joined(separator: "\n")
     }
 
     private static func answer(_ value: JSONValue?) -> [TranscriptItem] {
@@ -109,7 +126,8 @@ package enum CodexTranscript {
         return ToolCall(
             id: id,
             name: CodexTools.shell,
-            argument: isExploring ? subject ?? line : line,
+            argument: line,
+            subject: isExploring ? subject : nil,
             output: ToolOutput.clean(item["aggregatedOutput"]?.stringValue ?? ""),
             state: state(of: item),
             category: isExploring ? categories[0] : ShellLine.category(of: line),
@@ -137,7 +155,15 @@ package enum CodexTranscript {
             let patch = kind == "add" ? EditPatch(created: diff) : EditPatch(unified: diff)
             guard state == .succeeded, kind != "delete", !patch.hunks.isEmpty else {
                 return .toolCall(
-                    ToolCall(id: id, name: CodexTools.patch, argument: path, state: state, displayName: title)
+                    ToolCall(
+                        id: id,
+                        name: CodexTools.patch,
+                        argument: path,
+                        summary: state == .succeeded && kind == "delete" ? "Deleted" : nil,
+                        state: state,
+                        displayName: title,
+                        role: .fileWrite
+                    )
                 )
             }
             return .edit(
@@ -193,28 +219,6 @@ package enum CodexTranscript {
 
     private static func text(ofContent content: JSONValue?) -> String {
         (content?.arrayValue ?? []).compactMap { $0["text"]?.stringValue }.joined(separator: "\n")
-    }
-
-    // MARK: - Folding
-
-    /// A failed or refused call stays visible: red output is what people open a transcript for.
-    private static func foldingExplorations(_ items: [TranscriptItem]) -> [TranscriptItem] {
-        var folded: [TranscriptItem] = []
-        for item in items {
-            guard case .toolCall(let call) = item, call.category.isExploration,
-                call.state != .failed, call.state != .rejected
-            else {
-                folded.append(item)
-                continue
-            }
-            if case .exploration(var exploration) = folded.last {
-                exploration.calls.append(call)
-                folded[folded.count - 1] = .exploration(exploration)
-            } else {
-                folded.append(.exploration(Exploration(calls: [call])))
-            }
-        }
-        return folded
     }
 }
 

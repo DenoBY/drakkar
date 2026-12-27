@@ -80,7 +80,17 @@ struct CodexConversationTests {
         )
     }
 
-    @Test("Commands that only look fold together; the rest read as typed")
+    @Test("The answers to a question asked past the turn read as words, not as Codex's markup")
+    func questionReply() throws {
+        let items = try Self.items(
+            #"""
+            {"type":"userMessage","id":"1","content":[{"type":"text","text":"<send_user_message_question_reply>\n[{\"answer\":\"Archive\",\"question\":\"Old notes?\"}]\n</send_user_message_question_reply>"}]}
+            """#
+        )
+        #expect(items == [.prompt(text: "Old notes? → Archive", date: nil)])
+    }
+
+    @Test("Commands read as typed; one that only looks tells at what")
     func commands() throws {
         func command(_ id: String, _ line: String, _ actions: String, status: String = "completed") -> String {
             #"{"type":"commandExecution","id":"\#(id)","command":"/bin/zsh -lc \#(line)","status":"\#(status)","#
@@ -99,14 +109,14 @@ struct CodexConversationTests {
                 command("5", "'rm x'", #"{"type":"unknown","command":"rm x"}"#, status: "declined"),
             ].joined(separator: ",")
         )
-        guard case .exploration(let looked) = items.first else { throw Missing() }
-        #expect(looked.calls.map(\.argument) == ["/w/a.swift", "cart"])
-        let calls = items.dropFirst().compactMap { item -> ToolCall? in
+        let calls = items.compactMap { item -> ToolCall? in
             if case .toolCall(let call) = item { call } else { nil }
         }
-        #expect(calls.map(\.argument) == [#"git commit -m "it's""#, "b", "rm x"])
-        #expect(calls.map(\.state) == [.succeeded, .failed, .rejected])
-        #expect(calls.map(\.role) == [.shell, .shell, .shell])
+        #expect(calls.map(\.argument) == ["cat a.swift", "rg cart", #"git commit -m "it's""#, "cat b", "rm x"])
+        #expect(calls.map(\.subject) == ["/w/a.swift", "cart", nil, "b", nil])
+        #expect(calls.map(\.category) == [.read, .search, .command, .read, .command])
+        #expect(calls.map(\.state) == [.succeeded, .succeeded, .succeeded, .failed, .rejected])
+        #expect(calls.allSatisfy { $0.role == .shell })
         #expect(calls.first?.output == "out")
     }
 
@@ -128,6 +138,7 @@ struct CodexConversationTests {
         #expect(updated.additions == 1 && updated.deletions == 1 && updated.id != added.id)
         #expect(updated.hunks.first?.lines.map(\.newNumber) == [4, nil, 5])
         #expect(deleted.displayName == "Delete" && deleted.argument == "/w/b.txt")
+        #expect(deleted.role == .fileWrite && deleted.summary == "Deleted")
     }
 
     @Test("Tools are named as people read them")
@@ -163,6 +174,10 @@ struct CodexConversationTests {
         #expect(failed == [.notice(text: "High demand", isError: true)])
         #expect(try Self.items("", turn: #""status":"interrupted","completedAt":5"#) == [.interruption])
         #expect(try Self.items("", turn: #""status":"interrupted","completedAt":null"#).isEmpty)
+        #expect(
+            try Self.items("", turn: #""status":"completed","durationMs":1500"#)
+                == [.turnEnd(took: .milliseconds(1500))]
+        )
     }
 
     @Test(

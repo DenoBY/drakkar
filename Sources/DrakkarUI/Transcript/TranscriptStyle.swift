@@ -88,6 +88,7 @@ struct TranscriptStyle {
             case .done: Theme.Color.statusDone
             case .error: Theme.Color.statusError
             case .accent: Theme.Color.accent
+            case .link: Theme.Color.accentText
             case .syntax(let role): role.color ?? Theme.Color.termForeground
             }
         return token.nsColor

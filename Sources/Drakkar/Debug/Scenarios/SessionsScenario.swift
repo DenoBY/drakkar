@@ -12,7 +12,7 @@ import Foundation
 /// A row pressed is selected and its View opens the session; ‹ Sessions goes back to the list, the text filter
 /// narrows it, Return opens the one left, and the transcript reads as the session went. Its text selects as text
 /// does on a Mac: a drag, a double click, ⌘A; ⌘C and the selection's menu copy it, a click or Esc drops it. An
-/// edit shows its rows as Review does, folded to the rows from its first change; its code copies without numbers.
+/// edit unfolds to its rows as Review shows them; its code copies without numbers.
 /// Its long line scrolls sideways under its numbers and sign, which stay put; find brings a match back right of them.
 /// The PROMPTS column opens at its default width, keeps the width its left edge is dragged to in the next session
 /// opened, and a double click on the edge puts the default back.
@@ -84,20 +84,11 @@ enum SessionsScenario {
             lines: ["+" + ratesLine, " def tax(amount):", "-    return 0", "+    return round(amount * RATE)"]
         ),
     ]
-    /// The edit as the transcript shows and copies it, folded: five rows from the first change.
-    static let foldedEdit = """
-        Update(cart.py)
-        Updated cart.py with 4 additions and 2 removals
-            return sum(i.price for i in items)
-            subtotal = sum(i.price for i in items)
-            return subtotal + tax(subtotal)
-        def count(items):
-            return len(items)
-        """
+    /// The edit as the transcript shows and copies it, folded.
+    static let foldedEdit = "cart.py +4 \u{2212}2"
     /// The edit unfolded: every row, the strip between the hunks a blank line.
     static let unfoldedEdit = """
-        Update(cart.py)
-        Updated cart.py with 4 additions and 2 removals
+        \(foldedEdit)
         def total(items):
             return sum(i.price for i in items)
             subtotal = sum(i.price for i in items)
@@ -129,7 +120,7 @@ enum SessionsScenario {
             "Sessions: two Claude Code sessions listed under ⌘2; a row pressed and View open its transcript, "
             + "‹ Sessions goes back; the filter narrows the list, Return opens the one left; "
             + "the transcript's text selects by drag, double click and ⌘A, and copies by ⌘C and its menu; "
-            + "an edit shows Review's rows, folded from its first change, and unfolds with Unfold all; "
+            + "an edit is a row with its counts and shows Review's rows with Unfold all; "
             + "its long line scrolls sideways under numbers that stay put; the PROMPTS column keeps the width its "
             + "edge is dragged to in the next session, a double click on the edge puts the default back"
     ) { s in

@@ -151,8 +151,8 @@ final class TranscriptCanvas: NSView {
             if rowTop > dirtyRect.maxY { break }
             let line = block.content.lines[row.line]
             if case .foldLabel(let isOpen) = row.kind {
-                let origin = NSPoint(x: geometry.textX(level: line.level), y: rowTop)
-                drawFoldLabel(isOpen: isOpen, block: index, at: origin, in: context)
+                let x = layout.card == nil ? geometry.textX(level: line.level) : geometry.cardTextX
+                drawFoldLabel(isOpen: isOpen, block: index, at: NSPoint(x: x, y: rowTop), in: context)
                 continue
             }
             if case .fold(let fold) = line.diff {
@@ -165,8 +165,8 @@ final class TranscriptCanvas: NSView {
                 NSRect(x: geometry.paddingLeft, y: rowTop, width: geometry.contentWidth, height: geometry.lineHeight)
                     .fill()
             }
-            if row.isFirst, let gutter = line.gutter {
-                drawGutter(gutter, x: x - geometry.gutterWidth, rowTop: rowTop, in: context)
+            if row.isFirst {
+                drawSides(of: line, row: row, isOpen: block.isExpanded, at: NSPoint(x: x, y: rowTop), pass: pass)
             }
             if layout.card != nil, row.isFirst, row.line == 0 {
                 drawPromptMarker(content: block.content, rowTop: rowTop, geometry: geometry, in: context)
@@ -235,12 +235,38 @@ final class TranscriptCanvas: NSView {
         draw(line, x: right - width, rowTop: rowTop, in: context)
     }
 
-    private func drawGutter(_ gutter: TranscriptGutter, x: CGFloat, rowTop: CGFloat, in context: CGContext) {
-        let glyph = NSAttributedString(
-            string: gutter.glyph,
-            attributes: [.font: style.font, .foregroundColor: style.color(gutter.ink)]
+    private func drawSides(
+        of line: TranscriptLine,
+        row: TranscriptRow,
+        isOpen: Bool,
+        at origin: NSPoint,
+        pass: DrawPass
+    ) {
+        let geometry = pass.geometry
+        func draw(_ text: String, _ ink: TranscriptInk, x: CGFloat) {
+            self.draw(textLine(TranscriptRun(text: text, ink: ink)), x: x, rowTop: origin.y, in: pass.context)
+        }
+        if let gutter = line.gutter {
+            let glyph = isOpen ? gutter.openGlyph ?? gutter.glyph : gutter.glyph
+            draw(glyph, gutter.ink, x: origin.x - geometry.gutterWidth)
+        }
+        if let trailing = line.trailing {
+            let width = CGFloat(TranscriptWrap.width(trailing.text)) * geometry.charWidth
+            draw(trailing.text, trailing.ink, x: geometry.paddingLeft + geometry.contentWidth - width)
+        }
+        if line.keepsOneRow, !isOpen, row.range.upperBound < line.text.utf16.count {
+            let shown = CGFloat(TranscriptWrap.width(line.text.slice(utf16: row.range))) * geometry.charWidth
+            draw("…", line.runs.last?.ink ?? .body, x: origin.x + shown)
+        }
+    }
+
+    private func textLine(_ run: TranscriptRun) -> CTLine {
+        CTLineCreateWithAttributedString(
+            NSAttributedString(
+                string: run.text,
+                attributes: [.font: style.font, .foregroundColor: style.color(run.ink)]
+            )
         )
-        draw(CTLineCreateWithAttributedString(glyph), x: x, rowTop: rowTop, in: context)
     }
 
     private func drawRow(_ row: TranscriptRow, block: Int, at origin: NSPoint, marks: RowMarks, pass: DrawPass) {
@@ -292,13 +318,17 @@ final class TranscriptCanvas: NSView {
         draw(ctLine, x: origin.x, rowTop: origin.y, in: context)
     }
 
-    /// `… +N lines` or `▾ N more lines` under the rows a fold keeps.
+    /// `… +N lines` or `▾ N more lines` under the rows a fold keeps, `Show all N lines` in a prompt.
     private func drawFoldLabel(isOpen: Bool, block: Int, at origin: NSPoint, in context: CGContext) {
-        let label = NSAttributedString(
-            string: TranscriptWords.foldLabel(hidden: document.foldedRows(of: block), isOpen: isOpen),
-            attributes: [.font: style.font, .foregroundColor: style.color(.muted)]
-        )
-        draw(CTLineCreateWithAttributedString(label), x: origin.x, rowTop: origin.y, in: context)
+        let hidden = document.foldedRows(of: block)
+        let label =
+            document.blocks[block].isPrompt
+            ? TranscriptRun(
+                text: TranscriptWords.promptLabel(rows: hidden + TranscriptBlockBuilder.promptLines, isOpen: isOpen),
+                ink: .link
+            )
+            : TranscriptRun(text: TranscriptWords.foldLabel(hidden: hidden, isOpen: isOpen), ink: .muted)
+        draw(textLine(label), x: origin.x, rowTop: origin.y, in: context)
     }
 
     /// Table box lines in the faint colour.

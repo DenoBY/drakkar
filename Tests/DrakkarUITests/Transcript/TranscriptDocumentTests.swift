@@ -28,7 +28,7 @@ struct TranscriptDocumentTests {
     @Test("Blocks stack without overlap and prompts are indexed")
     func offsets() {
         let document = makeDocument(items)
-        #expect(document.prompts == [1, 3])
+        #expect(document.prompts == [1, 4])
         for index in 1..<document.blocks.count {
             #expect(document.tops[index] == document.tops[index - 1] + document.blocks[index - 1].layout.height)
         }
@@ -36,19 +36,49 @@ struct TranscriptDocumentTests {
         #expect(document.block(at: -5) == 0)
         #expect(document.prompt(containing: 0) == nil)
         #expect(document.prompt(containing: 2) == 0)
-        #expect(document.prompt(containing: 4) == 1)
+        #expect(document.prompt(containing: 5) == 1)
     }
 
     @Test("Unfolding a block grows it and moves only the blocks below")
     func unfold() {
         let document = makeDocument(items)
         let before = document.tops
+        #expect(document.blocks[3].layout == .empty)
         document.setExpanded(true, block: 2)
         #expect(document.tops[...2] == before[...2])
-        #expect(document.tops[3] > before[3])
+        #expect(document.tops[4] > before[4])
         #expect(document.isAllExpanded)
         document.setAllExpanded(false)
         #expect(document.tops == before)
+    }
+
+    @Test("A line over several steps opens to a row each; a step opens by itself; a line over one opens both")
+    func steps() {
+        let call = { (id: String) in
+            TranscriptItem.toolCall(
+                ToolCall(id: id, name: "Bash", argument: id, output: "a\nb;", state: .succeeded, role: .shell)
+            )
+        }
+        let document = makeDocument([call("1"), call("2"), .answer(markdown: "So."), call("3")])
+        document.setExpanded(true, block: 0)
+        #expect(document.blocks.map(\.layout.rows.count) == [1, 1, 1, 1, 1, 0])
+        document.setExpanded(true, block: 2)
+        #expect(document.blocks[2].layout.rows.count == 3)
+        document.setExpanded(true, block: 4)
+        #expect(document.blocks[5].layout.rows.count == 3)
+        document.setExpanded(false, block: 0)
+        #expect(document.blocks.map(\.layout.rows.count) == [1, 0, 0, 1, 1, 3])
+    }
+
+    @Test("A line keeps open as its live turn adds steps")
+    func liveSteps() {
+        let call = { (id: String) in
+            TranscriptItem.toolCall(ToolCall(id: id, name: "Bash", argument: id, state: .succeeded, role: .shell))
+        }
+        let document = makeDocument([call("1"), call("2")])
+        document.setExpanded(true, block: 0)
+        #expect(document.update([call("1"), call("2"), call("3")]) == 0)
+        #expect(document.blocks.map(\.layout.rows.count) == [1, 1, 1, 1])
     }
 
     @Test("A live update keeps folds of unchanged blocks and of a block that grew")
@@ -60,9 +90,9 @@ struct TranscriptDocumentTests {
             ToolCall(id: "1", name: "Bash", argument: "make", output: longOutput + "\nmore", state: .succeeded)
         )
         items.append(.answer(markdown: "new"))
-        #expect(document.update(items) == 2)
-        #expect(document.blocks.count == 6)
-        #expect(document.blocks[2].isExpanded)
+        #expect(document.update(items) == 3)
+        #expect(document.blocks.count == 7)
+        #expect(document.blocks[2].isExpanded && document.blocks[3].isExpanded)
         #expect(document.update(items) == nil)
     }
 
@@ -84,8 +114,9 @@ struct TranscriptDocumentTests {
         document.search("out 9")
         let match = try #require(document.matches.first)
         #expect(!document.blocks[match.block].isExpanded)
-        document.reveal(match)
+        #expect(document.reveal(match) == match.block - 1)
         #expect(document.blocks[match.block].isExpanded)
+        #expect(document.reveal(match) == nil)
         let y = try #require(document.y(of: match))
         #expect(y > document.tops[match.block])
     }
@@ -115,7 +146,7 @@ struct TranscriptDocumentTests {
     func updateKeepsEarlierMatches() {
         let document = makeDocument(items)
         document.search("e")
-        let before = document.matches.filter { $0.block < 3 }
+        let before = document.matches.filter { $0.block < 4 }
         document.update(Array(items.prefix(3)) + [.prompt(text: "changed", date: nil)])
         #expect(document.matches == before)
     }
@@ -176,18 +207,15 @@ struct TranscriptDocumentTests {
         #expect(document.offset(of: wider, block: 0) == wider.maxOffset)
     }
 
-    @Test("A match past the folded rows of one long line unfolds its block")
+    @Test("A match far into one long line of output unfolds its step")
     func revealInLongLine() throws {
         let line = (1...400).map { "w\($0)" }.joined(separator: " ")
         let call = ToolCall(id: "1", name: "Bash", argument: "x", output: line, state: .succeeded)
         let document = makeDocument([.toolCall(call)])
-        let folded = document.blocks[0].layout.height
-        #expect(document.foldedRows(of: 0) > 0)
         document.search("w399")
         let match = try #require(document.matches.first)
         document.reveal(match)
-        #expect(document.blocks[0].isExpanded)
-        #expect(document.blocks[0].layout.height > folded)
+        #expect(document.blocks[1].isExpanded)
         #expect(document.y(of: match) != nil)
     }
 

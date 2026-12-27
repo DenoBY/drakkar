@@ -29,20 +29,43 @@ struct TranscriptBlockBuilderTests {
         #expect(shown(only) == ["▸ Pasted text · 1 line"])
     }
 
-    @Test("Output folds by rows from its first line, three rows kept")
-    func foldedOutput() {
-        let output = (1...8).map { "line \($0)" }.joined(separator: "\n")
-        let call = ToolCall(id: "1", name: "Bash", argument: "make", output: output, state: .succeeded)
-        let content = builder.content(of: .toolCall(call))
-        #expect(content.lines.map(\.text) == ["Bash(make)"] + (1...8).map { "line \($0)" })
-        #expect(content.rowFold?.line == 1)
-        #expect(content.rowFold?.keep == 3)
-        #expect(content.isFoldable)
-        #expect(content.lines[0].gutter == .dot(.done))
-        #expect(content.lines[1].gutter == .output)
+    @Test("A call is one row that tells how it ended, its command and output under it")
+    func step() {
+        let output = (1...8).map { "line \($0);" }.joined(separator: "\n")
+        let call = ToolCall(
+            id: "1",
+            name: "Bash",
+            argument: "cd /work/app && make\nmake test",
+            output: output,
+            state: .succeeded,
+            role: .shell
+        )
+        let content = builder.content(of: .step(call))
+        #expect(shown(content) == ["make"])
+        #expect(content.lines[0].trailing?.text == "8 lines")
+        #expect(content.lines[0].gutter == .disclosure)
+        #expect(
+            shown(content, expanded: true)
+                == ["make", "cd /work/app && make", "make test"] + (1...8).map { "line \($0);" }
+        )
+        var described = call
+        described.purpose = "Build and test"
+        #expect(shown(builder.content(of: .step(described))) == ["Build and test"])
     }
 
-    @Test("A summary hides the output and unfolds it")
+    @Test(
+        "The last line of a command's output is its end when it reads as one",
+        arguments: [
+            ("Ran 14 tests\n\nOK", "OK"), ("a\n}", "2 lines"), ("a\n    return x", "2 lines"), ("", nil),
+            (String(repeating: "x\n", count: 199) + "x", "200+ lines"),
+        ] as [(String, String?)]
+    )
+    func ending(output: String, expected: String?) {
+        let call = ToolCall(id: "1", name: "Bash", argument: "x", output: output, state: .succeeded, role: .shell)
+        #expect(builder.content(of: .step(call)).lines[0].trailing?.text == expected)
+    }
+
+    @Test("A summary stands for how the call ended; its output unfolds")
     func summary() {
         let call = ToolCall(
             id: "1",
@@ -52,23 +75,50 @@ struct TranscriptBlockBuilderTests {
             summary: "Done (3 tool uses)",
             state: .succeeded
         )
-        let content = builder.content(of: .toolCall(call))
-        #expect(shown(content) == ["Agent(Explore)", "Done (3 tool uses)"])
-        #expect(shown(content, expanded: true) == ["Agent(Explore)", "Done (3 tool uses)", "Report"])
-        #expect(content.lines[1].isToggle)
+        let content = builder.content(of: .step(call))
+        #expect(shown(content) == ["Agent(Explore)"])
+        #expect(content.lines[0].trailing?.text == "Done (3 tool uses)")
+        #expect(shown(content, expanded: true) == ["Agent(Explore)", "Report"])
     }
 
-    @Test("Failed and rejected calls are red")
+    @Test("A failed or rejected call is red on its row alone")
     func failures() {
         let failed = builder.content(
-            of: .toolCall(ToolCall(id: "1", name: "Bash", argument: "x", output: "boom", state: .failed))
+            of: .step(ToolCall(id: "1", name: "Bash", argument: "x", output: "a\n}", state: .failed, role: .shell))
         )
-        #expect(failed.lines[0].gutter == .dot(.error))
-        #expect(failed.lines[1].runs[0].ink == .error)
+        #expect(failed.lines[0].runs[0].ink == .error)
+        #expect(failed.lines[0].trailing == TranscriptRun(text: "failed", ink: .error))
+        #expect(failed.lines[1...].allSatisfy { $0.runs[0].ink != .error })
         let rejected = builder.content(
-            of: .toolCall(ToolCall(id: "2", name: "Write", argument: "/work/app/a.txt", state: .rejected))
+            of: .step(ToolCall(id: "2", name: "Write", argument: "/work/app/a.txt", state: .rejected))
         )
-        #expect(rejected.lines.map(\.text) == ["Write(a.txt)", "Rejected by user"])
+        #expect(rejected.lines.map(\.text) == ["Write(a.txt)"])
+        #expect(rejected.lines[0].trailing?.text == "rejected")
+        #expect(!rejected.isFoldable)
+    }
+
+    @Test("The line over the steps tells what went wrong in red; the end of a turn is muted")
+    func stepsLine() {
+        let calls = [ToolCall(id: "1", name: "Bash", argument: "x", state: .failed, role: .shell)]
+        let content = builder.content(of: .steps(TranscriptSteps(calls)))
+        #expect(content.lines.map(\.text) == ["Ran 1 command  1 failed"])
+        #expect(content.lines[0].runs.map(\.ink) == [.muted, .error])
+        #expect(content.isFoldable)
+        #expect(builder.content(of: .turnEnd("2 files · 4 min")).lines.map(\.text) == ["2 files · 4 min"])
+    }
+
+    @Test("A long prompt folds, its Markdown styled; a short one stays as typed")
+    func longPrompt() {
+        let short = builder.content(of: .prompt(text: "## Go\n- **a**", date: nil))
+        #expect(shown(short) == ["## Go", "- **a**"])
+        #expect(!short.isFoldable)
+        let text = "## Go\n\n- **a**\n  b `c`\n```\n- d\n```\n" + (1...9).map { "\($0)" }.joined(separator: "\n")
+        let long = builder.content(of: .prompt(text: text, date: nil, pastes: ["p"]))
+        let typed = ["Go", "", "• a", "  b c", "- d"] + (1...9).map { "\($0)" }
+        #expect(shown(long) == typed + ["▸ Pasted text · 1 line"])
+        #expect(long.rowFold?.keep == TranscriptBlockBuilder.promptLines)
+        #expect(long.rowFoldLines == 0..<typed.count)
+        #expect(long.lines[0].runs[0].isBold)
     }
 
     @Test("By role, a plan shows its Markdown, hidden output nothing and a refused question its header")
@@ -83,7 +133,7 @@ struct TranscriptBlockBuilderTests {
             state: .succeeded,
             role: .hiddenOutput
         )
-        #expect(shown(builder.content(of: .toolCall(hidden))) == ["Load(review)"])
+        #expect(shown(builder.content(of: .step(hidden)), expanded: true) == ["Load(review)"])
         let question = ToolCall(
             id: "3",
             name: "Ask",
@@ -95,10 +145,17 @@ struct TranscriptBlockBuilderTests {
         #expect(shown(builder.content(of: .toolCall(question))) == ["User refused the questions"])
     }
 
-    @Test("A long command shows two lines and an ellipsis")
-    func multilineArgument() {
-        let call = ToolCall(id: "1", name: "Bash", argument: "a\nb\nc", state: .pending)
-        #expect(builder.content(of: .toolCall(call)).lines.map(\.text) == ["Bash(a", "  b…)"])
+    @Test("A file written without a diff names the file and what became of it")
+    func fileWrite() {
+        let call = ToolCall(
+            id: "1",
+            name: "Write",
+            argument: "/work/app/a.txt",
+            summary: "Deleted",
+            state: .succeeded,
+            role: .fileWrite
+        )
+        #expect(shown(builder.content(of: .toolCall(call))) == ["a.txt  Deleted"])
     }
 
     @Test("Paths are relative to the project and use ~ in the home folder")
@@ -138,22 +195,15 @@ struct TranscriptBlockBuilderTests {
         return builder.content(of: .edit(edit))
     }
 
-    @Test("A folded edit shows five rows from its first change, then counts the lines it hides")
+    @Test("An edit is one row with its counts; open, every row of its diff")
     func edit() {
         let content = edit([hunk("ccc--++ccc", start: 40)])
+        #expect(shown(content) == ["a.py +2 \u{2212}2"])
         #expect(
-            shown(content) == [
-                "Update(a.py)", "Updated a.py with 2 additions and 2 removals", "r3", "r4", "a5", "a6", "c7",
-                "… +5 lines",
-            ]
+            shown(content, expanded: true).dropFirst()
+                == ["c0", "c1", "c2", "r3", "r4", "a5", "a6", "c7", "c8", "c9"]
         )
-        #expect(
-            shown(content, expanded: true) == [
-                "Update(a.py)", "Updated a.py with 2 additions and 2 removals",
-                "c0", "c1", "c2", "r3", "r4", "a5", "a6", "c7", "c8", "c9", "▾ 5 more lines",
-            ]
-        )
-        let removed = content.lines[5]
+        let removed = content.lines[4]
         #expect(removed.fill == .removed)
         #expect(removed.level == 1)
         #expect(!removed.wraps)
@@ -165,33 +215,15 @@ struct TranscriptBlockBuilderTests {
         #expect(numbers == TranscriptDiffNumbers(maxNumber: 47, hasOldNumbers: true))
     }
 
-    @Test("A change near the end moves the window up to keep five rows; a short edit does not fold")
-    func editWindow() {
-        #expect(shown(edit([hunk("cccccc+c", start: 1)])).dropFirst(2) == ["c3", "c4", "c5", "a6", "c7", "… +3 lines"])
-        #expect(shown(edit([hunk("ccc+cc", start: 1)])).dropFirst(2) == ["c0", "c1", "c2", "a3", "c4", "c5"])
-    }
-
-    @Test("Hunks are apart by Review's strip, which the fold does not count; none before the first or after the last")
+    @Test("Hunks are apart by Review's strip; none before the first or after the last")
     func editHunks() {
         let content = edit([hunk("c+cc", start: 40), hunk("cc-c", start: 60)])
-        let rows = content.lines.dropFirst(2)
-        let code = ["c0", "a1", "c2", "c3", "", "c0", "c1", "r2", "c3"]
-        #expect(rows.map(\.text) == code + ["… +4 lines", "▾ 4 more lines"])
+        let rows = content.lines.dropFirst()
+        #expect(rows.map(\.text) == ["c0", "a1", "c2", "c3", "", "c0", "c1", "r2", "c3"])
         // The first hunk ends at new line 43; 44–59 are left out until the second.
-        let strip = content.lines[6]
+        let strip = content.lines[5]
         #expect(strip.diff == .fold(DiffFold(gap: 1, hiddenCount: 16, canExpand: false)))
         #expect(DiffFold(gap: 1, hiddenCount: 16, canExpand: false).label == "16 unchanged lines")
-        // Folded: the strip takes one of the five rows from the first change, and is not counted.
-        #expect(shown(content).dropFirst(2) == ["a1", "c2", "c3", "", "c0", "… +4 lines"])
-    }
-
-    @Test("Removals are counted with the right plural")
-    func editCounts() {
-        let line = DiffLine(kind: .removed, text: "x", oldNumber: 1, newNumber: nil)
-        let hunk = Hunk(oldStart: 1, oldCount: 1, newStart: 1, newCount: 0, header: "", lines: [line])
-        let edit = FileEdit(id: "1", path: "a", hunks: [hunk], additions: 1, deletions: 1)
-        #expect(builder.content(of: .edit(edit)).lines[1].text == "Updated a with 1 addition and 1 removal")
-        #expect(builder.content(of: .edit(edit)).lines[2].text == "x")
     }
 
     @Test("A new file shows its lines as added, with only the new numbers")
@@ -210,10 +242,10 @@ struct TranscriptBlockBuilderTests {
             createsFile: true
         )
         let content = builder.content(of: .edit(edit))
-        #expect(shown(content) == ["Write(t.py)", "Wrote 3 lines", "x1", "x2", "x3"])
-        #expect(content.lines[2].fill == .added)
+        #expect(shown(content, expanded: true) == ["t.py +3", "x1", "x2", "x3"])
+        #expect(content.lines[1].fill == .added)
         #expect(
-            content.lines[2].diff
+            content.lines[1].diff
                 == .line(
                     DiffRowLine(kind: .added, text: "x1", oldNumber: nil, newNumber: 1, change: .added),
                     numbers: TranscriptDiffNumbers(maxNumber: 3, hasOldNumbers: false)
@@ -237,55 +269,41 @@ struct TranscriptBlockBuilderTests {
         let content = builder.content(
             of: .edit(FileEdit(id: "1", path: "a.py", hunks: [hunk], additions: 1, deletions: 1))
         )
-        let removed = content.lines[2].runs
-        let added = content.lines[3].runs
+        let removed = content.lines[1].runs
+        let added = content.lines[2].runs
         #expect(removed.contains { $0.text == "None" && $0.mark == .removedWord })
         #expect(added.contains { $0.text == "1" && $0.mark == .addedWord })
         #expect(added.contains { if case .syntax = $0.ink { true } else { false } })
         #expect(!removed.contains { $0.text.contains("x") && $0.mark != nil })
     }
 
-    @Test("Exploration folds its calls under one summary line")
-    func exploration() {
-        let calls = [
-            ToolCall(
-                id: "1",
-                name: "Read",
-                argument: "/work/app/a.py",
-                summary: "Read 12 lines",
-                state: .succeeded,
-                category: .read
-            ),
-            ToolCall(
-                id: "2",
-                name: "Grep",
-                argument: "open",
-                output: "Found 2 files",
-                state: .succeeded,
-                category: .search
-            ),
-        ]
-        let content = builder.content(of: .exploration(Exploration(calls: calls)))
-        #expect(shown(content) == ["Searched for 1 pattern, read 1 file"])
-        #expect(shown(content, expanded: true).dropFirst() == ["Read(a.py) · 12 lines", "Grep(open) · Found 2 files"])
-        #expect(content.lines[0].isToggle)
-    }
-
-    @Test("A rewritten file is headed Write, not Update")
-    func writeEdit() {
-        let line = DiffLine(kind: .added, text: "x", oldNumber: nil, newNumber: 1)
-        let hunk = Hunk(oldStart: 1, oldCount: 0, newStart: 1, newCount: 1, header: "", lines: [line])
-        let edit = FileEdit(
+    @Test("A call that only looks says at what, whether a tool or a shell command did it")
+    func looks() {
+        let read = ToolCall(
             id: "1",
-            displayName: "Write",
-            path: "/work/app/a.py",
-            hunks: [hunk],
-            additions: 1,
-            deletions: 0
+            name: "Read",
+            argument: "/work/app/a.py",
+            output: "1\timport os",
+            summary: "Read 12 lines",
+            state: .succeeded,
+            category: .read
         )
-        let content = builder.content(of: .edit(edit))
-        #expect(shown(content)[0] == "Write(a.py)")
-        #expect(content.lines[0].hanging == "Write(".count)
+        let content = builder.content(of: .step(read))
+        #expect(shown(content) == ["Read a.py"])
+        #expect(content.lines[0].trailing?.text == "12 lines")
+        let search = ToolCall(
+            id: "2",
+            name: "Bash",
+            argument: "rg open src",
+            subject: "open",
+            output: "a\nb",
+            state: .succeeded,
+            category: .search,
+            role: .shell
+        )
+        let found = builder.content(of: .step(search))
+        #expect(shown(found, expanded: true) == ["Search for open", "rg open src", "a", "b"])
+        #expect(found.lines[0].trailing?.text == "2 lines")
     }
 
     @Test("An interruption is red; notices are muted, whatever their text")
@@ -306,6 +324,9 @@ struct TranscriptBlockBuilderTests {
             of: .task(BackgroundTask(call: call, status: .completed, summary: "Agent(Explore) finished"))
         )
         #expect(same.lines.map(\.text) == ["Agent(Explore) finished"])
+        let command = ToolCall(id: "2", name: "Bash", argument: "cd /a; make", state: .succeeded, role: .shell)
+        let ran = BackgroundTask(call: command, status: .completed, summary: "Background command \"make\" completed")
+        #expect(builder.content(of: .task(ran)).lines.map(\.text) == ["make finished"])
         let other = builder.content(of: .task(BackgroundTask(call: nil, status: .failed, summary: "Out of memory")))
         #expect(other.lines.map(\.text) == ["Background task failed", "Out of memory"])
         #expect(other.lines[0].gutter == .dot(.error))

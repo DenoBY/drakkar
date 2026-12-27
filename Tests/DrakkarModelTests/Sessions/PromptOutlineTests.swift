@@ -35,7 +35,7 @@ struct PromptOutlineTests {
             .prompt(text: "Commit it", date: nil),
             call(.shell, "git add -A && git -c core.quotepath=off commit -m x"),
             .prompt(text: "Look around", date: nil),
-            .exploration(Exploration(calls: [ToolCall(id: "r", name: "Read", argument: "/p/a.py")])),
+            .toolCall(ToolCall(id: "r", name: "Read", argument: "/p/a.py")),
             .notice(text: "API Error: overloaded", isError: true),
             .prompt(text: "Hello?", date: nil),
         ])
