@@ -17,7 +17,7 @@ struct AutomationModelsTests {
         let newer = [AgentModel(id: "fake-9", label: "Fake 9")]
         let server = try InboxMachinesTests.Server(
             base: fixture.base,
-            agent: .claude.beside(FakeHostAdapter(toldModels: newer))
+            agent: .claude.beside(FakeHostAdapter(toldModels: ToldAgentModels(models: newer)))
         )
         let client = try await server.client()
         let theirs = try await HostAutomations(client: client)

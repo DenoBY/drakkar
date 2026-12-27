@@ -51,6 +51,7 @@ package struct ServerKit {
     package let tellBellRow: (MachineBell.Row) -> UUID?
     /// Takes back the notice of a row of the bell that went.
     package let withdrawBellRow: (UUID) -> Void
+    package let checkForUpdates: () -> Void
     /// How long the summaries of servers that come back together wait for each other.
     package var awayGathering: Duration = .seconds(3)
     /// Shows each update of a server's host while it runs.
@@ -79,6 +80,7 @@ package struct ServerKit {
         tell: @escaping (MachineNotice) -> Void,
         tellBellRow: @escaping (MachineBell.Row) -> UUID?,
         withdrawBellRow: @escaping (UUID) -> Void,
+        checkForUpdates: @escaping () -> Void,
         activities: ActivityCenter?,
         macAgentVersions: @escaping () async -> [AgentKind: AgentVersion],
         placedOrigins: @escaping (HostID) async -> [String],
@@ -97,6 +99,7 @@ package struct ServerKit {
         self.tell = tell
         self.tellBellRow = tellBellRow
         self.withdrawBellRow = withdrawBellRow
+        self.checkForUpdates = checkForUpdates
         self.activities = activities
         self.macAgentVersions = macAgentVersions
         self.placedOrigins = placedOrigins
@@ -1055,8 +1058,8 @@ package final class ServerMachines {
         case .setSyncInstructions(let name, let on):
             syncInstructions(on, to: name)
             refresh()
-        case .rename, .remove, .restartHost, .logs, .showKey, .changeCommitIdentity, .addProject, .fixSandbox,
-            .retrySync, .askToRemove, .askToUseServer, .useServer, .changeProxy:
+        case .updateDrakkar, .rename, .remove, .restartHost, .logs, .showKey, .changeCommitIdentity, .addProject,
+            .fixSandbox, .retrySync, .askToRemove, .askToUseServer, .useServer, .changeProxy:
             // Change… of the proxy: the Settings window opens its Proxy page itself.
             performInPanel(action)
         }

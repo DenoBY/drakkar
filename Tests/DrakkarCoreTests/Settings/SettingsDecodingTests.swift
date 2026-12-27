@@ -153,6 +153,16 @@ struct SettingsDecodingTests {
         #expect(brokenTab.askBeforeClosingWorkingAgent)
     }
 
+    @Test("Ask's last model is each agent's own; a value that cannot be read leaves the default")
+    func askModels() throws {
+        var settings = Settings()
+        settings.askModels = [.claude: "haiku", .codex: "gpt-6-luna"]
+        let data = try JSONEncoder().encode(settings)
+        #expect(try JSONDecoder().decode(Settings.self, from: data).askModels == settings.askModels)
+        #expect(try decode(#"{"askModels":{"claude":"opus","unknown":"x"}}"#).askModels == [.claude: "opus"])
+        #expect(try decode(#"{"askModels":"opus"}"#).askModels.isEmpty)
+    }
+
     @Test("The agents' proxy: none before the first start took it, then kept without its password; bad values default")
     func agentProxy() throws {
         #expect(try decode("{}").agentProxy == nil)

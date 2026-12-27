@@ -64,6 +64,8 @@ extension ServerMachines {
             continueSetup(name, resumed: SetupResume.card(of: action))
         case .retrySync(let name):
             connectionsSync?.retry(name)
+        case .updateDrakkar:
+            kit.checkForUpdates()
         default:
             performSheet(action)
         }

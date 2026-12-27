@@ -1,3 +1,4 @@
+import DrakkarModel
 import DrakkarProtocol
 
 #if canImport(FoundationEssentials)
@@ -72,6 +73,11 @@ struct LiveDaemon: Sendable {
             return .silent(peer)
         }
         return .daemon(LiveDaemon(client: client, handshake: handshake, peer: peer))
+    }
+
+    func keepsWork(from build: String, replace: Bool) -> Bool {
+        if handshake.build == build { return !replace }
+        return DrakkarBuild.newest(of: [handshake.build], newerThan: build) != nil
     }
 
     /// Asks the daemon to give way to this process's, and hangs up once it agrees, which lets it end.

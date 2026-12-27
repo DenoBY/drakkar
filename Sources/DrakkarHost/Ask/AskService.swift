@@ -86,6 +86,7 @@ struct AskService: CallService {
             filesFolder: folders.runFiles(),
             question: question.text,
             session: question.session,
+            model: question.model,
             configuredProgram: await parts.agentPrograms()[question.agent],
             environment: await parts.environment(),
             terminationGrace: parts.stopGrace,

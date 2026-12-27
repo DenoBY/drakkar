@@ -27,6 +27,7 @@ final class ExitStrip: Surface {
         case linkLost
         /// Claude's sign-in on a server expired: Sign in….
         case linkSignIn
+        case linkUpdate
         /// A server is reconnecting, offline or updating: grey words, no buttons; it goes by itself.
         case linkQuiet
         /// The running agent didn't accept Drakkar's hooks: Restart. The terminal keeps ↵.
@@ -46,7 +47,7 @@ final class ExitStrip: Surface {
             switch self {
             case .paneExited, .scratchExited: "Its last output is above."
             case .startFailed: nil
-            case .linkLost, .linkSignIn, .linkQuiet, .scratchLost, .serverStartFailed, .serverSetUp,
+            case .linkLost, .linkSignIn, .linkUpdate, .linkQuiet, .scratchLost, .serverStartFailed, .serverSetUp,
                 .hooksRefused, .flowRefused:
                 ""
             }
@@ -61,7 +62,7 @@ final class ExitStrip: Surface {
             case .serverSetUp: KeyHint("↵", "set up")
             case .scratchExited: KeyHint("↵", "new session")
             case .linkSignIn: KeyHint("↵", "sign in")
-            case .linkQuiet, .hooksRefused, .flowRefused: nil
+            case .linkUpdate, .linkQuiet, .hooksRefused, .flowRefused: nil
             }
         }
 
@@ -74,6 +75,7 @@ final class ExitStrip: Surface {
             case .serverSetUp: "Set up…"
             case .scratchExited: ScratchStore.newSessionTitle
             case .linkSignIn: "Sign in…"
+            case .linkUpdate: NewerServer.action
             case .linkQuiet: nil
             }
         }
@@ -82,7 +84,8 @@ final class ExitStrip: Surface {
         var secondary: String? {
             switch self {
             case .paneExited, .linkLost: "Open shell here"
-            case .startFailed, .linkSignIn, .linkQuiet, .scratchLost, .serverStartFailed, .hooksRefused, .flowRefused:
+            case .startFailed, .linkSignIn, .linkUpdate, .linkQuiet, .scratchLost, .serverStartFailed, .hooksRefused,
+                .flowRefused:
                 nil
             case .serverSetUp: "Retry"
             case .scratchExited: "Resume"
@@ -162,7 +165,7 @@ final class ExitStrip: Surface {
                 switch link {
                 case .reconnecting, .updating: .none
                 case .detached: .dot(.quiet)
-                case .lost, .signInExpired: .dot(.error)
+                case .lost, .signInExpired, .serverIsNewer: .dot(.error)
                 }
             return Shown(lead: lead, title: words.title, detail: "", note: words.note, isQuiet: link.isQuiet)
         }
@@ -364,6 +367,7 @@ struct PaneLinkLook: Equatable {
             switch link {
             case .lost: .linkLost
             case .signInExpired: .linkSignIn
+            case .serverIsNewer: .linkUpdate
             case .reconnecting, .detached, .updating: .linkQuiet
             }
         shown = .link(link, on: machine, isAgent: kind.isAgent)

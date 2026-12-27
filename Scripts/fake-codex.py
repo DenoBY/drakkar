@@ -378,7 +378,8 @@ class Server:
             return {"config": {"projects": {folder: {"trust_level": level} for folder, level in self.trust.items()},
                                "mcp_servers": {"own": {"env": {"KEY": "users-own-key"}}},
                                "sandbox_workspace_write": {"writable_roots": roots},
-                               "project_doc_max_bytes": limit or 32768}, "origins": origins, "layers": None}
+                               "project_doc_max_bytes": limit or 32768}, "origins": origins,
+                    "layers": [] if params.get("includeLayers") else None}
         if method == "config/value/write":
             key = re.fullmatch(r'projects\.("(?:[^"\\]|\\.)*")\.trust_level', params["keyPath"])
             told = dict(self.trust, **{json.loads(key.group(1)): params["value"]})
@@ -397,7 +398,8 @@ class Server:
                               "announcement": None, "enabled": name == named, "defaultEnabled": False}
                              for name in names], "nextCursor": None}
         if method == "model/list":
-            return {"data": [{"id": name, "model": name, "displayName": label, "hidden": hidden}
+            return {"data": [{"id": name, "model": name, "displayName": label, "hidden": hidden,
+                              "isDefault": name == self.MODELS[0][0]}
                              for name, label, hidden in self.MODELS], "nextCursor": None}
         if method == "thread/loaded/list":
             return {"data": list(self.threads), "nextCursor": None}

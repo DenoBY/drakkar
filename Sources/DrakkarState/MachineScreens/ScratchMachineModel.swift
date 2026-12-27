@@ -70,12 +70,13 @@ package final class ScratchMachineModel {
     }
 
     /// How a program that runs on a server of `health` is reached: reconnecting, detached while the server is offline,
-    /// updating; `nil` while the server answers.
+    /// updating, with a newer Drakkar than this Mac's; `nil` while the server answers.
     package static func link(whileRunningOn health: MachineHealth) -> PaneLink? {
         switch health {
         case .connecting: .reconnecting
         case .offline(let since): .detached(since: since)
         case .updating: .updating
+        case .failed(.serverIsNewer(let newer)): .serverIsNewer(newer)
         case .online, .attention, .failed: nil
         }
     }

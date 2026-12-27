@@ -162,28 +162,61 @@ struct AskPanelTests {
 @MainActor
 @Suite("Ask's agents on screen")
 struct AskAgentsOnScreenTests {
-    private func input(_ agent: AgentKind?) -> AskInputView {
+    private func input(
+        _ agent: AgentKind?,
+        canChange: Bool = true,
+        model: String? = "Opus 5.6",
+        width: CGFloat = 380
+    ) -> AskInputView {
         let input = AskInputView()
         input.show(liveCode: nil, hasConversation: false)
-        input.show(agent: agent)
-        input.frame = NSRect(x: 0, y: 0, width: 380, height: input.fittingHeight)
+        input.show(agent: agent, canChange: canChange)
+        input.show(model: model.map { AgentModel(id: $0, label: $0) })
+        input.frame = NSRect(x: 0, y: 0, width: width, height: input.fittingHeight)
         input.layoutSubtreeIfNeeded()
         return input
     }
 
-    private func pick(in input: AskInputView) -> ChromeButton? {
-        input.subviews.compactMap { $0 as? ChromeButton }.first { !$0.isHidden }
+    private func label(in input: AskInputView) -> TextLabel? {
+        input.subviews.compactMap { $0 as? TextLabel }.first { !$0.isHidden }
     }
 
-    @Test("Who answers stands at the right end of the key hints while it can be picked, and nowhere after")
-    func picker() throws {
+    @Test("Under the field stand the agent, its text at the field's edge, and the model after it")
+    func picks() {
         let shown = input(.codex)
-        let button = try #require(pick(in: shown))
-        let hint = try #require(shown.subviews.first { $0 is KeyHintLine })
-        #expect(button.title == "⬡ Codex")
-        #expect(button.frame.maxX == shown.bounds.width - AskMetrics.inputPadding.right)
-        #expect(hint.frame.maxX <= button.frame.minX && abs(hint.frame.midY - button.frame.midY) <= 1)
-        #expect(pick(in: input(nil)) == nil)
+        #expect(shown.agent.title == "⬡ Codex" && shown.model.title == "Opus 5.6")
+        #expect(shown.agent.frame.minX + AskMetrics.pickPadding == shown.field.frame.minX)
+        #expect(shown.model.frame.minX == shown.agent.frame.maxX + AskMetrics.pickGap)
+        #expect(shown.agent.frame.minY >= shown.field.frame.maxY && label(in: shown) == nil)
+        #expect(input(.codex, model: nil).model.title == "Default model")
+    }
+
+    @Test("Once the conversation began, the agent is a name that takes no click, and the model still a button")
+    func settled() throws {
+        let shown = input(.codex, canChange: false)
+        let name = try #require(label(in: shown))
+        #expect(shown.agent.isHidden && name.stringValue == "⬡ Codex")
+        #expect(name.frame.minX + AskMetrics.labelInset == shown.field.frame.minX)
+        #expect(abs(name.frame.midY - shown.model.frame.midY) <= 0.5)
+        #expect(!shown.model.isHidden && shown.model.frame.minX > name.frame.maxX)
+    }
+
+    @Test("One agent leaves the model alone, at the field's edge")
+    func oneAgent() {
+        let shown = input(nil)
+        #expect(shown.agent.isHidden && label(in: shown) == nil && !shown.model.isHidden)
+        #expect(shown.model.frame.minX + AskMetrics.pickPadding == shown.field.frame.minX)
+    }
+
+    @Test("A long model's name gives way in the narrowest panel, the agent stays whole")
+    func narrow() {
+        let long = String(repeating: "GPT-6.3-Astra ", count: 6)
+        for canChange in [true, false] {
+            let shown = input(.claude, canChange: canChange, model: long, width: Metrics.askPanelWidthRange.lowerBound)
+            #expect(shown.model.frame.maxX == shown.field.frame.maxX)
+            #expect(shown.model.frame.width < shown.model.intrinsicContentSize.width)
+            #expect(!canChange || shown.agent.frame.width == shown.agent.intrinsicContentSize.width)
+        }
     }
 
     @Test("A missing program offers the other agent only where one can take the question over")

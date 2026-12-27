@@ -34,7 +34,7 @@ package protocol HostAgentAdapter: Sendable {
     /// Returns the agent's sessions on `machine`.
     func sessions(on machine: AgentSessionsMachine) -> AgentSessions
 
-    nonisolated(nonsending) func modelsToldByProgram() async -> [AgentModel]?
+    nonisolated(nonsending) func modelsToldByProgram() async -> ToldAgentModels?
 
     /// Follows what tells of the agent besides its hooks, such as its registry of processes or its own server; `nil`
     /// for an agent with nothing else to tell.
@@ -129,7 +129,7 @@ package enum AgentLiveNews: Sendable {
 extension HostAgentAdapter {
     package func copyProbe(on platform: any HostPlatform) -> (any AgentCopyProbe)? { nil }
 
-    package nonisolated(nonsending) func modelsToldByProgram() async -> [AgentModel]? { nil }
+    package nonisolated(nonsending) func modelsToldByProgram() async -> ToldAgentModels? { nil }
 
     package func liveSource(at address: String, ofPane agentID: String) -> AsyncStream<AgentLiveNews>? { nil }
 

@@ -363,6 +363,8 @@ extension MachineSummary {
             return "Online · \(MachineFailure.signInExpiredTitle(of: agents))"
         case .failed(.reinstalled):
             return reinstalledTitle
+        case .failed(.serverIsNewer(let newer)):
+            return newer.versions
         case .attention, .failed:
             let word = health.word
             return word.prefix(1).uppercased() + word.dropFirst()
@@ -384,20 +386,9 @@ extension MachineSummary {
                     + "changes. Agents on the server keep running.",
                 action: .init("Reconnect", .reconnect(name))
             )
-        case .failed(.signInExpired(let agents)):
-            return signInBanner(detail, of: agents, waiting: "Agents", working: [])
         case .attention(.signInExpired(let agents)):
             let working = detail.signedInAgents.filter { !agents.contains($0) }
             return signInBanner(detail, of: agents, waiting: "\(agents.displayNames) agents", working: working)
-        case .failed(.reinstalled):
-            return MachineBanner(
-                look: .error,
-                title: reinstalledTitle,
-                text: "It's not the one this Mac set up: the system was reinstalled or Drakkar's folder removed. Use "
-                    + "this server to set it up again; \(name) keeps its name and sync settings.",
-                action: .init("Use this server…", .askToUseServer(name)),
-                other: .init("Remove machine…", .askToRemove(name))
-            )
         case .updating:
             guard let update = detail.updating else { return nil }
             return MachineBanner(
@@ -420,10 +411,35 @@ extension MachineSummary {
             )
         case .online, .attention:
             return setupNotDoneBanner(detail)
-        case .failed(.host(let problem)):
-            return hostBanner(problem)
+        case .failed(let failure):
+            return failureBanner(detail, failure)
         case .connecting:
             return nil
+        }
+    }
+
+    private func failureBanner(_ detail: MachineDetail, _ failure: MachineFailure) -> MachineBanner {
+        switch failure {
+        case .signInExpired(let agents):
+            return signInBanner(detail, of: agents, waiting: "Agents", working: [])
+        case .reinstalled:
+            return MachineBanner(
+                look: .error,
+                title: reinstalledTitle,
+                text: "It's not the one this Mac set up: the system was reinstalled or Drakkar's folder removed. Use "
+                    + "this server to set it up again; \(name) keeps its name and sync settings.",
+                action: .init("Use this server…", .askToUseServer(name)),
+                other: .init("Remove machine…", .askToRemove(name))
+            )
+        case .serverIsNewer(let newer):
+            return MachineBanner(
+                look: .error,
+                title: "Newer Drakkar on \(name)",
+                text: "\(newer.versions) \(NewerServer.advice) Agents on the server keep running.",
+                action: .init(NewerServer.action, .updateDrakkar)
+            )
+        case .host(let problem):
+            return hostBanner(problem)
         }
     }
 

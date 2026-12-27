@@ -1119,9 +1119,10 @@ def main():
         return
     if "--input-format" in arguments:
         models = [("opus", "Opus 5.6"), ("fable", "Fable 5.2"), ("sonnet", "Sonnet 5.6"), ("haiku", "Haiku 5.5")]
-        told = [{"value": value, "displayName": name} for value, name in models]
-        answer = {"subtype": "success", "request_id": "models", "response": {"models": told}}
-        print(json.dumps({"type": "control_response", "response": answer}))
+        told = [{"value": value, "displayName": name, "resolvedModel": value} for value, name in models]
+        for request, response in (("models", {"models": told}), ("settings", {"applied": {"model": "opus"}})):
+            answer = {"subtype": "success", "request_id": request, "response": response}
+            print(json.dumps({"type": "control_response", "response": answer}))
         return
     if any(argument in ("-p", "--print") for argument in arguments) or arguments[:1] == ["auth"]:
         fallback = os.environ.get("REPLAY_CLAUDE_FALLBACK", "")

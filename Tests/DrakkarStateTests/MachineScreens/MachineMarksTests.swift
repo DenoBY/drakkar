@@ -151,6 +151,25 @@ struct MachineMarksTests {
         #expect(MoveMark(target: "dev-1", isWaiting: true).note == "moving to dev-1 · waiting for dev-1")
     }
 
+    @Test func aServerWithANewerDrakkarSaysSoInTheStripAndTheBell() {
+        let newer = NewerServer(server: "0.13.0", mac: "0.12.1")
+        let link = PaneLink.serverIsNewer(newer)
+        #expect(!link.isQuiet)
+        #expect(link.strip(on: "dev-1").title == "dev-1 runs Drakkar 0.13.0.")
+        #expect(link.strip(on: "dev-1").note == "This Mac has 0.12.1. Update Drakkar on this Mac to use it.")
+        #expect(link.rowNote(after: "working") == "update Drakkar")
+        let health = MachineHealth.failed(.serverIsNewer(newer))
+        #expect(ScratchMachineModel.link(whileRunningOn: health) == link)
+        let server = MachineSummary(name: "dev-1", address: "me@dev-1", health: health)
+        let row = Self.bell(MachinesModel(thisMac: Self.thisMac, servers: [server])).rows.first
+        #expect(row?.kind == .problem && row?.title == "Newer Drakkar on dev-1")
+        #expect(
+            row?.text
+                == "This server runs Drakkar 0.13.0, and this Mac has 0.12.1. Update Drakkar on this Mac to use it."
+        )
+        #expect(row?.link == "Update Drakkar…" && row?.request == .updateDrakkar)
+    }
+
     @Test func moveToListsTheOtherMachinesAnOfflineOneGreyed() {
         let targets = MoveTarget.targets(
             of: "drakkar",

@@ -102,6 +102,24 @@ struct MachinesModelTests {
         #expect(RemoveMachineChoice(stopHost: true, deleteHostFolder: true).deleteHostFolder)
     }
 
+    @Test func aServerWithANewerDrakkarAsksForTheUpdateOfThisMac() {
+        let newer = NewerServer(server: "0.13.0", mac: "0.12.1")
+        let health = MachineHealth.failed(.serverIsNewer(newer))
+        #expect(!health.isReachable && !health.isConnected && !health.takesWorkspaces)
+        let server = MachineSummary(name: "dev-1", address: "me@dev-1", health: health)
+        #expect(server.headline(MachineDetail()).hasPrefix("on a newer Drakkar"))
+        #expect(
+            server.banner(MachineDetail())
+                == MachineBanner(
+                    look: .error,
+                    title: "Newer Drakkar on dev-1",
+                    text: "This server runs Drakkar 0.13.0, and this Mac has 0.12.1. Update Drakkar on this Mac to use "
+                        + "it. Agents on the server keep running.",
+                    action: .init("Update Drakkar…", .updateDrakkar)
+                )
+        )
+    }
+
     @Test func useThisServerAsksOnlyOfAServerInstalledAgainAndFollowsItsName() {
         let actions = RecordedMachineActions()
         let reinstalled = MachineSummary(name: "HardBox", address: "root@203.0.113.148", health: .failed(.reinstalled))

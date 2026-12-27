@@ -60,6 +60,7 @@ package final class AppStore {
     /// This Mac's agents, Scratch's and the Inbox's: their starts, turns and usage, and their subagents.
     package let agentRuns: AgentRuns
     package let agentPrograms: AgentPrograms
+    let agentModels: AgentModelsStore
     /// What the app tells the user of agents, terminals, setups, machines and workspace settings.
     package let appNotices: AppNotices
     /// The saved state: what is saved a moment after a change, and opened again at the launch.
@@ -133,6 +134,7 @@ package final class AppStore {
         agentProxy = parts.agentProxy
         appSettings = parts.appSettings
         agentPrograms = parts.agentPrograms
+        agentModels = parts.agentModels
         hookListening = parts.hookListening
         preferences = parts.preferences
         workspaceTrash = parts.workspaceTrash
@@ -622,6 +624,7 @@ private struct AppStoreParts {
     let preferences: Preferences
     let workspaceTrash: WorkspaceTrash
     let backlogs: Backlogs
+    let agentModels = AgentModelsStore()
     let projectTrash: ProjectTrash
     let placeRemovals: PlaceRemovals
     let workspaceGroups: AppWorkspaceGroups
@@ -650,6 +653,7 @@ private struct AppStoreParts {
         scratch = ScratchStore(services: services)
         automations = AutomationsStore(
             services: services.automations,
+            agentModels: agentModels,
             watcher: services.fileWatcher,
             createFolder: services.createFolder
         )

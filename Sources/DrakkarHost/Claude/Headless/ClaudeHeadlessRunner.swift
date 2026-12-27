@@ -136,6 +136,7 @@ package struct ClaudeHeadlessRunner: AgentHeadlessRunning, AgentAskRunning {
             executable: start.program,
             arguments: try ClaudeAskCommand.arguments(
                 session: request.session,
+                model: request.model,
                 sessions: sessions,
                 settingsFile: settingsFile
             ),
@@ -155,7 +156,7 @@ package struct ClaudeHeadlessRunner: AgentHeadlessRunning, AgentAskRunning {
         configuredProgram: String?,
         environment: [String: String],
         within limit: Duration = .seconds(15)
-    ) async throws -> [AgentModel] {
+    ) async throws -> ToldAgentModels {
         let start = try await start(
             environment: environment,
             configuredProgram: configuredProgram,
@@ -189,10 +190,10 @@ package struct ClaudeHeadlessRunner: AgentHeadlessRunning, AgentAskRunning {
         process.inheritsEnvironment = false
         process.stopsProcessGroup = true
         let result = try await runs.runner.run(process)
-        guard let models = ClaudeModelsQuestion.models(in: result.stdout) else {
+        guard let told = ClaudeModelsQuestion.told(in: result.stdout) else {
             throw ClaudeToldNoModels(status: result.status)
         }
-        return models
+        return told
     }
 
     /// The folder of the transcripts of the sessions that ran in `copy`, at its real path, in ``sessionFolders`` or

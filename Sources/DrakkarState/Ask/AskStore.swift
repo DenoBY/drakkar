@@ -31,7 +31,8 @@ package final class AskStore {
     /// What the panel of each copy shows, by its normalized path; the copy's last unfinished conversation when not
     /// here.
     private var picks: [String: AskPick] = [:]
-    private var pickedAgents: [String: AgentKind] = [:]
+    private var drafts: [String: AskDraft] = [:]
+    @ObservationIgnored private let models: AgentModelsStore
     @ObservationIgnored private weak var project: (any AskProject)?
     /// The answers under way, by session.
     @ObservationIgnored private var runs: [String: AskRun] = [:]
@@ -49,8 +50,9 @@ package final class AskStore {
 
     private static let log = DrakkarLog(.agents)
 
-    init(project: any AskProject) {
+    init(project: any AskProject, models: AgentModelsStore) {
         self.project = project
+        self.models = models
         restore()
     }
 
@@ -112,6 +114,7 @@ package final class AskStore {
         if shownCopy != copy {
             shownCopy = copy
             if let copy, let answered = unseenConversation(of: copy) { open(answered.sessionID) }
+            readModels()
         }
         markShownSeen()
     }
@@ -161,9 +164,22 @@ package final class AskStore {
 
     package var tellsAgents: Bool { Set(agentChoices + conversations.map(\.agent)).count > 1 }
 
-    package func agentOfNew(in copy: URL) -> AgentKind? {
+    package func agentOfNew(in copy: URL) -> AgentKind? { draft(in: copy)?.agent }
+
+    private func draft(in copy: URL) -> AskDraft? {
         let choices = agentChoices
-        return pickedAgents[PathKey.normalized(copy)].flatMap { choices.contains($0) ? $0 : nil } ?? choices.first
+        if let picked = drafts[PathKey.normalized(copy)], choices.contains(picked.agent) { return picked }
+        return choices.first.map { AskDraft(agent: $0, model: project?.lastAskModel(of: $0)) }
+    }
+
+    package func agent(in copy: URL) -> AgentKind? {
+        openConversation(of: copy)?.agent ?? agentOfNew(in: copy)
+    }
+
+    /// Who answers in `copy`, for the panel to say; `nil` where there is no other agent to tell it from.
+    package func agentToTell(in copy: URL) -> AgentKind? {
+        guard let agent = agent(in: copy), Set(agentChoices + [agent]).count > 1 else { return nil }
+        return agent
     }
 
     /// Of a new conversation, and of one whose first question found no program.
@@ -173,17 +189,23 @@ package final class AskStore {
         return awaitsItsFirstAgent(open) ? open.agent : nil
     }
 
+    /// Gives the next question in `copy` to `agent` and its default model: the one picked is not its own.
+    ///
     /// An open conversation whose own agent was not found asks its question again at once.
     package func change(agentIn copy: URL, to agent: AgentKind) {
         guard changeableAgent(in: copy) != nil, agentChoices.contains(agent) else { return }
         guard var open = openConversation(of: copy) else {
-            pickedAgents[PathKey.normalized(copy)] = agent
+            guard agent != agentOfNew(in: copy) else { return }
+            drafts[PathKey.normalized(copy)] = AskDraft(agent: agent, model: nil)
+            readModels()
             return
         }
         guard open.agent != agent else { return }
         open.agent = agent
+        open.model = nil
         replace(open)
         askAgain(open.sessionID)
+        readModels()
     }
 
     private func awaitsItsFirstAgent(_ conversation: AskConversation) -> Bool {
@@ -191,13 +213,68 @@ package final class AskStore {
         return !conversation.isStarted && conversation.messages.count == 1
     }
 
+    // MARK: - Which model answers
+
+    package func pickedModel(in copy: URL) -> String? {
+        guard let open = openConversation(of: copy) else { return draft(in: copy)?.model }
+        return open.model
+    }
+
+    /// The model the next question in `copy` goes to; `nil` while its agent did not tell its default.
+    package func model(in copy: URL) -> AgentModel? {
+        guard let agent = agent(in: copy) else { return nil }
+        guard let picked = pickedModel(in: copy) else {
+            return models.defaultModel(of: agent, on: project?.askMachine)
+        }
+        return modelChoices(in: copy).first { $0.id == picked }
+    }
+
+    /// The models to pick from for the next question in `copy`: a picked one stays though its agent offers it no more.
+    package func modelChoices(in copy: URL) -> [AgentModel] {
+        guard let agent = agent(in: copy) else { return [] }
+        let offered = models.models(of: agent, on: project?.askMachine)
+        guard let picked = pickedModel(in: copy), !offered.contains(where: { $0.id == picked }) else { return offered }
+        return offered + [AgentModel(id: picked, label: picked)]
+    }
+
+    /// Picks the model of the next questions in `copy`, by its id, `nil` for the agent's default; one picked for a new
+    /// conversation is what the agent's next new ones begin with.
+    package func change(modelIn copy: URL, to id: String?) {
+        guard var open = openConversation(of: copy) else {
+            guard let agent = agentOfNew(in: copy) else { return }
+            drafts[PathKey.normalized(copy)] = AskDraft(agent: agent, model: id)
+            project?.keepAskModel(id, of: agent)
+            return
+        }
+        guard open.model != id else { return }
+        open.model = id
+        replace(open)
+        keep(open)
+    }
+
+    package func readModels() {
+        guard let project, let shownCopy, let agent = agent(in: shownCopy), let client = project.placeClient else {
+            return
+        }
+        models.read(agent, on: project.askMachine, from: client)
+    }
+
+    /// The model to name when asking in a session.
+    ///
+    /// A resumed one goes on by itself with the model it had, not with its agent's default: that is named to it.
+    private func modelNamed(to session: AskSession, of conversation: AskConversation) -> String? {
+        guard conversation.model == nil, case .resume = session else { return conversation.model }
+        return models.defaultModel(of: conversation.agent, on: project?.askMachine)?.id
+    }
+
     // MARK: - Conversations
 
     /// Starts a new conversation in `copy` (`+`); one whose answer runs goes on into its own conversation.
     package func startNew(in copy: URL) {
         picks[PathKey.normalized(copy)] = .new
-        pickedAgents[PathKey.normalized(copy)] = nil
+        drafts[PathKey.normalized(copy)] = nil
         leftOut = []
+        readModels()
     }
 
     /// Shows the conversation of `sessionID` in the panel of its copy.
@@ -205,6 +282,7 @@ package final class AskStore {
         guard let conversation = conversation(sessionID), !conversation.isFinished else { return }
         picks[key(of: conversation)] = .conversation(sessionID)
         markShownSeen()
+        readModels()
     }
 
     /// Ends the conversation of `sessionID`: it leaves the panel and shows only in Sessions.
@@ -239,12 +317,13 @@ package final class AskStore {
             conversation = open
             conversation.messages.append(message)
         } else {
-            guard let agent = agentOfNew(in: copy) else { return false }
-            pickedAgents[PathKey.normalized(copy)] = nil
+            guard let draft = draft(in: copy) else { return false }
+            drafts[PathKey.normalized(copy)] = nil
             let id = Self.newSessionID()
             conversation = AskConversation(
                 sessionID: id,
-                agent: agent,
+                agent: draft.agent,
+                model: draft.model,
                 copy: copy.path(percentEncoded: false),
                 title: Self.title(of: question),
                 isStarted: false,
@@ -260,6 +339,7 @@ package final class AskStore {
         prompts[conversation.sessionID] = prompt
         keep(conversation)
         ask(prompt, session: session, of: conversation)
+        readModels()
         return true
     }
 
@@ -377,6 +457,7 @@ package final class AskStore {
 
     /// Reads the kept conversations again when their host could not be asked before: it answers again.
     func placeAnswers() {
+        readModels()
         guard restoreFailed else { return }
         restoreFailed = false
         restore()
@@ -483,6 +564,7 @@ package final class AskStore {
             project: projectKey,
             copy: conversation.copy,
             session: session,
+            model: modelNamed(to: session, of: conversation),
             text: prompt
         )
         let (runID, lines) = host.ask(question)
@@ -597,6 +679,7 @@ package final class AskStore {
         finishConversations(ofCopies: goneBeforeRestore)
         goneBeforeRestore = []
         if project?.copiesWereListed == true { copiesListed() }
+        readModels()
     }
 
     /// Keeps `conversation` on the host, after the changes before it.
@@ -655,6 +738,11 @@ package struct AskSelection: Hashable, Sendable {
 struct AskFront: Hashable, Sendable {
     var tab: UUID
     var content: TabContent
+}
+
+private struct AskDraft {
+    var agent: AgentKind
+    var model: String?
 }
 
 /// What the panel of a copy shows.

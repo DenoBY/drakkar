@@ -9,8 +9,8 @@ struct ClaudeAskCommandTests {
     private let settingsFile = "/data/ask-runs/r1/settings.json"
     private let copy = "/work/sundial"
 
-    private func arguments(_ session: AskSession) throws -> [String] {
-        try ClaudeAskCommand.arguments(session: session, sessions: sessions, settingsFile: settingsFile)
+    private func arguments(_ session: AskSession, model: String? = nil) throws -> [String] {
+        try ClaudeAskCommand.arguments(session: session, model: model, sessions: sessions, settingsFile: settingsFile)
     }
 
     private func values(after option: String, in arguments: [String]) -> [String] {
@@ -48,6 +48,17 @@ struct ClaudeAskCommandTests {
         #expect(values(after: "--system-prompt-snapshot", in: resumed) == ["off"])
     }
 
+    @Test("The model picked goes to a new session and to a resumed one; a name that reads as an option is refused")
+    func model() throws {
+        for session in [AskSession.new(session), .resume(session)] {
+            #expect(values(after: "--model", in: try arguments(session, model: "haiku")) == ["haiku"])
+            #expect(!(try arguments(session).contains("--model")))
+            for name in ["", "--settings"] {
+                #expect(throws: AgentHeadlessRefusal.self) { try arguments(session, model: name) }
+            }
+        }
+    }
+
     @Test("--add-dir, which takes several values, is followed by another option")
     func addDirEndsItsList() throws {
         for session in [AskSession.new(session), .resume(session)] {
@@ -66,7 +77,12 @@ struct ClaudeAskCommandTests {
             }
         }
         #expect(throws: AgentHeadlessRefusal.self) {
-            try ClaudeAskCommand.arguments(session: .new(session), sessions: "-x", settingsFile: settingsFile)
+            try ClaudeAskCommand.arguments(
+                session: .new(session),
+                model: nil,
+                sessions: "-x",
+                settingsFile: settingsFile
+            )
         }
     }
 
@@ -74,6 +90,7 @@ struct ClaudeAskCommandTests {
     func noSessions() throws {
         let arguments = try ClaudeAskCommand.arguments(
             session: .new(session),
+            model: nil,
             sessions: nil,
             settingsFile: settingsFile
         )

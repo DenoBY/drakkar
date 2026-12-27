@@ -80,6 +80,27 @@ extension ServerMachinesTests {
         await store.stop()
     }
 
+    @Test func aServerWithANewerDrakkarAsksForTheUpdateOfThisMacEverywhere() async throws {
+        await host.tell(home: "/root")
+        let saved = SavedServer(name: "dev-1", address: "me@dev-1", hostId: "server-1", setupFinished: true)
+        let (machines, store) = machines(
+            MemoryList(MachineList(client: "mac-1", servers: [saved])),
+            build: "12.1.0+b"
+        )
+        store.start()
+        let newer = NewerServer(server: "100", mac: "12.1.0")
+        #expect(await eventually { machines.model.servers.first?.health == .failed(.serverIsNewer(newer)) })
+        #expect(machines.marks.links["dev-1"] == .serverIsNewer(newer))
+        #expect(seen.told.isEmpty)
+        let server = try #require(machines.model.servers.first)
+        let banner = try #require(server.banner(MachineDetail()))
+        let row = try #require(machines.bell.rows.first)
+        #expect(banner.action?.action == .updateDrakkar && row.request == .updateDrakkar)
+        machines.perform(.updateDrakkar)
+        #expect(seen.updateChecks == 1)
+        await store.stop()
+    }
+
     @Test func aServerWhoseFolderWasOnlyReadShowsNoVersionOfItsHost() {
         var kept = MachineDetail()
         kept.port = 2200

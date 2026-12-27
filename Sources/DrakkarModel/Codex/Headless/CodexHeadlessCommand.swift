@@ -16,6 +16,7 @@ extension AgentHeadlessProgram {
 package enum CodexHeadlessCommand {
     package static func arguments(
         session: AskSession,
+        model: String?,
         frame: CodexRunFrame,
         provider: CodexModelProvider? = nil
     ) throws(AgentHeadlessRefusal) -> [String] {
@@ -28,7 +29,7 @@ package enum CodexHeadlessCommand {
             resuming: resumed,
             options: frame.options
                 + common(webSearch: false, subagents: false)
-                + model(nil, of: provider)
+                + Self.model(model, of: provider)
                 + CodexConfig.option("developer_instructions", CodexConfig.text(askInstructions))
         )
     }

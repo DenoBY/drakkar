@@ -166,6 +166,53 @@ extension HostSuites {
             }
         }
 
+        @Test func anOlderBuildLeavesTheWorkToANewerOne() async throws {
+            for machine in try LinuxMachines.require() {
+                let home = FreshHome(on: machine)
+                let old = try await home.install(version: "0.0.1")
+                let new = try await home.install(version: "0.0.2")
+                let running = try await home.handshake(program: new.program)
+                #expect(running.build == new.build, "\(machine)")
+                let session = try await home.startSession("newer", program: new.program)
+
+                let met = try await home.handshake(program: old.program)
+                #expect(met.build == new.build && met.runId == running.runId, "\(machine)")
+                let daemon = try await home.run("'\(old.program)' daemon --replace")
+                #expect(daemon.status == 0, "\(machine) \(daemon.errors)")
+                #expect(try await home.handshake(program: new.program).runId == running.runId, "\(machine)")
+                #expect(try await home.isRunning(session), "\(machine)")
+
+                let daemons = try await home.processes(of: new.program, running: "daemon")
+                #expect(daemons.count == 1, "\(machine)")
+                try await home.signal("TERM", to: daemons)
+                #expect(
+                    await eventually {
+                        (try? await home.processes(of: new.program, running: "daemon"))?.isEmpty == true
+                    },
+                    "\(machine)"
+                )
+                let restarted = try await home.handshake(program: old.program)
+                #expect(restarted.build == new.build && restarted.runId != running.runId, "\(machine)")
+                #expect(try await home.processes(of: old.program, running: "daemon").isEmpty, "\(machine)")
+                #expect(try await home.isRunning(session), "\(machine)")
+                try await home.signal("TERM", to: [session])
+                await home.remove()
+            }
+        }
+
+        @Test func aNewerBuildTakesOverFromAnOlderOne() async throws {
+            for machine in try LinuxMachines.require() {
+                let home = FreshHome(on: machine)
+                let old = try await home.install(version: "0.0.1")
+                let before = try await home.handshake(program: old.program)
+                #expect(before.build == old.build, "\(machine)")
+                let new = try await home.install(version: "0.0.2")
+                let after = try await home.handshake(program: new.program)
+                #expect(after.build == new.build && after.hostId == before.hostId, "\(machine)")
+                await home.remove()
+            }
+        }
+
         @Test func signalStopsTheDaemonAndTheNextFindsTheSession() async throws {
             for machine in try LinuxMachines.require() {
                 let home = FreshHome(on: machine)

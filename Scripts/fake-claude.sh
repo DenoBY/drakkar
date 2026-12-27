@@ -42,8 +42,8 @@
 # `auth status --json` answers as claude does: signed in, or signed out with status 1 when
 # FAKE_CLAUDE_SIGNED_OUT is set.
 #
-# `-p --input-format stream-json` answers the `initialize` request on stdin with the models claude's picker offers,
-# and ends: none of the variables below touches it.
+# `-p --input-format stream-json` answers the requests on stdin, `initialize` with the models claude's picker offers and
+# `get_settings` with the one it applies, and ends: none of the variables below touches it.
 #
 # `-p` reads the prompt from stdin to its end and answers in stream-json, as claude does:
 # - FAKE_CLAUDE_RECORD=<folder> keeps what it got: `args` (one a line), `stdin`, `env`, `cwd`, and a copy
@@ -102,15 +102,20 @@ json() {
     printf '%s' "$settings" | /usr/bin/plutil -extract "$1" raw -o - - 2>/dev/null
 }
 if [ -n "$asked" ]; then
-    IFS= read -r question
+    while IFS= read -r question; do
     case $question in
         *'"subtype":"initialize"'*)
-            models='{"value":"default","displayName":"Default (recommended)"},{"value":"opus","displayName":"Opus 5.6"}'
+            models='{"value":"default","displayName":"Default (recommended)"}'
+            models="$models,"'{"value":"opus","displayName":"Opus 5.6","resolvedModel":"claude-opus-5-6"}'
             models="$models,"'{"value":"fable","displayName":"Fable 5.2"},{"value":"sonnet","displayName":"Sonnet 5.6"}'
             models="$models,"'{"value":"claude-opus-5","displayName":"Opus 5","overflow":true}'
             printf '{"type":"control_response","response":{"subtype":"success","request_id":"models","response":{"models":[%s]}}}\n' "$models"
             ;;
+        *'"subtype":"get_settings"'*)
+            printf '{"type":"control_response","response":{"subtype":"success","request_id":"settings","response":{"applied":{"model":"claude-opus-5-6"}}}}\n'
+            ;;
     esac
+    done
     exit 0
 fi
 if [ -n "$headless" ]; then
