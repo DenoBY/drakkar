@@ -97,19 +97,41 @@ package struct CodexHostAdapter: HostAgentAdapter {
         )
     }
 
-    package nonisolated(nonsending) func modelsToldByProgram() async -> [AgentModel]? {
-        guard let program = await program() else { return nil }
+    package nonisolated(nonsending) func modelsToldByProgram() async -> ToldAgentModels? {
+        let server = CodexShortServer(program: program, processes: processes, limits: .init(answer: .seconds(10)))
+        let told = await modelsTold(by: server)
+        await server.close()
+        return told
+    }
+
+    private nonisolated(nonsending) func modelsTold(by server: CodexShortServer) async -> ToldAgentModels? {
         do throws(CodexQuestionError) {
-            let told = try await program.answer(toAllPages: CodexQuestion.models(after:), with: processes)
-            let models = told.compactMap { model -> AgentModel? in
-                guard let id = model["model"]?.stringValue, model["hidden"]?.boolValue != true else { return nil }
-                return AgentModel(id: id, label: model["displayName"]?.stringValue ?? id)
-            }
-            return models.isEmpty ? nil : models
+            let listed = try await server.rows(ofAllPages: CodexQuestion.models(after:))
+            let models = listed.compactMap { $0["hidden"]?.boolValue == true ? nil : Self.model($0) }
+            guard !models.isEmpty else { return nil }
+            return ToldAgentModels(models: models, defaultModel: await defaultModel(told: listed, by: server))
         } catch {
             log?.notice("Codex did not tell its models", detail: ErrorText.of(error))
             return nil
         }
+    }
+
+    private nonisolated(nonsending) func defaultModel(told listed: [JSONValue], by server: CodexShortServer) async
+        -> AgentModel?
+    {
+        do throws(CodexQuestionError) {
+            let settings = try await server.ask(.config(in: "/", withLayers: true))
+            guard let id = CodexDefaultModel.id(in: settings, listed: listed) else { return nil }
+            return listed.lazy.compactMap(Self.model).first { $0.id == id } ?? AgentModel(id: id, label: id)
+        } catch {
+            log?.notice("Codex did not tell its default model", detail: ErrorText.of(error))
+            return nil
+        }
+    }
+
+    private static func model(_ row: JSONValue) -> AgentModel? {
+        guard let id = row["model"]?.stringValue else { return nil }
+        return AgentModel(id: id, label: row["displayName"]?.stringValue ?? id)
     }
 
     package func liveSource(over sessions: AgentSessions) -> AsyncStream<AgentLiveNews>? { nil }

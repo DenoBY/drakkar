@@ -55,6 +55,10 @@ package struct CodexModelProvider: Sendable, Hashable {
         }
     }
 
+    package static func isChosen(in config: JSONValue) -> Bool {
+        chosen(in: config) != nil || addressKeys.contains { config[$0]?.stringValue?.isEmpty == false }
+    }
+
     package static func variables(namedIn config: JSONValue) -> [String] {
         guard let id = chosen(in: config) else { return [] }
         let table = table(of: id, in: config)

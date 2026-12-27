@@ -9,6 +9,8 @@ package struct AskConversation: Codable, Sendable, Hashable, Identifiable {
     /// The agent's session, which every question after the first resumes.
     package var sessionID: String
     package var agent: AgentKind
+    /// The model the user picked for the next questions; `nil` for the agent's default.
+    package var model: String?
     /// The copy the conversation is about, its root path as the client names it.
     package var copy: String
     package var title: String
@@ -26,6 +28,7 @@ package struct AskConversation: Codable, Sendable, Hashable, Identifiable {
     package init(
         sessionID: String,
         agent: AgentKind,
+        model: String? = nil,
         copy: String,
         title: String,
         places: [String] = [],
@@ -35,6 +38,7 @@ package struct AskConversation: Codable, Sendable, Hashable, Identifiable {
     ) {
         self.sessionID = sessionID
         self.agent = agent
+        self.model = model
         self.copy = copy
         self.title = title
         self.places = places
@@ -44,13 +48,14 @@ package struct AskConversation: Codable, Sendable, Hashable, Identifiable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case sessionID, agent, copy, title, places, isFinished, isStarted, messages
+        case sessionID, agent, model, copy, title, places, isFinished, isStarted, messages
     }
 
     package init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         sessionID = try container.decode(String.self, forKey: .sessionID)
         agent = try container.decode(AgentKind.self, forKey: .agent)
+        model = try container.decodeIfPresent(String.self, forKey: .model)
         copy = try container.decode(String.self, forKey: .copy)
         title = try container.decodeIfPresent(String.self, forKey: .title) ?? ""
         places = try container.decodeIfPresent([String].self, forKey: .places) ?? []
@@ -108,14 +113,16 @@ package struct AskQuestion: Codable, Sendable, Hashable {
     /// The copy's root, where the agent starts.
     package var copy: String
     package var session: AskSession
+    package var model: String?
     /// What the agent reads, the code it is about included.
     package var text: String
 
-    package init(agent: AgentKind, project: String, copy: String, session: AskSession, text: String) {
+    package init(agent: AgentKind, project: String, copy: String, session: AskSession, model: String?, text: String) {
         self.agent = agent
         self.project = project
         self.copy = copy
         self.session = session
+        self.model = model
         self.text = text
     }
 }

@@ -35,13 +35,14 @@ package enum ClaudeAskCommand {
     ///
     /// - Parameters:
     ///   - session: The session the question goes to.
+    ///   - model: The model that answers; `nil` for the one a new session starts with, or a resumed one had.
     ///   - sessions: The folder of the transcripts of the copy's past sessions, at its real path; `nil` before any
     ///     session ran there.
     ///   - settingsFile: The run's settings (``settings(copy:sessions:env:)``) in a file of its own.
     /// - Returns: The arguments.
-    /// - Throws: ``AgentHeadlessRefusal`` with `.unusableValue` for a session's id that is no UUID, `.unusableFolder`
-    ///   for a path that is not absolute.
-    package static func arguments(session: AskSession, sessions: String?, settingsFile: String)
+    /// - Throws: ``AgentHeadlessRefusal`` with `.unusableValue` for a session's id that is no UUID or a model's name
+    ///   that reads as an option, `.unusableFolder` for a path that is not absolute.
+    package static func arguments(session: AskSession, model: String?, sessions: String?, settingsFile: String)
         throws(AgentHeadlessRefusal) -> [String]
     {
         guard UUID(uuidString: session.id) != nil else {
@@ -60,6 +61,7 @@ package enum ClaudeAskCommand {
         arguments += [ClaudeCommandLine.permissionModeOption, "dontAsk", "--permission-prompts", "none"]
         arguments += [ClaudeCommandLine.settingsOption, settingsFile]
         arguments += ["--system-prompt-snapshot", "off", "--append-system-prompt", instructions(sessions: sessions)]
+        if let model { arguments += ["--model", try ClaudeHeadlessCommand.checkedModel(model)] }
         switch session {
         case .new(let id): arguments += ["--session-id", id]
         case .resume(let id): arguments += ["--resume", id]

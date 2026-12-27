@@ -45,7 +45,12 @@ enum AskPanelText {
         return liveCode.lines == nil ? "Ask about this file…" : "Ask about the selection…"
     }
 
-    static let agentToolTip = "Who answers this conversation"
+    static let defaultModel = "Default"
+
+    static func name(of model: AgentModel?) -> String { model?.label ?? "Default model" }
+
+    static func agentToolTip(_ agent: AgentKind) -> String { "Who answers this conversation: \(agent.displayName)" }
+    static func modelToolTip(_ model: AgentModel?) -> String { "Model for the next question: \(name(of: model))" }
 
     static func askInstead(_ agent: AgentKind) -> String { "Ask \(agent.displayName) instead" }
 
