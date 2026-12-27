@@ -123,7 +123,7 @@ final class TranscriptHarness: NSObject, NSWindowDelegate, NSSearchFieldDelegate
             self?.transcript?.projectRoot = await Self.projectRoot(of: file)
             guard live else {
                 let started = ContinuousClock.now
-                let items = await Self.parse(data, repeats: repeats)
+                let items = await Self.parse(data, isCodex: file.pathExtension == "json", repeats: repeats)
                 let parsed = ContinuousClock.now
                 self?.transcript?.setItems(items)
                 self?.applyNavigation()
@@ -155,6 +155,12 @@ final class TranscriptHarness: NSObject, NSWindowDelegate, NSSearchFieldDelegate
         if let prompt = environment["DRAKKAR_TRANSCRIPT_PROMPT"].flatMap({ Int($0) }) {
             transcript.scrollToPrompt(prompt)
         }
+        if let line = environment["DRAKKAR_TRANSCRIPT_SCROLL_Y"].flatMap({ Double($0) }),
+            let scroll = transcript.subviews.lazy.compactMap({ $0 as? NSScrollView }).first
+        {
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: line))
+            scroll.reflectScrolledClipView(scroll.contentView)
+        }
         if let x = environment["DRAKKAR_TRANSCRIPT_SCROLL_X"].flatMap({ Double($0) }) {
             transcript.scrollStripsSideways(to: x)
         }
@@ -170,8 +176,11 @@ final class TranscriptHarness: NSObject, NSWindowDelegate, NSSearchFieldDelegate
     }
 
     /// The items, `repeats` times over: a stress run with thousands of items from one session.
-    @concurrent private static func parse(_ data: Data, repeats: Int) async -> [TranscriptItem] {
-        let items = TranscriptParser.parse(data)
+    @concurrent private static func parse(_ data: Data, isCodex: Bool, repeats: Int) async -> [TranscriptItem] {
+        let items =
+            isCodex
+            ? CodexTranscript.items(ofTurns: (try? JSONDecoder().decode([JSONValue].self, from: data)) ?? [])
+            : TranscriptParser.parse(data)
         return (0..<max(1, repeats)).flatMap { _ in items }
     }
 
