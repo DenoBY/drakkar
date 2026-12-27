@@ -28,7 +28,7 @@ enum WorkspaceMoveScenario {
             "Sources/DrakkarState/Machines/ProjectStore+WorkspaceMove.swift",
             "Sources/DrakkarState/Sessions/SessionsStore.swift",
             "Sources/DrakkarHost/Move/",
-            "Sources/DrakkarHost/Claude/SessionMover.swift",
+            "Sources/DrakkarHost/Move/SessionMover.swift",
             "Sources/DrakkarProtocol/Move/",
         ),
         summary:
