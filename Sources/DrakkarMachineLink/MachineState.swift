@@ -93,6 +93,7 @@ package enum MachineState {
         // ssh needs the user: the machine is out of reach until the user acts and Reconnects.
         case .needsAttention(.ssh): return .offline(since: since)
         case .needsAttention(.wrongHost): return .failed(.reinstalled)
+        case .needsAttention(.install(.serverIsNewer(let newer))): return .failed(.serverIsNewer(newer))
         case .needsAttention(let problem): return .failed(.host(hostProblem(of: problem)))
         case .online: return health(of: concerns, now: now)
         }
@@ -138,6 +139,7 @@ package enum MachineState {
         switch status {
         case .connecting, .reconnecting: return .reconnecting
         case .offline(let date): return .detached(since: MachineTime.words(date, now: now, calendar: calendar))
+        case .needsAttention(.install(.serverIsNewer(let newer))): return .serverIsNewer(newer)
         case .stopped, .needsAttention: return .detached(since: since)
         case .updating: return .updating
         case .online:

@@ -41,6 +41,7 @@ package enum PaneLink: Hashable, Sendable {
     case lost(at: String)
     /// The sign-in of these agents there expired: they wait, the others go on.
     case signInExpired([AgentKind])
+    case serverIsNewer(NewerServer)
 
     /// How a pane that runs `kind` is reached: another agent's expired sign-in is not its business, nor any a shell's.
     package func of(_ kind: AgentKind?) -> PaneLink? {
@@ -53,7 +54,7 @@ package enum PaneLink: Hashable, Sendable {
     package var isQuiet: Bool {
         switch self {
         case .reconnecting, .detached, .updating: true
-        case .lost, .signInExpired: false
+        case .lost, .signInExpired, .serverIsNewer: false
         }
     }
 
@@ -65,6 +66,7 @@ package enum PaneLink: Hashable, Sendable {
         case .updating: "updating"
         case .lost: "lost"
         case .signInExpired: "sign-in expired"
+        case .serverIsNewer: "update Drakkar"
         }
     }
 
@@ -89,6 +91,8 @@ package enum PaneLink: Hashable, Sendable {
                 "\(agents.displayNames)'s sign-in on \(machine) expired.",
                 "The agent waits; nothing is lost."
             )
+        case .serverIsNewer(let newer):
+            ("\(machine) runs Drakkar \(newer.server).", "This Mac has \(newer.mac). \(NewerServer.advice)")
         }
     }
 
@@ -101,6 +105,7 @@ package enum PaneLink: Hashable, Sendable {
         case .updating: status
         case .lost: "session lost"
         case .signInExpired: "sign-in expired"
+        case .serverIsNewer: "update Drakkar"
         }
     }
 }

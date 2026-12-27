@@ -1,3 +1,4 @@
+import DrakkarModel
 import DrakkarProtocol
 
 /// What a server has and lacks for Drakkar, found by shell commands before `drakkar-host` is there: the setup's
@@ -84,6 +85,7 @@ package struct ServerCheck: Sendable, Hashable {
     package var bwrapRuns: Bool?
     /// The builds of the host in `bin/`.
     package var installedBuilds: [String] = []
+    package var runningBuilds: [String] = []
     /// SHA-256 of this build's binary when it is there.
     package var installedDigest: String?
     /// SHA-256 of Ghostty's terminfo the install put in the host's folder, when it is there.
@@ -102,6 +104,10 @@ package struct ServerCheck: Sendable, Hashable {
         if let memoryBytes, memoryBytes < Self.minimumMemoryBytes { problems.append(.tooLittleMemory) }
         if systemd, !linger { problems.append(.noLinger) }
         return problems
+    }
+
+    func newerServer(than build: String) -> NewerServer? {
+        NewerServer(among: runningBuilds.isEmpty ? installedBuilds : runningBuilds, than: build)
     }
 
     /// Whether automations whose agent runs commands can run there: Claude Code's sandbox.
@@ -130,7 +136,8 @@ package struct ServerCheck: Sendable, Hashable {
     }
 
     // The user's login shell runs the line, fish and csh too: no backslash, which fish reads inside single quotes,
-    // and a whole statement on each line (`RemoteCommand.oneLine`).
+    // and a whole statement on each line (`RemoteCommand.oneLine`). `/proc/<pid>/cmdline` parts arguments with zeros a
+    // shell's variable drops: `drakkar-host daemon` reads as `drakkar-hostdaemon`.
     static let script = """
         b=$1
         root=$HOME/.drakkar-host
@@ -155,6 +162,7 @@ package struct ServerCheck: Sendable, Hashable {
         for s in \(SandboxCheck.Settings.files.joined(separator: " ")); do v=$(cat "/proc/sys/$s" 2>/dev/null) && echo "sysctl=$s:$v"; done
         if command -v bwrap >/dev/null 2>&1; then if bwrap \(SandboxCheck.probeArguments.joined(separator: " ")) >/dev/null 2>&1 </dev/null; then echo bwrap-runs=1; else echo bwrap-runs=0; fi; fi
         for v in "$root"/bin/*/drakkar-host; do [ -f "$v" ] && echo "build=$(basename "$(dirname "$v")")"; done
+        for p in /proc/[0-9]*; do v=$(readlink "$p/exe"); case $v in */.drakkar-host/bin/*) case $(tr -d "[:cntrl:]" <"$p/cmdline") in */drakkar-hostdaemon*) v=${v##*/.drakkar-host/bin/}; echo "running=${v%%/*}" ;; esac ;; esac; done 2>/dev/null
         f=$root/bin/$b/drakkar-host
         [ -f "$f" ] && echo "digest=$(sha256sum "$f" 2>/dev/null | cut -d " " -f 1)"
         f=$root/\(HostInstaller.terminfoPath)
@@ -208,7 +216,14 @@ package struct ServerCheck: Sendable, Hashable {
         case "tool":
             guard let colon = value.firstIndex(of: ":") else { return }
             tools[String(value[..<colon])] = String(value[value.index(after: colon)...])
+        default: readHost(key: key, value: value)
+        }
+    }
+
+    private mutating func readHost(key: Substring, value: String) {
+        switch key {
         case "build": installedBuilds.append(value)
+        case "running": runningBuilds.append(value)
         case "digest": installedDigest = value.isEmpty ? nil : value
         case "terminfo": installedTerminfoDigest = value.isEmpty ? nil : value
         default: readSandbox(key: key, value: value)

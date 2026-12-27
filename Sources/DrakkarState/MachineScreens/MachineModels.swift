@@ -42,15 +42,17 @@ package enum MachineHealth: Hashable, Sendable {
 
     /// Whether the machine answers: its data can be changed and new work started on it.
     package var isReachable: Bool {
-        if case .offline = self { return false }
-        return true
+        switch self {
+        case .offline, .failed(.serverIsNewer): false
+        case .online, .connecting, .updating, .attention, .failed: true
+        }
     }
 
     /// Whether a workspace can move there: a host of another build takes nothing until Drakkar updated it.
     package var takesWorkspaces: Bool {
         switch self {
         case .online, .connecting, .attention, .failed(.signInExpired): true
-        case .offline, .updating, .failed(.host), .failed(.reinstalled): false
+        case .offline, .updating, .failed(.host), .failed(.reinstalled), .failed(.serverIsNewer): false
         }
     }
 
@@ -58,7 +60,7 @@ package enum MachineHealth: Hashable, Sendable {
     package var isConnected: Bool {
         switch self {
         case .online, .attention, .failed(.signInExpired): true
-        case .connecting, .offline, .updating, .failed(.host), .failed(.reinstalled): false
+        case .connecting, .offline, .updating, .failed(.host), .failed(.reinstalled), .failed(.serverIsNewer): false
         }
     }
 }
@@ -111,6 +113,7 @@ package enum MachineFailure: Hashable, Sendable {
     /// Another `drakkar-host` answers at the address, reached with the machine's own ssh access: Drakkar was
     /// installed there again; Use this server takes it.
     case reinstalled
+    case serverIsNewer(NewerServer)
 
     /// The reason in a few words, such as `sign-in expired`.
     package var word: String {
@@ -118,6 +121,7 @@ package enum MachineFailure: Hashable, Sendable {
         case .signInExpired: "sign-in expired"
         case .host(let problem): problem.reason
         case .reinstalled: "new Drakkar install"
+        case .serverIsNewer: "on a newer Drakkar"
         }
     }
 
@@ -279,6 +283,7 @@ package enum MachineAction: Hashable, Sendable {
     /// Opens Connect a server.
     case connectServer
     case reconnect(String)
+    case updateDrakkar
     /// The name typed over the server's on its page: it is checked again before it is taken.
     case rename(String, to: String)
     case restartHost(String)

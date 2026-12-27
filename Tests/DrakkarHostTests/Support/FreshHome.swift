@@ -122,6 +122,24 @@ struct FreshHome: Sendable {
         return bin + "/drakkar-host"
     }
 
+    func install(version: String) async throws -> (build: String, program: String) {
+        let own = machine.identity.build
+        let build = version + own.drop { $0 != "+" }
+        guard build.utf8.count == own.utf8.count else {
+            throw FixtureError(description: "\(version) is not as long as the version of \(own)")
+        }
+        let program = try await install(as: build)
+        let pattern = own.replacing(".", with: "[.]")
+        let result = try await run(
+            "LC_ALL=C sed 's/\(pattern)/\(build)/g' '\(machine.hostProgram)' >'\(program).new' && chmod 755 '\(program).new' "
+                + "&& mv -f '\(program).new' '\(program)' && '\(program)' version"
+        )
+        guard result.status == 0, result.output.contains("\"\(build)\"") else {
+            throw FixtureError(description: "\(build) was not made: \(result.output) \(result.errors)")
+        }
+        return (build, program)
+    }
+
     /// The pids of this home's processes whose program is `program`, any when `nil`, and whose first argument is
     /// `command`.
     func processes(of program: String?, running command: String) async throws -> [Int32] {

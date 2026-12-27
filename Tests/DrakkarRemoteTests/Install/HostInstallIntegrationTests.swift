@@ -165,6 +165,7 @@ struct HostInstallIntegrationTests {
         #expect(try await server.run("ls -A ~/.drakkar-host/incoming").isEmpty)
         let after = try await installer.check()
         #expect(after.installedBuilds == [build] && after.installedDigest != nil)
+        #expect(before.runningBuilds.isEmpty && after.runningBuilds == [build])
         #expect(try await server.processes(of: binary(build), running: "daemon").count == 1)
         await remote.stop()
         await server.stop()

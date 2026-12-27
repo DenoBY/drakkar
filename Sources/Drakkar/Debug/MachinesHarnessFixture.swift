@@ -19,7 +19,7 @@ import Foundation
 /// The proxy states (machines-setup-req-proxy…, settings-proxy…) — ``ProxyHarnessFixture``.
 /// settings-machines-<dev, left (setup card not ended, no key, no project yet, host restarting), home, dev2, dev3, dev4 (setup not finished),
 /// codex (dev-1 with Claude and Codex), codex-expired (the Codex sign-in there), codex-missing (Codex not installed),
-/// codex-refused (OpenAI refuses dev-1), mac, empty, remove, remove-stopping, remove-failed, remove-offline,
+/// codex-refused (OpenAI refuses dev-1), newer (dev-1 runs a newer Drakkar than this Mac), mac, empty, remove, remove-stopping, remove-failed, remove-offline,
 /// remove-shared (both ticked, dev-1's home shared with 2 other servers)>. `DRAKKAR_HARNESS=window` with nw-machines, -menu, -dev, -only: New
 /// workspace of a project on this Mac and dev-1.
 @MainActor
@@ -91,6 +91,9 @@ enum MachinesHarnessFixture {
     private static func dev1(for state: String) -> MachineSummary {
         var machine = dev1
         if state == "settings-machines-codex-expired" { machine.health = .attention(.signInExpired([.codex])) }
+        if state == "settings-machines-newer" {
+            machine.health = .failed(.serverIsNewer(NewerServer(server: "0.13.0", mac: "0.12.1")))
+        }
         return machine
     }
 

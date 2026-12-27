@@ -16,6 +16,7 @@ import Foundation
 /// - With an installer, a machine without this build's host, or whose host answers with another build, gets it
 ///   installed (`updating`), and the next connect runs it: its daemon takes over from the old one by handover. A
 ///   machine whose host folder is another host's, or no host's yet, gets nothing before the user takes that host.
+///   One with a newer build than this Mac's keeps it and gets nothing: it needs this Mac updated.
 /// - Calls go through `client` in any status: while disconnected they fail with `offline` at once.
 package actor RemoteHostClient {
     /// Where the machine is, for its status in the window.
@@ -488,8 +489,16 @@ package actor RemoteHostClient {
             if let reason, !reason.retriesOnItsOwn { return .attention(.ssh(reason)) }
             return .retry(reason)
         }
-        // The proxy of this build answers only for a daemon of its build: another build there is another binary in
-        // this build's folder.
+        return await outcome(of: result, over: transport)
+    }
+
+    private func outcome(of result: InitializeResult, over transport: any HostTransport) async -> Outcome {
+        if let newer = NewerServer(among: [result.build], than: client.build) {
+            await client.disconnect()
+            return .attention(.install(.serverIsNewer(newer)))
+        }
+        // The proxy of this build answers only for a daemon of its build or a newer one: another build there is
+        // another binary in this build's folder.
         if installer != nil, case .connected(_, .hostUpdateNeeded) = await client.state {
             await client.disconnect()
             return .install(confirmed: true)

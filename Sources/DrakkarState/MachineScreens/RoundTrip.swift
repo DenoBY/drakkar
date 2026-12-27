@@ -34,7 +34,7 @@ package struct RoundTrip: Hashable, Sendable {
     package static func shows(for link: PaneLink?) -> Bool {
         switch link {
         case nil, .signInExpired: true
-        case .reconnecting, .detached, .updating, .lost: false
+        case .reconnecting, .detached, .updating, .lost, .serverIsNewer: false
         }
     }
 }

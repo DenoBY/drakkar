@@ -51,6 +51,7 @@ package final class ScratchWindowController: NSWindowController, NSWindowDelegat
         content.body.exitStrip.onPrimary = { [weak store] in store?.scratch.activeTab?.startNewSession() }
         content.body.exitStrip.onSecondary = { [weak store] in store?.scratch.activeTab?.resumeEnded() }
         content.body.lostStrip.onPrimary = { [weak store] in store?.scratch.activeTab?.resumeEnded() }
+        content.body.updateStrip.onPrimary = { [weak self] in self?.machine?.machines.perform(.updateDrakkar) }
         window.takesKey = { [weak self] event in self?.takeKeyAfterExit(event) ?? false }
         store.scratch.windowDelegate = self
         NSWorkspace.shared.notificationCenter.addObserver(

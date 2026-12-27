@@ -29,6 +29,7 @@ package enum HostInstallFailure: Error, Sendable, Hashable {
     case doesNotRun(String)
     /// The host of this build is still not what answers after it was installed.
     case notTakenUp
+    case serverIsNewer(NewerServer)
     /// Anything else, with the server's last lines.
     case failed(String)
 
@@ -39,7 +40,7 @@ package enum HostInstallFailure: Error, Sendable, Hashable {
         case .damagedOnTheWay, .failed: true
         case .invalidBuild, .unsupportedSystem, .noHome, .hostFolderUnwritable, .missingTools, .notEnoughSpace,
             .noBinary,
-            .unreadableBinary, .wrongBuild, .doesNotRun, .notTakenUp:
+            .unreadableBinary, .wrongBuild, .doesNotRun, .notTakenUp, .serverIsNewer:
             false
         }
     }
@@ -63,6 +64,7 @@ extension HostInstallFailure: UserFacingError {
         case .wrongBuild(let build): "The app carries drakkar-host of another build: \(build)."
         case .doesNotRun(let words): "drakkar-host does not start on the server: \(words)"
         case .notTakenUp: "The server still runs another build of drakkar-host after the install."
+        case .serverIsNewer(let newer): "\(newer.versions) \(NewerServer.advice)"
         case .failed(let words): words
         }
     }

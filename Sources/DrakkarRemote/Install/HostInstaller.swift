@@ -12,7 +12,7 @@ package protocol HostInstalling: Sendable {
 
     /// Installs this build's `drakkar-host` on the machine, unless the same binary is there already.
     ///
-    /// - Throws: `HostInstallFailure` when it cannot.
+    /// - Throws: `HostInstallFailure` when it cannot; `.serverIsNewer`, with nothing sent, where a newer build is.
     func install() async throws(HostInstallFailure)
 }
 
@@ -80,6 +80,7 @@ package actor HostInstaller: HostInstalling {
 
     package func install() async throws(HostInstallFailure) {
         let check = try await check()
+        if let newer = check.newerServer(than: binaries.build) { throw .serverIsNewer(newer) }
         if let failure = Self.blockingFailure(of: check) { throw failure }
         guard let architecture = HostBinaries.architecture(of: check.architecture) else {
             throw .unsupportedSystem(os: check.os, architecture: check.architecture)
