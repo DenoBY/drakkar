@@ -31,7 +31,7 @@ enum CodexLiveScenario {
         try await s.step("Look at the tab before any prompt", within: .seconds(20)) {
         } expect: {
             session = try s.found(codex.sessionID, "its session")
-            _ = try s.ui.label("gpt-6-luna · low", in: window)
+            _ = try s.ui.label("GPT-6-Luna · low", in: window)
             try CodexTabScenario.requireStatus(.idle, of: codex, s: s)
         }
         await s.shot("live-opened", of: window)

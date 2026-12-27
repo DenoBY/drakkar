@@ -61,6 +61,7 @@ package struct CodexAgent: AgentDefinition {
     package var updateCommand: String { "codex update" }
     package var abilities: Set<AgentAbility> { [.ask, .scratch, .inbox, .automations, .flows, .servers] }
     package var instructionFiles: String { "AGENTS.md and skills" }
+    package var instructionFolders: [String] { ["~/.codex"] + CodexInstructions.homeRoots.sorted().map { "~/\($0)" } }
     package var profile: AgentProfile { Self.profile }
     package var flowDialect: (any FlowDialect)? { CodexFlowDialect() }
     package var timings: AgentTimings { AgentTimings(wakeGrace: .seconds(3), promptGrace: .seconds(30)) }

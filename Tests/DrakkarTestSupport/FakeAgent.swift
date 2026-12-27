@@ -39,6 +39,7 @@
             )
         }
         package var instructionFiles: String { "FAKE.md" }
+        package var instructionFolders: [String] { ["~/.fake"] }
         package var flowDialect: (any FlowDialect)? { FakeFlowDialect() }
         package var sessionVariables: SessionVariables {
             SessionVariables(names: ["FAKE_SESSION"], prefix: "FAKE_SESSION_")

@@ -105,11 +105,11 @@ package final class AgentSignInModel {
 
     /// What of this Mac goes with the instructions, and what does not.
     package var instructionsNote: String {
-        let files = agent.instructionFiles ?? "Instructions"
-        guard let settings = agent.definition?.profile.program?.settingsFile, let slash = settings.lastIndex(of: "/")
-        else { return "\(files) from this Mac." }
-        return "\(files) from this Mac's \(settings[..<slash]). Sign-in, history and "
-            + "\(settings[settings.index(after: slash)...]) stay separate."
+        guard let definition = agent.definition else { return "Instructions from this Mac." }
+        let folders = definition.instructionFolders.joined(separator: " and ")
+        let files = "\(definition.instructionFiles) from this Mac's \(folders)."
+        guard let settings = definition.profile.program?.settingsFile.split(separator: "/").last else { return files }
+        return "\(files) Sign-in, history and \(settings) stay separate."
     }
 
     /// Whether the ways to sign in show rather than the sign-in found.

@@ -51,7 +51,7 @@ enum CodexTabScenario {
         } expect: {
             session = try s.found(codex.sessionID, "its session")
             try requireStatus(.idle, of: codex, s: s)
-            _ = try s.ui.label("gpt-6-luna · low", in: window)
+            _ = try s.ui.label("GPT-6-Luna · low", in: window)
         }
         await s.shot("codex-opened", of: window)
 
@@ -103,7 +103,7 @@ enum CodexTabScenario {
         } expect: {
             try requireScreen(note, of: codex, s: s)
             try requireStatus(.done, of: codex, s: s)
-            _ = try s.ui.label("gpt-6-luna · low · 19% of 258K", in: window)
+            _ = try s.ui.label("GPT-6-Luna · low · 19% of 258K", in: window)
         }
         await s.shot("codex-context", of: window)
     }
@@ -196,7 +196,7 @@ enum CodexTabScenario {
             try requireScreen("Fake codex", of: codex, s: s)
             try requireStatus(.idle, of: codex, s: s)
             try ScenarioCheckFailure.requireEqual(codex.sessionID, session, "its session")
-            _ = try s.ui.label("gpt-6-luna · low · 32% of 258K", in: window)
+            _ = try s.ui.label("GPT-6-Luna · low · 32% of 258K", in: window)
         }
         try await s.step("Write to it") {
             s.user.type("hello again\n", in: window)

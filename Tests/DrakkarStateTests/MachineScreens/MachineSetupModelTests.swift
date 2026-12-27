@@ -245,6 +245,20 @@ struct MachineSetupModelTests {
         #expect(model.step == .project)
     }
 
+    @Test("The sync of an agent's instructions names every folder they come from, and what stays")
+    func instructionsNote() {
+        #expect(
+            AgentSignInModel(.claude, setting: nil).instructionsNote
+                == "CLAUDE.md, skills, agents and commands from this Mac's ~/.claude. "
+                + "Sign-in, history and settings.json stay separate."
+        )
+        #expect(
+            AgentSignInModel(.codex, setting: nil).instructionsNote
+                == "AGENTS.md and skills from this Mac's ~/.codex and ~/.agents/skills. "
+                + "Sign-in, history and config.toml stay separate."
+        )
+    }
+
     @Test("Continue on Git access checks the hostings not checked yet: a key added there ticks the step")
     func continueChecksTheHostings() {
         let model = model()

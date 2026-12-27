@@ -23,6 +23,19 @@ struct CodexTabFollowerTests {
         #expect(news.usages.last?.effort == "low")
     }
 
+    @Test("The model shows by the name Codex gives it, found on any page of its list, and by its id without one")
+    func modelName() {
+        var tab = Tab(showing: Self.session)
+        let first = tab.answer(to: .models(after: nil), #"{"data":[{"model":"m","displayName":"M"}],"nextCursor":"1"}"#)
+        #expect(first.asked == [.models(after: "1")])
+        let last = #"{"data":[{"model":"gpt-6-luna","displayName":"GPT-6-Luna"}],"nextCursor":null}"#
+        #expect(tab.answer(to: .models(after: "1"), last).usages.last?.model == "GPT-6-Luna")
+        #expect(tab.notify("thread/started", Self.started(Self.other)).usages.last?.model == "GPT-6-Luna")
+
+        var silent = Tab(showing: Self.session)
+        #expect(silent.answer(to: .models(after: nil), #"{"data":[]}"#).usages.last?.model == "gpt-6-luna")
+    }
+
     @Test("A resumed conversation gets the permissions its tab started with, once; without any it keeps its own")
     func rights() throws {
         func resumed(_ options: [String]) throws -> [CodexRequest] {

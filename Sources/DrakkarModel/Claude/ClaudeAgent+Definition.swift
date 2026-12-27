@@ -31,6 +31,7 @@ extension ClaudeAgent {
     package var updateCommand: String { "claude update" }
     package var abilities: Set<AgentAbility> { Set(AgentAbility.allCases) }
     package var instructionFiles: String { "CLAUDE.md, skills, agents and commands" }
+    package var instructionFolders: [String] { ["~/.claude"] }
     package var profile: AgentProfile { Self.profile }
     package var sessionVariables: SessionVariables { Self.sessionVariables }
     package var flowDialect: (any FlowDialect)? { ClaudeFlowDialect() }

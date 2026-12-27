@@ -16,6 +16,7 @@ enum CodexRequest: Hashable, Sendable {
     case knownSkills(folder: String)
     case rights(CodexTabRights, thread: String)
     case hooks
+    case models(after: String?)
     case loadedThreads
     case thread(String)
     case limits
@@ -27,6 +28,7 @@ enum CodexRequest: Hashable, Sendable {
         case .knownSkills: "skills/list"
         case .rights: "thread/settings/update"
         case .hooks: "hooks/list"
+        case .models: "model/list"
         case .loadedThreads: "thread/loaded/list"
         case .thread: "thread/read"
         case .limits: "account/rateLimits/read"
@@ -44,6 +46,7 @@ enum CodexRequest: Hashable, Sendable {
         case .knownSkills(let folder): ["cwds": [.string(folder)]]
         case .rights(let rights, let thread): rights.settings(ofThread: thread)
         case .hooks: ["cwds": ["/"]]
+        case .models(let cursor): ["cursor": cursor.map(JSONValue.string) ?? .null]
         case .loadedThreads, .limits: [:]
         case .thread(let id): ["threadId": .string(id)]
         }
@@ -80,6 +83,8 @@ struct CodexTabFollower {
     private var session: Thread?
     private var rights: CodexTabRights?
     private var usage = AgentUsage()
+    private var model: String?
+    private var modelNames: [String: String] = [:]
     private var sessionFile: URL?
     private var waitingSubagents: Set<String> = []
     /// The turn failed, and whether at a usage limit is being asked.
@@ -104,7 +109,7 @@ struct CodexTabFollower {
         if tab.projectSkills != nil { setup.append(.knownSkills(folder: tab.folder)) }
         if let rights, let session { setup.append(.rights(rights, thread: session.id)) }
         let refusals = isFirst ? [Step.tell(.notice(.flowRefusals(agentID: pane, tab.refusals)))] : []
-        return refusals + (setup + [.hooks, .loadedThreads, .limits]).map(Step.ask)
+        return refusals + (setup + [.hooks, .models(after: nil), .loadedThreads, .limits]).map(Step.ask)
     }
 
     // MARK: - What the server tells
@@ -140,6 +145,8 @@ struct CodexTabFollower {
         case .hooks:
             let caution = trustsHooks(answer) ? AgentCaution(refusals: tab.refusals) : .hooksRefused
             return [.tell(.notice(.caution(agentID: pane, caution)))]
+        case .models:
+            return takeModelNames(answer)
         case .loadedThreads:
             return (answer?["data"]?.arrayValue ?? []).compactMap(\.stringValue).map { .ask(.thread($0)) }
         case .thread:
@@ -261,9 +268,24 @@ struct CodexTabFollower {
 
     private mutating func noteModel(of thread: Thread) {
         usage.sessionID = thread.id
-        usage.model = thread.model ?? told.model(ofSession: thread.id)
+        model = thread.model ?? told.model(ofSession: thread.id)
+        nameModel()
         usage.effort = thread.effort
         sessionFile = thread.file ?? sessionFile
+    }
+
+    private mutating func nameModel() {
+        usage.model = model.map { modelNames[$0] ?? $0 }
+    }
+
+    private mutating func takeModelNames(_ page: JSONValue?) -> [Step] {
+        for row in page?["data"]?.arrayValue ?? [] {
+            guard let id = row["model"]?.stringValue else { continue }
+            modelNames[id] = row["displayName"]?.stringValue
+        }
+        if let next = page?["nextCursor"]?.stringValue { return [.ask(.models(after: next))] }
+        nameModel()
+        return tellUsage()
     }
 
     mutating func takeToldContext() -> [Step] {
