@@ -232,26 +232,31 @@ package final class PopupMenu: Surface, OverlayMenu {
         host.dismissMenus(keepingPanels: true, keeping: kept)
         self.host = host
         self.onClose = onClose
-        let available = host.bounds.height - DesignTokens.Space.s16 * 2
-        let height = min(contentHeight, available)
-        var origin: NSPoint
+        let rect = host.convert(anchor ?? .zero, from: nil)
+        var height = min(contentHeight, host.bounds.height - DesignTokens.Space.s16 * 2)
+        let origin: NSPoint
         switch placement {
-        case .belowLeading:
-            let rect = host.convert(anchor ?? .zero, from: nil)
-            origin = NSPoint(x: rect.minX, y: rect.maxY + MenuMetrics.anchorGap)
-        case .belowTrailing:
-            let rect = host.convert(anchor ?? .zero, from: nil)
-            origin = NSPoint(x: rect.maxX - menuWidth, y: rect.maxY + MenuMetrics.anchorGap)
+        case .belowLeading, .belowTrailing:
+            let top = rect.maxY + MenuMetrics.anchorGap
+            height = heightClearOfAnchor(height, room: host.bounds.height - DesignTokens.Space.s8 - top)
+            origin = NSPoint(x: placement == .belowLeading ? rect.minX : rect.maxX - menuWidth, y: top)
         case .aboveLeading:
-            let rect = host.convert(anchor ?? .zero, from: nil)
-            origin = NSPoint(x: rect.minX, y: rect.minY - MenuMetrics.anchorGap - height)
+            let bottom = rect.minY - MenuMetrics.anchorGap
+            height = heightClearOfAnchor(height, room: bottom - DesignTokens.Space.s8)
+            origin = NSPoint(x: rect.minX, y: bottom - height)
         case .aboveTrailing:
-            let rect = host.convert(anchor ?? .zero, from: nil)
-            origin = NSPoint(x: rect.maxX - menuWidth, y: rect.minY - MenuMetrics.splitGap - height)
+            let bottom = rect.minY - MenuMetrics.splitGap
+            height = heightClearOfAnchor(height, room: bottom - DesignTokens.Space.s8)
+            origin = NSPoint(x: rect.maxX - menuWidth, y: bottom - height)
         case .at(let point):
             origin = host.convert(point, from: nil)
         }
         present(in: host, at: origin, height: height) { [weak self] in self?.close() }
+    }
+
+    private func heightClearOfAnchor(_ height: CGFloat, room: CGFloat) -> CGFloat {
+        let scrollsAsList = searchField != nil || height < contentHeight
+        return scrollsAsList && room >= MenuMetrics.leastListHeight ? min(height, room) : height
     }
 
     /// The enabled current row of a list, such as the active tab: the keys start from it.

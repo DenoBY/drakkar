@@ -10,6 +10,7 @@ enum MenuMetrics {
     static let anchorGap: CGFloat = DesignTokens.Space.s4
     /// Gap between a split button and the menu of its `⌄` above it.
     static let splitGap: CGFloat = DesignTokens.Space.s6
+    static let leastListHeight = Scale.length(200)
     /// The left column of a row: icon or glyph.
     static let iconColumn: CGFloat = 16
     static let icon: CGFloat = 14
