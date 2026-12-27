@@ -207,8 +207,8 @@ extension ProjectTabs {
         let workspace = workspace(of: tab)
         let busy = tab.isBusy
         if answer == .keepRunning, tab.content == .panes {
-            // The neighbour is found in the strip, which the tab leaves next.
-            if model.activeTabID == tab.id { activateNeighbor(of: tab) }
+            // The next one is found by the strip, which the tab leaves then.
+            if model.activeTabID == tab.id { activateNext(after: tab) }
             tab.setOpen(false)
             app?.scheduleSave()
             return
@@ -233,7 +233,7 @@ extension ProjectTabs {
         for other in delegate?.otherPlaceTabs ?? [] { _ = other.dropFromCloseQuestions(tab) }
         app?.agentRunsApp.agentsStopped(tab.orderedPanes)
         for pane in tab.orderedPanes { delegate?.forgetDeferredDelete(of: pane.agentID) }
-        if model.activeTabID == tab.id { activateNeighbor(of: tab) }
+        if model.activeTabID == tab.id { activateNext(after: tab) }
         model.tabs.removeAll { $0 === tab }
         forget(tab)
         if viewState.renaming == .tab(tab.id) || viewState.renaming == .tabRow(tab.id) { viewState.renaming = nil }
@@ -299,18 +299,22 @@ extension ProjectTabs {
         app?.scheduleSave()
     }
 
-    private func activateNeighbor(of tab: TabModel) {
+    /// Brings forward the tab the user had before `tab`, which closes: one of the same copy while it has any, as the
+    /// work there goes on.
+    private func activateNext(after tab: TabModel) {
         let open = model.openTabs
-        guard let index = open.firstIndex(where: { $0 === tab }) else {
-            if model.activeTabID == tab.id {
-                model.activeTabID = open.first?.id
-                app?.visibilityChanged()
-            }
-            return
-        }
-        let next = index + 1 < open.count ? open[index + 1] : (index > 0 ? open[index - 1] : nil)
-        model.activeTabID = next?.id
+        let others = open.filter { $0 !== tab }
+        let copy = workspace(of: tab)
+        let ofItsCopy = others.filter { workspace(of: $0) === copy }
+        let choices = ofItsCopy.isEmpty ? others : ofItsCopy
+        model.activeTabID = (shownLast(among: choices) ?? neighbor(of: tab, in: open, among: choices))?.id
         app?.visibilityChanged()
+    }
+
+    private func neighbor(of tab: TabModel, in strip: [TabModel], among choices: [TabModel]) -> TabModel? {
+        guard let index = strip.firstIndex(where: { $0 === tab }) else { return choices.first }
+        let isChoice = { (other: TabModel) in choices.contains { $0 === other } }
+        return strip[(index + 1)...].first(where: isChoice) ?? strip[..<index].last(where: isChoice)
     }
 
     /// Opens the most recently closed tab of the main checkout or a workspace again (⇧⌘T), back in its place in the

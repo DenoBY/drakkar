@@ -33,6 +33,24 @@ struct TabOrderTests {
         #expect(project.openTabs.last === workspaceTab)
     }
 
+    @Test("A closed tab gives way to the one its workspace showed before it, not to the next workspace's")
+    func closedTabStaysInItsWorkspace() async {
+        let project = await Harness(repository: FakeRepository(workspaces: ["ws-1", "ws-2"])).open()
+        let tabs = project.tabState
+        let main = tabs.newTab(.shell)
+        tabs.open(project.workspaces[0])
+        let agent = project.activeTab
+        tabs.open(project.workspaces[1])
+        tabs.activate(main)
+        let content = CustomTabContent(kind: "commit-diff", key: "k", title: "a.py")
+        let diff = tabs.showDiff(content, in: project.workspaces[0])
+        tabs.close(diff, answer: .stop)
+        #expect(project.activeTab === agent)
+
+        agent.map { tabs.close($0, answer: .stop) }
+        #expect(project.activeTab === main)
+    }
+
     @Test("A tab in the background keeps its place among the moved ones")
     func backgroundTabKeepsPlace() async {
         let project = await Harness().open()

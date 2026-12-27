@@ -76,6 +76,8 @@ extension ProjectStore: ProjectTabsDelegate {
 package final class ProjectTabs {
     /// The terminal tab each copy showed last, by the copy's path: a click on its row opens it.
     @ObservationIgnored private var lastShown: [URL: UUID] = [:]
+    /// Every tab in the order they last came forward.
+    @ObservationIgnored private var shownOrder: [UUID] = []
     /// Focus changes so far; stamps ``PaneModel/focusOrder``.
     @ObservationIgnored private var focusCount = 0
     /// Tabs of the main checkout and of workspaces closed this run, the last one last: what ⇧⌘T brings back.
@@ -150,11 +152,18 @@ package final class ProjectTabs {
     /// Notes that `tab` came forward: a click on its copy's row brings it back.
     func noteShown(_ tab: TabModel) {
         if tab.content == .panes { lastShown[tab.workspacePath] = tab.id }
+        shownOrder.removeAll { $0 == tab.id }
+        shownOrder.append(tab.id)
     }
 
     /// Forgets `tab`, which closed, as the one its copy showed last.
     func forget(_ tab: TabModel) {
         if lastShown[tab.workspacePath] == tab.id { lastShown[tab.workspacePath] = nil }
+        shownOrder.removeAll { $0 == tab.id }
+    }
+
+    func shownLast(among tabs: [TabModel]) -> TabModel? {
+        shownOrder.reversed().lazy.compactMap { id in tabs.first { $0.id == id } }.first
     }
 
     /// The next stamp of ``PaneModel/focusOrder``.
