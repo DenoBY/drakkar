@@ -33,7 +33,7 @@ extension ClaudeAsk {
     private func subject() async -> PendingAsk.Subject {
         if let command { return .command(command) }
         if let file = await edit() { return .edits(PendingAsk.Edits([file])) }
-        return .text(PendingAsk.Text(Self.text(of: input)))
+        return .text(PendingAsk.Text(VisibleText.of(input)))
     }
 
     private var command: PendingAsk.Text? {
@@ -46,17 +46,6 @@ extension ClaudeAsk {
     /// False when showing these fields alone would leave something of the input unsaid.
     private func holdsOnly(_ keys: String...) -> Bool {
         input.allSatisfy { key, value in keys.contains(key) || value == .null || value == .bool(false) }
-    }
-
-    private static func text(of input: [String: JSONValue]) -> String {
-        if input.count == 1, let only = input.values.first?.stringValue { return VisibleText.of(only) }
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-        let lines = input.sorted { $0.key < $1.key }.map { key, value in
-            let json = (try? encoder.encode(value)).flatMap { String(bytes: $0, encoding: .utf8) }
-            return "\(key): \(value.stringValue ?? json ?? "")"
-        }
-        return VisibleText.of(lines.joined(separator: "\n"))
     }
 
     // MARK: - Questions and plans
@@ -96,7 +85,7 @@ extension ClaudeAsk {
         let rest = input.filter { key, value in
             !["plan", "planFilePath"].contains(key) && value != .null && value != .array([])
         }
-        return PendingAsk.Text(VisibleText.of(plan) + (rest.isEmpty ? "" : "\n\n" + Self.text(of: rest)))
+        return PendingAsk.Text(VisibleText.of(plan) + (rest.isEmpty ? "" : "\n\n" + VisibleText.of(rest)))
     }
 
     // MARK: - Edits

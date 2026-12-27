@@ -9,14 +9,16 @@ import DrakkarModel
 /// Codex's hooks as a host reads them, with the reading of `DrakkarModel/Codex/Hooks`.
 struct CodexHookReader: AgentHookReader {
     private let told: CodexTold
+    private let asks: CodexPendingAsks?
     private var translator = CodexHookTranslator()
 
     init() {
         self.init(told: CodexTold())
     }
 
-    init(told: CodexTold) {
+    init(told: CodexTold, asks: CodexPendingAsks? = nil) {
         self.told = told
+        self.asks = asks
     }
 
     static func parse(hook body: [UInt8], agentID: String?) throws -> ParsedHook {
@@ -51,6 +53,7 @@ struct CodexHookReader: AgentHookReader {
         guard var input = hook.input as? CodexHookEvent else { return nil }
         input.receivedAt = now
         told.note(input)
+        asks?.note(input)
         var event = translator.translate(input)
         if input.name == .userPromptSubmit, input.subagentID == nil, let prompt = input.prompt,
             told.takesHanded(prompt, ofSession: input.sessionID)
@@ -66,6 +69,7 @@ struct CodexHookReader: AgentHookReader {
     mutating func forget(session: String) {
         translator.forget(session: session)
         told.forget(session: session)
+        asks?.forget(session: session)
     }
 
     func takeLog() -> AgentHookLog? { nil }

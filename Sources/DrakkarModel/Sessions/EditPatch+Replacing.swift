@@ -57,6 +57,60 @@ extension EditPatch {
         self.init(from: before, to: after, changed: [before.all(to: after)], context: Self.contextLines)
     }
 
+    /// The diff of one file as hunks without a file header; `nil` when any line of it is not understood.
+    package init?(wholeUnified diff: String) {
+        self.init([])
+        var rest = diff.utf8.split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: false)[...]
+        if rest.last?.isEmpty == true { rest.removeLast() }
+        while let head = rest.popFirst() {
+            guard var hunk = Self.hunk(headed: String(Substring(head))) else { return nil }
+            var (old, new) = (hunk.oldStart, hunk.newStart)
+            let ends = (old: old + hunk.oldCount, new: new + hunk.newCount)
+            while old < ends.old || new < ends.new {
+                guard let line = rest.popFirst(), let kind = Self.kind(ofSign: line.first) else { return nil }
+                let endsWithoutLineBreak = rest.first?.first == UInt8(ascii: "\\")
+                if endsWithoutLineBreak { rest.removeFirst() }
+                let text = line.last == UInt8(ascii: "\r") ? line.dropLast() : line
+                hunk.lines.append(
+                    DiffLine(
+                        kind: kind,
+                        text: VisibleText.of(String(Substring(text.dropFirst()))),
+                        oldNumber: kind == .added ? nil : old,
+                        newNumber: kind == .removed ? nil : new,
+                        endsWithoutLineBreak: endsWithoutLineBreak
+                    )
+                )
+                if kind == .added { additions += 1 } else { old += 1 }
+                if kind == .removed { deletions += 1 } else { new += 1 }
+            }
+            guard old == ends.old, new == ends.new else { return nil }
+            hunks.append(hunk)
+        }
+    }
+
+    private static func kind(ofSign sign: UInt8?) -> DiffLine.Kind? {
+        switch sign {
+        case UInt8(ascii: " "): .context
+        case UInt8(ascii: "+"): .added
+        case UInt8(ascii: "-"): .removed
+        default: nil
+        }
+    }
+
+    private static func hunk(headed head: String) -> Hunk? {
+        // Nine digits: the sums of longer numbers could overflow.
+        let form = /@@ -(\d{1,9})(?:,(\d{1,9}))? \+(\d{1,9})(?:,(\d{1,9}))? @@ ?(.*)/
+        guard let match = head.wholeMatch(of: form), let old = Int(match.1), let new = Int(match.3) else { return nil }
+        return Hunk(
+            oldStart: old,
+            oldCount: match.2.flatMap { Int($0) } ?? 1,
+            newStart: new,
+            newCount: match.4.flatMap { Int($0) } ?? 1,
+            header: VisibleText.of(String(match.5)),
+            lines: []
+        )
+    }
+
     private mutating func dropNumbers() {
         for hunk in hunks.indices {
             (hunks[hunk].oldStart, hunks[hunk].newStart) = (0, 0)

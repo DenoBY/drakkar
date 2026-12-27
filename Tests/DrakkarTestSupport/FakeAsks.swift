@@ -3,6 +3,7 @@
     import DrakkarModel
     import Foundation
     import Synchronization
+    import Testing
 
     /// The agent's end of one ask.
     package final class FakeAskDelivery: Sendable {
@@ -76,6 +77,41 @@
             reads.withLock { $0 += 1 }
             await gate.wait()
             return PendingAskHook(ask: ask) { Array($0.kind.rawValue.utf8) }
+        }
+    }
+
+    package final class ToldAsks: Sendable {
+        package struct Appeared: Sendable {
+            package let ask: PendingAsk
+            package let delivery: PendingAskDelivery
+        }
+
+        private let news = Mutex<[PendingAskNews]>([])
+        private let reading = Mutex<Task<Void, Never>?>(nil)
+
+        package init(of source: any PendingAskSource) {
+            let told = source.news
+            reading.withLock {
+                $0 = Task { [weak self] in
+                    for await one in told { self?.news.withLock { $0.append(one) } }
+                }
+            }
+        }
+
+        deinit { reading.withLock(\.self)?.cancel() }
+
+        package var appeared: [Appeared] {
+            news.withLock(\.self).compactMap {
+                if case .appeared(let ask, let delivery) = $0 { Appeared(ask: ask, delivery: delivery) } else { nil }
+            }
+        }
+
+        package var closed: [PendingAsk.ID] {
+            news.withLock(\.self).compactMap { if case .closed(let id) = $0 { id } else { nil } }
+        }
+
+        package func ask(_ place: Int = 0) async throws -> Appeared {
+            try #require(await eventuallyRead { self.appeared.dropFirst(place).first }, "No ask \(place)")
         }
     }
 #endif

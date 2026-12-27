@@ -125,4 +125,28 @@ struct AskedEditPatchTests {
         let hidden = EditPatch(writing: "a\u{1B}]0;rm -rf\u{07}\u{202E}b\r\n", over: nil)
         #expect(hidden.hunks[0].lines.map(\.text) == ["a\u{241B}]0;rm -rf\u{2407}\u{FFFD}b"])
     }
+
+    @Test func aDiffIsReadWholeByItsOwnCounts() {
+        let diff =
+            "@@ -9,3 +9,3 @@\n line 9\n--- a\n+\u{301}b\n line 11\n@@ -20,2 +20 @@ f()\n line 20\n-a\u{1B}\n\\ No newline at end of file\n"
+        let patch = EditPatch(wholeUnified: diff)
+        #expect(
+            shown(patch) == [
+                "@@ -9,3 +9,3 @@", "9:9  line 9", "10: --- a", ":10 +\u{301}b", "11:11  line 11",
+                "@@ -20,2 +20,1 @@f()", "20:20  line 20", "21: -a\u{241B}⏎",
+            ]
+        )
+        #expect(patch?.additions == 1 && patch?.deletions == 2)
+        let long = (1...3000).map { "+line \($0)\n" }.joined()
+        #expect(EditPatch(wholeUnified: "@@ -0,0 +1,3000 @@\n" + long)?.hunks[0].lines.count == 3000)
+    }
+
+    @Test(arguments: [
+        "@@ -1 +1 @@\n-a", "@@ -1 +1 @@\n-a\n+b\n+c", "@@ -1 +1 @@\n-a\n?b", "@@ -1,2 +1 @@\n-a\n\n+b",
+        "Binary files differ", "@@ -1 +1,2 @@\n-a\n-b\n+c\n+d",
+        "@@ -1,9999999999 +1 @@\n-a\n+b", "x\n@@ -1 +1 @@\n-a\n+b",
+    ])
+    func aDiffNotUnderstoodToItsLastLineIsNone(_ diff: String) {
+        #expect(EditPatch(wholeUnified: diff) == nil)
+    }
 }

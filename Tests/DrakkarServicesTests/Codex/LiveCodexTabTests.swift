@@ -17,9 +17,10 @@ import Testing
     .hangGuard
 )
 struct LiveCodexTabTests {
-    /// Answers `ok`, says that the request took the number after the last `TOKENS:` and keeps each request in a file.
+    /// Answers `ok`, or to a message with `SCRIPT:<base64>` the items in it, says that the request took the number after
+    /// the last `TOKENS:` and keeps each request in a file.
     private static let model = #"""
-        import json, re, sys, time
+        import base64, json, re, sys, time
         from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
         folder = sys.argv[1]
         def event(kind, **rest): return f"event: {kind}\ndata: {json.dumps(dict(type=kind, **rest))}\n\n".encode()
@@ -32,11 +33,13 @@ struct LiveCodexTabTests {
                 open(folder + "/requests/" + name, "w").write(json.dumps(json.loads(body), ensure_ascii=False))
                 total = int((re.findall(r"TOKENS:(\d+)", body) or [2])[-1])
                 self.send_response(200); self.send_header("content-type", "text/event-stream"); self.end_headers()
-                item = {"type": "message", "role": "assistant", "id": "m" + name,
-                        "content": [{"type": "output_text", "text": "ok"}]}
+                items = [{"type": "message", "role": "assistant", "id": "m" + name,
+                          "content": [{"type": "output_text", "text": "ok"}]}]
+                script = re.search(r"SCRIPT:([A-Za-z0-9+/=]+)", json.dumps(json.loads(body)["input"][-1]))
+                if script: items = json.loads(base64.b64decode(script.group(1)))
                 usage = {"input_tokens": total - 1, "output_tokens": 1, "total_tokens": total}
                 self.wfile.write(event("response.created", response={"id": "r" + name})
-                    + event("response.output_item.done", item=item)
+                    + b"".join(event("response.output_item.done", item=item) for item in items)
                     + event("response.completed", response={"id": "r" + name, "usage": usage}))
         server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         open(folder + "/port", "w").write(str(server.server_port))
@@ -50,7 +53,7 @@ struct LiveCodexTabTests {
         private let requestsFolder: URL
         private let model = Process()
 
-        init(isTrusted: Bool, rules: String = "Rule") async throws {
+        init(isTrusted: Bool, rules: String = "Rule", model name: String = "test-model") async throws {
             stand = try await CodexTabStand(rules: rules)
             let temp = stand.folder
             home = try temp.folder("home")
@@ -67,7 +70,7 @@ struct LiveCodexTabTests {
             let trust = isTrusted ? "[projects.\"\(PathKey.real(project))\"]\ntrust_level = \"trusted\"\n" : ""
             try temp.write(
                 """
-                model = "test-model"
+                model = "\(name)"
                 model_provider = "test"
                 [model_providers.test]
                 name = "test"
@@ -92,12 +95,17 @@ struct LiveCodexTabTests {
             )
         }
 
-        func start(_ start: AgentStart = .new(), flows: [URL] = []) async throws -> CodexTabRun {
+        func start(
+            _ start: AgentStart = .new(),
+            flows: [URL] = [],
+            profile: AgentLaunchProfile = .regular
+        ) async throws -> CodexTabRun {
             let codex = try #require(ProcessInfo.processInfo.environment["DRAKKAR_LIVE_CODEX"])
             return try await stand.start(
                 start,
                 flows: flows,
                 in: project,
+                profile: profile,
                 environment: ["CODEX_HOME": PathKey.plain(home), "TERM": "xterm-256color"],
                 inTerminal: true,
                 program: URL(filePath: codex)
@@ -221,6 +229,120 @@ struct LiveCodexTabTests {
         await Self.close(run)
     }
 
+    // MARK: - What the tab asks
+
+    /// Its tools are those Codex gives its own models, unlike those of a model it does not know.
+    private static let codingModel = "gpt-6-luna"
+
+    private static func script(_ item: JSONValue) throws -> String {
+        "SCRIPT:" + (try JSONEncoder().encode([item])).base64EncodedString()
+    }
+
+    /// Codex gives its model one tool that runs JavaScript, which calls the others.
+    private static func code(_ calls: String...) -> JSONValue {
+        [
+            "type": "custom_tool_call", "call_id": .string("c" + UUID().uuidString), "name": "exec",
+            "namespace": "functions", "input": .string("await Promise.all([\(calls.joined(separator: ", "))])"),
+        ]
+    }
+
+    private static func call(_ name: String, _ arguments: JSONValue, in space: String = "functions") throws -> JSONValue
+    {
+        [
+            "type": "function_call", "call_id": .string("c" + UUID().uuidString), "name": .string(name),
+            "namespace": .string(space), "arguments": .string(try JSONEncoder().encode(arguments).lossyUTF8),
+        ]
+    }
+
+    private static func command(_ line: String) -> String {
+        #"tools.exec_command({cmd: "\#(line)", sandbox_permissions: "require_escalated", justification: "Why not?"})"#
+    }
+
+    @Test("What the tab asks is answered away from its window")
+    func asks() async throws {
+        let live = try await Fixture(isTrusted: true, model: Self.codingModel)
+        let source = try #require(live.stand.asks)
+        source.setAnswerable(true)
+        let log = ToldAsks(of: source)
+        let run = try await live.start(profile: .clean(permissionMode: CodexPermissionMode.manual.id))
+        let session = try #require(await run.session, "\(run.output)")
+        _ = try await live.request(saying: "Hello", in: session)
+        let courier = try #require(live.stand.courier(to: session))
+        func hand(_ item: JSONValue) async throws { #expect(await courier(try Self.script(item))) }
+        func file(_ name: String) -> String? {
+            try? String(contentsOf: live.project.appending(path: name), encoding: .utf8)
+        }
+
+        try await hand(Self.code(Self.command("echo ran > ran.txt")))
+        let command = try await log.ask(0)
+        #expect(command.ask.content.command == "echo ran > ran.txt" && command.ask.seat.session == session)
+        #expect(await command.delivery.answer(.allow))
+        #expect(await eventually { file("ran.txt") == "ran\n" })
+
+        let patch =
+            #"*** Begin Patch\n*** Update File: ran.txt\n@@\n-ran\n+again\n*** Add File: b.txt\n+new\n*** End Patch"#
+        try await hand(Self.code(#"tools.apply_patch("\#(patch)")"#))
+        let edits = try await log.ask(1)
+        #expect(edits.ask.title == "Codex wants to edit 2 files")
+        #expect(await edits.delivery.answer(.allow))
+        #expect(await eventually { file("ran.txt") == "again\n" && file("b.txt") == "new\n" })
+
+        try await hand(Self.code(Self.command("echo no > no.txt")))
+        #expect(await (try await log.ask(2)).delivery.answer(.deny))
+
+        let two = try Self.script(Self.code(Self.command("echo 1 > 1.txt"), Self.command("echo 2 > 2.txt")))
+        let kid: JSONValue = ["task_name": "kid", "message": .string(two), "fork_turns": "none"]
+        try await hand(Self.call("spawn_agent", kid, in: "collaboration"))
+        let (first, second) = (try await log.ask(3), try await log.ask(4))
+        #expect(first.ask.subagentID != nil && first.ask.subagentID != session)
+        #expect(await second.delivery.answer(.allow))
+        #expect(await first.delivery.answer(.allow))
+        #expect(await eventually { file("1.txt") == "1\n" && file("2.txt") == "2\n" })
+        #expect(file("no.txt") == nil)
+
+        let left: JSONValue = ["questions": [["title": "Which color?", "options": ["Red", "Green"]]]]
+        try await hand(Self.call("request_user_input_async", left))
+        #expect(await (try await log.ask(5)).delivery.answer(.replies([.init(options: [1])])))
+        #expect(await eventually { live.requests.last?.contains(#"\"answer\":\"Green\""#) == true })
+        #expect(log.closed.allSatisfy { $0 == log.appeared.last?.ask.id })
+        await Self.close(run)
+    }
+
+    @Test("A question of Plan mode is answered, and its plan changed and started, away from the window")
+    func plan() async throws {
+        let live = try await Fixture(isTrusted: true, model: Self.codingModel)
+        let source = try #require(live.stand.asks)
+        source.setAnswerable(true)
+        let log = ToldAsks(of: source)
+        let run = try await live.start(profile: .clean(permissionMode: CodexPermissionMode.manual.id))
+        let session = try #require(await run.session, "\(run.output)")
+        _ = try await live.request(saying: "Hello", in: session)
+        func plan(_ text: String) -> JSONValue {
+            [
+                "type": "message", "role": "assistant", "id": "m",
+                "content": [["type": "output_text", "text": .string("<proposed_plan>\n\(text)\n</proposed_plan>")]],
+            ]
+        }
+        await Self.submit("/plan", to: run)
+        try? await Task.sleep(for: .seconds(1))
+        let options: JSONValue = [["label": "Tea", "description": "Hot"], ["label": "Milk", "description": "Cold"]]
+        let drink: JSONValue = ["id": "drink", "header": "Drink", "question": "What to drink?", "options": options]
+        await Self.submit(try Self.script(Self.call("request_user_input", ["questions": [drink]])), to: run)
+        #expect(await (try await log.ask(0)).delivery.answer(.replies([.init(text: "Water")])))
+        #expect(await eventually { live.requests.last?.contains("user_note: Water") == true })
+
+        await Self.submit(try Self.script(plan("# First")), to: run)
+        let first = try await log.ask(1)
+        #expect(first.ask.content == .plan(PendingAsk.Text("# First\n")))
+        #expect(await first.delivery.answer(.changePlan(try Self.script(plan("# Second")))))
+        let second = try await log.ask(2)
+        #expect(second.ask.content == .plan(PendingAsk.Text("# Second\n")) && log.closed == [first.ask.id])
+        #expect(await second.delivery.answer(.startPlan(mode: nil)))
+        #expect(await eventually { live.requests.last?.contains("Implement the plan.") == true })
+        #expect(live.requests.last?.contains("Collaboration Mode: Default") == true)
+        await Self.close(run)
+    }
+
     @Test("The codex of Drakkar's shells knows every command of this Codex")
     func commands() async throws {
         let codex = try #require(ProcessInfo.processInfo.environment["DRAKKAR_LIVE_CODEX"])
@@ -238,5 +360,14 @@ struct LiveCodexTabTests {
         // `codex,exec)`: a branch of the script for each command, for the hidden ones too.
         let commands = Set(told.matches(of: /\bcodex,([a-z-]+)\)/).map { String($0.1) })
         #expect(commands == Set(CodexShim.subcommands + CodexShim.conversationCommands))
+    }
+}
+
+extension PendingAsk.Content {
+    fileprivate var command: String? {
+        guard case .permission(let permission) = self, case .command(let command) = permission.subject else {
+            return nil
+        }
+        return command.text
     }
 }

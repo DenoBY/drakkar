@@ -55,6 +55,8 @@ final class CodexTabStand: Sendable {
         launcher = CodexLauncher(endpoint: endpoint, files: files, question: { _, _, _, _ in nil })
     }
 
+    var asks: (any PendingAskSource)? { host.pendingAskSource() }
+
     func courier(to session: String, isFromUser: Bool = false) -> AgentCourier? {
         host.courier(to: AgentRecipient(seat: AgentSeat(pane: pane, session: session), isFromUser: isFromUser))
     }
@@ -81,6 +83,7 @@ final class CodexTabStand: Sendable {
         flows: [URL] = [],
         in directory: URL? = nil,
         asksTrust: Bool = false,
+        profile: AgentLaunchProfile = .regular,
         environment: [String: String] = [:],
         inTerminal: Bool = false,
         program: URL? = nil
@@ -91,7 +94,12 @@ final class CodexTabStand: Sendable {
             start,
             program: program ?? fake,
             agentID: pane,
-            in: AgentLaunchPlace(directory: directory ?? folder.url, flowFolders: flows, asksTrust: asksTrust)
+            in: AgentLaunchPlace(
+                directory: directory ?? folder.url,
+                flowFolders: flows,
+                profile: profile,
+                asksTrust: asksTrust
+            )
         )
         launch.environment.merge(environment) { _, given in given }
         if inTerminal {
