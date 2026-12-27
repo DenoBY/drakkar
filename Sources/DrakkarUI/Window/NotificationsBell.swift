@@ -3,8 +3,9 @@ import DrakkarCore
 import DrakkarState
 
 /// The bell of the title bar with the history of notices: orange while something went missed, red while a problem is
-/// unsolved.
+/// unsolved, crossed out while the sounds are muted.
 package final class NotificationsBell: ChromeButton {
+    package static let muteIdentifier = "muteSounds"
     private let store: AppStore
     private let hooks: WindowHooks
     private var loop: ObservationLoop?
@@ -35,6 +36,8 @@ package final class NotificationsBell: ChromeButton {
         let machineBell = hooks.machineBell
         let missed = center.missedCount + (machineBell?.missed ?? 0)
         let problems = center.problems
+        let shownIcon = center.isMuted ? Icon.bellOff : .bell
+        if icon != shownIcon { icon = shownIcon }
         let missedText = missed > 0 ? "\(missed) missed" : nil
         setAccessibilityValue(missedText)
         if !problems.isEmpty || machineBell?.hasProblem == true {
@@ -49,7 +52,8 @@ package final class NotificationsBell: ChromeButton {
         }
         let presenter = self.presenter
         let titles = problems.map { presenter.face(of: $0).title } + (machineBell?.problemTitles ?? [])
-        let name = (["Notifications"] + (missedText.map { [$0] } ?? []) + titles).joined(separator: " · ")
+        let states = [missedText, center.isMuted ? "sounds off" : nil].compactMap(\.self)
+        let name = (["Notifications"] + states + titles).joined(separator: " · ")
         toolTip = Keymap.tip(name, command: "showNotifications", in: store.settings.keymap)
     }
 

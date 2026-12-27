@@ -199,7 +199,7 @@ struct NotificationsBellTests {
         #expect(pinned < welcome)
         // The welcome came last: it is first, though of no project.
         #expect(welcome < build)
-        // No headers: the row names its project, as the notice did.
+        // No headers over the rows: a row names its project, as the notice did.
         #expect(!shown.contains("APP") && !shown.contains("DRAKKAR"))
         #expect(shown.contains { $0.hasPrefix("drakkar · ") })
 
@@ -222,6 +222,31 @@ struct NotificationsBellTests {
         let shown = Self.texts(in: menu)
         #expect(shown.contains("No notifications yet"))
         #expect(shown.contains("What Drakkar tells you stays here until you quit."))
+        menu.close()
+    }
+
+    @Test("The button over the history mutes Drakkar and crosses the bell out; again, the sounds are back")
+    func mute() async throws {
+        let fixture = try await BellFixture()
+        defer { fixture.remove() }
+        fixture.titleBar.showNotifications()
+        await fixture.settle()
+        let host = try #require(OverlayHost.of(fixture.window))
+        let menu = try #require(host.subviews.compactMap { $0 as? NoticeHistoryMenu }.first)
+        menu.layoutSubtreeIfNeeded()
+        let button = try #require(menu.subviews.compactMap { $0 as? ChromeButton }.first)
+        #expect(menu.bounds.contains(button.frame))
+        let bell = try #require(fixture.bell)
+        #expect(bell.icon == .bell && button.textColor == nil)
+        button.onPress?()
+        await fixture.settle()
+        #expect(fixture.center.isMuted)
+        #expect(bell.icon == .bellOff)
+        #expect(bell.toolTip?.contains("sounds off") == true)
+        #expect(button.textColor == Theme.Color.accentText)
+        button.onPress?()
+        await fixture.settle()
+        #expect(bell.icon == .bell && button.textColor == nil)
         menu.close()
     }
 

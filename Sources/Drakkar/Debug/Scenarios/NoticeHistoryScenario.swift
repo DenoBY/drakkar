@@ -26,7 +26,7 @@ enum NoticeHistoryScenario {
         summary:
             "claude's child workspace form merges into its parent and Drakkar removes it after its claude stops; a "
             + "long history behind it: the bell is orange with the count in its tooltip, the history opens at its "
-            + "top with a line between the rows; Claude finished twice shows once with ×2; the merge and the removal "
+            + "top with a line between the rows; its button mutes Drakkar and crosses the bell out; Claude finished twice shows once with ×2; the merge and the removal "
             + "show as one row with Undo and View in Git log; Undo brings form back for good and the row says Undone"
     ) { s in
         let repo = try await s.prepare("Make shop that keeps .claude out of git, with the skill its children take") {
@@ -79,7 +79,29 @@ enum NoticeHistoryScenario {
             try requireRows(merge: merge, in: window, s: s)
         }
         await s.shot("long-history", of: window)
+        try await muteAndUnmute(in: window, s: s)
         try await undo(merge: merge, child: child, in: window, s: s)
+    }
+
+    private static func muteAndUnmute(in window: NSWindow, s: ScenarioContext) async throws {
+        for mutes in [true, false] {
+            try await s.step(mutes ? "Click the crossed-out bell over the history" : "Click it again") {
+                let button = s.ui.views(in: window).first {
+                    $0.accessibilityIdentifier() == NotificationsBell.muteIdentifier
+                }
+                try s.user.press(try s.found(button, "the button that mutes"))
+            } expect: {
+                let bell = try NotificationsScenario.bell(in: window, s: s)
+                try s.check(
+                    bell.icon == (mutes ? .bellOff : .bell),
+                    "the bell crossed out only while muted",
+                    got: "not"
+                )
+                try ScenarioCheckFailure.requireEqual(s.app.store.noticeCenter.isMuted, mutes, "muted")
+                try s.check(s.app.store.noticeCenter.isHistoryOpen, "the history still open", got: "closed")
+            }
+            if mutes { await s.shot("muted", of: window) }
+        }
     }
 
     /// form's claude commits and calls `merge_workspace`, then stops: Drakkar removes form.

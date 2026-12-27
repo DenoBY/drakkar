@@ -16,7 +16,7 @@ package enum Icon: Sendable, CaseIterable {
     case cherryPick
     case locate, expandAll, collapseAll, moveToNewTab, moveToTab, swap, markdownEditor, preview
     case eye, eyeOff, lock, symlink, gear, worktree, unlock, warning, info, noLineBreak, magicWand
-    case backlog, label, chevronLeft, chevronUp, bell, scratch, inbox, replace, alert
+    case backlog, label, chevronLeft, chevronUp, bell, bellOff, scratch, inbox, replace, alert
     case archive, play, stop, question, list, ring
     /// A cup with two lines of steam: this Mac's screen kept on, in the status bar.
     case coffee
@@ -176,6 +176,8 @@ package enum Icon: Sendable, CaseIterable {
         // ⏎ struck through: a line with no line break after it.
         case .noLineBreak: "M9 10 4 15l5 5M20 4v7a4 4 0 0 1-4 4H4M3 3l18 18"
         case .bell: "M6 9.5a6 6 0 0 1 12 0c0 4.6 1.3 6.9 2.4 8H3.6C4.7 16.4 6 14.1 6 9.5ZM10 20.6a2.3 2.3 0 0 0 4 0"
+        case .bellOff:
+            "M6 9.5a6 6 0 0 1 12 0c0 4.6 1.3 6.9 2.4 8H3.6C4.7 16.4 6 14.1 6 9.5ZM10 20.6a2.3 2.3 0 0 0 4 0M3 3l18 18"
         case .archive: "M3 4h18v4H3zM5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8M10 12h4"
         case .play: "M8 5.5v13l10.5-6.5z"
         case .stop: "M7 7h10v10H7z"

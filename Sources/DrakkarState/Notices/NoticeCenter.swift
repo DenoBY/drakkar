@@ -19,6 +19,8 @@ package final class NoticeCenter {
     package private(set) var history: [Notice] = []
     /// True while the history popover is open.
     package private(set) var isHistoryOpen = false
+    /// True while the user keeps Drakkar silent; not a setting, so the next launch has its sounds back.
+    package private(set) var isMuted = false
 
     /// The user's notification settings; the app keeps them current.
     @ObservationIgnored package var settings = NotificationSettings()
@@ -64,6 +66,10 @@ package final class NoticeCenter {
     package init(clock: NoticeClock = .continuous, sinceLastInput: @escaping @Sendable () -> Duration = { .zero }) {
         self.clock = clock
         self.sinceLastInput = sinceLastInput
+    }
+
+    package func toggleMute() {
+        isMuted.toggle()
     }
 
     // MARK: - Reading
@@ -191,7 +197,7 @@ package final class NoticeCenter {
     /// Plays the terminal category's sound for a program ringing the terminal bell: nothing with None or with the
     /// category shown nowhere, and once in ``bellPause``.
     package func ringBell() {
-        let sound = settings[.terminal].sound
+        let sound = settings(of: .terminal).sound
         guard sound != .none, settings.isShown(.terminal) else { return }
         let now = clock.now()
         if let lastBell, now - lastBell < Self.bellPause { return }
@@ -199,9 +205,13 @@ package final class NoticeCenter {
         domain?.perform(.sound(sound))
     }
 
-    /// The settings of `category`; a reply to the user's own action always shows in the window, silent.
+    /// The settings of `category`, silent while muted; a reply to the user's own action always shows in the window,
+    /// silent.
     private func settings(of category: NoticeCategory?) -> NoticeCategorySettings {
-        category.map { settings[$0] } ?? NoticeCategorySettings(inWindow: true, macOS: false, sound: .none)
+        var found =
+            category.map { settings[$0] } ?? NoticeCategorySettings(inWindow: true, macOS: false, sound: .none)
+        if isMuted { found.sound = .none }
+        return found
     }
 
     // MARK: - The stack

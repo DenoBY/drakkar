@@ -11,9 +11,9 @@ private enum HistoryMetrics {
     static let pinnedGap = DesignTokens.Space.s2
     static let lineHeight: CGFloat = 1
     static let lineInset = DesignTokens.Space.s8
-    /// The APP header over the machines' rows: `margin-top: 4px; padding: 6px 8px 4px`, caps 11.
-    static let headerTop = DesignTokens.Space.s4
-    static let headerHeight: CGFloat = DesignTokens.Size.s24
+    static let headerHeight: CGFloat = DesignTokens.Size.control
+    static let headerInset = DesignTokens.Space.s8
+    static let muteInset = DesignTokens.Space.s4
     static let emptyTop = DesignTokens.Space.s28
     /// Between the bell and the popover under it.
     static let anchorGap = DesignTokens.Space.s4
@@ -27,9 +27,10 @@ private enum HistoryKey {
 
 /// The history behind the bell in the title bar.
 ///
-/// The unsolved problems are pinned on top, then what Drakkar told, newest first; a row names its project as the
-/// notice did. Rows that say the same one after another show as one with ×N, and a merge shows as one row with the removal of its workspace that
-/// followed (``NoticePresenter/historyRows(of:)``).
+/// The button that mutes Drakkar stays on top; under it the unsolved problems are pinned, then what Drakkar told,
+/// newest first; a row names its project as the notice did. Rows that say the same one after another show as one
+/// with ×N, and a merge shows as one row with the removal of its workspace that followed
+/// (``NoticePresenter/historyRows(of:)``).
 ///
 /// Opening it zeroes the bell's count; closing it takes the rings off the missed rows. A link that leads
 /// somewhere closes it; after an Undo the row says `Undone` and the popover stays.
@@ -49,14 +50,8 @@ final class NoticeHistoryMenu: Surface, OverlayMenu {
     /// The lines between rows, by the row under them.
     private var lines: [String: Surface] = [:]
     private var empty: EmptyHistoryView?
-    /// APP over the machines' rows.
-    private lazy var appHeader = MenuHeaderView(
-        title: "APP",
-        glyph: nil,
-        glyphColor: Theme.Color.textMuted,
-        icon: nil,
-        trailing: nil
-    )
+    private let title = TextLabel("NOTIFICATIONS", style: DesignTokens.Text.labelCaps, color: Theme.Color.textMuted)
+    private let mute = ChromeButton(icon: .bellOff, style: .icon)
     private var loop: ObservationLoop?
     private(set) var ticker: Task<Void, Never>?
     private var onClose: (() -> Void)?
@@ -66,14 +61,12 @@ final class NoticeHistoryMenu: Surface, OverlayMenu {
     private enum Item {
         case row(key: String, view: NoticeView, isPinned: Bool)
         case line(Surface)
-        case header(MenuHeaderView)
         case empty(EmptyHistoryView)
 
         var view: NSView {
             switch self {
             case .row(_, let view, _): view
             case .line(let view): view
-            case .header(let view): view
             case .empty(let view): view
             }
         }
@@ -103,7 +96,9 @@ final class NoticeHistoryMenu: Surface, OverlayMenu {
         scrollView.documentView = content
         let side = HistoryMetrics.padding - borderWidth
         scrollView.clipInsets = NSEdgeInsets(top: 0, left: side, bottom: 0, right: side)
-        addSubview(scrollView)
+        mute.setAccessibilityIdentifier(NotificationsBell.muteIdentifier)
+        mute.onPress = { [weak self] in self?.store.noticeCenter.toggleMute() }
+        [title, mute, scrollView].forEach(addSubview)
     }
 
     @available(*, unavailable)
@@ -163,7 +158,16 @@ final class NoticeHistoryMenu: Surface, OverlayMenu {
         var changed = false
     }
 
+    private func renderMute() {
+        let isMuted = store.noticeCenter.isMuted
+        mute.textColor = isMuted ? Theme.Color.accentText : nil
+        mute.toolTip =
+            isMuted ? "Sounds are off until you click again or restart Drakkar" : "Mute sounds until Drakkar restarts"
+        mute.setAccessibilityLabel(isMuted ? "Turn sounds on" : "Mute sounds")
+    }
+
     private func render() {
+        renderMute()
         var pass = Pass()
         addProblems(to: &pass)
         addHistory(to: &pass)
@@ -209,11 +213,10 @@ final class NoticeHistoryMenu: Surface, OverlayMenu {
         return face
     }
 
-    /// What happened without this Mac, then the machines that need attention, each with the time it began: rows under
-    /// APP over the history.
+    /// What happened without this Mac, then the machines that need attention, each with the time it began: rows
+    /// over the history.
     private func addMachineRows(to pass: inout Pass) -> Bool {
         guard let bell, bell.away != nil || bell.rows.contains(where: { $0.kind == .attention }) else { return false }
-        pass.items.append(.header(appHeader))
         var added = false
         if let away = bell.away {
             let face = NoticeFace(
@@ -304,10 +307,6 @@ final class NoticeHistoryMenu: Surface, OverlayMenu {
                 let height = view.fittingHeight(width: width)
                 view.frame = NSRect(x: 0, y: y, width: width, height: height)
                 y += height + (isPinned ? HistoryMetrics.pinnedGap : 0)
-            case .header(let view):
-                y += HistoryMetrics.headerTop
-                view.frame = NSRect(x: 0, y: y, width: width, height: HistoryMetrics.headerHeight)
-                y += HistoryMetrics.headerHeight
             case .line(let view):
                 let inset = HistoryMetrics.lineInset
                 view.frame = NSRect(x: inset, y: y, width: width - inset * 2, height: HistoryMetrics.lineHeight)
@@ -327,14 +326,30 @@ final class NoticeHistoryMenu: Surface, OverlayMenu {
     /// Sizes the popover to its rows, at most ``HistoryMetrics/maxHeight`` and inside the window.
     private func fitHeight() {
         let padding = HistoryMetrics.padding
-        var height = min(content.frame.height + padding * 2, HistoryMetrics.maxHeight)
+        let rows = content.frame.height + HistoryMetrics.headerHeight + padding * 2
+        var height = min(rows, HistoryMetrics.maxHeight)
         if let host { height = max(0, min(height, host.bounds.height - DesignTokens.Space.s8 - frame.minY)) }
         if frame.height != height { setFrameSize(NSSize(width: HistoryMetrics.width, height: height)) }
     }
 
     override func layout() {
         super.layout()
-        scrollView.frame = bounds.insetBy(dx: borderWidth, dy: HistoryMetrics.padding)
+        let padding = HistoryMetrics.padding
+        let header = HistoryMetrics.headerHeight
+        place(title, x: padding + HistoryMetrics.headerInset, top: padding, height: header, width: title.fittingWidth)
+        let side = mute.intrinsicContentSize
+        mute.frame = NSRect(
+            x: bounds.width - padding - HistoryMetrics.muteInset - side.width,
+            y: padding + (header - side.height) / 2,
+            width: side.width,
+            height: side.height
+        )
+        scrollView.frame = NSRect(
+            x: borderWidth,
+            y: padding + header,
+            width: bounds.width - borderWidth * 2,
+            height: max(0, bounds.height - header - padding * 2)
+        )
     }
 
     // MARK: - Keys

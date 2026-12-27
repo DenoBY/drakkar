@@ -104,6 +104,10 @@ struct TerminalCommandNoticeTests {
         hand.advance(by: NoticeCenter.bellPause)
         harness.store.appNotices.terminalRang(in: shells.shown)
         #expect(effects.sounds == [.system("Glass"), .system("Glass")])
+        hand.advance(by: NoticeCenter.bellPause)
+        harness.store.noticeCenter.toggleMute()
+        harness.store.appNotices.terminalRang(in: shells.shown)
+        #expect(effects.sounds.count == 2)
     }
 
     @Test("The bell is silent with None, with the category shown nowhere, and in an agent's pane")

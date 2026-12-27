@@ -520,6 +520,29 @@ struct NoticeCenterTests {
         #expect(sound == NoticeCategorySettings.defaults(of: .needsYou).sound)
     }
 
+    @Test("Muted, a notice shows and its banner goes out without a sound; the sound is back once unmuted")
+    func muted() {
+        let domain = FakeDomain()
+        center.domain = domain
+        center.settings[.projectChanged].sound = .system("Glass")
+        center.toggleMute()
+        post(backlog(.added, "a"))
+        #expect(stack.count == 1)
+        #expect(domain.effects.isEmpty)
+        center.isAppActive = false
+        let asks = AgentStateNotice(kind: .needsYou, agent: .claude, place: "drakkar", body: "Asks you")
+        post(.agent(asks), category: .needsYou)
+        guard case .banner(_, let sound) = domain.effects.first else {
+            Issue.record("No banner")
+            return
+        }
+        #expect(sound == NotificationSound.none)
+        center.toggleMute()
+        center.settings[.terminal].sound = .system("Glass")
+        center.ringBell()
+        #expect(domain.effects.last == .sound(.system("Glass")))
+    }
+
     @Test("Problems come from the app's state and go once solved")
     func problemsFollowState() {
         let domain = FakeDomain()
