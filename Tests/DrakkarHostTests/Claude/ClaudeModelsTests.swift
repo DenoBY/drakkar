@@ -9,12 +9,16 @@ import Testing
 struct ClaudeModelsTests {
     private static let answer = #"""
         {"type":"system","subtype":"status"}
-        {"type":"control_response","response":{"subtype":"success","request_id":"models","response":{"account":{"email":"a@example.com"},"models":[{"value":"default","displayName":"Default (recommended)"},{"value":"opus","displayName":"Opus 5.6"},{"value":"fable","displayName":"Fable 5.2","overflow":false},{"value":"new"},{"value":"claude-opus-5","displayName":"Opus 5","overflow":true}]}}}
+        {"type":"control_response","response":{"subtype":"success","request_id":"models","response":{"account":{"email":"a@example.com"},"models":[{"value":"default","displayName":"Default (recommended)","resolvedModel":"claude-opus-5-6"},{"value":"opus","displayName":"Opus 5.6","resolvedModel":"claude-opus-5-6"},{"value":"fable","displayName":"Fable 5.2","overflow":false},{"value":"new"},{"value":"claude-opus-5","displayName":"Opus 5","overflow":true}]}}}
         """#
-    private static let told = [
+    private static let told = ToldAgentModels(models: [
         AgentModel(id: "opus", label: "Opus 5.6"), AgentModel(id: "fable", label: "Fable 5.2"),
         AgentModel(id: "new", label: "new"),
-    ]
+    ])
+
+    private static func settings(applying model: String) -> String {
+        #"{"type":"control_response","response":{"subtype":"success","request_id":"settings","response":{"effective":{"env":{"KEY":"secret"}},"applied":{"model":"\#(model)"}}}}"#
+    }
 
     private struct Fixture {
         let temp: TempFolder
@@ -70,6 +74,18 @@ struct ClaudeModelsTests {
         #expect(await fixture.adapter().modelsToldByProgram() == Self.told)
         let asked = try String(contentsOf: fixture.temp.url.appending(path: "stdin"), encoding: .utf8)
         #expect(asked.hasSuffix("\n") && asked.contains(#""subtype":"initialize""#))
+        #expect(asked.contains(#""subtype":"get_settings""#))
+    }
+
+    @Test(
+        "Its default is the model it says it applies, by the picker's name for it, else by its id",
+        arguments: [("claude-opus-5-6", "Opus 5.6"), ("claude-opus-5-6[1m]", "claude-opus-5-6[1m]")]
+    )
+    func defaultModel(applied: String, label: String) async throws {
+        let fixture = try Fixture(answer: Self.answer + "\n" + Self.settings(applying: applied))
+        let told = await fixture.adapter().modelsToldByProgram()
+        #expect(told?.models == Self.told.models)
+        #expect(told?.defaultModel == AgentModel(id: applied, label: label))
     }
 
     @Test("It is asked as an automation runs, for a limited time, and leaves no session, hooks or servers")
@@ -117,8 +133,10 @@ struct LiveClaudeModelsTests {
             locate: { _ in .found(URL(filePath: path)) },
             searchesPath: false
         )
-        let models = try await runner.models(configuredProgram: nil, environment: environment)
-        print("live: \(models.map { "\($0.id) = \($0.label)" })")
-        #expect(Set(models.map(\.id)).isSuperset(of: ["opus", "sonnet", "haiku"]))
+        let told = try await runner.models(configuredProgram: nil, environment: environment)
+        print("live: \(told.models.map { "\($0.id) = \($0.label)" })")
+        print("live default: \(told.defaultModel?.label ?? "not told")")
+        #expect(told.defaultModel != nil)
+        #expect(Set(told.models.map(\.id)).isSuperset(of: ["opus", "sonnet", "haiku"]))
     }
 }

@@ -58,7 +58,11 @@ enum SecondAgentScenario {
             try s.check(panel.inputHasKeyboard, "the keyboard in the field", got: "elsewhere")
             _ = try agentButton("Claude", in: window, s: s)
         }
-        try await s.step("Click Claude at the end of the key hints") {
+        try await s.step("Look under the field: the model Claude goes to by itself") {
+        } expect: {
+            _ = try modelButton("Opus 5.6", in: window, s: s)
+        }
+        try await s.step("Click Claude under the field") {
             try s.user.press(try agentButton("Claude", in: window, s: s))
         } expect: {
             _ = try s.ui.menuItem("Codex", in: window)
@@ -69,6 +73,7 @@ enum SecondAgentScenario {
             try s.user.press(try s.ui.menuItem("Codex", in: window))
         } expect: {
             _ = try agentButton("Codex", in: window, s: s)
+            _ = try modelButton("GPT-7-Nova", in: window, s: s)
         }
         await s.shot("ask-codex-picked", of: window)
         try await send(question, messages: 1, run)
@@ -78,6 +83,20 @@ enum SecondAgentScenario {
         } expect: {
             try ScenarioCheckFailure.requireEqual(first.agent, .codex, "who answered")
             try s.check((try? agentButton("Codex", in: window, s: s)) == nil, "no name to pick", got: "one")
+            try ScenarioCheckFailure.requireEqual(first.model, nil, "the model picked")
+        }
+        try await s.step("Click the model") {
+            try s.user.press(try modelButton("GPT-7-Nova", in: window, s: s))
+        } expect: {
+            for name in ["Default", "GPT-7-Nova", "GPT-6-Luna"] { _ = try s.ui.menuItem(name, in: window) }
+        }
+        await s.shot("ask-models", of: window)
+        try await s.step("Click GPT-6-Luna: it answers from the next question on") {
+            try s.user.press(try s.ui.menuItem("GPT-6-Luna", in: window))
+        } expect: {
+            _ = try modelButton("GPT-6-Luna", in: window, s: s)
+            let open = try s.found(project.ask.openConversation(of: copy), "the conversation")
+            try ScenarioCheckFailure.requireEqual(open.model, "gpt-6-luna", "the model picked")
         }
         try await send(followUp, messages: 2, run)
         try await s.step("Look at the conversation: the same session") {
@@ -133,7 +152,15 @@ enum SecondAgentScenario {
         let button = UIProbe.subtree(panel).compactMap { $0 as? ChromeButton }.first {
             $0.title.hasSuffix(" \(name)") && !$0.isHiddenOrHasHiddenAncestor
         }
-        return try s.found(button, "\(name) at the end of the key hints")
+        return try s.found(button, "\(name) to pick under the field")
+    }
+
+    private static func modelButton(_ name: String, in window: NSWindow, s: ScenarioContext) throws -> ChromeButton {
+        let panel = try AskAboutCodeScenario.askPanel(in: window, s: s)
+        let button = UIProbe.subtree(panel).compactMap { $0 as? ChromeButton }.first {
+            $0.title == name && !$0.isHiddenOrHasHiddenAncestor
+        }
+        return try s.found(button, "the model \(name) under the field")
     }
 
     private static func send(_ text: String, messages: Int, _ run: ScratchRun) async throws {

@@ -18,6 +18,8 @@ struct AskAgentsTests {
     private final class Place: AskProject {
         let project: ProjectStore
         let askChoices: [AgentKind]
+        let askMachine: HostID? = nil
+        private(set) var lastModels: [AgentKind: String] = [:]
         private(set) var opened: (start: AgentStart, agent: AgentKind)?
 
         init(_ project: ProjectStore, _ choices: [AgentKind]) {
@@ -30,6 +32,8 @@ struct AskAgentsTests {
         var isShowingTabs: Bool { project.isShowingTabs }
         var copiesWereListed: Bool { project.copiesWereListed }
         var fileInFront: (code: AskCode, copy: URL)? { nil }
+        func lastAskModel(of agent: AgentKind) -> String? { lastModels[agent] }
+        func keepAskModel(_ id: String?, of agent: AgentKind) { lastModels[agent] = id }
         func workspace(of tab: TabModel) -> WorkspaceModel { project.workspace(of: tab) }
         func openSession(_ start: AgentStart, of agent: AgentKind, in copy: WorkspaceModel, directory: URL) {
             opened = (start, agent)
@@ -40,6 +44,7 @@ struct AskAgentsTests {
         let harness: Harness
         let place: Place
         let store: AskStore
+        let models: AgentModelsStore
         let copy: URL
 
         func kept() async throws -> [AskConversation] {
@@ -71,9 +76,10 @@ struct AskAgentsTests {
         )
         let project = await harness.open()
         let place = Place(project, choices)
-        let store = AskStore(project: place)
+        let models = AgentModelsStore()
+        let store = AskStore(project: place, models: models)
         await store.restored()
-        return Bench(harness: harness, place: place, store: store, copy: project.main.path)
+        return Bench(harness: harness, place: place, store: store, models: models, copy: project.main.path)
     }
 
     @Test("The agent picked answers, under the session it names; the next question resumes that one")
@@ -152,5 +158,101 @@ struct AskAgentsTests {
         store.change(agentIn: copy, to: .codex)
         #expect(store.openConversation(of: copy)?.agent == .claude)
         #expect(try await bench.kept().map(\.agent) == [.claude])
+    }
+
+    // MARK: - Models
+
+    private static let offered = [
+        AgentModel(id: "opus", label: "Opus 5.6"), AgentModel(id: "haiku", label: "Haiku 5.5"),
+    ]
+    private static let standard = AgentModel(id: "claude-opus-5-6", label: "Opus 5.6")
+
+    @Test("A question names no model until the user picks one; the pick is kept and goes with the question")
+    func pickedModel() async throws {
+        let bench = await bench()
+        let (store, copy) = (bench.store, bench.copy)
+        #expect(store.model(in: copy) == nil && store.pickedModel(in: copy) == nil)
+        bench.models.note(ToldAgentModels(models: Self.offered, defaultModel: Self.standard), of: .claude, on: nil)
+        #expect(store.model(in: copy) == Self.standard && store.modelChoices(in: copy) == Self.offered)
+        store.send("Why?", in: copy)
+        _ = try await bench.answered()
+        #expect(claude.asked.map(\.model) == [nil])
+
+        store.startNew(in: copy)
+        store.change(modelIn: copy, to: "haiku")
+        #expect(store.model(in: copy)?.label == "Haiku 5.5")
+        store.send("And here?", in: copy)
+        #expect(try await bench.answered().model == "haiku")
+        #expect(claude.asked.map(\.model) == [nil, "haiku"])
+        #expect(try await bench.kept().map(\.model) == [nil, "haiku"])
+    }
+
+    @Test("The next new conversation begins with the model last picked for its agent, not for another")
+    func lastModel() async throws {
+        let bench = await bench()
+        let (store, copy) = (bench.store, bench.copy)
+        store.change(modelIn: copy, to: "haiku")
+        store.startNew(in: copy)
+        #expect(store.pickedModel(in: copy) == "haiku")
+
+        store.change(agentIn: copy, to: .codex)
+        #expect(store.pickedModel(in: copy) == nil)
+        store.change(modelIn: copy, to: "gpt-6-luna")
+        #expect(bench.place.lastModels == [.claude: "haiku", .codex: "gpt-6-luna"])
+        store.change(agentIn: copy, to: .codex)
+        #expect(store.pickedModel(in: copy) == "gpt-6-luna")
+        store.change(agentIn: copy, to: .claude)
+        #expect(store.pickedModel(in: copy) == nil)
+        store.startNew(in: copy)
+        #expect(store.pickedModel(in: copy) == "haiku")
+    }
+
+    @Test("A conversation takes another model from its next question on; back to Default names the agent's default")
+    func modelOfBegunConversation() async throws {
+        let bench = await bench()
+        let (store, copy) = (bench.store, bench.copy)
+        bench.models.note(ToldAgentModels(models: Self.offered, defaultModel: Self.standard), of: .claude, on: nil)
+        store.send("Why?", in: copy)
+        _ = try await bench.answered()
+        for id in ["haiku", nil] {
+            store.change(modelIn: copy, to: id)
+            #expect(try await bench.kept().map(\.model) == [id])
+            store.send("And then?", in: copy)
+            _ = try await bench.answered()
+        }
+        #expect(claude.asked.map(\.model) == [nil, "haiku", "claude-opus-5-6"])
+        #expect(bench.place.lastModels.isEmpty)
+    }
+
+    @Test("A picked model its agent offers no more stays picked and listed")
+    func modelGone() async throws {
+        let bench = await bench()
+        let (store, copy) = (bench.store, bench.copy)
+        store.change(modelIn: copy, to: "claude-opus-4")
+        bench.models.note(ToldAgentModels(models: Self.offered), of: .claude, on: nil)
+        let gone = AgentModel(id: "claude-opus-4", label: "claude-opus-4")
+        #expect(store.model(in: copy) == gone && store.modelChoices(in: copy) == Self.offered + [gone])
+        store.send("Why?", in: copy)
+        _ = try await bench.answered()
+        #expect(claude.asked.map(\.model) == ["claude-opus-4"])
+    }
+
+    @Test("An agent that takes a question over goes to its own default")
+    func modelOfAgentInstead() async throws {
+        let bench = await bench([.codex, .claude])
+        let (store, copy) = (bench.store, bench.copy)
+        other.replies.withLock { $0 = [.missing] }
+        store.change(modelIn: copy, to: "gpt-6-luna")
+        store.send("Why?", in: copy)
+        _ = try await bench.answered()
+        store.change(agentIn: copy, to: .claude)
+        #expect(try await bench.answered().model == nil)
+        #expect(claude.asked.map(\.model) == [nil])
+    }
+
+    @Test("A conversation kept before Drakkar offered models reads as one on the default")
+    func keptWithoutModel() throws {
+        let kept = #"{"sessionID":"s","agent":"claude","copy":"/work","title":"Why?","messages":[]}"#
+        #expect(try JSONDecoder().decode(AskConversation.self, from: Data(kept.utf8)).model == nil)
     }
 }

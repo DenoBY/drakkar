@@ -35,6 +35,7 @@ package struct Settings: Sendable, Hashable, Codable {
     package var chosenMainAgent: AgentKind?
     /// Path to each agent's program; an agent left out is looked up in the login shell.
     package var agentPaths: [AgentKind: String] = [:]
+    package var askModels: [AgentKind: String] = [:]
     /// Where each category of notifications shows and its sound.
     package var notifications = NotificationSettings()
     package var dockBadge = true

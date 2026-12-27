@@ -54,7 +54,8 @@ package final class AskPanelView: Surface {
         conversation.onAskInstead = { [weak self] agent in self?.change(to: agent) }
         input.onSend = { [weak self] text in self?.send(text) }
         input.onEscape = { [weak self] in self?.onEscape?() }
-        input.onPickAgent = { [weak self] in self?.showAgents() }
+        input.agent.onPress = { [weak self] in self?.showAgents() }
+        input.model.onPress = { [weak self] in self?.showModels() }
         input.onDismissCode = { [weak self] in self?.ask.dismissLiveCode() }
         [header, empty, conversation, input].forEach(addSubview)
         loop = ObservationLoop { [weak self] in self?.render() }
@@ -96,7 +97,7 @@ package final class AskPanelView: Surface {
         guard let copy = ask.copy else {
             title.show(title: nil, opens: false)
             input.show(liveCode: nil, hasConversation: false)
-            input.show(agent: nil)
+            input.showNobody()
             showEmpty(hasOtherConversations: false)
             return
         }
@@ -105,7 +106,8 @@ package final class AskPanelView: Surface {
         title.show(title: open?.title, opens: open != nil || !others.isEmpty)
         let changeable = ask.changeableAgent(in: copy)
         input.show(liveCode: ask.liveCode(in: copy), hasConversation: open != nil)
-        input.show(agent: changeable)
+        input.show(agent: ask.agentToTell(in: copy), canChange: changeable != nil)
+        input.show(model: ask.model(in: copy))
         guard let open else {
             showEmpty(hasOtherConversations: !others.isEmpty)
             return
@@ -187,18 +189,36 @@ package final class AskPanelView: Surface {
 
     private func showAgents() {
         guard let window, let copy = ask.copy, let current = ask.changeableAgent(in: copy) else { return }
-        let entries = ask.agentChoices.map { agent in
+        let agents = ask.agentChoices.map { agent in
             var item = MenuItem(agent.menuTitle, glyph: agent.mark) { [weak self] in self?.change(to: agent) }
             item.iconColor = agent.markColor
             item.tick = agent == current
             item.isCurrent = agent == current
             return MenuEntry.item(item)
         }
-        let menu = PopupMenu(entries, width: AskMetrics.agentMenuWidth)
-        input.isPickingAgent = true
-        menu.show(in: window, anchor: input.agentAnchor, placement: .aboveTrailing) { [weak self] in
-            self?.input.isPickingAgent = false
+        show([.header("AGENT")] + agents, over: input.agent, in: window)
+    }
+
+    private func showModels() {
+        guard let window, let copy = ask.copy else { return }
+        let ask = ask
+        ask.readModels()
+        let current = ask.pickedModel(in: copy)
+        func row(_ label: String, _ id: String?) -> MenuEntry {
+            var item = MenuItem(label) { ask.change(modelIn: copy, to: id) }
+            item.tick = id == current
+            item.isCurrent = id == current
+            return .item(item)
         }
+        let models = ask.modelChoices(in: copy).map { row($0.label, $0.id) }
+        show([.header("MODEL"), row(AskPanelText.defaultModel, nil)] + models, over: input.model, in: window)
+    }
+
+    private func show(_ entries: [MenuEntry], over button: ChromeButton, in window: NSWindow) {
+        let menu = PopupMenu(entries, width: AskMetrics.pickMenuWidth)
+        let anchor = button.convert(button.bounds, to: nil)
+        button.isOn = true
+        menu.show(in: window, anchor: anchor, placement: .aboveLeading) { [weak button] in button?.isOn = false }
     }
 
     private func open(_ reference: FileReference) {

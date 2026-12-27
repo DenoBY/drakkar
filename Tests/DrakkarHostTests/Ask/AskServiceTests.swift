@@ -161,8 +161,12 @@ struct AskServiceTests {
         var ask: HostAsk { HostAsk(client: client) }
         var project: String { copy.path(percentEncoded: false) }
 
-        func question(_ session: AskSession, text: String = "Why cache sessions?") -> AskQuestion {
-            AskQuestion(agent: .claude, project: project, copy: project, session: session, text: text)
+        func question(
+            _ session: AskSession,
+            model: String? = nil,
+            text: String = "Why cache sessions?"
+        ) -> AskQuestion {
+            AskQuestion(agent: .claude, project: project, copy: project, session: session, model: model, text: text)
         }
 
         /// Every line of `question` up to its end.
@@ -268,6 +272,15 @@ struct AskServiceTests {
         #expect(lines.last == .finished)
         #expect(try bench.value(after: "--resume") == Self.session)
         #expect(try !bench.arguments().contains("--session-id"))
+    }
+
+    @Test("The question's model reaches the agent; a question without one, as an earlier client sends, names none")
+    func model() async throws {
+        let bench = try await Bench()
+        _ = await bench.lines(of: bench.question(.resume(Self.session), model: "haiku"))
+        #expect(try bench.value(after: "--model") == "haiku")
+        _ = await bench.lines(of: bench.question(.resume(Self.session)))
+        #expect(try !bench.arguments().contains("--model"))
     }
 
     @Test("A stopped question ends without an end of its own, once its program is gone")

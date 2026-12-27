@@ -394,6 +394,8 @@ package class ChromeButton: NSControl {
         if detail != nil { contentWidth += DesignTokens.Space.s6 + detailWidth }
         if trailingIcon != nil { contentWidth += ButtonMetrics.trailingIcon + trailingGap }
         var x = style == .row || alignsLeading ? padding : max(0, (bounds.width - contentWidth) / 2)
+        let chevronRoom = trailingIcon == nil ? 0 : ButtonMetrics.trailingIcon + trailingGap
+        let titleEnd = bounds.width - min(x, padding) - chevronRoom
         if let icon {
             let iconRect = NSRect(x: x, y: (bounds.height - iconSize) / 2, width: iconSize, height: iconSize)
             drawIcon(icon, in: iconRect)
@@ -402,7 +404,7 @@ package class ChromeButton: NSControl {
         if !title.isEmpty {
             let text = titleText
             let size = text.size()
-            let available = bounds.width - x - padding
+            let available = max(0, titleEnd - x - (detail == nil ? 0 : DesignTokens.Space.s6 + detailWidth))
             text.draw(
                 with: NSRect(x: x, y: (bounds.height - size.height) / 2, width: available, height: size.height),
                 options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine],

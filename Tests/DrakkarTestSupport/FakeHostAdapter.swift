@@ -14,7 +14,7 @@
         private let summaries: [SessionSummary]
         private let inbox: FakeInbox?
         private let chats: FakeChatMoving
-        private let toldModels: [AgentModel]?
+        private let toldModels: ToldAgentModels?
 
         package init(
             setup: (any HostAgentSetup)? = nil,
@@ -24,7 +24,7 @@
             summaries: [SessionSummary] = [],
             inbox: FakeInbox? = nil,
             chats: FakeChatMoving = FakeChatMoving(folder: URL(filePath: "/no-fake-chats")),
-            toldModels: [AgentModel]? = nil
+            toldModels: ToldAgentModels? = nil
         ) {
             self.toldModels = toldModels
             self.chats = chats
@@ -36,7 +36,7 @@
             self.summaries = summaries
         }
 
-        package func modelsToldByProgram() async -> [AgentModel]? { toldModels }
+        package func modelsToldByProgram() async -> ToldAgentModels? { toldModels }
 
         package func liveSource(over sessions: AgentSessions) -> AsyncStream<AgentLiveNews>? { live }
 

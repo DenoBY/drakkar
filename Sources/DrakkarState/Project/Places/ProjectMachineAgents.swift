@@ -12,6 +12,7 @@ protocol MachineAgents: AnyObject {
 /// Tells which agents the machine of a project's place has.
 @MainActor
 protocol ProjectMachineAgents: MachineAgents {
+    var agentModels: AgentModelsStore { get }
     /// The agents that can start on the server of `project`'s place; `nil` for a project of this Mac.
     func agents(onServerOf project: ProjectModel) -> [AgentKind]?
 }

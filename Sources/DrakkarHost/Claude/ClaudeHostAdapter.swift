@@ -13,13 +13,13 @@ package struct ClaudeHostAdapter: HostAgentAdapter {
     package let folders: ClaudeFolders
     package let agent: any AgentDefinition = ClaudeAgent()
     private let claudeSetup: ClaudeSetup?
-    private let askModels: @Sendable () async throws -> [AgentModel]?
+    private let askModels: @Sendable () async throws -> ToldAgentModels?
     private let log: DrakkarLog?
 
     /// Claude Code as the user runs it, from `folders`, as on a Mac.
     package init(
         folders: ClaudeFolders,
-        models: @escaping @Sendable () async throws -> [AgentModel]? = { nil },
+        models: @escaping @Sendable () async throws -> ToldAgentModels? = { nil },
         log: DrakkarLog? = nil
     ) {
         self.folders = folders
@@ -90,7 +90,7 @@ package struct ClaudeHostAdapter: HostAgentAdapter {
         )
     }
 
-    package nonisolated(nonsending) func modelsToldByProgram() async -> [AgentModel]? {
+    package nonisolated(nonsending) func modelsToldByProgram() async -> ToldAgentModels? {
         do {
             return try await askModels()
         } catch {

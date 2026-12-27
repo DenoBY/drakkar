@@ -88,7 +88,12 @@ package struct CodexHeadlessRunner: AgentHeadlessRunning, AgentAskRunning {
         try await checkSandbox(sandbox, variables, files: files, stop: request.stop)
         var process = ProcessRequest(
             executable: codex.program,
-            arguments: try CodexHeadlessCommand.arguments(session: request.session, frame: frame, provider: provider),
+            arguments: try CodexHeadlessCommand.arguments(
+                session: request.session,
+                model: request.model,
+                frame: frame,
+                provider: provider
+            ),
             currentDirectory: URL(filePath: copy, directoryHint: .isDirectory),
             environment: variables.merging(provider?.variables ?? [:]) { _, providers in providers },
             input: Data(request.question.utf8),

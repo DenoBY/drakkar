@@ -85,13 +85,12 @@ package final class AutomationsStore {
     /// Moves whenever a run's record may have changed: a run can start and end between two reads of ``running``.
     package internal(set) var runsRevision = 0
 
-    var toldModels: [AgentOnMachine: [AgentModel]] = [:]
-
     @ObservationIgnored weak var app: (any AutomationsApp)?
     /// How often the store ticks by itself once started; `nil` for never, as in tests that call ``tick()``
     /// themselves and count what it does.
     @ObservationIgnored package var tickEvery: Duration? = AutomationsStore.tickInterval
     @ObservationIgnored let services: AutomationServices?
+    @ObservationIgnored let agentModels: AgentModelsStore
     @ObservationIgnored private let watcher: any FileWatcher
     @ObservationIgnored private let createFolder: @Sendable (URL) throws -> Void
     @ObservationIgnored private var watching: [Task<Void, Never>] = []
@@ -113,10 +112,12 @@ package final class AutomationsStore {
     /// Creates the store; nothing is read until ``start()``.
     init(
         services: AutomationServices?,
+        agentModels: AgentModelsStore,
         watcher: any FileWatcher,
         createFolder: @escaping @Sendable (URL) throws -> Void
     ) {
         self.services = services
+        self.agentModels = agentModels
         self.watcher = watcher
         self.createFolder = createFolder
     }

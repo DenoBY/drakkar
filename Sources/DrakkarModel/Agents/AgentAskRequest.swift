@@ -33,6 +33,9 @@ package struct AgentAskRequest: Sendable, Hashable {
     /// The question, of any length and starting with any character.
     package var question: String
     package var session: AskSession
+    /// The model that answers, one of the agent's `models`; `nil` leaves it to the agent, which goes on in a resumed
+    /// session with the one it had.
+    package var model: String?
     /// The path of the agent's program from Settings, `nil` or empty to look for it.
     package var configuredProgram: String?
     /// The user's environment; the agent gets it without what its adapter leaves out, as a run of an automation.
@@ -47,6 +50,7 @@ package struct AgentAskRequest: Sendable, Hashable {
         filesFolder: URL,
         question: String,
         session: AskSession,
+        model: String? = nil,
         configuredProgram: String? = nil,
         environment: [String: String],
         terminationGrace: Duration = .seconds(2),
@@ -56,6 +60,7 @@ package struct AgentAskRequest: Sendable, Hashable {
         self.filesFolder = filesFolder
         self.question = question
         self.session = session
+        self.model = model
         self.configuredProgram = configuredProgram
         self.environment = environment
         self.terminationGrace = terminationGrace

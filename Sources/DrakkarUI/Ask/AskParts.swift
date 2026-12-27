@@ -30,10 +30,11 @@ enum AskMetrics {
     static let inputGap: CGFloat = DesignTokens.Space.s6
     static let fieldHeight = Scale.length(64)
     static let fieldLine = CGFloat(DesignTokens.Text.body.lineHeight)
-    static let hintHeight = CGFloat(DesignTokens.Text.monoSmall.lineHeight)
-    static let agentHeight: CGFloat = DesignTokens.Size.s22
-    static let agentPadding: CGFloat = DesignTokens.Space.s6
-    static let agentMenuWidth = Scale.length(190)
+    static let pickHeight: CGFloat = DesignTokens.Size.s24
+    static let pickPadding: CGFloat = DesignTokens.Space.s8
+    static let pickGap: CGFloat = DesignTokens.Space.s4
+    static let labelInset: CGFloat = DesignTokens.Space.s2
+    static let pickMenuWidth = Scale.length(200)
     static let chipHeight: CGFloat = DesignTokens.Size.s22
     static let chipPadding: CGFloat = DesignTokens.Space.s4
     static let chipGap: CGFloat = DesignTokens.Space.s6

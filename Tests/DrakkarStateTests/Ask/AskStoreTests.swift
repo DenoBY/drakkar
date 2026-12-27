@@ -412,7 +412,7 @@ struct AskStoreTests {
         #expect(kept.first?.messages.first?.failure == .failed(reason: AskStore.closedReason, output: ""))
         #expect(await eventually { harness.sessions.live.withLock { $0.isEmpty } })
 
-        let again = AskStore(project: project)
+        let again = AskStore(project: project, models: AgentModelsStore())
         await again.restored()
         #expect(again.answerState(of: id).canAskAgain)
         #expect(again.askAgain(id))
@@ -540,7 +540,7 @@ struct AskStoreTests {
             .save(gone, project: PathKey.normalized(project.project.root))
         let kept = try await kept(harness, project)
 
-        let again = AskStore(project: project)
+        let again = AskStore(project: project, models: AgentModelsStore())
         await again.restored()
         #expect(again.conversations.map(\.sessionID) == kept.map(\.sessionID))
         #expect(again.openConversation(of: main)?.messages.first?.answer == "Because resume needs it.")
@@ -565,7 +565,7 @@ struct AskStoreTests {
         let kept = try await kept(harness, project)
         #expect(kept.map(\.isStarted) == [false, true])
 
-        let again = AskStore(project: project)
+        let again = AskStore(project: project, models: AgentModelsStore())
         await again.restored()
         #expect(again.answerState(of: missing) == .programNotFound(reason: "claude not found"))
         #expect(again.answerState(of: failed) == .failed(reason: "API Error: 500", output: "boom\n"))

@@ -55,8 +55,8 @@ struct CodexHeadlessCommandTests {
     @Test("A question names the whole frame again when it goes on, in the place of a new session's")
     func question() throws {
         let frame = CodexRunFrame(readable: ["/copy"], hiddenVariables: ["HTTPS_PROXY"])
-        let new = try CodexHeadlessCommand.arguments(session: .new("any"), frame: frame)
-        let resumed = try CodexHeadlessCommand.arguments(session: .resume(Self.session), frame: frame)
+        let new = try CodexHeadlessCommand.arguments(session: .new("any"), model: nil, frame: frame)
+        let resumed = try CodexHeadlessCommand.arguments(session: .resume(Self.session), model: nil, frame: frame)
         #expect(new.first == "exec" && new.last == "-" && !new.contains("any"))
         #expect(resumed == ["exec", "resume"] + new.dropFirst().dropLast() + [Self.session, "-"])
         #expect(new.contains("--json") && new.contains("agents.enabled=false"))
@@ -72,10 +72,27 @@ struct CodexHeadlessCommandTests {
         #expect(told.contains("You cannot edit files"))
     }
 
+    @Test("The model picked for a question goes to a new session and to a resumed one")
+    func questionModel() throws {
+        for session in [AskSession.new("any"), .resume(Self.session)] {
+            let words = try CodexHeadlessCommand.arguments(
+                session: session,
+                model: "gpt-6-luna",
+                frame: CodexRunFrame()
+            )
+            #expect(words.firstIndex(of: "--model").map { words[$0 + 1] } == "gpt-6-luna")
+        }
+        let unnamed = try CodexHeadlessCommand.arguments(session: .new("any"), model: nil, frame: CodexRunFrame())
+        #expect(!unnamed.contains("--model"))
+    }
+
     @Test("A session or a model that could read as an option is refused", arguments: ["--help", "-c", ""])
     func optionLike(value: String) {
         #expect(throws: AgentHeadlessRefusal.self) {
-            try CodexHeadlessCommand.arguments(session: .resume(value), frame: CodexRunFrame())
+            try CodexHeadlessCommand.arguments(session: .resume(value), model: nil, frame: CodexRunFrame())
+        }
+        #expect(throws: AgentHeadlessRefusal.self) {
+            try CodexHeadlessCommand.arguments(session: .new("any"), model: value, frame: CodexRunFrame())
         }
         #expect(throws: AgentHeadlessRefusal.self) {
             try CodexHeadlessCommand.arguments(

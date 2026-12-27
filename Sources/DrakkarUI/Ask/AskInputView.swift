@@ -3,8 +3,8 @@ import DrakkarCore
 import DrakkarModel
 import DrakkarState
 
-/// The bottom of the Ask panel: the live chip of the code selected now, the field for the question and its key
-/// hint line, with who answers at its end while that can still be picked.
+/// The bottom of the Ask panel: the live chip of the code selected now, the field for the question, and under it who
+/// answers and with which model.
 package final class AskInputView: Surface {
     /// ↵ or ⌘↵ in the field: the question typed.
     var onSend: ((String) -> Void)?
@@ -12,11 +12,6 @@ package final class AskInputView: Surface {
     var onEscape: (() -> Void)?
     /// The live chip's ×.
     var onDismissCode: (() -> Void)?
-    var onPickAgent: (() -> Void)?
-    var isPickingAgent: Bool {
-        get { agent.isOn }
-        set { agent.isOn = newValue }
-    }
     private let chip = AskLiveChip()
     let field = DescriptionField(
         font: DesignTokens.Text.body.nsFont,
@@ -25,8 +20,9 @@ package final class AskInputView: Surface {
         textColor: Theme.Color.textPrimary,
         placeholderColor: Theme.Color.textMuted
     )
-    private let hint = KeyHintLine([KeyHint("↵", "ask"), KeyHint("⇧↵", "new line"), KeyHint("Esc", "to code")])
-    private let agent = ChromeButton(style: .toolbar)
+    let agent = AskInputView.pickButton()
+    let model = AskInputView.pickButton()
+    private let settledAgent = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
 
     init() {
         super.init(background: Theme.Color.surfaceSidebar)
@@ -36,15 +32,19 @@ package final class AskInputView: Surface {
         field.onEscape = { [weak self] in self?.onEscape?() }
         field.onReturn = { [weak self] in self?.send() }
         field.editor.setAccessibilityLabel("Question")
-        agent.isHidden = true
-        agent.textFont = DesignTokens.Text.small.nsFont
-        agent.textColor = Theme.Color.textBody
         agent.accentsAgentMark = true
-        agent.trailingIcon = .chevronDown
-        agent.leadingPadding = AskMetrics.agentPadding
-        agent.toolTip = AskPanelText.agentToolTip
-        agent.onPress = { [weak self] in self?.onPickAgent?() }
-        [chip, field, hint, agent].forEach(addSubview)
+        [chip, field, agent, settledAgent, model].forEach(addSubview)
+        showNobody()
+    }
+
+    private static func pickButton() -> ChromeButton {
+        let button = ChromeButton(style: .toolbar)
+        button.textFont = DesignTokens.Text.small.nsFont
+        button.textColor = Theme.Color.textBody
+        button.trailingIcon = .chevronDown
+        button.leadingPadding = AskMetrics.pickPadding
+        button.alignsLeading = true
+        return button
     }
 
     @available(*, unavailable)
@@ -60,24 +60,50 @@ package final class AskInputView: Surface {
         field.placeholder = AskPanelText.placeholder(hasConversation: hasConversation, liveCode: code)
     }
 
-    func show(agent kind: AgentKind?) {
-        agent.isHidden = kind == nil
+    /// Shows who answers, to pick while `canChange`; `nil` where there is no other agent to tell it from.
+    func show(agent kind: AgentKind?, canChange: Bool) {
+        agent.isHidden = kind == nil || !canChange
+        settledAgent.isHidden = kind == nil || canChange
         if let kind {
+            let toolTip = AskPanelText.agentToolTip(kind)
             agent.title = "\(kind.mark) \(kind.displayName)"
-            agent.setAccessibilityLabel("\(AskPanelText.agentToolTip): \(kind.displayName)")
+            agent.toolTip = toolTip
+            agent.setAccessibilityLabel(toolTip)
+            settledAgent.attributedStringValue = Self.settledName(of: kind)
+            settledAgent.toolTip = toolTip
         }
         needsLayout = true
     }
 
-    var agentAnchor: NSRect { agent.convert(agent.bounds, to: nil) }
+    private static func settledName(of kind: AgentKind) -> NSAttributedString {
+        let font = DesignTokens.Text.small.nsFont
+        let text = NSMutableAttributedString(attributedString: AgentMark.string(of: kind, font: font))
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: font, .foregroundColor: Theme.Color.textMuted.nsColor,
+        ]
+        text.append(NSAttributedString(string: " \(kind.displayName)", attributes: attributes))
+        return text
+    }
 
-    private var footHeight: CGFloat { agent.isHidden ? AskMetrics.hintHeight : AskMetrics.agentHeight }
+    func show(model shown: AgentModel?) {
+        let toolTip = AskPanelText.modelToolTip(shown)
+        model.isHidden = false
+        model.title = AskPanelText.name(of: shown)
+        model.toolTip = toolTip
+        model.setAccessibilityLabel(toolTip)
+        needsLayout = true
+    }
+
+    func showNobody() {
+        show(agent: nil, canChange: false)
+        model.isHidden = true
+    }
 
     /// The height of the area: the chip's row only while it shows.
     var fittingHeight: CGFloat {
         let padding = AskMetrics.inputPadding
         let chipRow = chip.isHidden ? 0 : AskMetrics.chipHeight + AskMetrics.inputGap
-        return padding.top + chipRow + AskMetrics.fieldHeight + AskMetrics.inputGap + footHeight
+        return padding.top + chipRow + AskMetrics.fieldHeight + AskMetrics.inputGap + AskMetrics.pickHeight
             + padding.bottom
     }
 
@@ -107,13 +133,27 @@ package final class AskInputView: Surface {
         }
         field.frame = NSRect(x: padding.left, y: y, width: width, height: AskMetrics.fieldHeight)
         y += AskMetrics.fieldHeight + AskMetrics.inputGap
-        let agentWidth = agent.isHidden ? 0 : agent.intrinsicContentSize.width
-        agent.frame = NSRect(x: padding.left + width - agentWidth, y: y, width: agentWidth, height: footHeight)
-        hint.frame = NSRect(
-            x: padding.left,
-            y: y + (footHeight - AskMetrics.hintHeight) / 2,
-            width: max(0, width - agentWidth),
-            height: AskMetrics.hintHeight
-        )
+        layoutPicks(y: y, right: padding.left + width)
+    }
+
+    /// The text of the first pick starts at the field's edge; the model's name gives way when both do not fit.
+    private func layoutPicks(y: CGFloat, right: CGFloat) {
+        var x = AskMetrics.inputPadding.left - AskMetrics.pickPadding
+        if !agent.isHidden {
+            agent.frame = NSRect(x: x, y: y, width: agent.intrinsicContentSize.width, height: AskMetrics.pickHeight)
+            x = agent.frame.maxX + AskMetrics.pickGap
+        }
+        if !settledAgent.isHidden {
+            let height = settledAgent.intrinsicContentSize.height
+            settledAgent.frame = NSRect(
+                x: x + AskMetrics.pickPadding - AskMetrics.labelInset,
+                y: y + (AskMetrics.pickHeight - height) / 2,
+                width: settledAgent.fittingWidth,
+                height: height
+            )
+            x = settledAgent.frame.maxX - AskMetrics.labelInset + AskMetrics.pickPadding + AskMetrics.pickGap
+        }
+        let modelWidth = min(model.intrinsicContentSize.width, max(0, right - x))
+        model.frame = NSRect(x: x, y: y, width: modelWidth, height: AskMetrics.pickHeight)
     }
 }

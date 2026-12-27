@@ -9,15 +9,10 @@ import DrakkarModel
 /// The automations of a machine through its host (`automation.*`), as the app keeps them: the store of folders,
 /// their runs and what the scheduler is asked.
 package struct HostAutomations: AutomationStore {
-    private let client: HostClient
+    package let client: HostClient
 
     package init(client: HostClient) {
         self.client = client
-    }
-
-    /// The models `agent` offers on the machine to pick from; `nil` when it does not tell, or its host is older.
-    package func models(of agent: AgentKind) async -> [AgentModel]? {
-        try? await client.call(.agentModels, AgentModelsParams(agent: agent)).models
     }
 
     // MARK: - The store

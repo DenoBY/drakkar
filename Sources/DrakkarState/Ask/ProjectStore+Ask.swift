@@ -7,6 +7,9 @@ import Foundation
 protocol AskProject: AnyObject {
     var model: ProjectModel { get }
     var askChoices: [AgentKind] { get }
+    var askMachine: HostID? { get }
+    func lastAskModel(of agent: AgentKind) -> String?
+    func keepAskModel(_ id: String?, of agent: AgentKind)
     func workspace(of tab: TabModel) -> WorkspaceModel
     var placeClient: HostClient? { get }
     var isShowingTabs: Bool { get }
@@ -17,7 +20,15 @@ protocol AskProject: AnyObject {
 
 extension ProjectStore: AskProject {
     package var askChoices: [AgentKind] {
-        app?.agentChoices(for: .ask, on: model.services.server?.id) ?? [appSettings.mainAgent(for: .ask)]
+        app?.agentChoices(for: .ask, on: askMachine) ?? [appSettings.mainAgent(for: .ask)]
+    }
+    var askMachine: HostID? { model.services.server?.id }
+    func lastAskModel(of agent: AgentKind) -> String? { appSettings.askModels[agent] }
+    func keepAskModel(_ id: String?, of agent: AgentKind) {
+        guard let app, app.settings.askModels[agent] != id else { return }
+        var updated = app.settings
+        updated.askModels[agent] = id
+        app.settingsApp.saveSoon(updated)
     }
     var isShowingTabs: Bool { viewState.mode == .workspaces }
     var copiesWereListed: Bool { watch.copiesWereListed }
@@ -41,7 +52,7 @@ extension ProjectStore {
     /// The conversations about the code of the place's copies, made on first use.
     package var ask: AskStore {
         if let askStore { return askStore }
-        let store = AskStore(project: self)
+        let store = AskStore(project: self, models: app?.agentModels ?? AgentModelsStore())
         askStore = store
         return store
     }
