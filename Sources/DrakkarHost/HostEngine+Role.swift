@@ -29,6 +29,9 @@ extension HostEngine {
 
         var windowAnswersTools: Bool { self == .userMac }
 
+        /// A server's agents run in its terminals and outlive every client, the Mac's run in the window's.
+        var endsIdleAgents: Bool { self == .server }
+
         /// Whether the index of the sessions names them by workspace, as a server's agents start in its workspaces.
         var indexesSessionsByWorkspace: Bool { self == .server }
 
@@ -189,7 +192,8 @@ extension HostEngine {
         }
     }
 
-    /// What only a test puts in place of an engine's own parts: each is the engine's own unless given.
+    /// What only a test puts in place of an engine's own parts, the timings of the turns a scenario's app too: each is
+    /// the engine's own unless given.
     package struct TestSeams {
         /// How long nothing has to work before the machine may sleep again.
         package var awakeReleaseDelay: Duration
@@ -244,6 +248,7 @@ extension HostEngine {
     ///   - home: The user's home folder.
     ///   - parts: What the user's Mac has beyond every host.
     ///   - keepAwake: The user's setting: keep the Mac awake while its agents and automations work.
+    ///   - turnTimings: How long it waits, and how often it checks, for the turns of its agents.
     /// - Returns: The engine, its role ``Role/userMac``.
     package static func userMac(  // swiftlint:disable:this function_parameter_count - the app gives each
         identity: Identity,
@@ -252,7 +257,8 @@ extension HostEngine {
         adapters: HostAgentAdapters,
         home: URL,
         parts: MacEngineParts,
-        keepAwake: Bool
+        keepAwake: Bool,
+        turnTimings: AgentTurnTimings
     ) -> HostEngine {
         HostEngine(
             Given(
@@ -262,7 +268,8 @@ extension HostEngine {
                 storage: storage,
                 adapters: adapters,
                 home: home,
-                keepAwake: keepAwake
+                keepAwake: keepAwake,
+                seams: TestSeams(turnTimings: turnTimings)
             )
         )
     }

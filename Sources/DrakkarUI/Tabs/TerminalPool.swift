@@ -228,6 +228,8 @@ package final class TerminalPool: PaneTerminals, LocalForegrounds {
             }
         case .bell:
             store.terminalNotices.terminalRang(in: pane)
+        case .textEntered:
+            pane.noteTextEntered()
         default:
             // Payloads such as paths are user data; only the kind is public.
             let kind = String(describing: event).prefix { $0 != "(" }

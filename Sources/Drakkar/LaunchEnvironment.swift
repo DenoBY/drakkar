@@ -43,6 +43,7 @@ struct LaunchEnvironment {
     var proxyKeychain: any KeychainStore = SystemKeychain.proxies(interaction: .allowed)
     /// How long a dialog that reads what it shows, such as Push, waits for it before it opens still reading.
     var dialogGrace = DialogOpening.grace
+    var turnTimings = AgentTurnTimings()
     #if DEBUG
         /// The official build's version, updater and data folder as the website's pictures show them; `nil` shows the
         /// build it is.
@@ -51,6 +52,7 @@ struct LaunchEnvironment {
         var playedUpdates: (updater: any AppUpdater, version: String)?
         /// The browser that takes the pages Drakkar opens, a sign-in's among them; `nil` for the user's browser.
         var browser: ScenarioBrowser?
+        var idleLimit: ScenarioIdleLimit?
     #endif
 
     /// The user's launch on the data folder `folder`.
@@ -70,6 +72,7 @@ struct LaunchEnvironment {
             // Without a trailing slash, as a shell spells HOME.
             let homePath = root.appending(path: "home", directoryHint: .notDirectory).path(percentEncoded: false)
             let trash = FileFlowStore.trash(into: root.appending(path: "Trash", directoryHint: .isDirectory))
+            let idleLimit = ScenarioIdleLimit()
             return LaunchEnvironment(
                 folder: scenarioFolder(root: root),
                 homes: SandboxHomes(root: home),
@@ -96,7 +99,9 @@ struct LaunchEnvironment {
                 proxyKeychain: ThrowawayKeychain(),
                 // A dialog opens once read even on a Mac under load, as a scenario checks it never grows; the grace
                 // itself is a unit test's.
-                dialogGrace: .seconds(10)
+                dialogGrace: .seconds(10),
+                turnTimings: idleLimit.timings,
+                idleLimit: idleLimit
             )
         }
     #endif

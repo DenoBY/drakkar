@@ -39,6 +39,8 @@ enum InboxScenario {
             "Sources/DrakkarState/Automations/InboxStore+Selection.swift",
             "Sources/DrakkarState/Automations/AutomationServices.swift",
             "Sources/Drakkar/Debug/Scenarios/InboxScenario+Agents.swift",
+            "Sources/Drakkar/Debug/Scenarios/InboxScenario+IdleSession.swift",
+            "Sources/DrakkarHost/Agents/EngineIdleEnds.swift",
             "Sources/DrakkarState/Automations/AutomationNotice.swift",
             "Sources/DrakkarUI/Sidebar/ModeRail.swift",
             "Sources/DrakkarUI/Window/ProjectView.swift",
@@ -59,6 +61,8 @@ enum InboxScenario {
             + "the agent while it works, else back to the card, and ⌘W closes no tab under the Inbox; ⌘-click and "
             + "⇧-click select several, the right side says what they are, their menu, Archive "
             + "and ⌘⌫ act on all of them with one notice and one Undo, ⌘A selects every row and ↓ leaves one; "
+            + "a session with nothing to do ends by itself unless it is in front of the user or holds text not sent, and "
+            + "Continue in terminal goes on with it; "
             + "Archive asks about a busy agent and ends an idle one quietly; a banner's click with no project window "
             + "opens the last project and the Inbox; a report of problems shows cards whose Details opens in place and "
             + "whose Start agent puts a workspace on them, while a report with a plain plan stays as it was; deleting "
@@ -88,6 +92,7 @@ enum InboxScenario {
         try await oldPlanStays(run)
         try await agentStates(run)
         try await terminal(run)
+        try await idleSessionEnds(run)
         try await archiveSession(run)
         try await sessionEnds(run)
         let queued = try await limitedTask(run)

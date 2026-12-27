@@ -13,6 +13,9 @@ protocol AgentServiceEngine: AreaEngine {
     func hand(_ text: String, to agentID: String) async -> Bool
     func stopSetup(at key: String)
     func countWorkNow() async
+    nonisolated func queueView(_ view: AgentViewParams, from origin: String)
+    nonisolated func queueTerminal(_ launch: TerminalLaunch, ofAgent agentID: String)
+    func hasEndedIdle(_ agentID: String) -> Bool
 }
 
 extension HostEngine: AgentServiceEngine {}

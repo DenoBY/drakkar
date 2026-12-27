@@ -12,6 +12,7 @@ struct ToldTurnFact: Sendable {
     var told: AgentTurnParams
     /// The agent of a launch, whose own timings its waits take.
     var agent: AgentKind?
+    var endsWhenIdle = false
     /// The connection of the client that told it, which does not take it back.
     var origin: String
     /// Called once the fact is queued after every hook queued before it.
@@ -59,9 +60,18 @@ struct AgentService: CallService {
                 await (try engine())
                     .followLiveSource(at: params.liveSourceAddress, ofPane: placement.agentID, kind: params.agent)
                 let launched = AgentTurnFact.launched(withPrompt: params.withPrompt ?? false, session: params.sessionID)
-                await queue(AgentTurnParams(agentID: placement.agentID, fact: launched), of: params.agent, call)
+                await queue(
+                    AgentTurnParams(agentID: placement.agentID, fact: launched),
+                    of: params.agent,
+                    endsWhenIdle: params.endsWhenIdle ?? false,
+                    call
+                )
             }
-            return .value(try await terminals.open(params.terminal))
+            let opened = try await terminals.open(params.terminal)
+            if let placement = params.placement {
+                (try engine()).queueTerminal(opened, ofAgent: placement.agentID)
+            }
+            return .value(opened)
         case RPCMethod.agentRun.name:
             let params = try call.params(AgentRunParams.self)
             try Self.check(params)
@@ -74,8 +84,15 @@ struct AgentService: CallService {
                 withPrompt: params.session.prompt != nil,
                 session: params.session.runningSession
             )
-            await queue(AgentTurnParams(agentID: placement.agentID, fact: launched), of: params.agent, call)
-            return .value(try await terminals.open(launch.terminal))
+            await queue(
+                AgentTurnParams(agentID: placement.agentID, fact: launched),
+                of: params.agent,
+                endsWhenIdle: launch.endsWhenIdle,
+                call
+            )
+            let opened = try await terminals.open(launch.terminal)
+            (try engine()).queueTerminal(opened, ofAgent: placement.agentID)
+            return .value(opened)
         case RPCMethod.agentPlace.name:
             let placement = try call.params(AgentPlacement.self)
             places.place(placement)
@@ -141,6 +158,12 @@ struct AgentService: CallService {
         case RPCMethod.agentHand.name:
             let params = try call.params(AgentHandParams.self)
             return .value(AgentHandAnswer(isTaken: await (try engine()).hand(params.text, to: params.agentID)))
+        case RPCMethod.agentView.name:
+            (try engine()).queueView(try call.params(AgentViewParams.self), from: call.origin)
+            return .value(Empty())
+        case RPCMethod.agentIdleEnd.name:
+            let agentID = try call.params(AgentIdleEndParams.self).agentID
+            return .value(AgentIdleEndAnswer(isIdleEnd: await (try engine()).hasEndedIdle(agentID)))
         case RPCMethod.agentSetupStop.name:
             await (try engine()).stopSetup(at: try call.params(AgentSetupStopParams.self).workspace)
             return .value(Empty())
@@ -159,9 +182,16 @@ struct AgentService: CallService {
 
     /// Hands `told` to the engine and waits until it is queued after the hooks read so far: the answer, and so the
     /// agent's program, comes after it.
-    private func queue(_ told: AgentTurnParams, of agent: AgentKind?, _ call: HostCall) async {
+    private func queue(
+        _ told: AgentTurnParams,
+        of agent: AgentKind?,
+        endsWhenIdle: Bool = false,
+        _ call: HostCall
+    ) async {
         await withCheckedContinuation { (queued: CheckedContinuation<Void, Never>) in
-            let fact = ToldTurnFact(told: told, agent: agent, origin: call.origin) { queued.resume() }
+            let fact = ToldTurnFact(told: told, agent: agent, endsWhenIdle: endsWhenIdle, origin: call.origin) {
+                queued.resume()
+            }
             // An engine that is gone takes nothing: the answer need not wait.
             if case .terminated = turns.yield(fact) { queued.resume() }
         }

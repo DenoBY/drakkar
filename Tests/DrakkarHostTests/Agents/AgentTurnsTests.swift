@@ -47,6 +47,15 @@ final class AgentNoticeLog: Sendable {
         turnFacts.filter { $0.origin == nil }.map(\.fact)
     }
 
+    var earlierFacts: [AgentTurnFact] {
+        told.withLock { told in
+            told.compactMap { delivery in
+                guard case .earlier(.turn(_, let fact, nil)) = delivery else { return nil }
+                return fact
+            }
+        }
+    }
+
     /// The events told so far.
     var events: [AgentEvent] {
         told.withLock { told in

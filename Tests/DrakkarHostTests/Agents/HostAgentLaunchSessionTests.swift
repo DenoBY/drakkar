@@ -13,6 +13,14 @@ import Testing
 /// Continue in terminal of a server's Inbox item: the host starts the run's session with what the run had.
 @Suite("A session of an automation that a server's host starts")
 struct HostAgentLaunchSessionTests {
+    @Test("Only a session of an automation ends when idle: an agent of a tab, a workspace or Scratch does not")
+    func endsWhenIdle() {
+        let session = AgentLaunchProfile.automationSession(tools: [], files: AgentOwnValue("files"), model: nil)
+        #expect(session.endsWhenIdle)
+        #expect(!AgentLaunchProfile.regular.endsWhenIdle)
+        #expect(!AgentLaunchProfile.clean(permissionMode: .manual).endsWhenIdle)
+    }
+
     @Test("It resumes in the automation's folder with the run's tools, servers, model and project, and status only")
     func automationSession() throws {
         let session = UUID().uuidString.lowercased()
@@ -45,7 +53,7 @@ struct HostAgentLaunchSessionTests {
             files: AgentOwnValue(ClaudeAutomationFiles(mcpConfig: URL(filePath: "/s/mcp.json"), plugin: nil)),
             model: "sonnet"
         )
-        let terminal = try HostAgentLaunch.terminal(
+        let launched = try HostAgentLaunch.terminal(
             for: params,
             parts: HostAgentLaunch.Parts(
                 agent: ClaudeAgent(),
@@ -56,7 +64,9 @@ struct HostAgentLaunchSessionTests {
                 sessionByWorkspaceID: false,
                 automationSession: launch
             )
-        ).terminal
+        )
+        #expect(launched.endsWhenIdle)
+        let terminal = launched.terminal
         let arguments = Array(try #require(terminal.command).dropFirst())
         #expect(terminal.cwd == launch.folder)
         #expect(arguments.contains(session))

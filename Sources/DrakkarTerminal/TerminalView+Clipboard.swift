@@ -34,6 +34,7 @@ extension TerminalView: NSMenuItemValidation {
     /// - Returns: Whether ⌃V was sent.
     private func pasteImageAsControlV() -> Bool {
         guard let surface, pasteboard.holdsOnlyImage else { return false }
+        onEvent?(.textEntered)
         // kVK_ANSI_V with no text: libghostty encodes it as the real key would be (0x16, or
         // CSI u under the kitty protocol). Text sent with ghostty_surface_text is a paste and
         // would arrive bracketed.
@@ -73,6 +74,8 @@ extension TerminalView: NSMenuItemValidation {
                 contents.append(ClipboardContent(mime: mime, data: data))
             }
         }
+        // Programs may not read the clipboard (TerminalConfiguration): a read is a paste.
+        if !contents.isEmpty { onEvent?(.textEntered) }
         let available = listAvailable ? pasteboard.terminalMimeTypes : []
         complete(surface: surface, contents: contents, available: available, state: state)
     }

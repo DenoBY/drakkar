@@ -15,6 +15,13 @@ package enum AgentLaunchProfile: Sendable, Hashable {
     /// What a run of an automation had and what reports its status, in the agent's usual permission mode: the session
     /// goes on in a terminal, with the automation's model; `nil` for the agent's default.
     case automationSession(tools: [AgentHeadlessTool], files: AgentOwnValue, model: String?)
+
+    package var endsWhenIdle: Bool {
+        switch self {
+        case .automationSession: true
+        case .regular, .clean: false
+        }
+    }
 }
 
 /// One start of an agent in a pane, as this Mac's launcher and a server's host both ask its command of the agent.

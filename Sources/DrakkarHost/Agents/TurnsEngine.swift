@@ -25,6 +25,9 @@ protocol TurnsEngine: AreaEngine {
     func scheduleMergedChildren(after agentID: String)
     func follow(_ step: DeferredDeleteStep, ofDeferredDeleteOf agentID: String)
     func dropDeferredDelete(of agentID: String, tells: Bool)
+
+    func followIdleEnd(_ event: AgentEvent, of agentID: String)
+    func followIdleEnd(ofTurnOf agentID: String)
 }
 
 extension HostEngine: TurnsEngine {
@@ -58,5 +61,13 @@ extension HostEngine: TurnsEngine {
 
     func dropDeferredDelete(of agentID: String, tells: Bool) {
         removals.dropDeferredDelete(of: agentID, tells: tells, on: self)
+    }
+
+    func followIdleEnd(_ event: AgentEvent, of agentID: String) {
+        idleEnds.take(event, of: agentID, on: self)
+    }
+
+    func followIdleEnd(ofTurnOf agentID: String) {
+        idleEnds.turnChanged(of: agentID, on: self)
     }
 }

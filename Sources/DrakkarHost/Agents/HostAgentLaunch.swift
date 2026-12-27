@@ -28,6 +28,7 @@ package struct AgentLaunchFiles: Sendable, Hashable {
 struct AgentTerminal {
     var terminal: TerminalOpenParams
     var liveSourceAddress: String?
+    var endsWhenIdle = false
 }
 
 /// Writes a server's agent files for its hook port, `env` in their settings over the project's and the user's: the
@@ -112,6 +113,10 @@ enum HostAgentLaunch {
             size: params.size,
             placement: params.placement
         )
-        return AgentTerminal(terminal: terminal, liveSourceAddress: command.liveSourceAddress)
+        return AgentTerminal(
+            terminal: terminal,
+            liveSourceAddress: command.liveSourceAddress,
+            endsWhenIdle: profile.endsWhenIdle
+        )
     }
 }

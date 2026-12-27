@@ -436,8 +436,9 @@ extension HostEngine {
         }
         let sessions = launches.sessions
         background.follow { [weak self] in
+            await self?.isolated { await $0.idleEnds.restore(on: $0) }
             // Sessions of Inbox items an earlier daemon started and nobody forgot: their files go after a day.
-            sessions.removeLeftFiles()
+            sessions.removeLeftFiles(besides: await self?.isolated { $0.idleEnds.kept } ?? [])
             for await agentID in forgottenPanes {
                 self?.queueForget(agent: agentID)
                 sessions.removeFiles(ofAgent: agentID)

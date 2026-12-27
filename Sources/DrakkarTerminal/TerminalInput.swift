@@ -74,6 +74,10 @@ enum TerminalInput {
         return scalar.value < 0x20 || scalar.value == 0x7F ? nil : text
     }
 
+    static func entersText(_ text: String?, flags: NSEvent.ModifierFlags) -> Bool {
+        keyEventText(text) != nil && flags.isDisjoint(with: [.command, .control])
+    }
+
     /// Whether a lone C0 control character arrived while an input method is composing:
     /// it belongs to the input method, not to the terminal.
     static func isComposingControlInput(_ text: String?, composing: Bool) -> Bool {

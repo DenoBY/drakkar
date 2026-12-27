@@ -22,3 +22,16 @@ func scrollKeys() {
         #expect(!TerminalInput.isScrollKey(keyCode: key))
     }
 }
+
+@Test("A pressed key enters text when it types one: not Return, Esc, ⌘V or ⌃C")
+func keysThatEnterText() {
+    #expect(TerminalInput.entersText("a", flags: []))
+    #expect(TerminalInput.entersText(" ", flags: [.shift]))
+    #expect(TerminalInput.entersText("ы", flags: []))
+    #expect(TerminalInput.entersText("@", flags: [.option]))
+    for control in ["\r", "\u{1b}", "\t", "\u{7f}", "", nil] {
+        #expect(!TerminalInput.entersText(control, flags: []))
+    }
+    #expect(!TerminalInput.entersText("v", flags: [.command]))
+    #expect(!TerminalInput.entersText("c", flags: [.control]))
+}

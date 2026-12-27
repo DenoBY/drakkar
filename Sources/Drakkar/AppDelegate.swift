@@ -215,7 +215,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         launched: app,
                         playedUpdater: played,
                         browser: environment.browser,
-                        keychain: environment.connectionsKeychain
+                        keychain: environment.connectionsKeychain,
+                        idleLimit: environment.idleLimit
                     )
                 )
             }

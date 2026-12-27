@@ -76,6 +76,7 @@ package actor HostEngine {
     /// Keeps the machine awake while its work goes on (`power.*`).
     let awake: AwakeKeeper
     let turns: EngineTurns
+    let idleEnds: EngineIdleEnds
     let work = EngineWork()
     /// Checks and runs the Deletes the machine's agents ask for of their own workspaces.
     let deleter: WorkspaceDeleter
@@ -171,6 +172,7 @@ package actor HostEngine {
             serverProbe: platform.serverProbe,
             liveSources: machine.liveSources
         )
+        idleEnds = EngineIdleEnds(timings: turnTimings, role: role, records: launches.sessions)
         runLog = machine.runLog
         tools = serving.tools
         deleter = serving.deleter
@@ -557,6 +559,10 @@ package actor HostEngine {
         Set(clients.values.filter { $0.topics.contains(topic) }.map(\.origin))
     }
 
+    func isConnected(_ origin: String) -> Bool {
+        clients.values.contains { $0.origin == origin }
+    }
+
     /// Adds an event to the journal and sends it to every client subscribed to its body's topic.
     func publish(_ body: HostEventBody, key: String) {
         let topic = body.topic
@@ -721,10 +727,11 @@ package actor HostEngine {
         await lists.clientGone(client.origin)
         // Its dialogs are gone, and a Delete waits for its answer no more, once no other connection of it is left: the
         // end of one it replaced may come after the next one's handshake.
-        if !clients.values.contains(where: { $0.origin == client.origin }) {
+        if !isConnected(client.origin) {
             removals.deleteClientGone(client.origin)
             tools.settings.clientGone(client.origin, on: self)
             tools.applies.clientGone(client.origin, on: self)
+            idleEnds.clientGone(client.origin, on: self)
         }
         for task in client.running.values {
             task.cancel()
