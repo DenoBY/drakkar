@@ -27,6 +27,8 @@ final class LinkNews {
             guard answered.contains(name), lostTold.insert(name).inserted else { return }
             let reconnecting = if case .offline = status { true } else { false }
             post(.linkLost(machine: name, reconnecting: reconnecting))
+        case .needsAttention(.install(.serverIsNewer)):
+            break
         case .needsAttention(.install(let failure)):
             if case .needsAttention(.install) = before { return }
             post(.updateFailed(machine: name, reason: ErrorText.of(failure)))

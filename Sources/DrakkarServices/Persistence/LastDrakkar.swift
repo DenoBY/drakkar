@@ -34,7 +34,7 @@ package struct LastDrakkar: Sendable {
     /// A file this one does not read is a newer one's too. A file that cannot be read, or a broken one, stops nothing.
     package func isNewer(than version: String) -> Bool {
         switch file.read() {
-        case .content(let stamp, _): return Self.isNewer(stamp.drakkar, than: version)
+        case .content(let stamp, _): return DrakkarBuild.isNewer(stamp.drakkar, than: version)
         case .newer: return true
         case .missing, .older, .unreadable, .broken: return false
         }
@@ -44,17 +44,12 @@ package struct LastDrakkar: Sendable {
     package func record(_ version: String) {
         guard !DrakkarBuild.isLocal(version) else { return }
         let file = file
-        if let recorded = file.read().content?.drakkar, !Self.isNewer(version, than: recorded) { return }
+        if let recorded = file.read().content?.drakkar, !DrakkarBuild.isNewer(version, than: recorded) { return }
         do throws(VersionedFileError) {
             try file.replace(with: Stamp(drakkar: version))
         } catch {
             Self.log.error("Launched version not recorded", error: error)
         }
-    }
-
-    /// Whether the version `version` is newer than `other`, number by number: `0.1.10` is newer than `0.1.9`.
-    package static func isNewer(_ version: String, than other: String) -> Bool {
-        other.numericallyPrecedes(version)
     }
 
     struct Stamp: Codable, Sendable, Equatable {

@@ -21,6 +21,7 @@ struct ServerMachinesTests {
         var cards: [FakeCard] = []
         var notified: [AwaySummary] = []
         var told: [MachineNotice] = []
+        var updateChecks = 0
     }
 
     /// Holds what the setup reads of this Mac until opened, so the setup's card is seen waiting for it.
@@ -60,7 +61,8 @@ struct ServerMachinesTests {
         gate: Gate? = nil,
         installs: HeldInstalls? = nil,
         rereads: Backoff = Backoff(first: .milliseconds(10)),
-        syncing source: (any ConnectionsSourceReading)? = nil
+        syncing source: (any ConnectionsSourceReading)? = nil,
+        build: String = "100"
     ) -> (ServerMachines, MachineStore) {
         let (host, thisMac, seen) = (host, thisMac, seen)
         let store = MachineStore(
@@ -71,7 +73,7 @@ struct ServerMachinesTests {
             }
         )
         var kit = ServerKit(
-            build: "100",
+            build: build,
             makeSession: { _, _, prompts in
                 let session = FakeSession(
                     prompts: prompts,
@@ -101,6 +103,7 @@ struct ServerMachinesTests {
             tell: { seen.told.append($0) },
             tellBellRow: { _ in nil },
             withdrawBellRow: { _ in },
+            checkForUpdates: { seen.updateChecks += 1 },
             activities: nil,
             macAgentVersions: { [:] },
             placedOrigins: { _ in [] }

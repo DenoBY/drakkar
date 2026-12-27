@@ -9,7 +9,8 @@ final class ScratchWindowBody: FlippedView {
     enum Shown {
         /// An empty terminal: nothing runs yet.
         case caret
-        /// The agent's terminal, over the grey strip of a link to its server that comes back by itself, if any.
+        /// The agent's terminal, over the strip of the link to its server, if any: grey while it comes back by itself,
+        /// else the one that asks for the update of this Mac's Drakkar.
         case terminal(TerminalView, link: ExitStrip.Shown? = nil)
         /// The last screen of `terminal` over the strip of the agent that exited.
         case ended(TerminalView, kind: AgentKind, exit: PaneExit)
@@ -21,6 +22,7 @@ final class ScratchWindowBody: FlippedView {
 
     let exitStrip = ExitStrip(.scratchExited)
     let lostStrip = ExitStrip(.scratchLost)
+    let updateStrip = ExitStrip(.linkUpdate)
     private let linkStrip = ExitStrip(.linkQuiet)
 
     private let caret = Surface(background: Theme.Color.termForeground)
@@ -37,8 +39,9 @@ final class ScratchWindowBody: FlippedView {
         scroller.isHidden = true
         exitStrip.isHidden = true
         lostStrip.isHidden = true
+        updateStrip.isHidden = true
         linkStrip.isHidden = true
-        [caret, scroller, exitStrip, lostStrip, linkStrip].forEach(addSubview)
+        [caret, scroller, exitStrip, lostStrip, updateStrip, linkStrip].forEach(addSubview)
         scroller.onScrollToRow = { [weak self] row in self?.terminal?.scroll(toRow: row) }
         scroller.onWheel = { [weak self] event in self?.terminal?.scrollWheel(with: event) }
     }
@@ -66,8 +69,9 @@ final class ScratchWindowBody: FlippedView {
             showMessage(nil, make: nil)
             adopt(view)
             if let link {
-                linkStrip.show(link)
-                strip = linkStrip
+                let shown = link.isQuiet ? linkStrip : updateStrip
+                shown.show(link)
+                strip = shown
             }
         case .ended(let view, let kind, let exit):
             showMessage(nil, make: nil)
@@ -84,7 +88,7 @@ final class ScratchWindowBody: FlippedView {
             showMessage(id, make: make)
         }
         caret.isHidden = !showsCaret
-        for view in [exitStrip, lostStrip, linkStrip] { view.isHidden = view !== strip }
+        for view in [exitStrip, lostStrip, updateStrip, linkStrip] { view.isHidden = view !== strip }
         shownStrip = strip
         needsLayout = true
     }

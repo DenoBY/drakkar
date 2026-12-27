@@ -69,7 +69,8 @@ package final class PaneView: Surface {
     ]
     /// How the pane reaches its agent on a server, when not plainly: one strip of each kind, at most one shown.
     private let linkStrips: [ExitStrip.Kind: ExitStrip] = [
-        .linkLost: ExitStrip(.linkLost), .linkSignIn: ExitStrip(.linkSignIn), .linkQuiet: ExitStrip(.linkQuiet),
+        .linkLost: ExitStrip(.linkLost), .linkSignIn: ExitStrip(.linkSignIn), .linkUpdate: ExitStrip(.linkUpdate),
+        .linkQuiet: ExitStrip(.linkQuiet),
     ]
     private let setupStrip = SetupStrip()
     /// What the running agent works without: one strip of each kind, at most one shown, over a live terminal.
@@ -670,8 +671,8 @@ extension PaneView {
         }
         guard let shown, let link, let machine, let strip = linkStrips[shown.strip] else { return }
         strip.show(shown.shown)
-        // Review's notes Send gave the agent while its server does not answer wait here, in the quiet strip.
-        let waiting = shown.strip == .linkQuiet ? project.places.waitingNoteCount(in: pane) : 0
+        // Review's notes Send gave the agent while its server does not answer wait here.
+        let waiting = [.linkQuiet, .linkUpdate].contains(shown.strip) ? project.places.waitingNoteCount(in: pane) : 0
         strip.showWaiting(waiting > 0 ? Self.waitingWords(waiting, for: machine.name) : nil)
         strip.onCancelWaiting = { [weak self] in
             guard let self else { return }
@@ -681,10 +682,10 @@ extension PaneView {
         if let word = shown.headerWord { Self.showLink(word, in: status) }
         strip.onPrimary = { [weak self] in
             guard let self else { return }
-            if case .signInExpired = link {
-                marks?.machines.perform(.signIn(machine.name, self.pane.kind))
-            } else {
-                self.project?.panePrograms.restart(self.pane)
+            switch link {
+            case .signInExpired: marks?.machines.perform(.signIn(machine.name, self.pane.kind))
+            case .serverIsNewer: marks?.machines.perform(.updateDrakkar)
+            case .lost, .reconnecting, .detached, .updating: self.project?.panePrograms.restart(self.pane)
             }
         }
     }

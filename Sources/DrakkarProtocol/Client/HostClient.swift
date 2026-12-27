@@ -90,6 +90,7 @@ package actor HostClient {
 
     /// Who the client is to its host: the events of a change it made name it.
     package nonisolated var clientInfo: ClientInfo { identity.client }
+    package nonisolated var build: String { identity.build }
     /// How long after its first send a change may still go out again under its `requestKey`.
     package nonisolated var changeRetryLimit: Duration { configuration.changeRetryLimit }
     /// The id of the client's connection in the handshake: the host names it as the origin of the changes the

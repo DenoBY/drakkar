@@ -45,6 +45,7 @@ actor FakeShell: RemoteShell {
         if check.linger { lines.append("linger=1") }
         lines += check.tools.map { "tool=\($0.key):\($0.value)" }
         lines += check.installedBuilds.map { "build=\($0)" }
+        lines += check.runningBuilds.map { "running=\($0)" }
         if let digest = check.installedDigest { lines.append("digest=\(digest)") }
         if let digest = check.installedTerminfoDigest { lines.append("terminfo=\(digest)") }
         return lines.joined(separator: "\n") + "\n"
@@ -64,7 +65,9 @@ final class BinaryFolder: Sendable {
         try (xz ? (binary as NSData).compressed(using: .lzma) as Data : binary).write(to: file)
     }
 
-    var binaries: HostBinaries { HostBinaries(folder: path, build: "100") }
+    var binaries: HostBinaries { binaries(of: "100") }
+
+    func binaries(of build: String) -> HostBinaries { HostBinaries(folder: path, build: build) }
 
     deinit {
         try? FileManager.default.removeItem(atPath: path)
@@ -180,6 +183,50 @@ struct ServerCheckTests {
 }
 
 struct HostInstallerTests {
+    @Test(
+        arguments: [
+            (installed: ["0.13.0+a"], running: ["0.13.0+a"]),
+            (installed: ["0.12.1+b", "0.13.0+a"], running: []),
+            (installed: ["0.12.0+c", "0.13.0+a"], running: ["0.12.0+c", "0.13.0+a"]),
+        ]
+    )
+    func nothingGoesToAServerWithANewerBuild(installed: [String], running: [String]) async throws {
+        let folder = try BinaryFolder()
+        var check = ServerCheck.ready
+        check.installedBuilds = installed
+        check.runningBuilds = running
+        let shell = FakeShell(check: check)
+        let installer = HostInstaller(shell: shell, binaries: folder.binaries(of: "0.12.1+b"))
+        let newer = NewerServer(server: "0.13.0", mac: "0.12.1")
+        await #expect(throws: HostInstallFailure.serverIsNewer(newer)) { try await installer.install() }
+        #expect(await shell.uploads.isEmpty)
+        #expect(await shell.runs == 1)
+        #expect(!HostInstallFailure.serverIsNewer(newer).retriesOnItsOwn)
+        #expect(
+            HostInstallFailure.serverIsNewer(newer).sentence
+                == "This server runs Drakkar 0.13.0, and this Mac has 0.12.1. Update Drakkar on this Mac to use it."
+        )
+    }
+
+    @Test(
+        arguments: [
+            (mac: "0.13.0+b", installed: ["0.12.1+a"], running: ["0.12.1+a"]),
+            (mac: "0.13.0+b", installed: ["0.13.0+a"], running: ["0.13.0+a"]),
+            (mac: "0.12.1+b", installed: ["0.0.0+a"], running: ["0.0.0+a"]),
+            (mac: "0.0.0+b", installed: ["0.13.0+a"], running: ["0.13.0+a"]),
+            (mac: "0.12.1+b", installed: ["0.12.0+c", "0.13.0+a"], running: ["0.12.0+c"]),
+        ]
+    )
+    func anyOtherServerIsUpdated(mac: String, installed: [String], running: [String]) async throws {
+        let folder = try BinaryFolder()
+        var check = ServerCheck.ready
+        check.installedBuilds = installed
+        check.runningBuilds = running
+        let shell = FakeShell(check: check)
+        try await HostInstaller(shell: shell, binaries: folder.binaries(of: mac)).install()
+        #expect(await !shell.uploads.isEmpty)
+    }
+
     /// The host folder's id, as the daemon reads it: kept with the machine it was made on.
     @Test func readsTheHostOfTheFolderAsTheDaemonDoes() {
         let id = "b96f8ed2-0c1d-4e5f-8a9b-0c1d2e3f4a5b"

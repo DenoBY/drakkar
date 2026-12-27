@@ -52,12 +52,12 @@ struct RemoteHostClientInstallTests {
         link = FakeLink(host: host)
     }
 
-    func remote(installer: FakeInstaller?, expectedHost: HostID? = nil) -> RemoteHostClient {
+    func remote(installer: FakeInstaller?, expectedHost: HostID? = nil, build: String = "100") -> RemoteHostClient {
         var configuration = RemoteHostClient.Configuration()
         configuration.backoff = Backoff(first: .milliseconds(10))
         let client = HostClient(
             identity: HostClient.Identity(
-                build: "100",
+                build: build,
                 client: ClientInfo(kind: .mac, id: "mac", name: "Mac"),
                 requiresExactBuild: true
             )
@@ -107,6 +107,61 @@ struct RemoteHostClientInstallTests {
             await eventually {
                 if case .online(let result) = await remote.status { result.build == "100" } else { false }
             }
+        )
+        #expect(await installer.installs == 1)
+        await remote.stop()
+    }
+
+    static let newer = RemoteHostClient.Status.needsAttention(
+        .install(.serverIsNewer(NewerServer(server: "0.13.0", mac: "0.12.1")))
+    )
+
+    @Test func aNewerHostIsKeptAndWaitsForTheUser() async throws {
+        await host.setBuild("0.13.0+a")
+        let host = host
+        let installer = FakeInstaller { await host.setBuild("0.12.1+b") }
+        let remote = remote(installer: installer, build: "0.12.1+b")
+        var statuses = remote.statusChanges.makeAsyncIterator()
+        await remote.start()
+        #expect(await statuses.next() == .connecting)
+        #expect(await statuses.next() == Self.newer)
+        #expect(await remote.client.state == .disconnected)
+        events.send(.networkChanged)
+        #expect(await remote.attemptNow() == false)
+        #expect(await remote.status == Self.newer)
+        let firstConnectAndReconnect = 2
+        #expect(await link.opens == firstConnectAndReconnect)
+        #expect(await installer.installs == 0)
+        #expect(await installer.lookups == 0)
+        await remote.stop()
+    }
+
+    @Test func aNewerHostFoundBeforeTheInstallWaitsForTheUser() async throws {
+        await withoutHost()
+        let installer = FakeInstaller {}
+        await installer.fail(.serverIsNewer(NewerServer(server: "0.13.0", mac: "0.12.1")))
+        let remote = remote(installer: installer, build: "0.12.1+b")
+        await remote.start()
+        #expect(await eventually { await remote.status == Self.newer })
+        events.send(.networkChanged)
+        #expect(await link.opens == 1)
+        #expect(await installer.installs == 1)
+        await remote.stop()
+    }
+
+    @Test(
+        arguments: [
+            ("0.12.1+a", "0.13.0+b"), ("0.13.0+a", "0.13.0+b"), ("0.0.0+a", "0.12.1+b"), ("0.13.0+a", "0.0.0+b"),
+        ]
+    )
+    func aHostNotNewerIsUpdated(server: String, mac: String) async throws {
+        await host.setBuild(server)
+        let host = host
+        let installer = FakeInstaller { await host.setBuild(mac) }
+        let remote = remote(installer: installer, build: mac)
+        await remote.start()
+        #expect(
+            await eventually { if case .online(let result) = await remote.status { result.build == mac } else { false } }
         )
         #expect(await installer.installs == 1)
         await remote.stop()

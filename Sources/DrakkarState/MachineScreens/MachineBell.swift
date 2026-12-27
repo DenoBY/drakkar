@@ -101,6 +101,16 @@ package final class MachineBell {
                 link: "Open Settings › Machines",
                 key: "\(name):reinstalled"
             )
+        case .serverIsNewer(let newer):
+            Row(
+                machine: name,
+                kind: .problem,
+                title: "Newer Drakkar on \(name)",
+                text: "\(newer.versions) \(NewerServer.advice)",
+                link: NewerServer.action,
+                request: .updateDrakkar,
+                key: "\(name):newer"
+            )
         }
     }
 

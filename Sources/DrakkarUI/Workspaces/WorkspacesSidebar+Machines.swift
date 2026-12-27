@@ -46,7 +46,7 @@ extension WorkspacesSidebar {
         if let link = marks.link(ofCopy: path, place: root, onServer: store.isServerPlace, running: agent) {
             content.note = link.rowNote(after: content.note)
             switch link {
-            case .lost, .signInExpired:
+            case .lost, .signInExpired, .serverIsNewer:
                 content.status = .error
                 content.noteColor = Theme.Color.statusError
             case .detached:

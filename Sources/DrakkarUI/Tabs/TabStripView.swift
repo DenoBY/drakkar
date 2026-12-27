@@ -152,7 +152,7 @@ package final class TabStripView: Surface {
             running: tab.agentPane?.kind
         ) {
             switch link {
-            case .lost, .signInExpired: return .error
+            case .lost, .signInExpired, .serverIsNewer: return .error
             case .detached: return .quiet
             case .reconnecting, .updating: return status
             }

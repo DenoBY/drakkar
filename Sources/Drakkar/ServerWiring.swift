@@ -111,6 +111,7 @@ struct ServerWiring {
             tell: { [weak store] notice in store?.appNotices.post(notice) },
             tellBellRow: { [weak store] row in store.flatMap { MachineNews.tell(row, in: $0) } },
             withdrawBellRow: { [weak store] id in store?.appNotices.withdrawMachineNotice(id) },
+            checkForUpdates: { [weak store] in store?.appNotices.updates?.checkForUpdates() },
             activities: store.activities,
             macAgentVersions: { await programs.found().mapValues(\.version) },
             placedOrigins: { [weak store] host in await store?.serverPlaces.placedOrigins(on: host) ?? [] }

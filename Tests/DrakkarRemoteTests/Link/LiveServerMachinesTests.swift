@@ -90,6 +90,7 @@ struct LiveServerMachinesTests {
             tell: { _ in },
             tellBellRow: { _ in nil },
             withdrawBellRow: { _ in },
+            checkForUpdates: {},
             activities: nil,
             macAgentVersions: { [:] },
             placedOrigins: { _ in [] }

@@ -27,13 +27,6 @@ struct LastDrakkarTests {
         #expect(!last.isNewer(than: "0.1.10"))
     }
 
-    @Test("Versions compare number by number")
-    func numericOrder() {
-        #expect(LastDrakkar.isNewer("0.1.10", than: "0.1.9"))
-        #expect(LastDrakkar.isNewer("1.0.0", than: "0.9.9"))
-        #expect(!LastDrakkar.isNewer("0.4.0", than: "0.4.0"))
-    }
-
     @Test("A file this Drakkar does not read is a newer one's; a broken one stops nothing and is set aside")
     func unreadFiles() throws {
         let folder = try TempFolder()

@@ -78,7 +78,7 @@ package actor HostDaemon: HostDaemonControl {
     ///   - replace: Whether to take over from a daemon of this same build too.
     ///   - makeEngine: Builds the engine the daemon serves, for the host of `hostId` on `platform`, which keeps
     ///     its data in `storage`, with what stops before it when the daemon ends.
-    /// - Returns: 0 when a daemon of this build already runs; 1 when the daemon could not start. A daemon that
+    /// - Returns: 0 when a daemon of this build or a newer one already runs; 1 when the daemon could not start. A daemon that
     ///   started ends its process itself.
     package static func run(
         build: String,
@@ -136,8 +136,10 @@ package actor HostDaemon: HostDaemonControl {
             }
             previous = nil
         }
-        if let previous, previous.handshake.build == build, !replace {
-            log.notice("A daemon of this build already runs, process \(previous.peer.pid).")
+        if let previous, previous.keepsWork(from: build, replace: replace) {
+            log.notice(
+                "The daemon of build \(previous.handshake.build) already runs, process \(previous.peer.pid)."
+            )
             await previous.disconnect()
             POSIX.closeDescriptor(lock)
             return 0

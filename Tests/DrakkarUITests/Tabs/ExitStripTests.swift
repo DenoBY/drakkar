@@ -100,6 +100,10 @@ struct ExitStripShownTests {
         #expect(PaneLinkLook(.updating, on: "dev-1", kind: .claude)?.headerWord == nil)
         #expect(PaneLinkLook(.signInExpired([.claude]), on: "dev-1", kind: .shell) == nil)
         #expect(PaneLinkLook(.signInExpired([.codex]), on: "dev-1", kind: .claude) == nil)
+        let newer = PaneLink.serverIsNewer(NewerServer(server: "0.13.0", mac: "0.12.1"))
+        #expect(PaneLinkLook(newer, on: "dev-1", kind: .claude)?.headerWord == "update Drakkar")
+        #expect(PaneLinkLook(newer, on: "dev-1", kind: .shell)?.strip == .linkUpdate)
+        #expect(ExitStrip.Kind.linkUpdate.primary == "Update Drakkar…")
         #expect(PaneLinkLook(nil, on: "dev-1", kind: .claude) == nil)
     }
 
@@ -121,7 +125,7 @@ struct ExitStripShownTests {
     @Test(
         "However narrow the strip, the note, the code and time, and the key's hint stay clear of the buttons",
         arguments: [
-            ExitStrip.Kind.paneExited, .startFailed, .scratchExited, .linkLost, .linkSignIn,
+            ExitStrip.Kind.paneExited, .startFailed, .scratchExited, .linkLost, .linkSignIn, .linkUpdate,
             .serverStartFailed, .serverSetUp, .scratchLost, .hooksRefused, .flowRefused,
         ]
     )
@@ -138,6 +142,7 @@ struct ExitStripShownTests {
                     .flowRefused("Error: unknown configuration field `hooks.Notification` for -c/--config."),
                     of: .codex
                 )
+            case .linkUpdate: .link(.serverIsNewer(NewerServer(server: "0.13.0", mac: "0.12.1")), on: "dev-1")
             case .linkSignIn, .linkQuiet: .link(.signInExpired([.claude]), on: "dev-1")
             case .serverStartFailed: .startFailed(at: date, because: "dev-1: No space left on device.")
             case .serverSetUp: .startFailed(at: date, because: "Claude Code isn't installed on dev-1.")
