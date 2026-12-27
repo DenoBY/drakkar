@@ -8,7 +8,7 @@
 # Usage: Scripts/site_shots.sh <folder>   <id>.png and <id>.mp4 of each shot, and <id>-start.png, the film's first
 #        frame, when the picture is not
 #        SITE_SHOTS_ONLY=<id>,<id> Scripts/site_shots.sh <folder>   only those shots, after the same setup: a shot that
-#        stands on an earlier one's steps (terminal-status-bar on workspace-settings) needs it named too
+#        stands on an earlier one's steps (review-sent on review) needs it named too
 # Needs Docker: the project also has a place on a Linux server, Scripts/scenario_server.sh's container, which installs
 # python3 and zsh from the network. Run outside the sandbox, with Screen Recording for the terminal: the pictures are
 # screencapture's.

@@ -85,10 +85,6 @@ extension SiteShotsScenario {
         Shot.still("terminal-find") { site, s in
             try await showTerminalFind(site, s: s)
         },
-        Shot.still("terminal-status-bar") { site, s in
-            try await showStatusBar(site, s: s)
-        }
-        .cropped { site, s in statusBarFrame(site, s: s) },
         Shot.still("settings-notifications") { site, s in
             try await showNotificationsPage(site, s: s)
         }

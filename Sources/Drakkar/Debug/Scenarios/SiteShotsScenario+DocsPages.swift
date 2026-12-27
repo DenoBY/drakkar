@@ -316,76 +316,10 @@ extension SiteShotsScenario {
         }
     }
 
-    // MARK: - The status bar
-
-    static func showStatusBar(_ site: Site, s: ScenarioContext) async throws {
-        let window = site.window
-        // The card of workspace-settings stays open until agent-worktrees closes it: a run without that one closes it
-        // here, or its shade darkens the bar.
-        try await closeWorkspaceSettings(site, s: s)
-        try await focusAgent(of: .validation, site, s: s)
-        let before = Set(site.project.workspaces.map(\.path))
-        try await s.step("Press ⌘N twice (claude in a new workspace)", within: .seconds(30)) {
-            try s.user.press("n", .command, in: window)
-            try await Task.sleep(for: .milliseconds(300))
-            try s.user.press("n", .command, in: window)
-        } expect: {
-            let made = site.project.creations.pending.count + site.project.workspaces.count - before.count
-            try s.check(made >= 2, "two workspaces under way", got: "\(made)")
-        }
-        newWorkspaces = { Set(site.project.workspaces.map(\.path)).subtracting(before) }
-        let both = await ScenarioWait.until(within: .seconds(90)) {
-            _ = try s.ui.label("2 tasks", in: window, inside: try s.ui.activityCorner(in: window))
-        }
-        if let both { s.note("terminal-status-bar: no 2 tasks in the corner: \(both)") }
-        try await focusAgent(of: .validation, site, s: s)
-        let bar = try s.found(s.ui.views(in: window).first { $0 is StatusBarView }, "the status bar")
-        let texts = UIProbe.subtree(bar).compactMap { ($0 as? TextLabel)?.stringValue }.filter { !$0.isEmpty }
-        s.note("terminal-status-bar: " + texts.joined(separator: " | "))
-    }
-
-    /// The workspaces ⌘N made for the status bar's picture, once they are there.
-    @MainActor static var newWorkspaces: () -> Set<URL> = { [] }
-
-    /// Clicks the claude pane in the tab of `agent`, as the user does.
-    private static func focusAgent(of agent: Agent, _ site: Site, s: ScenarioContext) async throws {
-        let workspace = try s.found(site.workspaces[agent], "the workspace of \(agent.name)")
-        let tab = try s.found(site.project.tabState.tab(for: workspace), "the tab of \(agent.name)")
-        let pane = try s.found(tab.agentPane, "the claude of \(agent.name)")
-        try await s.step("Click the claude of \(agent.name)") {
-            site.project.showPlace(site.project)
-            site.project.viewState.show(.workspaces)
-            site.project.tabState.activate(tab)
-            site.window.makeFirstResponder(try s.ui.terminal(of: pane))
-        } expect: {
-            try s.check(site.project.activeTab === tab, "\(agent.name) in front", got: "another tab")
-            try s.check(tab.focusedPane === pane, "its claude in focus", got: "another pane")
-        }
-    }
-
-    /// The status bar along the bottom of the window.
-    static func statusBarFrame(_ site: Site, s: ScenarioContext) -> NSRect {
-        guard let bar = s.ui.views(in: site.window).first(where: { $0 is StatusBarView }) else {
-            s.note("terminal-status-bar: no status bar to cut the picture to")
-            return NSRect(origin: .zero, size: site.window.frame.size)
-        }
-        return bar.convert(bar.bounds, to: nil)
-    }
-
-    /// Waits for the setups of the status bar's picture to end, so the next pages start from a quiet window.
-    static func waitForNewWorkspaces(_ site: Site, s: ScenarioContext) async {
-        let done = await ScenarioWait.until(within: .seconds(180)) {
-            try s.check(s.ui.hasNoActivityCorner(in: site.window), "no task left", got: "still setting up")
-            try s.check(newWorkspaces().count == 2, "two new workspaces", got: "\(newWorkspaces().count)")
-        }
-        if let done { s.note("terminal-status-bar: the new workspaces after it: \(done)") }
-    }
-
     // MARK: - Settings › Notifications
 
     /// Settings › Notifications as Drakkar has it by default: the run sent every notice to the history.
     static func showNotificationsPage(_ site: Site, s: ScenarioContext) async throws {
-        await waitForNewWorkspaces(site, s: s)
         try await s.prepare("The user puts Settings › Notifications back as it came: notices in the window again") {
             var settings = s.app.store.settings
             settings.notifications = NotificationSettings()
