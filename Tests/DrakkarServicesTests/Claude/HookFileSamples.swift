@@ -1322,7 +1322,7 @@ if [ -z "${DRAKKAR_PANE_ID-}" ] || [ -n "${DRAKKAR_AGENT_ID-}" ]; then
   run_alone "$@"
 fi
 case ${1-} in
-  mcp | plugin | config | update | install | doctor | setup-token | auth | migrate-installer) run_alone "$@" ;;
+  accept-program | attach | auth | auto-mode | config | doctor | gateway | import | install | kill | logs | mcp | migrate-installer | plugin | plugins | purge | rc | remote-control | respawn | rm | setup-token | stop | ultrareview | update | upgrade) run_alone "$@" ;;
 esac
 add_dirs=${DRAKKAR_ADD_DIRS-}
 for arg in "$@"; do

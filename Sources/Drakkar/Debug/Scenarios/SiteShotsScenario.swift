@@ -2023,7 +2023,7 @@ enum SiteShotsScenario {
 
     /// Reads the session of `agent` in its transcript, opened from the Sessions list.
     ///
-    /// Goes up to its first prompt and scrolls down the agent's work, finds ``foundWord`` and goes to its next match,
+    /// Goes up to its first prompt and opens an edit of the agent, finds ``foundWord`` and goes to its next match,
     /// then jumps to the second prompt, the notes Review sent.
     ///
     /// The session still runs in its tab, where ↵ would go: → opens the transcript of any session. A transcript opens
@@ -2044,23 +2044,13 @@ enum SiteShotsScenario {
         let transcript = try s.found(s.ui.transcript(in: window), "the transcript")
         try await clickPrompt(0, startingWith: "Add a GET /health endpoint", of: transcript, in: window, s: s)
         try await pause(0.8)
-        let clip = try s.found(
-            UIProbe.subtree(transcript).compactMap { $0 as? NSScrollView }.first?.contentView,
-            "the transcript's scroll view"
-        )
-        try await s.step("Scroll down the agent's work with two fingers") {
-            let over = transcript.convert(NSPoint(x: transcript.bounds.midX, y: transcript.bounds.midY), to: nil)
-            for step in 0...scrollSteps {
-                let phase: CGScrollPhase = step == 0 ? .began : step == scrollSteps ? .ended : .changed
-                let pace = sin(Double(step) / Double(scrollSteps) * .pi)
-                let pixels = step == scrollSteps ? 0 : Int32((Double(scrollStep) * (0.3 + 1.4 * pace)).rounded())
-                try s.user.sendScroll(at: over, by: pixels, phase: phase, in: window)
-                try await pause(1.0 / 60)
-            }
+        try await s.step("Click the edit of \(openedEdit.file) to see its diff") {
+            let row = try s.found(transcript.rect(ofFirst: openedEdit.file), "the row of \(openedEdit.file)")
+            try s.user.click(at: transcript.convert(NSPoint(x: row.midX, y: row.midY), to: nil), in: window)
         } expect: {
-            try s.check(clip.bounds.minY > 200, "the transcript scrolled down", got: "at \(clip.bounds.minY)")
+            try s.check(transcript.rect(ofFirst: openedEdit.shows) != nil, "the diff open", got: "folded")
         }
-        try await pause(0.8)
+        try await pause(1.8)
         try await s.step("Press ⌘F and type “\(foundWord)”") {
             try s.user.press("f", .command, in: window)
             try await pause(0.4)
@@ -2107,9 +2097,7 @@ enum SiteShotsScenario {
 
     /// The word the film of the sessions finds in the transcript: in the agent's edit and in the notes of Review.
     private static let foundWord = "monotonic"
-    /// Steps of the scroll down the transcript, one a frame, and the points each step's pace is scaled by.
-    private static let scrollSteps = 75
-    private static let scrollStep = 4
+    private static let openedEdit = (file: "bookmarks/store.py +", shows: "def count")
 
     /// The title the Sessions list gives the session in the tab of `agent`, read as Drakkar reads it.
     private static func sessionTitle(of agent: Agent, _ site: Site, s: ScenarioContext) throws -> String {

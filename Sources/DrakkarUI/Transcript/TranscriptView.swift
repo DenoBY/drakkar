@@ -282,8 +282,21 @@ package final class TranscriptView: NSView {
 
     /// Where match `index` is drawn, in the view's coordinates; `nil` when it is folded away.
     package func rect(ofMatch index: Int) -> NSRect? {
-        guard document.matches.indices.contains(index), let geometry = document.geometry else { return nil }
-        let match = document.matches[index]
+        guard document.matches.indices.contains(index) else { return nil }
+        return rect(of: document.matches[index])
+    }
+
+    package func rect(ofFirst text: String) -> NSRect? {
+        for line in document.searchLines {
+            let found = (line.text as NSString).range(of: text)
+            guard let range = Range(found) else { continue }
+            return rect(of: TranscriptDocument.Match(block: line.block, line: line.line, range: range))
+        }
+        return nil
+    }
+
+    private func rect(of match: TranscriptDocument.Match) -> NSRect? {
+        guard let geometry = document.geometry else { return nil }
         let block = document.blocks[match.block]
         let line = block.content.lines[match.line]
         guard let rowIndex = block.layout.rowIndex(line: match.line, offset: match.range.lowerBound),
