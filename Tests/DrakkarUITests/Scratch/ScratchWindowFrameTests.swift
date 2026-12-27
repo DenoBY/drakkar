@@ -101,4 +101,44 @@ struct ScratchWindowFrameTests {
         #expect(!window.validateMenuItem(item(#selector(NSWindow.performMiniaturize(_:)))))
         #expect(window.validateMenuItem(item(#selector(NSWindow.performClose(_:)))))
     }
+
+    private final class Closing: NSObject, NSWindowDelegate {
+        var asked = 0
+
+        func windowShouldClose(_ sender: NSWindow) -> Bool {
+            asked += 1
+            return false
+        }
+    }
+
+    @Test("⌘Q asks its window to close, in the Russian layout too; ⇧⌘Q and ⌥⌘Q do not")
+    func commandQ() throws {
+        let window = ScratchWindow(
+            contentRect: NSRect(origin: .zero, size: ScratchWindowFrame.defaultSize),
+            styleMask: [.titled, .closable, .resizable],
+            backing: .buffered,
+            defer: true
+        )
+        let closing = Closing()
+        window.delegate = closing
+        func press(_ characters: String, _ modifiers: NSEvent.ModifierFlags) throws -> Bool {
+            let event = NSEvent.keyEvent(
+                with: .keyDown,
+                location: .zero,
+                modifierFlags: modifiers,
+                timestamp: 0,
+                windowNumber: window.windowNumber,
+                context: nil,
+                characters: characters,
+                charactersIgnoringModifiers: characters,
+                isARepeat: false,
+                keyCode: 12
+            )
+            return window.performKeyEquivalent(with: try #require(event))
+        }
+        #expect(try press("q", .command) && closing.asked == 1)
+        #expect(try press("й", .command) && closing.asked == 2)
+        #expect(try !press("Q", [.command, .shift]) && !press("q", [.command, .option]))
+        #expect(closing.asked == 2)
+    }
 }

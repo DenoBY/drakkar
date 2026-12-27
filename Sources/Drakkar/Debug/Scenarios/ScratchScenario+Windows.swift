@@ -120,7 +120,12 @@ extension ScratchScenario {
         try await s.prepare("The agent gets a task") {
             run.send(.userPromptSubmit, from: agent)
         }
-        try await QuitBusyScenario.pressQuit("Press ⌘Q: Quit Drakkar? over the window", in: scratchWindow, s: s) {
+        try await QuitBusyScenario.pressQuit(
+            "Choose Drakkar › Quit Drakkar: the question over the window",
+            in: scratchWindow,
+            s: s,
+            fromMenu: true
+        ) {
             let dialog = try s.ui.requireDialog(QuitBusyScenario.question, in: scratchWindow)
             try s.ui.requireDialogFits(dialog, in: scratchWindow)
         }

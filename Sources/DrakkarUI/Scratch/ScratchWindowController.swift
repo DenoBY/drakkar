@@ -428,6 +428,15 @@ final class ScratchWindow: NSWindow {
         super.sendEvent(event)
     }
 
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        guard modifiers == .command, event.shortcutCharacters == "q" else {
+            return super.performKeyEquivalent(with: event)
+        }
+        performClose(nil)
+        return true
+    }
+
     override func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         switch menuItem.action {
         case #selector(toggleFullScreen(_:)), #selector(performZoom(_:)), #selector(performMiniaturize(_:)): false

@@ -322,6 +322,18 @@ enum ScratchScenario {
             try s.check(!run.scratch.isKey, "the keyboard gone with the window", got: "still there")
             try requireAgentAlive()
         }
+
+        try await s.step("Press ⌘J in the project again") {
+            try s.user.press("j", .command, in: window)
+        } expect: {
+            try run.requireOpen()
+        }
+        try await s.step("Press ⌘Q in the window: it hides as by red, Drakkar and the agent go on") {
+            try s.user.press("q", .command, in: scratchWindow)
+        } expect: {
+            try run.requireHidden()
+            try requireAgentAlive()
+        }
     }
 
     // MARK: - Out of sight

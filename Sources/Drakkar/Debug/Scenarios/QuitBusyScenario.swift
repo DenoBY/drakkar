@@ -178,13 +178,20 @@ enum QuitBusyScenario {
         _ title: String,
         in window: NSWindow,
         s: ScenarioContext,
+        fromMenu: Bool = false,
         expect: () async throws -> Void
     ) async throws {
         var pressed: (any Error)?
         try await s.step(title) {
             RunLoop.main.perform(inModes: [.default]) {
                 MainActor.assumeIsolated {
-                    do { try s.user.press("q", .command, in: window) } catch { pressed = error }
+                    do {
+                        if fromMenu {
+                            try s.user.choose("Drakkar", "Quit Drakkar", in: window)
+                        } else {
+                            try s.user.press("q", .command, in: window)
+                        }
+                    } catch { pressed = error }
                 }
             }
         } expect: {
