@@ -384,6 +384,9 @@ struct SessionsStoreTests {
             project.place(of: summary("c", in: harness.folder(".worktrees/ws-9"))) == .removedWorkspace(name: "ws-9")
         )
         #expect(project.place(of: summary("d", in: URL(filePath: "/elsewhere/"))) == .elsewhere)
+        let inWorkspace = summary("b", in: harness.folder(".worktrees/ws-1/sub"))
+        #expect(PathKey.standard(project.checkout(of: inWorkspace)).hasSuffix(".worktrees/ws-1"))
+        #expect(project.checkout(of: summary("a", in: harness.folder("sub"))) == project.project.root)
     }
 
     @Test("A session of a workspace removed from under the workspace root ran in a removed workspace, not elsewhere")

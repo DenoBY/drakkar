@@ -49,6 +49,14 @@ extension ProjectStore {
         return places.place(of: session.cwd)
     }
 
+    package func checkout(of session: SessionSummary) -> URL {
+        switch place(of: session) {
+        case .main: project.root
+        case .workspace(_, let path): path
+        case .removedWorkspace, .elsewhere: session.cwd
+        }
+    }
+
     /// Tells whether a session runs now: in one of the project's panes, or in an agent elsewhere.
     ///
     /// - Parameters:
