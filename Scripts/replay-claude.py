@@ -1069,6 +1069,46 @@ def stream(answer, session):
           "permission_denials": []})
 
 
+def typed(stdin):
+    """What the user types at the terminal `stdin`, as it comes, until it ends: `up`, `down`, `enter`, `erase`, or
+    `text` and, inside a paste, `newline` with what they add to the prompt."""
+    pending, pasting = b"", False
+    while True:
+        ready, _, _ = select.select([stdin], [], [], 0.1)
+        if not ready:
+            continue
+        data = os.read(stdin, 1024)
+        if not data:
+            return
+        pending += data
+        while pending:
+            if pending[:3] in (b"\x1b[A", b"\x1bOA", b"\x1b[B", b"\x1bOB"):
+                yield ("up" if pending[2:3] == b"A" else "down"), ""
+                pending = pending[3:]
+            elif pending.startswith((b"\x1b[200~", b"\x1b[201~")):
+                pasting = pending.startswith(b"\x1b[200~")
+                pending = pending[6:]
+            elif pasting and pending[:1] in (b"\r", b"\n"):
+                pending = pending[2:] if pending.startswith(b"\r\n") else pending[1:]
+                yield "newline", "\n"
+            elif pending.startswith(b"\x1b"):
+                pending = pending[3:] if len(pending) >= 3 and pending[1:2] in (b"[", b"O") else pending[1:]
+            elif pending[:1] in (b"\r", b"\n"):
+                pending = pending[1:]
+                yield "enter", ""
+            elif pending[:1] in (b"\x7f", b"\x08"):
+                pending = pending[1:]
+                yield "erase", ""
+            elif pending[:1] == b"\x03":
+                pending = pending[1:]
+            else:
+                special = re.search(rb"[\r\n\x1b\x7f\x08\x03]", pending)
+                end = special.start() if special else len(pending)
+                text = pending[:end].decode("utf-8", "ignore")
+                pending = pending[end:]
+                yield "text", "".join(letter for letter in text if letter.isprintable())
+
+
 def main():
     arguments = sys.argv[1:]
     if "--version" in arguments:
@@ -1125,68 +1165,28 @@ def main():
         claude.submit(prompt)
         claude.prompts.put(("sent", prompt))
     threading.Thread(target=claude.work, daemon=True).start()
-    pending = b""
-    pasting = False
     try:
-        while True:
-            ready, _, _ = select.select([stdin], [], [], 0.1)
-            if not ready:
+        for key, text in typed(stdin):
+            if screen.dialog:
+                for pressed in text if key == "text" else [key]:
+                    claude.keys.put(pressed)
                 continue
-            data = os.read(stdin, 1024)
-            if not data:
-                break
-            pending += data
-            while pending:
-                if pending.startswith(b"\x1b[A") or pending.startswith(b"\x1bOA"):
-                    claude.keys.put("up")
-                    pending = pending[3:]
-                elif pending.startswith(b"\x1b[B") or pending.startswith(b"\x1bOB"):
-                    claude.keys.put("down")
-                    pending = pending[3:]
-                elif pending.startswith(b"\x1b[200~") or pending.startswith(b"\x1b[201~"):
-                    pasting = pending.startswith(b"\x1b[200~")
-                    pending = pending[6:]
-                elif pasting and pending[:1] in (b"\r", b"\n"):
-                    pending = pending[2:] if pending.startswith(b"\r\n") else pending[1:]
-                    screen.input += "\n"
-                elif pending.startswith(b"\x1b"):
-                    pending = pending[3:] if len(pending) >= 3 and pending[1:2] in (b"[", b"O") else pending[1:]
-                elif pending[:1] in (b"\r", b"\n"):
-                    pending = pending[1:]
-                    if screen.dialog:
-                        claude.keys.put("enter")
-                    elif screen.input.strip() == "/exit":
-                        drakkar.hook("SessionEnd", reason="prompt_input_exit")
-                        time.sleep(0.3)
-                        return
-                    elif screen.input.strip():
-                        text, screen.input = screen.input.strip("\n"), ""
-                        if screen.busy:
-                            claude.prompts.put(("queued", text))
-                        else:
-                            claude.submit(text)
-                            claude.prompts.put(("sent", text))
-                    screen.render()
-                elif pending[:1] in (b"\x7f", b"\x08"):
-                    pending = pending[1:]
-                    screen.input = screen.input[:-1]
-                    screen.render()
-                elif pending[:1] == b"\x03":
-                    pending = pending[1:]
+            if key == "enter" and screen.input.strip() == "/exit":
+                drakkar.hook("SessionEnd", reason="prompt_input_exit")
+                time.sleep(0.3)
+                return
+            if key == "enter" and screen.input.strip():
+                text, screen.input = screen.input.strip("\n"), ""
+                if screen.busy:
+                    claude.prompts.put(("queued", text))
                 else:
-                    end = len(pending)
-                    for special in (b"\r", b"\n", b"\x1b", b"\x7f", b"\x08", b"\x03"):
-                        found = pending.find(special)
-                        if found > 0:
-                            end = min(end, found)
-                    text = pending[:end].decode("utf-8", "ignore")
-                    pending = pending[end:]
-                    if screen.dialog:
-                        for letter in text:
-                            claude.keys.put(letter)
-                    else:
-                        screen.input += "".join(letter for letter in text if letter.isprintable())
-                        screen.render()
+                    claude.submit(text)
+                    claude.prompts.put(("sent", text))
+            elif key == "erase":
+                screen.input = screen.input[:-1]
+            elif key in ("text", "newline"):
+                screen.input += text
+            screen.render()
     finally:
         if saved:
             termios.tcsetattr(stdin, termios.TCSADRAIN, saved)

@@ -302,14 +302,19 @@ class Client:
 
 
 class Server:
+    MODELS = [("gpt-7-nova", "GPT-7-Nova", False), ("gpt-6-luna", "GPT-6-Luna", False),
+              ("codex-auto-review", "Codex Auto Review", True)]
+    DEFAULT_MODEL = "gpt-6-luna"
+    DEFAULT_EFFORT = "low"
+
     def __init__(self, settings):
         self.settings = settings
         self.hooks = read_hooks(settings)
         if len(self.hooks) > int(os.environ.get("FAKE_CODEX_MOST_HOOKS", "1000")):
             fail("too many hooks")
         self.role_warnings = list(role_warnings(settings))
-        self.model = settings.get("model", "gpt-6-luna")
-        self.effort = settings.get("model_reasoning_effort", "low")
+        self.model = settings.get("model", self.DEFAULT_MODEL)
+        self.effort = settings.get("model_reasoning_effort", self.DEFAULT_EFFORT)
         self.home = os.environ.get("CODEX_HOME") or os.path.expanduser("~/.codex")
         self.keeps = self.home != os.path.join(pwd.getpwuid(os.getuid()).pw_dir, ".codex")
         self.trust = self.trust_told()
@@ -393,11 +398,9 @@ class Server:
                               "announcement": None, "enabled": name == named, "defaultEnabled": False}
                              for name in names], "nextCursor": None}
         if method == "model/list":
-            named = [("gpt-7-nova", "GPT-7-Nova", False), ("gpt-6-luna", "GPT-6-Luna", False),
-                     ("codex-auto-review", "Codex Auto Review", True)]
             return {"data": [{"id": name, "model": name, "displayName": label, "hidden": hidden,
-                              "isDefault": name == "gpt-7-nova"}
-                             for name, label, hidden in named], "nextCursor": None}
+                              "isDefault": name == self.MODELS[0][0]}
+                             for name, label, hidden in self.MODELS], "nextCursor": None}
         if method == "thread/loaded/list":
             return {"data": list(self.threads), "nextCursor": None}
         if method == "thread/read":
@@ -436,12 +439,11 @@ class Server:
             if read_login().get("revoked"):
                 raise Refused(-32603, "Your access token could not be refreshed because your refresh token was "
                                       "revoked. Please log out and sign in again.")
-            now = int(time.time())
+            primary, secondary = self.limits()
             return {"rateLimits": {
                 "limitId": "codex", "limitName": None,
-                "primary": {"usedPercent": 100 if self.is_limited else 12, "windowDurationMins": 300,
-                            "resetsAt": now + 3 * 3600},
-                "secondary": {"usedPercent": 34, "windowDurationMins": 10080, "resetsAt": now + 3 * 86400},
+                "primary": dict(primary, windowDurationMins=300),
+                "secondary": dict(secondary, windowDurationMins=10080),
                 "credits": None, "planType": None,
                 "rateLimitReachedType": "primary" if self.is_limited else None}}
         if method == "thread/settings/update":
@@ -450,7 +452,7 @@ class Server:
             self.rights = params
             return {}
         if method == "fake/open":
-            client.session = Session(self, client, params)
+            client.session = self.open(client, params)
             return {"thread": client.session.thread}
         if method == "fake/line" and client.session:
             client.session.type(params["text"])
@@ -462,6 +464,15 @@ class Server:
             session.enqueue(params["text"])
             return {"id": str(uuid.uuid4())}
         raise Refused(-32601, "Method not found: %s" % method)
+
+    def open(self, client, params):
+        return Session(self, client, params)
+
+    def limits(self):
+        """What is used of the five hours and of the week, and when each starts over."""
+        now = int(time.time())
+        return ({"usedPercent": 100 if self.is_limited else 12, "resetsAt": now + 3 * 3600},
+                {"usedPercent": 34, "resetsAt": now + 3 * 86400})
 
     def users_document_limit(self):
         path = os.path.join(self.home, "config.toml")
@@ -871,6 +882,10 @@ class Session:
             self.server.keep(self.thread)
         self.note("userMessage", content=[{"type": "text", "text": text, "text_elements": []}])
         self.title()
+        self.answer(text, word, rest)
+
+    def answer(self, text, word, rest):
+        """The turn itself, after its hooks: what the fake's own lines ask for."""
         if text == "compact":
             self.context_tokens = COMPACTED_TOKENS
             self.write_context()
@@ -911,19 +926,23 @@ class Session:
         while True:
             self.print(text + "\n")
             self.note("agentMessage", text=text, phase="final_answer")
-            self.context_tokens += REQUEST_TOKENS
-            self.hook("PostModelRequest", kind="sampling", request_id=str(uuid.uuid4()), attempt_number=1,
-                      thread_id=self.thread["id"], status="completed", error=None, response_id="r1",
-                      token_usage={"input_tokens": self.context_tokens - 100, "cached_input_tokens": 0,
-                                   "cache_write_input_tokens": 0, "output_tokens": 100, "reasoning_output_tokens": 0,
-                                   "total_tokens": self.context_tokens})
-            self.write_context()
+            self.requested(REQUEST_TOKENS)
             reason = self.hook("Stop", stop_hook_active=is_again, last_assistant_message=text).refusal
             if not reason:
                 break
             text, is_again = "Fake codex: " + reason, True
         self.end_turn("completed")
         self.server.set_status(self.thread, "idle")
+
+    def requested(self, tokens):
+        """Tells of a request to the model that took `tokens` more of the context."""
+        self.context_tokens += tokens
+        self.hook("PostModelRequest", kind="sampling", request_id=str(uuid.uuid4()), attempt_number=1,
+                  thread_id=self.thread["id"], status="completed", error=None, response_id="r1",
+                  token_usage={"input_tokens": self.context_tokens - 100, "cached_input_tokens": 0,
+                               "cache_write_input_tokens": 0, "output_tokens": 100, "reasoning_output_tokens": 0,
+                               "total_tokens": self.context_tokens})
+        self.write_context()
 
     def write_context(self):
         """Writes what Codex does after a request: the last one beside the sum of the session's."""
@@ -1328,7 +1347,7 @@ def run_exec(settings, options, words):
     say("turn.completed", usage={"input_tokens": 3, "cached_input_tokens": 0, "output_tokens": 2})
 
 
-def main():
+def main(server_type=Server, window=run_window):
     arguments = sys.argv[1:]
     if arguments[:1] in (["--version"], ["-V"]):
         version = os.environ.get("FAKE_CODEX_VERSION", "0.180.0")
@@ -1368,7 +1387,7 @@ def main():
             options[flag] = value
 
     if words[:1] == ["app-server"]:
-        server = Server(settings)
+        server = server_type(settings)
         listen = options.get("--listen", "stdio://")
         if listen.startswith("unix://"):
             serve_socket(server, listen[len("unix://"):])
@@ -1381,11 +1400,12 @@ def main():
     elif words[:1] == ["exec"]:
         run_exec(settings, options, words)
     elif "--remote" in options:
-        run_window(options, words)
+        window(options, words)
     else:
         fail("fake codex has no window without --remote")
 
 
-if signal.getsignal(signal.SIGINT) != signal.SIG_IGN:
-    signal.signal(signal.SIGINT, signal.SIG_DFL)
-main()
+if __name__ == "__main__":
+    if signal.getsignal(signal.SIGINT) != signal.SIG_IGN:
+        signal.signal(signal.SIGINT, signal.SIG_DFL)
+    main()

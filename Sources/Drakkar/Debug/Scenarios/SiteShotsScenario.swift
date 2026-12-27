@@ -14,7 +14,8 @@ import Foundation
 /// stand-in claude, which adds ``backlog`` with `backlog_add` and hands three of the tasks to workspaces of their own
 /// with `create_workspaces`. Every claude after it is ``ReplayClaude`` with `Scripts/replay/site.py`, a scripted session
 /// as clean and as short in every take: one may only edit and ends done, one asks before each edit and waits for the
-/// user, one runs a slow test suite and is still working. Every picture is of the window at ``size``.
+/// user, one runs a slow test suite and is still working. The one that asks is a Codex, `Scripts/replay-codex.py`, so
+/// the pictures show both agents. Every picture is of the window at ``size``.
 ///
 /// After them, the user's connections in Settings, a claude in main that hands two tasks out with `create_workspaces`
 /// and is woken with their reports, and the notices of agents that need the user or finished.
@@ -186,6 +187,7 @@ enum SiteShotsScenario {
             }
         }
 
+        var kind: AgentKind { self == .validation ? .codex : .claude }
         var type: String { self == .validation ? "fix" : "feature" }
         var branch: String { "\(type)/\(name)" }
         /// The backlog task it takes, by its number.
@@ -277,6 +279,7 @@ enum SiteShotsScenario {
     static let shots: [Shot] = [
         Shot(id: "workspaces", seconds: 5) { site, s in
             try await showTab(of: .validation, site, s: s)
+            try await waitForMainTitle(s: s)
             try await waitForQuestion(of: .validation, site, s: s)
         } play: { _, _ in
             try await pause(4.5)
@@ -533,6 +536,7 @@ enum SiteShotsScenario {
         covers: ScenarioPaths(
             "Scripts/site_shots.sh",
             "Scripts/replay-claude.py",
+            "Scripts/replay-codex.py",
             "Scripts/replay/site.py",
             "Sources/Drakkar/Debug/Scenarios/DemoFolders.swift",
             "Sources/Drakkar/Debug/Scenarios/ReplayClaude.swift",
@@ -543,7 +547,7 @@ enum SiteShotsScenario {
             "Sources/Drakkar/Debug/Scenarios/SiteShotsScenario+Inbox.swift",
             "Sources/Drakkar/Debug/Scenarios/SiteShotsScenario+Welcome.swift",
         ),
-        summary: "Pictures and films for the website and the docs: three real Claude Code agents in workspaces, "
+        summary: "Pictures and films for the website and the docs: two Claude Code agents and a Codex in workspaces, "
             + "Review with notes sent to the agent, Sessions, the Git log, Files, the Backlog, the Inbox, a server, "
             + "Scratch, Settings › Connections, a claude handing work out with create_workspaces and the notices of "
             + "agents, each as "
@@ -556,6 +560,7 @@ enum SiteShotsScenario {
         needsServer: true,
         looksOfficial: true,
         usesStandInBrowser: true,
+        otherAgents: [.codex],
         timeLimit: .seconds(1800)
     ) { s in
         let server = try await s.prepare("Find the run's server") { try ScenarioServer.ofThisRun() }
@@ -566,6 +571,13 @@ enum SiteShotsScenario {
             try s.check(unknown.isEmpty, "known shots", got: unknown.joined(separator: ", "))
         }
         guard s.launch > 1 else {
+            // With both agents Welcome and the server's setup speak of two; their pictures are of Claude Code alone.
+            try await s.prepare("Codex is not on this Mac yet") {
+                var settings = s.app.store.settings
+                settings.agentPaths[.codex] = s.root.url.appending(path: "no-codex").path(percentEncoded: false)
+                await s.app.store.appSettings.save(settings)
+                await s.app.store.agentPrograms.refresh(.start)
+            }
             if !welcomeIds.filter(takes).isEmpty { try await welcomeShots(s: s) }
             // Before its host starts: the host tells the shell of its user once, as it starts.
             try await s.prepare("The admin of \(server.name) installs zsh and makes it the user's shell") {
@@ -625,12 +637,20 @@ enum SiteShotsScenario {
         }
         let main = try await startMainAgent(project: project, window: window, s: s)
         try await addBacklog(project: project, pane: main, s: s)
-        try await s.prepare("New agents run the replayed claude") {
+        try await s.prepare("New agents run the replayed claude and Codex") {
             let config = s.root.home.appending(path: "claude", directoryHint: .isDirectory).path(percentEncoded: false)
             let replay = try ReplayClaude.program(turns: "site", variables: ["CLAUDE_CONFIG_DIR": config], s: s)
             var settings = s.app.store.settings
             settings.agentPaths[.claude] = replay
+            settings.agentPaths[.codex] = try ReplayClaude.codexProgram(turns: "site", s: s)
             await s.app.store.appSettings.save(settings)
+            await s.app.store.agentPrograms.refresh(.start)
+        }
+        try await s.step("Wait for the look at the programs", within: .seconds(30)) {
+        } expect: {
+            for kind in Set(Agent.allCases.map(\.kind)) {
+                try s.check(s.app.store.agentPrograms.isInstalled(kind), "\(kind.displayName) found", got: "not found")
+            }
         }
         try await startAutomations(s: s)
         let workspaces = try await handOut(project: project, pane: main, s: s)
@@ -699,7 +719,8 @@ enum SiteShotsScenario {
     private static func waitForWindowOnScreen(_ window: NSWindow, s: ScenarioContext) async throws {
         try await s.step("Wait for the window on screen, uncovered", within: .seconds(30)) {
         } expect: {
-            try s.check(window.occlusionState.contains(.visible), "the window on screen", got: "covered")
+            let why = window.isOnActiveSpace ? "covered" : "on another Space: an app is in full screen"
+            try s.check(window.occlusionState.contains(.visible), "the window on screen", got: why)
         }
     }
 
@@ -905,9 +926,13 @@ enum SiteShotsScenario {
         try await s.step("Look at \(agent.name)'s question") {
         } expect: {
             let screen = try s.ui.screen(of: pane)
-            try s.check(screen.contains("Do you want to make this edit"), "its question", got: s.tail(screen))
+            try s.check(screen.contains(editQuestion(of: agent)), "its question", got: s.tail(screen))
         }
         try await pause(1.5)
+    }
+
+    private static func editQuestion(of agent: Agent) -> String {
+        agent.kind == .codex ? "Would you like to make the following edits?" : "Do you want to make this edit"
     }
 
     /// Clicks the workspace of `agent` in the sidebar, as the user does.
@@ -1233,6 +1258,7 @@ enum SiteShotsScenario {
                 return [
                     "task": .string(agent.prompt), "name": .string(agent.name), "type": .string(agent.type),
                     "backlog_task": .number(Double(number?.number ?? agent.task)),
+                    "agent": .string(agent.kind.rawValue),
                 ]
             }
             let arguments = try JSONEncoder().encode(JSONValue.object(["tasks": .array(tasks)])).lossyUTF8
@@ -1275,13 +1301,13 @@ enum SiteShotsScenario {
         show: @escaping @MainActor () -> Void = {}
     ) async throws {
         let question = "Yes, I trust this folder"
-        try await s.step("Wait for \(name)'s claude to start", within: .seconds(60)) {
+        try await s.step("Wait for \(name)'s agent to start", within: .seconds(60)) {
             show()
         } expect: {
             let screen = try s.ui.screen(of: pane)
             // A session far into its turn has its welcome lines above the screen; its prompt line stays.
-            let started = screen.contains(question) || screen.contains("Claude Code v") || screen.contains("❯")
-            try s.check(started, "claude asking about the folder or at work", got: s.tail(screen))
+            let started = [question, "Claude Code v", "❯", "OpenAI Codex"].contains { screen.contains($0) }
+            try s.check(started, "the agent asking about the folder or at work", got: s.tail(screen))
         }
         guard try s.ui.screen(of: pane).contains(question) else { return }
         try await s.step("Click \(name)'s terminal") {
@@ -1483,6 +1509,17 @@ enum SiteShotsScenario {
         return tab
     }
 
+    /// Drakkar reads the title a moment after the turn ends, sooner or later than the first picture.
+    private static func waitForMainTitle(s: ScenarioContext) async throws {
+        let pane = try s.found(mainClaude?.agentPane, "main's claude")
+        try await s.step("Wait for the title of main's claude", within: .seconds(60)) {
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(pane.names.shown, mainTitle, "its title")
+        }
+    }
+
+    private static let mainTitle = "Add CHANGELOG with Unreleased section"
+
     /// The task of main's claude.
     static let mainTask =
         "Add a CHANGELOG.md with an Unreleased section: the GET /health endpoint and the check that bookmark URLs "
@@ -1521,9 +1558,13 @@ enum SiteShotsScenario {
 
     private static func openShellBesideScratchAgent(_ site: Site, s: ScenarioContext) async throws {
         let scratch = s.app.store.scratch
-        try await s.step("Press ⌘T in Scratch and pick Shell", within: .seconds(30)) {
+        try await s.step("Press ⌘T in Scratch") {
             try s.user.press("t", .command, in: site.scratch)
-            s.user.pressInFocus("2", [], in: site.scratch)
+        } expect: {
+            _ = try s.ui.menuItem("Shell", in: site.scratch)
+        }
+        try await s.step("Click Shell in Scratch", within: .seconds(30)) {
+            try s.user.press(try s.ui.menuItem("Shell", in: site.scratch))
         } expect: {
             try ScenarioCheckFailure.requireEqual(scratch.tabs.map(\.kind), [.agent, .shell], "the tabs of Scratch")
             try s.check(scratch.activeTab?.pane?.command != nil, "the shell running", got: "nothing")
