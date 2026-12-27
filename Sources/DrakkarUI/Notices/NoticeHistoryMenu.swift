@@ -9,6 +9,7 @@ private enum HistoryMetrics {
     static let maxHeight = Scale.length(470)
     static let padding = DesignTokens.Space.s6
     static let pinnedGap = DesignTokens.Space.s2
+    static let groupGap = DesignTokens.Space.s6
     static let lineHeight: CGFloat = 1
     static let lineInset = DesignTokens.Space.s8
     static let headerHeight: CGFloat = DesignTokens.Size.control
@@ -27,8 +28,8 @@ private enum HistoryKey {
 
 /// The history behind the bell in the title bar.
 ///
-/// The button that mutes Drakkar stays on top; under it the unsolved problems are pinned, then what Drakkar told,
-/// newest first; a row names its project as the notice did. Rows that say the same one after another show as one
+/// The button that mutes Drakkar stays on top; under it the unsolved problems, a group of their own, then what Drakkar
+/// told, newest first; a row names its project as the notice did. Rows that say the same one after another show as one
 /// with ×N, and a merge shows as one row with the removal of its workspace that followed
 /// (``NoticePresenter/historyRows(of:)``).
 ///
@@ -50,7 +51,9 @@ final class NoticeHistoryMenu: Surface, OverlayMenu {
     /// The lines between rows, by the row under them.
     private var lines: [String: Surface] = [:]
     private var empty: EmptyHistoryView?
-    private let title = TextLabel("NOTIFICATIONS", style: DesignTokens.Text.labelCaps, color: Theme.Color.textMuted)
+    private let title = NoticeHistoryMenu.caption("NOTIFICATIONS")
+    private let historyTitle = NoticeHistoryMenu.caption("NOTIFICATIONS")
+    private let groupLine = Surface(background: Theme.Color.borderControl)
     private let mute = ChromeButton(icon: .bellOff, style: .icon)
     private var loop: ObservationLoop?
     private(set) var ticker: Task<Void, Never>?
@@ -61,12 +64,15 @@ final class NoticeHistoryMenu: Surface, OverlayMenu {
     private enum Item {
         case row(key: String, view: NoticeView, isPinned: Bool)
         case line(Surface)
+        case groupLine(Surface)
+        case caption(TextLabel)
         case empty(EmptyHistoryView)
 
         var view: NSView {
             switch self {
             case .row(_, let view, _): view
-            case .line(let view): view
+            case .line(let view), .groupLine(let view): view
+            case .caption(let view): view
             case .empty(let view): view
             }
         }
@@ -94,8 +100,6 @@ final class NoticeHistoryMenu: Surface, OverlayMenu {
         scrollView.drawsBackground = false
         scrollView.hasVerticalScroller = true
         scrollView.documentView = content
-        let side = HistoryMetrics.padding - borderWidth
-        scrollView.clipInsets = NSEdgeInsets(top: 0, left: side, bottom: 0, right: side)
         mute.setAccessibilityIdentifier(NotificationsBell.muteIdentifier)
         mute.onPress = { [weak self] in self?.store.noticeCenter.toggleMute() }
         [title, mute, scrollView].forEach(addSubview)
@@ -170,6 +174,13 @@ final class NoticeHistoryMenu: Surface, OverlayMenu {
         renderMute()
         var pass = Pass()
         addProblems(to: &pass)
+        let hasProblems = !pass.items.isEmpty
+        let caption = hasProblems ? "NEEDS ACTION" : "NOTIFICATIONS"
+        if title.stringValue != caption {
+            title.stringValue = caption
+            needsLayout = true
+        }
+        if hasProblems { pass.items += [.groupLine(groupLine), .caption(historyTitle)] }
         addHistory(to: &pass)
         let order = pass.items.map(\.view)
         if order.map(ObjectIdentifier.init) != items.map(\.view).map(ObjectIdentifier.init) { pass.changed = true }
@@ -180,6 +191,10 @@ final class NoticeHistoryMenu: Surface, OverlayMenu {
         lines = pass.lines
         items = pass.items
         if pass.changed { layoutContent() }
+    }
+
+    private static func caption(_ text: String) -> TextLabel {
+        TextLabel(text, style: DesignTokens.Text.labelCaps, color: Theme.Color.textMuted)
     }
 
     /// The unsolved problems, pinned on top with the links that solve them.
@@ -300,24 +315,41 @@ final class NoticeHistoryMenu: Surface, OverlayMenu {
     /// Stacks the rows and sizes the popover to them.
     private func layoutContent() {
         let width = HistoryMetrics.width - HistoryMetrics.padding * 2
+        let fullWidth = HistoryMetrics.width - borderWidth * 2
+        let side = HistoryMetrics.padding - borderWidth
         var y: CGFloat = 0
+        if case .row(_, _, isPinned: true)? = items.first { y = HistoryMetrics.groupGap }
         for item in items {
             switch item {
             case .row(_, let view, let isPinned):
                 let height = view.fittingHeight(width: width)
-                view.frame = NSRect(x: 0, y: y, width: width, height: height)
+                view.frame = NSRect(x: side, y: y, width: width, height: height)
                 y += height + (isPinned ? HistoryMetrics.pinnedGap : 0)
             case .line(let view):
                 let inset = HistoryMetrics.lineInset
-                view.frame = NSRect(x: inset, y: y, width: width - inset * 2, height: HistoryMetrics.lineHeight)
+                view.frame = NSRect(x: side + inset, y: y, width: width - inset * 2, height: HistoryMetrics.lineHeight)
                 y += HistoryMetrics.lineHeight
+            case .groupLine(let view):
+                y += HistoryMetrics.groupGap - HistoryMetrics.pinnedGap
+                view.frame = NSRect(x: 0, y: y, width: fullWidth, height: HistoryMetrics.lineHeight)
+                y += HistoryMetrics.lineHeight + HistoryMetrics.groupGap
+            case .caption(let view):
+                let height = HistoryMetrics.headerHeight
+                content.place(
+                    view,
+                    x: side + HistoryMetrics.headerInset,
+                    top: y,
+                    height: height,
+                    width: view.fittingWidth
+                )
+                y += height
             case .empty(let view):
                 let height = view.fittingHeight(width: width)
-                view.frame = NSRect(x: 0, y: y, width: width, height: height)
+                view.frame = NSRect(x: side, y: y, width: width, height: height)
                 y += height
             }
         }
-        let size = NSSize(width: width, height: y)
+        let size = NSSize(width: fullWidth, height: y)
         if content.frame.size != size { content.setFrameSize(size) }
         fitHeight()
         scrollView.tile()
