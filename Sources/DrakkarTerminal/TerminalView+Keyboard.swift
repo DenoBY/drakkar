@@ -8,6 +8,7 @@ extension TerminalView: NSTextInputClient {
     // MARK: - Key events
 
     override package func keyDown(with event: NSEvent) {
+        if !hasMarkedText(), takesKey?(event) == true { return }
         guard let surface else {
             // ↵ under the "Terminal didn't start" strip tries again, as the strip says.
             if surfaceFailed, TerminalInput.isPlainReturn(keyCode: event.keyCode, flags: event.modifierFlags) {

@@ -59,13 +59,13 @@ enum InboxMetrics {
     static let boxHeader: CGFloat = DesignTokens.Size.s26
     static let statusRow: CGFloat = DesignTokens.Size.s30
     static let detailsChevron: CGFloat = 12
+    static let terminalClose: CGFloat = 12
     static let filterMenuWidth = Scale.length(230)
     static let projectMenuWidth = Scale.length(220)
     static let rowMenuWidth = Scale.length(240)
     /// Wide enough for what each place means on one line.
     static let placeMenuWidth = Scale.length(300)
     static let barSide: CGFloat = DesignTokens.Space.s14
-    static let backHeight: CGFloat = DesignTokens.Size.s20
 }
 
 /// How the Inbox writes moments and amounts.

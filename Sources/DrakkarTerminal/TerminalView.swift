@@ -27,6 +27,10 @@ package final class TerminalView: NSView {
     /// For a program that can read neither this Mac's clipboard nor its paths, as one on another machine; `nil`
     /// pastes them here. Capture the owner weakly.
     package var onTransfer: ((TerminalTransfer) -> Void)?
+    /// Offered each key before the program gets it, except while an input method composes; true keeps it from it.
+    ///
+    /// Capture the owner weakly.
+    package var takesKey: ((NSEvent) -> Bool)?
     /// The clipboard copy and paste use; scenarios give their own, so the user's stays as it was.
     package var pasteboard = NSPasteboard.general
 

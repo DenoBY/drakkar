@@ -4,20 +4,20 @@ import DrakkarModel
 import DrakkarState
 import DrakkarTerminal
 
-/// The real terminal on the right of the Inbox, in place of the card: the header of a pane with `‹ Card`, over the
-/// body the Scratch window has.
+/// The real terminal on the right of the Inbox, in place of the card: the header of a pane with ×, over the body the
+/// Scratch window has.
 final class InboxTerminalPane: Surface {
     private let store: AppStore
     private let pool: TerminalPool
     private let hooks: WindowHooks
-    /// `‹ Card`: the session goes on behind the card.
+    /// × or Esc: the session goes on behind the card.
     var onBackToCard: ((UUID) -> Void)?
     private let header = Surface(background: Theme.Color.surfaceSidebar)
     private let mark = TextLabel("", font: DesignTokens.Text.small.nsFont, color: Theme.Color.accent)
     private let name = TextLabel("", font: DesignTokens.Text.small.nsFont, color: Theme.Color.textPrimary)
     private let path = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private let status = StatusWordView(diameter: Metrics.dotSmall)
-    private let back = ChromeButton("‹ Card", style: .plain)
+    private let back = ChromeButton(icon: .close, style: .icon)
     private let body = ScratchWindowBody()
     private var item: UUID?
 
@@ -26,8 +26,8 @@ final class InboxTerminalPane: Surface {
         self.pool = pool
         self.hooks = hooks
         super.init(background: Theme.Color.surfaceTerminal)
-        back.textFont = DesignTokens.Text.small.nsFont
-        back.toolTip = "Back to the card. The session keeps running"
+        back.iconSize = InboxMetrics.terminalClose
+        back.toolTip = "Back to the card (Esc). The session keeps running"
         back.onPress = { [weak self] in
             guard let self, let item else { return }
             onBackToCard?(item)
@@ -85,10 +85,20 @@ final class InboxTerminalPane: Surface {
                 }
             )
         } else if let terminal = pool.inboxTerminal(for: pane) {
+            terminal.takesKey = { [weak self] event in self?.takeEscape(event) ?? false }
             body.show(.terminal(terminal))
         } else {
             body.show(.caret)
         }
+    }
+
+    private func takeEscape(_ event: NSEvent) -> Bool {
+        let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        guard event.keyCode == BacklogKey.escape, modifiers.isEmpty, !event.isARepeat, let item,
+            store.inboxPanes.escapeShowsCard(ofItem: item)
+        else { return false }
+        onBackToCard?(item)
+        return true
     }
 
     private func unreadyMessage(_ pane: PaneModel, _ unready: AgentUnready) -> EmptyStateView {
@@ -118,14 +128,14 @@ final class InboxTerminalPane: Surface {
         header.place(name, x: x, height: height, width: nameWidth)
         x += nameWidth + DesignTokens.Space.s8 - PaneMetrics.headerSlack
         var right = bounds.width - DesignTokens.Space.s6
-        let backWidth = back.intrinsicContentSize.width
+        let backSize = back.intrinsicContentSize
         back.frame = NSRect(
-            x: right - backWidth,
-            y: (height - InboxMetrics.backHeight) / 2,
-            width: backWidth,
-            height: InboxMetrics.backHeight
+            x: right - backSize.width,
+            y: (height - backSize.height) / 2,
+            width: backSize.width,
+            height: backSize.height
         )
-        right -= backWidth + DesignTokens.Space.s8
+        right -= backSize.width + DesignTokens.Space.s8
         let statusWidth = status.intrinsicContentSize.width
         status.frame = NSRect(x: right - statusWidth, y: 0, width: statusWidth, height: height)
         right -= statusWidth + DesignTokens.Space.s8

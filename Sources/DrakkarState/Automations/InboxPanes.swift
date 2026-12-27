@@ -112,6 +112,11 @@ package final class InboxPanes: InboxSessions {
         }
     }
 
+    /// An agent that works or asks gets Esc itself: it interrupts the one and answers the other.
+    package func escapeShowsCard(ofItem id: UUID) -> Bool {
+        state(ofItem: id) == .idle
+    }
+
     // MARK: - Opening
 
     /// `Continue in terminal` or `Back to terminal`: the item's terminal takes the place of its card.
@@ -252,7 +257,7 @@ package final class InboxPanes: InboxSessions {
         if panes[id] != nil { showingTerminal.insert(id) }
     }
 
-    /// `‹ Card`: the card takes the terminal's place, and the session goes on.
+    /// × or Esc: the card takes the terminal's place, and the session goes on.
     package func showCard(ofItem id: UUID) {
         showingTerminal.remove(id)
     }
