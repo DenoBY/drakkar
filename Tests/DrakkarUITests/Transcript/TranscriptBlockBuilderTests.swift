@@ -48,6 +48,9 @@ struct TranscriptBlockBuilderTests {
             shown(content, expanded: true)
                 == ["make", "cd /work/app && make", "make test"] + (1...8).map { "line \($0);" }
         )
+        #expect(content.lines[1...2].allSatisfy { $0.fill == .command })
+        #expect(content.lines[3].fill == nil && content.lines[3].gap == .item)
+        #expect(content.lines[0].cut == .always)
         var described = call
         described.purpose = "Build and test"
         #expect(shown(builder.content(of: .step(described))) == ["Build and test"])
@@ -326,7 +329,14 @@ struct TranscriptBlockBuilderTests {
         #expect(same.lines.map(\.text) == ["Agent(Explore) finished"])
         let command = ToolCall(id: "2", name: "Bash", argument: "cd /a; make", state: .succeeded, role: .shell)
         let ran = BackgroundTask(call: command, status: .completed, summary: "Background command \"make\" completed")
-        #expect(builder.content(of: .task(ran)).lines.map(\.text) == ["make finished"])
+        let told = builder.content(of: .task(ran))
+        #expect(shown(told) == ["Background command finished"])
+        #expect(shown(told, expanded: true) == ["Background command finished", "cd /a; make"])
+        var described = command
+        described.purpose = "Build"
+        let failed = builder.content(of: .task(BackgroundTask(call: described, status: .failed, summary: "")))
+        #expect(shown(failed) == ["Background command “Build” failed"])
+        #expect(failed.lines[0].runs.last?.ink == .error)
         let other = builder.content(of: .task(BackgroundTask(call: nil, status: .failed, summary: "Out of memory")))
         #expect(other.lines.map(\.text) == ["Background task failed", "Out of memory"])
         #expect(other.lines[0].gutter == .dot(.error))

@@ -348,7 +348,7 @@ nonisolated struct TranscriptBlockLayout: Equatable {
                 addTable(table, of: line, index: index, columns: columns)
             } else if line.wraps {
                 // A closed fold needs the rows it shows and one more, which turns into its label.
-                let limit = line.keepsOneRow && !expanded ? 1 : fold.map { $0.isOpen ? .max : $0.left + 1 } ?? .max
+                let limit = line.cut.cuts(expanded: expanded) ? 1 : fold.map { $0.isOpen ? .max : $0.left + 1 } ?? .max
                 let ranges = TranscriptWrap.rows(
                     line.text,
                     first: columns,

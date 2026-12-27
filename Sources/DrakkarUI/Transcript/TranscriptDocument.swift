@@ -264,7 +264,7 @@ final class TranscriptDocument {
         if let searchableCache { return searchableCache }
         var lines: [SearchLine] = []
         for (blockIndex, block) in blocks.enumerated() {
-            for (lineIndex, line) in block.content.lines.enumerated() where line.isSearchable {
+            for (lineIndex, line) in block.content.lines.enumerated() where line.isSearched {
                 lines.append(SearchLine(block: blockIndex, line: lineIndex, text: line.text))
             }
         }

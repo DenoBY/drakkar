@@ -106,7 +106,7 @@ struct TranscriptStyle {
         switch fill {
         case .added: Theme.Color.diffAddFill.nsColor
         case .removed: Theme.Color.diffDelFill.nsColor
-        case .code: Theme.Color.surfaceChrome.nsColor
+        case .code, .command: Theme.Color.surfaceChrome.nsColor
         }
     }
 

@@ -135,7 +135,7 @@ struct TranscriptLayoutTests {
         // Level 2: 16 columns, 5 of them for the end and the space before it.
         #expect(layout(false).rows.map(\.range) == [0..<8])
         #expect(layout(false).height == 20)
-        #expect(layout(true).rows.prefix(2).map(\.range) == [0..<8, 8..<18])
+        #expect(layout(true).rows.map(\.line) == [0, 1, 1, 2])
     }
 
     @Test("The first block has no gap; a block after a card merges the card margin with its gap")

@@ -186,20 +186,35 @@ nonisolated struct TranscriptBlockBuilder {
         let isBad = call.state == .failed || call.state == .rejected
         let title = title(of: call)
         var body: [TranscriptLine] = []
-        if call.argument != title, call.role == .shell || call.argument.contains("\n") {
-            body = outputRows(call.argument, ink: .primary, level: 3)
+        if call.role == .shell || call.argument.contains("\n") {
+            body = command(call.argument, level: 3)
         }
         if call.role != .hiddenOutput {
-            body += outputRows(call.output, ink: .muted, level: 3)
+            var output = outputRows(call.output, ink: .muted, level: 3)
+            if !body.isEmpty, !output.isEmpty { output[0].gap = .item }
+            body += output
         }
         for index in body.indices { body[index].visibility = .expanded }
-        var head = TranscriptLine([run(title, isBad ? .error : .body)], level: 2, keepsOneRow: true)
+        let isCommand = call.role == .shell && call.purpose == nil && call.subject == nil
+        var head = TranscriptLine(
+            [run(title, isBad ? .error : .body)],
+            level: 2,
+            cut: isCommand ? .always : .whileFolded
+        )
         head.trailing = ending(of: call).map { run($0, isBad ? .error : .muted) }
         if !body.isEmpty {
             head.gutter = .disclosure
             head.isToggle = true
         }
         return [head] + body
+    }
+
+    private func command(_ text: String, level: Int) -> [TranscriptLine] {
+        outputRows(text, ink: .primary, level: level).map { line in
+            var line = line
+            line.fill = .command
+            return line
+        }
     }
 
     private func title(of call: ToolCall) -> String {
@@ -311,10 +326,8 @@ nonisolated struct TranscriptBlockBuilder {
             case .stopped: "stopped"
             case .other(let raw): raw
             }
-        var who = "Background task"
-        if let call = task.call {
-            who = title(of: call)
-        }
+        if let call = task.call, call.role == .shell { return backgroundCommand(call, status, task) }
+        let who = task.call.map(title(of:)) ?? "Background task"
         let head = "\(who) \(status)"
         var lines = [
             TranscriptLine(
@@ -324,13 +337,29 @@ nonisolated struct TranscriptBlockBuilder {
                 gap: .item
             )
         ]
-        // The summary often repeats the header (`Agent "x" finished`), a command's the whole command.
-        let isToldAlready = task.call?.role == .shell && task.status == .completed
-        let summary = isToldAlready ? "" : task.summary.trimmingCharacters(in: .whitespacesAndNewlines)
+        // The summary often repeats the header (`Agent "x" finished`): no need to read it twice.
+        let summary = task.summary.trimmingCharacters(in: .whitespacesAndNewlines)
         if !summary.isEmpty, TranscriptWords.skeleton(summary) != TranscriptWords.skeleton(head) {
             lines += foldedOutput(summary, ink: task.isError ? .error : .muted)
         }
         return lines
+    }
+
+    private func backgroundCommand(_ call: ToolCall, _ status: String, _ task: BackgroundTask) -> [TranscriptLine] {
+        let name = "Background command " + (call.purpose.map { "“\(TranscriptWords.firstLine($0))” " } ?? "")
+        let head = TranscriptLine(
+            [run(name, .muted), run(status, task.isError ? .error : .muted)],
+            level: 1,
+            gutter: .disclosure,
+            gap: .item,
+            isToggle: true
+        )
+        return [head]
+            + command(call.argument, level: 2).map { line in
+                var line = line
+                line.visibility = .expanded
+                return line
+            }
     }
 
     /// The header the agent puts over its task list, then the tasks the calls touched: `✔` done

@@ -63,11 +63,11 @@ struct TranscriptDocumentTests {
         document.setExpanded(true, block: 0)
         #expect(document.blocks.map(\.layout.rows.count) == [1, 1, 1, 1, 1, 0])
         document.setExpanded(true, block: 2)
-        #expect(document.blocks[2].layout.rows.count == 3)
+        #expect(document.blocks[2].layout.rows.count == 4)
         document.setExpanded(true, block: 4)
-        #expect(document.blocks[5].layout.rows.count == 3)
+        #expect(document.blocks[5].layout.rows.count == 4)
         document.setExpanded(false, block: 0)
-        #expect(document.blocks.map(\.layout.rows.count) == [1, 0, 0, 1, 1, 3])
+        #expect(document.blocks.map(\.layout.rows.count) == [1, 0, 0, 1, 1, 4])
     }
 
     @Test("A line keeps open as its live turn adds steps")
@@ -149,6 +149,16 @@ struct TranscriptDocumentTests {
         let before = document.matches.filter { $0.block < 4 }
         document.update(Array(items.prefix(3)) + [.prompt(text: "changed", date: nil)])
         #expect(document.matches == before)
+    }
+
+    @Test("A command that titles its step is found once, in the command under it")
+    func commandFoundOnce() throws {
+        let call = ToolCall(id: "1", name: "Bash", argument: "make all", output: "OK", state: .succeeded, role: .shell)
+        let document = makeDocument([.toolCall(call)])
+        document.search("make")
+        #expect(document.matches.map(\.line) == [1])
+        document.reveal(try #require(document.matches.first))
+        #expect(document.blocks[1].isExpanded)
     }
 
     @Test("Fold labels are not searched")

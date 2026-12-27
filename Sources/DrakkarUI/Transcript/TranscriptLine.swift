@@ -54,6 +54,21 @@ nonisolated enum TranscriptFill: Hashable {
     case added
     case removed
     case code
+    case command
+}
+
+nonisolated enum TranscriptCut: Hashable {
+    case never
+    case whileFolded
+    case always
+
+    func cuts(expanded: Bool) -> Bool {
+        switch self {
+        case .never: false
+        case .whileFolded: !expanded
+        case .always: true
+        }
+    }
 }
 
 /// Space above a line.
@@ -135,7 +150,7 @@ nonisolated struct TranscriptLine: Hashable {
     var rowFold: Int?
     /// False for code blocks: a line wider than the view scrolls sideways instead of wrapping.
     var wraps = true
-    var keepsOneRow = false
+    var cut = TranscriptCut.never
     /// Drawn at the right edge of the first row; not part of the text.
     var trailing: TranscriptRun?
     /// The cells of a markdown table held in the text; the layout fits its columns to the view.
@@ -156,7 +171,7 @@ nonisolated struct TranscriptLine: Hashable {
         isToggle: Bool = false,
         rowFold: Int? = nil,
         wraps: Bool = true,
-        keepsOneRow: Bool = false,
+        cut: TranscriptCut = .never,
         table: TranscriptTable? = nil
     ) {
         self.runs = runs.map { $0.expandingTabs() }
@@ -169,13 +184,16 @@ nonisolated struct TranscriptLine: Hashable {
         self.isToggle = isToggle
         self.rowFold = rowFold
         self.wraps = wraps
-        self.keepsOneRow = keepsOneRow
+        self.cut = cut
         self.table = table
         text = self.runs.map(\.text).joined()
     }
 
     /// Fold labels are controls, not content, so search, selection and copying skip them.
     var isSearchable: Bool { !isToggle || visibility == .always }
+
+    /// A title that is always cut stands whole under itself: its text would be found twice.
+    var isSearched: Bool { isSearchable && cut != .always }
 }
 
 /// The lines of one transcript item.

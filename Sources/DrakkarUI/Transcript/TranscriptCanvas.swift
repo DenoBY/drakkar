@@ -162,8 +162,9 @@ final class TranscriptCanvas: NSView {
             let x = geometry.textX(of: line, row: row, inCard: layout.card != nil)
             if let fill = line.fill {
                 style.color(fill).setFill()
-                NSRect(x: geometry.paddingLeft, y: rowTop, width: geometry.contentWidth, height: geometry.lineHeight)
-                    .fill()
+                let left = fill == .command ? x - DesignTokens.Space.Base.s8 : geometry.paddingLeft
+                let right = geometry.paddingLeft + geometry.contentWidth
+                NSRect(x: left, y: rowTop, width: right - left, height: geometry.lineHeight).fill()
             }
             if row.isFirst {
                 drawSides(of: line, row: row, isOpen: block.isExpanded, at: NSPoint(x: x, y: rowTop), pass: pass)
@@ -254,7 +255,7 @@ final class TranscriptCanvas: NSView {
             let width = CGFloat(TranscriptWrap.width(trailing.text)) * geometry.charWidth
             draw(trailing.text, trailing.ink, x: geometry.paddingLeft + geometry.contentWidth - width)
         }
-        if line.keepsOneRow, !isOpen, row.range.upperBound < line.text.utf16.count {
+        if line.cut.cuts(expanded: isOpen), row.range.upperBound < line.text.utf16.count {
             let shown = CGFloat(TranscriptWrap.width(line.text.slice(utf16: row.range))) * geometry.charWidth
             draw("…", line.runs.last?.ink ?? .body, x: origin.x + shown)
         }
