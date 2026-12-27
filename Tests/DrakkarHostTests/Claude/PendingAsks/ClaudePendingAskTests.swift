@@ -186,7 +186,10 @@ struct ClaudePendingAskTests {
         ([Told(status: .waiting, after: 1), Told(status: .unknown, after: 2)], false),
         ([Told(status: .waiting, after: 1), Told(status: .busy, after: 2, processes: 2)], false),
         ([Told(status: .busy, after: 1), Told(status: .idle, after: 2)], false),
-        ([Told(status: .waiting, after: -1), Told(status: .busy, after: 2)], false),
+        ([Told(status: .waiting, after: -0.02), Told(status: .busy, after: 2)], true),
+        ([Told(status: .waiting, after: -0.02), Told(status: .idle, after: 2)], true),
+        ([Told(status: .waiting, after: -1), Told(status: .busy, after: -0.5)], false),
+        ([Told(status: .waiting, after: -3), Told(status: .busy, after: 2)], false),
     ])
     func theRegistryEndsAMainAgentsAskOnceItsOwnWaitIsOver(_ told: [Told], ends: Bool) async throws {
         let asks = ClaudePendingAsks()
@@ -211,6 +214,19 @@ struct ClaudePendingAskTests {
         } else {
             #expect(try await !isClosed(main, by: asks))
         }
+    }
+
+    @Test func aWaitTheRegistryToldBeforeTheAskWasReadCounts() async throws {
+        let asks = ClaudePendingAsks()
+        func tell(_ status: AgentPresence.Status, after: TimeInterval) {
+            asks.note(running: [
+                AgentPresence(pid: 1, sessionID: session, status: status, statusUpdatedAt: Self.came + after)
+            ])
+        }
+        tell(.waiting, after: -0.02)
+        let held = try #require(await asks.read(askRequest(), receivedAt: Self.came)).ask.id
+        tell(.idle, after: 2)
+        #expect(try await isClosed(held, by: asks))
     }
 
     // MARK: - What it asks

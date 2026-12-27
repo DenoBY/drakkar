@@ -17,7 +17,6 @@ final class ClaudePendingAsks: PendingAskHookReader {
         let subagentID: String?
         let call: ClaudeToolCall
         let receivedAt: Date
-        /// Whether the registry told of a wait that began after the ask came.
         var isSeenWaiting = false
     }
 
@@ -52,6 +51,27 @@ final class ClaudePendingAsks: PendingAskHookReader {
         var waiting: [PendingAsk.ID: Waiting] = [:]
         /// The last that came, for an ask read after what came later than it.
         var passed: [Passing] = []
+        var running: [String: [AgentPresence]] = [:]
+
+        /// Claude Code notes that it waits before its hook reaches us: by 20 ms here (2.1.358), by more under load.
+        private static let waitLead: TimeInterval = 2
+
+        mutating func noteWaits() {
+            for (id, ask) in waiting {
+                guard let (status, since) = told(of: ask), status == .waiting else { continue }
+                if since > ask.receivedAt - Self.waitLead { waiting[id]?.isSeenWaiting = true }
+            }
+        }
+
+        func isPastByRegistry(_ ask: Waiting) -> Bool {
+            guard ask.isSeenWaiting, let (status, since) = told(of: ask) else { return false }
+            return [.busy, .idle].contains(status) && since > ask.receivedAt
+        }
+
+        private func told(of ask: Waiting) -> (AgentPresence.Status, since: Date)? {
+            guard ask.subagentID == nil, let told = running[ask.session], told.count == 1 else { return nil }
+            return told[0].statusUpdatedAt.map { (told[0].status, $0) }
+        }
     }
 
     let closed: AsyncStream<PendingAsk.ID>
@@ -87,6 +107,7 @@ final class ClaudePendingAsks: PendingAskHookReader {
         return state.withLock { state in
             guard !state.passed.contains(where: { $0.ends(waiting) }) else { return false }
             state.waiting[id] = waiting
+            state.noteWaits()
             return true
         }
     }
@@ -109,21 +130,12 @@ final class ClaudePendingAsks: PendingAskHookReader {
         }
     }
 
-    /// The registry tells of the main agent alone, and late: of a wait before the ask it says nothing of this one.
+    /// The registry tells of the main agent alone, and late: of a wait long before the ask it says nothing of this one.
     func note(running: [AgentPresence]) {
-        let bySession = Dictionary(grouping: running, by: \.sessionID)
         close { state in
-            for (id, ask) in state.waiting where ask.subagentID == nil {
-                guard let told = bySession[ask.session], told.count == 1, let since = told[0].statusUpdatedAt,
-                    since > ask.receivedAt
-                else { continue }
-                if told[0].status == .waiting { state.waiting[id]?.isSeenWaiting = true }
-            }
-            return state.waiting.filter { _, ask in
-                guard ask.isSeenWaiting, let told = bySession[ask.session], told.count == 1 else { return false }
-                return [.busy, .idle].contains(told[0].status)
-            }
-            .map(\.key)
+            state.running = Dictionary(grouping: running, by: \.sessionID)
+            state.noteWaits()
+            return state.waiting.filter { state.isPastByRegistry($0.value) }.map(\.key)
         }
     }
 
