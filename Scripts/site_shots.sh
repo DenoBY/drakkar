@@ -1,7 +1,8 @@
 #!/bin/sh
-# Pictures of the live app for the website and the docs: runs the scenario site-shots, where Claude Code agents work in
+# Pictures of the live app for the website and the docs: runs the scenario site-shots, where agents work in
 # a small sample project, and writes each picture as <id>.png into <folder>. Each claude is Scripts/replay-claude.py
-# with Scripts/replay/site.py: a scripted session, the same in every take, with no account and no network.
+# and the Codex Scripts/replay-codex.py, with Scripts/replay/site.py: a scripted session, the same in every take, with
+# no account and no network.
 # The ids and the steps to each picture are SiteShotsScenario.shots; a new picture is one more entry there.
 #
 # Usage: Scripts/site_shots.sh <folder>   <id>.png and <id>.mp4 of each shot, and <id>-start.png, the film's first

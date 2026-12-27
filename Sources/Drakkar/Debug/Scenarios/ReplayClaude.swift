@@ -27,21 +27,34 @@ enum ReplayClaude {
     /// Writes the program every claude of the run is, `Scripts/replay/<turns>.py` played with `variables`, and returns
     /// its path.
     static func program(turns: String, variables: [String: String], s: ScenarioContext) throws -> String {
+        try program("replay-claude", turns: turns, variables: variables, s: s)
+    }
+
+    static func codexProgram(turns: String, s: ScenarioContext) throws -> String {
+        try program("replay-codex", turns: turns, variables: [:], s: s)
+    }
+
+    private static func program(
+        _ engine: String,
+        turns: String,
+        variables: [String: String],
+        s: ScenarioContext
+    ) throws -> String {
         let scripts = try scripts(s: s)
         let home = PathKey.plain(SiteShotsScenario.realHome)
         var all = variables
         all["REPLAY_CLAUDE_TURNS"] = scripts.appending(path: "replay/\(turns).py").path(percentEncoded: false)
         all["REPLAY_CLAUDE_HOME"] = home
         let exports = all.sorted { $0.key < $1.key }.map { "export \($0.key)=\(ShellQuote.quoted($0.value))" }
-        let engine = scripts.appending(path: "replay-claude.py").path(percentEncoded: false)
+        let script = scripts.appending(path: "\(engine).py").path(percentEncoded: false)
         let lines = [
-            "# login(1)'s \"Last login\" line goes before claude draws.",
+            "# login(1)'s \"Last login\" line goes before the agent draws.",
             #"[ -t 1 ] && printf '\033[2J\033[3J\033[H'"#,
-            "exec /usr/bin/python3 -I \(ShellQuote.quoted(engine)) \"$@\"",
+            "exec /usr/bin/python3 -I \(ShellQuote.quoted(script)) \"$@\"",
             "",
         ]
         let program = (["#!/bin/sh"] + exports + lines).joined(separator: "\n")
-        let file = s.root.url.appending(path: "replay-claude", directoryHint: .notDirectory)
+        let file = s.root.url.appending(path: engine, directoryHint: .notDirectory)
         try Data(program.utf8).write(to: file)
         let path = file.path(percentEncoded: false)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: path)

@@ -1,10 +1,13 @@
-"""What each claude of the site's pictures does (SiteShotsScenario, Scripts/site_shots.sh), for Scripts/replay-claude.py.
+"""What each agent of the site's pictures does (SiteShotsScenario, Scripts/site_shots.sh), for Scripts/replay-claude.py
+and Scripts/replay-codex.py.
 
 The project is SiteSample's bookmarks: every edit here applies to its files as the scenario makes them.
 """
 MODEL = "Opus 5.5"
 PLAN = "Claude Max"
 LIMITS = {"five_hour": (62, 3.4), "seven_day": (41, 70)}
+CODEX_LIMITS = {"five_hour": (24, 2.2), "seven_day": (31, 100)}
+CODEX_MODEL = ("gpt-6.2-sol", "GPT-6.2 Sol", "medium")
 
 HEALTH_TEST = '''import json
 import threading
@@ -320,21 +323,6 @@ TURNS = {
             ]),
         ],
     },
-    "bookmarks:fix/validate-urls": [
-        ("title", "Reject non-http bookmark URLs"),
-        ("think", 1.0, "Noodling"),
-        ("tool", "Read", "bookmarks/store.py", "Read 41 lines", 0.4),
-        ("tool", "Read", "tests/test_store.py", "Read 22 lines", 0.3),
-        ("think", 0.8, "Noodling"),
-        ("ask_change", "bookmarks/store.py", ADD, CHECKED_ADD),
-        ("think", 1.0, "Noodling"),
-        ("tool", "Read", "bookmarks/app.py", "Read 48 lines", 0.6),
-        ("think", 4.0, "Noodling"),
-        ("ask_change", "tests/test_store.py", REMOVE_TEST, SCHEME_TEST),
-        ("say", "Store.add now raises ValueError for a URL that is not http:// or https://, and "
-                "tests/test_store.py checks it with a javascript: link."),
-        ("done", "Brewed for 1m 12s"),
-    ],
     "bookmarks:feature/pagination": {
         "Run the test suite": [
             ("title", "Paginate GET /bookmarks"),
@@ -466,8 +454,28 @@ TURNS = {
     },
 }
 
+CODEX_TURNS = {
+    "bookmarks:fix/validate-urls": [
+        ("think", 0.6),
+        ("title", "Reject non-http bookmark URLs"),
+        ("think", 0.4),
+        ("read", "bookmarks/store.py", 0.4),
+        ("read", "tests/test_store.py", 0.3),
+        ("think", 0.6),
+        ("say", "Every bookmark goes through Store.add, so the check belongs at its top, before the bookmark is made."),
+        ("think", 0.4),
+        ("ask_change", "bookmarks/store.py", ADD, CHECKED_ADD),
+        ("think", 1.0),
+        ("read", "bookmarks/app.py", 0.6),
+        ("think", 4.0),
+        ("ask_change", "tests/test_store.py", REMOVE_TEST, SCHEME_TEST),
+        ("answer", "Store.add now raises ValueError for a URL that is not http:// or https://, and "
+                   "tests/test_store.py checks it with a javascript: link.", 72),
+    ],
+}
+
 # How each folder's claude may edit: the line under the prompt.
-MODES = {"bookmarks:fix/validate-urls": "manual", "scratch": "manual"}
+MODES = {"scratch": "manual"}
 
 # What a claude answers with `-p`, by words of its prompt: the automation's README check, answered in the Inbox's film,
 # and the question about the health agent's lines in the Ask panel of Review.
