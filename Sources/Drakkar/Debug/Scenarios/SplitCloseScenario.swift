@@ -1,6 +1,7 @@
 #if DEBUG
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 import Foundation
 
@@ -28,14 +29,16 @@ enum SplitCloseScenario {
             "Sources/DrakkarHost/Claude/AgentFiles/ClaudeShim.swift",
             "Sources/Drakkar/ThisMacHost.swift",
             "Sources/DrakkarUI/Tabs/PaneMoving.swift",
+            "Sources/DrakkarUI/Window/ProjectClosing.swift",
             "Sources/DrakkarState/Project/Tabs/ProjectTabs+Close.swift",
             "Sources/DrakkarUI/Tabs/PaneDropOverlay.swift",
             "Sources/DrakkarUI/Panes/PaneDropZone.swift",
         ).adding(Scenarios.tabs),
         summary:
             "Split a claude tab with a shell; claude typed there is the stand-in; with sleep 300 running ⌘W asks "
-            + "Close the pane?, Cancel keeps it; its header dragged over claude lights Swap and the drop trades their "
-            + "places, sleep still running; Close ends it"
+            + "Close the pane?, Cancel keeps it; under Add to Backlog ⌘W closes and asks nothing; its header dragged over claude lights Swap and the drop trades their "
+            + "places, sleep still running; Close ends it; "
+            + "⇧⌘W with the agent at work asks Close window?, Cancel keeps both, Close closes the window"
     ) { s in
         let repo = try await s.prepare("Make the repository shop on main") {
             try await s.disk.makeRepository("shop")
@@ -157,6 +160,7 @@ enum SplitCloseScenario {
             try s.check(s.disk.isRunning(pid), "sleep still running", got: "it ended")
         }
 
+        try await closesNothingUnderDialog(splitTab, of: project, in: window, s: s)
         try await swapByHeader(shellPane, tab: splitTab, pid: pid, in: window, s: s)
 
         try await s.step("Press ⌘W again") {
@@ -186,6 +190,74 @@ enum SplitCloseScenario {
                 "~/.zsh_history as it was: \(was)",
                 got: after.map(\.description) ?? "no file"
             )
+        }
+        try await closesWindow(with: splitTab, in: window, s: s)
+    }
+
+    private static func closesWindow(with tab: TabModel, in window: NSWindow, s: ScenarioContext) async throws {
+        let question = "Close window?"
+        let pane = try s.found(tab.agentPane, "the claude pane")
+        try await s.prepare("The agent works") {
+            for name in [ClaudeHookEvent.Name.sessionStart, .userPromptSubmit] {
+                s.app.store.handle(
+                    ClaudeHookEvent(name: name, sessionID: pane.sessionID ?? "session", agentID: pane.agentID)
+                )
+            }
+        }
+        try await s.step("Press ⇧⌘W (Close Window) while the agent works: it asks") {
+            try s.user.press("W", .command, in: window)
+        } expect: {
+            let dialog = try s.ui.requireDialog(question, in: window)
+            _ = try s.ui.button("Close", in: window, inside: dialog)
+        }
+        await s.shot("close-window", of: window)
+        try await s.step("Click Cancel: the window and the agent stay") {
+            let dialog = try s.ui.requireDialog(question, in: window)
+            try s.user.press(try s.ui.button("Cancel", in: window, inside: dialog))
+        } expect: {
+            try s.check(s.ui.dialog(question, in: window) == nil, "the question closed", got: "open")
+            try s.check(window.isVisible, "the window open", got: "closed")
+            try s.check(pane.exit == nil, "the agent running", got: "ended")
+        }
+        // The window takes the answer a turn of the main actor later, and a press before that asks nothing.
+        try await s.prepare("Give the window its answer") { try await Task.sleep(for: .milliseconds(100)) }
+        try await s.step("Press ⇧⌘W again") {
+            try s.user.press("W", .command, in: window)
+        } expect: {
+            _ = try s.ui.requireDialog(question, in: window)
+        }
+        try await s.step("Click Close: the window closes") {
+            let dialog = try s.ui.requireDialog(question, in: window)
+            try s.user.press(try s.ui.button("Close", in: window, inside: dialog))
+        } expect: {
+            try s.check(!window.isVisible, "the window closed", got: "open")
+        }
+    }
+
+    private static func closesNothingUnderDialog(
+        _ tab: TabModel,
+        of project: ProjectStore,
+        in window: NSWindow,
+        s: ScenarioContext
+    ) async throws {
+        let dialog = "Add to Backlog"
+        try await s.step("Press ⇧⌘B (Add to Backlog…)") {
+            try s.user.press("b", [.command, .shift], in: window)
+        } expect: {
+            _ = try s.ui.requireDialog(dialog, in: window)
+        }
+        try await s.step("Press ⌘W over the dialog: the pane under it stays, with no question") {
+            try s.user.pressPastMenu("w", .command, in: window)
+        } expect: {
+            _ = try s.ui.requireDialog(dialog, in: window)
+            try s.check(project.dialog == nil, "no question", got: "\(project.dialog as Any)")
+            try ScenarioCheckFailure.requireEqual(tab.orderedPanes.count, 2, "the panes of the tab")
+        }
+        try await s.step("Click Cancel in the dialog") {
+            let shown = try s.ui.requireDialog(dialog, in: window)
+            try s.user.press(try s.ui.button("Cancel", in: window, inside: shown))
+        } expect: {
+            try s.check(s.ui.dialog(dialog, in: window) == nil, "the dialog closed", got: "open")
         }
     }
 

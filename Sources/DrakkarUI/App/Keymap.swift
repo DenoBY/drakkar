@@ -642,6 +642,13 @@ package enum Keymap {
         return TreeCommand.allCases.first { shortcuts[$0.rawValue] == pressed }
     }
 
+    static func pressesClosePane(_ event: NSEvent, in menu: NSMenu?) -> Bool {
+        guard let pressed = Shortcut(event: event),
+            let item = items(of: menu).first(where: { $0.action == #selector(ProjectWindowController.closePane(_:)) })
+        else { return false }
+        return Shortcut(menuItem: item).map(pressed.presses) == true
+    }
+
     /// The fold command whose shortcut `event` presses.
     package static func foldCommand(pressedBy event: NSEvent, in keymap: [String: String]) -> TreeFoldCommand? {
         guard let pressed = Shortcut(event: event)?.equivalents else { return nil }

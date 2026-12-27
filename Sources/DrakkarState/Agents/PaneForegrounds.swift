@@ -61,15 +61,16 @@ package final class PaneForegrounds {
     }
 
     /// Asks what runs in the terminal of the focused pane, a server's session as its host tells now, then has ⌘W close
-    /// it, asking first when a program runs; nothing when the focus moved, or a question came up, while the host
-    /// answered.
+    /// it, asking first when a program runs; nothing when the tabs are not on screen, or when the focus moved, or a
+    /// question came up, while the host answered.
     package func closeFocusedPane(in project: ProjectStore) {
+        guard project.viewState.showsTabs else { return }
         guard let pane = project.activeTab?.focusedPane else {
             project.tabState.requestCloseFocusedPane(.prompt)
             return
         }
         ask(about: [pane]) { [weak project, id = pane.id] foregrounds, hasWaited in
-            guard let project else { return }
+            guard let project, project.viewState.showsTabs else { return }
             if hasWaited, project.dialog != nil || project.activeTab?.focusedPane?.id != id { return }
             project.tabState.requestCloseFocusedPane(foregrounds[id] ?? .prompt)
         }

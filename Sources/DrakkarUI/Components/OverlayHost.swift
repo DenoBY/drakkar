@@ -63,6 +63,10 @@ package final class OverlayHost: FlippedView {
         return hit === self ? nil : hit
     }
 
+    package static func covers(_ window: NSWindow) -> Bool {
+        of(window)?.isPresenting == true || window.attachedSheet != nil
+    }
+
     /// True while a menu or dialog is shown.
     package var isPresenting: Bool {
         !stack.isEmpty
@@ -253,16 +257,18 @@ package final class OverlayHost: FlippedView {
         let route = OverlayKeyRoute.of(
             modifiers: event.modifierFlags,
             key: event.shortcutCharacters,
-            editingText: editingText
+            editingText: editingText,
+            // Help shown for the pointer is in nobody's way: the key is for the tab.
+            closesPane: top.catcher != nil && Keymap.pressesClosePane(event, in: NSApp.mainMenu)
         )
-        guard route == .closeAndPass else { return event }
+        guard route != .keep else { return event }
         if top.view.performKeyEquivalent(with: event) { return nil }
         // Menus under a dialog stay: the key goes on to that dialog.
         let firstAbove = (stack.lastIndex { $0.kind == .dialog } ?? -1) + 1
         for presented in stack[firstAbove...].reversed() where presented.kind == .menu {
             close(presented.view)
         }
-        return event
+        return route == .close ? nil : event
     }
 
     /// Dims the window once, under the topmost dialog.

@@ -266,7 +266,7 @@ package final class AppWindows {
     package func isVisible(_ tab: TabModel, in project: ProjectStore) -> Bool {
         let view = project.viewState
         guard isActive, let window = window(of: project), window.id == keyWindowID,
-            window.selectedProject?.shownStore === project, view.mode == .workspaces, !view.isInboxOpen
+            window.selectedProject?.shownStore === project, view.showsTabs
         else { return false }
         return project.activeTabID == tab.id
     }

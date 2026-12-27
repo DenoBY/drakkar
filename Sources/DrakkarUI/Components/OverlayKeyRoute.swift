@@ -11,6 +11,8 @@ enum OverlayKeyRoute: Equatable {
     case keep
     /// The menu closes, gives the focus back, and the key goes on as a shortcut.
     case closeAndPass
+    /// The menu closes and the key ends there: Close pane closes what is in front, not the tab under it too.
+    case close
 
     /// Keys a search field edits with: select all, copy, paste, cut, undo and redo.
     private static let editingCommandKeys: Set<String> = ["a", "c", "v", "x", "z"]
@@ -23,8 +25,12 @@ enum OverlayKeyRoute: Equatable {
     ///   - modifiers: The event's modifier flags.
     ///   - key: The event's characters ignoring modifiers.
     ///   - editingText: The menu's search field has the focus.
+    ///   - closesPane: The key is that of Close pane.
     /// - Returns: Whether the menu keeps the key or closes and passes it on.
-    static func of(modifiers: NSEvent.ModifierFlags, key: String?, editingText: Bool) -> OverlayKeyRoute {
+    static func of(modifiers: NSEvent.ModifierFlags, key: String?, editingText: Bool, closesPane: Bool = false)
+        -> OverlayKeyRoute
+    {
+        if closesPane { return .close }
         let flags = modifiers.intersection([.command, .control, .option, .shift])
         let command = flags.contains(.command)
         let control = flags.contains(.control)

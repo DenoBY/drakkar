@@ -209,7 +209,7 @@ enum ScratchTabsScenario {
         // With the keyboard in the window ⌘J would hide it: only the question holds it now.
         try await run.windowHasKeyboard(true)
         let presses: [(String, () throws -> Void)] = [
-            ("Press ⌘W", { try s.user.press("w", .command, in: window) }),
+            ("Press ⌘W", { try s.user.pressPastMenu("w", .command, in: window) }),
             ("Press ⌘J", { try s.user.press("j", .command, in: window) }),
             ("Click the red button", { try run.clickRed() }),
             (

@@ -76,6 +76,43 @@ struct PaneForegroundsTests {
         #expect(programs == TabPrograms(tabID: tab, names: ["htop"], unnamed: 1))
     }
 
+    @Test("⌘W closes no tab the Inbox or another mode hides")
+    func hiddenTabs() async throws {
+        let harness = Harness()
+        let project = await harness.open()
+        let foregrounds = PaneForegrounds(local: LocalTerminals())
+        let tab = project.tabState.newTab(.shell)
+        project.viewState.openInbox()
+        foregrounds.closeFocusedPane(in: project)
+        #expect(project.tab(id: tab.id) === tab)
+        for mode in [WorkMode.sessions, .backlog] {
+            project.viewState.show(mode)
+            foregrounds.closeFocusedPane(in: project)
+            #expect(project.tab(id: tab.id) === tab)
+        }
+        project.viewState.show(.workspaces)
+        foregrounds.closeFocusedPane(in: project)
+        #expect(project.tab(id: tab.id) == nil)
+    }
+
+    @Test("⌘W does nothing when the Inbox opened while the server's host answered")
+    func hiddenMeanwhile() async throws {
+        let harness = Harness()
+        let project = await harness.open()
+        let foregrounds = PaneForegrounds(local: LocalTerminals())
+        let server = try await ProgramServer(holds: true)
+        let tab = project.tabState.newTab(.shell)
+        let pane = try #require(tab.focusedPane)
+        pane.serverSession = ServerSession(id: ProgramTerminals.session, client: server.client)
+        foregrounds.closeFocusedPane(in: project)
+        #expect(await eventually { server.terminals.asked.withLock { $0 } == 1 })
+        project.viewState.openInbox()
+        server.terminals.isHeld.withLock { $0 = false }
+        #expect(await eventually { foregrounds.known(in: [tab]) == [pane.id: .serverProgram("htop")] })
+        #expect(project.dialog == nil)
+        #expect(project.tab(id: tab.id) === tab)
+    }
+
     @Test("⌘W does nothing when the focus moved while the server's host answered")
     func focusMoved() async throws {
         let harness = Harness()

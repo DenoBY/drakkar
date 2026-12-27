@@ -48,6 +48,31 @@ enum ProjectClosing {
         dialog.show(in: window)
     }
 
+    static func mayCloseWindow(_ window: NSWindow, stopping places: [BusyPlace]) async -> Bool {
+        guard !places.isEmpty else { return true }
+        return await withCheckedContinuation { continuation in
+            let confirmation = BusyAgentsDialog(
+                title: "Close window?",
+                consequence: BusyAgentsDialog.consequence("Closing", resumed: "later", places: places),
+                places: places,
+                action: "Close"
+            )
+            var isAnswered = false
+            let answer: (Bool) -> Void = { [weak dialog = confirmation.dialog] mayClose in
+                guard !isAnswered else { return }
+                isAnswered = true
+                dialog?.close()
+                continuation.resume(returning: mayClose)
+            }
+            confirmation.cancel.onPress = { answer(false) }
+            confirmation.dialog.onCancel = { answer(false) }
+            confirmation.confirm.onPress = { answer(true) }
+            confirmation.dialog.onDefault = { answer(true) }
+            confirmation.dialog.onWindowClose = { answer(false) }
+            confirmation.dialog.show(in: window)
+        }
+    }
+
     /// Settles the project's editor tabs as a window close does, then closes the project.
     private static func closeAfterEditors(
         _ project: ProjectStore,

@@ -26,6 +26,20 @@ struct InboxOpeningTests {
         #expect(!inbox.isScreenOpen)
     }
 
+    @Test("The Inbox over Workspaces hides its tabs, so nothing closes or moves them")
+    func hidesTabs() async {
+        let harness = Harness()
+        let project = await harness.open()
+        let view = project.viewState
+        #expect(view.showsTabs)
+        view.openInbox()
+        #expect(!view.showsTabs)
+        view.closeInbox()
+        #expect(view.showsTabs)
+        view.show(.backlog)
+        #expect(!view.showsTabs)
+    }
+
     @Test("A project closed already does not take the item: the first window's does")
     func skipsClosedFront() async {
         let harness = Harness()

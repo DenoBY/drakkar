@@ -71,8 +71,7 @@ package final class ScratchWindowController: NSWindowController, NSWindowDelegat
     // MARK: - ScratchWindowDelegate
 
     package var holdsWindow: Bool {
-        guard let window else { return false }
-        return OverlayHost.of(window)?.isPresenting == true || window.attachedSheet != nil
+        window.map(OverlayHost.covers) == true
     }
 
     package var isOnActiveDesktop: Bool {
@@ -296,6 +295,7 @@ package final class ScratchWindowController: NSWindowController, NSWindowDelegat
 
     /// Closes the tab in front (⌘W); without tabs, hides the window.
     @objc package func closePane(_ sender: Any?) {
+        guard !holdsWindow, !NSApp.isRepeatingKey else { return }
         if let tab = store.scratch.activeTab { strip.close([tab], origin: .tab) } else { store.scratch.hide() }
     }
 
@@ -316,6 +316,7 @@ package final class ScratchWindowController: NSWindowController, NSWindowDelegat
         switch menuItem.action {
         case #selector(nextTab(_:)), #selector(previousTab(_:)): store.scratch.tabs.count > 1
         case #selector(reopenClosedTab(_:)): store.scratch.canReopenClosedTab
+        case #selector(closePane(_:)): !holdsWindow
         default: true
         }
     }

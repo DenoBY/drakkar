@@ -2,6 +2,12 @@ import AppKit
 import Carbon.HIToolbox
 import DrakkarState
 
+extension NSApplication {
+    var isRepeatingKey: Bool {
+        currentEvent.map { $0.type == .keyDown && $0.isARepeat } == true
+    }
+}
+
 extension NSEvent {
     /// The key's characters without modifiers as an ASCII-capable layout types them, for matching
     /// shortcuts: ⌘W in the Russian layout gives `w`, not `ц`, as it does for menu items.

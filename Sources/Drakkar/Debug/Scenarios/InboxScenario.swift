@@ -56,7 +56,8 @@ enum InboxScenario {
             + "unfolds its lines, the API error red, and Copy raw output copies what it printed; Continue in terminal "
             + "runs the session with its run's flags and a config outside the run files; with all read and answered "
             + "the segment has no number, the icon no dot, a failure read a grey dot and its red word; Esc goes to "
-            + "the agent; ⌘-click and ⇧-click select several, the right side says what they are, their menu, Archive "
+            + "the agent while it works, else back to the card, and ⌘W closes no tab under the Inbox; ⌘-click and "
+            + "⇧-click select several, the right side says what they are, their menu, Archive "
             + "and ⌘⌫ act on all of them with one notice and one Undo, ⌘A selects every row and ↓ leaves one; "
             + "Archive asks about a busy agent and ends an idle one quietly; a banner's click with no project window "
             + "opens the last project and the Inbox; a report of problems shows cards whose Details opens in place and "
@@ -1082,6 +1083,8 @@ enum InboxScenario {
         let item = try await run.selectRow(InboxSample.Title.report)
         let folder = try s.found(run.inbox.supportFolder, "the data folder")
         let files = AutomationSessionFolder(folder: folder).files(ofItem: item.id)
+        let tabsUnderInbox = run.project.tabs.count
+        try s.check(tabsUnderInbox > 0, "a tab under the Inbox", got: "none")
         try await s.step("Click Continue in terminal: its terminal takes the card's place", within: .seconds(30)) {
             try s.user.press(try run.iconButton("Continue in terminal"))
         } expect: {
@@ -1089,7 +1092,7 @@ enum InboxScenario {
             let text = try s.ui.screen(of: pane)
             try s.check(text.contains("Fake claude is ready"), "the stand-in up", got: text)
             try s.requireTyping(into: pane, in: window)
-            _ = try s.ui.button("‹ Card", in: window)
+            _ = try run.iconButton(InboxRun.backToCard)
         }
         let record = s.root.url.appending(path: "session-arguments")
         try await s.step("Have the agent write down how it was started") {
@@ -1123,7 +1126,18 @@ enum InboxScenario {
             try ScenarioCheckFailure.requireEqual(mode, 0o600, "the config for the owner alone")
         }
         await s.shot("inbox-terminal", of: window)
-        try await s.step("Press Esc: it goes to the agent, the terminal stays") {
+        try await s.step("Press ⌘W: off, and the tab under the Inbox stays") {
+            try s.user.pressPastMenu("w", .command, in: window)
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(run.project.tabs.count, tabsUnderInbox, "the tabs of the project")
+            try s.check(run.panes.showsTerminal(ofItem: item.id), "the terminal on show", got: "the card")
+        }
+        try await s.prepare("The agent works") {
+            let pane = try run.session(of: item)
+            run.send(.sessionStart, from: pane)
+            run.send(.userPromptSubmit, from: pane)
+        }
+        try await s.step("Press Esc while the agent works: it goes to the agent, the terminal stays") {
             s.user.type("\u{1b}\n", in: window)
         } expect: {
             let pane = try run.session(of: item)
@@ -1132,8 +1146,24 @@ enum InboxScenario {
             try s.check(text.contains("Esc received."), "the stand-in told", got: text)
             try s.check(run.project.viewState.isInboxOpen, "the Inbox open", got: "closed")
         }
-        try await s.step("Click ‹ Card: the card again, the session goes on") {
-            try s.user.press(try s.ui.button("‹ Card", in: window))
+        try await s.prepare("The agent finishes its turn") {
+            run.send(.stop, from: try run.session(of: item))
+        }
+        try await s.step("Press Esc: the card again, the Inbox and the session stay") {
+            s.user.pressInFocus("\u{1b}", [], in: window)
+        } expect: {
+            try s.check(!run.panes.showsTerminal(ofItem: item.id), "the card on show", got: "the terminal")
+            try s.check(run.panes.pane(ofItem: item.id) != nil, "the session alive", got: "gone")
+            try s.check(run.project.viewState.isInboxOpen, "the Inbox open", got: "closed")
+            _ = try run.iconButton("Back to terminal")
+        }
+        try await s.step("Click Back to terminal") {
+            try s.user.press(try run.iconButton("Back to terminal"))
+        } expect: {
+            try s.requireTyping(into: try run.session(of: item), in: window)
+        }
+        try await s.step("Click ×: the card again, the session goes on") {
+            try s.user.press(try run.iconButton(InboxRun.backToCard))
         } expect: {
             try s.check(run.panes.pane(ofItem: item.id) != nil, "the session alive", got: "gone")
             _ = try run.iconButton("Back to terminal")
@@ -1185,6 +1215,8 @@ enum InboxScenario {
         try await s.step("Click the tab of ledger: the Inbox stays, with the terminal") {
             try clickProjectTab("ledger", run)
         } expect: {
+            // The state changes at once, the window after it: a click back before that would switch nothing.
+            try ScenarioCheckFailure.requireEqual(window.title, "ledger", "the project in the window")
             try s.check(other.viewState.isInboxOpen, "the Inbox over ledger", got: "closed")
             try s.check(!run.project.viewState.isInboxOpen, "billing behind it", got: "open")
             try s.check(run.panes.showsTerminal(ofItem: item.id), "the terminal on show", got: "the card")
@@ -1194,6 +1226,7 @@ enum InboxScenario {
         try await s.step("Click the tab of billing: the same Inbox") {
             try clickProjectTab("billing", run)
         } expect: {
+            try ScenarioCheckFailure.requireEqual(window.title, "billing", "the project in the window")
             try s.check(run.project.viewState.isInboxOpen, "the Inbox over billing", got: "closed")
             try s.requireTyping(into: try run.session(of: item), in: window)
         }
@@ -1212,8 +1245,8 @@ enum InboxScenario {
             run.send(.sessionStart, from: pane)
             run.send(.userPromptSubmit, from: pane)
         }
-        try await s.step("Click ‹ Card, then Archive: a busy agent asks first") {
-            try s.user.press(try s.ui.button("‹ Card", in: window))
+        try await s.step("Click ×, then Archive: a busy agent asks first") {
+            try s.user.press(try run.iconButton(InboxRun.backToCard))
         } expect: {
             _ = try run.iconButton("Archive")
             try ScenarioCheckFailure.requireEqual(run.panes.state(ofItem: item.id), .busy, "the session")
@@ -1644,6 +1677,8 @@ struct InboxRun {
             .map(\.stringValue)
         try ScenarioCheckFailure.requireEqual(plaques, texts, "the plates under the title")
     }
+
+    static let backToCard = "Back to the card (Esc). The session keeps running"
 
     /// The icon button named `name`, as its tooltip and VoiceOver name it: it has no words.
     func iconButton(_ name: String) throws(ScenarioCheckFailure) -> ChromeButton {

@@ -196,7 +196,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         // Before the dialogs: a dialog of the project shown takes the keyboard from the terminal.
         if shownProjectID != shownID {
             shownProjectID = shownID
-            projectView?.focusWorkspaces()
+            projectView?.takeKeyboard()
         }
         updateDialog(selected)
         updateSetupApproval(selected)
@@ -436,12 +436,14 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
     package func windowShouldClose(_ sender: NSWindow) -> Bool {
         let settings = workspaceSettingsSheet
         let files = hooks.files
-        guard !closeConfirmed, settings != nil || files != nil else { return true }
+        let working = model.projects.flatMap(store.busyPlaces(in:))
+        guard !closeConfirmed, settings != nil || files != nil || !working.isEmpty else { return true }
         guard !isAskingToClose else { return false }
         isAskingToClose = true
         let projects = model.projects
         Task { [weak self] in
             defer { self?.isAskingToClose = false }
+            guard await ProjectClosing.mayCloseWindow(sender, stopping: working) else { return }
             // Edits in Workspace settings first: Keep editing keeps the window and the card.
             if let settings, !(await settings.mayCloseWindow()) { return }
             // One answer for the whole window: a Cancel keeps every project of it open.
@@ -531,9 +533,13 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         showNewWorkspaceDialog(for: project, filledWith: request)
     }
 
+    private func tabsTakeCommands(in project: ProjectStore) -> Bool {
+        project.viewState.showsTabs && window.map(OverlayHost.covers) != true
+    }
+
     /// Closes the focused pane, or its tab when it is the last, or the file tab in front (⌘W).
     @objc package func closePane(_ sender: Any?) {
-        guard let project, project.viewState.mode == .workspaces else { return }
+        guard let project, tabsTakeCommands(in: project), !NSApp.isRepeatingKey else { return }
         pool.foregrounds.closeFocusedPane(in: project)
     }
 
@@ -620,7 +626,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
 
     /// Moves the focused pane into a new tab right after its own (⌃⌘T).
     @objc package func movePaneToNewTab(_ sender: Any?) {
-        guard let project, project.viewState.mode == .workspaces, let tab = project.activeTab,
+        guard let project, tabsTakeCommands(in: project), let tab = project.activeTab,
             let pane = tab.focusedPane
         else {
             return
@@ -630,7 +636,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
 
     /// Opens the Move to tab list under the focused pane's header (⇧⌃⌘T).
     @objc package func movePaneToTab(_ sender: Any?) {
-        guard let project, project.viewState.mode == .workspaces, let pane = project.activeTab?.focusedPane else {
+        guard let project, tabsTakeCommands(in: project), let pane = project.activeTab?.focusedPane else {
             return
         }
         projectView?.workspacesArea.showMoveList(for: pane)
@@ -762,13 +768,12 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         }
         switch menuItem.action {
         case #selector(closePane(_:)):
-            // Only the tabs of Workspaces close: a hidden terminal pane must not close from another mode.
-            return project.viewState.mode == .workspaces
+            return tabsTakeCommands(in: project)
         case #selector(movePaneToNewTab(_:)):
-            guard project.viewState.mode == .workspaces, let pane = project.activeTab?.focusedPane else { return false }
+            guard tabsTakeCommands(in: project), let pane = project.activeTab?.focusedPane else { return false }
             return project.tabState.canMoveToNewTab(pane)
         case #selector(movePaneToTab(_:)):
-            guard project.viewState.mode == .workspaces, let pane = project.activeTab?.focusedPane else { return false }
+            guard tabsTakeCommands(in: project), let pane = project.activeTab?.focusedPane else { return false }
             return !project.tabState.moveTargets(for: pane).isEmpty
         case #selector(focusPaneLeft(_:)), #selector(focusPaneRight(_:)),
             #selector(focusPaneUp(_:)), #selector(focusPaneDown(_:)),

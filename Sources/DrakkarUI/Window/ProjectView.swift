@@ -224,6 +224,11 @@ package final class ProjectView: FlippedView {
         if project.viewState.mode == .workspaces, !project.viewState.isInboxOpen { workspaces.focusActiveTab() }
     }
 
+    /// The Inbox may have opened over it while it was still hidden, when it could not take the keyboard itself.
+    package func takeKeyboard() {
+        if let inbox { inbox.takeKeyboard() } else { focusWorkspaces() }
+    }
+
     /// Width between the rails, which the side panels and the work area share.
     private var panelsWidth: CGFloat {
         bounds.width - DesignTokens.Size.rail - (isPanelRailShown ? DesignTokens.Size.rail : 0)

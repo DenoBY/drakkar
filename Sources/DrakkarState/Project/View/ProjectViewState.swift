@@ -75,6 +75,10 @@ package final class ProjectViewState {
         return window.isInboxOpen && window.selectedProject?.shownStore.viewState === self
     }
 
+    package var showsTabs: Bool {
+        mode == .workspaces && !isInboxOpen
+    }
+
     /// Switches the work area and shows the new mode's panel.
     package func show(_ mode: WorkMode) {
         closeInbox()
