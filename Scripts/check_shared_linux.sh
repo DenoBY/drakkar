@@ -61,7 +61,8 @@ if [ "$(uname -s)" != Linux ]; then
 fi
 check_swift_version
 
-# In Docker from macOS: root installs the SDK and gives the volume to ubuntu, who copies the checkout into it.
+# In Docker from macOS: root installs the SDK and gives the volume to ubuntu, who copies the checkout into it. The copy
+# gets a build name with a version: HostDaemonTests makes older and newer hosts out of this one by it.
 if [ -n "${DRAKKAR_SHARED_WORK:-}" ] && [ "$(id -u)" = 0 ]; then
     install_static_sdk
     mkdir -p "$DRAKKAR_SHARED_WORK/src"
@@ -70,6 +71,7 @@ if [ -n "${DRAKKAR_SHARED_WORK:-}" ] && [ "$(id -u)" = 0 ]; then
         setpriv --reuid=ubuntu --regid=ubuntu --init-groups env HOME=/home/ubuntu sh -c '
             cd "$1/src" && rm -rf Sources Tests Scripts \
                 && cp -Rp /repo/Package.swift /repo/Package.resolved /repo/Sources /repo/Tests /repo/Scripts . \
+                && echo "let hostBuild = \"0.0.0+shared-linux\"" >Sources/drakkar-host/HostBuild.swift \
                 && exec sh Scripts/check_shared_linux.sh
         ' copy "$DRAKKAR_SHARED_WORK"
 fi
