@@ -131,9 +131,9 @@ package final class NoticeCenter {
         return until - clock.now()
     }
 
-    var userIsAway: Bool {
-        sinceLastInput() >= Self.userIsAwayAfter
-    }
+    var userIsAway: Bool { timeUntilUserIsAway == .zero }
+
+    var timeUntilUserIsAway: Duration { max(.zero, Self.userIsAwayAfter - sinceLastInput()) }
 
     // MARK: - Posting
 

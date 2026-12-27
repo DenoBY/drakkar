@@ -268,7 +268,7 @@ struct HostNoticeRelayTests {
         await other.disconnect()
     }
 
-    @Test("A notice of an agent the user looks at is not shown, and goes on every client")
+    @Test("A turn done in sight is not shown and goes on every client; a question stays there until answered")
     func seenAtOnce() async throws {
         let harness = stoppedHarness()
         let hidden = try await hiddenAgent(harness)
@@ -276,11 +276,21 @@ struct HostNoticeRelayTests {
         let tab = hidden.tab
         let pane = hidden.pane
         let other = try await otherClient(of: harness)
+        let standing = { try? await HostNotices(client: other).list(after: nil).notices.map(\.kind) }
+        func hear(_ name: ClaudeHookEvent.Name) async {
+            harness.store.handle(ClaudeHookEvent(name: name, sessionID: pane.hookSession, agentID: pane.agentID))
+            await harness.noticesTold()
+        }
         project.tabState.activate(tab)
         ask(harness, pane)
         await harness.noticesTold()
         #expect(harness.store.notices.isEmpty)
-        #expect(await eventually { (try? await HostNotices(client: other).list(after: nil))?.notices.isEmpty == true })
+        #expect(await standing() == [.needsYou])
+        await hear(.postToolUse)
+        #expect(await eventually { await standing() == [] })
+        await hear(.stop)
+        #expect(harness.store.notices.isEmpty)
+        #expect(await eventually { await standing() == [] })
         await other.disconnect()
     }
 

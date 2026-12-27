@@ -87,6 +87,7 @@ package final class HostNoticeRelay {
     private var shownOrder: [UUID] = []
     /// Agents' notices waiting for their panes, by pane.
     private var held: [String: Held] = [:]
+    private var questionsInSight: [Key: Task<Void, Never>] = [:]
     /// The notices of servers' agents with no pane on this Mac, by the tab their notice stands for: Go to opens it.
     private var unplaced: [UUID: Unplaced] = [:]
     /// The tabs of ``unplaced``, oldest first: the history keeps no more of them than ``shownLimit``.
@@ -122,6 +123,8 @@ package final class HostNoticeRelay {
         feeds = [:]
         held.values.forEach { $0.until.cancel() }
         held = [:]
+        questionsInSight.values.forEach { $0.cancel() }
+        questionsInSight = [:]
     }
 
     /// The servers' caches were read: their feeds may start.
@@ -230,11 +233,35 @@ package final class HostNoticeRelay {
     private func show(_ kind: AgentStateNotice.Kind, of pane: PaneModel, key: Key) {
         guard let app else { return }
         guard let local = app.agentNotices.notifyAgent(kind, of: pane) else {
+            if kind == .needsYou, !pane.isQuietAfterRestore { return askAgainOnceAway(pane, key: key) }
             // Not shown: the user looks at the agent, or it is a restored session's old news. Over on every client.
             feeds[key.host]?.dismiss([key.id])
             return
         }
         remember(local, for: key)
+    }
+
+    /// The user may have left just before the question: it stays on the host and shows here once they are away, unless
+    /// the agent got its answer.
+    private func askAgainOnceAway(_ pane: PaneModel, key: Key) {
+        questionsInSight[key]?.cancel()
+        questionsInSight[key] = Task { [weak self, weak pane] in
+            while !Task.isCancelled, let pane, let left = self?.askIfAway(pane, key: key) {
+                try? await Task.sleep(for: left)
+            }
+        }
+    }
+
+    private func askIfAway(_ pane: PaneModel, key: Key) -> Duration? {
+        guard let app, Self.shows(.needsYou, pane) else {
+            questionsInSight[key] = nil
+            return nil
+        }
+        let left = app.noticeCenter.timeUntilUserIsAway
+        guard left == .zero else { return left }
+        questionsInSight[key] = nil
+        if let local = app.agentNotices.notifyAgent(.needsYou, of: pane) { remember(local, for: key) }
+        return nil
     }
 
     // MARK: - Agents with no pane here
@@ -327,6 +354,7 @@ package final class HostNoticeRelay {
             waiting.value.until.cancel()
             held[waiting.key] = nil
         }
+        questionsInSight.removeValue(forKey: key)?.cancel()
         guard let local = shown.removeValue(forKey: key) else { return }
         shownBack[local] = nil
         app?.noticeCenter.withdraw(local)

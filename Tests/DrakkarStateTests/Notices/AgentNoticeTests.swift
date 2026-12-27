@@ -99,6 +99,32 @@ struct AgentNoticeTests {
         #expect(effects.sounds.count == 1)
     }
 
+    @Test("A question in sight tells once the user has been away for two minutes, unless it was answered")
+    func questionThenAway() async throws {
+        let harness = Harness()
+        let agent = try #require(await hiddenAgent(harness))
+        harness.store.appWindows.keyWindowID = harness.store.appWindows.window(of: agent.project)?.id
+        agent.project.tabState.activate(agent.tab)
+        harness.userInput.sinceLast = NoticeCenter.userIsAwayAfter - .milliseconds(20)
+        askPermission(harness, agent.pane)
+        await harness.noticesTold()
+        #expect(harness.store.notices.isEmpty)
+        harness.store.handle(
+            ClaudeHookEvent(name: .postToolUse, sessionID: agent.pane.hookSession, agentID: agent.pane.agentID)
+        )
+        await harness.noticesTold()
+        harness.userInput.sinceLast = NoticeCenter.userIsAwayAfter
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(harness.store.notices.isEmpty)
+
+        harness.userInput.sinceLast = NoticeCenter.userIsAwayAfter - .milliseconds(20)
+        askPermission(harness, agent.pane)
+        await harness.noticesTold()
+        #expect(harness.store.notices.isEmpty)
+        harness.userInput.sinceLast = NoticeCenter.userIsAwayAfter
+        #expect(await eventually { harness.store.notices.map(\.kind) == [.needsYou] })
+    }
+
     @Test("Closing the project takes back its tabs' notifications and notices")
     func closedProjectClears() async throws {
         let harness = Harness()
