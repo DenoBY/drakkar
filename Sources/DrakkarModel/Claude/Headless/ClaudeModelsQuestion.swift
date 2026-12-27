@@ -13,11 +13,29 @@ package enum ClaudeModelsQuestion {
             .joined().utf8
     )
 
-    package static func arguments(settingsFile: String?) -> [String] {
+    /// - Parameters:
+    ///   - usersModel: The model the user's settings choose, which `claude` does not read here; `nil` for none.
+    ///   - settingsFile: The settings of the proxy; `nil` without one.
+    /// - Returns: The arguments.
+    package static func arguments(usersModel: String?, settingsFile: String?) -> [String] {
         var arguments = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]
         arguments += ["--setting-sources", "", "--strict-mcp-config", "--no-session-persistence"]
+        if let usersModel, let model = try? ClaudeHeadlessCommand.checkedModel(usersModel) {
+            arguments += ["--model", model]
+        }
         if let settingsFile { arguments += [ClaudeCommandLine.settingsOption, settingsFile] }
         return arguments
+    }
+
+    /// The model a tab of the user's starts with, by the settings file's `data` and `environment`, in the order
+    /// `claude` takes them; `nil` when they choose none.
+    package static func usersModel(inSettings data: Data?, environment: [String: String]) -> String? {
+        let variable = "ANTHROPIC_MODEL"
+        let settings = data.flatMap { try? JSONDecoder().decode(JSONValue.self, from: $0) }
+        let choices = [
+            settings?["env"]?[variable]?.stringValue, environment[variable], settings?["model"]?.stringValue,
+        ]
+        return choices.lazy.compactMap(\.self).first { !$0.isEmpty }
     }
 
     package static func settings(env: [String: String]) throws(AgentHeadlessRefusal) -> String {

@@ -181,7 +181,10 @@ package struct ClaudeHeadlessRunner: AgentHeadlessRunning, AgentAskRunning {
         }
         var process = ProcessRequest(
             executable: start.program,
-            arguments: ClaudeModelsQuestion.arguments(settingsFile: settingsFile),
+            arguments: ClaudeModelsQuestion.arguments(
+                usersModel: Self.usersModel(environment: environment),
+                settingsFile: settingsFile
+            ),
             currentDirectory: URL(filePath: "/", directoryHint: .isDirectory),
             environment: start.variables,
             input: ClaudeModelsQuestion.input,
@@ -257,10 +260,19 @@ package struct ClaudeHeadlessRunner: AgentHeadlessRunning, AgentAskRunning {
     ///
     /// - Returns: The variables; empty when the file is missing, unreadable or not a settings object.
     private static func settingsVariables(environment: [String: String]) -> [String: String] {
-        let settings = ClaudeFolders(root: claudeRoot(environment: environment, home: home(of: environment)))
-            .settingsFile
-        guard let data = try? StoredFile.read(settings) else { return [:] }
-        return ClaudeSettingsEnvironment.variables(fromSettings: data)
+        settingsData(environment: environment).map(ClaudeSettingsEnvironment.variables(fromSettings:)) ?? [:]
+    }
+
+    private static func usersModel(environment: [String: String]) -> String? {
+        ClaudeModelsQuestion.usersModel(
+            inSettings: settingsData(environment: environment),
+            environment: environment
+        )
+    }
+
+    private static func settingsData(environment: [String: String]) -> Data? {
+        let folders = ClaudeFolders(root: claudeRoot(environment: environment, home: home(of: environment)))
+        return try? StoredFile.read(folders.settingsFile)
     }
 
     /// The `HOME` of a run with `environment`, this process's when it names none.

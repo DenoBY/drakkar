@@ -46,8 +46,8 @@ struct CodexQuestion: Sendable {
         )
     }
 
-    static func config(in folder: String, withLayers: Bool = false) -> CodexQuestion {
-        CodexQuestion(method: "config/read", parameters: ["includeLayers": .bool(withLayers), "cwd": .string(folder)])
+    static func config(in folder: String) -> CodexQuestion {
+        CodexQuestion(method: "config/read", parameters: ["includeLayers": false, "cwd": .string(folder)])
     }
 
     static let hooks = CodexQuestion(method: "hooks/list", parameters: ["cwds": ["/"]])

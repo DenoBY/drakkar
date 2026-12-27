@@ -20,6 +20,12 @@ struct ClaudeModelsTests {
         #"{"type":"control_response","response":{"subtype":"success","request_id":"settings","response":{"effective":{"env":{"KEY":"secret"}},"applied":{"model":"\#(model)"}}}}"#
     }
 
+    struct Choice: Sendable {
+        var settings: String
+        var variable: String?
+        var named: String?
+    }
+
     private struct Fixture {
         let temp: TempFolder
         let program: URL
@@ -45,7 +51,11 @@ struct ClaudeModelsTests {
             )
         }
 
-        func adapter(configured: URL? = nil, proxy: AgentProxy? = nil) -> ClaudeHostAdapter {
+        func adapter(
+            configured: URL? = nil,
+            proxy: AgentProxy? = nil,
+            environment own: [String: String] = [:]
+        ) -> ClaudeHostAdapter {
             let runner = ClaudeHeadlessRunner(
                 runner: processes,
                 versionTimeout: .seconds(600),
@@ -61,7 +71,7 @@ struct ClaudeModelsTests {
             let environment = [
                 "PATH": "/usr/bin:/bin", "CLAUDE_CONFIG_DIR": PathKey.plain(temp.url), "ANTHROPIC_API_KEY": "key",
                 "DRAKKAR_TOKEN": "token",
-            ]
+            ].merging(own) { $1 }
             return ClaudeHostAdapter(folders: ClaudeFolders(root: temp.url)) {
                 try await runner.models(configuredProgram: path, environment: environment)
             }
@@ -86,6 +96,28 @@ struct ClaudeModelsTests {
         let told = await fixture.adapter().modelsToldByProgram()
         #expect(told?.models == Self.told.models)
         #expect(told?.defaultModel == AgentModel(id: applied, label: label))
+    }
+
+    @Test(
+        "The model the user's settings choose is named to it, as a tab takes it: a variable before the setting",
+        arguments: [
+            Choice(settings: #"{"model":"sonnet"}"#, named: "sonnet"),
+            Choice(settings: #"{"model":"sonnet"}"#, variable: "haiku", named: "haiku"),
+            Choice(
+                settings: #"{"model":"sonnet","env":{"ANTHROPIC_MODEL":"fable"}}"#,
+                variable: "haiku",
+                named: "fable"
+            ),
+            Choice(settings: #"{"model":""}"#), Choice(settings: #"{"model":"-p"}"#), Choice(settings: "broken"),
+        ]
+    )
+    func usersModel(choice: Choice) async throws {
+        let fixture = try Fixture(answer: Self.answer)
+        try fixture.temp.write(choice.settings, to: "settings.json")
+        let environment = choice.variable.map { ["ANTHROPIC_MODEL": $0] } ?? [:]
+        _ = await fixture.adapter(environment: environment).modelsToldByProgram()
+        let arguments = try #require(fixture.processes.requests.last).arguments
+        #expect(arguments.firstIndex(of: "--model").map { arguments[$0 + 1] } == choice.named)
     }
 
     @Test("It is asked as an automation runs, for a limited time, and leaves no session, hooks or servers")

@@ -167,7 +167,7 @@ struct AskAgentsTests {
     ]
     private static let standard = AgentModel(id: "claude-opus-5-6", label: "Opus 5.6")
 
-    @Test("A question names no model until the user picks one; the pick is kept and goes with the question")
+    @Test("A question goes to the agent's default until the user picks a model; the pick is kept and goes with it")
     func pickedModel() async throws {
         let bench = await bench()
         let (store, copy) = (bench.store, bench.copy)
@@ -176,14 +176,14 @@ struct AskAgentsTests {
         #expect(store.model(in: copy) == Self.standard && store.modelChoices(in: copy) == Self.offered)
         store.send("Why?", in: copy)
         _ = try await bench.answered()
-        #expect(claude.asked.map(\.model) == [nil])
+        #expect(claude.asked.map(\.model) == [Self.standard.id])
 
         store.startNew(in: copy)
         store.change(modelIn: copy, to: "haiku")
         #expect(store.model(in: copy)?.label == "Haiku 5.5")
         store.send("And here?", in: copy)
         #expect(try await bench.answered().model == "haiku")
-        #expect(claude.asked.map(\.model) == [nil, "haiku"])
+        #expect(claude.asked.map(\.model) == [Self.standard.id, "haiku"])
         #expect(try await bench.kept().map(\.model) == [nil, "haiku"])
     }
 
@@ -220,7 +220,7 @@ struct AskAgentsTests {
             store.send("And then?", in: copy)
             _ = try await bench.answered()
         }
-        #expect(claude.asked.map(\.model) == [nil, "haiku", "claude-opus-5-6"])
+        #expect(claude.asked.map(\.model) == [Self.standard.id, "haiku", Self.standard.id])
         #expect(bench.place.lastModels.isEmpty)
     }
 

@@ -15,7 +15,7 @@ package final class AgentModelsStore {
     @ObservationIgnored private var reading: [Place: Task<Void, Never>] = [:]
     @ObservationIgnored private let freshness: Duration
 
-    package init(freshness: Duration = .seconds(600)) {
+    package init(freshness: Duration = .seconds(60)) {
         self.freshness = freshness
     }
 

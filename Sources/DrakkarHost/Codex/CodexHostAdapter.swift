@@ -120,7 +120,7 @@ package struct CodexHostAdapter: HostAgentAdapter {
         -> AgentModel?
     {
         do throws(CodexQuestionError) {
-            let settings = try await server.ask(.config(in: "/", withLayers: true))
+            let settings = try await server.ask(.config(in: "/"))
             guard let id = CodexDefaultModel.id(in: settings, listed: listed) else { return nil }
             return listed.lazy.compactMap(Self.model).first { $0.id == id } ?? AgentModel(id: id, label: id)
         } catch {

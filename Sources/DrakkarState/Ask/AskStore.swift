@@ -259,12 +259,12 @@ package final class AskStore {
         models.read(agent, on: project.askMachine, from: client)
     }
 
-    /// The model to name when asking in a session.
+    /// The model to name to the next question of `conversation`.
     ///
-    /// A resumed one goes on by itself with the model it had, not with its agent's default: that is named to it.
-    private func modelNamed(to session: AskSession, of conversation: AskConversation) -> String? {
-        guard conversation.model == nil, case .resume = session else { return conversation.model }
-        return models.defaultModel(of: conversation.agent, on: project?.askMachine)?.id
+    /// The default is named too: a question passes the user's settings of the agent by, and a resumed session goes on
+    /// by itself with the model it had.
+    private func modelToName(in conversation: AskConversation) -> String? {
+        conversation.model ?? models.defaultModel(of: conversation.agent, on: project?.askMachine)?.id
     }
 
     // MARK: - Conversations
@@ -564,7 +564,7 @@ package final class AskStore {
             project: projectKey,
             copy: conversation.copy,
             session: session,
-            model: modelNamed(to: session, of: conversation),
+            model: modelToName(in: conversation),
             text: prompt
         )
         let (runID, lines) = host.ask(question)

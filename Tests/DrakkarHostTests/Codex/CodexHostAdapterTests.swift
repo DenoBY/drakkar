@@ -59,7 +59,7 @@ struct CodexHostAdapterTests {
               id=$(sed -nE 's/.*"id":([0-9]+).*/\1/p' <<<"$line")
               case "$line" in
                 *'"cursor":"1"'*) told='{"data":[{"model":"m-1","isDefault":true}],"nextCursor":null}' ;;
-                *'"includeLayers":true'*) told='{"config":{},"layers":[]}' ;;
+                *'"includeLayers"'*) told='{"config":{"model":null}}' ;;
                 *'"cursor"'*)
                   shown='{"model":"m-2","displayName":"M 2","hidden":false}'
                   told='{"data":['$shown',{"model":"m-0","displayName":"Old","hidden":true}],"nextCursor":"1"}' ;;
