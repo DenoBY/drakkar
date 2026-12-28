@@ -253,6 +253,21 @@ import Testing
             withExtendedLifetime(screens) {}
         }
 
+        @Test func onlyWhatReachesTheProgramCountsAsPressed() async throws {
+            let stand = await Stand()
+            let (first, second) = (await stand.caller(), await stand.caller())
+            let screens = (try await stand.look(as: first), try await stand.lookAfterASecond(as: second))
+            let old = try await stand.takeControl(first, size)
+            try first.type("\u{1B}[200~pasted", under: old)
+            #expect(await eventually { stand.terminal.typed.hasSuffix("pasted") })
+            let new = try await stand.takeControl(second, size)
+            try first.type("\r", under: old)
+            try second.type("\r", under: new)
+            #expect(await eventually { stand.terminal.typed.hasSuffix("pasted\r") })
+            #expect(await eventually { await stand.engine.presses == [.text, .key(.enter)] })
+            withExtendedLifetime(screens) {}
+        }
+
         @Test func inputKeepsItsOrderAndStopsWhereControlPasses() async throws {
             let stand = await Stand()
             let (first, second) = (await stand.caller(), await stand.caller())
@@ -495,6 +510,7 @@ import Testing
         nonisolated let background = TaskBag()
         nonisolated let log = DrakkarLog.silent
         private(set) var told: [Told] = []
+        private(set) var presses: [TerminalPress] = []
         var turns = AgentTurns()
         private var open: Set<ObjectIdentifier> = []
 
@@ -531,6 +547,8 @@ import Testing
         func terminalChanged(_ session: TerminalSessionID, to state: AgentTerminalState?) {
             told.append(Told(session: session, state: state))
         }
+
+        func pressed(_ presses: [TerminalPress], ofAgent agentID: String) { self.presses += presses }
     }
 
     private struct Stand {

@@ -30,8 +30,9 @@ import Testing
             return client
         }
 
-        private func start(on window: HostClient) async throws {
+        private func start(on window: HostClient, agent kind: AgentKind = .claude) async throws {
             var agent = HostSuites.TerminalConformanceTests.agent(["claude"])
+            agent.agent = kind
             agent.placement = AgentPlacement(agentID: Self.pane, workspace: nil)
             guard case .direct = try await window.call(.agentStart, agent) else {
                 Issue.record("A Mac's agent.start gave a session.")
@@ -214,6 +215,66 @@ import Testing
             #expect(await mac.host.engine.deviceKind(of: .window) == nil)
         }
 
+        @Test func keyFromAwayAnswersTheQuestionOrLeavesText() async throws {
+            let (terminals, source) = (PlayedAgentTerminals(), FakeAskSource())
+            let host = InProcessHost(
+                platform: RecordingPlatform(terminals: terminals),
+                agent: .fake.beside(FakeHostAdapter(asks: source)),
+                liveSessions: { AsyncStream { _ in } }
+            )
+            let (window, away) = (
+                try await connect(to: host, as: .window), try await connect(to: host, as: .responder)
+            )
+            func hook(_ moment: AgentUnderTest.Moment) async {
+                _ = await host.engine.receiveHook(
+                    AgentUnderTest.fake.request(moment, session: Self.pane, pane: Self.pane)
+                )
+            }
+            func asks() async throws -> [PendingAsk] {
+                try await snapshot(of: .pendingAsks, by: window, as: [PendingAsk].self)
+            }
+            try await start(on: window, agent: .fake)
+            await hook(.sessionStarted)
+            let screen = try await attachOnceTheEngineIsTold(on: away)
+            let take = TerminalControlTakeParams(sessionId: session, size: size)
+            let control = try await away.call(.terminalControlTake, take).control
+            let plan = PendingAsk(
+                agent: .fake,
+                seat: AgentSeat(pane: Self.pane, session: Self.pane),
+                closingKeys: [.enter, .digit(3)],
+                receivedAt: Date(timeIntervalSince1970: 0),
+                content: .plan(PendingAsk.Text("plan")),
+                offers: [.startPlan]
+            )
+            let delivery = FakeAskDelivery()
+            source.tell(plan, to: delivery)
+            #expect(await eventually { try await asks().map(\.id) == [plan.id] })
+
+            try screen.type("3")
+            try screen.type("\u{1B}[B", under: control)
+            #expect(await eventually { terminals.terminal.typed == "\u{1B}[B" })
+            #expect(delivery.releases == 0)
+            try screen.type("3", under: control)
+            #expect(await eventually { delivery.releases == 1 })
+            #expect(try await asks().isEmpty)
+            await host.engine.waitForQueued()
+            #expect(source.views.isEmpty)
+
+            let left = AgentViewParams(agentID: Self.pane, hasUnsentText: true)
+            for key in ["3", "a"] { try screen.type(key, under: control) }
+            #expect(await eventually { terminals.terminal.typed.hasSuffix("33a") })
+            #expect(await eventually { source.views.contains(left) })
+            await hook(.prompt("3a"))
+            let isLeft = await host.engine.isolated { $0.idleEnds.views.hasUnsentText(Self.pane) }
+            #expect(!isLeft)
+            let views = source.views.count
+            await hook(.asksUser)
+            try screen.type("1", under: control)
+            #expect(await eventually { terminals.terminal.typed.hasSuffix("33a1") })
+            await host.engine.waitForQueued()
+            #expect(source.views.count == views)
+        }
+
         private func snapshot<Value: Decodable>(
             of topic: EventTopic,
             by client: HostClient,
@@ -242,7 +303,8 @@ import Testing
 
         deinit { following.withLock { $0?.cancel() } }
 
-        private static func next(after states: [AgentTerminalState], _ delivery: EventDelivery) -> [AgentTerminalState] {
+        private static func next(after states: [AgentTerminalState], _ delivery: EventDelivery) -> [AgentTerminalState]
+        {
             switch delivery {
             case .snapshot(_, let snapshots):
                 return (try? snapshots.first?.payload.decode([AgentTerminalState].self)) ?? []

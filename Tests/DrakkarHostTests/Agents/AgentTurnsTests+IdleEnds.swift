@@ -123,7 +123,7 @@ extension AgentTurnsTests {
         }
 
         enum Keeping: CaseIterable, Sendable {
-            case work, backgroundWork, question, sight, unsentText
+            case work, backgroundWork, question, sight, unsentText, textTypedAway
         }
 
         @Test(
@@ -139,6 +139,11 @@ extension AgentTurnsTests {
             case .question: await stand.hook(.asksUser)
             case .sight: try await stand.show(inSight: true)
             case .unsentText: try await stand.show(unsent: true)
+            case .textTypedAway:
+                let pane = stand.pane
+                await stand.host.engine.isolated { $0.pressed([.text], ofAgent: pane) }
+                try await stand.show(inSight: true)
+                try await stand.show()
             case .backgroundWork:
                 await stand.hook(.prompt("build it"))
                 let shell = #"{"id":"b1","type":"shell","status":"running","command":"make"}"#
@@ -155,7 +160,7 @@ extension AgentTurnsTests {
             #expect(await !stand.isOver(after: 24 * 3600))
             switch keeping {
             case .sight: try await stand.show()
-            case .work, .question, .backgroundWork, .unsentText: await stand.turn()
+            case .work, .question, .backgroundWork, .unsentText, .textTypedAway: await stand.turn()
             }
             #expect(await !stand.isOver(after: Self.limit - 1))
             #expect(await stand.isOver(after: 1))

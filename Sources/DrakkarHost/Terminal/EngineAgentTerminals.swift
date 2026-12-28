@@ -43,6 +43,7 @@ final class EngineAgentTerminals {
         var controller: TerminalClient?
         var shownController: TerminalController?
         var control: UInt32
+        var presses = TerminalPressReader()
         var size: TerminalSize?
         var told: AgentTerminalState?
 
@@ -191,9 +192,16 @@ final class EngineAgentTerminals {
         return true
     }
 
-    private func type(_ bytes: [UInt8], under control: UInt32, by client: TerminalClient, into key: Key) {
+    private func type(
+        _ bytes: [UInt8],
+        under control: UInt32,
+        by client: TerminalClient,
+        into key: Key,
+        on engine: isolated some AgentTerminalsEngine
+    ) {
         guard let session = self[key], session.isControlled(by: client, under: control) else { return }
         session.source.write(bytes)
+        engine.pressed(session.presses.read(bytes), ofAgent: session.agentID)
     }
 
     func connectionGone(_ connection: ObjectIdentifier, on engine: isolated some AgentTerminalsEngine) {
@@ -220,6 +228,7 @@ final class EngineAgentTerminals {
         session.controller = controller
         session.shownController = controller.map { TerminalController(device: engine.deviceKind(of: $0.peer)) }
         session.control = newNumber()
+        session.presses = TerminalPressReader()
         tell(session, on: engine)
     }
 
@@ -281,7 +290,7 @@ final class EngineAgentTerminals {
             do {
                 for try await chunk in input where !chunk.bytes.isEmpty {
                     await engine?.isolated {
-                        $0.agentTerminals.type(chunk.bytes, under: chunk.epoch, by: client, into: key)
+                        $0.agentTerminals.type(chunk.bytes, under: chunk.epoch, by: client, into: key, on: $0)
                     }
                 }
             } catch {

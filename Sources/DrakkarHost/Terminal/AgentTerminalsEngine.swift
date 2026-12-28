@@ -9,6 +9,7 @@ protocol AgentTerminalsEngine: AreaEngine {
     func isOpen(_ connection: ObjectIdentifier) -> Bool
     func deviceKind(of peer: HostEngine.Peer) -> DeviceKind?
     func terminalChanged(_ session: TerminalSessionID, to state: AgentTerminalState?)
+    func pressed(_ presses: [TerminalPress], ofAgent agentID: String)
 }
 
 extension AgentTerminalsEngine {
@@ -42,6 +43,16 @@ extension HostEngine: AgentTerminalsEngine {
 
     func terminalChanged(_ session: TerminalSessionID, to state: AgentTerminalState?) {
         publish(state.map(HostEventBody.terminalChanged) ?? .terminalClosed, key: session.rawValue)
+    }
+
+    func pressed(_ presses: [TerminalPress], ofAgent agentID: String) {
+        var leavesText = false
+        for press in presses {
+            if case .key(let key) = press, pendingAsks.answer(by: key, ofAgent: agentID, on: self) { continue }
+            leavesText = leavesText || press.leavesText
+        }
+        guard leavesText, turnEntry(of: agentID)?.turn.displayStatus != .needsYou else { return }
+        queueText(ofAgent: agentID)
     }
 }
 
