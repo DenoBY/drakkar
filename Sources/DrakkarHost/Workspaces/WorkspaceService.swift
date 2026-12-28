@@ -69,7 +69,7 @@ struct WorkspaceService: CallService {
         case .inventory, .list, .unfollow, .forgetEntry, .busy, .runningProcesses, .markedProcesses, .stopProcesses:
             return try await worktrees(request, call: call)
         default:
-            return try await make(request)
+            return try await make(request, call: call)
         }
     }
 
@@ -453,7 +453,7 @@ struct WorkspaceService: CallService {
     }
 
     /// Answers a call that reads or changes what the maker owns, but the creation of one workspace.
-    private func make(_ request: WorkspaceCall) async throws -> CallReply {
+    private func make(_ request: WorkspaceCall, call: HostCall) async throws -> CallReply {
         switch request {
         case .settingsGet, .settingsSave, .excludeGet, .excludeEdit, .copyMatches, .drakkarFolderFiles, .notCopied,
             .visibleToGit, .create, .runScript, .readyTeardown, .runReadiedTeardown, .stopScript,
@@ -483,7 +483,9 @@ struct WorkspaceService: CallService {
                 )
             }
             if isRepository {
-                await lists.laidOut(project, as: layout)
+                if await lists.laidOut(project, as: layout) {
+                    call.changed(.workspaces, key: project.path(percentEncoded: false), naming: true)
+                }
                 let engine = try? self.engine()
                 engine?.sweepTrash(of: project, layout: layout)
                 await engine?.scheduleMergedChildren(laidOut: project)
