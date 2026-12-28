@@ -20,10 +20,14 @@ final class RawClient: Sendable {
     func open() async throws {
         let resumed = Mutex(false)
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
-            connection.stateUpdateHandler = { state in
+            connection.stateUpdateHandler = { [weak connection] state in
                 let result: Result<Void, any Error>?
                 switch state {
                 case .ready: result = .success(())
+                case .waiting(.posix(.EADDRINUSE)):
+                    // Under many connections the system may pick a local port that is not free yet: not the server's no.
+                    connection?.restart()
+                    result = nil
                 case .failed(let error), .waiting(let error): result = .failure(error)
                 default: result = nil
                 }
