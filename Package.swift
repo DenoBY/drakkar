@@ -75,6 +75,7 @@ let grammarTargets: [Target] = grammars.map { grammar in
 let hostPackages: [Package.Dependency] = [
     .package(url: "https://github.com/apple/swift-nio.git", exact: "2.106.0"),
     .package(url: "https://github.com/apple/swift-log.git", exact: "1.18.0"),
+    .package(url: "https://github.com/apple/swift-crypto.git", exact: "5.4.0"),
 ]
 
 // On macOS the host's tests also run it on the platform the app gives it; on Linux they run `drakkar-host` too.
@@ -125,6 +126,17 @@ let sharedTargets: [Target] = [
     .testTarget(
         name: "DrakkarProtocolTests",
         dependencies: ["DrakkarModel", "DrakkarProtocol", "DrakkarTestSupport"],
+        swiftSettings: strict
+    ),
+    .target(
+        name: "DrakkarLink",
+        dependencies: ["DrakkarModel", "DrakkarProtocol", .product(name: "Crypto", package: "swift-crypto")],
+        swiftSettings: strict
+    ),
+    .testTarget(
+        name: "DrakkarLinkTests",
+        dependencies: ["DrakkarLink", "DrakkarModel", "DrakkarProtocol", "DrakkarTestSupport"],
+        exclude: ["Fixtures"],
         swiftSettings: strict
     ),
     .target(
@@ -317,7 +329,7 @@ let appTargets: [Target] = [
             // pull in.
             .executableTarget(
                 name: "DrakkarSharedProbe",
-                dependencies: ["DrakkarModel", "DrakkarProtocol", "DrakkarHost"],
+                dependencies: ["DrakkarModel", "DrakkarProtocol", "DrakkarHost", "DrakkarLink"],
                 swiftSettings: strict
             ),
             .target(
