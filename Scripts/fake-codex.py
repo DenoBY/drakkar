@@ -15,6 +15,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import termios
 import threading
 import time
 import uuid
@@ -1326,6 +1327,10 @@ class Session:
         self.server.set_status(child, "idle")
         self.server.set_status(child, "active")
         self.hook("SubagentStart", ("worker",), child)
+        if command.startswith("once "):
+            _, gate, command = command.split(" ", 2)
+            while not os.path.exists(os.path.join(self.cwd, gate)):
+                time.sleep(0.05)
         commands = [part.strip() for part in command.split(" & ")]
         try:
             text = self.commands(commands, child) or "Child ran %s." % ", ".join(commands)
@@ -1447,6 +1452,16 @@ def show(text):
     sys.stdout.buffer.flush()
 
 
+def take_terminal():
+    """Codex sets the terminal up for itself, whatever the tab left it in; this window reads lines."""
+    if not sys.stdin.isatty():
+        return
+    modes = termios.tcgetattr(sys.stdin)
+    modes[0] |= termios.ICRNL
+    modes[3] |= termios.ICANON | termios.ECHO | termios.ISIG | termios.IEXTEN
+    termios.tcsetattr(sys.stdin, termios.TCSANOW, modes)
+
+
 def run_window(options, words):
     cwd = os.path.realpath(options.get("-C") or options.get("--cd") or os.getcwd())
     opening = {"cwd": cwd}
@@ -1455,6 +1470,7 @@ def run_window(options, words):
             fail("%s needs a session id" % words[0])
         opening[words[0]] = words[1]
         words = words[2:]
+    take_terminal()
     remote = Remote(options["--remote"], "codex-tui")
     state = {"is_connected": True, "is_leaving": False}
 

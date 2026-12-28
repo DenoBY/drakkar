@@ -32,6 +32,7 @@
 # `Refused: <message>` and goes on to Stop; with `interrupt`, or at a line holding the Esc byte, it prints `Interrupted.`
 # and sends no hook, as claude. An empty reply leaves the question to the terminal. With CLAUDE_CONFIG_DIR set it notes
 # in claude's session registry there whether it works, waits or is idle, which alone tells of an interrupted turn.
+# The command `hold <file>`, once allowed, prints `Running hold <file>.` first and goes on until <file> is there.
 #
 # A line `child <command>` is `run` in a background subagent, after the turn that started it ended: the question shows
 # only once `/ask` left it to the terminal, Esc refuses the command alone, and `interrupt` ends the subagent, which prints
@@ -281,6 +282,12 @@ leave() {
     case $answer in
     allow)
         [ -n "$child" ] || register busy
+        case $command in
+        "hold "*)
+            printf 'Running %s.\n' "$command"
+            until [ -e "${command#hold }" ]; do /bin/sleep 0.1; done
+            ;;
+        esac
         hook PostToolUse "$call"
         printf 'Ran %s.\n' "$command"
         ;;
@@ -382,7 +389,7 @@ while IFS= read -r line; do
         else
             hook SubagentStop "$child"',"background_tasks":'"$running"
         fi
-        hook UserPromptSubmit ',"prompt":"<task-notification></task-notification>"'
+        hook UserPromptSubmit ',"prompt":"<task-notification>\n<task-id>'"$kid"'</task-id>\n<status>completed</status>\n</task-notification>"'
         hook Stop ',"last_assistant_message":"Done.","background_tasks":[]'
         printf 'Fake claude: done.\n> '
         ;;

@@ -37,7 +37,7 @@
 # that is missing or has an unknown field is told by configWarning and left out.
 #
 # `[resume <id>|fork <id>] [prompt] --remote unix://<path>` is the window. It prints `Fake codex`, the thread id and
-# the prompt `› `. Any id can be resumed. When the server goes away it prints `Connection lost.` and stays until
+# the prompt `› `, and sets the terminal up for lines itself, as the real one does for its keys. Any id can be resumed. When the server goes away it prints `Connection lost.` and stays until
 # `/exit`, a signal or the end of its terminal, as the real one does. Closing it runs no hook.
 #
 # `queue --remote unix://<path> --thread <id> --message <text>` prints `Queued message <uuid> for thread <id>.`; the
@@ -72,6 +72,7 @@
 #   approval and every client gets the request; `y` prints `Child ran <command>.`, a `cancel` or Esc interrupts the child
 #   alone, without a hook, and prints `Child interrupted.`;
 #   `child <command> then work` goes on as `work` does once the subagent is done;
+#   `child once <file> <command>` asks only once <file> is there;
 # - `compact` prints `Compacted.`: the context is 20 000 tokens again, which only the session's file tells; an answer adds
 #   30 000;
 # - `fail` prints `Failed.`: the model request failed and the thread is in systemError;
