@@ -80,11 +80,12 @@ package actor HostEngine {
     let awake: AwakeKeeper
     let turns: EngineTurns
     let idleEnds: EngineIdleEnds
-    let pendingAsks: EnginePendingAsks
+    private let awayFromTabs: AwayFromTabs
+    var pendingAsks: EnginePendingAsks { awayFromTabs.pendingAsks }
+    var agentTerminals: EngineAgentTerminals { awayFromTabs.agentTerminals }
     private let pairedDevices: PairedDevices
     var devices: DeviceRegistry? { pairedDevices.registry }
     var serverDevices: ServerDevices? { pairedDevices.ofServer }
-    let agentTerminals = EngineAgentTerminals()
     let work = EngineWork()
     /// Checks and runs the Deletes the machine's agents ask for of their own workspaces.
     let deleter: WorkspaceDeleter
@@ -182,7 +183,7 @@ package actor HostEngine {
         )
         idleEnds = EngineIdleEnds(timings: turnTimings, role: role, records: launches.sessions)
         let askSources = PendingAskSources(adapters)
-        pendingAsks = EnginePendingAsks(askSources)
+        awayFromTabs = AwayFromTabs(pendingAsks: EnginePendingAsks(askSources))
         pairedDevices = Self.pairedDevices(given, machine)
         runLog = machine.runLog
         tools = serving.tools
