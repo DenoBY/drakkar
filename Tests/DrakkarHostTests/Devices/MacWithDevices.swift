@@ -121,6 +121,8 @@ struct MacWithDevices {
     }
 
     func client(of paired: Paired) async throws -> (phone: PhoneRelayConnection, client: HostClient) {
+        let isMacThere = await eventually { try relay(of: paired).isMember(paired.mac.relay) }
+        try #require(isMacThere)
         let connection = try await paired.phone.enter(paired.mac)
         return (connection, try await paired.phone.call(paired.mac, paired.link, on: connection))
     }
