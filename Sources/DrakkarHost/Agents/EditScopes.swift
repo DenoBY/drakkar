@@ -69,6 +69,10 @@ final class EditScopes: Sendable {
         folderLayouts.withLock { $0[PathKey.normalized(project)] }
     }
 
+    var laidOutFolders: [URL] {
+        folderLayouts.withLock { $0.keys.map { URL(filePath: $0, directoryHint: .isDirectory) } }
+    }
+
     /// Notes that a creation made the workspace at `folder` and is still making it, until ``created(_:)``.
     ///
     /// - Parameters:

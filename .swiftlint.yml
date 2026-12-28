@@ -34,7 +34,7 @@ custom_rules:
     message: "ARCH-11: DrakkarModel imports only FoundationEssentials, Synchronization and libc"
     severity: error
   shared_system:
-    included: "Sources/(DrakkarProtocol|DrakkarLocalFiles|DrakkarHost)/.*\\.swift"
+    included: "Sources/(DrakkarProtocol|DrakkarLocalFiles|DrakkarLink|DrakkarHost)/.*\\.swift"
     regex: "^\\s*import\\s+(AppKit|Cocoa|SwiftUI|os|Dispatch|Network|FoundationXML|FoundationNetworking|CoreFoundation)\\b"
     message: "ARCH-13/14/19: the modules the Linux host shares have no system framework: FoundationEssentials, Synchronization, libc"
     severity: error
@@ -67,6 +67,17 @@ custom_rules:
     included: "Sources/DrakkarHost/.*\\.swift"
     regex: "(?<!#else\\n)^\\s*import\\s+Foundation\\b"
     message: "ARCH-14: DrakkarHost takes Foundation only in the #else of #if canImport(FoundationEssentials)"
+    severity: error
+  link_foundation:
+    included: "Sources/DrakkarLink/.*\\.swift"
+    regex: "(?<!#else\\n)^\\s*import\\s+Foundation\\b"
+    message: "DrakkarLink takes Foundation only in the #else of #if canImport(FoundationEssentials)"
+    severity: error
+  link_cryptography:
+    included: "Sources/DrakkarLink/.*\\.swift"
+    excluded: "Sources/DrakkarLink/Cryptography/SwiftCryptography\\.swift"
+    regex: "^\\s*import\\s+(Crypto|CryptoKit)\\b"
+    message: "DrakkarLink reaches its primitives through LinkCryptography: only SwiftCryptography imports the library"
     severity: error
   local_files_foundation:
     included: "Sources/DrakkarLocalFiles/.*\\.swift"

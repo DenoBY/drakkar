@@ -161,7 +161,8 @@ extension ServerMachines {
     /// that does not stop keeps the server in the list, and its sheet says why; a folder that does not go is logged,
     /// and the server leaves the list all the same.
     func remove(_ name: String, _ choice: RemoveMachineChoice) async {
-        if choice.stopHost, let remote = remotes[name], let session = sessions[name] {
+        let remote = remotes[name]
+        if choice.stopHost, let remote, let session = sessions[name] {
             if let failure = await stopHost(name, remote: remote) {
                 // Re-check after await: the server may have gone or been renamed meanwhile.
                 if let name = currentName(of: remote) { model.stopFailed(name, failure) }
@@ -169,12 +170,24 @@ extension ServerMachines {
             }
             if choice.deleteHostFolder {
                 await deleteHostFolder(of: name, over: session)
+            } else {
+                await withdrawDevices(from: remote, isReached: true)
             }
             // The link left its ssh signed in for the removal: it goes with the server.
             await session.close()
+        } else if let remote {
+            let isOnline = if case .online = await remote.status { true } else { false }
+            await withdrawDevices(from: remote, isReached: isOnline)
         }
-        await forget(name)
-        model.removed(name)
+        let current: String? = if let remote { currentName(of: remote) } else { name }
+        guard let current else { return }
+        await forget(current)
+        model.removed(current)
+    }
+
+    private func withdrawDevices(from remote: RemoteHostClient, isReached: Bool) async {
+        guard let name = currentName(of: remote) else { return }
+        await serverDevices?.withdraw(from: name, isReached: isReached)
     }
 
     /// Stops the host of `name` with its sessions and automation runs, and hangs up at once.

@@ -93,7 +93,7 @@ package enum SetupTask: Hashable, Sendable {
 package struct ServerRequirement: Identifiable, Hashable, Sendable {
     /// What the line is about; a missing piece is one of the server check's problems.
     package enum Kind: String, Hashable, Sendable {
-        case system, disk, memory, tools, home, hostFolder, installTools, ssh, git, linger, sandbox
+        case system, disk, memory, tools, home, hostFolder, installTools, ssh, git, certificates, linger, sandbox
     }
 
     /// Whether the server has what the line is about.

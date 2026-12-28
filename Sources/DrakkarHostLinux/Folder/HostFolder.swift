@@ -159,6 +159,12 @@ package struct HostFolder: Sendable {
         return state
     }
 
+    package func machineDevicesFolder() throws(HostFolderError) -> String {
+        let devices = try machineFolder() + "/devices"
+        try Self.makeDirectory(devices)
+        return devices
+    }
+
     /// This machine's folder of what its sessions are given, `machines/<machineKey>/sessions/`, which holds a
     /// folder per session, such as for the files a client pastes; created here.
     ///

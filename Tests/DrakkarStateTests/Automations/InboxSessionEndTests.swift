@@ -222,7 +222,8 @@ struct InboxSessionEndTests {
                 placement: AgentPlacement(agentID: pane.agentID, workspace: nil),
                 endsWhenIdle: true
             )
-            guard case .session(let id) = try await server.client.call(.agentStart, params) else { return }
+            let callsAfterTheFailedLaunch = harness.store.serverAgents.placements(of: pane)
+            guard case .session(let id) = try await callsAfterTheFailedLaunch.start(params) else { return }
             pane.serverSession = ServerSession(id: id, client: server.client)
             pane.command = PaneCommand(command: "attach", directory: URL(filePath: "/"))
             for hook in [#""UserPromptSubmit","prompt":"go on""#, #""Stop","last_assistant_message":"Done.""#] {
@@ -235,6 +236,8 @@ struct InboxSessionEndTests {
 
         @MainActor
         func passItsTime() async {
+            // The host counts the time from the moment it takes the window for gone.
+            #expect(await eventually { await hostHasNoWindow })
             clock.date += InboxSessionEndTests.limit
             #expect(await eventually { server.terminals.closed.withLock { !$0.isEmpty } })
         }
@@ -249,6 +252,16 @@ struct InboxSessionEndTests {
             get async {
                 let agentID = pane.agentID
                 return await hooks.engine.withLock { $0 }?.isolated { $0.idleEnds.views.isInSight(agentID) } == true
+            }
+        }
+
+        @MainActor
+        private var hostHasNoWindow: Bool {
+            get async {
+                let agentID = pane.agentID
+                return await hooks.engine.withLock { $0 }?.isolated {
+                    $0.connectionCount == 0 && !$0.idleEnds.views.isInSight(agentID)
+                } == true
             }
         }
 

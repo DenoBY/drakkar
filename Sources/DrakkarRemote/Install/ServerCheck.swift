@@ -27,12 +27,13 @@ package struct ServerCheck: Sendable, Hashable {
         /// systemd runs the system but stops the user's daemon and sessions at logout: lingering is off, and
         /// turning it on needs `sudo loginctl enable-linger <user>`.
         case noLinger
+        case noRootCertificates
 
         /// Whether the host cannot be installed until it is fixed.
         package var blocksInstall: Bool {
             switch self {
             case .unsupportedSystem, .noHome, .hostFolderUnwritable, .noInstallTools: true
-            case .notEnoughDisk, .noSSH, .noGit, .tooLittleMemory, .noLinger: false
+            case .notEnoughDisk, .noSSH, .noGit, .tooLittleMemory, .noLinger, .noRootCertificates: false
             }
         }
     }
@@ -77,6 +78,7 @@ package struct ServerCheck: Sendable, Hashable {
     package var systemd = false
     /// Whether logind keeps the user's systemd after logout.
     package var linger = false
+    package var rootCertificates: Bool?
     /// Each program of ``tools`` found, with its path.
     package var tools: [String: String] = [:]
     /// The system's settings about user namespaces, as `/proc/sys` holds them.
@@ -103,6 +105,7 @@ package struct ServerCheck: Sendable, Hashable {
         if tools["git"] == nil { problems.append(.noGit) }
         if let memoryBytes, memoryBytes < Self.minimumMemoryBytes { problems.append(.tooLittleMemory) }
         if systemd, !linger { problems.append(.noLinger) }
+        if rootCertificates == false { problems.append(.noRootCertificates) }
         return problems
     }
 
@@ -158,6 +161,7 @@ package struct ServerCheck: Sendable, Hashable {
         echo "memory=$(awk '/^MemTotal:/ {print $2}' /proc/meminfo 2>/dev/null)"
         [ -d /run/systemd/system ] && echo systemd=1
         [ -e "/var/lib/systemd/linger/$(id -un)" ] && echo linger=1
+        c=0; for f in "$\(RootCertificateFiles.variable)" \(RootCertificateFiles.known.joined(separator: " ")); do [ -f "$f" ] && [ -s "$f" ] && [ -r "$f" ] && c=1; done; echo "certificates=$c"
         for t in \(tools.joined(separator: " ")); do p=$(command -v "$t" 2>/dev/null) && echo "tool=$t:$p"; done
         for s in \(SandboxCheck.Settings.files.joined(separator: " ")); do v=$(cat "/proc/sys/$s" 2>/dev/null) && echo "sysctl=$s:$v"; done
         if command -v bwrap >/dev/null 2>&1; then if bwrap \(SandboxCheck.probeArguments.joined(separator: " ")) >/dev/null 2>&1 </dev/null; then echo bwrap-runs=1; else echo bwrap-runs=0; fi; fi
@@ -213,6 +217,7 @@ package struct ServerCheck: Sendable, Hashable {
         case "writable": hostFolderWritable = value == "1"
         case "systemd": systemd = value == "1"
         case "linger": linger = value == "1"
+        case "certificates": rootCertificates = value == "1"
         case "tool":
             guard let colon = value.firstIndex(of: ":") else { return }
             tools[String(value[..<colon])] = String(value[value.index(after: colon)...])

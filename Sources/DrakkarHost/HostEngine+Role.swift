@@ -183,6 +183,18 @@ extension HostEngine {
             if case .userMac(let parts) = machine { parts.flowFold } else { { $0.lowercased() } }
         }
 
+        var devices: DeviceParts? {
+            switch machine {
+            case .userMac(let parts): parts.devices
+            case .server(let parts): parts.devices.part
+            case .scheduler: nil
+            }
+        }
+
+        var refusesDevices: Bool {
+            if case .server(let parts) = machine, case .folderRefused = parts.devices { true } else { false }
+        }
+
         var configuration: FrameConnection.Configuration {
             if case .server(let parts) = machine { parts.configuration } else { FrameConnection.Configuration() }
         }
@@ -216,6 +228,7 @@ extension HostEngine {
         /// What a server's agents' connection tools reach in place of the book over its copy of the Mac's connections,
         /// such as a test's connections in memory; `nil` for that book.
         package var connectionsCopy: (any ConnectionsBook)?
+        package var devices: DeviceLinkSeams
 
         package init(
             awakeReleaseDelay: Duration = HostEngine.awakeReleaseDelay,
@@ -225,7 +238,8 @@ extension HostEngine {
             listInventory: (any WorktreeInventory)? = nil,
             deleteParts: DeleteParts = DeleteParts(),
             settingsFiles: (any WorkspaceSettingsReading)? = nil,
-            connectionsCopy: (any ConnectionsBook)? = nil
+            connectionsCopy: (any ConnectionsBook)? = nil,
+            devices: DeviceLinkSeams = DeviceLinkSeams()
         ) {
             self.awakeReleaseDelay = awakeReleaseDelay
             self.turnTimings = turnTimings
@@ -235,6 +249,7 @@ extension HostEngine {
             self.deleteParts = deleteParts
             self.settingsFiles = settingsFiles
             self.connectionsCopy = connectionsCopy
+            self.devices = devices
         }
     }
 

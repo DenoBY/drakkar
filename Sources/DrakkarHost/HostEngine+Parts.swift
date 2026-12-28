@@ -130,6 +130,7 @@ extension HostEngine {
         let workTold: AsyncStream<ToldWork>.Continuation
         let workSource: WorkspaceWorkSource
         let engineLink: EngineLink
+        let ownDevicePairs: OwnDevicePairs
         let runLog: WorkspaceRunFile
         let mergeStops = MergeStops()
         let backlogFiles: ProjectFileStore<BacklogFile>
@@ -198,6 +199,7 @@ extension HostEngine {
             (toldWork, workTold) = AsyncStream.makeStream(of: ToldWork.self)
             workSource = WorkspaceWorkSource()
             engineLink = EngineLink()
+            ownDevicePairs = OwnDevicePairs(engine: engineLink.narrowed { $0 })
             runLog = WorkspaceRunFile(folder: storage.folder, log: platform.log)
             backlogFiles = ProjectFileStore<BacklogFile>(
                 folder: storage.folder(named: BacklogFile.folderName),
@@ -215,6 +217,7 @@ extension HostEngine {
         let deleter: WorkspaceDeleter
         let placeKeeper: PlaceKeeper
         let projectPlaces: ProjectPlaces
+        let deviceParams: DeviceParams
 
         init(_ given: Given, _ folders: WorkspaceParts, _ machine: SessionParts) {
             let platform = given.platform
@@ -273,7 +276,7 @@ extension HostEngine {
             }
             self.placeKeeper = placeKeeper
             given.background.run { await placeKeeper.sweepLeftDrafts() }
-            projectPlaces = ProjectPlaces(
+            let projectPlaces = ProjectPlaces(
                 layout: { [lists, scopes] in await lists.layout(of: $0) ?? scopes.folderLayout(of: $0) },
                 worktrees: { [git] in (try? await git.worktrees(in: $0))?.map(\.path) ?? [] },
                 groups: { [groups] root in
@@ -282,7 +285,41 @@ extension HostEngine {
                         .flatMap { [$0.folder] + $0.members.map(\.worktree) }
                 }
             )
+            self.projectPlaces = projectPlaces
+            deviceParams = DeviceParams(
+                projects: { [lists, scopes] in
+                    await lists.laidOutProjects + scopes.laidOutFolders + placeKeeper.list().map(\.path)
+                },
+                workspaces: { await projectPlaces.workspaces(of: $0) }
+            )
         }
+    }
+
+    static func pairedDevices(_ given: Given, _ machine: SessionParts) -> PairedDevices {
+        switch given.devices?.pairs {
+        case .own(let own): PairedDevices(registry: deviceRegistry(own, given, machine))
+        case .trusted(let files):
+            PairedDevices(
+                ofServer: ServerDevices(files: files, source: machine.ownDevicePairs, log: given.platform.log)
+            )
+        case .given, nil: PairedDevices()
+        }
+    }
+
+    private static func deviceRegistry(_ own: OwnDevices, _ given: Given, _ machine: SessionParts) -> DeviceRegistry? {
+        guard let parts = given.devices else { return nil }
+        return DeviceRegistry(
+            own,
+            source: machine.ownDevicePairs,
+            folder: given.storage.folder,
+            seams: DeviceRegistry.Seams(
+                network: given.platform.relay,
+                proxy: parts.proxy,
+                links: given.seams.devices,
+                log: given.platform.log,
+                engine: machine.engineLink.narrowed { $0 }
+            )
+        )
     }
 
     /// The services of the engine's calls, by group.
@@ -368,6 +405,7 @@ extension HostEngine {
             services.append(AgentSetupGroup(group: AgentSetupCall.group, setups: setups))
         }
         if let gitAccess = given.gitAccess { services.append(GitAccessService(access: gitAccess)) }
+        if given.refusesDevices { services.append(RefusedDevicesService()) }
         services += EngineConnections.services(
             for: given.role,
             replica: given.replica,
@@ -459,6 +497,31 @@ extension HostEngine {
             await self?.isolated { $0.work.status(ofProject: project) } ?? []
         }
         machine.engineLink.follow { [weak self] in self }
+        followDevices(given, machine)
+    }
+
+    private nonisolated func followDevices(_ given: Given, _ machine: SessionParts) {
+        guard let parts = given.devices else { return }
+        let source: any DevicePairSource =
+            switch parts.pairs {
+            case .own, .trusted: machine.ownDevicePairs
+            case .given(let source): source
+            }
+        let links = DeviceLinks(
+            source: source,
+            proxy: parts.proxy,
+            network: given.platform.relay,
+            seams: given.seams.devices,
+            background: background,
+            log: log,
+            engine: machine.engineLink.narrowed { $0 }
+        )
+        background.follow { await links.follow() }
+        switch parts.pairs {
+        case .own: DeviceRegistry.follow(for: self)
+        case .trusted(let files): ServerDevices.follow(files, for: self, watcher: given.platform.watcher)
+        case .given: break
+        }
     }
 
     /// Tells the subscribers of `workspaces` that a workspace of a project came, changed or went.

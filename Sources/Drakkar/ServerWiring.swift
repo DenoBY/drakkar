@@ -123,7 +123,8 @@ struct ServerWiring {
             kit: kit,
             notices: store.appNotices.hostNotices,
             agentProxy: store.agentProxy,
-            connectionsSync: store.connectionsSync
+            connectionsSync: store.connectionsSync,
+            serverDevices: store.serverDevices
         )
         let thisMacHost = store.machines.thisMac.client
         Task { [weak machines] in

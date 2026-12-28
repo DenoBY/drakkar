@@ -208,17 +208,21 @@ struct MachineMappingTests {
         alpine.user = "dev"
         alpine.systemd = true
         alpine.memoryBytes = 2 << 30
+        alpine.rootCertificates = false
         for tool in ["ssh", "git", "bash", "curl", "rg", "bwrap"] { alpine.tools[tool] = nil }
         let requirements = ServerRequirements(alpine, agents: [.claude])
         let lines = requirements.lines
-        #expect(lines.map(\.kind) == [.system, .disk, .memory, .tools, .ssh, .git, .linger, .sandbox])
-        #expect(lines.map(\.verdict) == [.met, .met, .warning, .warning, .warning, .warning, .warning, .warning])
+        #expect(lines.map(\.kind) == [.system, .disk, .memory, .tools, .ssh, .git, .certificates, .linger, .sandbox])
+        #expect(
+            lines.map(\.verdict) == [.met, .met, .warning, .warning, .warning, .warning, .warning, .warning, .warning]
+        )
         #expect(lines[0].title == "Linux x86_64" && lines[0].detail == "Alpine Linux v3.20")
         #expect(lines[2].title == "Memory: 2 GB — Claude Code needs 4 GB")
         #expect(
             lines.map(\.command) == [
                 nil, nil, nil, "sudo apk add bash curl ripgrep libgcc libstdc++", "sudo apk add openssh-client",
-                "sudo apk add git", "sudo loginctl enable-linger dev", "sudo apk add bubblewrap",
+                "sudo apk add git", "sudo apk add ca-certificates", "sudo loginctl enable-linger dev",
+                "sudo apk add bubblewrap",
             ]
         )
         #expect(requirements.subtitle(address: "dev@box") == "dev@box · Alpine Linux v3.20 · x86_64")

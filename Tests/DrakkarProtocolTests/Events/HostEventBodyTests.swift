@@ -383,7 +383,52 @@ struct HostEventBodyTests {
             json:
                 #"{"at":1700000000123,"hostId":"h1","key":"k","kind":"connection.delete.ended","payload":{"undone":true},"runId":"11111111-1111-1111-1111-111111111111","seq":7,"topic":"connectionBook"}"#
         ),
+        Sample(
+            name: "devices",
+            topic: .devices,
+            body: .devices(Self.devices),
+            json:
+                #"{"at":1700000000123,"hostId":"h1","key":"k","kind":"state","payload":{"devices":[{"addedAt":1,"id":"a","isConnected":true,"kind":"iPhone","lastSeen":2,"name":"iPhone 17"}],"leaving":[{"id":"b","isRelayTold":false,"kind":"iPad","name":"Old","removedAt":3,"untoldServers":["dev-1"]}],"pairing":{"asking":{"code":"0042","expires":4,"kind":"iPhone","model":"iPhone 17","request":"11111111-1111-1111-1111-111111111111"}},"trouble":{"keysRefused":{"reason":"No."}}},"runId":"11111111-1111-1111-1111-111111111111","seq":7,"topic":"devices"}"#
+        ),
+        Sample(
+            name: "servers",
+            topic: .servers,
+            body: .servers([ServerOfMac(name: "dev-1", link: "ab", relay: "cd")]),
+            json:
+                #"{"at":1700000000123,"hostId":"h1","key":"k","kind":"state","payload":[{"link":"ab","name":"dev-1","relay":"cd"}],"runId":"11111111-1111-1111-1111-111111111111","seq":7,"topic":"servers"}"#
+        ),
     ]
+
+    static let devices = DevicesState(
+        devices: [
+            PairedDevice(
+                id: "a",
+                name: "iPhone 17",
+                kind: .iPhone,
+                addedAt: Timestamp(rawValue: 1),
+                isConnected: true,
+                lastSeen: Timestamp(rawValue: 2)
+            )
+        ],
+        leaving: [
+            LeavingDevice(
+                id: "b",
+                name: "Old",
+                kind: .iPad,
+                removedAt: Timestamp(rawValue: 3),
+                isRelayTold: false,
+                untoldServers: ["dev-1"]
+            )
+        ],
+        pairing: .asking(
+            request: Self.first,
+            code: "0042",
+            kind: .iPhone,
+            model: "iPhone 17",
+            expires: Timestamp(rawValue: 4)
+        ),
+        trouble: .keysRefused(reason: "No.")
+    )
 
     static func event(_ body: HostEventBody) throws -> HostEvent {
         try HostEvent(hostId: HostID(rawValue: "h1"), seq: 7, key: "k", body: body, at: at, runId: first)

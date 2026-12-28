@@ -179,6 +179,8 @@ actor FakeSession: ServerSession {
     private(set) var closed = 0
     /// How a command that is not the check ends.
     var commandStatus: Int32 = 0
+    private var commandOutput = ""
+    private var forgetGate = Latch(isOpen: true)
     /// What ssh asks on each connect of the link, as a server with a password would.
     let connectAsks: [AskpassPrompt]
     /// How ssh reaches the server.
@@ -206,6 +208,14 @@ actor FakeSession: ServerSession {
         commandStatus = status
     }
 
+    func print(_ output: String) {
+        commandOutput = output
+    }
+
+    func holdForget(until latch: Latch) {
+        forgetGate = latch
+    }
+
     func ensureSignedIn() async throws(SSHFailure) {
         guard !signIns.isEmpty else { return }
         let signIn = signIns.removeFirst()
@@ -219,12 +229,13 @@ actor FakeSession: ServerSession {
 
     func run(_ command: RemoteCommand, input: [UInt8], limit: Duration?) async throws(SSHFailure) -> RemoteRun {
         runs.append((command, input))
+        if command.line.contains("'--forget'") { await forgetGate.wait() }
         if command.line.contains(ServerCheck.marker) {
             return RemoteRun(status: 0, output: FakeShell.printed(check), errors: "")
         }
         return RemoteRun(
             status: commandStatus,
-            output: "",
+            output: commandOutput,
             errors: commandStatus == 0 ? "" : "sudo: 1 incorrect password"
         )
     }
