@@ -130,9 +130,10 @@ struct DeviceCallsTests {
         for call in [AgentSetupCall.authStatus] { changes[call.method] = call.changesState }
         for call in [WorkspaceCall.list(project: URL(filePath: "/"))] { changes[call.method] = call.changesState }
         for call in [PlaceCall.list] { changes[call.method] = call.changesState }
-        for call in [InboxCall.list, .get(id: id), .delete(id: id), .restore(id: id, trashed: "")] {
-            changes[call.method] = call.changesState
-        }
+        for call in [
+            InboxCall.list, .get(id: id), .delete(id: id), .restore(id: id, trashed: ""),
+            .archive(id: id, isArchived: true), .markSeen(id: id),
+        ] { changes[call.method] = call.changesState }
         for call in [NoticesCall.list(after: nil), .dismiss(ids: [])] { changes[call.method] = call.changesState }
         for call in [PowerCall.status] { changes[call.method] = call.changesState }
         for call in [
@@ -429,6 +430,35 @@ struct DeviceParamsTests {
         await #expect(throws: HostError.unauthorized) {
             try await device.send(InboxCall.restore(id: id, trashed: "/trash/link/../item.json"))
         }
+    }
+
+    @Test func deviceArchivesAnItemMarksItSeenAndPutsItBack() async throws {
+        let automations = AutomationRunnerParts.idle()
+        let host = InProcessHost(automations: automations)
+        let device = try await host.client(as: .oneDevice)
+        let inbox = InboxFolder(places: automations.places)
+        let item = InboxItem(
+            id: UUID(),
+            automationID: UUID(),
+            automationName: "Night logs",
+            createdAt: Date(timeIntervalSince1970: 0),
+            title: "Restart the service?",
+            kind: .question(options: [InboxOption(label: "Yes", outcome: "It restarts.")], answer: nil)
+        )
+        try inbox.write(item)
+        try await device.send(InboxCall.markSeen(id: item.id))
+        #expect(inbox.item(item.id)?.isSeen == true && inbox.item(item.id)?.archivedAt == nil)
+        try await device.send(InboxCall.archive(id: item.id, isArchived: true))
+        let archivedAt = try #require(inbox.item(item.id)?.archivedAt)
+        try await device.send(InboxCall.archive(id: item.id, isArchived: true))
+        #expect(inbox.item(item.id)?.archivedAt == archivedAt)
+        #expect(inbox.item(item.id)?.kind == item.kind)
+        try await device.send(InboxCall.archive(id: item.id, isArchived: false))
+        #expect(inbox.item(item.id)?.archivedAt == nil)
+        await #expect(throws: HostError.notFound) {
+            try await device.send(InboxCall.archive(id: UUID(), isArchived: true))
+        }
+        await #expect(throws: HostError.notFound) { try await device.send(InboxCall.markSeen(id: UUID())) }
     }
 }
 

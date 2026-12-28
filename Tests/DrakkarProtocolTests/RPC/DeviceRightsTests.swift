@@ -15,7 +15,7 @@ struct DeviceRightsTests {
                 "backlog.change", "backlog.load",
                 "events.subscribe", "events.unsubscribe",
                 "host.initialize",
-                "inbox.delete", "inbox.get", "inbox.list", "inbox.restore",
+                "inbox.archive", "inbox.delete", "inbox.get", "inbox.list", "inbox.markSeen", "inbox.restore",
                 "notices.dismiss", "notices.list",
                 "places.list",
                 "power.status",

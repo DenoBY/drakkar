@@ -196,6 +196,10 @@ package enum InboxCall: Codable, Hashable, Sendable {
     case delete(id: UUID)
     /// Puts a deleted item back from where `delete` left it; the host takes back only a path it gave.
     case restore(id: UUID, trashed: String)
+    /// Moves an item to Archive or back to the Inbox: `Empty`; `busy(agentRunning)` while the agent of its session
+    /// works or waits for the user, which the window would ask about first.
+    case archive(id: UUID, isArchived: Bool)
+    case markSeen(id: UUID)
 
     /// The method's name.
     package var method: String {
@@ -206,6 +210,8 @@ package enum InboxCall: Codable, Hashable, Sendable {
         case .replace: "inbox.replace"
         case .delete: "inbox.delete"
         case .restore: "inbox.restore"
+        case .archive: "inbox.archive"
+        case .markSeen: "inbox.markSeen"
         }
     }
 
@@ -213,7 +219,7 @@ package enum InboxCall: Codable, Hashable, Sendable {
     package var changesState: Bool {
         switch self {
         case .list, .get: false
-        case .add, .replace, .delete, .restore: true
+        case .add, .replace, .delete, .restore, .archive, .markSeen: true
         }
     }
 
@@ -221,7 +227,7 @@ package enum InboxCall: Codable, Hashable, Sendable {
     package var streamsAnswer: Bool {
         switch self {
         case .list, .get, .replace: true
-        case .add, .delete, .restore: false
+        case .add, .delete, .restore, .archive, .markSeen: false
         }
     }
 }
