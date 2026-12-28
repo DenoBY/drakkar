@@ -385,6 +385,7 @@ extension HostEngine {
                 runLog: machine.runLog,
                 inventory: folders.inventory,
                 lists: folders.lists,
+                preferences: folders.preferences,
                 scopes: folders.scopes,
                 processes: serving.processes,
                 work: machine.workSource,

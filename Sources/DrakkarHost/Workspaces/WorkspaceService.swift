@@ -22,6 +22,7 @@ struct WorkspaceService: CallService {
     let inventory: DiskWorktreeInventory
     /// The projects' lists of workspaces, which the host follows once listed.
     let lists: WorkspaceLists
+    let preferences: PreferencesStore
     /// The agents' edit scopes, which know the folders without git laid out and the workspaces being created.
     let scopes: EditScopes
     /// What keeps worktrees busy and what agents left running there.
@@ -176,12 +177,26 @@ struct WorkspaceService: CallService {
         switch request {
         case .list(let project):
             let inventory = try await listed(project, origin: call.origin)
-            return .streamed(WorkspaceList(inventory: inventory, work: await work.status(of: project)))
+            return .streamed(
+                WorkspaceList(
+                    inventory: inventory,
+                    work: await work.status(of: project),
+                    renamed: await renamed(in: inventory, of: project)
+                )
+            )
         case .unfollow(let project):
             await lists.unfollow(project, origin: call.origin)
             return .value(Empty())
         default:
             throw RPCErrorObject(code: RPCErrorObject.invalidParams, message: "not a call of the lists")
+        }
+    }
+
+    private func renamed(in inventory: Inventory, of project: URL) async -> [RenamedWorkspace] {
+        let names = await preferences.entry(for: project).workspaceNames
+        return inventory.entries.compactMap { entry in
+            let path = entry.worktree.path
+            return names[PathKey.normalized(path)].map { RenamedWorkspace(workspace: path, name: $0) }
         }
     }
 
