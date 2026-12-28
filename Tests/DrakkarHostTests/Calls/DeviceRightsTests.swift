@@ -2,6 +2,7 @@ import DrakkarModel
 import DrakkarProtocol
 import DrakkarTestSupport
 import Foundation
+import Synchronization
 import Testing
 
 @testable import DrakkarHost
@@ -111,6 +112,78 @@ struct DeviceCallsTests {
         #expect(deleted.trashed == nil)
     }
 
+    @Test func outcomesAreKeptOfTheCallsThatChangeSomething() {
+        let id = UUID()
+        let run = AutomationRun(id: id, automationID: id, status: .done, startedAt: .distantPast)
+        var changes: [String: Bool] = [
+            RPCMethod.initialize.name: RPCMethod.initialize.changesState,
+            RPCMethod.eventsSubscribe.name: RPCMethod.eventsSubscribe.changesState,
+            RPCMethod.eventsUnsubscribe.name: RPCMethod.eventsUnsubscribe.changesState,
+            RPCMethod.agentPendingAsk.name: RPCMethod.agentPendingAsk.changesState,
+            RPCMethod.agentAnswerAsk.name: RPCMethod.agentAnswerAsk.changesState,
+            RPCMethod.agentReturnAsk.name: RPCMethod.agentReturnAsk.changesState,
+            RPCMethod.agentHand.name: RPCMethod.agentHand.changesState,
+            RPCMethod.agentModels.name: RPCMethod.agentModels.changesState,
+            // `StoreChanges` sends them so: the calls themselves do not say.
+            "backlog.load": false, "backlog.change": true, "review.notes.load": false, "review.notes.change": true,
+        ]
+        for call in [AgentSetupCall.authStatus] { changes[call.method] = call.changesState }
+        for call in [WorkspaceCall.list(project: URL(filePath: "/"))] { changes[call.method] = call.changesState }
+        for call in [PlaceCall.list] { changes[call.method] = call.changesState }
+        for call in [InboxCall.list, .get(id: id), .delete(id: id), .restore(id: id, trashed: "")] {
+            changes[call.method] = call.changesState
+        }
+        for call in [NoticesCall.list(after: nil), .dismiss(ids: [])] { changes[call.method] = call.changesState }
+        for call in [PowerCall.status] { changes[call.method] = call.changesState }
+        for call in [
+            AutomationCall.list, .read(slug: "", path: ""), .runs(id: id), .running, .find(run: id), .output(run: run),
+            .result(run: run), .follow(run: run, id: id), .stopFollowing(id: id), .request(.stopAll),
+        ] { changes[call.method] = call.changesState }
+        #expect(Set(changes.keys) == DeviceRights.calls)
+        #expect(Set(changes.filter { $0.value }.keys) == DeviceRights.changes)
+    }
+
+    @Test func readOfADeviceIsAnsweredAnewWhateverItsKey() async throws {
+        let host = InProcessHost()
+        let project = try await host.knownProject()
+        let device = try await host.client(as: .oneDevice)
+        let key = UUID()
+        func titles() async throws -> [String] {
+            let call = BacklogCall.load(project: project)
+            let method = RPCMethod<BacklogCall, StreamedAnswer>(call.method, changesState: true)
+            let opened = try await device.open(method, call, requestKey: key)
+            return try await StreamedAnswer.read(Backlog.self, from: opened.stream).tasks.map(\.title)
+        }
+        #expect(try await titles().isEmpty)
+        try await host.addTask("t", to: project)
+        #expect(try await titles() == ["t"])
+    }
+
+    @Test func removedDeviceLeavesNoAnswersBehind() async throws {
+        let host = InProcessHost(automations: .idle())
+        let key = UUID()
+        func ask(_ client: HostClient) async throws -> UUID {
+            let call = AutomationCall.request(.stopAll)
+            let method = RPCMethod<AutomationCall, AutomationRequest>(call.method, changesState: true)
+            return try await client.call(method, call, requestKey: key).id
+        }
+        let first = try await ask(try await host.client(as: .oneDevice))
+        #expect(try await ask(try await host.client(as: .oneDevice)) == first)
+        await host.engine.disconnect(HostEngine.DeviceID(rawValue: "one"))
+        #expect(try await ask(try await host.client(as: .oneDevice)) != first)
+    }
+
+    @Test func secondHandshakeOfADeviceIsRefused() async throws {
+        let host = InProcessHost()
+        let device = try await RawDevice(host)
+        let other = UUID()
+        #expect(try await device.answer(to: RawDevice.hello(2, as: other)).error.data == .unauthorized)
+        #expect(await !host.engine.isConnected("one/\(other.uuidString)"))
+        #expect(await host.engine.isConnected("one/\(device.name.uuidString)"))
+        let power = RPCRequest(id: RequestID(rawValue: 3), method: "power.status", params: PowerCall.status)
+        #expect(try await device.next(after: power).contains(#""id":3"#))
+    }
+
     @Test func connectionOfADeviceIsNotTheOneItNames() {
         let connection = UUID()
         let peers: [HostEngine.Peer] = [
@@ -118,6 +191,128 @@ struct DeviceCallsTests {
         ]
         #expect(Set(peers.map { $0.origin(of: connection) }).count == 3)
         #expect(HostEngine.Peer.socket.origin(of: connection) == connection.uuidString)
+    }
+}
+
+@Suite(.hangGuard)
+struct DeviceWorkTests {
+    private static let running = RPCRequest(
+        id: RequestID(rawValue: 1001),
+        method: "automation.running",
+        params: AutomationCall.running
+    )
+
+    private static func upload(_ number: Int) -> RPCRequest<Empty?> {
+        let id = RequestID(rawValue: Int64(number))
+        var request = RPCRequest<Empty?>(id: id, method: "automation.running", params: nil)
+        request.paramsUpload = UInt32(number)
+        return request
+    }
+
+    @Test func deviceHasOnlySoMuchUnderWayAndTheConnectionStays() async throws {
+        let host = InProcessHost(automations: .idle())
+        let device = try await RawDevice(host)
+        for number in 0..<DeviceRights.mostWork { try await device.send(Self.upload(100 + number)) }
+        for _ in 0..<2 {
+            #expect(try await device.answer(to: Self.running).error.data == .refused(.tooMuchAtOnce))
+        }
+        let power = RPCRequest(id: RequestID(rawValue: 1000), method: "power.status", params: PowerCall.status)
+        #expect(try await device.next(after: power).contains(#""id":1000"#))
+
+        try await device.upload([UInt8](repeating: 32, count: DeviceRights.largestRequest + 1), on: 100)
+        let refused = try RPCCoding.decode(RPCFailure.self, from: try await device.message())
+        #expect(refused.error.data == .refused(.tooLarge))
+        #expect(try await device.next(after: Self.running).contains("result"))
+        try await device.upload(try RPCCoding.encode(Self.running), on: 101)
+        #expect(try await device.text().contains("result"))
+        for _ in 0..<2 * DeviceRights.mostWork {
+            #expect(try await device.next(after: Self.running).contains("result"))
+        }
+
+        let window = try await RawDevice(host, as: .window)
+        for number in 0...DeviceRights.mostWork { try await window.send(Self.upload(100 + number)) }
+        #expect(try await window.next(after: Self.running).contains("result"))
+    }
+
+    @Test func answersTheDeviceDoesNotTakeCount() async throws {
+        let host = InProcessHost()
+        let project = try await host.knownProject()
+        try await host.addTask("t", body: String(repeating: "b", count: 40_000), to: project)
+        var configuration = FrameConnection.Configuration.inMemory
+        // Else what nobody opened counts as taken after a while.
+        configuration.orphanTimeout = .seconds(3600)
+        let device = try await RawDevice(host, configuration: configuration)
+        func load(_ number: Int) async throws -> UInt32? {
+            let request = RPCRequest(
+                id: RequestID(rawValue: Int64(number)),
+                method: "backlog.load",
+                params: BacklogCall.load(project: project)
+            )
+            let answer = try await device.message(after: request)
+            return (try? RPCCoding.decode(RPCSuccess<StreamedAnswer>.self, from: answer))?.result.streamId
+        }
+        let extra = 20
+        var streams: [UInt32] = []
+        for number in 0..<DeviceRights.mostWork + extra {
+            if let stream = try await load(10 + number) { streams.append(stream) }
+        }
+        #expect((DeviceRights.mostWork...DeviceRights.mostWork + 2).contains(streams.count))
+        for stream in streams { await device.discard(stream) }
+        #expect(await eventually { try await load(5000) != nil })
+    }
+
+    @Test(arguments: [true, false])
+    func callBegunBeforeItsDeviceWentIsNotRun(hasKey: Bool) async throws {
+        let git = HeldGit()
+        let host = InProcessHost(
+            platform: RecordingPlatform(processes: git),
+            liveSessions: { AsyncStream { _ in } }
+        )
+        let project = try await host.knownProject()
+        func note(_ text: String) -> ReviewNotesCall {
+            let note = LineNote(note: ReviewNote(path: "a", line: 1, code: "c", text: text), onRemovedLine: false)
+            return .change(
+                project: project,
+                changes: ReviewNotesChanges(from: [:], to: [project: CopyReviewNotes(notes: [note])])
+            )
+        }
+        let device = try await RawDevice(host)
+        let late = note("late")
+        try await device.send(
+            RPCRequest(
+                id: RequestID(rawValue: 2),
+                method: late.method,
+                params: late,
+                requestKey: hasKey ? UUID() : nil
+            )
+        )
+        #expect(await eventually { git.askCount > 0 })
+        await host.engine.disconnect(HostEngine.DeviceID(rawValue: "one"))
+        git.gate.open()
+
+        let other = try await host.client(as: .otherDevice)
+        try await other.send(note("in time"))
+        let kept = await HostReviewNotesStore(client: other).load(project: project)
+        #expect(kept?.values.flatMap(\.notes).map(\.note.text) == ["in time"])
+    }
+}
+
+private final class HeldGit: ProcessRunner {
+    let gate = Latch()
+    private let asks = Atomic(0)
+
+    var askCount: Int { asks.load(ordering: .relaxed) }
+
+    func run(_ request: ProcessRequest) async throws -> ProcessResult {
+        if request.arguments.contains("worktree") {
+            asks.add(1, ordering: .relaxed)
+            await gate.wait()
+        }
+        return try await TestProcesses().run(request)
+    }
+
+    func stream(_ request: ProcessRequest) -> AsyncThrowingStream<ProcessEvent, any Error> {
+        TestProcesses().stream(request)
     }
 }
 
@@ -381,6 +576,16 @@ extension InProcessHost {
         )
     }
 
+    fileprivate func addTask(_ title: String, body: String = "", to project: String) async throws {
+        let task = BacklogTask(number: 1, title: title, body: body, createdAt: Date(timeIntervalSince1970: 0))
+        let call = BacklogCall.change(
+            project: project,
+            changes: BacklogChanges(tasks: [.added(task, after: nil)], nextNumber: 2)
+        )
+        let window = try await client(as: .window)
+        let _: BacklogChangeAnswer = try await window.call(RPCMethod(call.method, changesState: true), call)
+    }
+
     fileprivate func knownProject() async throws -> String {
         let project = "/nowhere/\(UUID().uuidString)"
         await know(URL(filePath: project, directoryHint: .isDirectory))
@@ -389,35 +594,66 @@ extension InProcessHost {
 }
 
 private actor RawDevice {
+    let name = UUID()
     private let connection: FrameConnection
     private var messages: AsyncStream<[UInt8]>.AsyncIterator
 
-    init(_ host: InProcessHost, introduced: Bool = true) async throws {
-        let transport = await host.engine.connectInMemory(as: .oneDevice)
-        connection = FrameConnection(transport: transport, role: .client)
+    init(
+        _ host: InProcessHost,
+        as peer: HostEngine.Peer = .oneDevice,
+        introduced: Bool = true,
+        configuration: FrameConnection.Configuration = FrameConnection.Configuration()
+    ) async throws {
+        let transport = await host.engine.connectInMemory(as: peer)
+        connection = FrameConnection(transport: transport, role: .client, configuration: configuration)
         messages = connection.rpcMessages.makeAsyncIterator()
         await connection.start()
         guard introduced else { return }
+        _ = try await next(after: Self.hello(1, as: name))
+    }
+
+    static func hello(_ id: Int64, as connection: UUID) -> RPCRequest<InitializeParams> {
         let params = InitializeParams(
             protocolVersion: ProtocolVersion.current,
             build: "device",
             client: ClientInfo(kind: .ios, id: "device", name: "Device"),
             capabilities: [],
-            connection: UUID()
+            connection: connection
         )
-        _ = try await next(after: RPCRequest(id: RequestID(rawValue: 1), method: "host.initialize", params: params))
+        return RPCRequest(id: RequestID(rawValue: id), method: "host.initialize", params: params)
     }
 
     func next(after request: RPCRequest<some Codable & Sendable>) async throws -> String {
-        try #require(String(bytes: try await message(after: request), encoding: .utf8))
+        try send(request)
+        return try await text()
     }
 
     func answer(to request: RPCRequest<some Codable & Sendable>) async throws -> RPCFailure {
         try RPCCoding.decode(RPCFailure.self, from: try await message(after: request))
     }
 
-    private func message(after request: RPCRequest<some Codable & Sendable>) async throws -> [UInt8] {
+    func message(after request: RPCRequest<some Codable & Sendable>) async throws -> [UInt8] {
+        try send(request)
+        return try await message()
+    }
+
+    func send(_ request: RPCRequest<some Codable & Sendable>) throws {
         try connection.sendRPC(try RPCCoding.encode(request))
+    }
+
+    func upload(_ bytes: [UInt8], on stream: UInt32) async throws {
+        for chunk in StreamedAnswer.chunks(of: bytes, on: stream) { try await connection.write(chunk) }
+    }
+
+    func discard(_ stream: UInt32) async {
+        await connection.discard(stream)
+    }
+
+    func text() async throws -> String {
+        try #require(String(bytes: try await message(), encoding: .utf8))
+    }
+
+    func message() async throws -> [UInt8] {
         var messages = messages
         let message = await messages.next(isolation: self)
         self.messages = messages

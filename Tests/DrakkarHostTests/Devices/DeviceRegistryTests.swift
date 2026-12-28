@@ -115,9 +115,10 @@ struct DeviceRegistryTests {
         let (one, two) = (try DeviceServer.new("one"), try DeviceServer.new("two"))
         let bad: [[DeviceServer]] = [
             [one, one], [one, DeviceServer(id: "x", name: "x", link: two.link, relay: one.relay)],
+            [one, DeviceServer(id: "x", name: "x", link: one.link, relay: two.relay)],
             [DeviceServer(id: "x", name: "x", link: "", relay: one.relay)],
             [DeviceServer(id: "x", name: "x", link: one.link, relay: one.relay.uppercased() + "0")],
-            try (0..<32).map { try DeviceServer.new("\($0)") },
+            try (0...DeviceLimits.servers).map { try DeviceServer.new("\($0)") },
         ]
         for servers in bad {
             await #expect(throws: HostError.refused(.serversNotTaken)) { try await mac.call(.setServers(servers)) }
@@ -225,7 +226,7 @@ struct DeviceRegistryTests {
         #expect(await eventually { try kept() != nil })
         let first = try #require(try kept())
         mac.clock.advance(by: .seconds(61))
-        try await Task.sleep(for: .milliseconds(5))
+        mac.dates.move(by: 61)
         let (_, _) = try await mac.client(of: paired)
         #expect(await eventually { try #require(try kept()) > first })
     }

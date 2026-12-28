@@ -73,7 +73,7 @@ package struct ChannelTable: Sendable {
         events.append(.ended(number, reason))
         switch reason {
         case .closedThere, .peerOffline, .connectionEnded, .notAnswered: break
-        case .closedHere, .replaced, .broken, .expired:
+        case .closedHere, .replaced, .broken, .expired, .overloaded:
             reply(Envelope(.noChannel, machine: channel.machine, channel: number))
         }
     }

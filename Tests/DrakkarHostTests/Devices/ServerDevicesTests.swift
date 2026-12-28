@@ -52,41 +52,42 @@ struct ServerDevicesTests {
         await #expect(throws: HostError.unauthorized) { try await HostServerDevices(client: device).challenge() }
     }
 
-    @Test func listTheServerCannotHoldIsNotTaken() async throws {
+    @Test func deviceTheServerCannotHoldKeepsNoOtherOutOfTheList() async throws {
         let (mac, _, server) = try await pair()
         let (known, window) = try await server.given(by: mac)
         let trust: DeviceTrust = try await mac.window.devices(.trust(server: known.id))
-        let kept = try server.devices()
         let good = try #require(trust.devices.first)
+        func number(_ value: Int) -> String { String(repeating: "0", count: 60) + String(format: "%04x", value) }
         func device(_ id: String? = nil, link: String? = nil, relay: String? = nil, push: String? = nil)
             throws -> DeviceTrust.Device
         {
-            let phone = try #require(SigningPublicKey(hex: relay ?? good.relay))
+            let phone = try #require(SigningPublicKey(hex: relay ?? number(1)))
             let keys = PairKeys(phone: phone, mac: try .init(hexOf: trust.relay), owner: try .init(hexOf: trust.owner))
             return DeviceTrust.Device(
                 id: id ?? keys.room(cryptography).hex,
                 name: "Other",
-                link: link ?? good.link,
+                link: link ?? number(2),
                 relay: phone.hex,
-                push: push ?? good.push
+                push: push ?? number(3)
             )
         }
-        func number(_ value: Int) -> String { String(repeating: "0", count: 60) + String(format: "%04x", value) }
-        let bad: [[DeviceTrust.Device]] = [
-            [try device(String(repeating: "00", count: 16))], [try device("")],
-            [try device(link: "")], [try device(push: "00")],
-            [try device(relay: trust.owner)], [try device(relay: trust.relay)], [try device(relay: known.relay)],
-            [try device(link: known.link)], [try device(link: good.push)],
-            [good, good], [good, try device(relay: number(1))],
-            try (0...ServerDevices.limitOfOneMac).map { try device(link: number($0), relay: number(1000 + $0)) },
-        ]
-        for devices in bad {
-            await #expect(throws: HostError.refused(.devicesNotTaken)) {
-                try await HostServerDevices(client: window).sync(
-                    DeviceTrust(relay: trust.relay, owner: trust.owner, devices: devices)
-                )
-            }
+        func sync(_ devices: [DeviceTrust.Device]) async throws -> [String] {
+            try await HostServerDevices(client: window).sync(
+                DeviceTrust(relay: trust.relay, owner: trust.owner, devices: devices)
+            ).devices
         }
+        let bad: [DeviceTrust.Device] = [
+            try device(String(repeating: "00", count: 16)), try device(""), try device(link: ""),
+            try device(push: "00"), try device(push: number(2)), try device(relay: trust.owner),
+            try device(relay: trust.relay), try device(relay: known.relay), try device(link: known.link),
+            try device(link: good.link), good,
+        ]
+        for device in bad { #expect(try await sync([good, device]) == [good.id]) }
+        let many = try (0..<DeviceLimits.devices).map { try device(link: number(100 + $0), relay: number(1000 + $0)) }
+        #expect(try await sync([good] + many) == [good.id] + many.dropLast().map(\.id))
+        #expect(try await sync([good] + bad) == [good.id])
+        let kept = try server.devices()
+        #expect(kept == [good.id])
         for relay in ["", known.relay] {
             await #expect(throws: HostError.refused(.devicesNotTaken)) {
                 try await HostServerDevices(client: window).sync(
@@ -95,6 +96,27 @@ struct ServerDevicesTests {
             }
         }
         #expect(try server.devices() == kept)
+        #expect(try await sync([try device(link: "")]).isEmpty)
+        #expect(try server.devices().isEmpty)
+    }
+
+    @Test func serverWhoseDiskRefusesTheFolderSaysSo() async throws {
+        let engine = HostEngine.serverForTests(
+            identity: HostEngine.Identity(hostId: HostID(rawValue: "server"), build: "test-build"),
+            platform: InProcessHost.systemPlatform,
+            storage: .inMemory,
+            adapters: HostAgentAdapters(
+                [ClaudeHostAdapter(folders: InProcessHost.noClaude)],
+                registry: AgentRegistry([])
+            ),
+            refusesFolders: true
+        )
+        let client = DeviceStand.client()
+        try await client.connect(over: await engine.connectInMemory(as: .socket))
+        await #expect(throws: HostError.refused(.noDevicesFolder)) {
+            try await HostServerDevices(client: client).challenge()
+        }
+        await engine.stop()
     }
 
     @Test func deviceFindsTheServerInTheListOfItsMacAndTheMacIsNotNeeded() async throws {

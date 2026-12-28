@@ -350,6 +350,45 @@ struct ChannelHandshakeTests {
     }
 
     @Test
+    func floodOfHandshakesCostsLittleAndLeavesTheOpenChannel() throws {
+        let counting = TestCryptography()
+        var ends = try PairOfEnds()
+        ends.machine = MachineSide(
+            room: room,
+            identity: ends.machineIdentity,
+            phone: ends.phoneIdentity.publicKeys,
+            cryptography: counting
+        )
+        let open = try ends.openChannel()
+        func cost(ofHellos numbers: Range<Int>) -> (agreements: Int, answers: Int) {
+            let before = counting.agreementCount
+            for index in numbers {
+                let number = ChannelNumber(leading: withUnsafeBytes(of: index) { Array($0) })
+                let body = Array(repeating: UInt8(7), count: 48)
+                let hello = Envelope(.handshake, machine: ends.machineID, channel: number, body: body)
+                ends.machine.receive(hello, at: ends.now)
+            }
+            var answers = 0
+            while ends.machine.table.next(at: ends.now) != nil { answers += 1 }
+            return (counting.agreementCount - before, answers)
+        }
+        ends.now += .seconds(60)
+        let flood = cost(ofHellos: 0..<1000)
+        ends.now += .seconds(1)
+        let one = cost(ofHellos: 1000..<1001)
+        #expect(one.agreements > 0 && one.answers == 1)
+        #expect(flood.agreements == HandshakeAllowance.atOnce * one.agreements)
+        #expect(flood.answers == HandshakeAllowance.atOnce)
+
+        _ = ends.phone.table.offer([1], to: open)
+        ends.settle()
+        #expect(ends.machine.table.takeEvents() == [.received(open, [1])])
+        ends.now += .seconds(1)
+        let next = try ends.openChannel()
+        #expect(ends.machine.table.contains(next))
+    }
+
+    @Test
     func floodOfUnknownChannelsFillsNoMemory() throws {
         var ends = try PairOfEnds()
         for index in 0..<1000 {

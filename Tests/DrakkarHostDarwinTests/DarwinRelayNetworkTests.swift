@@ -1,11 +1,11 @@
 import DrakkarLink
-import DrakkarLinkDarwin
 import DrakkarModel
 import DrakkarTestSupport
 import Foundation
 import Testing
 
 @testable import DrakkarHostDarwin
+@testable import DrakkarLinkDarwin
 
 /// Over plain `ws`: a certificate of the test's own would have to be trusted by the whole system.
 @Suite(.hangGuard)
@@ -40,12 +40,23 @@ struct DarwinRelayNetworkTests {
     @Test func answerToAnotherRequestIsRefused() async throws { try await check.answerToAnotherRequestIsRefused() }
     @Test func silentServerIsGivenUp() async throws { try await check.silentServerIsGivenUp() }
     @Test func cancelledDialEndsAtOnce() async throws { try await check.cancelledDialEndsAtOnce() }
+    @Test func dialCancelledBeforeItBeganEnds() async throws { try await check.dialCancelledBeforeItBeganEnds() }
+    @Test func messagesNobodyReadsEndTheSocket() async throws { try await check.messagesNobodyReadsEndTheSocket() }
     @Test func nobodyListening() async throws { try await check.nobodyListening() }
     @Test func proxyOpensTheTunnel() async throws { try await check.proxyOpensTheTunnel() }
     // URLSession says only that the connection was lost.
     @Test func proxyThatRefuses() async throws { try await check.proxyThatRefuses(tells: .unreachable) }
     @Test(arguments: [false, true]) func cutNetworkEndsTheSocket(byCheck: Bool) async throws {
         try await check.cutNetworkEndsTheSocket(byCheck: byCheck)
+    }
+
+    @Test func dialThatEndedBeforeItWasAwaitedEnds() async throws {
+        let socket = URLSessionRelaySocket()
+        let session = URLSession(configuration: .ephemeral)
+        defer { session.invalidateAndCancel() }
+        let task = session.webSocketTask(with: try #require(URL(string: "ws://localhost:1")))
+        socket.urlSession(session, task: task, didCompleteWithError: URLError(.timedOut))
+        #expect(await socket.start(task) == .timedOut)
     }
 
     @Test func certificateNobodyVouchesForIsRefused() async throws {

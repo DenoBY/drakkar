@@ -19,24 +19,23 @@ package actor RelayConnection<Side: ChannelSide> {
     private var endWaiters: [CheckedContinuation<RelayEnd, Never>] = []
     private let wakeups: AsyncStream<Void>
     private let wake: AsyncStream<Void>.Continuation
-    private let newsContinuation: AsyncStream<RelayNews>.Continuation
+    private let inbox = Inbox<RelayNews>(mostBytes: InboxLimit.news)
     private nonisolated let arrivals: AsyncStream<LinkTransport>
     private let arrival: AsyncStream<LinkTransport>.Continuation
     package private(set) var end: RelayEnd?
 
-    package nonisolated let news: AsyncStream<RelayNews>
+    package nonisolated var news: AsyncStream<RelayNews> { inbox.elements }
 
     private init(socket: any RelaySocket, core: RelayCore<Side>) {
         self.socket = socket
         self.core = core
         (wakeups, wake) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(1))
-        (news, newsContinuation) = AsyncStream.makeStream()
         (arrivals, arrival) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(1))
     }
 
     deinit {
         wake.finish()
-        newsContinuation.finish()
+        inbox.finish()
         arrival.finish()
         timer?.task.cancel()
         for inlet in inlets.values { inlet.finish(.connectionEnded) }
@@ -93,7 +92,10 @@ package actor RelayConnection<Side: ChannelSide> {
                 return false
             }
             settle()
-            return true
+            return end == nil
+        case .overflowed:
+            finish(.overloaded)
+            return false
         case .closed(let code):
             finish(RelayRefusal(rawValue: code).map(RelayEnd.refused) ?? .lost)
             return false
@@ -113,18 +115,30 @@ package actor RelayConnection<Side: ChannelSide> {
     }
 
     private func settle(at now: Duration? = nil, wakesWriter: Bool = true) {
-        for news in core.takeNews() { newsContinuation.yield(news) }
-        for event in core.side.table.takeEvents() {
-            switch event {
-            case .opened(let number): opened(number)
-            case .received(let number, let bytes): inlets[number]?.received(bytes)
-            case .ended(let number, let reason): channelEnded(number, reason)
-            case .arrived(let envelope): newsContinuation.yield(.arrived(envelope))
-            }
+        for news in core.takeNews() { tell(news) }
+        var events = core.side.table.takeEvents()
+        while !events.isEmpty {
+            for event in events { take(event) }
+            events = core.side.table.takeEvents()
         }
+        guard end == nil else { return }
         resumeSenders()
         if wakesWriter { wake.yield() }
         schedule(at: now ?? elapsed())
+    }
+
+    private func take(_ event: ChannelEvent) {
+        switch event {
+        case .opened(let number): opened(number)
+        case .received(let number, let bytes):
+            if inlets[number]?.received(bytes) == false { core.side.table.end(number, .overloaded) }
+        case .ended(let number, let reason): channelEnded(number, reason)
+        case .arrived(let envelope): tell(.arrived(envelope))
+        }
+    }
+
+    private func tell(_ news: RelayNews) {
+        if !inbox.put(news, byteCount: news.byteCount) { finish(.overloaded) }
     }
 
     private func opened(_ number: ChannelNumber) {
@@ -176,7 +190,7 @@ package actor RelayConnection<Side: ChannelSide> {
         senders = [:]
         for closer in closers { closer.continuation.resume() }
         closers = []
-        newsContinuation.finish()
+        inbox.finish()
         arrival.finish()
         wake.finish()
         for task in tasks { task.cancel() }

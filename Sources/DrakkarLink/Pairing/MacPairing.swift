@@ -43,6 +43,7 @@ package struct MacPairing: Sendable {
     private let cryptography: any LinkCryptography
     private var secret: PreSharedKey?
     private var stage = Stage.waiting
+    private var allowance = HandshakeAllowance()
 
     package static func make(
         for identity: LinkIdentity,
@@ -86,7 +87,7 @@ package struct MacPairing: Sendable {
             return nil
         }
         switch envelope.kind {
-        case .handshake: return greet(envelope)
+        case .handshake: return greet(envelope, at: now)
         case .message: return hear(envelope)
         case .noChannel:
             guard envelope.channel == attempt?.hello.channel else { return nil }
@@ -121,9 +122,11 @@ package struct MacPairing: Sendable {
         }
     }
 
-    private mutating func greet(_ hello: Envelope) -> Event? {
+    private mutating func greet(_ hello: Envelope, at now: ContinuousClock.Instant) -> Event? {
         if let attempt, attempt.hello.body == hello.body { return attempt.answer.map(Event.send) }
-        guard let secret, var next = try? read(hello, with: secret) else { return nil }
+        guard let secret, allowance.take(at: Self.lifetime - (deadline - now)),
+            var next = try? read(hello, with: secret)
+        else { return nil }
         switch stage {
         case .waiting:
             guard accepts(next.request.phone) else { return nil }

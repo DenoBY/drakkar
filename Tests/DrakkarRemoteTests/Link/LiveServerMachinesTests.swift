@@ -101,7 +101,8 @@ struct LiveServerMachinesTests {
             kit: kit,
             notices: nil,
             agentProxy: nil,
-            connectionsSync: nil
+            connectionsSync: nil,
+            serverDevices: nil
         )
         store.keepServers(in: list) { [weak machines] saved, client in
             machines?.link(for: saved, client: client) ?? ServerMachines.noLink(named: saved.name)

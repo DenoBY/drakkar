@@ -120,8 +120,6 @@ package final class ServerMachines {
     let kit: ServerKit
     var remotes: [String: RemoteHostClient] = [:]
     var sessions: [String: any ServerSession] = [:]
-    var devicesOwners: [String: String] = [:]
-    var withdrawingDevices: Set<String> = []
     /// The name each saved server's ssh asks its questions under, by name: it follows a rename.
     private var promptRoutes: [String: PromptRoute] = [:]
     private let follower = LinkFollower()
@@ -182,6 +180,7 @@ package final class ServerMachines {
     }
     /// Syncs the connections to the servers: Settings › Machines counts what each holds, Retry runs it again.
     let connectionsSync: ConnectionsSyncRunner?
+    let serverDevices: ServerDevicesRunner?
 
     /// Connect a server's card: its model and the connector hold each other weakly, this holds both.
     struct ConnectCard {
@@ -257,12 +256,14 @@ package final class ServerMachines {
         kit: ServerKit,
         notices: HostNoticeRelay?,
         agentProxy: AgentProxyStore?,
-        connectionsSync: ConnectionsSyncRunner?
+        connectionsSync: ConnectionsSyncRunner?,
+        serverDevices: ServerDevicesRunner?
     ) {
         self.store = store
         self.kit = kit
         self.agentProxy = agentProxy
         self.connectionsSync = connectionsSync
+        self.serverDevices = serverDevices
         model = MachinesModel(thisMac: thisMac)
         marks = MachineMarks(machines: model)
         bell = MachineBell(machines: model, onRowBegan: kit.tellBellRow, onRowGone: kit.withdrawBellRow)
@@ -274,6 +275,7 @@ package final class ServerMachines {
         notices?.delegate = self
         agentProxy?.serverDelegate = self
         connectionsSync?.outcomeDelegate = self
+        serverDevices?.owners = self
         model.delegate = self
         zoneChanges = NotificationCenter.default.addObserver(
             forName: .NSSystemTimeZoneDidChange,
@@ -505,8 +507,6 @@ package final class ServerMachines {
         if let remote = remotes[name] { installsGoingOn[ObjectIdentifier(remote)] = nil }
         remotes[name] = nil
         sessions[name] = nil
-        devicesOwners[name] = nil
-        withdrawingDevices.remove(name)
         promptRoutes[name] = nil
         statuses[name] = nil
         tries[name] = nil
@@ -543,7 +543,6 @@ package final class ServerMachines {
         }
         move(&remotes)
         move(&sessions)
-        move(&devicesOwners)
         move(&promptRoutes)
         promptRoutes[new]?.name = new
         follower.renamed(name, to: new)

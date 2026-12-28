@@ -186,9 +186,13 @@ extension HostEngine {
         var devices: DeviceParts? {
             switch machine {
             case .userMac(let parts): parts.devices
-            case .server(let parts): parts.devices
+            case .server(let parts): parts.devices.part
             case .scheduler: nil
             }
+        }
+
+        var refusesDevices: Bool {
+            if case .server(let parts) = machine, case .folderRefused = parts.devices { true } else { false }
         }
 
         var configuration: FrameConnection.Configuration {

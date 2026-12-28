@@ -36,21 +36,18 @@ struct RelayPulseTests {
         #expect(!line.gaveUp)
         line.answers.withLock { $0 = false }
         #expect(await eventually { line.gaveUp })
-        let count = line.pingCount
-        try await Task.sleep(for: .milliseconds(100))
-        #expect(line.pingCount == count)
+        await pulse.beating.withLock(\.self)?.value
     }
 
     @Test func checkDoesNotWaitForTheTurn() async throws {
         let line = Line(RelayPulse.Timing(interval: .seconds(3600), patience: .milliseconds(10)))
         let pulse = try #require(line.kept)
         pulse.start()
-        pulse.beatNow()
-        #expect(await eventually { line.pingCount == 1 })
+        await pulse.beatNow().value
+        #expect(line.pingCount == 1 && !line.gaveUp)
         line.answers.withLock { $0 = false }
-        pulse.beatNow()
-        #expect(await eventually { line.gaveUp })
-        #expect(line.pingCount == 2)
+        await pulse.beatNow().value
+        #expect(line.pingCount == 2 && line.gaveUp)
     }
 
     @Test func stoppedPulsePingsNoMore() async throws {
@@ -59,10 +56,8 @@ struct RelayPulseTests {
         pulse.start()
         #expect(await eventually { line.pingCount >= 1 })
         pulse.stop()
-        try await Task.sleep(for: .milliseconds(50))
-        let count = line.pingCount
-        try await Task.sleep(for: .milliseconds(100))
-        #expect(line.pingCount == count && !line.gaveUp)
+        await pulse.beating.withLock(\.self)?.value
+        #expect(!line.gaveUp)
     }
 
     @Test func usualTimingIsTheOneTheRelayAsksFor() {

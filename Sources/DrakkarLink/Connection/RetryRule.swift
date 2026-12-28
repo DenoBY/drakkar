@@ -17,10 +17,10 @@ package struct RetryRule: Sendable, Hashable {
         if lived >= Self.goodLife { failures = 0 }
         switch end {
         case .closedHere: return .never
-        case .lost, .notEntered: return grown(random)
+        case .lost, .notEntered, .overloaded: return grown(random)
         case .violation: return longest(random)
         case .refused(let refusal): return answer(to: refusal, random)
-        case .notUpgraded(429, let retryAfter): return .after(retryAfter ?? .seconds(60))
+        case .notUpgraded(429, let retryAfter): return .after(max(retryAfter ?? Self.longest, nextPause(random)))
         case .notUpgraded: return grown(random)
         }
     }
@@ -29,7 +29,7 @@ package struct RetryRule: Sendable, Hashable {
         if lived >= Self.goodLife { failures = 0 }
         switch end {
         case .closedHere, .replaced, .peerOffline, .connectionEnded: return .never
-        case .closedThere, .broken, .expired, .notAnswered: return grown(random)
+        case .closedThere, .broken, .expired, .notAnswered, .overloaded: return grown(random)
         }
     }
 
@@ -45,9 +45,13 @@ package struct RetryRule: Sendable, Hashable {
     }
 
     private mutating func grown(_ random: Double) -> Answer {
+        .after(nextPause(random))
+    }
+
+    private mutating func nextPause(_ random: Double) -> Duration {
         let full = min(Self.longest, Self.first * (1 << min(failures, 10)))
         failures += 1
-        return .after(full * (0.5 + 0.5 * random))
+        return max(Self.first, full * (0.5 + 0.5 * random))
     }
 
     private mutating func longest(_ random: Double) -> Answer {

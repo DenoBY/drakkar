@@ -25,7 +25,8 @@ private struct Stand {
         _ link: PairingLink,
         model: String = "iPhone 17"
     ) throws -> PhonePairing {
-        try PhonePairing(link: link, identity: identity, push: newIdentity().publicKeys.link, kind: .iPhone, model: model)
+        let push = try newIdentity().publicKeys.link
+        return try PhonePairing(link: link, identity: identity, push: push, kind: .iPhone, model: model)
     }
 
     var answer: PairedMac {
@@ -113,6 +114,46 @@ struct PairingTests {
         #expect(try stand.asked().code == stand.phone.code)
     }
 
+    @Test func floodOfHellosCostsLittleAndLeavesTheCodeShown() throws {
+        let counting = TestCryptography()
+        var stand = try Stand()
+        let link: PairingLink
+        (stand.pairing, link) = MacPairing.make(
+            for: stand.mac,
+            relay: "relay.test",
+            at: stand.now,
+            cryptography: counting
+        ) { _ in true }
+        stand.phone = try Stand.phone(stand.phoneIdentity, link)
+        let request = try stand.asked()
+        let hello = stand.phone.hello
+        let garbage = Envelope(
+            .handshake,
+            machine: hello.machine,
+            channel: hello.channel,
+            body: Array(repeating: 7, count: hello.body.count)
+        )
+        func cost(of count: Int) -> Int {
+            let before = counting.agreementCount
+            for _ in 0..<count {
+                let event = stand.pairing.receive(garbage, at: stand.now)
+                #expect(event == nil)
+            }
+            return counting.agreementCount - before
+        }
+        stand.now += .seconds(60)
+        let flood = cost(of: 1000)
+        stand.now += .seconds(1)
+        let one = cost(of: 1)
+        #expect(one > 0 && flood == HandshakeAllowance.atOnce * one)
+
+        #expect(request.code == stand.phone.code)
+        #expect(stand.pairing.connect(request.id, at: stand.now) == true)
+        let mac = try stand.answer
+        let answer = try required(stand.pairing.answer(with: mac))
+        #expect(stand.phone.receive(answer) == mac)
+    }
+
     @Test func firstPhoneKeepsTheCode() throws {
         var stand = try Stand()
         let request = try stand.asked()
@@ -154,7 +195,8 @@ struct PairingTests {
         var stand = try Stand()
         let push = try newIdentity().publicKeys.link
         func phone() throws -> PhonePairing {
-            try PhonePairing(link: stand.link, identity: stand.phoneIdentity, push: push, kind: .iPhone, model: "iPhone 17")
+            let identity = stand.phoneIdentity
+            return try PhonePairing(link: stand.link, identity: identity, push: push, kind: .iPhone, model: "iPhone 17")
         }
         stand.phone = try phone()
         let (answer, mac) = try stand.connect()
@@ -236,7 +278,11 @@ struct PairingTests {
                 ),
             ]
         }
-        for hello in changed(stand.phone.hello) { #expect(stand.pairing.receive(hello, at: stand.now) == nil) }
+        for (index, hello) in changed(stand.phone.hello).enumerated() {
+            var pairing = stand.pairing
+            #expect(pairing.receive(hello, at: stand.now) == nil)
+            if index < 5 { stand.pairing = pairing }
+        }
         let (answer, mac) = try stand.connect()
         for answer in changed(answer) { #expect(stand.phone.receive(answer) == nil) }
         #expect(stand.phone.receive(answer) == mac)

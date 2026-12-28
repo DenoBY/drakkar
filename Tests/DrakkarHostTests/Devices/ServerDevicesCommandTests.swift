@@ -88,6 +88,21 @@ struct ServerDevicesCommandTests {
         #expect(FileManager.default.fileExists(atPath: path("trusted-macs.broken.json")))
     }
 
+    @Test(arguments: [ServerDeviceFiles.keysName, ServerDeviceFiles.macsName])
+    func olderFileIsSetAsideByACommandAndNotByAReader(_ name: String) async throws {
+        _ = try await run("--owner", one)
+        let old = Data(#"{"version":0}"#.utf8)
+        try old.write(to: folder.url.appending(path: name))
+        #expect(throws: ServerDeviceFiles.Failure.self) {
+            if name == ServerDeviceFiles.keysName { _ = try files.identity() } else { _ = try files.macs() }
+        }
+        #expect(try Data(contentsOf: folder.url.appending(path: name)) == old)
+        _ = try await run("--owner", two)
+        let kept = name.replacing(".json", with: ".v0.old.json")
+        #expect(try Data(contentsOf: folder.url.appending(path: kept)) == old)
+        #expect(try owners.contains(two))
+    }
+
     enum Foreign: CaseIterable, Sendable {
         case readByOthers, writtenByOthers, link, folder
     }

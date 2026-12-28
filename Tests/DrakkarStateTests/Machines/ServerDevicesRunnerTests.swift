@@ -20,6 +20,7 @@ struct ServerDevicesRunnerTests {
         #expect(mac.machines.rename("dev-1", to: "dev-2") == nil)
         await mac.disconnect(server)
         try await mac.connect(server, as: "dev-2")
+        await mac.runner.withdraw(from: "dev-2", isReached: true)
         await mac.machines.remove("dev-2")
         #expect(try await mac.settledCalls(of: server) == 0)
         #expect(mac.owners.commands.isEmpty)
@@ -138,6 +139,159 @@ struct ServerDevicesRunnerTests {
         await mac.stop()
     }
 
+    enum Unfit: CaseIterable, Sendable {
+        case upperCase, short, oneKeyTwice, relayOfAnother, linkOfAnother, tooMany
+    }
+
+    @Test(arguments: Unfit.allCases)
+    func serverThatDoesNotFitHoldsUpNoOther(_ unfit: Unfit) async throws {
+        let mac = try DevicesStand()
+        let (one, two) = (try await mac.add("dev-1"), try await mac.add("dev-2"))
+        let paired = try await mac.pair()
+        #expect(await mac.isEventuallyIn(one, paired))
+        #expect(await mac.isEventuallyIn(two, paired))
+        let known = try #require(try await mac.known(one))
+        let own = try LinkIdentity.new(SwiftCryptography()).publicKeys
+        let (link, relay) = (own.link.hex, own.relay.hex)
+        switch unfit {
+        case .upperCase:
+            mac.owners.answers["other"] = ServerDeviceKeys(link: link.uppercased(), relay: relay.uppercased())
+        case .short: mac.owners.answers["other"] = ServerDeviceKeys(link: "0a", relay: "0b")
+        case .oneKeyTwice: mac.owners.answers["other"] = ServerDeviceKeys(link: link, relay: link)
+        case .relayOfAnother: mac.owners.answers["other"] = ServerDeviceKeys(link: link, relay: known.relay)
+        case .linkOfAnother: mac.owners.answers["other"] = ServerDeviceKeys(link: known.link, relay: relay)
+        case .tooMany:
+            func key(_ number: Int) -> String { String(format: "%064x", number) }
+            let more = (2..<DeviceLimits.servers).map { number in
+                DeviceServer(id: "more-\(number)", name: "more", link: key(number), relay: key(100 + number))
+            }
+            _ = try await mac.settledCalls(of: two)
+            let servers = try #require(try await mac.state.delivery).servers.map(\.server) + more
+            _ = try await mac.call(.setServers(servers))
+        }
+        let other = try await mac.add("other")
+        #expect(await eventually { !mac.pauses.durations.isEmpty })
+        #expect(try await mac.known(other) == nil)
+
+        #expect(mac.machines.rename("dev-1", to: "build box") == nil)
+        #expect(await mac.isState { $0.delivery?.servers.first?.server.name == "build box" })
+        await mac.machines.remove("dev-2")
+        #expect(await mac.isState { $0.delivery?.servers.contains { $0.server.name == "dev-2" } == false })
+        #expect(try await mac.known(one)?.relay == known.relay)
+        if unfit == .tooMany {
+            #expect(await mac.isEventuallyIn(other, paired))
+        } else {
+            #expect(try await mac.known(other) == nil)
+        }
+        await mac.stop()
+    }
+
+    @Test func deliveryThatFailedIsTriedAgainByItself() async throws {
+        let mac = try DevicesStand()
+        let paired = try await mac.pair()
+        // The news of the pairing would each start a try too.
+        for _ in 0..<50 { _ = try await mac.state }
+        mac.owners.failing = ["dev-1"]
+        let server = try await mac.add("dev-1")
+        for count in 1...6 {
+            #expect(await eventually { mac.pauses.durations.count == count })
+            if count < 6 { mac.pauses.endLast() }
+        }
+        let grown: [Duration] = [
+            .seconds(30), .seconds(60), .seconds(120), .seconds(240), .seconds(300), .seconds(300),
+        ]
+        #expect(mac.pauses.durations == grown)
+        mac.owners.failing = []
+        mac.pauses.endLast()
+        #expect(await mac.isEventuallyIn(server, paired))
+        _ = try await mac.settledCalls(of: server)
+
+        mac.network.goDown()
+        let path = server.folder.url.path(percentEncoded: false)
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: path) }
+        _ = try await mac.call(.remove(device: paired.id))
+        #expect(await eventually { mac.pauses.durations == grown + [.seconds(30)] })
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: path)
+        mac.pauses.endLast()
+        #expect(await eventually { try server.kept().isEmpty })
+        await mac.stop()
+    }
+
+    @Test func serverBeingRemovedIsNotToldOfTheDevicesAgain() async throws {
+        let mac = try DevicesStand()
+        let server = try await mac.add("dev-1")
+        let paired = try await mac.pair()
+        #expect(await mac.isEventuallyIn(server, paired))
+        await mac.runner.withdraw(from: "dev-1", isReached: true)
+        #expect(try server.trusted().isEmpty)
+        await mac.disconnect(server)
+        try await mac.connect(server)
+        _ = try await mac.pair()
+        _ = try await mac.settledCalls(of: server)
+        #expect(mac.owners.commands == ["dev-1 --owner", "dev-1 --forget"])
+
+        await mac.machines.remove("dev-1")
+        await mac.disconnect(server)
+        mac.save(server)
+        try await mac.connect(server)
+        #expect(await mac.isEventuallyIn(server, paired))
+        await mac.stop()
+    }
+
+    @Test func commandUnderWayBringsNoTrustBackToAServerBeingRemoved() async throws {
+        let mac = try DevicesStand()
+        _ = try await mac.pair()
+        mac.owners.trustGate = Latch()
+        let server = try await mac.add("dev-1")
+        #expect(await eventually { mac.owners.commands == ["dev-1 --owner"] })
+        await mac.runner.withdraw(from: "dev-1", isReached: true)
+        #expect(mac.owners.commands == ["dev-1 --owner", "dev-1 --forget"])
+        #expect(try server.trusted().isEmpty)
+        await mac.stop()
+    }
+
+    @Test func deviceThatLeftIsGoneFromAServerTheRelayDoesNotTell() async throws {
+        let mac = try DevicesStand()
+        let server = try await mac.add("dev-1")
+        let paired = try await mac.pair()
+        #expect(await mac.isEventuallyIn(server, paired))
+        server.network.goDown()
+        let connection = try await paired.phone.enter(paired.mac)
+        await connection.ask(
+            try .close(paired.room, phone: paired.phone.identity.relay, cryptography: SwiftCryptography())
+        )
+        #expect(await mac.isState { $0 == DevicesState() })
+        #expect(try server.kept().isEmpty)
+        #expect(mac.network.relay(in: .pair(paired.room))?.closure?.way == .left)
+        await mac.stop()
+    }
+
+    @Test func listTheMacLostIsEmptiedOnEachServerThatConnects() async throws {
+        let first = try DevicesStand()
+        let server = try await first.add("dev-1")
+        let old = try await first.pair()
+        #expect(await first.isEventuallyIn(server, old))
+        await first.disconnect(server)
+        await first.stop()
+        try first.folder.write("{", to: "devices.json")
+        let mac = try await first.restarted()
+        #expect(await mac.isState { $0.trouble == .listLost && $0.delivery?.owner == old.keys.owner.hex })
+        #expect(try server.kept() == [old.keys.phone.hex])
+        try await mac.connect(server)
+        #expect(await eventually { try server.kept().isEmpty })
+        _ = try await mac.settledCalls(of: server)
+        let syncs = server.calls.count { $0 == "devices.sync" }
+        await mac.disconnect(server)
+        try await mac.connect(server)
+        #expect(await eventually { server.calls.count { $0 == "devices.sync" } == syncs + 1 })
+        let paired = try await mac.pair()
+        #expect(await mac.isEventuallyIn(server, paired))
+        #expect(try server.kept() == [paired.keys.phone.hex])
+        #expect(try await mac.state.trouble == nil)
+        await mac.stop()
+    }
+
     @Test func renamedAndRemovedServersAreSoOnTheDevices() async throws {
         let mac = try DevicesStand()
         let (one, two) = (try await mac.add("dev-1"), try await mac.add("dev-2"))
@@ -227,7 +381,7 @@ struct ServerDevicesRunnerTests {
         try await mac.connect(server)
         #expect(mac.owners.commands.isEmpty)
         _ = try await mac.call(.remove(device: old.id))
-        #expect(await mac.isState { $0.leaving.allSatisfy(\.untoldServers.isEmpty) })
+        #expect(await mac.isState { $0 == DevicesState() })
         #expect(mac.owners.commands == ["dev-1 --forget"])
         #expect(try server.kept().isEmpty)
         let paired = try await mac.pair()
@@ -251,7 +405,7 @@ struct ServerDevicesRunnerTests {
 
         let copied = FakeDeviceKeys(copiedFrom: first.keys, to: "another Mac")
         let copy = try await first.restarted(keys: copied)
-        #expect(await copy.isState { $0.trouble == .keysLost && $0.delivery == nil })
+        #expect(await copy.isState { $0.trouble == .keysLost && $0.delivery == nil && $0.leaving.isEmpty })
         for server in [one, two] { try await copy.connect(server) }
         for server in [one, two] { _ = try await copy.settledCalls(of: server) }
         #expect(copy.owners.commands.isEmpty)

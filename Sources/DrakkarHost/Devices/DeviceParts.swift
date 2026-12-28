@@ -1,5 +1,12 @@
 import DrakkarLink
 import DrakkarModel
+import DrakkarProtocol
+
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
 package protocol DevicePairSource: Sendable {
     /// Every pair at once, then again at each change.
@@ -61,9 +68,19 @@ package struct DeviceParts: Sendable {
     }
 }
 
+/// Of a server whose disk refused their folder: without it a Mac would hear that the server is too old for the calls.
+struct RefusedDevicesService: CallService {
+    var group: String { DeviceCall.group }
+
+    func answer(_ call: HostCall) async throws -> CallReply {
+        throw HostError.refused(.noDevicesFolder)
+    }
+}
+
 package struct DeviceLinkSeams: Sendable {
     package var address = RelayAddress.drakkar
     package var now: @Sendable () -> ContinuousClock.Instant = { .now }
+    package var date: @Sendable () -> Date = { Date() }
     package var pause: @Sendable (Duration) async -> Void = { try? await Task.sleep(for: $0) }
     package var random: @Sendable () -> Double = { .random(in: 0...1) }
 

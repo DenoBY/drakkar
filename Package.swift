@@ -374,6 +374,7 @@ let appTargets: [Target] = [
                     "DrakkarTestSupport", .product(name: "NIOCore", package: "swift-nio"),
                     .product(name: "NIOPosix", package: "swift-nio"),
                     .product(name: "NIOSSL", package: "swift-nio-ssl"),
+                    .product(name: "NIOWebSocket", package: "swift-nio"),
                     .product(name: "Logging", package: "swift-log"),
                 ],
                 swiftSettings: strict

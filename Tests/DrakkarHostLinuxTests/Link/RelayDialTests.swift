@@ -62,6 +62,8 @@ struct RelayDialTests {
     @Test func answerToAnotherRequestIsRefused() async throws { try await check.answerToAnotherRequestIsRefused() }
     @Test func silentServerIsGivenUp() async throws { try await check.silentServerIsGivenUp() }
     @Test func cancelledDialEndsAtOnce() async throws { try await check.cancelledDialEndsAtOnce() }
+    @Test func dialCancelledBeforeItBeganEnds() async throws { try await check.dialCancelledBeforeItBeganEnds() }
+    @Test func messagesNobodyReadsEndTheSocket() async throws { try await check.messagesNobodyReadsEndTheSocket() }
     @Test func nobodyListening() async throws { try await check.nobodyListening() }
     @Test func proxyOpensTheTunnel() async throws { try await check.proxyOpensTheTunnel() }
     @Test func proxyThatRefuses() async throws {

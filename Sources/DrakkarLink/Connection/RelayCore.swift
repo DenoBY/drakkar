@@ -5,6 +5,15 @@ package enum RelayNews: Sendable, Hashable {
     case servers([SigningPublicKey])
     case closed(PairClosure)
     case arrived(Envelope)
+
+    var byteCount: Int {
+        switch self {
+        case .entered(let welcome): welcome.minApp.utf8.count + welcome.online.count * MachineUse.byteCount
+        case .servers(let keys): keys.count * SigningUse.byteCount
+        case .arrived(let envelope): Envelope.headerBytes + envelope.body.count
+        case .presence, .closed: 0
+        }
+    }
 }
 
 struct RelayCore<Side: ChannelSide>: Sendable {

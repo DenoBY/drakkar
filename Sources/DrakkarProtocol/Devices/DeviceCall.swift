@@ -134,4 +134,5 @@ extension HostError.RefusalReason {
     package static let relayNotReached = HostError.RefusalReason(rawValue: "relayNotReached")
     package static let requestIsOver = HostError.RefusalReason(rawValue: "requestIsOver")
     package static let serversNotTaken = HostError.RefusalReason(rawValue: "serversNotTaken")
+    package static let tooManyDevices = HostError.RefusalReason(rawValue: "tooManyDevices")
 }

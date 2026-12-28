@@ -13,6 +13,7 @@ package struct MachineSide: ChannelSide {
     private let cryptography: any LinkCryptography
     private var unproven: Unproven?
     private var current: ChannelNumber?
+    private var allowance = HandshakeAllowance()
     package var table = ChannelTable()
 
     init(room: RoomNumber, identity: LinkIdentity, phone: LinkPeer, cryptography: any LinkCryptography) {
@@ -29,7 +30,7 @@ package struct MachineSide: ChannelSide {
         let isKnown = number == unproven?.channel.number || table.contains(number)
         switch envelope.kind {
         case .handshake:
-            if !isKnown { answer(envelope.body, on: number, at: now) }
+            if !isKnown, allowance.take(at: now) { answer(envelope.body, on: number, at: now) }
         case .message:
             if number == unproven?.channel.number {
                 prove(envelope.body, at: now)

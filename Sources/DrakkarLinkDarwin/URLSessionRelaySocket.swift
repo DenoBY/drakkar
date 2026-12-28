@@ -12,9 +12,14 @@ package final class URLSessionRelaySocket: NSObject, RelaySocket {
         case through(ProxyConfiguration)
     }
 
+    private enum Opening {
+        case notAwaited
+        case awaited(CheckedContinuation<RelayDialFailure?, Never>)
+        case over(RelayDialFailure?)
+    }
+
     private struct State {
-        var opening: CheckedContinuation<RelayDialFailure?, Never>?
-        var isOpen = false
+        var opening = Opening.notAwaited
         var closeCode: UInt16?
         var isClosedHere = false
         var pulse: RelayPulse?
@@ -22,15 +27,14 @@ package final class URLSessionRelaySocket: NSObject, RelaySocket {
 
     private static let largestMessage = 64 * 1024
 
-    package let incoming: AsyncStream<RelaySocketEvent>
-    private let arrivals: AsyncStream<RelaySocketEvent>.Continuation
+    package var incoming: AsyncStream<RelaySocketEvent> { arrivals.elements }
+    private let arrivals = Inbox<RelaySocketEvent>.ofSocket()
     private let completion: AsyncStream<Void>
     private let completed: AsyncStream<Void>.Continuation
     private let state = Mutex(State())
     private let task = Mutex<URLSessionWebSocketTask?>(nil)
 
-    override private init() {
-        (incoming, arrivals) = AsyncStream.makeStream()
+    override init() {
         (completion, completed) = AsyncStream.makeStream()
     }
 
@@ -61,15 +65,20 @@ package final class URLSessionRelaySocket: NSObject, RelaySocket {
         return socket
     }
 
-    private func start(_ task: URLSessionWebSocketTask) async -> RelayDialFailure? {
+    func start(_ task: URLSessionWebSocketTask) async -> RelayDialFailure? {
         self.task.withLock { $0 = task }
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
-                state.withLock { $0.opening = continuation }
+                let early = state.withLock { state -> Opening in
+                    defer { if case .notAwaited = state.opening { state.opening = .awaited(continuation) } }
+                    return state.opening
+                }
+                if case .over(let failure) = early { return continuation.resume(returning: failure) }
                 task.resume()
             }
         } onCancel: {
             task.cancel()
+            opened(.cancelled)
         }
     }
 
@@ -82,19 +91,16 @@ package final class URLSessionRelaySocket: NSObject, RelaySocket {
         state.withLock { $0.pulse = pulse }
         pulse.start()
         Task {
-            while let message = try? await task.receive() {
+            while let received = try? await task.receive() {
                 pulse.heard()
-                switch message {
-                case .string(let text): arrivals.yield(.message(.text(text)))
-                case .data(let data): arrivals.yield(.message(.bytes(Array(data))))
-                @unknown default: break
-                }
+                guard let message = RelaySocketMessage(received) else { continue }
+                guard arrivals.put(message) else { break }
             }
             pulse.stop()
             task.cancel()
             for await _ in completion {}
             if let code = state.withLock({ $0.isClosedHere ? nil : $0.closeCode }) {
-                arrivals.yield(.closed(code: code))
+                _ = arrivals.put(.closed(code: code), byteCount: 0)
             }
             arrivals.finish()
         }
@@ -125,10 +131,26 @@ package final class URLSessionRelaySocket: NSObject, RelaySocket {
     }
 
     private func opened(_ failure: RelayDialFailure?) {
-        state.withLock { state in
-            defer { state.opening = nil }
+        let opening = state.withLock { state -> Opening in
+            defer {
+                switch state.opening {
+                case .notAwaited, .awaited: state.opening = .over(failure)
+                case .over: break
+                }
+            }
             return state.opening
-        }?.resume(returning: failure)
+        }
+        if case .awaited(let continuation) = opening { continuation.resume(returning: failure) }
+    }
+}
+
+extension RelaySocketMessage {
+    fileprivate init?(_ message: URLSessionWebSocketTask.Message) {
+        switch message {
+        case .string(let text): self = .text(text)
+        case .data(let data): self = .bytes(Array(data))
+        @unknown default: return nil
+        }
     }
 }
 

@@ -12,12 +12,12 @@ struct LinkStand {
     let pair: PairKeys
     let relay: FakeRelay
 
-    init() throws {
+    init(burstBytes: Int = FakeRelay.usualBurstBytes) throws {
         phone = try newIdentity()
         mac = try newIdentity()
         let owner = try newIdentity().publicKeys.relay
         pair = PairKeys(phone: phone.publicKeys.relay, mac: mac.publicKeys.relay, owner: owner)
-        relay = FakeRelay(pair: pair)
+        relay = FakeRelay(pair: pair, burstBytes: burstBytes)
     }
 
     var machineID: MachineID { MachineID(of: mac.publicKeys.relay, cryptography: cryptography) }

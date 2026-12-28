@@ -262,6 +262,38 @@ struct DeviceLinksTests {
         #expect(network.dials.map(\.proxy?.address) == ["http://proxy:1", "http://proxy:2"])
     }
 
+    @Test func listOfServersNobodySentDoesNotReachTheSource() async throws {
+        let device = try DeviceStand()
+        let stand = Stand([device.pair], on: FakeRelayNetwork(device))
+        #expect(await eventually { stand.pairs.news.contains(.servers([])) })
+        let relay = try #require(stand.network.relay(of: device))
+        for _ in 0..<3 { relay.lie(#"{"type":"servers","keys":["\#(device.keys.phone.hex)"]}"#) }
+        _ = try await stand.connect(device)
+        #expect(await eventually { stand.pairs.news.contains(.presence(.phone, isOnline: true)) })
+        #expect(stand.pairs.news.count { if case .servers = $0 { true } else { false } } == 1)
+        #expect(stand.platform.errors.count { $0.contains("another list") } == 1)
+    }
+
+    @Test func pairSaidToBeClosedIsToldOnceAndTheConnectionStartsAnew() async throws {
+        let device = try DeviceStand()
+        let stand = Stand([device.pair], on: FakeRelayNetwork(device))
+        #expect(await stand.isEntered())
+        let relay = try #require(stand.network.relay(of: device))
+        let signature = try #require(Signature(Array(repeating: 7, count: 64)))
+        let closure = PairClosure(way: .left, signature: signature, keys: device.keys)
+        func closures() -> Int { stand.pairs.news.count { $0 == .closed(closure) } }
+        for count in 1...2 {
+            for _ in 0..<3 { relay.lie(FakeRelay.text(of: closure)) }
+            #expect(await eventually { stand.pauses.durations.count == count })
+            #expect(closures() == count)
+            #expect(stand.network.sockets(of: device).allSatisfy { !$0.isOpen })
+            stand.pauses.endLast()
+            #expect(await stand.isEntered(count + 1))
+        }
+        #expect(stand.pauses.durations == [.seconds(1), .seconds(2)])
+        _ = try await HostPower(client: try await stand.connect(device).client).status()
+    }
+
     @Test func sameFailureIsLoggedOnceUntilAConnection() async throws {
         let device = try DeviceStand()
         let network = FakeRelayNetwork(device)

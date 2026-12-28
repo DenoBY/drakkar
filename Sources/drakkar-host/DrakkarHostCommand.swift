@@ -255,13 +255,16 @@ enum DrakkarHostCommand {
         )
     }
 
-    private static func devices(log: DrakkarLog, proxy: @escaping ConnectionProxySource) -> DeviceParts {
+    private static func devices(
+        log: DrakkarLog,
+        proxy: @escaping ConnectionProxySource
+    ) -> ServerFolderPart<DeviceParts> {
         do {
             let folder = try HostFolder.ofCurrentUser().machineDevicesFolder()
-            return DeviceParts(trusted: ServerDeviceFiles(folder: URL(filePath: folder)), proxy: proxy)
+            return .kept(DeviceParts(trusted: ServerDeviceFiles(folder: URL(filePath: folder)), proxy: proxy))
         } catch {
             log.error("Paired devices are off: no folder for them", error: error)
-            return DeviceParts(pairs: NoDevicePairs(), proxy: proxy)
+            return .folderRefused
         }
     }
 

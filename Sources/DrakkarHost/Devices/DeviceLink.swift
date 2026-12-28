@@ -12,6 +12,8 @@ actor DeviceLink {
     private var knownServers: [SigningPublicKey]?
     private var sentServers: [[SigningPublicKey]] = []
     private var ask: (@Sendable (RelayRequest) async -> Void)?
+    private var isSaidToBeClosed = false
+    private var isListStrange = false
 
     init(
         pair: DevicePair,
@@ -50,8 +52,11 @@ actor DeviceLink {
     }
 
     private func use(_ socket: any RelaySocket) async -> RelayEnd {
-        let end = pair.removal == nil ? await serve(over: socket) : await takeLeave(over: socket)
+        (isSaidToBeClosed, isListStrange) = (false, false)
+        var end = pair.removal == nil ? await serve(over: socket) : await takeLeave(over: socket)
         ask = nil
+        // Closed here over the relay's word: were it true, the source would let the pair go, and this link with it.
+        if isSaidToBeClosed, end == .closedHere { end = .lost }
         if !Task.isCancelled { log.notice("A device's connection to the relay ended", error: end) }
         return end
     }
@@ -66,7 +71,7 @@ actor DeviceLink {
             peer: pair.peer
         )
         return await connection.serve { news in
-            await self.heard(news) { await connection.ask($0) }
+            await self.heard(news, over: connection)
         } beside: {
             for await transport in connection.transports { await self.accept(transport) }
         }
@@ -81,9 +86,7 @@ actor DeviceLink {
             identity: pair.identity,
             as: .machine(pair.machine)
         )
-        return await connection.serve { news in
-            await self.heard(news) { await connection.ask($0) }
-        }
+        return await connection.serve { await self.heard($0, over: connection) }
     }
 
     private func accept(_ transport: LinkTransport) async {
@@ -91,19 +94,26 @@ actor DeviceLink {
         await engine.accept(transport, from: .device(pair.device))
     }
 
-    private func heard(_ news: RelayNews, ask: @escaping @Sendable (RelayRequest) async -> Void) async {
+    private func heard(_ news: RelayNews, over connection: RelayConnection<some ChannelSide>) async {
+        guard !isSaidToBeClosed else { return }
         switch news {
         case .entered(let welcome):
             await line.entered()
             log.notice("A device's connection to the relay is open")
-            await entered(welcome, ask)
+            await entered(welcome) { await connection.ask($0) }
         case .servers(let keys):
-            if !sentServers.isEmpty, sentServers.removeFirst() == keys {
-                knownServers = keys
-            } else {
-                log.error("The relay keeps another list of servers")
+            guard sentServers.first == keys else {
+                if !isListStrange { log.error("The relay keeps another list of servers") }
+                isListStrange = true
+                return
             }
-        case .presence, .closed, .arrived: break
+            sentServers.removeFirst()
+            knownServers = keys
+        case .closed:
+            isSaidToBeClosed = true
+            await source.heard(news, of: pair)
+            return await connection.close()
+        case .presence, .arrived: break
         }
         await source.heard(news, of: pair)
     }

@@ -25,6 +25,7 @@ struct MacWithDevices {
     let window: HostClient
     let pauses = HeldPausesOfLinks()
     let clock = HandClock()
+    let dates = HandDateClock()
 
     init(
         folder: URL? = nil,
@@ -40,6 +41,7 @@ struct MacWithDevices {
         seams.address = RelayAddress(host: FakeRelay.address)
         seams.random = { 1 }
         seams.now = { [clock] in clock.now }
+        seams.date = { [dates] in dates.now }
         seams.pause = { [pauses] in await pauses.pause($0) }
         host = InProcessHost(
             platform: platform,
@@ -61,8 +63,13 @@ struct MacWithDevices {
         return client
     }
 
-    func phone(_ model: String = "iPhone 17", kind: DeviceKind = .iPhone) throws -> PhoneStandIn {
-        try PhoneStandIn(kind: kind, model: model) { [network] room in
+    func phone(
+        _ model: String = "iPhone 17",
+        kind: DeviceKind = .iPhone,
+        identity: LinkIdentity? = nil,
+        push: AgreementPublicKey? = nil
+    ) throws -> PhoneStandIn {
+        try PhoneStandIn(kind: kind, model: model, identity: identity, push: push) { [network] room in
             try await network.open(RelayAddress(host: FakeRelay.address), room: room, through: nil)
         }
     }

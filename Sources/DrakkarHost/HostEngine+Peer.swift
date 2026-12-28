@@ -96,7 +96,17 @@ extension HostEngine {
             device == nil || DeviceRights.mayHear(body)
         }
 
+        func keepsOutcome(of method: String) -> Bool {
+            device == nil || DeviceRights.changes.contains(method)
+        }
+
         var largestRequest: Int { device == nil ? .max : DeviceRights.largestRequest }
+
+        var mostWork: Int { device == nil ? .max : DeviceRights.mostWork }
+
+        var mostUnreadMessages: Int { device == nil ? .max : DeviceRights.mostUnreadMessages }
+
+        var uploadPatience: Duration? { device == nil ? nil : DeviceRights.uploadPatience }
 
         /// A device reads the connections of others in the events: under their names it would end or read for them.
         func origin(of connection: UUID) -> String {

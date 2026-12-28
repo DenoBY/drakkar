@@ -28,10 +28,28 @@ struct RetryRuleTests {
         #expect(delay(.closedHere) == .never)
         #expect(delay(.lost) == .after(.seconds(1)))
         #expect(delay(.notEntered) == .after(.seconds(1)))
+        #expect(delay(.overloaded) == .after(.seconds(1)))
         #expect(delay(.violation) == .after(.seconds(60)))
         #expect(delay(.notUpgraded(status: 429, retryAfter: .seconds(7))) == .after(.seconds(7)))
         #expect(delay(.notUpgraded(status: 429, retryAfter: nil)) == .after(.seconds(60)))
         #expect(delay(.notUpgraded(status: 502, retryAfter: nil)) == .after(.seconds(1)))
+    }
+
+    @Test
+    func noPauseIsShorterThanASecond() {
+        for end in [RelayEnd.lost, .notUpgraded(status: 502, retryAfter: nil)] {
+            #expect(delay(end, random: 0) == .after(.seconds(1)))
+        }
+        var rule = RetryRule()
+        #expect(rule.answer(to: ChannelEnd.broken, lived: .zero, random: 0) == .after(.seconds(1)))
+    }
+
+    @Test(arguments: [Duration.zero, .seconds(-5), .milliseconds(1), .seconds(1)])
+    func relayThatAlwaysSaysTryAtOnceIsTriedEverMoreRarely(retryAfter: Duration) {
+        var rule = RetryRule()
+        let end = RelayEnd.notUpgraded(status: 429, retryAfter: retryAfter)
+        let pauses = (0..<8).map { _ in rule.answer(to: end, lived: .zero, random: 1) }
+        #expect(pauses == [1, 2, 4, 8, 16, 32, 60, 60].map { .after(.seconds($0)) })
     }
 
     @Test
@@ -56,7 +74,7 @@ struct RetryRuleTests {
             var rule = RetryRule()
             #expect(rule.answer(to: end, lived: .zero, random: 1) == .never)
         }
-        for end in [ChannelEnd.closedThere, .broken, .expired, .notAnswered] {
+        for end in [ChannelEnd.closedThere, .broken, .expired, .notAnswered, .overloaded] {
             var rule = RetryRule()
             #expect(rule.answer(to: end, lived: .zero, random: 1) == .after(.seconds(1)))
             #expect(rule.answer(to: end, lived: .zero, random: 1) == .after(.seconds(2)))

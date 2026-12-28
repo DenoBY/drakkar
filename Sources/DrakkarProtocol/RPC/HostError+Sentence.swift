@@ -57,6 +57,16 @@ extension HostError: UserFacingError {
         case .relayNotReached: "Drakkar can't reach its relay. Check the network and try again."
         case .requestIsOver: "This code is over. Show a new one."
         case .devicesNotTaken: "The server did not take the list of devices."
+        case .noDevicesFolder: "The server has no folder for the list of devices."
+        default: deviceLimitSentence(of: reason)
+        }
+    }
+
+    private static func deviceLimitSentence(of reason: RefusalReason) -> String? {
+        switch reason {
+        case .tooMuchAtOnce: "Too many requests at once. Try again in a moment."
+        case .uploadStalled: "The connection stalled. Try again."
+        case .tooManyDevices: "This Mac has \(DeviceLimits.devices) devices already. Remove one to pair another."
         default: nil
         }
     }

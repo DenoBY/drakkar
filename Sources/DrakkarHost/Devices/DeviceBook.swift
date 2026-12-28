@@ -40,9 +40,14 @@ struct DeviceBook: Codable, Sendable {
         var signature: Signature?
         let servers: [SigningPublicKey]
         var isRelayTold = false
+        var areKeysLost = false
         var untold: [String]
+
+        var waitsForRelay: Bool { !isRelayTold && !areKeysLost }
+        var isFinished: Bool { !waitsForRelay && untold.isEmpty }
     }
 
+    var isListLost = false
     var pairs: [Pair] = []
     var servers: [Server] = []
     var removed: [Removed] = []
@@ -78,10 +83,21 @@ struct DeviceBookFile: Sendable {
 
     func read() -> DeviceBook? {
         guard let stored else { return DeviceBook() }
-        do {
-            return try stored.contentToChange() ?? DeviceBook()
-        } catch {
+        switch stored.read() {
+        case .missing: return DeviceBook()
+        case .content(let book, _): return book
+        case .broken(let error):
             log.error("\(Self.name) not read", error: error)
+            guard stored.setAside() != nil else { return nil }
+            // At once: after a crash a missing file would say that there never was a device.
+            let book = DeviceBook(isListLost: true)
+            _ = write(book)
+            return book
+        case .newer(let version), .older(let version):
+            log.error("\(Self.name) is of another version, left as it is", detail: "\(version)")
+            return nil
+        case .unreadable(let reason):
+            log.error("\(Self.name) not read", detail: reason)
             return nil
         }
     }

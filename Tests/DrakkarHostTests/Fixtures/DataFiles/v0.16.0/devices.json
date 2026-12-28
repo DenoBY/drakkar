@@ -1,4 +1,5 @@
 {
+  "isListLost" : false,
   "pairs" : [
     {
       "addedAt" : 1,
@@ -18,6 +19,7 @@
   ],
   "removed" : [
     {
+      "areKeysLost" : false,
       "at" : 3,
       "isRelayTold" : false,
       "machine" : "0909090909090909090909090909090909090909090909090909090909090909",

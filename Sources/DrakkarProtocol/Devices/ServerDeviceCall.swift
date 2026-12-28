@@ -52,8 +52,14 @@ package struct ServerDeviceKeys: Codable, Hashable, Sendable {
         self.link = link
         self.relay = relay
     }
+
+    package var areTwoKeys: Bool {
+        let digits = Set("0123456789abcdef".utf8)
+        return link != relay && [link, relay].allSatisfy { $0.utf8.count == 64 && $0.utf8.allSatisfy(digits.contains) }
+    }
 }
 
 extension HostError.RefusalReason {
     package static let devicesNotTaken = HostError.RefusalReason(rawValue: "devicesNotTaken")
+    package static let noDevicesFolder = HostError.RefusalReason(rawValue: "noDevicesFolder")
 }

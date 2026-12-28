@@ -151,7 +151,7 @@ struct RelayDial: Sendable {
 
     private func upgrade(_ cable: Cable) async throws -> NIORelaySocket {
         let channel = cable.channel
-        let (incoming, arrivals) = AsyncStream.makeStream(of: RelaySocketEvent.self)
+        let arrivals = Inbox<RelaySocketEvent>.ofSocket()
         let key = Data((0..<16).map { _ in UInt8.random(in: .min ... .max) }).base64EncodedString()
         let request = [
             "GET \(address.path(to: room)) HTTP/1.1", "Host: \(address.host)", "User-Agent: drakkar-host",
@@ -184,7 +184,7 @@ struct RelayDial: Sendable {
             try channel.pipeline.syncOperations.addHandler(exchange)
             return upgraded.futureResult
         }
-        return NIORelaySocket(incoming: incoming, channel: channel, frames: frames, pulse: pulse)
+        return NIORelaySocket(incoming: arrivals.elements, channel: channel, frames: frames, pulse: pulse)
     }
 
     private static func answer(to key: String) -> String {

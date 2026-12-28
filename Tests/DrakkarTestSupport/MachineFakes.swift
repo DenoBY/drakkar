@@ -161,7 +161,7 @@ extension HostEngine {
                 ask: ask,
                 daemon: StayingDaemon(),
                 flowPlugins: refusesFolders ? .folderRefused : .kept(flowPlugins),
-                devices: devices,
+                devices: refusesFolders ? .folderRefused : .kept(devices),
                 configuration: FrameConnection.Configuration(),
                 retireWait: HostEngine.retireWait
             ),

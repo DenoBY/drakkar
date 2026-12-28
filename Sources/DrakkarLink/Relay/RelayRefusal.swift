@@ -18,5 +18,6 @@ package enum RelayEnd: Error, Sendable, Hashable {
     case lost
     case notEntered
     case violation
+    case overloaded
     case notUpgraded(status: Int, retryAfter: Duration?)
 }

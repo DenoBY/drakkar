@@ -123,7 +123,8 @@ struct ServerWiring {
             kit: kit,
             notices: store.appNotices.hostNotices,
             agentProxy: store.agentProxy,
-            connectionsSync: store.connectionsSync
+            connectionsSync: store.connectionsSync,
+            serverDevices: store.serverDevices
         )
         let thisMacHost = store.machines.thisMac.client
         Task { [weak machines] in
@@ -131,7 +132,6 @@ struct ServerWiring {
             machines?.thisMacFacts = detail
             machines?.model.thisMac.address = ThisMacFacts.listLine(model: model)
         }
-        store.serverDevices.owners = machines
         places.attach(to: machines)
         let placeMarks = PlaceMarks(app: store, machines: machines)
         placeMarks.start()

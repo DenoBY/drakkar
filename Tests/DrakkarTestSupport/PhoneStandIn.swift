@@ -10,7 +10,7 @@ package final class PhoneStandIn: Sendable {
     package typealias Dial = @Sendable (RelayRoom) async throws -> any RelaySocket
 
     package let identity: LinkIdentity
-    private let push: AgreementPublicKey
+    package let push: AgreementPublicKey
     private let kind: DeviceKind
     private let model: String
     private let address: String
@@ -23,11 +23,13 @@ package final class PhoneStandIn: Sendable {
         kind: DeviceKind = .iPhone,
         model: String = "iPhone 17",
         address: String = FakeRelay.address,
+        identity: LinkIdentity? = nil,
+        push: AgreementPublicKey? = nil,
         dial: @escaping Dial
     ) throws {
         let cryptography = SwiftCryptography()
-        identity = try .new(cryptography)
-        push = try cryptography.publicKey(of: cryptography.newAgreementKey())
+        self.identity = try identity ?? LinkIdentity.new(cryptography)
+        self.push = try push ?? cryptography.publicKey(of: cryptography.newAgreementKey())
         self.kind = kind
         self.model = model
         self.address = address

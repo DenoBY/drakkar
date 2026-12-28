@@ -15,8 +15,6 @@ final class ServerDevices {
         let connection: FrameConnection
     }
 
-    static let limitOfOneMac = 64
-
     private let files: ServerDeviceFiles
     private let source: OwnDevicePairs
     private let log: DrakkarLog
@@ -237,30 +235,42 @@ final class ServerDevices {
     }
 
     private func devices(in trust: DeviceTrust, of mac: TrustedMac) throws(HostError) -> [TrustedMac.Device] {
+        // Unread keys leave no connection open, and must not keep a removed device in the list.
         let own = identity()?.publicKeys
-        guard let macRelay = SigningPublicKey(hex: trust.relay), let own, own.relay != macRelay,
-            own.relay != mac.owner
-        else {
+        guard let macRelay = SigningPublicKey(hex: trust.relay), own?.relay != macRelay, own?.relay != mac.owner else {
             throw .refused(.devicesNotTaken)
         }
-        let devices = trust.devices.compactMap { given -> TrustedMac.Device? in
-            guard let relay = SigningPublicKey(hex: given.relay), let link = AgreementPublicKey(hex: given.link),
-                let push = AgreementPublicKey(hex: given.push), relay != own.relay, link != own.link, link != push
-            else { return nil }
-            let device = TrustedMac.Device(
-                name: PlainLine(given.name),
-                link: link,
-                relay: relay,
-                push: push,
-                mac: macRelay
-            )
-            guard mac.keys(of: device).areDistinct, id(of: device, of: mac).rawValue == given.id else { return nil }
-            return device
+        var devices: [TrustedMac.Device] = []
+        for given in trust.devices {
+            guard devices.count < DeviceLimits.devices, let taken = device(given, pairedWith: macRelay, of: mac),
+                taken.relay != own?.relay, taken.link != own?.link,
+                !devices.contains(where: { $0.relay == taken.relay || $0.link == taken.link })
+            else {
+                log.error("A device of a Mac's list is not taken")
+                continue
+            }
+            devices.append(taken)
         }
-        guard devices.count == trust.devices.count, devices.count <= Self.limitOfOneMac,
-            Set(devices.map(\.relay)).count == devices.count, Set(devices.map(\.link)).count == devices.count
-        else { throw .refused(.devicesNotTaken) }
         return devices
+    }
+
+    private func device(
+        _ given: DeviceTrust.Device,
+        pairedWith macRelay: SigningPublicKey,
+        of mac: TrustedMac
+    ) -> TrustedMac.Device? {
+        guard let relay = SigningPublicKey(hex: given.relay), let link = AgreementPublicKey(hex: given.link),
+            let push = AgreementPublicKey(hex: given.push), link != push
+        else { return nil }
+        let device = TrustedMac.Device(
+            name: PlainLine(given.name),
+            link: link,
+            relay: relay,
+            push: push,
+            mac: macRelay
+        )
+        guard mac.keys(of: device).areDistinct, id(of: device, of: mac).rawValue == given.id else { return nil }
+        return device
     }
 
     func heard(_ news: RelayNews, of device: HostEngine.DeviceID, on engine: isolated some DevicesEngine) async {

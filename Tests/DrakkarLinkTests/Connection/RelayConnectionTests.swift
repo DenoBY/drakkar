@@ -113,6 +113,44 @@ struct RelayConnectionTests {
         #expect(await mac.ended() == .closedHere)
     }
 
+    enum Flood: CaseIterable, Sendable {
+        case news, socket
+    }
+
+    @Test(arguments: Flood.allCases)
+    func connectionEndsRatherThanKeepAFlood(_ flood: Flood) async throws {
+        let stand = try LinkStand()
+        let (mac, socket) = await stand.connectMac()
+        switch flood {
+        case .news:
+            for _ in 0...InboxLimit.news / InboxLimit.ofEveryElement {
+                stand.relay.lie(#"{"type":"presence","id":"phone","online":true}"#)
+            }
+        case .socket: stand.relay.overflow(socket)
+        }
+        #expect(await mac.ended() == .overloaded)
+        for await _ in mac.news {}
+        #expect(await eventually { !socket.isOpen })
+    }
+
+    @Test
+    func channelNobodyReadsEndsAndTheConnectionStays() async throws {
+        let stand = try LinkStand(burstBytes: 64 << 20)
+        let (mac, _) = await stand.connectMac()
+        let (phone, _) = await stand.connectPhone()
+        let ends = try await stand.openChannel(from: phone, to: mac)
+        let sending = Task { try await ends.phone.send([UInt8](repeating: 1, count: InboxLimit.channel + 1)) }
+        #expect(await eventually { ends.mac.end == .overloaded })
+        for await _ in ends.phone.incoming {}
+        #expect(ends.phone.end == .closedThere)
+        _ = await sending.result
+        for await _ in ends.mac.incoming { Issue.record("What waited is still there") }
+
+        let next = try await stand.openChannel(from: phone, to: mac)
+        try await next.phone.send([2])
+        #expect(await read(1, from: next.mac) == [2])
+    }
+
     @Test
     func strangerIsNotLetIn() async throws {
         let stand = try LinkStand()

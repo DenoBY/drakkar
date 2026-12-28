@@ -32,6 +32,8 @@ package final class ServerDevicesRunner {
         var forgotten: Set<String> = []
         var delivered: Delivered?
         var running: Task<Void, Never>?
+        var retrying: Task<Void, Never>?
+        var failures = 0
         var again = false
 
         init(name: String, hostId: HostID, client: HostClient) {
@@ -44,6 +46,8 @@ package final class ServerDevicesRunner {
     }
 
     private static let log = DrakkarLog(.machines)
+    private static let firstRetry: Duration = .seconds(30)
+    private static let longestRetry: Duration = .seconds(5 * 60)
 
     package weak var owners: (any ServerOwners)?
     private let machines: MachineStore
@@ -53,11 +57,18 @@ package final class ServerDevicesRunner {
     private var keys: [String: ServerDeviceKeys] = [:]
     /// One missing from the machine list is not enough: a list that does not read is empty.
     private var left: Set<String> = []
+    private var ownersTold: [String: String] = [:]
+    private var withdrawn: Set<String> = []
+    private let pause: @Sendable (Duration) async -> Void
     private var following: Task<Void, Never>?
     private var telling: Task<Void, Never>?
 
-    package init(machines: MachineStore) {
+    package init(
+        machines: MachineStore,
+        pause: @escaping @Sendable (Duration) async -> Void = { try? await Task.sleep(for: $0) }
+    ) {
         self.machines = machines
+        self.pause = pause
         devices = HostDevices(client: machines.thisMac.client)
     }
 
@@ -103,7 +114,9 @@ package final class ServerDevicesRunner {
     package func reachChanged() {
         for name in lanes.keys where machines.reached[name]?.hostId != lanes[name]?.hostId { end(name) }
         for (name, reach) in machines.reached where lanes[name] == nil {
-            guard let client = machines.link(of: name)?.client else { continue }
+            guard !withdrawn.contains(reach.hostId.rawValue), let client = machines.link(of: name)?.client else {
+                continue
+            }
             let lane = Lane(name: name, hostId: reach.hostId, client: client)
             lanes[name] = lane
             schedule(lane)
@@ -119,14 +132,37 @@ package final class ServerDevicesRunner {
     }
 
     func left(_ host: HostID) {
+        withdrawn.remove(host.rawValue)
         guard firstServer(of: host.rawValue) == nil else { return }
         left.insert(host.rawValue)
         keys[host.rawValue] = nil
+        ownersTold[host.rawValue] = nil
         tellServers()
     }
 
+    package func withdraw(from name: String, isReached: Bool) async {
+        guard let host = machines.server(named: name)?.hostId, firstServer(of: host) == name,
+            let owner = ownersTold[host] ?? delivery?.owner
+        else { return }
+        withdrawn.insert(host)
+        let running = lanes[name]?.running
+        end(name)
+        // A command still under way would bring the trust back after it is taken.
+        await running?.value
+        do throws(ServerOwnerFailure) {
+            guard isReached, let owners, let name = firstServer(of: host) else {
+                throw ServerOwnerFailure(sentence: "The server is not connected.")
+            }
+            try await owners.forget(owner, on: name)
+        } catch {
+            Self.log.error("Remove: a server still trusts this Mac's devices", error: error, context: name)
+        }
+    }
+
     private func end(_ name: String) {
-        lanes.removeValue(forKey: name)?.running?.cancel()
+        let lane = lanes.removeValue(forKey: name)
+        lane?.running?.cancel()
+        lane?.retrying?.cancel()
     }
 
     private func rooms(of host: String) -> Set<String> {
@@ -134,6 +170,15 @@ package final class ServerDevicesRunner {
     }
 
     private var servers: [DeviceServer] {
+        let all = knownServers
+        guard all.count > DeviceLimits.servers else { return all }
+        let told = Set((delivery?.servers ?? []).map(\.server.id))
+        let inOrder = all.filter { told.contains($0.id) } + all.filter { !told.contains($0.id) }
+        let kept = Set(inOrder.prefix(DeviceLimits.servers).map(\.id))
+        return all.filter { kept.contains($0.id) }
+    }
+
+    private var knownServers: [DeviceServer] {
         let told = (delivery?.servers ?? []).map(\.server).filter { !left.contains($0.id) }
         let saved = machines.servers.compactMap { server -> DeviceServer? in
             guard let id = server.hostId, !left.contains(id), server.name == firstServer(of: id) else { return nil }
@@ -179,14 +224,17 @@ package final class ServerDevicesRunner {
             lane.again = true
             return
         }
+        lane.retrying?.cancel()
         lane.running = Task { [weak self] in
             await self?.run(lane)
         }
     }
 
     private func run(_ lane: Lane) async {
+        var isDelivered = false
         do {
             try await deliver(over: lane)
+            isDelivered = true
         } catch {
             if case HostError.unauthorized = error { (lane.owner, lane.isProven) = (nil, false) }
             if isOpen(lane) {
@@ -194,9 +242,24 @@ package final class ServerDevicesRunner {
             }
         }
         lane.running = nil
-        guard lane.again, isOpen(lane) else { return }
-        lane.again = false
-        schedule(lane)
+        guard isOpen(lane) else { return }
+        lane.failures = isDelivered ? 0 : lane.failures + 1
+        if lane.again {
+            lane.again = false
+            schedule(lane)
+        } else if !isDelivered {
+            retry(lane)
+        }
+    }
+
+    private func retry(_ lane: Lane) {
+        let wait = min(Self.firstRetry * (1 << min(lane.failures - 1, 4)), Self.longestRetry)
+        let pause = self.pause
+        lane.retrying = Task { [weak self] in
+            await pause(wait)
+            guard let self, isOpen(lane) else { return }
+            schedule(lane)
+        }
     }
 
     private func isOpen(_ lane: Lane) -> Bool { !Task.isCancelled && lanes[lane.name] === lane }
@@ -221,8 +284,15 @@ package final class ServerDevicesRunner {
     }
 
     private func trust(_ owner: String, over lane: Lane, by owners: any ServerOwners) async throws {
+        ownersTold[lane.id] = owner
         let given = try await owners.trust(owner, on: lane.name)
         try requireOpen(lane)
+        // Checked here: the list of all servers would be refused for the keys of one.
+        let others = knownServers.filter { $0.id != lane.id }
+        let taken = Set(others.flatMap { [$0.link, $0.relay] })
+        guard given.areTwoKeys, taken.isDisjoint(with: [given.link, given.relay]) else {
+            throw ServerOwnerFailure(sentence: "The server's keys are not its own.")
+        }
         (lane.owner, lane.isProven) = (owner, false)
         keys[lane.id] = given
         left.remove(lane.id)
@@ -232,6 +302,9 @@ package final class ServerDevicesRunner {
         tellServers()
         await telling?.value
         try requireOpen(lane)
+        guard servers.contains(where: { $0.id == lane.id }) else {
+            throw ServerOwnerFailure(sentence: "Devices reach no more than \(DeviceLimits.servers) servers.")
+        }
         let rooms = rooms(of: lane.id)
         let trust = try await devices.trust(of: lane.id)
         try requireOpen(lane)

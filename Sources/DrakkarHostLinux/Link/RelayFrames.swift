@@ -9,14 +9,17 @@ final class RelayFrames: ChannelInboundHandler {
     private static let normalClosure: UInt16 = 1000
     private static let protocolError: UInt16 = 1002
     private static let notUTF8: UInt16 = 1007
+    private static let refused: UInt16 = 1008
 
-    private let arrivals: AsyncStream<RelaySocketEvent>.Continuation
+    private let arrivals: Inbox<RelaySocketEvent>
     private let cutter: SocketCutter
     private var pulse: RelayPulse?
     private var context: ChannelHandlerContext?
     private var isOver = false
+    private var isAnswering = false
+    private var unansweredPing: ByteBuffer?
 
-    init(arrivals: AsyncStream<RelaySocketEvent>.Continuation, cutter: SocketCutter) {
+    init(arrivals: Inbox<RelaySocketEvent>, cutter: SocketCutter) {
         self.arrivals = arrivals
         self.cutter = cutter
     }
@@ -28,7 +31,7 @@ final class RelayFrames: ChannelInboundHandler {
     }
 
     func ping() {
-        write(.ping, ByteBuffer())
+        if let context { write(.ping, ByteBuffer(), over: context) }
     }
 
     func close() {
@@ -53,13 +56,15 @@ final class RelayFrames: ChannelInboundHandler {
             guard let text = String(validating: bytes.readableBytesView, as: UTF8.self) else {
                 return end(saying: Self.notUTF8)
             }
-            arrivals.yield(.message(.text(text)))
-        case .binary: arrivals.yield(.message(.bytes(Array(bytes.readableBytesView))))
-        case .ping: write(.pong, bytes)
+            take(.text(text))
+        case .binary: take(.bytes(Array(bytes.readableBytesView)))
+        case .ping:
+            unansweredPing = bytes
+            answerPing(context)
         case .pong: break
         case .connectionClose:
             let code = bytes.readInteger(as: UInt16.self)
-            if let code { arrivals.yield(.closed(code: code)) }
+            if let code { _ = arrivals.put(.closed(code: code), byteCount: 0) }
             end(saying: code ?? Self.normalClosure)
         default: end(saying: Self.protocolError)
         }
@@ -74,10 +79,26 @@ final class RelayFrames: ChannelInboundHandler {
         end(saying: Self.protocolError)
     }
 
+    private func take(_ message: RelaySocketMessage) {
+        if !arrivals.put(message) { end(saying: Self.refused) }
+    }
+
+    /// One at a time, then the newest: whoever pings and reads nothing would fill the memory with pongs.
+    private func answerPing(_ context: ChannelHandlerContext) {
+        guard !isOver, !isAnswering, let bytes = unansweredPing.take() else { return }
+        isAnswering = true
+        let sent = context.eventLoop.makePromise(of: Void.self)
+        sent.futureResult.assumeIsolated().whenSuccess { [self] _ in
+            isAnswering = false
+            answerPing(context)
+        }
+        write(.pong, bytes, over: context, promise: sent)
+    }
+
     private func end(saying code: UInt16) {
         guard !isOver else { return }
         over()
-        write(.connectionClose, ByteBuffer(integer: code))
+        if let context { write(.connectionClose, ByteBuffer(integer: code), over: context) }
         cutter.cut()
     }
 
@@ -88,9 +109,14 @@ final class RelayFrames: ChannelInboundHandler {
         arrivals.finish()
     }
 
-    private func write(_ opcode: WebSocketOpcode, _ data: ByteBuffer) {
+    private func write(
+        _ opcode: WebSocketOpcode,
+        _ data: ByteBuffer,
+        over context: ChannelHandlerContext,
+        promise: EventLoopPromise<Void>? = nil
+    ) {
         let frame = WebSocketFrame(fin: true, opcode: opcode, maskKey: .random(), data: data)
-        context?.writeAndFlush(Self.wrapOutboundOut(frame), promise: nil)
+        context.writeAndFlush(Self.wrapOutboundOut(frame), promise: promise)
     }
 }
 

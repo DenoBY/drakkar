@@ -405,6 +405,7 @@ extension HostEngine {
             services.append(AgentSetupGroup(group: AgentSetupCall.group, setups: setups))
         }
         if let gitAccess = given.gitAccess { services.append(GitAccessService(access: gitAccess)) }
+        if given.refusesDevices { services.append(RefusedDevicesService()) }
         services += EngineConnections.services(
             for: given.role,
             replica: given.replica,

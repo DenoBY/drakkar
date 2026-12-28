@@ -37,7 +37,7 @@ package struct ServerEngineParts: Sendable {
     package var ask: AskParts
     package var daemon: any HostDaemonControl
     package var flowPlugins: ServerFolderPart<FlowPluginSetup>
-    package var devices: DeviceParts
+    package var devices: ServerFolderPart<DeviceParts>
     package var configuration: FrameConnection.Configuration
     package var retireWait: Duration
 
@@ -49,7 +49,7 @@ package struct ServerEngineParts: Sendable {
         ask: AskParts,
         daemon: any HostDaemonControl,
         flowPlugins: ServerFolderPart<FlowPluginSetup>,
-        devices: DeviceParts,
+        devices: ServerFolderPart<DeviceParts>,
         configuration: FrameConnection.Configuration,
         retireWait: Duration
     ) {

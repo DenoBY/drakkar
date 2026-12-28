@@ -44,16 +44,25 @@ package final class FakeRelay: Sendable {
         var last: String?
     }
 
+    package static let usualBurstBytes = 8 << 20
+
     package let room: RelayRoom
+    private let burstBytes: Int
     private let state: Mutex<State>
 
     package init(_ room: RelayRoom) {
         self.room = room
+        burstBytes = Self.usualBurstBytes
         state = Mutex(State())
     }
 
-    package init(pair: PairKeys, servers: [SigningPublicKey] = []) {
+    package init(
+        pair: PairKeys,
+        servers: [SigningPublicKey] = [],
+        burstBytes: Int = FakeRelay.usualBurstBytes
+    ) {
         room = .pair(pair.room(cryptography))
+        self.burstBytes = burstBytes
         state = Mutex(State(pair: Pair(keys: pair, servers: servers)))
     }
 
@@ -117,6 +126,10 @@ package final class FakeRelay: Sendable {
                 if let code { drop(socket, code: code, in: &state) }
             }
         }
+    }
+
+    package func overflow(_ socket: FakeRelaySocket) {
+        state.withLock { send(.overflowed, to: socket, in: &$0) }
     }
 
     package func connect() -> FakeRelaySocket {
@@ -272,7 +285,7 @@ package final class FakeRelay: Sendable {
         if let previous { drop(previous, code: 4409, in: &state) }
         let visible = state.members.keys.filter { ($0 == "phone") != (name == "phone") }
         let online = visible.map { "\"\($0)\"" }.joined(separator: ",")
-        send(.message(.text(Self.welcome(online: online, isCreated: isCreated))), to: socket, in: &state)
+        send(.message(.text(welcome(online: online, isCreated: isCreated))), to: socket, in: &state)
         if previous == nil { announce(name, isOnline: true, in: &state) }
     }
 
@@ -353,10 +366,10 @@ package final class FakeRelay: Sendable {
         socket.finish()
     }
 
-    private static func welcome(online: String, isCreated: Bool) -> String {
+    private func welcome(online: String, isCreated: Bool) -> String {
         """
         {"type":"welcome","id":"phone","created":\(isCreated),"online":[\(online)],"minApp":"0.0.0","limits":{\
-        "messageBytes":65536,"bytesPerSecond":1048576,"burstBytes":8388608,"messagesPerSecond":200,\
+        "messageBytes":65536,"bytesPerSecond":1048576,"burstBytes":\(burstBytes),"messagesPerSecond":200,\
         "burstMessages":1600}}
         """
     }

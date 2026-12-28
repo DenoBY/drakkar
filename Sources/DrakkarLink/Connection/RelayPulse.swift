@@ -16,7 +16,7 @@ package final class RelayPulse: Sendable {
     private let ping: @Sendable () -> Void
     private let silent: @Sendable () -> Void
     private let heardCount = Atomic(0)
-    private let beating = Mutex<Task<Void, Never>?>(nil)
+    let beating = Mutex<Task<Void, Never>?>(nil)
 
     package init(
         _ timing: Timing,
@@ -49,7 +49,8 @@ package final class RelayPulse: Sendable {
         heardCount.add(1, ordering: .relaxed)
     }
 
-    package func beatNow() {
+    @discardableResult
+    package func beatNow() -> Task<Void, Never> {
         Task { [weak self] in _ = await self?.beat() }
     }
 

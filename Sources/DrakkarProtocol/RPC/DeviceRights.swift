@@ -9,6 +9,14 @@ import DrakkarModel
 package enum DeviceRights {
     package static let calls = Set(connection + agents + data + automations)
 
+    package static let changes: Set<String> = [
+        RPCMethod.agentAnswerAsk.name, RPCMethod.agentReturnAsk.name, RPCMethod.agentHand.name,
+        BacklogCall.change(project: "", changes: BacklogChanges(tasks: [], nextNumber: 0)).method,
+        ReviewNotesCall.change(project: "", changes: ReviewNotesChanges(from: [:], to: [:])).method,
+        InboxCall.delete(id: anyID).method, InboxCall.restore(id: anyID, trashed: "").method,
+        NoticesCall.dismiss(ids: []).method, AutomationCall.request(.stopAll).method,
+    ]
+
     package static let topics: Set<EventTopic> = [
         .workspaces, .agents, .pendingAsks, .inbox, .notices, .automations, .runs, .backlog, .reviewNotes, .git,
         .machine, .servers,
@@ -16,6 +24,15 @@ package enum DeviceRights {
 
     /// The most bytes of a request that did not fit a frame: all a device writes is text the user typed or pasted.
     package static let largestRequest = 1 << 20
+
+    /// The app of a device lists every project of a machine at once as it connects, a call each.
+    package static let mostWork = 128
+
+    package static let mostKeptChanges = 2 * mostWork
+    /// More than the relay lets through in one burst: only a device that floods the host gets here.
+    package static let mostUnreadMessages = 2048
+
+    package static let uploadPatience: Duration = .seconds(30)
 
     private static let connection = [
         RPCMethod.initialize.name, RPCMethod.eventsSubscribe.name, RPCMethod.eventsUnsubscribe.name,
@@ -69,4 +86,9 @@ package enum DeviceRights {
             false
         }
     }
+}
+
+extension HostError.RefusalReason {
+    package static let tooMuchAtOnce = HostError.RefusalReason(rawValue: "tooMuchAtOnce")
+    package static let uploadStalled = HostError.RefusalReason(rawValue: "uploadStalled")
 }

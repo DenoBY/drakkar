@@ -224,6 +224,30 @@ package struct RelaySocketCheck: Sendable {
         #expect(await steps.next() == nil)
     }
 
+    package func dialCancelledBeforeItBeganEnds() async throws {
+        let server = try LocalServer { $0.waitForEnd() }
+        let request = Request(address: try address("localhost", server.port), limit: .seconds(3600))
+        let dialling = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await open(request)
+        }
+        await #expect(throws: RelayDialFailure.cancelled) { _ = try await dialling.value }
+    }
+
+    package func messagesNobodyReadsEndTheSocket() async throws {
+        let (ended, end) = AsyncStream.makeStream(of: Void.self)
+        let server = try LocalServer { connection in
+            guard let socket = LocalWebSocket(over: connection) else { return }
+            let message = [UInt8](repeating: 0, count: 65_536)
+            while socket.send(.bytes, message) {}
+            end.finish()
+        }
+        let socket = try await socket(to: server)
+        for await _ in ended {}
+        #expect(await Self.events(of: socket) == [.overflowed])
+        await #expect(throws: TransportClosed.self) { try await socket.send(.text("late")) }
+    }
+
     package func nobodyListening() async throws {
         let request = Request(address: RelayAddress(host: "localhost", port: 1, isSecure: false))
         await #expect(throws: RelayDialFailure.unreachable) { _ = try await open(request) }
@@ -262,10 +286,15 @@ package struct RelaySocketCheck: Sendable {
     }
 
     package func cutNetworkEndsTheSocket(byCheck: Bool) async throws {
+        let pings = Mutex(0)
         let server = try LocalServer { connection in
             guard let socket = LocalWebSocket(over: connection) else { return }
             socket.send(.bytes, [1])
-            while let (kind, bytes) = socket.next() { if kind == .ping { socket.send(.pong, bytes) } }
+            while let (kind, bytes) = socket.next() {
+                guard kind == .ping else { continue }
+                socket.send(.pong, bytes)
+                pings.withLock { $0 += 1 }
+            }
         }
         let address = try address(Self.farHost, server.port)
         let proxy = try LocalProxy(to: address.port)
@@ -279,7 +308,7 @@ package struct RelaySocketCheck: Sendable {
         var events = socket.incoming.makeAsyncIterator()
         #expect(await events.next() == .message(.bytes([1])))
         if byCheck { await socket.checkNow() }
-        try await Task.sleep(for: .seconds(3))
+        #expect(await eventually { pings.withLock(\.self) >= (byCheck ? 1 : 2) })
         try await socket.send(.text("still here"))
         proxy.cut()
         if byCheck { await socket.checkNow() }

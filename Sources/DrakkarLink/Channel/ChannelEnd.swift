@@ -8,4 +8,5 @@ package enum ChannelEnd: Error, Sendable, Hashable {
     case notAnswered
     case peerOffline
     case connectionEnded
+    case overloaded
 }

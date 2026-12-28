@@ -36,23 +36,47 @@ struct ServerOwnersTests {
         await store.stop()
     }
 
-    @Test(arguments: [true, false])
-    func serverThatIsRemovedButKeepsItsHostForgetsTheDevices(renamed: Bool) async throws {
+    enum Removal: CaseIterable, Sendable {
+        case plain, renamedBefore, renamedMeanwhile, refused
+    }
+
+    @Test(arguments: Removal.allCases)
+    func serverThatIsRemovedButKeepsItsHostForgetsTheDevices(_ removal: Removal) async throws {
         let setup = try await ServerMachinesTests()
         await setup.host.tell(home: "/home/me")
+        let state = DevicesState(delivery: DeviceDelivery(owner: "1a"))
+        try await setup.thisMac.answer(
+            "events.subscribe",
+            with: EventsSubscribeResult(
+                hostId: HostID(rawValue: "server-1"),
+                head: 1,
+                snapshots: [TopicSnapshot(topic: .devices, payload: try JSONValue(encoding: state))],
+                events: [],
+                runId: setup.thisMac.runId
+            )
+        )
         let saved = SavedServer(name: "dev-1", address: "me@dev-1", setupFinished: true)
         let (machines, store) = setup.machines(MemoryList(MachineList(client: "mac-1", servers: [saved])))
         store.start()
         #expect(await eventually { store.reached["dev-1"] != nil })
         let session = try #require(setup.seen.sessions.first)
-        await session.print("{\"link\":\"0a\",\"relay\":\"0b\"}\n")
-        _ = try await machines.trust("1a", on: "dev-1")
-        if renamed { machines.perform(.rename("dev-1", to: "dev-2")) }
-        let name = renamed ? "dev-2" : "dev-1"
-        machines.perform(.remove(name, RemoveMachineChoice()))
-        #expect(await eventually { store.servers.isEmpty })
-        #expect(await session.runs.last?.command.line.hasSuffix("'devices' '--forget' '1a'") == true)
-        #expect(machines.devicesOwners.isEmpty && machines.withdrawingDevices.isEmpty)
+        func count(_ flag: String) async -> Int {
+            await session.runs.count { $0.command.line.hasSuffix("'devices' '\(flag)' '1a'") }
+        }
+        let runner = try #require(machines.serverDevices)
+        runner.start()
+        #expect(await eventually { await count("--owner") == 1 })
+        let gate = Latch(isOpen: removal != .renamedMeanwhile)
+        await session.holdForget(until: gate)
+        if removal == .refused { await session.setCommandStatus(1) }
+        if removal == .renamedBefore { machines.perform(.rename("dev-1", to: "dev-2")) }
+        machines.perform(.remove(removal == .renamedBefore ? "dev-2" : "dev-1", RemoveMachineChoice()))
+        #expect(await eventually { await count("--forget") == 1 })
+        if removal == .renamedMeanwhile { machines.perform(.rename("dev-1", to: "dev-2")) }
+        gate.open()
+        #expect(await eventually { store.servers.isEmpty && machines.sessions.isEmpty })
+        #expect(await count("--forget") == 1)
+        runner.stop()
         await store.stop()
     }
 

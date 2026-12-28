@@ -49,30 +49,37 @@ final class DevicesStand {
         var files: ServerDeviceFiles { ServerDeviceFiles(folder: folder.url) }
         var calls: [String] { log.sent.map(\.method).filter { $0.hasPrefix("devices.") } }
 
-        func kept() throws -> [String] {
+        private struct File: Decodable {
+            struct Mac: Decodable {
+                struct Device: Decodable { let relay: String }
+                let owner: String
+                let devices: [Device]
+            }
+            let macs: [Mac]
+        }
+
+        private func macs() throws -> [File.Mac] {
             let file = folder.url.appending(path: "trusted-macs.json")
             guard let data = try? Data(contentsOf: file) else { return [] }
-            struct File: Decodable {
-                struct Mac: Decodable {
-                    struct Device: Decodable { let relay: String }
-                    let devices: [Device]
-                }
-                let macs: [Mac]
-            }
-            return try JSONDecoder().decode(File.self, from: data).macs.flatMap(\.devices).map(\.relay)
+            return try JSONDecoder().decode(File.self, from: data).macs
         }
+
+        func kept() throws -> [String] { try macs().flatMap(\.devices).map(\.relay) }
+        func trusted() throws -> [String] { try macs().map(\.owner) }
     }
 
     final class Owners: ServerOwners {
         var servers: [String: Server] = [:]
         var failing: Set<String> = []
+        var answers: [String: ServerDeviceKeys] = [:]
+        var trustGate = Latch(isOpen: true)
         private(set) var commands: [String] = []
 
         func trust(_ owner: String, on server: String) async throws(ServerOwnerFailure) -> ServerDeviceKeys {
             guard let keys = try await run("--owner", owner, on: server) else {
                 throw ServerOwnerFailure(sentence: "no keys")
             }
-            return keys
+            return answers[server] ?? keys
         }
 
         func forget(_ owner: String, on server: String) async throws(ServerOwnerFailure) {
@@ -85,6 +92,7 @@ final class DevicesStand {
             on name: String
         ) async throws(ServerOwnerFailure) -> ServerDeviceKeys? {
             commands.append("\(name) \(flag)")
+            if flag == "--owner" { await trustGate.wait() }
             guard !failing.contains(name), let server = servers[name],
                 let command = ServerDevicesCommand(arguments: [flag, owner])
             else { throw ServerOwnerFailure(sentence: "\(name) fails") }
@@ -119,6 +127,7 @@ final class DevicesStand {
     let engine: HostEngine
     let machines: MachineStore
     let runner: ServerDevicesRunner
+    let pauses: HeldPausesOfLinks
     let owners = Owners()
     private let events = MachineEvents()
     private let app: AppStore?
@@ -148,7 +157,10 @@ final class DevicesStand {
         let host = LocalHost(hostId: HostID(rawValue: "mac"), build: "test") { await engine.connectInMemory() }
         app = makeApp?(host)
         machines = app?.machines ?? MachineStore(thisMac: host)
-        runner = app?.serverDevices ?? ServerDevicesRunner(machines: machines)
+        let pauses = HeldPausesOfLinks()
+        self.pauses = pauses
+        runner =
+            app?.serverDevices ?? ServerDevicesRunner(machines: machines, pause: { await pauses.pause($0) })
         runner.owners = owners
         guard app == nil else { return }
         let runner = runner

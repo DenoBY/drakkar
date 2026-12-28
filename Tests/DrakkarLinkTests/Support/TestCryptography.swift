@@ -6,6 +6,9 @@ final class TestCryptography: LinkCryptography {
     private let real = SwiftCryptography()
     private let ephemerals: Mutex<[AgreementKey]>
     private let sharedSecret: [UInt8]?
+    private let agreed = Atomic(0)
+
+    var agreementCount: Int { agreed.load(ordering: .relaxed) }
 
     init(ephemerals: [AgreementKey] = [], sharedSecret: [UInt8]? = nil) {
         self.ephemerals = Mutex(ephemerals)
@@ -17,6 +20,7 @@ final class TestCryptography: LinkCryptography {
     }
 
     func x25519(_ key: AgreementKey, _ other: AgreementPublicKey) throws(CryptographyFailure) -> [UInt8] {
+        agreed.add(1, ordering: .relaxed)
         if let sharedSecret { return sharedSecret }
         return try real.x25519(key, other)
     }

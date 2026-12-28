@@ -33,23 +33,23 @@ protocol ChannelCarrier: Sendable {
 /// The transport and the connection both hold it, and not each other.
 final class ChannelInlet: Sendable {
     let number: ChannelNumber
-    let bytes: AsyncStream<[UInt8]>
-    private let continuation: AsyncStream<[UInt8]>.Continuation
+    private let inbox = Inbox<[UInt8]>(mostBytes: InboxLimit.channel)
     private let ended = Mutex<ChannelEnd?>(nil)
 
     init(number: ChannelNumber) {
         self.number = number
-        (bytes, continuation) = AsyncStream.makeStream()
     }
+
+    var bytes: AsyncStream<[UInt8]> { inbox.elements }
 
     var end: ChannelEnd? { ended.withLock { $0 } }
 
-    func received(_ bytes: [UInt8]) {
-        continuation.yield(bytes)
+    func received(_ bytes: [UInt8]) -> Bool {
+        inbox.put(bytes, byteCount: bytes.count)
     }
 
     func finish(_ reason: ChannelEnd) {
         ended.withLock { $0 = $0 ?? reason }
-        continuation.finish()
+        inbox.finish()
     }
 }

@@ -121,13 +121,21 @@ package struct ServerDeviceFiles: Sendable {
     private func content<Content>(of file: VersionedFile<Content>) throws(Failure) -> Content? {
         let name = file.url.lastPathComponent
         guard let data = try Self.ownBytes(of: file.url) else { return nil }
-        switch file.settlingOlder(file.decode(data)) {
+        switch file.decode(data) {
         case .content(let content, _): return content
         case .missing: return nil
         case .broken: throw .broken(name)
         case .unreadable(let reason): throw .unreadable(name, reason: reason)
         case .newer(let version), .older(let version): throw .unreadable(name, reason: "it is of version \(version)")
         }
+    }
+
+    private func settleOlder<Content>(
+        _ file: VersionedFile<Content>,
+        under _: borrowing Lock
+    ) throws(Failure) {
+        guard let data = try Self.ownBytes(of: file.url) else { return }
+        _ = file.settlingOlder(file.decode(data))
     }
 
     private static func ownBytes(of file: URL) throws(Failure) -> Data? {
@@ -197,6 +205,8 @@ package struct ServerDeviceFiles: Sendable {
     /// Keys that do not read are never replaced: the server would turn into another one for every device.
     package func trust(_ owner: SigningPublicKey) async throws(Failure) -> LinkPeer {
         let lock = try await lock()
+        try settleOlder(keysFile, under: lock)
+        try settleOlder(macsFile, under: lock)
         let kept = try identity()
         let identity = if let kept { kept } else { try newIdentity() }
         var macs: [TrustedMac]
@@ -215,6 +225,7 @@ package struct ServerDeviceFiles: Sendable {
 
     package func forget(_ owner: SigningPublicKey) async throws(Failure) {
         let lock = try await lock()
+        try settleOlder(macsFile, under: lock)
         let macs = try macs()
         guard macs.contains(where: { $0.owner == owner }) else { return }
         try write(macs.filter { $0.owner != owner }, under: lock)

@@ -119,6 +119,8 @@ package enum DevicesTrouble: Codable, Hashable, Sendable {
     /// The Mac's keys are not those its devices know: they have to be removed and paired anew.
     case keysLost
     case fileUnreadable
+    /// The list did not read and was set aside: whoever was paired has to be paired anew.
+    case listLost
 }
 
 package struct ServerOfMac: Codable, Hashable, Sendable {
