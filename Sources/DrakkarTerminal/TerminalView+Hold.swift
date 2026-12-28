@@ -11,7 +11,7 @@ extension TerminalView {
     private static let followInterval = Duration.milliseconds(250)
     private static let gridLimit = 1000
 
-    package var heldGrid: TerminalGridSize? { hold?.grid }
+    package var heldGrid: TerminalGridSize? { elsewhere.hold?.grid }
 
     /// Keeps the terminal at `grid` whatever the size of the view, its font and its display, until `nil` gives the
     /// size back to the window.
@@ -21,7 +21,7 @@ extension TerminalView {
     package func holdGrid(_ grid: TerminalGridSize?) {
         guard grid != heldGrid else { return }
         if let grid {
-            if hold == nil { hold = TerminalHold(grid: grid) } else { hold?.grid = grid }
+            if elsewhere.hold == nil { elsewhere.hold = TerminalHold(grid: grid) } else { elsewhere.hold?.grid = grid }
             updateSurfaceSize()
         } else {
             endHold()
@@ -29,9 +29,12 @@ extension TerminalView {
     }
 
     private func endHold() {
-        hold?.following?.cancel()
-        let surfaceLayer = hold?.layer
-        hold = nil
+        elsewhere.hold?.following?.cancel()
+        let heldSize = gridSize
+        watchRedraw(afterNewSize: true)
+        defer { if gridSize == heldSize { dropRedraw() } }
+        let surfaceLayer = elsewhere.hold?.layer
+        elsewhere.hold = nil
         if let surfaceLayer {
             surfaceLayer.removeFromSuperlayer()
             if let layer { surfaceLayer.frame = layer.frame }
@@ -45,11 +48,11 @@ extension TerminalView {
         }
     }
 
-    var surfaceLayer: CALayer? { hold?.layer ?? layer }
+    var surfaceLayer: CALayer? { elsewhere.hold?.layer ?? layer }
 
     var surfaceScale: CGFloat { window?.backingScaleFactor ?? surfaceLayer?.contentsScale ?? 1 }
 
-    var surfaceFrame: NSRect { hold?.layer?.frame ?? bounds }
+    var surfaceFrame: NSRect { elsewhere.hold?.layer?.frame ?? bounds }
 
     func pixels(of grid: TerminalGridSize) -> NSSize {
         guard let surface else { return .zero }
@@ -68,9 +71,9 @@ extension TerminalView {
     }
 
     func placeHeldSurface() {
-        guard let hold, let surface else { return }
+        guard let hold = elsewhere.hold, let surface else { return }
         if hold.layer == nil { wrapSurfaceLayer() }
-        guard let surfaceLayer = self.hold?.layer else { return }
+        guard let surfaceLayer = elsewhere.hold?.layer else { return }
         let pixels = ghostty_surface_size(surface)
         let size = NSSize(
             width: CGFloat(pixels.width_px) / surfaceScale,
@@ -104,18 +107,18 @@ extension TerminalView {
         clip.frame = surfaceLayer.frame
         layer = clip
         clip.addSublayer(surfaceLayer)
-        hold?.layer = surfaceLayer
+        elsewhere.hold?.layer = surfaceLayer
     }
 
     /// libghostty does not tell when the cursor moves.
     private func followCursor(_ follows: Bool) {
         guard follows else {
-            hold?.following?.cancel()
-            hold?.following = nil
+            elsewhere.hold?.following?.cancel()
+            elsewhere.hold?.following = nil
             return
         }
-        guard hold?.following == nil else { return }
-        hold?.following = Task { [weak self] in
+        guard elsewhere.hold?.following == nil else { return }
+        elsewhere.hold?.following = Task { [weak self] in
             while (try? await Task.sleep(for: Self.followInterval)) != nil {
                 guard let self else { return }
                 if window != nil { placeHeldSurface() }

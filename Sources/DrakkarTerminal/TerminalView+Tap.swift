@@ -23,18 +23,34 @@ extension TerminalView {
         let opened = TerminalTap(from: scope) { [weak self] tap, scope in
             self?.makeSnapshot(scope, for: tap) ?? false
         }
-        opened.attach(to: surface)
-        tap?.finish()
-        tap = opened
+        let previous = tap
+        elsewhere.readers.change { $0.tap = opened }
+        elsewhere.readers.attach(to: surface)
+        elsewhere.areCopiesRead = true
+        previous?.finish()
         if processExited { opened.finish() }
         return opened
     }
 
     package func closeTap(_ tap: TerminalTap) {
         guard self.tap === tap else { return }
-        if let surface { ghostty_surface_set_tap(surface, nil, nil) }
-        self.tap = nil
+        elsewhere.readers.change { $0.tap = nil }
+        readCopies()
         tap.finish()
+    }
+
+    var tap: TerminalTap? { elsewhere.readers.now.tap }
+
+    func readCopies() {
+        guard let surface else { return }
+        let readers = elsewhere.readers.now
+        if readers.tap == nil, readers.redraw == nil {
+            ghostty_surface_set_tap(surface, nil, nil)
+            elsewhere.areCopiesRead = false
+        } else if !elsewhere.areCopiesRead {
+            elsewhere.readers.attach(to: surface)
+            elsewhere.areCopiesRead = true
+        }
     }
 
     func endTapAfterExit() {
@@ -47,6 +63,7 @@ extension TerminalView {
 
     private func makeSnapshot(_ scope: TerminalTap.Scope, for tap: TerminalTap) -> Bool {
         guard let surface, self.tap === tap else { return false }
+        tap.expectNewSize(gridSize)
         ghostty_surface_tap_snapshot(surface, scope == .screen ? GHOSTTY_TAP_SCOPE_SCREEN : GHOSTTY_TAP_SCOPE_ALL)
         return true
     }
@@ -78,9 +95,11 @@ extension TerminalView {
     }
 }
 
-nonisolated extension TerminalTap {
-    /// Has libghostty hand the copy to this tap, which must live until another one, or none, is attached or the
+nonisolated extension TerminalCopyReaders {
+    /// Has libghostty hand the copy to these readers, which must live until others, or none, are attached or the
     /// surface is freed.
+    ///
+    /// A snapshot still to come is dropped.
     ///
     /// Outside the main actor: a closure written in an isolated context would inherit its isolation and trap when
     /// libghostty calls it from its own threads.
@@ -96,9 +115,10 @@ nonisolated extension TerminalTap {
                 case GHOSTTY_TAP_RESIZE: event = .resized
                 default: event = .output
                 }
-                let tap = Unmanaged<TerminalTap>.fromOpaque(userdata).takeUnretainedValue()
+                let readers = Unmanaged<TerminalCopyReaders>.fromOpaque(userdata).takeUnretainedValue().now
                 let size = TerminalGridSize(columns: Int(columns), rows: Int(rows))
-                tap.receive(event, UnsafeBufferPointer(start: bytes, count: Int(count)), size)
+                readers.redraw?.take(event)
+                readers.tap?.receive(event, UnsafeBufferPointer(start: bytes, count: Int(count)), size)
             },
             Unmanaged.passUnretained(self).toOpaque()
         )

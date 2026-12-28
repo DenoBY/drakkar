@@ -8,7 +8,7 @@ extension TerminalView: NSTextInputClient {
     // MARK: - Key events
 
     override package func keyDown(with event: NSEvent) {
-        if !hasMarkedText(), takesKey?(event) == true { return }
+        if coverTakes(keyDown: event) || !hasMarkedText() && takesKey?(event) == true { return }
         guard let surface else {
             // ↵ under the "Terminal didn't start" strip tries again, as the strip says.
             if surfaceFailed, TerminalInput.isPlainReturn(keyCode: event.keyCode, flags: event.modifierFlags) {
@@ -73,6 +73,7 @@ extension TerminalView: NSTextInputClient {
     }
 
     override package func keyUp(with event: NSEvent) {
+        if coverTakes(keyUp: event) { return }
         sendKey(GHOSTTY_ACTION_RELEASE, event: event)
     }
 
@@ -85,6 +86,7 @@ extension TerminalView: NSTextInputClient {
             let sidePressed = modifier.rightMask.map { event.modifierFlags.rawValue & UInt($0) != 0 } ?? true
             if sidePressed { action = GHOSTTY_ACTION_PRESS }
         }
+        if coverTakes(modifier: event.keyCode, isPressed: action == GHOSTTY_ACTION_PRESS) { return }
         sendKey(action, event: event)
     }
 
@@ -109,7 +111,7 @@ extension TerminalView: NSTextInputClient {
     /// back through `NSApp.sendEvent` so keyDown can encode it. The event timestamp
     /// identifies that second pass.
     override package func performKeyEquivalent(with event: NSEvent) -> Bool {
-        guard event.type == .keyDown, focused, let surface else { return false }
+        guard event.type == .keyDown, focused, let surface, !isCovered else { return coverTakes(equivalent: event) }
 
         if isBinding(event, surface: surface) {
             noteScrollKey(event)
@@ -196,6 +198,7 @@ extension TerminalView: NSTextInputClient {
     }
 
     package func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
+        if isCovered, !hasMarkedText() { return }
         switch string {
         case let attributed as NSAttributedString: markedText = NSMutableAttributedString(attributedString: attributed)
         case let plain as String: markedText = NSMutableAttributedString(string: plain)
@@ -269,7 +272,9 @@ extension TerminalView: NSTextInputClient {
             return
         }
 
+        let endsComposition = hasMarkedText()
         unmarkText()
+        if coverTakes(typed: characters, endsComposition: endsComposition) { return }
         if keyTextAccumulator != nil {
             keyTextAccumulator?.append(characters)
             return
@@ -353,7 +358,7 @@ extension TerminalView: NSTextInputClient {
     }
 
     /// Sends text an input method committed, as a key event without a physical key.
-    private func sendCommittedText(_ text: String, action: ghostty_input_action_e) {
+    func sendCommittedText(_ text: String, action: ghostty_input_action_e) {
         guard let surface else { return }
         onEvent?(.textEntered)
         var key = ghostty_input_key_s()

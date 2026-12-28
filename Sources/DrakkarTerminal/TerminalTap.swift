@@ -35,6 +35,7 @@ package nonisolated final class TerminalTap: Sendable {
         var queuedOutput = 0
         var owed: Scope?
         var asked = false
+        var comingSize: TerminalGridSize?
         var failed = false
         var ended = false
         var waiting: [CheckedContinuation<Void, Never>] = []
@@ -149,6 +150,10 @@ package nonisolated final class TerminalTap: Sendable {
 
     // MARK: - Terminal
 
+    func expectNewSize(_ size: TerminalGridSize?) {
+        change { $0.comingSize = size }
+    }
+
     func finish() {
         change { $0.ended = true }
     }
@@ -173,6 +178,7 @@ nonisolated extension TerminalTap.State {
     ) {
         // The reader may have asked for the scrollback since: that snapshot is still to come.
         guard let owed, owed == scope || scope == .scrollback else { return }
+        guard bytes.isEmpty || comingSize == nil || comingSize == size else { return }
         // libghostty hands over an empty one when it failed to make it.
         guard !bytes.isEmpty else {
             failed = true
@@ -200,7 +206,11 @@ nonisolated extension TerminalTap.State {
     }
 
     fileprivate mutating func add(_ size: TerminalGridSize) {
-        guard owed == nil, !ended else { return }
+        guard !ended else { return }
+        guard owed == nil else {
+            asked = false
+            return
+        }
         if case .resized = queue.last { queue.removeLast() }
         queue.append(.resized(size))
     }

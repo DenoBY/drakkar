@@ -1,4 +1,5 @@
 import AppKit
+import DrakkarTerminalRig
 import DrakkarTestSupport
 import Testing
 

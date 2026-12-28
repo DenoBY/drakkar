@@ -88,7 +88,13 @@ extension TerminalFeed {
 /// The terminals of a host whose surfaces run their programs themselves, as this Mac's do: `terminal.open`
 /// hands back the command, and there is no session to attach to.
 package struct DirectTerminals: HostTerminals {
-    package init() {}
+    private let sources: @Sendable (TerminalSessionID) -> (any TerminalSource)?
+
+    package init(source: @escaping @Sendable (TerminalSessionID) -> (any TerminalSource)? = { _ in nil }) {
+        sources = source
+    }
+
+    package func source(of session: TerminalSessionID) -> (any TerminalSource)? { sources(session) }
 
     package func open(_ params: TerminalOpenParams) async throws(HostError) -> TerminalLaunch {
         .direct(

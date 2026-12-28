@@ -59,9 +59,7 @@ package final class TerminalView: NSView {
     lazy var searchDriver = TerminalSearchDriver { [weak self] action in
         self?.performSearchBinding(action) ?? false
     }
-    /// libghostty holds it unretained: kept until another one, or none, is attached.
-    var tap: TerminalTap?
-    var hold: TerminalHold?
+    var elsewhere = TerminalElsewhere()
     var searchJump = TerminalSearchJump()
     private var jumpCorrection: Task<Void, Never>?
     /// How far from the top a match find jumps to must stay below, in points: the find card over the text.
@@ -105,6 +103,7 @@ package final class TerminalView: NSView {
         if let surface {
             ghostty_surface_free(surface)
         }
+        elsewhere.redrawing?.cancel()
         tap?.finish()
     }
 
@@ -625,6 +624,10 @@ package final class TerminalView: NSView {
     override package func mouseDown(with event: NSEvent) {
         // The app's monitor focuses a clicked terminal first; a press handed straight to the view still does.
         if let window, window.firstResponder !== self { window.makeFirstResponder(self) }
+        if let onCoveredPress {
+            suppressNextLeftMouseUp = true
+            return onCoveredPress()
+        }
         // AppKit can still deliver a press the monitor swallowed to focus the pane; its release
         // is dropped, so the press must not reach libghostty either or it stays held.
         guard let surface, !suppressNextLeftMouseUp else { return }
@@ -740,7 +743,7 @@ package final class TerminalView: NSView {
     }
 
     private func sendMousePosition(_ event: NSEvent) {
-        guard let surface else { return }
+        guard let surface, !isCovered else { return }
         let point = convert(event.locationInWindow, from: nil)
         // libghostty's origin is the top-left corner.
         ghostty_surface_mouse_pos(surface, point.x - surfaceFrame.minX, surfaceFrame.maxY - point.y, mods(event))
@@ -753,11 +756,13 @@ package final class TerminalView: NSView {
     // MARK: - Drag and drop
 
     override package func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
+        guard !isCovered else { return [] }
         let types = Set(sender.draggingPasteboard.types ?? [])
         return types.isDisjoint(with: [.string, .fileURL]) ? [] : .copy
     }
 
     override package func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
+        guard !isCovered else { return false }
         if let onTransfer, let transfer = sender.draggingPasteboard.terminalTransfer {
             onTransfer(transfer)
             return true

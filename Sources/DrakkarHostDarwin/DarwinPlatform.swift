@@ -19,6 +19,7 @@ package struct DarwinPlatform: HostPlatform {
     package let sleepHold: (any SleepHold)?
     package let lid: (any LidState)?
     package let relay: any RelayNetwork
+    package let terminals: any HostTerminals
     private let moveToTrash: Trash
     package let removesWhatTrashRefuses: Bool
 
@@ -41,6 +42,7 @@ package struct DarwinPlatform: HostPlatform {
     ///   - networkChanges: Yields when another network came or the Mac woke; nothing unless given.
     ///   - removesWhatTrashRefuses: Whether what `trash` does not take is removed: for a test's trash that takes
     ///     nothing; never for the user's, whose user takes back from it what went there.
+    ///   - terminals: The terminals of the app's windows; ones nobody else can read unless given.
     package init(
         processes: any ProcessRunner,
         trash: @escaping Trash = finderTrash,
@@ -50,7 +52,8 @@ package struct DarwinPlatform: HostPlatform {
         sleepHold: (any SleepHold)? = nil,
         lid: (any LidState)? = nil,
         networkChanges: @escaping @Sendable () -> AsyncStream<Void> = { AsyncStream { $0.finish() } },
-        removesWhatTrashRefuses: Bool = false
+        removesWhatTrashRefuses: Bool = false,
+        terminals: any HostTerminals = DirectTerminals()
     ) {
         self.shell = shell
         system = HostSystem(os: "macos", arch: Self.machine())
@@ -64,6 +67,7 @@ package struct DarwinPlatform: HostPlatform {
         relay = DarwinRelayNetwork(networkChanges: networkChanges)
         moveToTrash = trash
         self.removesWhatTrashRefuses = removesWhatTrashRefuses
+        self.terminals = terminals
     }
 
     package func trash(_ item: URL) throws {

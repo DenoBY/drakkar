@@ -123,7 +123,7 @@ import Testing
             let taken = AgentTerminalState(
                 sessionId: session,
                 agentID: Self.pane,
-                controller: TerminalController(),
+                controller: TerminalController(device: .iPhone),
                 control: control,
                 size: size
             )

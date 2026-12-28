@@ -18,6 +18,7 @@ enum StoreAssembly {
         let agents: [AgentKind: any AgentParts]
         /// The terminals of the sessions on servers in panes.
         let serverTerminals: AttachedTerminals
+        let paneTerminals: PaneTerminalSources
     }
 
     static func launch(
@@ -41,12 +42,14 @@ enum StoreAssembly {
             }
         )
         let agents = AgentAssembly.app(environment)
+        let paneTerminals = PaneTerminalSources()
         let (host, hooks) = ThisMacEngine.launch(
             environment: environment,
             settingsStore: settingsStore,
             keepAwake: keepAwake,
             connections: connections,
-            agents: agents
+            agents: agents,
+            terminals: DirectTerminals(source: paneTerminals.source)
         )
         var services = services(
             environment: environment,
@@ -73,7 +76,8 @@ enum StoreAssembly {
             host: host,
             hooks: hooks,
             agents: agents,
-            serverTerminals: serverTerminals
+            serverTerminals: serverTerminals,
+            paneTerminals: paneTerminals
         )
     }
 

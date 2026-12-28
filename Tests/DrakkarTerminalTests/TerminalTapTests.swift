@@ -55,6 +55,26 @@ struct TerminalTapTests {
         #expect(rig.scopes == [.screen])
     }
 
+    @Test("A snapshot of the size the terminal is about to leave gives way to one of its new size")
+    func snapshotBeforeTheNewSize() async {
+        let rig = Rig(answers: false)
+        let size = TerminalGridSize(columns: 40, rows: 24)
+        let first = Task { await rig.tap.next() }
+        #expect(await eventually { rig.scopes == [.screen] })
+        rig.tap.expectNewSize(size)
+        rig.tap.give(.snapshot(.screen), "screen")
+        rig.tap.give(.output, "before")
+        rig.tap.give(.resized, "", size)
+        #expect(await eventually { rig.scopes == [.screen, .screen] })
+        rig.tap.give(.snapshot(.screen), "screen", size)
+        guard case .snapshot(.screen, _, size) = await first.value else {
+            Issue.record("no snapshot of the new size")
+            return
+        }
+        rig.tap.give(.output, "after")
+        #expect(await rig.tap.next() == .output(Array("after".utf8)))
+    }
+
     @Test("Output a reader does not take is dropped past the limit, and a snapshot is made once it reads again")
     func behind() async {
         let rig = Rig()

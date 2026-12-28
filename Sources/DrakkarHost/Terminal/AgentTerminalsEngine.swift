@@ -59,7 +59,10 @@ extension HostEngine: AgentTerminalsEngine {
     }
 
     func deviceKind(of peer: Peer) -> DeviceKind? {
-        devices?.book.pairs.first { $0.device == peer.device }?.kind
+        #if DEBUG
+            if case .responder = peer { return .iPhone }
+        #endif
+        return devices?.book.pairs.first { $0.device == peer.device }?.kind
     }
 
     func terminalChanged(_ session: TerminalSessionID, to state: AgentTerminalState?) {
