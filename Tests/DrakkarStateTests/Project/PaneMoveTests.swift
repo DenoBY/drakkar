@@ -53,6 +53,21 @@ struct PaneMoveTests {
         #expect(project.tabState.move(pane, to: .newTabAfter(moved.id)) == nil)
     }
 
+    @Test func agentAloneInItsTabStaysKnownToTheHostAsItMovesToAnother() async throws {
+        let setup = try await splitWorkspace()
+        let (project, harness, tab) = (setup.project, setup.harness, setup.tab)
+        let pane = try #require(tab.agentPane)
+        #expect(await eventually { await harness.hostTurn(of: pane) != nil })
+        for destination in [PaneDestination.tab(tab.id), .pane(try #require(tab.orderedPanes.last).id, .left)] {
+            let alone = try #require(project.tabState.move(pane, to: .newTabAfter(tab.id)))
+            #expect(project.tabState.move(pane, to: destination) === tab)
+            #expect(!project.tabs(for: setup.workspace).contains { $0 === alone })
+            await harness.store.agentRuns.agentPlacements.sent()
+            await harness.noticesTold()
+            #expect(await harness.hostTurn(of: pane) != nil)
+        }
+    }
+
     @Test("A new tab opens next to the main tab it was put by, not after the workspaces' tabs")
     func newTabPlace() async throws {
         let setup = try await splitWorkspace()
