@@ -1,6 +1,12 @@
 import DrakkarModel
 import DrakkarProtocol
 
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
+
 /// The terminals of the machine's agents, as clients without tabs of their own reach them: each gets a copy, and one
 /// client at a time controls a terminal and gives it its size.
 ///
@@ -40,6 +46,7 @@ final class EngineAgentTerminals {
         let key: Key
         private(set) var agent: TerminalAgent
         let source: any TerminalSource
+        let openedAt = Timestamp(Date())
         var controller: TerminalClient?
         var shownController: TerminalController?
         var control: UInt32
@@ -87,6 +94,7 @@ final class EngineAgentTerminals {
     }
 
     private var sessions: [TerminalSessionID: Session] = [:]
+    private var filesOnTheirWay: [ObjectIdentifier: Int] = [:]
     private var lastNumber: UInt32 = 0
     private let clock: TerminalClock
 
@@ -212,7 +220,7 @@ final class EngineAgentTerminals {
         by client: TerminalClient,
         on engine: isolated some AgentTerminalsEngine
     ) throws(HostError) -> UInt32 {
-        guard let session = sessions[params.sessionId], engine.isOpen(client.connection) else { throw .notFound }
+        let session = try session(params.sessionId, of: client, on: engine)
         guard !client.hasTabs else {
             giveBack(session, on: engine)
             return session.control
@@ -327,7 +335,8 @@ final class EngineAgentTerminals {
         on engine: isolated some AgentTerminalsEngine
     ) async throws(HostError) -> any TerminalFeed {
         if client.hasTabs { return try await engine.terminals.attach(params, input: input) }
-        guard let session = sessions[params.sessionId], engine.isOpen(client.connection) else { throw .notFound }
+        let session = try session(params.sessionId, of: client, on: engine)
+        guard copyCount(of: client) < client.peer.mostTerminals else { throw .refused(.tooMuchAtOnce) }
         let key = session.key
         let feed = TerminalCopyFeed { [weak engine] in
             await engine?.isolated { $0.agentTerminals.askSnapshot(of: key, on: $0) }
@@ -358,6 +367,19 @@ final class EngineAgentTerminals {
         return feed
     }
 
+    private func session(
+        _ id: TerminalSessionID,
+        of client: TerminalClient,
+        on engine: isolated some AgentTerminalsEngine
+    ) throws(HostError) -> Session {
+        guard let session = sessions[id], engine.isOpen(client.connection) else { throw .notFound }
+        return session
+    }
+
+    private func copyCount(of client: TerminalClient) -> Int {
+        sessions.values.reduce(0) { $0 + $1.clients.count { $0.client == client } }
+    }
+
     private func remove(_ feed: TerminalCopyFeed, from key: Key, on engine: isolated some AgentTerminalsEngine) {
         feed.end()
         guard let session = self[key], let index = session.clients.firstIndex(where: { $0.feed === feed })
@@ -377,6 +399,48 @@ final class EngineAgentTerminals {
         let justAnswered = feeds.last { $0.stream == nil }
         guard let feed = named ?? justAnswered else { throw .notFound }
         return feed
+    }
+
+    func list(for client: TerminalClient, on engine: isolated some AgentTerminalsEngine) async
+        -> [TerminalSessionInfo]
+    {
+        let running = await engine.terminals.list()
+        guard !client.hasTabs else { return running }
+        let starts = Dictionary(running.map { ($0.sessionId, $0.startedAt) }) { first, _ in first }
+        return sessions.values
+            .map { TerminalSessionInfo(sessionId: $0.key.session, startedAt: starts[$0.key.session] ?? $0.openedAt) }
+            .sorted { $0.sessionId.rawValue < $1.sessionId.rawValue }
+    }
+
+    func signal(
+        _ params: TerminalSignalParams,
+        by client: TerminalClient,
+        on engine: isolated some AgentTerminalsEngine
+    ) async throws(HostError) {
+        if !client.hasTabs { _ = try session(params.sessionId, of: client, on: engine) }
+        try await engine.terminals.signal(params)
+    }
+
+    func paste(
+        _ params: TerminalPasteParams,
+        by client: TerminalClient,
+        reading upload: @Sendable () async throws -> [UInt8],
+        on engine: isolated some AgentTerminalsEngine
+    ) async throws -> String {
+        guard !client.hasTabs else {
+            return try await engine.terminals.paste(try await upload(), named: params.name, into: params.sessionId)
+        }
+        _ = try session(params.sessionId, of: client, on: engine)
+        let others = filesOnTheirWay[client.connection, default: 0]
+        guard others < client.peer.mostFilesOnTheirWay else { throw HostError.refused(.tooMuchAtOnce) }
+        filesOnTheirWay[client.connection] = others + 1
+        defer {
+            let left = filesOnTheirWay[client.connection, default: 1] - 1
+            filesOnTheirWay[client.connection] = left > 0 ? left : nil
+        }
+        let bytes = try await upload()
+        _ = try session(params.sessionId, of: client, on: engine)
+        return try await engine.terminals.paste(bytes, named: params.name, into: params.sessionId)
     }
 
     // MARK: - The copy

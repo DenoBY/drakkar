@@ -266,7 +266,10 @@ package actor HostEngine {
 
     private func forget(_ isGone: (Peer) -> Bool) -> [Client] {
         let gone = clients.filter { isGone($0.value.peer) }.keys.compactMap { clients.removeValue(forKey: $0) }
-        for client in gone { client.standing.end() }
+        for client in gone {
+            client.standing.end()
+            agentTerminals.connectionGone(ObjectIdentifier(client.connection), on: self)
+        }
         return gone
     }
 

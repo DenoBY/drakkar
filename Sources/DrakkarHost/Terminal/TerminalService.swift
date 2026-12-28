@@ -49,17 +49,15 @@ struct TerminalService: CallService {
             try await terminals.close(try call.params(TerminalCloseParams.self).sessionId)
             return .value(Empty())
         case RPCMethod.terminalList.name:
-            return .value(await terminals.list())
+            return .value(await (try engine()).listTerminals(for: TerminalClient(call)))
         case RPCMethod.terminalSignal.name:
-            try await terminals.signal(try call.params(TerminalSignalParams.self))
+            let params = try call.params(TerminalSignalParams.self)
+            try await (try engine()).signalTerminal(params, by: TerminalClient(call))
             return .value(Empty())
         case RPCMethod.terminalForeground.name:
             return .value(try await terminals.foreground(of: try call.params(TerminalForegroundParams.self).sessionId))
         case RPCMethod.terminalPasteUpload.name:
-            let params = try call.params(TerminalPasteParams.self)
-            let bytes = try await call.upload(params.upload, atMost: TerminalPaste.limit)
-            let path = try await terminals.paste(bytes, named: params.name, into: params.sessionId)
-            return .value(TerminalPaste(path: path))
+            return .value(TerminalPaste(path: try await paste(try call.params(TerminalPasteParams.self), of: call)))
         default:
             throw RPCErrorObject(code: RPCErrorObject.methodNotFound, message: call.method)
         }
@@ -77,6 +75,21 @@ struct TerminalService: CallService {
             try await engine.resizeTerminal(try call.params(TerminalResizeParams.self), by: client)
         }
         return Empty()
+    }
+
+    private func paste(_ params: TerminalPasteParams, of call: HostCall) async throws -> String {
+        do {
+            return try await (try engine()).paste(params, by: TerminalClient(call)) {
+                try await call.upload(
+                    params.upload,
+                    atMost: TerminalPaste.limit,
+                    patience: call.peer.uploadPatience
+                )
+            }
+        } catch {
+            await call.connection.discard(params.upload)
+            throw error
+        }
     }
 
     /// Opens a terminal, its pane placed first: the agent its shell runs may send a hook before the answer goes.

@@ -12,6 +12,7 @@
         @Suite(HangGuard.linuxHost)
         struct ServerAgentTerminalsTests {
             private static let pane = "5f0c2a8e-9a3c-4f5e-8b1d-2c7e6a4b9d10"
+            private static let device = HostEngine.Peer.device(HostEngine.DeviceID(rawValue: "one"))
             private static let away = TerminalSize(cols: 49, rows: 40)
             private static let window = TerminalSize(cols: 100, rows: 30)
             private static let program = """
@@ -71,6 +72,27 @@
                 return id
             }
 
+            private func seesNoShell(
+                _ device: HostClient,
+                besides agent: TerminalSessionID,
+                openedBy window: HostClient
+            ) async throws {
+                let params = TerminalOpenParams(cwd: "/tmp", command: ["cat"], environment: [:], size: Self.window)
+                guard case .session(let shell) = try await window.call(.terminalOpen, params) else {
+                    throw FixtureError(description: "A server's terminal.open gave no session.")
+                }
+                #expect(try await Set(window.call(.terminalList, Empty()).map(\.sessionId)) == [agent, shell])
+                #expect(try await device.call(.terminalList, Empty()).map(\.sessionId) == [agent])
+                await #expect(throws: HostError.notFound) {
+                    try await TerminalScreen.attach(shell, resume: nil, size: Self.away, on: device)
+                }
+                await #expect(throws: HostError.notFound) { try await take(shell, by: device) }
+                await #expect(throws: HostError.notFound) {
+                    try await device.call(.terminalSignal, TerminalSignalParams(sessionId: shell, signal: .kill))
+                }
+                _ = try await window.call(.terminalClose, TerminalCloseParams(sessionId: shell))
+            }
+
             private func terminals(_ client: HostClient) async throws -> [AgentTerminalState] {
                 try await client.snapshot(of: .terminals, as: [AgentTerminalState].self)
             }
@@ -87,10 +109,11 @@
                 try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
                 defer { try? FileManager.default.removeItem(at: home) }
                 let server = try await Server(home: home)
-                let (window, phone) = (try await server.client(.socket), try await server.client(.responder))
+                let (window, phone) = (try await server.client(.socket), try await server.client(Self.device))
                 let id = try await start(on: window, home: home)
                 let tab = try await TerminalScreen.attach(id, resume: nil, size: Self.window, on: window)
                 #expect(await eventually { try await terminals(phone).map(\.sessionId) == [id] })
+                try await seesNoShell(phone, besides: id, openedBy: window)
 
                 let control = try await take(id, by: phone)
                 let screen = try await TerminalScreen.attach(id, resume: nil, size: Self.window, on: phone)
@@ -118,7 +141,7 @@
                 await server.stop()
                 #expect(await eventually { screen.ended })
                 let next = try await Server(home: home)
-                let (nextWindow, back) = (try await next.client(.socket), try await next.client(.responder))
+                let (nextWindow, back) = (try await next.client(.socket), try await next.client(Self.device))
                 #expect(try await terminals(back).map(\.agentID) == [Self.pane])
                 let state = try #require(try await terminals(back).first)
                 #expect(state.sessionId == id && state.controller == nil)

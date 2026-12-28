@@ -7,6 +7,18 @@ import Testing
 
 @testable import DrakkarHost
 
+extension HostClient {
+    func startAgent(_ kind: AgentKind = .claude, in pane: String) async throws {
+        var agent = HostSuites.TerminalConformanceTests.agent(["claude"])
+        agent.agent = kind
+        agent.placement = AgentPlacement(agentID: pane, workspace: nil)
+        guard case .direct = try await call(.agentStart, agent) else {
+            Issue.record("A Mac's agent.start gave a session.")
+            return
+        }
+    }
+}
+
 #if DEBUG
     @Suite(.hangGuard)
     struct AgentTerminalCallsTests {
@@ -31,13 +43,7 @@ import Testing
         }
 
         private func start(on window: HostClient, agent kind: AgentKind = .claude) async throws {
-            var agent = HostSuites.TerminalConformanceTests.agent(["claude"])
-            agent.agent = kind
-            agent.placement = AgentPlacement(agentID: Self.pane, workspace: nil)
-            guard case .direct = try await window.call(.agentStart, agent) else {
-                Issue.record("A Mac's agent.start gave a session.")
-                return
-            }
+            try await window.startAgent(kind, in: Self.pane)
         }
 
         private func attachOnceTheEngineIsTold(on client: HostClient) async throws -> TerminalScreen {

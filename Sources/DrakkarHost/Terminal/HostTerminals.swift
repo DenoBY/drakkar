@@ -126,7 +126,7 @@ package struct DirectTerminals: HostTerminals {
     }
 
     package func signal(_ params: TerminalSignalParams) async throws(HostError) {
-        throw .notFound
+        throw refusal(of: params.sessionId)
     }
 
     package func foreground(of session: TerminalSessionID) async throws(HostError) -> TerminalForeground {
@@ -136,6 +136,10 @@ package struct DirectTerminals: HostTerminals {
     package func paste(_ bytes: [UInt8], named name: String, into session: TerminalSessionID) async throws(HostError)
         -> String
     {
-        throw .notFound
+        throw refusal(of: session)
+    }
+
+    private func refusal(of session: TerminalSessionID) -> HostError {
+        sources(session) == nil ? .notFound : .refused(.notOnThisMachine)
     }
 }

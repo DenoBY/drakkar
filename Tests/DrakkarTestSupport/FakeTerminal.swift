@@ -203,6 +203,9 @@ package final class PlayedAgentTerminals: HostTerminals {
     package let terminal = FakeTerminal()
     package let attached = Mutex<[TerminalAttachParams]>([])
     package let resized = Mutex<[TerminalSize]>([])
+    package let running = Mutex<[TerminalSessionInfo]>([])
+    package let signals = Mutex<[TerminalSignalParams]>([])
+    package let pasted = Mutex<[TerminalSessionID: [[UInt8]]]>([:])
     private let direct = DirectTerminals()
 
     package init() {}
@@ -225,8 +228,16 @@ package final class PlayedAgentTerminals: HostTerminals {
     }
 
     package func close(_ session: TerminalSessionID) async throws(HostError) { throw .notFound }
-    package func list() async -> [TerminalSessionInfo] { [] }
-    package func signal(_ params: TerminalSignalParams) async throws(HostError) { throw .notFound }
+    package func list() async -> [TerminalSessionInfo] { running.withLock { $0 } }
+
+    package func signal(_ params: TerminalSignalParams) async throws(HostError) {
+        guard isRunning(params.sessionId) else { throw .notFound }
+        signals.withLock { $0.append(params) }
+    }
+
+    private func isRunning(_ session: TerminalSessionID) -> Bool {
+        running.withLock { $0.contains { $0.sessionId == session } }
+    }
 
     package func foreground(of session: TerminalSessionID) async throws(HostError) -> TerminalForeground {
         throw .notFound
@@ -235,6 +246,8 @@ package final class PlayedAgentTerminals: HostTerminals {
     package func paste(_ bytes: [UInt8], named name: String, into session: TerminalSessionID) async throws(HostError)
         -> String
     {
-        throw .notFound
+        guard isRunning(session) else { throw .notFound }
+        pasted.withLock { $0[session, default: []].append(bytes) }
+        return "/sessions/\(session)/\(PastedFileName.clean(name))"
     }
 }

@@ -31,6 +31,22 @@ extension AgentTerminalsEngine {
     func requestHistory(_ params: TerminalSnapshotParams, by client: TerminalClient) async throws(HostError) {
         try await agentTerminals.feed(params, of: client).requestHistory()
     }
+
+    func listTerminals(for client: TerminalClient) async -> [TerminalSessionInfo] {
+        await agentTerminals.list(for: client, on: self)
+    }
+
+    func signalTerminal(_ params: TerminalSignalParams, by client: TerminalClient) async throws(HostError) {
+        try await agentTerminals.signal(params, by: client, on: self)
+    }
+
+    func paste(
+        _ params: TerminalPasteParams,
+        by client: TerminalClient,
+        reading upload: @Sendable () async throws -> [UInt8]
+    ) async throws -> String {
+        try await agentTerminals.paste(params, by: client, reading: upload, on: self)
+    }
 }
 
 extension HostEngine: AgentTerminalsEngine {

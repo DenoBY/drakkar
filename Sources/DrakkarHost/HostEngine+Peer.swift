@@ -104,6 +104,10 @@ extension HostEngine {
 
         var mostWork: Int { device == nil ? .max : DeviceRights.mostWork }
 
+        var mostTerminals: Int { device == nil ? .max : DeviceRights.mostTerminals }
+
+        var mostFilesOnTheirWay: Int { device == nil ? .max : DeviceRights.mostFilesOnTheirWay }
+
         var mostUnreadMessages: Int { device == nil ? .max : DeviceRights.mostUnreadMessages }
 
         var uploadPatience: Duration? { device == nil ? nil : DeviceRights.uploadPatience }

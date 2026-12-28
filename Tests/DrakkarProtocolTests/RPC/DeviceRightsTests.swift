@@ -20,6 +20,8 @@ struct DeviceRightsTests {
                 "places.list",
                 "power.status",
                 "review.notes.change", "review.notes.load",
+                "terminal.attach", "terminal.control.take", "terminal.detach", "terminal.list",
+                "terminal.paste.upload", "terminal.resize", "terminal.signal", "terminal.snapshot",
                 "workspace.list",
             ]
         )
@@ -29,7 +31,7 @@ struct DeviceRightsTests {
         #expect(
             DeviceRights.topics.map(\.rawValue).sorted() == [
                 "agents", "automations", "backlog", "git", "inbox", "machine", "notices", "pendingAsks", "reviewNotes",
-                "runs", "servers", "workspaces",
+                "runs", "servers", "terminals", "workspaces",
             ]
         )
     }
