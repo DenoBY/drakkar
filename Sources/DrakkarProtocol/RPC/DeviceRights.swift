@@ -14,6 +14,7 @@ package enum DeviceRights {
         BacklogCall.change(project: "", changes: BacklogChanges(tasks: [], nextNumber: 0)).method,
         ReviewNotesCall.change(project: "", changes: ReviewNotesChanges(from: [:], to: [:])).method,
         InboxCall.delete(id: anyID).method, InboxCall.restore(id: anyID, trashed: "").method,
+        InboxCall.archive(id: anyID, isArchived: true).method, InboxCall.markSeen(id: anyID).method,
         NoticesCall.dismiss(ids: []).method, AutomationCall.request(.stopAll).method,
     ]
 
@@ -54,6 +55,8 @@ package enum DeviceRights {
         InboxCall.get(id: anyID).method,
         InboxCall.delete(id: anyID).method,
         InboxCall.restore(id: anyID, trashed: "").method,
+        InboxCall.archive(id: anyID, isArchived: true).method,
+        InboxCall.markSeen(id: anyID).method,
         NoticesCall.list(after: nil).method,
         NoticesCall.dismiss(ids: []).method,
         PowerCall.status.method,

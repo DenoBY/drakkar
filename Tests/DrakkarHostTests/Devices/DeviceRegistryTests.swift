@@ -28,9 +28,32 @@ struct DeviceRegistryTests {
         let delivery = FakeAskDelivery()
         source.tell(ask, to: delivery)
         #expect(await eventually { try await iPad.client.pendingAsk(ask.id).id == ask.id })
+        var told = await iPhone.client.events([.pendingAsks]).makeAsyncIterator()
+        _ = try await told.next()
         #expect(try await iPad.client.call(.agentAnswerAsk, .init(id: ask.id, answer: .allow)) == .accepted)
         #expect(try await iPhone.client.call(.agentAnswerAsk, .init(id: ask.id, answer: .deny)) == .alreadyAnswered)
         #expect(delivery.answers == [.allow])
+        func end() async throws -> PendingAskEnd? {
+            while case .event(let event) = try await told.next() {
+                if case .askClosed(let end) = event.body { return end }
+            }
+            return nil
+        }
+        #expect(try await end() == PendingAskEnd(place: "iPad Air", answer: .allow))
+
+        for answersInTerminal in [false, true] {
+            var next = ask
+            next.id = UUID()
+            let id = next.id
+            source.tell(next, to: FakeAskDelivery())
+            #expect(await eventually { try await mac.window.pendingAsk(id).id == id })
+            if answersInTerminal {
+                source.close(id)
+            } else {
+                #expect(try await mac.window.call(.agentAnswerAsk, .init(id: id, answer: .deny)) == .accepted)
+            }
+            #expect(try await end() == PendingAskEnd(place: "MacBook Pro", answer: answersInTerminal ? nil : .deny))
+        }
     }
 
     private let cryptography = SwiftCryptography()

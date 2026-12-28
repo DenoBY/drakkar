@@ -372,9 +372,16 @@ struct HostEventBodyTests {
         Sample(
             name: "askClosed",
             topic: .pendingAsks,
-            body: .askClosed,
+            body: .askClosed(nil),
             json:
                 #"{"at":1700000000123,"hostId":"h1","key":"k","kind":"closed","payload":null,"runId":"11111111-1111-1111-1111-111111111111","seq":7,"topic":"pendingAsks"}"#
+        ),
+        Sample(
+            name: "askAnswered",
+            topic: .pendingAsks,
+            body: .askClosed(PendingAskEnd(place: "MacBook Pro", answer: .allow)),
+            json:
+                #"{"at":1700000000123,"hostId":"h1","key":"k","kind":"closed","payload":{"answer":"allow","place":"MacBook Pro"},"runId":"11111111-1111-1111-1111-111111111111","seq":7,"topic":"pendingAsks"}"#
         ),
         Sample(
             name: "connectionDeleteEnded",

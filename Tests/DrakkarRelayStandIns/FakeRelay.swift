@@ -1,3 +1,4 @@
+#if DEBUG
 import DrakkarLink
 import DrakkarProtocol
 import Foundation
@@ -47,11 +48,13 @@ package final class FakeRelay: Sendable {
     package static let usualBurstBytes = 8 << 20
 
     package let room: RelayRoom
+    private let address: String
     private let burstBytes: Int
     private let state: Mutex<State>
 
-    package init(_ room: RelayRoom) {
+    package init(_ room: RelayRoom, address: String = FakeRelay.address) {
         self.room = room
+        self.address = address
         burstBytes = Self.usualBurstBytes
         state = Mutex(State())
     }
@@ -62,6 +65,7 @@ package final class FakeRelay: Sendable {
         burstBytes: Int = FakeRelay.usualBurstBytes
     ) {
         room = .pair(pair.room(cryptography))
+        address = Self.address
         self.burstBytes = burstBytes
         state = Mutex(State(pair: Pair(keys: pair, servers: servers)))
     }
@@ -204,7 +208,9 @@ package final class FakeRelay: Sendable {
         _ socket: FakeRelaySocket,
         in state: inout State
     ) throws(Refusal) {
-        guard let request = Self.object(text), let type = request["type"] as? String else { throw Refusal(code: 4400) }
+        guard let request = Self.object(text), let type = request["type"] as? String else {
+            throw Refusal(code: 4400)
+        }
         state.requests.append(type)
         let isMac = name == (state.pair?.keys.mac ?? state.code?.mac).map(Self.name)
         switch (type, room) {
@@ -260,7 +266,8 @@ package final class FakeRelay: Sendable {
         dropAll(last: Self.text(of: closure), in: &state)
     }
 
-    private func enter(_ message: RelaySocketMessage, _ socket: FakeRelaySocket, in state: inout State) throws(Refusal)
+    private func enter(_ message: RelaySocketMessage, _ socket: FakeRelaySocket, in state: inout State)
+        throws(Refusal)
     {
         guard case .text(let text) = message, !socket.hasTried.exchange(true, ordering: .relaxed),
             let auth = Self.object(text), auth["type"] as? String == "auth", let role = auth["role"] as? String,
@@ -270,7 +277,7 @@ package final class FakeRelay: Sendable {
             (auth["app"] != nil) == (role == "phone"), auth["create"] == nil || role == "mac"
         else { throw Refusal(code: 4400) }
         let signed =
-            Array("drakkar-relay-auth/1".utf8) + cryptography.sha256(Array(Self.address.utf8)) + number.bytes
+            Array("drakkar-relay-auth/1".utf8) + cryptography.sha256(Array(address.utf8)) + number.bytes
             + [byte] + socket.nonce
         guard cryptography.isValid(signature, of: signed, by: key) else { throw Refusal(code: 4401) }
         let entrant = Entrant(role: role, key: key, create: auth["create"])
@@ -447,3 +454,4 @@ package final class FakeRelaySocket: RelaySocket, Hashable {
         hasher.combine(ObjectIdentifier(self))
     }
 }
+#endif

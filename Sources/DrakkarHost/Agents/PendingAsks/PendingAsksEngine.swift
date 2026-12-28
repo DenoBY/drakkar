@@ -1,18 +1,46 @@
 import DrakkarModel
 import DrakkarProtocol
 
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
+
 protocol PendingAsksEngine: AreaEngine {
     var pendingAsks: EnginePendingAsks { get }
     var hasResponder: Bool { get }
+    /// `nil` on a server: its agents' terminals are on whichever Mac shows them.
+    var nameOfThisMac: String? { get }
 
     func turnEntry(of agentID: String) -> AgentTurns.Entry?
     func publish(_ body: HostEventBody, key: String)
     func answered(subagent id: String, of agentID: String)
+    func answered(agent agentID: String, at date: Date)
+    func turnNow() -> Date
+    func name(of peer: HostEngine.Peer, at origin: String) -> String?
 }
 
 extension HostEngine: PendingAsksEngine {
+    var nameOfThisMac: String? { devices.map { PlainLine($0.machineName()).text } }
+
+    func name(of peer: Peer, at origin: String) -> String? {
+        switch peer {
+        case .window: nameOfThisMac
+        case .device(let id): (devices?.name(of: id) ?? serverDevices?.name(of: id))?.text
+        case .socket, .provenWindow: nameGiven(at: origin)
+        #if DEBUG
+            case .responder: nameGiven(at: origin)
+        #endif
+        }
+    }
+
     func answered(subagent id: String, of agentID: String) {
         turns.take(.subagentAnswered(id), of: agentID, origin: nil, on: self)
+    }
+
+    func answered(agent agentID: String, at date: Date) {
+        turns.take(.askAnswered(at: date), of: agentID, origin: nil, on: self)
     }
 
     func wholeAsk(_ id: PendingAsk.ID, for origin: String, as peer: Peer) throws(HostError) -> PendingAsk {

@@ -2,6 +2,7 @@ import DrakkarHost
 import DrakkarLink
 import DrakkarModel
 import DrakkarProtocol
+import DrakkarRelayStandIns
 import DrakkarTestSupport
 import Foundation
 import Testing
@@ -429,7 +430,7 @@ struct ServerDevicesRunnerTests {
 
         _ = try await copy.call(.remove(device: stays.id))
         #expect(await eventually { copy.owners.commands.sorted() == ["dev-1 --forget", "dev-2 --forget"] })
-        #expect(try two.kept().isEmpty)
+        #expect(await eventually { try two.kept().isEmpty })
         await copy.stop()
     }
 

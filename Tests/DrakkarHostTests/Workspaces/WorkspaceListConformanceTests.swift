@@ -48,6 +48,78 @@ extension HostSuites.HostConformanceTests {
         }
     }
 
+    @Test(arguments: HostKind.allCases)
+    func aProjectLaidOutIsToldOnceToThoseWhoseListWasRefused(kind: HostKind) async throws {
+        try await kind.withFreshHost { host, _ in
+            let client = client(of: host)
+            try await client.connect(over: try await host.connect())
+            let fixture = try await repository(with: HostGitClient(client: client), on: host)
+            await #expect(throws: HostError.refused(.notLaidOut)) {
+                _ = try await Self.renamed(in: fixture.repository, by: client)
+            }
+            var deliveries = await client.events([.workspaces]).makeAsyncIterator()
+            _ = try await deliveries.next()
+            for folder in [".worktrees", ".worktrees", "copies"] {
+                _ = try await HostWorkspaceMaker(client: client).layout(
+                    for: fixture.repository,
+                    root: nil,
+                    inRepositoryFolder: folder,
+                    isRepository: true
+                )
+            }
+            for _ in 1...2 {
+                guard case .event(let event) = try await deliveries.next() else { return }
+                #expect(event.key == fixture.repository.path(percentEncoded: false))
+                #expect(
+                    event.body
+                        == .changed(.workspaces, kind: "workspace.layout", origin: client.connectionID.uuidString)
+                )
+            }
+            #expect(try await Self.renamed(in: fixture.repository, by: client) == [])
+        }
+    }
+
+    @Test(arguments: HostKind.allCases)
+    func workspaceListTellsTheNamesTheUserGaveAndTheTopicTellsARename(kind: HostKind) async throws {
+        try await kind.withFreshHost { host, _ in
+            let client = client(of: host)
+            try await client.connect(over: try await host.connect())
+            let fixture = try await repository(with: HostGitClient(client: client), on: host)
+            let folder = fixture.root.appending(path: "login-form", directoryHint: .isDirectory)
+            try await fixture.git("worktree", "add", "-b", "login-form", folder.path(percentEncoded: false))
+            let layout = WorktreeLayout(root: nil, repoKey: "repo", inRepositoryFolder: ".worktrees")
+            _ = try await HostWorktrees(client: client).workspaces(of: fixture.repository, layout: layout)
+            #expect(try await Self.renamed(in: fixture.repository, by: client) == [])
+
+            var deliveries = await client.events([.workspaces]).makeAsyncIterator()
+            _ = try await deliveries.next()
+            let preferences = HostProjectPreferences(client: client, delay: .zero)
+            let before = ProjectPreferences(root: fixture.repository)
+            var after = before
+            after.workspaceNames = [PathKey.normalized(folder): "Sign in"]
+            preferences.keep(after, previous: before)
+            await preferences.flush()
+            guard case .event(let event) = try await deliveries.next() else { return }
+            #expect(event.key == fixture.repository.path(percentEncoded: false))
+            #expect(
+                event.body
+                    == .changed(.workspaces, kind: "preferences.change", origin: client.connectionID.uuidString)
+            )
+            let renamed = try await Self.renamed(in: fixture.repository, by: client)
+            #expect(renamed?.map(\.name) == ["Sign in"])
+            #expect(renamed?.first?.workspace.lastPathComponent == "login-form")
+        }
+    }
+
+    private static func renamed(in project: URL, by client: HostClient) async throws -> [RenamedWorkspace]? {
+        let call = WorkspaceCall.list(project: project)
+        let opened = try await client.open(
+            RPCMethod<WorkspaceCall, StreamedAnswer>(call.method, changesState: false),
+            call
+        )
+        return try await StreamedAnswer.read(WorkspaceList.self, from: opened.stream).renamed
+    }
+
     @Test func aProjectNoClientFollowsIsWatchedNoMore() async throws {
         let host = InProcessHost()
         let client = client(of: host)

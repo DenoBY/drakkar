@@ -61,6 +61,8 @@ package struct AgentBackground: Sendable, Hashable {
     package var statusUnderAsk: AgentStatus?
     /// What the agent itself asked under that question, while it was asking too.
     package var askUnder: AgentAsk?
+    private var askedUnderAt: Date?
+    private var isAskUnderAnswered = false
     /// True from an end of turn the notice of ended background work waits for until the agent's next prompt: the agent
     /// wakes with it right after.
     package private(set) var wakeExpected = false
@@ -235,15 +237,29 @@ package struct AgentBackground: Sendable, Hashable {
     }
 
     /// Notes that subagent `id` asks the user, over the pane's `status` and what the pane asks.
-    package mutating func ask(_ id: String, over status: AgentStatus, asking ask: AgentAsk?) {
+    package mutating func ask(_ id: String, over status: AgentStatus, asking ask: AgentAsk?, since date: Date?) {
         // It asks, so it runs, even if its start got lost.
         running.insert(id)
         delivered.remove(id)
         if asking == nil {
-            statusUnderAsk = status
-            askUnder = status == .needsYou ? ask : nil
+            goOnUnder(status, asking: ask, since: date)
         }
         asking = id
+    }
+
+    package mutating func goOnUnder(_ status: AgentStatus, asking ask: AgentAsk?, since date: Date?) {
+        statusUnderAsk = status
+        askUnder = status == .needsYou ? ask : nil
+        askedUnderAt = status == .needsYou ? date : nil
+        isAskUnderAnswered = false
+    }
+
+    /// Notes that what the agent itself asked was answered at `date`; ``statusUnderAsk`` stays, as the session registry
+    /// must not end the subagent's question by what it tells of the agent's own.
+    package mutating func answerUnder(at date: Date) {
+        guard statusUnderAsk == .needsYou, askedUnderAt.map({ $0 < date }) != false else { return }
+        askUnder = nil
+        isAskUnderAnswered = true
     }
 
     /// Ends the question that is up.
@@ -254,8 +270,10 @@ package struct AgentBackground: Sendable, Hashable {
             asking = nil
             statusUnderAsk = nil
             askUnder = nil
+            askedUnderAt = nil
+            isAskUnderAnswered = false
         }
-        return statusUnderAsk
+        return isAskUnderAnswered ? .working : statusUnderAsk
     }
 
     /// The status of a pane whose agent reports `status`: the end of a turn while background subagents

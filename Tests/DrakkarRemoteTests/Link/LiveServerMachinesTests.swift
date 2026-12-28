@@ -64,6 +64,7 @@ struct LiveServerMachinesTests {
         )
         let kit = ServerKit(
             build: build,
+            macName: "Mac",
             makeSession: { target, keyFile, prompts throws(SSHTargetError) in
                 let ssh = SSHConnection(
                     target: try SSHTarget(target, keyFile: keyFile),

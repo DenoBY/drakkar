@@ -217,6 +217,22 @@ struct AgentNoticesTests {
         #expect(read.status == .done)
     }
 
+    @Test func recordOfAHostThatDoesNotTellTheAgentsKindStillReads() throws {
+        let record = AgentRecord(
+            agentID: "pane-1",
+            agent: .codex,
+            sessionID: session,
+            status: .working,
+            usage: nil,
+            at: Date(timeIntervalSince1970: 1_800_000_000)
+        )
+        let json = try JSONValue(encoding: record)
+        #expect(try json.decode(AgentRecord.self) == record)
+        var older = try #require(json.objectValue)
+        #expect(older.removeValue(forKey: "agent") == "codex")
+        #expect(try JSONValue.object(older).decode(AgentRecord.self).agent == nil)
+    }
+
     @Test("A follower that fell behind a small backlog goes on where it stopped and loses no notice")
     func laggedFollowerLosesNothing() async throws {
         var configuration = HostClient.Configuration()

@@ -25,12 +25,18 @@ package enum AgentNotice: Codable, Hashable, Sendable {
     case caution(agentID: String, AgentCaution?)
     /// The lines of its flow the agent in the pane `agentID` didn't take as it started; empty when it took them all.
     case flowRefusals(agentID: String, [FlowRefusal])
+    /// The host follows the agent of the pane `agentID` no more: the pane closed, or its agent ended. The same pane may
+    /// start one again.
+    case gone(agentID: String)
 }
 
 /// The last a host knows of one agent: the `agents` topic's snapshot is a list of them.
 package struct AgentRecord: Codable, Hashable, Sendable {
     /// The agent's pane, `nil` for an agent outside one.
     package var agentID: String?
+    package var agent: AgentKind?
+    /// The Inbox item whose session goes on in its pane (``AgentPlacement``).
+    package var inboxItem: UUID?
     /// Its session.
     package var sessionID: String
     /// The status of its turn as the host follows it (``AgentTurn/status``, not as it shows) for an agent in a pane,
@@ -49,6 +55,8 @@ package struct AgentRecord: Codable, Hashable, Sendable {
 
     package init(
         agentID: String?,
+        agent: AgentKind? = nil,
+        inboxItem: UUID? = nil,
         sessionID: String,
         status: AgentStatus?,
         hold: AgentHold? = nil,
@@ -58,6 +66,8 @@ package struct AgentRecord: Codable, Hashable, Sendable {
         terminal: TerminalSessionID? = nil
     ) {
         self.agentID = agentID
+        self.agent = agent
+        self.inboxItem = inboxItem
         self.sessionID = sessionID
         self.status = status
         self.hold = hold

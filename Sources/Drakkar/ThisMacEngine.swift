@@ -64,7 +64,7 @@ enum ThisMacEngine {
                     own: OwnDevices(
                         keys: MacDeviceKeys(keychain: environment.devicesKeychain),
                         machine: MacFingerprint.current,
-                        machineName: { Host.current().localizedName ?? "Mac" }
+                        machineName: { MacName.current }
                     ),
                     proxy: {
                         await MacAgentProxy.proxy(
@@ -77,6 +77,7 @@ enum ThisMacEngine {
             // From the start: this Mac's agents keep it awake before the windows send the setting.
             keepAwake: keepAwake,
             turnTimings: environment.turnTimings,
+            relay: environment.relay,
             terminals: terminals
         )
     }
@@ -94,6 +95,7 @@ enum ThisMacEngine {
     ///   - parts: What this Mac has beyond every host.
     ///   - keepAwake: The user's setting: keep this Mac awake while its agents and automation runs work.
     ///   - turnTimings: How long the host waits, and how often it checks, for the turns of its agents.
+    ///   - relay: Where its paired devices reach it; `nil` for the real one.
     ///   - terminals: The terminals of the app's windows.
     /// - Returns: The host, for ``AppStore``, and the receiver of its agents' hooks, for the hook server.
     static func make(
@@ -106,6 +108,7 @@ enum ThisMacEngine {
         parts: MacEngineParts,
         keepAwake: Bool = false,
         turnTimings: AgentTurnTimings = AgentTurnTimings(),
+        relay: (any RelayNetwork)? = nil,
         terminals: any HostTerminals = DirectTerminals()
     ) -> (host: LocalHost, hooks: EngineHooks) {
         let identity = HostEngine.Identity(hostId: hostId, build: build, version: AppBuild.version)
@@ -116,6 +119,7 @@ enum ThisMacEngine {
                 trash: trash,
                 lid: MacLidState(),
                 networkChanges: networkChanges,
+                relay: relay,
                 terminals: terminals
             ),
             storage: storage,

@@ -713,16 +713,9 @@ package final class NoticePresenter {
                 continue
             }
             guard live else { continue }
-            let left = inHistory && action.role == .undo ? center.actionTimeLeft(notice).map(Self.clock) : nil
+            let left = inHistory && action.role == .undo ? center.actionTimeLeft(notice).map(MomentWords.clock) : nil
             items.append(.link(action, timeLeft: left))
         }
         return items
-    }
-
-    /// `1:52`: minutes and seconds, rounded up.
-    static func clock(_ left: Duration) -> String {
-        let (seconds, attoseconds) = left.components
-        let whole = max(0, Int(seconds) + (attoseconds > 0 ? 1 : 0))
-        return "\(whole / 60):" + String(format: "%02d", whole % 60)
     }
 }

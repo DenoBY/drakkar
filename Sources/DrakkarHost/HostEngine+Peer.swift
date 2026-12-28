@@ -110,7 +110,7 @@ extension HostEngine {
 
         /// A device reads the connections of others in the events: under their names it would end or read for them.
         func origin(of connection: UUID) -> String {
-            device.map { "\($0.rawValue)/\(connection.uuidString)" } ?? connection.uuidString
+            device.map { ChangeOrigin.of(device: $0.rawValue, on: connection.uuidString) } ?? connection.uuidString
         }
     }
 }

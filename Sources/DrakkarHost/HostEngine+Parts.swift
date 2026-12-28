@@ -386,6 +386,7 @@ extension HostEngine {
                 runLog: machine.runLog,
                 inventory: folders.inventory,
                 lists: folders.lists,
+                preferences: folders.preferences,
                 scopes: folders.scopes,
                 processes: serving.processes,
                 work: machine.workSource,
@@ -424,7 +425,9 @@ extension HostEngine {
                     watches: Watches()
                 )
             )
-            services.append(InboxService(parts: automations, trashed: trashed))
+            services.append(
+                InboxService(parts: automations, trashed: trashed, engine: machine.engineLink.narrowed { $0 })
+            )
         }
         services += askServices(given.ask, storage: storage, log: platform.log)
         if let languageServers = given.languageServers, let indexes = machine.indexes {

@@ -377,7 +377,7 @@ extension ServerAgents {
         }
         // The Inbox's sessions on servers belong to no project, and neither do the tabs of Scratch.
         for server in inboxPanes.serverPanes {
-            let placement = AgentPlacement(agentID: server.pane.agentID, workspace: nil)
+            let placement = AgentPlacement(agentID: server.pane.agentID, workspace: nil, inboxItem: server.item)
             byHost[server.host, default: (server.client, [])].placements.append(placement)
         }
         for tab in scratch.tabs {

@@ -1,6 +1,7 @@
 import DrakkarLink
 import DrakkarModel
 import DrakkarProtocol
+import DrakkarRelayStandIns
 import DrakkarTestSupport
 import Foundation
 import Testing
@@ -200,17 +201,27 @@ struct ServerWindowProofTests {
                 return (ask.id, delivery)
             }
             let socket = try await server.window()
+            var told = await socket.events([.pendingAsks]).makeAsyncIterator()
+            _ = try await told.next()
+            func end() async throws -> PendingAskEnd? {
+                while case .event(let event) = try await told.next() {
+                    if case .askClosed(let end) = event.body { return end }
+                }
+                return nil
+            }
             let first = try await ask()
             let allowed = PendingAskAnswerParams(id: first.id, answer: .allow)
             await #expect(throws: HostError.unauthorized) { try await socket.call(.agentAnswerAsk, allowed) }
             #expect(first.delivery.answers.isEmpty && first.delivery.releases == 0)
             #expect(try await window.call(.agentAnswerAsk, allowed) == .accepted)
             #expect(first.delivery.answers == [.allow])
+            #expect(try await end() == PendingAskEnd(place: "Device", answer: .allow))
 
             let second = try await ask()
             _ = try await socket.call(.agentReturnAsk, PendingAskParams(id: second.id))
             #expect(await eventually { second.delivery.releases == 1 })
             #expect(second.delivery.answers.isEmpty)
+            #expect(try await end() == nil)
 
             let third = try await ask()
             #expect(await eventually { try await server.isIn(paired) })
@@ -219,6 +230,7 @@ struct ServerWindowProofTests {
                 try await device.call(.agentAnswerAsk, PendingAskAnswerParams(id: third.id, answer: .deny)) == .accepted
             )
             #expect(third.delivery.answers == [.deny])
+            #expect(try await end() == PendingAskEnd(place: "iPhone 17", answer: .deny))
 
             try await mac.call(.remove(device: paired.id))
             try await server.sync(known, of: mac, over: window)

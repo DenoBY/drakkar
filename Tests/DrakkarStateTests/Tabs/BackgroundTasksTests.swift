@@ -118,7 +118,7 @@ struct BackgroundTasksTests {
         // No hook tells of the shell's end: past the wake grace the agent still waits.
         try await Task.sleep(for: .milliseconds(150))
         #expect(agent.pane.statusWord == "waiting · 1 shell")
-        #expect(agent.posted == ["Finished"])
+        #expect(await eventually { agent.posted == ["Finished"] })
         #expect(agent.project.unseenEvent(of: agent.tab) == .done)
 
         // Claude Code wakes the agent with the shell's result; its turn ends with nothing in flight.
@@ -140,7 +140,7 @@ struct BackgroundTasksTests {
         #expect(agent.pane.displayStatus.isBusy)
         try await Task.sleep(for: .milliseconds(150))
         #expect(agent.pane.statusWord == "waiting · 1 cron")
-        #expect(agent.posted == ["Finished"])
+        #expect(await eventually { agent.posted == ["Finished"] })
         #expect(agent.project.unseenEvent(of: agent.tab) == .done)
 
         // Claude Code submits the cron's prompt as if typed; the one-shot cron is gone from the next list.

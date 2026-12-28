@@ -140,7 +140,7 @@ final class StoreChanges<Call: Codable & Sendable, Answer: Codable & Sendable>: 
                     // A change made before the subscription, or in a gap of the journal, is not told.
                     continuation.yield(nil)
                 case .event(let event):
-                    if Self.origin(of: event) != own, let key = keyOf(event) { continuation.yield(key) }
+                    if !Self.isOwn(event, of: own), let key = keyOf(event) { continuation.yield(key) }
                 }
             }
             continuation.finish()
@@ -150,6 +150,11 @@ final class StoreChanges<Call: Codable & Sendable, Answer: Codable & Sendable>: 
             _ = self?.rereads.withLock { $0.removeValue(forKey: id) }
         }
         return stream
+    }
+
+    private static func isOwn(_ event: HostEvent, of connection: String) -> Bool {
+        guard let origin = origin(of: event) else { return false }
+        return origin == connection || ChangeOrigin.isDevice(origin, on: connection)
     }
 
     /// The connection of the client whose change `event` tells, `nil` when it names none.

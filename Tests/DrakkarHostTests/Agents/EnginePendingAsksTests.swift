@@ -144,7 +144,10 @@ extension HostSuites.HostConformanceTests {
             var appeared: [PendingAsk] {
                 bodies.withLock { $0.compactMap { if case .askAppeared(let ask) = $0 { ask } else { nil } } }
             }
-            var closedCount: Int { bodies.withLock { $0.count { $0 == .askClosed } } }
+            var closedCount: Int { ends.count }
+            var ends: [PendingAskEnd?] {
+                bodies.withLock { $0.compactMap { if case .askClosed(let end) = $0 { .some(end) } else { nil } } }
+            }
         }
 
         @Test func firstOfTwoAnswersWins() async throws {
@@ -162,7 +165,7 @@ extension HostSuites.HostConformanceTests {
             #expect(try await stand.call(second, .allow, to: ask) == .alreadyAnswered)
             #expect(delivery.answers == [.allow])
             #expect(delivery.releases == 0)
-            #expect(await eventually { stand.seen.closedCount == 1 })
+            #expect(await eventually { stand.seen.ends == [PendingAskEnd(place: "Asks", answer: .allow)] })
         }
 
         @Test func answerTheAgentNeverGotSaysItIsGone() async throws {
@@ -173,7 +176,7 @@ extension HostSuites.HostConformanceTests {
             #expect(try await stand.call(responder, .allow, to: ask) == .agentGone)
             #expect(try await stand.call(responder, .allow, to: ask) == .agentGone)
             #expect(delivery.answers == [.allow])
-            #expect(await eventually { stand.seen.closedCount == 1 })
+            #expect(await eventually { stand.seen.ends == [nil] })
         }
 
         @Test func answerThatLostToTheTerminalSaysSo() async throws {
@@ -183,10 +186,62 @@ extension HostSuites.HostConformanceTests {
             await stand.tell(ask, to: delivery)
             async let answer = stand.call(responder, .allow, to: ask)
             #expect(await eventually { delivery.answers == [.allow] })
+            async let late = stand.call(stand.window, .deny, to: ask)
             stand.source.close(ask.id)
-            #expect(await eventually { stand.seen.closedCount == 1 })
+            #expect(await !eventually(looks: 20) { stand.seen.closedCount > 0 })
             delivery.gate.open()
             #expect(try await answer == .alreadyAnswered)
+            #expect(try await late == .alreadyAnswered)
+            #expect(await eventually { stand.seen.ends == [nil] })
+        }
+
+        @Test func agentThatGoesOnByAnAnswerBeforeItsDeliveryEndsWasAnsweredByItsSender() async throws {
+            let stand = try await Stand()
+            let responder = try await stand.responder()
+            let (ask, delivery) = (stand.ask(), FakeAskDelivery(isHeld: true))
+            await stand.tell(ask, to: delivery)
+            async let answer = stand.call(responder, .allow, to: ask)
+            #expect(await eventually { delivery.answers == [.allow] })
+            stand.source.close(ask.id)
+            #expect(await !eventually(looks: 20) { stand.seen.closedCount > 0 })
+            delivery.gate.open()
+            #expect(try await answer == .accepted)
+            #expect(await eventually { stand.seen.ends == [PendingAskEnd(place: "Asks", answer: .allow)] })
+        }
+
+        @Test(arguments: [true, false])
+        func agentAnsweredElsewhereWorksBeforeItsNextEventButNotAfterADenial(isAllowed: Bool) async throws {
+            let stand = try await Stand()
+            let responder = try await stand.responder()
+            await stand.hook(.prompt("go on"))
+            await stand.hook(.asksUser)
+            let ask = stand.ask()
+            await stand.tell(ask, to: FakeAskDelivery(goesOnInSilence: true))
+            #expect(await stand.host.engine.turn(ofAgent: stand.pane)?.status == .needsYou)
+            #expect(try await stand.call(responder, isAllowed ? .allow : .deny, to: ask) == .accepted)
+            #expect(await stand.host.engine.turn(ofAgent: stand.pane)?.status == (isAllowed ? .working : .needsYou))
+        }
+
+        @Test func agentWithAnotherOpenAskStillNeedsTheUser() async throws {
+            let stand = try await Stand()
+            let responder = try await stand.responder()
+            await stand.hook(.asksUser)
+            let (first, second) = (stand.ask(), stand.ask("pwd"))
+            for ask in [first, second] { await stand.tell(ask, to: FakeAskDelivery(goesOnInSilence: true)) }
+            #expect(try await stand.call(responder, .allow, to: first) == .accepted)
+            #expect(await stand.host.engine.turn(ofAgent: stand.pane)?.status == .needsYou)
+            #expect(try await stand.call(responder, .allow, to: second) == .accepted)
+            #expect(await stand.host.engine.turn(ofAgent: stand.pane)?.status == .working)
+        }
+
+        @Test func agentWhoseServerTellsItsStatusIsLeftToIt() async throws {
+            let stand = try await Stand()
+            let responder = try await stand.responder()
+            await stand.hook(.asksUser)
+            let ask = stand.ask()
+            await stand.tell(ask, to: FakeAskDelivery())
+            #expect(try await stand.call(responder, .allow, to: ask) == .accepted)
+            #expect(await stand.host.engine.turn(ofAgent: stand.pane)?.status == .needsYou)
         }
 
         @Test func windowMayAnswerWhatAResponderHolds() async throws {

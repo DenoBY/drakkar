@@ -7,6 +7,7 @@ import Observation
 /// A pane of `Continue in terminal` whose session goes on on a server.
 struct InboxServerPane {
     let pane: PaneModel
+    let item: UUID
     let host: HostID
     /// The client of the server's host.
     var client: HostClient
@@ -219,7 +220,7 @@ package final class InboxPanes: InboxSessions {
         let pane = PaneModel(kind: automation.agent, directory: session.folder)
         // What a resumed session reports before its first work is old news.
         pane.isQuietAfterRestore = true
-        servers[pane.id] = InboxServerPane(pane: pane, host: server, client: client)
+        servers[pane.id] = InboxServerPane(pane: pane, item: id, host: server, client: client)
         show(pane, ofItem: id)
         app.serverAgentsOfInbox.launchInboxServerAgent(
             in: pane,

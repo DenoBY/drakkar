@@ -70,6 +70,9 @@ package enum AgentTurnFact: Sendable, Hashable, Codable {
     /// The question of this subagent was answered away from the agent's terminal: no event tells it before the work it
     /// allowed is over.
     case subagentAnswered(String)
+    /// The agent's own question was answered away from its terminal, at this time, so that it goes on: its session
+    /// registry may tell it late or not at all.
+    case askAnswered(at: Date)
     /// One count of the workspaces the agent created (``AgentTurn/takeChildren(_:now:)``).
     case children(ChildHolds)
     /// The agent's end of turn waits for reports of the workspaces it created and messages of other agents.
@@ -230,9 +233,25 @@ package struct AgentTurn: Sendable, Hashable {
             noteServers(ids, now: now)
         case .limitEnded where status.limitResetsAt != nil:
             endLimit(now: now)
+        case .subagentAnswered, .askAnswered:
+            takeAnswer(fact, now: now)
+        default:
+            break
+        }
+    }
+
+    private mutating func takeAnswer(_ fact: AgentTurnFact, now: Date) {
+        switch fact {
         case .subagentAnswered(let id) where background.asking == id:
             let back = endSubagentAsk()
             set(back, at: now)
+        case .askAnswered(let date) where background.asking != nil:
+            background.answerUnder(at: date)
+        case .askAnswered(let date)
+        where status == .needsYou && hookStatusDate.map { $0 < date } != false:
+            ask = nil
+            hookStatusDate = date
+            set(.working, at: date)
         default:
             break
         }
@@ -343,8 +362,7 @@ package struct AgentTurn: Sendable, Hashable {
         // A subagent's question stays up over the agent's own work; it goes on under it. The agent's own
         // question shows and stays once the subagent's is answered.
         if background.asking != nil {
-            background.statusUnderAsk = own
-            background.askUnder = own == .needsYou ? ask : nil
+            background.goOnUnder(own, asking: ask, since: event.receivedAt ?? now)
             guard own == .needsYou else { return }
         }
         setStatus(own, at: event, now: now)
@@ -402,7 +420,7 @@ package struct AgentTurn: Sendable, Hashable {
             background.wentOn(id)
         }
         if case .needsUser(let activity, _) = event.kind {
-            background.ask(id, over: status, asking: self.ask)
+            background.ask(id, over: status, asking: self.ask, since: hookStatusDate)
             statusDetail = activity
             setStatus(.needsYou, at: event, now: now)
             self.ask = ask

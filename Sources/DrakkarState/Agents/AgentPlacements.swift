@@ -26,7 +26,7 @@ final class AgentPlacements {
     }
 
     /// The panes the host was told of, by agent id, with their workspaces.
-    private var told: [String: AgentWorkspace?] = [:]
+    private var told: [String: AgentPlacement] = [:]
     /// The setups of the workspaces agents created the host was told of, by folder.
     private var toldSetups: [String: ChildSetupState] = [:]
     /// The workspaces whose setup the host did not take: told again, ready included.
@@ -108,11 +108,8 @@ final class AgentPlacements {
     /// Tells the host of the panes in `placements` whose workspace it does not know yet, and forgets the panes it
     /// was told of that are no longer among them.
     func update(_ placements: [AgentPlacement]) {
-        var current: [String: AgentWorkspace?] = [:]
-        for placement in placements { current[placement.agentID] = .some(placement.workspace) }
-        for (agentID, workspace) in current where told[agentID] != .some(workspace) {
-            calls.yield(.place(AgentPlacement(agentID: agentID, workspace: workspace)))
-        }
+        let current = Dictionary(placements.map { ($0.agentID, $0) }) { _, later in later }
+        for (agentID, placement) in current where told[agentID] != placement { calls.yield(.place(placement)) }
         for agentID in told.keys where current[agentID] == nil {
             calls.yield(.forget(agentID))
             toldViews[agentID] = nil
@@ -201,7 +198,7 @@ final class AgentPlacements {
 
     /// Notes a placement an agent's start carried to the host.
     func started(_ placement: AgentPlacement) {
-        told[placement.agentID] = .some(placement.workspace)
+        told[placement.agentID] = placement
     }
 
     /// Forgets the pane `agentID` once more, after a start that may have reached the host after its forget did.

@@ -16,16 +16,8 @@ extension WorkspaceSettingsForm {
             case .succeeded, .cancelled, .keptChanges, .notApproved: "did not finish"
             }
         let ended = run.started.addingTimeInterval(run.duration ?? 0)
-        let seconds = now.timeIntervalSince(ended)
-        let when: String
-        if seconds < 60 {
-            when = "just now"
-        } else if seconds < 3600 {
-            when = "\(Int(seconds / 60)) min ago"
-        } else {
-            // `Today 17:01` as Git writes it, in the middle of a line.
-            let date = GitFormat.date(ended, now: now, calendar: calendar)
-            when = date.prefix(1).lowercased() + date.dropFirst()
+        let when = MomentWords.ago(ended, now: now, calendar: calendar) {
+            GitFormat.date(ended, now: now, calendar: calendar)
         }
         return "\(outcome) · \(when)"
     }

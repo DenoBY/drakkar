@@ -57,7 +57,7 @@ extension AgentTurnsTests {
                 return client
             }
 
-            func start(endsWhenIdle: Bool? = true) async throws {
+            func start(endsWhenIdle: Bool? = true, inboxItem: UUID? = nil) async throws {
                 let params = AgentStartParams(
                     agent: agent.kind,
                     sessionID: session,
@@ -66,7 +66,7 @@ extension AgentTurnsTests {
                     commandLine: "/bin/agent",
                     environment: [:],
                     size: TerminalSize(cols: 80, rows: 24),
-                    placement: AgentPlacement(agentID: pane, workspace: nil),
+                    placement: AgentPlacement(agentID: pane, workspace: nil, inboxItem: inboxItem),
                     endsWhenIdle: endsWhenIdle
                 )
                 _ = try await client.call(.agentStart, params)
@@ -119,6 +119,54 @@ extension AgentTurnsTests {
             #expect(await stand.host.engine.turn(ofAgent: stand.pane)?.status == .done)
             stand.clock.move(by: Self.limit)
             #expect(await eventually { stand.ends == [false, false] })
+            await stand.client.disconnect()
+        }
+
+        @Test(arguments: [HostEngine.Role.userMac, .server])
+        func archivedItemEndsItsSessionAtRestAndIsRefusedWhileItWorks(role: HostEngine.Role) async throws {
+            let automations = AutomationRunnerParts.idle()
+            let stand = try await Stand(role: role, automations: automations)
+            let item = InboxItem(
+                id: UUID(),
+                automationID: UUID(),
+                automationName: "Night logs",
+                createdAt: Date(timeIntervalSince1970: 0),
+                title: "3 errors",
+                kind: .question(options: [], answer: nil)
+            )
+            let inbox = InboxFolder(places: automations.places)
+            try inbox.write(item)
+            func archive() async throws(HostError) {
+                let call = InboxCall.archive(id: item.id, isArchived: true)
+                let _: Empty = try await stand.client.call(RPCMethod(call.method, changesState: true), call)
+            }
+            let paneOfAMacThatLeft = AgentPlacement(agentID: "left", workspace: nil, inboxItem: item.id)
+            _ = try await stand.client.call(.agentPlace, paneOfAMacThatLeft)
+            try await stand.start(inboxItem: item.id)
+            for moment in [AgentUnderTest.Moment.prompt("go on"), .asksUser] {
+                await stand.hook(moment)
+                await #expect(throws: HostError.busy(.agentRunning)) { try await archive() }
+            }
+            #expect(inbox.item(item.id)?.archivedAt == nil && stand.ends.isEmpty)
+            await stand.turn()
+            try await archive()
+            #expect(inbox.item(item.id)?.archivedAt != nil)
+            #expect(await eventually { stand.ends == [role == .server] })
+            await stand.client.disconnect()
+        }
+
+        @Test func archivedItemLeavesItsSessionToAUserWhoLooksAtIt() async throws {
+            let automations = AutomationRunnerParts.idle()
+            let stand = try await Stand(automations: automations)
+            let item = UUID()
+            try await stand.start(inboxItem: item)
+            await stand.turn()
+            try await stand.show(inSight: true)
+            try await stand.host.engine.leaveInboxSession(of: item)
+            #expect(await !stand.isOver(after: Self.limit))
+            try await stand.show()
+            #expect(await !stand.isOver(after: Self.limit - 1))
+            #expect(await stand.isOver(after: 1))
             await stand.client.disconnect()
         }
 

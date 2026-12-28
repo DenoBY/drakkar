@@ -130,9 +130,10 @@ struct DeviceCallsTests {
         for call in [AgentSetupCall.authStatus] { changes[call.method] = call.changesState }
         for call in [WorkspaceCall.list(project: URL(filePath: "/"))] { changes[call.method] = call.changesState }
         for call in [PlaceCall.list] { changes[call.method] = call.changesState }
-        for call in [InboxCall.list, .get(id: id), .delete(id: id), .restore(id: id, trashed: "")] {
-            changes[call.method] = call.changesState
-        }
+        for call in [
+            InboxCall.list, .get(id: id), .delete(id: id), .restore(id: id, trashed: ""),
+            .archive(id: id, isArchived: true), .markSeen(id: id),
+        ] { changes[call.method] = call.changesState }
         for call in [NoticesCall.list(after: nil), .dismiss(ids: [])] { changes[call.method] = call.changesState }
         for call in [PowerCall.status] { changes[call.method] = call.changesState }
         for call in [
@@ -430,6 +431,35 @@ struct DeviceParamsTests {
             try await device.send(InboxCall.restore(id: id, trashed: "/trash/link/../item.json"))
         }
     }
+
+    @Test func deviceArchivesAnItemMarksItSeenAndPutsItBack() async throws {
+        let automations = AutomationRunnerParts.idle()
+        let host = InProcessHost(automations: automations)
+        let device = try await host.client(as: .oneDevice)
+        let inbox = InboxFolder(places: automations.places)
+        let item = InboxItem(
+            id: UUID(),
+            automationID: UUID(),
+            automationName: "Night logs",
+            createdAt: Date(timeIntervalSince1970: 0),
+            title: "Restart the service?",
+            kind: .question(options: [InboxOption(label: "Yes", outcome: "It restarts.")], answer: nil)
+        )
+        try inbox.write(item)
+        try await device.send(InboxCall.markSeen(id: item.id))
+        #expect(inbox.item(item.id)?.isSeen == true && inbox.item(item.id)?.archivedAt == nil)
+        try await device.send(InboxCall.archive(id: item.id, isArchived: true))
+        let archivedAt = try #require(inbox.item(item.id)?.archivedAt)
+        try await device.send(InboxCall.archive(id: item.id, isArchived: true))
+        #expect(inbox.item(item.id)?.archivedAt == archivedAt)
+        #expect(inbox.item(item.id)?.kind == item.kind)
+        try await device.send(InboxCall.archive(id: item.id, isArchived: false))
+        #expect(inbox.item(item.id)?.archivedAt == nil)
+        await #expect(throws: HostError.notFound) {
+            try await device.send(InboxCall.archive(id: UUID(), isArchived: true))
+        }
+        await #expect(throws: HostError.notFound) { try await device.send(InboxCall.markSeen(id: UUID())) }
+    }
 }
 
 @Suite(.hangGuard)
@@ -454,6 +484,23 @@ struct DeviceEventsTests {
         let power = RPCRequest(id: RequestID(rawValue: 3), method: "power.status", params: PowerCall.status)
         // The next message is the answer, not the event.
         #expect(try await device.next(after: power).contains(#""id":3"#))
+    }
+
+    @Test func deviceIsToldOfTheChangesOfOthersAlone() async throws {
+        let host = InProcessHost()
+        let (own, others) = (try await host.knownProject(), try await host.knownProject())
+        let storage = HostBacklogStorage(client: try await host.client(as: .oneDevice), delay: .zero)
+        var changes = storage.changes().makeAsyncIterator()
+        #expect(await changes.next() == .some(nil))
+        var backlog = try #require(await storage.load(project: own))
+        let before = backlog
+        try backlog.add(title: "Of the device", at: Date(timeIntervalSince1970: 0))
+        storage.keep(backlog, project: own, previous: before)
+        await storage.flush()
+        try await host.addTask("Of the window", to: own)
+        try await host.addTask("Of the window", to: others)
+        #expect(await changes.next() == own)
+        #expect(await changes.next() == others)
     }
 
     @Test func removedFoldersAreToldToWindowsAlone() async throws {

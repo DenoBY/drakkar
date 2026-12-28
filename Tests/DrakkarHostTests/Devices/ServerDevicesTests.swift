@@ -1,6 +1,7 @@
 import DrakkarLink
 import DrakkarModel
 import DrakkarProtocol
+import DrakkarRelayStandIns
 import DrakkarTestSupport
 import Foundation
 import Testing

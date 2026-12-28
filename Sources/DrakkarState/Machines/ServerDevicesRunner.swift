@@ -74,11 +74,11 @@ package final class ServerDevicesRunner {
 
     package func start() {
         guard following == nil else { return }
-        let client = machines.thisMac.client
+        let states = devices.states()
         following = Task { [weak self] in
-            for await delivery in client.follow([.devices], afterLag: .fromSnapshots) {
+            for await state in states {
                 guard !Task.isCancelled else { return }
-                self?.take(delivery)
+                self?.take(state.delivery)
             }
         }
     }
@@ -89,16 +89,6 @@ package final class ServerDevicesRunner {
         telling?.cancel()
         for name in Array(lanes.keys) { end(name) }
         delivery = nil
-    }
-
-    private func take(_ news: EventDelivery) {
-        switch news {
-        case .snapshot(_, let snapshots):
-            let payload = snapshots.first { $0.topic == .devices }?.payload
-            take((try? payload?.decode(DevicesState.self))?.delivery)
-        case .event(let event):
-            if case .devices(let state) = event.body { take(state.delivery) }
-        }
     }
 
     private func take(_ delivery: DeviceDelivery?) {

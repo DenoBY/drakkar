@@ -36,7 +36,7 @@ import Testing
         try await keys.keep(SecretValue("secret"))
         #expect(await keychain.items == ["keys": "secret"])
         #expect(try await keys.keys(mayAsk: true)?.revealed == "secret")
-        await #expect(throws: DeviceKeyFailure(sentence: KeychainError.needsPermission.description)) {
+        await #expect(throws: DeviceKeyFailure(sentence: "macOS has to ask you first.")) {
             _ = try await keys.keys(mayAsk: false)
         }
     }

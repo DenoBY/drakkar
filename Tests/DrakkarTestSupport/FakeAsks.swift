@@ -15,10 +15,12 @@
 
         private let state = Mutex(State())
         private let takes: Bool
+        private let goesOnInSilence: Bool
         package let gate: Latch
 
-        package init(takes: Bool = true, isHeld: Bool = false) {
+        package init(takes: Bool = true, isHeld: Bool = false, goesOnInSilence: Bool = false) {
             self.takes = takes
+            self.goesOnInSilence = goesOnInSilence
             gate = Latch(isOpen: !isHeld)
         }
 
@@ -26,7 +28,7 @@
         package var releases: Int { state.withLock { $0.releases } }
 
         package var delivery: PendingAskDelivery {
-            PendingAskDelivery { answer in
+            PendingAskDelivery(goesOnInSilence: goesOnInSilence) { answer in
                 self.state.withLock { $0.answers.append(answer) }
                 await self.gate.wait()
                 return self.takes

@@ -13,11 +13,15 @@ package struct PendingAskDelivery: Sendable {
     package var answer: @Sendable (PendingAskAnswer) async -> Bool
     /// Stops waiting and leaves the ask to the agent's terminal; called once, unless an answer went out first.
     package var release: @Sendable () -> Void
+    /// Whether nothing the agent tells by itself says soon that it goes on by the answer.
+    package var goesOnInSilence: Bool
 
     package init(
+        goesOnInSilence: Bool = false,
         answer: @escaping @Sendable (PendingAskAnswer) async -> Bool,
         release: @escaping @Sendable () -> Void
     ) {
+        self.goesOnInSilence = goesOnInSilence
         self.answer = answer
         self.release = release
     }

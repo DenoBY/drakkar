@@ -86,6 +86,7 @@ enum Scenarios {
         ("sessions", SessionsScenario.scenario),
         ("settings", SettingsScenario.scenario),
         ("proxy-settings", ProxySettingsScenario.scenario),
+        ("settings-devices", SettingsDevicesScenario.scenario),
         ("keymap-search", KeymapSearchScenario.scenario),
         ("agent-copies", AgentCopiesScenario.scenario),
         ("tab-rows", TabRowsScenario.scenario),

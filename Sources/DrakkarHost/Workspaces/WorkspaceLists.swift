@@ -94,13 +94,14 @@ actor WorkspaceLists {
     }
 
     /// Keeps where the workspaces of `project` live, for its list.
-    func laidOut(_ project: URL, as layout: WorktreeLayout) {
+    ///
+    /// - Returns: True when the list was refused until now or is of other folders.
+    @discardableResult
+    func laidOut(_ project: URL, as layout: WorktreeLayout) -> Bool {
         let key = PathKey.normalized(project)
-        if projects[key] == nil {
-            projects[key] = Project(url: project, layout: layout)
-        } else {
-            projects[key]?.layout = layout
-        }
+        let known = projects[key]?.layout
+        projects[key, default: Project(url: project, layout: layout)].layout = layout
+        return known != layout
     }
 
     var laidOutProjects: [URL] { projects.values.map(\.url) }
