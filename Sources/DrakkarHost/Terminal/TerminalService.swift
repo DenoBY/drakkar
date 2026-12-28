@@ -73,7 +73,7 @@ struct TerminalService: CallService {
 
     /// Sends the feed's chunks on the stream until the session ends or the attachment stops; a stop sends the
     /// stream's `end` itself, so the client's iteration ends too.
-    private static func forward(_ feed: any TerminalFeed, to stream: LiveStream) async {
+    static func forward(_ feed: any TerminalFeed, to stream: LiveStream) async {
         let resyncs = Task {
             for await _ in stream.lags {
                 await feed.resync()
@@ -81,7 +81,16 @@ struct TerminalService: CallService {
         }
         defer { resyncs.cancel() }
         var last: DataChunk?
+        var part = 0
         for await chunk in feed.chunks {
+            let isSnapshot = chunk.flags.contains(.snapshot)
+            if let limit = feed.partBytes, part > 0,
+                !isSnapshot || chunk.epoch != last?.epoch || part + chunk.bytes.count > limit
+            {
+                await stream.flush()
+                part = 0
+            }
+            if isSnapshot { part += chunk.bytes.count }
             // A last screen goes to the stream's queue, which holds it for a drop.
             stream.send(chunk)
             if chunk.flags.contains(.end) { return }

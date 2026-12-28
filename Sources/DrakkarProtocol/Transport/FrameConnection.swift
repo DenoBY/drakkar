@@ -187,18 +187,35 @@ package actor FrameConnection {
     ///   `CancellationError` when the task is cancelled while it waits; the chunk is queued then.
     package func write(_ chunk: DataChunk) async throws {
         try post(.data(chunk))
+        try await wait(for: chunk.stream, untilEmpty: false)
+    }
+
+    /// Waits until nothing of a stream this side sends is queued: all of it went to the transport, or was dropped.
+    ///
+    /// - Throws: `End` once the connection ended, `CancellationError` when the task is cancelled while it waits.
+    package func flush(_ stream: UInt32) async throws {
+        try await wait(for: stream, untilEmpty: true)
+    }
+
+    private func wait(for stream: UInt32, untilEmpty: Bool) async throws {
         absorbOutbox()
-        while end == nil, core.queuedBytes(of: chunk.stream) > core.window.size {
+        while end == nil, isWaiting(stream, untilEmpty: untilEmpty) {
             try Task.checkCancellation()
             let id = nextWriter
             nextWriter += 1
             await withTaskCancellationHandler {
-                await withCheckedContinuation { writers[id] = Writer(stream: chunk.stream, continuation: $0) }
+                await withCheckedContinuation {
+                    writers[id] = Writer(stream: stream, untilEmpty: untilEmpty, continuation: $0)
+                }
             } onCancel: {
                 Task { await self.resumeWriter(id) }
             }
         }
         if let end { throw end }
+    }
+
+    private func isWaiting(_ stream: UInt32, untilEmpty: Bool) -> Bool {
+        core.queuedBytes(of: stream) > (untilEmpty ? 0 : core.window.size)
     }
 
     /// Sets the policy of a stream this side sends, before its first chunk.
@@ -472,7 +489,7 @@ package actor FrameConnection {
     }
 
     private func resumeWriters() {
-        for (id, writer) in writers where end != nil || core.queuedBytes(of: writer.stream) <= core.window.size {
+        for (id, writer) in writers where end != nil || !isWaiting(writer.stream, untilEmpty: writer.untilEmpty) {
             resumeWriter(id)
         }
     }
@@ -723,6 +740,7 @@ private struct Outbox: Sendable {
 
 private struct Writer {
     var stream: UInt32
+    var untilEmpty: Bool
     var continuation: CheckedContinuation<Void, Never>
 }
 

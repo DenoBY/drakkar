@@ -1,0 +1,215 @@
+import DrakkarHost
+import DrakkarProtocol
+import Synchronization
+
+/// A terminal whose program the test plays.
+///
+/// A snapshot of it names the point of the output it was taken at, and one with the scrollback holds the output up to
+/// there.
+package final class FakeTerminal: TerminalSource {
+    package enum Act: Hashable, Sendable {
+        case wrote(String)
+        case held(TerminalSize?)
+    }
+
+    private struct State {
+        var printed: [UInt8] = []
+        var size: TerminalSize
+        var acts: [Act] = []
+        var copy: FakeTerminalCopy?
+        var opened = 0
+        var isRunning = true
+    }
+
+    package static let windowSize = TerminalSize(cols: 120, rows: 40)
+
+    private let state = Mutex(State(size: FakeTerminal.windowSize))
+    package let opening = Latch(isOpen: true)
+    /// Holds a snapshot while it is closed, as an escape sequence left open does.
+    package let snapping = Latch(isOpen: true)
+
+    package init() {}
+
+    package var printed: [UInt8] { state.withLock { $0.printed } }
+    package var acts: [Act] { state.withLock { $0.acts } }
+    package var typed: String {
+        acts.compactMap { if case .wrote(let text) = $0 { text } else { nil } }.joined()
+    }
+    package var holds: [TerminalSize?] {
+        acts.compactMap { act -> TerminalSize?? in if case .held(let size) = act { size } else { nil } }
+    }
+    package var copy: FakeTerminalCopy? { state.withLock { $0.copy } }
+    package var opened: Int { state.withLock { $0.opened } }
+
+    package func print(_ text: String) { print(Array(text.utf8)) }
+
+    package func print(_ bytes: [UInt8]) {
+        state.withLock { state in
+            state.printed += bytes
+            state.copy?.add(.output(bytes))
+        }
+    }
+
+    package func finish() {
+        state.withLock { state in
+            state.isRunning = false
+            state.copy?.end()
+        }
+    }
+
+    // MARK: - TerminalSource
+
+    package func openCopy() async -> (any TerminalCopy)? {
+        await opening.wait()
+        return state.withLock { state in
+            guard state.isRunning else { return nil }
+            state.copy?.end()
+            let copy = FakeTerminalCopy(of: self)
+            state.copy = copy
+            state.opened += 1
+            return copy
+        }
+    }
+
+    package func write(_ bytes: [UInt8]) {
+        state.withLock { $0.acts.append(.wrote(String(validating: bytes, as: UTF8.self) ?? "")) }
+    }
+
+    package func hold(_ size: TerminalSize?) {
+        state.withLock { state in
+            state.acts.append(.held(size))
+            let new = size ?? Self.windowSize
+            guard new != state.size else { return }
+            state.size = new
+            state.copy?.add(.resized(new))
+        }
+    }
+
+    fileprivate func snapshot(_ scope: TerminalSnapshotScope, for copy: FakeTerminalCopy) -> TerminalPiece? {
+        state.withLock { state in
+            let head = Array("<\(scope == .screen ? "screen" : "history") \(state.printed.count)>".utf8)
+            guard copy.startsOver(from: scope) else { return nil }
+            return .snapshot(scope, scope == .screen ? head : head + state.printed, state.size)
+        }
+    }
+}
+
+package final class FakeTerminalCopy: TerminalCopy {
+    private struct State {
+        var queue: [TerminalPiece] = []
+        var owed: TerminalSnapshotScope? = .screen
+        var requests: [TerminalSnapshotScope] = []
+        var isClosed = false
+        var hasEnded = false
+    }
+
+    private let state = Mutex(State())
+    private let terminal: FakeTerminal
+    private let news: AsyncStream<Void>
+    private let newsTeller: AsyncStream<Void>.Continuation
+
+    fileprivate init(of terminal: FakeTerminal) {
+        self.terminal = terminal
+        (news, newsTeller) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
+    }
+
+    package var requests: [TerminalSnapshotScope] { state.withLock { $0.requests } }
+    package var isTaken: Bool { state.withLock { $0.owed == nil && $0.queue.isEmpty } }
+    package var isClosed: Bool { state.withLock { $0.isClosed } }
+
+    fileprivate func add(_ piece: TerminalPiece) {
+        state.withLock { if $0.owed == nil, !$0.hasEnded { $0.queue.append(piece) } }
+        newsTeller.yield()
+    }
+
+    fileprivate func end() {
+        state.withLock { $0.hasEnded = true }
+        newsTeller.yield()
+    }
+
+    fileprivate func startsOver(from scope: TerminalSnapshotScope) -> Bool {
+        state.withLock { state in
+            guard state.owed == scope else { return false }
+            state.owed = nil
+            return true
+        }
+    }
+
+    // MARK: - TerminalCopy
+
+    package func next() async -> TerminalPiece? {
+        while !Task.isCancelled {
+            let piece = state.withLock { $0.owed == nil && !$0.queue.isEmpty ? $0.queue.removeFirst() : nil }
+            if let piece { return piece }
+            let (isOwed, hasEnded) = state.withLock { ($0.owed != nil, $0.hasEnded && $0.queue.isEmpty) }
+            if hasEnded { return nil }
+            if isOwed {
+                await terminal.snapping.wait()
+                // A request made meanwhile may have raised it.
+                if let owed = state.withLock({ $0.owed }), let snapshot = terminal.snapshot(owed, for: self) {
+                    return snapshot
+                }
+            } else {
+                for await _ in news { break }
+            }
+        }
+        return nil
+    }
+
+    package func requestSnapshot(_ scope: TerminalSnapshotScope) {
+        state.withLock { state in
+            state.requests.append(scope)
+            state.owed = state.owed == .scrollback ? .scrollback : scope
+            state.queue = []
+        }
+        newsTeller.yield()
+    }
+
+    package func close() {
+        state.withLock { state in
+            state.isClosed = true
+            state.hasEnded = true
+        }
+        newsTeller.yield()
+    }
+}
+
+package final class PlayedAgentTerminals: HostTerminals {
+    package let terminal = FakeTerminal()
+    package let attached = Mutex<[TerminalAttachParams]>([])
+    package let resized = Mutex<[TerminalSize]>([])
+    private let direct = DirectTerminals()
+
+    package init() {}
+
+    package func source(of session: TerminalSessionID) -> (any TerminalSource)? { terminal }
+
+    package func open(_ params: TerminalOpenParams) async throws(HostError) -> TerminalLaunch {
+        try await direct.open(params)
+    }
+
+    package func attach(_ params: TerminalAttachParams, input: InboundStream) async throws(HostError)
+        -> any TerminalFeed
+    {
+        attached.withLock { $0.append(params) }
+        throw .notFound
+    }
+
+    package func resize(_ params: TerminalResizeParams) async throws(HostError) {
+        resized.withLock { $0.append(params.size) }
+    }
+
+    package func close(_ session: TerminalSessionID) async throws(HostError) { throw .notFound }
+    package func list() async -> [TerminalSessionInfo] { [] }
+    package func signal(_ params: TerminalSignalParams) async throws(HostError) { throw .notFound }
+
+    package func foreground(of session: TerminalSessionID) async throws(HostError) -> TerminalForeground {
+        throw .notFound
+    }
+
+    package func paste(_ bytes: [UInt8], named name: String, into session: TerminalSessionID) async throws(HostError)
+        -> String
+    {
+        throw .notFound
+    }
+}

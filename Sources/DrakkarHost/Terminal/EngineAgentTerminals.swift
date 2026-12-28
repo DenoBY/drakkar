@@ -1,0 +1,397 @@
+import DrakkarModel
+import DrakkarProtocol
+
+/// The terminals of the machine's agents, as clients without tabs of their own reach them: each gets a copy, and one
+/// client at a time controls a terminal and gives it its size.
+///
+/// A terminal belongs to its owner, the window that shows it or, on a machine without one, nobody. A client takes
+/// control until another takes it or it leaves, which gives the terminal and its size back. Each change has a new
+/// number, never used again: input and sizes that carry another go nowhere.
+///
+/// It lives on its engine's actor: what reads or changes it takes that engine.
+final class EngineAgentTerminals {
+    /// A session of one run of its agent: the next run in the same pane may have the same id.
+    private struct Key: Hashable {
+        let session: TerminalSessionID
+        let run: UInt32
+    }
+
+    private struct Client {
+        let client: TerminalClient
+        let feed: TerminalCopyFeed
+        let typing: Task<Void, Never>?
+    }
+
+    private struct Copy {
+        enum Request {
+            case none
+            case waiting
+            case made(TerminalSnapshotScope)
+        }
+
+        let id: UInt32
+        let reading: Task<Void, Never>?
+        var opened: (any TerminalCopy)?
+        var request = Request.made(.screen)
+        var offset: UInt64 = 0
+    }
+
+    private final class Session {
+        let key: Key
+        let agentID: String
+        let source: any TerminalSource
+        var controller: TerminalClient?
+        var control: UInt32
+        var size: TerminalSize?
+
+        var wantedSize: TerminalSize?
+        var heldSize: TerminalSize?
+        var isSizeWaiting = false
+        var sizePace = TerminalPace(every: TerminalLimits.sizeInterval)
+
+        var clients: [Client] = []
+        var copy: Copy?
+        var snapshotPace = TerminalPace(every: TerminalLimits.snapshotInterval)
+
+        init(key: Key, agentID: String, source: any TerminalSource) {
+            self.key = key
+            self.agentID = agentID
+            self.source = source
+            control = key.run
+        }
+
+        var state: AgentTerminalState {
+            AgentTerminalState(
+                session: key.session,
+                agentID: agentID,
+                controller: controller?.origin,
+                control: control,
+                size: size
+            )
+        }
+
+        func isControlled(by client: TerminalClient, under number: UInt32?) -> Bool {
+            controller == client && control == number
+        }
+    }
+
+    private var sessions: [TerminalSessionID: Session] = [:]
+    private var lastNumber: UInt32 = 0
+    private let clock: TerminalClock
+
+    init(clock: TerminalClock = TerminalClock()) {
+        self.clock = clock
+    }
+
+    var states: [AgentTerminalState] { sessions.values.map(\.state) }
+
+    private func newNumber() -> UInt32 {
+        lastNumber += 1
+        return lastNumber
+    }
+
+    private subscript(key: Key) -> Session? {
+        sessions[key.session].flatMap { $0.key == key ? $0 : nil }
+    }
+
+    // MARK: - Agents
+
+    /// Takes the terminal an agent was started in; one the user started in a shell has none here.
+    func runs(in launch: TerminalLaunch, agentID: String, on engine: isolated some AgentTerminalsEngine) {
+        let id =
+            switch launch {
+            case .direct: TerminalSessionID(pane: agentID)
+            case .session(let session): session
+            }
+        close(ofAgent: agentID, on: engine)
+        // Its end may have come before the word of its terminal.
+        guard let turn = engine.turnEntry(of: agentID)?.turn, turn.exit == nil, !turn.isRetired,
+            let source = engine.terminals.source(of: id)
+        else { return }
+        let session = Session(key: Key(session: id, run: newNumber()), agentID: agentID, source: source)
+        sessions[id] = session
+        engine.terminalChanged(id, to: session.state)
+    }
+
+    func take(_ event: AgentEvent, of agentID: String, on engine: isolated some AgentTerminalsEngine) {
+        // The shell it ran in may go on: that one is the user's.
+        if case .sessionEnded(let reason) = event.kind, !reason.agentGoesOn { close(ofAgent: agentID, on: engine) }
+    }
+
+    func take(_ fact: AgentTurnFact, of agentID: String, on engine: isolated some AgentTerminalsEngine) {
+        switch fact {
+        case .launchFailed, .programMissing, .exited, .retired: close(ofAgent: agentID, on: engine)
+        default: break
+        }
+    }
+
+    func agentGone(_ agentID: String, on engine: isolated some AgentTerminalsEngine) {
+        close(ofAgent: agentID, on: engine)
+    }
+
+    private func close(ofAgent agentID: String, on engine: isolated some AgentTerminalsEngine) {
+        guard let session = sessions.values.first(where: { $0.agentID == agentID }) else { return }
+        sessions[session.key.session] = nil
+        endCopy(of: session)
+        session.wantedSize = nil
+        applySize(of: session)
+        engine.terminalChanged(session.key.session, to: nil)
+    }
+
+    // MARK: - Control
+
+    /// The owner gets the size of its window back, whatever `size` says.
+    func takeControl(
+        of id: TerminalSessionID,
+        size: TerminalSize,
+        by client: TerminalClient,
+        on engine: isolated some AgentTerminalsEngine
+    ) throws(HostError) -> UInt32 {
+        guard let session = sessions[id], engine.isOpen(client.connection) else { throw .notFound }
+        guard !client.ownsTerminals else {
+            giveBack(session, on: engine)
+            return session.control
+        }
+        want(size, for: session, on: engine)
+        if session.controller != client { change(session, to: client, on: engine) }
+        return session.control
+    }
+
+    /// A client with tabs that sends no number is one that attached to the session itself.
+    func resize(
+        _ params: TerminalResizeParams,
+        control: UInt32?,
+        by client: TerminalClient,
+        on engine: isolated some AgentTerminalsEngine
+    ) async throws(HostError) {
+        if control == nil, client.hasTabs { return try await engine.terminals.resize(params) }
+        guard let session = sessions[params.sessionId] else { throw .notFound }
+        guard session.isControlled(by: client, under: control) else { throw .refused(.notInControl) }
+        want(params.size, for: session, on: engine)
+    }
+
+    func type(_ bytes: [UInt8], toAgent agentID: String) -> Bool {
+        guard let session = sessions.values.first(where: { $0.agentID == agentID }) else { return false }
+        session.source.write(bytes)
+        return true
+    }
+
+    private func type(_ bytes: [UInt8], under control: UInt32, by client: TerminalClient, into key: Key) {
+        guard let session = self[key], session.isControlled(by: client, under: control) else { return }
+        session.source.write(bytes)
+    }
+
+    func connectionGone(_ connection: ObjectIdentifier, on engine: isolated some AgentTerminalsEngine) {
+        for session in sessions.values {
+            for gone in session.clients where gone.client.connection == connection {
+                remove(gone.feed, from: session.key, on: engine)
+            }
+            if session.controller?.connection == connection { giveBack(session, on: engine) }
+        }
+    }
+
+    private func giveBack(_ session: Session, on engine: isolated some AgentTerminalsEngine) {
+        guard session.controller != nil else { return }
+        session.wantedSize = nil
+        applySize(of: session)
+        change(session, to: nil, on: engine)
+    }
+
+    private func change(
+        _ session: Session,
+        to controller: TerminalClient?,
+        on engine: isolated some AgentTerminalsEngine
+    ) {
+        session.controller = controller
+        session.control = newNumber()
+        engine.terminalChanged(session.key.session, to: session.state)
+    }
+
+    // MARK: - Size
+
+    private func want(_ size: TerminalSize, for session: Session, on engine: isolated some AgentTerminalsEngine) {
+        session.wantedSize = TerminalLimits.clamped(size)
+        guard !session.isSizeWaiting, session.wantedSize != session.heldSize else { return }
+        let wait = session.sizePace.next(at: clock.now())
+        guard wait > .zero else { return applySize(of: session) }
+        session.isSizeWaiting = true
+        after(wait, in: session.key, on: engine) { terminals, session in
+            session.isSizeWaiting = false
+            terminals.applySize(of: session)
+        }
+    }
+
+    private func applySize(of session: Session) {
+        guard session.wantedSize != session.heldSize else { return }
+        session.heldSize = session.wantedSize
+        session.source.hold(session.wantedSize)
+    }
+
+    private func after(
+        _ wait: Duration,
+        in key: Key,
+        on engine: isolated some AgentTerminalsEngine,
+        _ work: @escaping @Sendable (EngineAgentTerminals, Session) -> Void
+    ) {
+        let sleep = clock.sleep
+        engine.background.follow { [weak engine] in
+            guard (try? await sleep(wait)) != nil else { return }
+            await engine?.isolated {
+                guard let session = $0.agentTerminals[key] else { return }
+                work($0.agentTerminals, session)
+            }
+        }
+    }
+
+    // MARK: - Clients
+
+    /// A copy leaves the terminal its size, and the epoch of a chunk of `input` is the number of the control its keys
+    /// are sent under.
+    func attach(
+        _ params: TerminalAttachParams,
+        input: InboundStream,
+        by client: TerminalClient,
+        on engine: isolated some AgentTerminalsEngine
+    ) async throws(HostError) -> any TerminalFeed {
+        if client.hasTabs { return try await engine.terminals.attach(params, input: input) }
+        guard let session = sessions[params.sessionId], engine.isOpen(client.connection) else { throw .notFound }
+        let key = session.key
+        let feed = TerminalCopyFeed { [weak engine] in
+            await engine?.isolated { $0.agentTerminals.askSnapshot(of: key, on: $0) }
+        } leave: { [weak engine] feed in
+            await engine?.isolated { $0.agentTerminals.remove(feed, from: key, on: $0) }
+        }
+        let typing = engine.background.follow { [weak engine] in
+            do {
+                for try await chunk in input where !chunk.bytes.isEmpty {
+                    await engine?.isolated {
+                        $0.agentTerminals.type(chunk.bytes, under: chunk.epoch, by: client, into: key)
+                    }
+                }
+            } catch {
+                // The connection ended.
+            }
+        }
+        session.clients.append(Client(client: client, feed: feed, typing: typing))
+        if session.copy == nil { openCopy(of: session, on: engine) }
+        if session.copy?.opened != nil {
+            feed.open()
+            askSnapshot(of: key, on: engine)
+        }
+        guard await feed.opened() else {
+            remove(feed, from: key, on: engine)
+            throw .notFound
+        }
+        return feed
+    }
+
+    private func remove(_ feed: TerminalCopyFeed, from key: Key, on engine: isolated some AgentTerminalsEngine) {
+        feed.end()
+        guard let session = self[key], let index = session.clients.firstIndex(where: { $0.feed === feed })
+        else { return }
+        let gone = session.clients.remove(at: index)
+        gone.typing?.cancel()
+        if session.clients.isEmpty { endCopy(of: session) }
+        if gone.client == session.controller, !session.clients.contains(where: { $0.client == gone.client }) {
+            giveBack(session, on: engine)
+        }
+    }
+
+    // MARK: - The copy
+
+    private func openCopy(of session: Session, on engine: isolated some AgentTerminalsEngine) {
+        let (key, id, source, sleep) = (session.key, newNumber(), session.source, clock.sleep)
+        let wait = session.snapshotPace.next(at: clock.now())
+        let reading = engine.background.follow { [weak engine] in
+            if (try? await sleep(wait)) != nil, let copy = await source.openCopy() {
+                var isRead = await engine?.isolated { $0.agentTerminals.opened(copy, as: id, of: key) }
+                while isRead == true, let piece = await copy.next() {
+                    isRead = await engine?.isolated { $0.agentTerminals.take(piece, from: id, of: key, on: $0) }
+                }
+                copy.close()
+            }
+            await engine?.isolated { $0.agentTerminals.copyEnded(id, of: key, on: $0) }
+        }
+        session.copy = Copy(id: id, reading: reading)
+        if reading == nil { endCopy(of: session) }
+    }
+
+    private func opened(_ copy: any TerminalCopy, as id: UInt32, of key: Key) -> Bool {
+        guard let session = self[key], session.copy?.id == id else { return false }
+        session.copy?.opened = copy
+        for client in session.clients { client.feed.open() }
+        return true
+    }
+
+    private func take(
+        _ piece: TerminalPiece,
+        from id: UInt32,
+        of key: Key,
+        on engine: isolated some AgentTerminalsEngine
+    ) -> Bool {
+        guard let session = self[key], let copy = session.copy, copy.id == id else { return false }
+        let feeds = session.clients.map(\.feed)
+        switch piece {
+        case .output(let bytes):
+            for feed in feeds { feed.take(output: bytes, at: copy.offset) }
+            session.copy?.offset += UInt64(bytes.count)
+        case .snapshot(let scope, let bytes, let size):
+            // Before the output it is for: the events of a connection overtake its streams.
+            take(size, of: session, on: engine)
+            if case .made(let asked) = copy.request, asked == scope || scope == .scrollback {
+                session.copy?.request = .none
+            }
+            for feed in feeds { feed.take(scope, bytes, at: copy.offset) }
+            askSnapshot(of: key, on: engine)
+        case .resized(let size):
+            take(size, of: session, on: engine)
+            // One that grew fills up from a scrollback the clients may not have.
+            for feed in feeds { feed.wantScreen() }
+            askSnapshot(of: key, on: engine)
+        }
+        return true
+    }
+
+    private func take(_ size: TerminalSize, of session: Session, on engine: isolated some AgentTerminalsEngine) {
+        guard session.size != size else { return }
+        session.size = size
+        engine.terminalChanged(session.key.session, to: session.state)
+    }
+
+    private func askSnapshot(of key: Key, on engine: isolated some AgentTerminalsEngine) {
+        guard let session = self[key], let copy = session.copy, copy.opened != nil, case .none = copy.request,
+            session.clients.contains(where: { $0.feed.wanted != nil })
+        else { return }
+        let wait = session.snapshotPace.next(at: clock.now())
+        guard wait > .zero else { return requestSnapshot(of: session) }
+        session.copy?.request = .waiting
+        after(wait, in: key, on: engine) { [id = copy.id] terminals, session in
+            guard session.copy?.id == id else { return }
+            terminals.requestSnapshot(of: session)
+        }
+    }
+
+    private func requestSnapshot(of session: Session) {
+        let wanted = session.clients.compactMap(\.feed.wanted)
+        let scope = wanted.contains(.scrollback) ? TerminalSnapshotScope.scrollback : wanted.first
+        session.copy?.request = scope.map { .made($0) } ?? .none
+        if let scope { session.copy?.opened?.requestSnapshot(scope) }
+    }
+
+    private func copyEnded(_ id: UInt32, of key: Key, on engine: isolated some AgentTerminalsEngine) {
+        guard let session = self[key], session.copy?.id == id else { return }
+        endCopy(of: session)
+        if let controller = session.controller, !controller.hasTabs { giveBack(session, on: engine) }
+    }
+
+    private func endCopy(of session: Session) {
+        session.copy?.reading?.cancel()
+        session.copy = nil
+        session.size = nil
+        for client in session.clients {
+            client.typing?.cancel()
+            client.feed.end()
+        }
+        session.clients = []
+    }
+}

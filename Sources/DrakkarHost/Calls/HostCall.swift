@@ -141,6 +141,10 @@ final class LiveStream: Sendable {
         try? connection.send(chunk)
     }
 
+    func flush() async {
+        try? await connection.flush(id)
+    }
+
     /// Tells the stream's owner that the connection dropped its queue.
     func lag() {
         lagged.yield()
