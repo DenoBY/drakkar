@@ -83,7 +83,7 @@ let hostPackages: [Package.Dependency] = [
 #if os(macOS)
     let hostTestDependencies: [Target.Dependency] = [
         "DrakkarModel", "DrakkarProtocol", "DrakkarHost", "DrakkarHostDarwin", "DrakkarLink", "DrakkarLocalFiles",
-        "DrakkarTestSupport",
+        "DrakkarRelayStandIns", "DrakkarTestSupport",
         // Workaround: never built on macOS, it only marks its packages as used. Without it every macOS build warns
         // "dependency 'swift-nio' is not used by any target" (checkAllDependenciesAreUsed in SwiftPM's
         // Sources/PackageGraph/ModulesGraph+Loading.swift). swift-log needs none: SwiftPM skips the check for a
@@ -95,7 +95,7 @@ let hostPackages: [Package.Dependency] = [
     // DrakkarHostLinux for the parts of the Linux platform the tests' platform takes, as the server probe.
     let hostTestDependencies: [Target.Dependency] = [
         "DrakkarModel", "DrakkarProtocol", "DrakkarHost", "DrakkarHostLinux", "DrakkarLink", "DrakkarLocalFiles",
-        "DrakkarTestSupport", "drakkar-host",
+        "DrakkarRelayStandIns", "DrakkarTestSupport", "drakkar-host",
     ]
 #endif
 
@@ -112,13 +112,21 @@ let sharedTargets: [Target] = [
         dependencies: ["DrakkarLocalFiles", "DrakkarModel", "DrakkarTestSupport"],
         swiftSettings: strict
     ),
+    // The relay in memory and a phone that pairs over it, for the tests and the app's scenarios. The app builds it too,
+    // so it is empty outside a debug build.
+    .target(
+        name: "DrakkarRelayStandIns",
+        dependencies: ["DrakkarHost", "DrakkarLink", "DrakkarModel", "DrakkarProtocol"],
+        path: "Tests/DrakkarRelayStandIns",
+        swiftSettings: strict
+    ),
     // What the test targets share (waiting, the hang guard, temporary folders and repositories, fakes of the model's
     // and the host's protocols): a library only test targets depend on, so it builds on Linux with the host's tests.
     .target(
         name: "DrakkarTestSupport",
         dependencies: [
             "DrakkarHost", "DrakkarLink", "DrakkarLocalFiles", "DrakkarModel", "DrakkarProtocol",
-            .product(name: "Crypto", package: "swift-crypto"),
+            "DrakkarRelayStandIns", .product(name: "Crypto", package: "swift-crypto"),
         ],
         path: "Tests/DrakkarTestSupport",
         swiftSettings: strict
@@ -140,7 +148,9 @@ let sharedTargets: [Target] = [
     ),
     .testTarget(
         name: "DrakkarLinkTests",
-        dependencies: ["DrakkarLink", "DrakkarModel", "DrakkarProtocol", "DrakkarTestSupport"],
+        dependencies: [
+            "DrakkarLink", "DrakkarModel", "DrakkarProtocol", "DrakkarRelayStandIns", "DrakkarTestSupport",
+        ],
         exclude: ["Fixtures"],
         swiftSettings: strict
     ),
@@ -227,8 +237,9 @@ let appTargets: [Target] = [
     .executableTarget(
         name: "Drakkar",
         dependencies: [
-            "DrakkarCore", "DrakkarHost", "DrakkarHostDarwin", "DrakkarMachineLink", "DrakkarModel", "DrakkarProtocol",
-            "DrakkarRemote", "DrakkarServices", "DrakkarState", "DrakkarTerminal", "DrakkarUI",
+            "DrakkarCore", "DrakkarHost", "DrakkarHostDarwin", "DrakkarLink", "DrakkarMachineLink", "DrakkarModel",
+            "DrakkarProtocol", "DrakkarRelayStandIns", "DrakkarRemote", "DrakkarServices", "DrakkarState",
+            "DrakkarTerminal", "DrakkarUI",
             .product(name: "Sparkle", package: "Sparkle"),
         ],
         swiftSettings: mainActor
@@ -252,8 +263,8 @@ let appTargets: [Target] = [
         name: "DrakkarRemoteTests",
         dependencies: [
             "DrakkarCore", "DrakkarHost", "DrakkarHostDarwin", "DrakkarLink", "DrakkarLinkDarwin",
-            "DrakkarMachineLink", "DrakkarModel", "DrakkarProtocol", "DrakkarRemote", "DrakkarServices",
-            "DrakkarState", "DrakkarTestSupport",
+            "DrakkarMachineLink", "DrakkarModel", "DrakkarProtocol", "DrakkarRelayStandIns", "DrakkarRemote",
+            "DrakkarServices", "DrakkarState", "DrakkarTestSupport",
         ],
         exclude: ["Fixtures"],
         swiftSettings: strict
@@ -263,7 +274,7 @@ let appTargets: [Target] = [
         name: "DrakkarHostDarwinTests",
         dependencies: [
             "DrakkarHost", "DrakkarHostDarwin", "DrakkarLink", "DrakkarLinkDarwin", "DrakkarModel", "DrakkarProtocol",
-            "DrakkarTestSupport",
+            "DrakkarRelayStandIns", "DrakkarTestSupport",
         ],
         swiftSettings: strict
     ),
@@ -287,7 +298,7 @@ let appTargets: [Target] = [
         name: "DrakkarStateTests",
         dependencies: [
             "DrakkarCore", "DrakkarHost", "DrakkarHostDarwin", "DrakkarLink", "DrakkarModel", "DrakkarProtocol",
-            "DrakkarServices", "DrakkarState", "DrakkarTestSupport",
+            "DrakkarRelayStandIns", "DrakkarServices", "DrakkarState", "DrakkarTestSupport",
         ],
         swiftSettings: mainActor
     ),
