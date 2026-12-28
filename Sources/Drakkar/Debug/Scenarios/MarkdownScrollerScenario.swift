@@ -13,6 +13,7 @@ enum MarkdownScrollerScenario {
         block: .files,
         covers: ScenarioPaths(
             "Sources/DrakkarUI/Files/MarkdownPreviewView.swift",
+            "Sources/DrakkarUI/Files/GraphicsProcessWatch.swift",
             "Sources/DrakkarUI/Files/MarkdownPreviewScript.swift",
             "Sources/DrakkarCore/Markdown/MarkdownStylesheet.swift",
         ),
