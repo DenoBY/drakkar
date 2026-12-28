@@ -49,7 +49,7 @@ import Foundation
 /// real support folder or projects is read or written. machines-* and settings-machines-*: the machine screens
 /// (``MachinesHarnessFixture``); settings-automations-where*, settings-connections-sync*, settings-general-awake*:
 /// Settings with servers (``RemoteSettingsHarness``); settings-proxy* and the proxy of the machine screens
-/// (``ProxyHarnessFixture``).
+/// (``ProxyHarnessFixture``); settings-devices* (``DevicesHarnessFixture``).
 @MainActor
 final class AppScreensHarness {
     private static let log = DrakkarLog(.app)
@@ -736,6 +736,10 @@ final class AppScreensHarness {
             showFlowsSettings()
         } else if state.hasPrefix("settings-automations") {
             showAutomationsSettings()
+        } else if let devices = DevicesHarnessFixture.store(for: state) {
+            screens.settingsModel.devices = devices
+            screens.openSettings(page: "devices")
+            Task { [state] in await DevicesHarnessFixture.show(state, on: devices) }
         } else {
             return false
         }

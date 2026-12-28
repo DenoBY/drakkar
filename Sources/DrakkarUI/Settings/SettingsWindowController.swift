@@ -12,6 +12,7 @@ package final class SettingsWindowController: NSWindowController, NSWindowDelega
     private var footer: ObservationLoop?
     private var flowsDialogs: FlowsDialogs?
     private var connectionsDialogs: ConnectionsDialogs?
+    private var devicesDialog: DevicesDialog?
     private var removeMachine: MachineCard?
     private var useServer: MachineCard?
     private var removeLoop: ObservationLoop?
@@ -64,6 +65,7 @@ package final class SettingsWindowController: NSWindowController, NSWindowDelega
         notices = NoticeStack(store: model.app, window: window, place: .settings, presenter: presenter)
         flowsDialogs = FlowsDialogs(model: model, window: window)
         connectionsDialogs = ConnectionsDialogs(model: model, window: window)
+        devicesDialog = DevicesDialog(model: model, window: window)
         removeLoop = ObservationLoop { [weak self] in
             self?.showRemoveMachine()
             self?.showUseServer()
@@ -131,6 +133,7 @@ package final class SettingsWindowController: NSWindowController, NSWindowDelega
         window?.makeKeyAndOrderFront(nil)
         flowsDialogs?.focus()
         connectionsDialogs?.focus()
+        if model.page == .devices { model.devices.open() }
     }
 
     package func windowDidResize(_ notification: Notification) {
@@ -158,6 +161,7 @@ package final class SettingsWindowController: NSWindowController, NSWindowDelega
         window?.makeFirstResponder(nil)
         model.openMenu = nil
         model.stopKeyRecording()
+        model.devices.leave()
         model.app.appWindows.isSettingsInFront = false
         // Its notices go to the history, their Undo with them.
         model.app.noticeCenter.windowClosed(.settings)

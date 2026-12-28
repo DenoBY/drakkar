@@ -177,6 +177,9 @@ package final class MarkView: NSView {
     package var tint: RGBA? {
         didSet { needsDisplay = true }
     }
+    var promptTint: RGBA? {
+        didSet { needsDisplay = true }
+    }
 
     override package var isFlipped: Bool { true }
 
@@ -185,7 +188,7 @@ package final class MarkView: NSView {
     override package func draw(_ dirtyRect: NSRect) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
         let hullColor = (tint ?? Theme.Color.accent).nsColor.cgColor
-        let promptColor = (tint ?? Theme.Color.textPrimary).nsColor.cgColor
+        let promptColor = (promptTint ?? tint ?? Theme.Color.textPrimary).nsColor.cgColor
         let box = Self.box
         let scale = min(bounds.width / box.width, bounds.height / box.height)
         context.translateBy(x: (bounds.width - box.width * scale) / 2, y: (bounds.height - box.height * scale) / 2)

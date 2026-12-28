@@ -332,7 +332,7 @@ struct AppScreensTests {
             ("scratch folder", "scratchFolder"), ("use default", "scratchFolder"), ("skills", "scratchFolder"),
             ("permission mode", "scratchMode"), ("bypass", "scratchMode"), ("unsafe", "scratchMode"),
             ("proxy", "proxyList"), ("socks", "proxyAddress"), ("no_proxy", "proxyBypass"), ("keychain", "proxySignIn"),
-            ("api.anthropic.com", "proxyCheck"),
+            ("api.anthropic.com", "proxyCheck"), ("iphone", "deviceList"), ("qr code", "deviceList"),
         ]
     )
     func settingsSearchFindsNewerSettings(query: String, id: String) {
@@ -351,7 +351,7 @@ struct AppScreensTests {
     }
 
     @Test(
-        "Settings lists its pages in groups: general, editing, agents, workspaces, machines and proxy; every page in one"
+        "Settings lists its pages in groups: general, editing, agents, workspaces, machines with devices and proxy; every page in one"
     )
     func settingsPageGroups() {
         let titles = SettingsPage.groups.map { $0.map(\.title) }
@@ -361,7 +361,7 @@ struct AppScreensTests {
                 ["Terminal", "Scratch", "Files", "Languages"],
                 ["Agents", "Flows", "Automations", "Connections"],
                 ["Workspaces & Git"],
-                ["Machines", "Proxy"],
+                ["Machines", "Devices", "Proxy"],
             ]
         )
         #expect(SettingsPage.groups.flatMap(\.self) == SettingsPage.allCases)
@@ -375,8 +375,8 @@ struct AppScreensTests {
         let bench = try BenchProject(name: "scratch-page")
         defer { bench.remove() }
         let model = Self.settingsModel(bench)
-        // Without servers to show and the agents' proxy, Machines, Proxy and their group are left out.
-        #expect(model.visibleGroups == Array(SettingsPage.groups.dropLast()))
+        // Without servers to show and the agents' proxy, Machines and Proxy are left out.
+        #expect(model.visibleGroups == Array(SettingsPage.groups.dropLast()) + [[.devices]])
         model.show(try #require(SettingsPage(rawValue: "scratch")))
         #expect(model.page == .scratch)
         #expect(model.footerPath == Self.settingsPath)

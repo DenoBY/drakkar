@@ -43,6 +43,8 @@ struct LaunchEnvironment {
     /// Where the passwords of the agents' proxies go: the user's Keychain, or a scenario's memory.
     var proxyKeychain: any KeychainStore = SystemKeychain.proxies(interaction: .allowed)
     var devicesKeychain: any KeychainStore = SystemKeychain.devices(interaction: .allowed)
+    /// Where paired devices reach this Mac: `nil` for the real relay, a scenario's own rooms in memory.
+    var relay: (any RelayNetwork)?
     /// How long a dialog that reads what it shows, such as Push, waits for it before it opens still reading.
     var dialogGrace = DialogOpening.grace
     var turnTimings = AgentTurnTimings()
@@ -55,6 +57,7 @@ struct LaunchEnvironment {
         /// The browser that takes the pages Drakkar opens, a sign-in's among them; `nil` for the user's browser.
         var browser: ScenarioBrowser?
         var idleLimit: ScenarioIdleLimit?
+        var scenarioRelay: ScenarioRelay?
     #endif
 
     /// The user's launch on the data folder `folder`.
@@ -75,6 +78,7 @@ struct LaunchEnvironment {
             let homePath = root.appending(path: "home", directoryHint: .notDirectory).path(percentEncoded: false)
             let trash = FileFlowStore.trash(into: root.appending(path: "Trash", directoryHint: .isDirectory))
             let idleLimit = ScenarioIdleLimit()
+            let relay = ScenarioRelay()
             return LaunchEnvironment(
                 folder: scenarioFolder(root: root),
                 homes: SandboxHomes(root: home),
@@ -101,11 +105,13 @@ struct LaunchEnvironment {
                 connectionsKeychain: ThrowawayKeychain(),
                 proxyKeychain: ThrowawayKeychain(),
                 devicesKeychain: ThrowawayKeychain(),
+                relay: relay.network,
                 // A dialog opens once read even on a Mac under load, as a scenario checks it never grows; the grace
                 // itself is a unit test's.
                 dialogGrace: .seconds(10),
                 turnTimings: idleLimit.timings,
-                idleLimit: idleLimit
+                idleLimit: idleLimit,
+                scenarioRelay: relay
             )
         }
     #endif

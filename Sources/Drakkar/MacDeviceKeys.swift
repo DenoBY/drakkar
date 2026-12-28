@@ -12,7 +12,7 @@ struct MacDeviceKeys: DeviceKeyStore {
             let store = mayAsk ? keychain : keychain.refusingDialogs()
             return try await store.value(of: Self.account).map(SecretValue.init)
         } catch {
-            throw DeviceKeyFailure(sentence: ErrorText.of(error))
+            throw Self.failure(error)
         }
     }
 
@@ -20,7 +20,19 @@ struct MacDeviceKeys: DeviceKeyStore {
         do throws(KeychainError) {
             try await keychain.store(keys.revealed, for: Self.account)
         } catch {
-            throw DeviceKeyFailure(sentence: ErrorText.of(error))
+            throw Self.failure(error)
         }
+    }
+
+    /// The words of a connection's secret, which the user sets, do not fit keys Drakkar makes itself.
+    private static func failure(_ error: KeychainError) -> DeviceKeyFailure {
+        let sentence =
+            switch error {
+            case .needsPermission: "macOS has to ask you first."
+            case .noAnswer: "Keychain did not answer in time."
+            case .notText: "The keys in Keychain are damaged: delete them in Keychain Access."
+            default: ErrorText.of(error)
+            }
+        return DeviceKeyFailure(sentence: sentence)
     }
 }
