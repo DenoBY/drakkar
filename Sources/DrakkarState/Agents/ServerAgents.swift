@@ -309,7 +309,28 @@ extension ServerAgents {
     }
 
     func server(of pane: PaneModel) -> (id: HostID, client: HostClient)? {
-        scratch.tab(of: pane)?.server ?? delegate?.owner(of: pane)?.0.services.server.map { ($0.id, $0.client) }
+        if let server = inboxPanes.server(of: pane) { return (server.host, server.client) }
+        return scratch.tab(of: pane)?.server
+            ?? delegate?.owner(of: pane)?.0.services.server.map { ($0.id, $0.client) }
+    }
+
+    func tellView(_ view: AgentViewParams, of pane: PaneModel, again: Bool) {
+        placements(of: pane).tell(view, again: again)
+    }
+
+    func wasIdleEnd(of pane: PaneModel) async -> Bool {
+        guard let client = server(of: pane)?.client else { return false }
+        for await _ in await client.connections() {
+            do throws(HostError) {
+                return try await client.call(.agentIdleEnd, AgentIdleEndParams(agentID: pane.agentID)).isIdleEnd
+            } catch .offline {
+                continue
+            } catch {
+                serverAgentLog.error("The server did not tell how an agent ended", error: error)
+                return false
+            }
+        }
+        return false
     }
 
     /// Moves the panes of Scratch's tabs and the Inbox's on servers onto the client the link of their server keeps now.

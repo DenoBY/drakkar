@@ -159,7 +159,7 @@ package actor HostDaemon: HostDaemonControl {
         Signals.handle([SIGTERM, SIGINT]) { _ in Task { await daemon.terminate() } }
         log.notice("The daemon of build \(build) serves.")
         for await transport in server.connections {
-            await engine.accept(transport)
+            await engine.accept(transport, from: .socket)
         }
         // The socket closed: the daemon gives way or stops, and ends its process once the caller has its answer.
         await daemon.serverClosed()

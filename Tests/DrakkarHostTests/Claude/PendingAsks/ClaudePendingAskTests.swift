@@ -1,0 +1,626 @@
+import DrakkarModel
+import DrakkarProtocol
+import DrakkarTestSupport
+import Foundation
+import Testing
+
+@testable import DrakkarHost
+
+private let session = "1b6e0011-4c2d-4e8f-9a1b-2c3d4e5f6a7b"
+private let otherSession = "1b6e0012-4c2d-4e8f-9a1b-2c3d4e5f6a7b"
+private let bash: [String: JSONValue] = ["command": "make", "description": "Build it"]
+
+private func hook(
+    _ name: String,
+    _ tool: String? = nil,
+    _ input: [String: JSONValue]? = nil,
+    subagent: String? = nil,
+    in session: String = session,
+    besides fields: [String: JSONValue] = [:]
+) -> [UInt8] {
+    var body = fields
+    body["hook_event_name"] = .string(name)
+    body["session_id"] = .string(session)
+    body["cwd"] = "/p"
+    body["tool_name"] = tool.map(JSONValue.string)
+    body["tool_input"] = input.map(JSONValue.object)
+    body["agent_id"] = subagent.map(JSONValue.string)
+    return (try? JSONEncoder().encode(body)).map { [UInt8]($0) } ?? []
+}
+
+private func askRequest(
+    _ tool: String = "Bash",
+    _ input: [String: JSONValue] = bash,
+    subagent: String? = nil,
+    in session: String = session,
+    suggestions: JSONValue? = nil
+) -> HookRequest {
+    let fields = suggestions.map { ["permission_suggestions": $0] } ?? [:]
+    let body = hook("PermissionRequest", tool, input, subagent: subagent, in: session, besides: fields)
+    return HookRequest(route: .ask, agent: .claude, agentID: "pane-1", body: body)
+}
+
+@Suite(.hangGuard)
+struct ClaudePendingAskTests {
+    private static let came = Date(timeIntervalSince1970: 1_700_000_000)
+
+    // MARK: - What the agent went past
+
+    struct Passing: Sendable, CustomTestStringConvertible {
+        var testDescription: String
+        var asker: String?
+        var body: [UInt8]
+        var after: TimeInterval = 1
+        var ends: Bool
+    }
+
+    static let passings: [Passing] = [
+        Passing(
+            testDescription: "its call returned, with more in the input",
+            body: hook("PostToolUse", "Bash", bash.merging(["timeout": 5]) { $1 }),
+            ends: true
+        ),
+        Passing(testDescription: "its call failed", body: hook("PostToolUseFailure", "Bash", bash), ends: true),
+        Passing(
+            testDescription: "a call beside it returned",
+            body: hook("PostToolUse", "Bash", ["command": "ls"]),
+            ends: false
+        ),
+        Passing(testDescription: "another tool returned", body: hook("PostToolUse", "Agent", bash), ends: false),
+        Passing(
+            testDescription: "a subagent's call returned",
+            body: hook("PostToolUse", "Bash", bash, subagent: "a1"),
+            ends: false
+        ),
+        Passing(testDescription: "a call begins", body: hook("PreToolUse", "Bash", bash), ends: false),
+        Passing(
+            testDescription: "its own copy for the status",
+            body: hook("PermissionRequest", "Bash", bash),
+            ends: false
+        ),
+        Passing(
+            testDescription: "an earlier call returned",
+            body: hook("PostToolUse", "Bash", bash),
+            after: -1,
+            ends: false
+        ),
+        Passing(testDescription: "its turn ended", body: hook("Stop"), ends: true),
+        Passing(testDescription: "its turn failed", body: hook("StopFailure"), ends: true),
+        Passing(testDescription: "a subagent's turn ended", body: hook("SubagentStop", subagent: "a1"), ends: false),
+        Passing(testDescription: "the user wrote", body: hook("UserPromptSubmit"), ends: true),
+        Passing(testDescription: "the session ended", body: hook("SessionEnd"), ends: true),
+        Passing(testDescription: "another session ended", body: hook("SessionEnd", in: otherSession), ends: false),
+        Passing(
+            testDescription: "the user wrote while a subagent asks",
+            asker: "a1",
+            body: hook("UserPromptSubmit"),
+            ends: false
+        ),
+        Passing(
+            testDescription: "the main turn ended while a subagent asks",
+            asker: "a1",
+            body: hook("Stop"),
+            ends: false
+        ),
+        Passing(
+            testDescription: "the subagent's turn ended",
+            asker: "a1",
+            body: hook("SubagentStop", subagent: "a1"),
+            ends: true
+        ),
+        Passing(
+            testDescription: "another subagent's turn ended",
+            asker: "a1",
+            body: hook("SubagentStop", subagent: "a2"),
+            ends: false
+        ),
+        Passing(
+            testDescription: "the subagent's call returned",
+            asker: "a1",
+            body: hook("PostToolUse", "Bash", bash, subagent: "a1"),
+            ends: true
+        ),
+        Passing(
+            testDescription: "the session ended while a subagent asks",
+            asker: "a1",
+            body: hook("SessionEnd"),
+            ends: true
+        ),
+    ]
+
+    private func read(_ body: [UInt8], by reader: inout ClaudeHookReader, at now: Date) throws {
+        _ = reader.event(from: try ClaudeHookReader.parse(hook: body, agentID: "pane-1"), at: now)
+    }
+
+    /// Whether `id` was closed, told by which comes first: it or an ask closed on purpose.
+    private func isClosed(_ id: PendingAsk.ID, by asks: ClaudePendingAsks) async throws -> Bool {
+        let probe = try #require(await asks.read(askRequest(in: otherSession), receivedAt: Self.came + 100)).ask.id
+        asks.forget(session: otherSession)
+        var closed = asks.closed.makeAsyncIterator()
+        while let next = await closed.next() {
+            if next == id { return true }
+            if next == probe { return false }
+        }
+        return false
+    }
+
+    @Test(arguments: passings)
+    func theOtherHooksTellWhatTheAgentWentPast(_ passing: Passing) async throws {
+        let asks = ClaudePendingAsks()
+        var reader = ClaudeHookReader(asks: asks)
+        let held = try #require(await asks.read(askRequest(subagent: passing.asker), receivedAt: Self.came))
+        try read(passing.body, by: &reader, at: Self.came + passing.after)
+        #expect(try await isClosed(held.ask.id, by: asks) == passing.ends)
+    }
+
+    @Test(arguments: passings.filter { $0.asker == nil })
+    func anAskReadAfterWhatPassedItIsNotHeld(_ passing: Passing) async throws {
+        let asks = ClaudePendingAsks()
+        var reader = ClaudeHookReader(asks: asks)
+        try read(passing.body, by: &reader, at: Self.came + passing.after)
+        #expect((await asks.read(askRequest(), receivedAt: Self.came) == nil) == passing.ends)
+    }
+
+    @Test func aNewAskOfTheSameAgentEndsItsLast() async throws {
+        let asks = ClaudePendingAsks()
+        let main = try #require(await asks.read(askRequest(), receivedAt: Self.came)).ask.id
+        let subagent = try #require(await asks.read(askRequest(subagent: "a1"), receivedAt: Self.came + 1)).ask.id
+        let unknown = await asks.read(askRequest("NotATool"), receivedAt: Self.came + 2)
+        #expect(unknown == nil)
+        var closed = asks.closed.makeAsyncIterator()
+        #expect(await closed.next() == main)
+        #expect(await asks.read(askRequest(), receivedAt: Self.came + 1.5) == nil)
+        #expect(try await !isClosed(subagent, by: asks))
+    }
+
+    struct Told: Sendable {
+        var status: AgentPresence.Status
+        var after: TimeInterval
+        var processes = 1
+    }
+
+    @Test(arguments: [
+        ([Told(status: .waiting, after: 1), Told(status: .busy, after: 2)], true),
+        ([Told(status: .waiting, after: 1), Told(status: .idle, after: 2)], true),
+        ([Told(status: .waiting, after: 1), Told(status: .waiting, after: 1)], false),
+        ([Told(status: .waiting, after: 1), Told(status: .unknown, after: 2)], false),
+        ([Told(status: .waiting, after: 1), Told(status: .busy, after: 2, processes: 2)], false),
+        ([Told(status: .busy, after: 1), Told(status: .idle, after: 2)], false),
+        ([Told(status: .waiting, after: -0.02), Told(status: .busy, after: 2)], true),
+        ([Told(status: .waiting, after: -0.02), Told(status: .idle, after: 2)], true),
+        ([Told(status: .waiting, after: -1), Told(status: .busy, after: -0.5)], false),
+        ([Told(status: .waiting, after: -3), Told(status: .busy, after: 2)], false),
+    ])
+    func theRegistryEndsAMainAgentsAskOnceItsOwnWaitIsOver(_ told: [Told], ends: Bool) async throws {
+        let asks = ClaudePendingAsks()
+        let main = try #require(await asks.read(askRequest(), receivedAt: Self.came)).ask.id
+        let subagent = try #require(await asks.read(askRequest(subagent: "a1"), receivedAt: Self.came)).ask.id
+        for told in told {
+            let presence = (0..<told.processes).map {
+                AgentPresence(
+                    pid: Int32($0 + 1),
+                    sessionID: session,
+                    status: told.status,
+                    statusUpdatedAt: Self.came + told.after
+                )
+            }
+            asks.note(running: presence)
+        }
+        asks.forget(session: otherSession)
+        if ends {
+            var closed = asks.closed.makeAsyncIterator()
+            #expect(await closed.next() == main)
+            #expect(try await !isClosed(subagent, by: asks))
+        } else {
+            #expect(try await !isClosed(main, by: asks))
+        }
+    }
+
+    @Test func aWaitTheRegistryToldBeforeTheAskWasReadCounts() async throws {
+        let asks = ClaudePendingAsks()
+        func tell(_ status: AgentPresence.Status, after: TimeInterval) {
+            asks.note(running: [
+                AgentPresence(pid: 1, sessionID: session, status: status, statusUpdatedAt: Self.came + after)
+            ])
+        }
+        tell(.waiting, after: -0.02)
+        let held = try #require(await asks.read(askRequest(), receivedAt: Self.came)).ask.id
+        tell(.idle, after: 2)
+        #expect(try await isClosed(held, by: asks))
+    }
+
+    // MARK: - What it asks
+
+    private func pending(_ tool: String, _ input: [String: JSONValue], suggestions: JSONValue? = nil) async
+        -> PendingAsk?
+    {
+        await ClaudePendingAsks().read(askRequest(tool, input, suggestions: suggestions), receivedAt: Self.came)?.ask
+    }
+
+    private func subject(_ tool: String, _ input: [String: JSONValue]) async throws -> PendingAsk.Subject {
+        guard case .permission(let permission) = try #require(await pending(tool, input)).content else {
+            throw FixtureError(description: "\(tool) is no permission")
+        }
+        return permission.subject
+    }
+
+    private func shownEdit(_ tool: String, _ input: [String: JSONValue]) async throws -> FileEdit {
+        guard case .edits(let edits) = try await subject(tool, input), edits.files.count == 1 else {
+            throw FixtureError(description: "\(tool) is no edit")
+        }
+        return edits.files[0]
+    }
+
+    private func lines(_ edit: FileEdit) -> [String] {
+        edit.hunks.flatMap(\.lines).map { line in
+            "\(line.oldNumber ?? 0):\(line.newNumber ?? 0) \(line.kind.rawValue) \(line.text)"
+        }
+    }
+
+    @Test func aCommandIsAskedWithWhatItIsFor() async throws {
+        let request = askRequest("Bash", bash.merging(["run_in_background": true]) { $1 }, subagent: "a1")
+        let ask = try #require(await ClaudePendingAsks().read(request, receivedAt: Self.came)).ask
+        #expect(ask.seat == AgentSeat(pane: "pane-1", session: session))
+        #expect(ask.subagentID == "a1" && ask.receivedAt == Self.came && ask.agent == .claude && !ask.isCut)
+        #expect(ask.offers == [.allow, .deny])
+        #expect(
+            ask.content
+                == .permission(
+                    PendingAsk.Permission(
+                        tool: "Bash",
+                        purpose: "Build it",
+                        subject: .command(PendingAsk.Text("make"))
+                    )
+                )
+        )
+    }
+
+    struct Input: Sendable {
+        var tool: String
+        var fields: [String: JSONValue]
+        var text: String
+    }
+
+    static let shapeless = [
+        Input(
+            tool: "WebFetch",
+            fields: ["url": "https://a.dev", "prompt": "Sum it up"],
+            text: "prompt: Sum it up\nurl: https://a.dev"
+        ),
+        Input(tool: "mcp__box__run", fields: ["n": 2, "on": ["a"]], text: "n: 2\non: [\"a\"]"),
+        Input(tool: "Read", fields: ["file_path": "/etc/hosts"], text: "/etc/hosts"),
+        Input(
+            tool: "Bash",
+            fields: ["command": "ls\u{1B}[2K", "dangerouslyDisableSandbox": true],
+            text: "command: ls\u{241B}[2K\ndangerouslyDisableSandbox: true"
+        ),
+        Input(
+            tool: "Edit",
+            fields: ["file_path": "/a", "old_string": "a", "new_string": "b", "mode": "x"],
+            text: "file_path: /a\nmode: x\nnew_string: b\nold_string: a"
+        ),
+    ]
+
+    @Test(arguments: shapeless)
+    func whatHasNoShapeOfItsOwnTellsAllItsInput(_ input: Input) async throws {
+        #expect(try await subject(input.tool, input.fields) == .text(PendingAsk.Text(input.text)))
+    }
+
+    @Test(
+        arguments: [
+            ("NotATool", ["command": "ls"]),
+            ("ExitPlanMode", [:]),
+            ("AskUserQuestion", ["questions": [["question": "A?"], ["question": "A?"]]]),
+            ("AskUserQuestion", ["questions": [["question": "A?", "options": [["name": "x"]]]]]),
+            ("AskUserQuestion", ["questions": "A?"]),
+        ] as [(String, [String: JSONValue])]
+    )
+    func whatIsNotUnderstoodStaysInTheTerminal(tool: String, input: [String: JSONValue]) async {
+        #expect(await pending(tool, input) == nil)
+    }
+
+    @Test func anotherHookAtTheRouteIsNoAsk() async {
+        let request = HookRequest(
+            route: .ask,
+            agent: .claude,
+            agentID: "pane-1",
+            body: hook("PreToolUse", "Bash", bash)
+        )
+        #expect(await ClaudePendingAsks().read(request, receivedAt: Self.came) == nil)
+    }
+
+    @Test func editsAreShownInTheirFile() async throws {
+        let temp = try TempFolder()
+        let file = try temp.write("one\r\ntwo\r\nthree\r\n", to: "a.txt").path(percentEncoded: false)
+        let one = try await shownEdit(
+            "Edit",
+            ["file_path": .string(file), "old_string": "two\nthree", "new_string": "2\nthree"]
+        )
+        #expect(lines(one) == ["1:1 context one", "2:0 removed two", "0:2 added 2", "3:3 context three"])
+        #expect(one.path == file && one.additions == 1 && one.deletions == 1 && !one.createsFile)
+        let several = try await shownEdit(
+            "MultiEdit",
+            [
+                "file_path": .string(file),
+                "edits": [
+                    ["old_string": "one", "new_string": "1"],
+                    ["old_string": "t", "new_string": "T", "replace_all": true],
+                ],
+            ]
+        )
+        #expect(several.additions == 3 && several.deletions == 3)
+        let over = try await shownEdit("Write", ["file_path": .string(file), "content": "one\r\n"])
+        #expect(over.deletions == 2 && over.additions == 0 && !over.createsFile)
+        let created = try await shownEdit("Write", ["file_path": .string(file + ".new"), "content": "a\nb\n"])
+        #expect(created.createsFile && lines(created) == ["0:1 added a", "0:2 added b"])
+    }
+
+    @Test func aCellIsShownWithWhatItReplaces() async throws {
+        let temp = try TempFolder()
+        let notebook = #"{"cells":[{"id":"c1","source":["a\n","b"]},{"source":"x"}]}"#
+        let file = try temp.write(notebook, to: "a.ipynb").path(percentEncoded: false)
+        let input: [String: JSONValue] = ["notebook_path": .string(file), "new_source": "a\nc", "cell_id": "c1"]
+        let replaced = try await shownEdit("NotebookEdit", input)
+        #expect(lines(replaced) == ["0:0 context a", "0:0 removed b", "0:0 added c"])
+        #expect(replaced.hunks.map(\.header) == ["Replace cell c1"])
+        let deleted = try await shownEdit(
+            "NotebookEdit",
+            input.merging(["cell_id": "cell-1", "edit_mode": "delete"]) { $1 }
+        )
+        #expect(lines(deleted) == ["0:0 removed x"])
+        let inserted = try await shownEdit(
+            "NotebookEdit",
+            input.merging(["cell_type": "code", "edit_mode": "insert"]) { $1 }
+        )
+        #expect(inserted.additions == 2 && inserted.hunks.map(\.header) == ["New code cell after c1"])
+        guard case .text = try await subject("NotebookEdit", input.merging(["cell_id": "gone"]) { $1 }) else {
+            Issue.record("A cell that is not there is no edit of it")
+            return
+        }
+    }
+
+    enum Unread: CaseIterable, Sendable { case pipe, folder, large, notText, device }
+
+    @Test(arguments: Unread.allCases)
+    func aFileNotReadLeavesTheEditWithoutNumbers(_ unread: Unread) async throws {
+        let temp = try TempFolder()
+        var path = temp.url.appending(path: "file").path(percentEncoded: false)
+        switch unread {
+        case .pipe: #expect(mkfifo(path, 0o600) == 0)
+        case .folder: path = temp.url.path(percentEncoded: false)
+        case .large: try temp.write(String(repeating: "a\n", count: ClaudeAskedFile.limit / 2) + "a", to: "file")
+        case .notText: try Data([0x61, 0xFF]).write(to: temp.url.appending(path: "file"))
+        case .device: path = "/dev/zero"
+        }
+        #expect(await ClaudeAskedFile.read(path) == .unread)
+        let edit = try await shownEdit(
+            "Edit",
+            ["file_path": .string(path), "old_string": "a", "new_string": "b", "replace_all": true]
+        )
+        #expect(lines(edit) == ["0:0 removed a", "0:0 added b"])
+        #expect(edit.hunks.map(\.header) == ["Every match in the file"])
+        let written = try await shownEdit("Write", ["file_path": .string(path), "content": "b"])
+        #expect(written.hunks.map(\.header) == ["In place of the whole file"] && !written.createsFile)
+    }
+
+    // MARK: - Answers
+
+    private func decision(
+        _ answer: PendingAskAnswer,
+        to tool: String = "Bash",
+        _ input: [String: JSONValue] = bash,
+        suggestions: JSONValue? = nil
+    ) async throws -> JSONValue? {
+        let request = askRequest(tool, input, suggestions: suggestions)
+        let hook = try #require(await ClaudePendingAsks().read(request, receivedAt: Self.came))
+        #expect(hook.ask.takes(answer))
+        let output = try JSONDecoder().decode(JSONValue.self, from: Data(hook.output(answer)))
+        #expect(output.value(atPath: "hookSpecificOutput.hookEventName") == "PermissionRequest")
+        return output.value(atPath: "hookSpecificOutput.decision")
+    }
+
+    @Test func aPermissionIsGivenOrNot() async throws {
+        #expect(try await decision(.allow) == ["behavior": "allow"])
+        let denied = try await decision(.deny)
+        #expect(denied?["behavior"] == "deny" && denied?["message"]?.stringValue?.isEmpty == false)
+    }
+
+    @Test func aSuggestionGoesBackAsItCame() async throws {
+        let rule: JSONValue = [
+            "type": "addRules", "behavior": "allow", "destination": "localSettings",
+            "rules": [
+                ["toolName": "Bash", "ruleContent": "make:*"], ["toolName": "WebFetch", "ruleContent": "domain:a.dev"],
+            ],
+        ]
+        let suggestions: JSONValue = [
+            ["type": "setMode", "mode": "bypassPermissions", "destination": "session"],
+            ["type": "setMode", "mode": "acceptEdits", "destination": "session"],
+            ["type": "addRules", "behavior": "deny", "destination": "session", "rules": [["toolName": "Bash"]]],
+            rule,
+            ["type": "addDirectories", "directories": ["/a", "/b"], "destination": "session"],
+            ["type": "addRules", "behavior": "allow", "destination": "elsewhere", "rules": [["toolName": "Bash"]]],
+            ["type": "somethingNew"],
+        ]
+        let ask = try #require(await pending("Bash", bash, suggestions: suggestions))
+        guard case .permission(let permission) = ask.content else { return }
+        #expect(
+            permission.suggestions == [
+                PendingAsk.Suggestion(id: "1", title: "Allow all edits in this session"),
+                PendingAsk.Suggestion(id: "3", title: "Always allow make:*, WebFetch(domain:a.dev) in this project"),
+                PendingAsk.Suggestion(id: "4", title: "Allow access to /a, /b in this session"),
+            ]
+        )
+        #expect(ask.offers == [.allow, .allowSuggested, .deny])
+        #expect(!ask.takes(.allowSuggested(id: "0")))
+        #expect(
+            try await decision(.allowSuggested(id: "3"), suggestions: suggestions)
+                == ["behavior": "allow", "updatedPermissions": [rule]]
+        )
+    }
+
+    @Test func questionsAreAnsweredByTheirOwnWords() async throws {
+        let input: [String: JSONValue] = [
+            "questions": [
+                [
+                    "question": "Drink?", "header": "Drink", "multiSelect": true,
+                    "options": [["label": "milk", "description": "Cold"], ["label": "honey"], ["label": "tea"]],
+                ],
+                ["question": "Size?", "options": [["label": "big"]]],
+            ]
+        ]
+        let ask = try #require(await pending("AskUserQuestion", input))
+        #expect(ask.offers == [.replies])
+        #expect(
+            ask.content
+                == .questions([
+                    PendingAsk.Question(
+                        header: "Drink",
+                        text: "Drink?",
+                        options: [
+                            PendingAsk.Option(title: "milk", explanation: "Cold"), PendingAsk.Option(title: "honey"),
+                            PendingAsk.Option(title: "tea"),
+                        ],
+                        takesSeveral: true,
+                        takesOwnText: true
+                    ),
+                    PendingAsk.Question(text: "Size?", options: [PendingAsk.Option(title: "big")], takesOwnText: true),
+                ])
+        )
+        let replies: [PendingAskAnswer.Reply] = [.init(options: [0, 1], text: " and salt "), .init(text: "small")]
+        let answers: JSONValue = ["Drink?": "milk, honey, and salt", "Size?": "small"]
+        #expect(
+            try await decision(.replies(replies), to: "AskUserQuestion", input)
+                == ["behavior": "allow", "updatedInput": .object(input.merging(["answers": answers]) { $1 })]
+        )
+    }
+
+    @Test func aPlanStartsInAModeThatStillAsks() async throws {
+        let input: [String: JSONValue] = ["plan": "1. Do it", "planFilePath": "/p/plan.md"]
+        #expect(await pending("ExitPlanMode", input)?.content == .plan(PendingAsk.Text("1. Do it")))
+        #expect(await pending("ExitPlanMode", input)?.offers == [.startPlan, .changePlan])
+        for (mode, told) in [
+            (nil, "default"), ("manual", "default"), ("acceptEdits", "acceptEdits"), ("bypassPermissions", "default"),
+        ] as [(String?, String)] {
+            let update: JSONValue = ["type": "setMode", "mode": .string(told), "destination": "session"]
+            #expect(
+                try await decision(
+                    .startPlan(mode: mode.map(AgentPermissionMode.Name.init(rawValue:))),
+                    to: "ExitPlanMode",
+                    input
+                ) == ["behavior": "allow", "updatedInput": .object(input), "updatedPermissions": [update]]
+            )
+        }
+        #expect(
+            try await decision(.changePlan("Add tests"), to: "ExitPlanMode", input)
+                == ["behavior": "deny", "message": "Add tests"]
+        )
+        let allowing = input.merging(["allowedPrompts": [["tool": "Bash", "prompt": "run tests"]]]) { $1 }
+        guard case .plan(let plan) = await pending("ExitPlanMode", allowing)?.content else { return }
+        #expect(plan.text.contains("run tests"))
+    }
+}
+
+#if DEBUG
+    /// Claude Code's hooks as a machine's listener hands them to the engine.
+    extension ClaudePendingAskTests {
+        private struct Stand {
+            let host: InProcessHost
+            let responder: HostClient
+            let claude: TempFolder
+
+            init(answered: Bool = true) async throws {
+                claude = try TempFolder()
+                _ = try claude.folder("sessions")
+                host = InProcessHost(claude: ClaudeFolders(root: claude.url))
+                responder = HostClient(
+                    identity: HostClient.Identity(
+                        build: host.engine.identity.build,
+                        client: ClientInfo(kind: .mac, id: "asks", name: "Asks"),
+                        requiresExactBuild: true
+                    )
+                )
+                _ = try await responder.connect(
+                    over: await host.engine.connectInMemory(as: answered ? .responder : .window)
+                )
+                await tell(hook("SessionStart", besides: ["source": "startup"]))
+            }
+
+            func tell(_ body: [UInt8]) async {
+                let request = HookRequest(route: .hook, agent: .claude, agentID: "pane-1", body: body)
+                #expect(await host.engine.receiveHook(request).status == 200)
+            }
+
+            func ask(_ request: HookRequest = askRequest()) -> Task<HookAnswer, Never> {
+                let engine = host.engine
+                return Task { await engine.receiveHook(request) }
+            }
+
+            func pending() async throws -> [PendingAsk] {
+                var deliveries = await responder.events([.pendingAsks]).makeAsyncIterator()
+                guard case .snapshot(_, let snapshots) = try await deliveries.next() else { return [] }
+                return try snapshots.first?.payload.decode([PendingAsk].self) ?? []
+            }
+
+            func answer(_ answer: PendingAskAnswer, to ask: PendingAsk) async throws -> PendingAskOutcome {
+                try await responder.call(.agentAnswerAsk, PendingAskAnswerParams(id: ask.id, answer: answer))
+            }
+        }
+
+        @Test func nobodyHoldsTheAgentWithoutOneWhoAnswers() async throws {
+            let alone = try await Stand(answered: false)
+            #expect(await alone.ask().value == .empty)
+            let stand = try await Stand()
+            #expect(await stand.ask(askRequest(in: otherSession)).value == .empty)
+            var elsewhere = askRequest()
+            elsewhere.agentID = "pane-2"
+            #expect(await stand.ask(elsewhere).value == .empty)
+            #expect(await stand.ask(askRequest("NotATool")).value == .empty)
+        }
+
+        @Test func anAnswerNeverReachesTheNextAsk() async throws {
+            let stand = try await Stand()
+            let first = stand.ask()
+            #expect(await eventually { try await stand.pending().count == 1 })
+            let old = try #require(try await stand.pending().first)
+            // Answered in the terminal: Claude Code runs the first and asks the second.
+            let second = stand.ask(askRequest("Bash", ["command": "ls"]))
+            #expect(await first.value == .empty)
+            #expect(await eventually { try await stand.pending().map(\.id) != [old.id] })
+            await stand.tell(hook("PermissionRequest", "Bash", ["command": "ls"]))
+            await stand.tell(hook("PostToolUse", "Bash", bash))
+            #expect(try await stand.answer(.allow, to: old) == .alreadyAnswered)
+            let new = try #require(try await stand.pending().first)
+            async let outcome = stand.answer(.deny, to: new)
+            let answer = await second.value
+            answer.settle?(true)
+            #expect(try await outcome == .accepted)
+            #expect(String(bytes: answer.body, encoding: .utf8)?.contains("deny") == true)
+        }
+
+        #if canImport(DrakkarHostDarwin)
+            @Test func theRegistryOnDiskEndsAnAsk() async throws {
+                let stand = try await Stand()
+                let held = stand.ask()
+                #expect(await eventually { try await stand.pending().count == 1 })
+                func register(_ status: String) throws {
+                    let milliseconds = Int(Date().timeIntervalSince1970 * 1000)
+                    let file =
+                        #"{"pid":\#(getpid()),"sessionId":"\#(session)","status":"\#(status)","#
+                        + #""statusUpdatedAt":\#(milliseconds)}"#
+                    try stand.claude.write(file, to: "sessions/\(getpid()).json")
+                }
+                // The registry's stream keeps the last alone: both of its states have to be seen.
+                #expect(
+                    await eventually {
+                        try register("waiting")
+                        try await Task.sleep(for: .milliseconds(300))
+                        try register("busy")
+                        try await Task.sleep(for: .milliseconds(300))
+                        return try await stand.pending().isEmpty
+                    }
+                )
+                #expect(await held.value == .empty)
+            }
+        #endif
+    }
+#endif

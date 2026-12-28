@@ -124,7 +124,7 @@ struct HostAgents {
             return (try? reader.parse(hook: request.body, agentID: request.agentID)).map { .hook($0, agent: kind) }
         case .statusLine:
             return (try? adapter.agent.usage(statusLine: Data(request.body))).map { .statusLine($0, agent: kind) }
-        case .copy, .reports, .flow, .mcp, .env:
+        case .copy, .reports, .ask, .flow, .mcp, .env:
             return nil
         }
     }

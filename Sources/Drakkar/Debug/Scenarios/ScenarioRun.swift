@@ -20,6 +20,7 @@ struct ScenarioApp {
     var browser: ScenarioBrowser?
     /// The Keychain the app keeps connections' values and sign-ins in, in memory for the run.
     var keychain: (any KeychainStore)?
+    var idleLimit: ScenarioIdleLimit?
 
     /// The app as `launched` built it.
     init(
@@ -27,7 +28,8 @@ struct ScenarioApp {
         launched: LaunchedApp,
         playedUpdater: PlayedUpdater?,
         browser: ScenarioBrowser?,
-        keychain: (any KeychainStore)?
+        keychain: (any KeychainStore)?,
+        idleLimit: ScenarioIdleLimit?
     ) {
         self.delegate = delegate
         built = launched
@@ -35,6 +37,7 @@ struct ScenarioApp {
         self.playedUpdater = playedUpdater
         self.browser = browser
         self.keychain = keychain
+        self.idleLimit = idleLimit
     }
 
     /// The app of a launch that stopped at a newer Drakkar's data and shows `updateRequired` alone.

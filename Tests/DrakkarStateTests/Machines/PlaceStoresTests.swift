@@ -63,10 +63,19 @@ struct PlaceStoresTests {
         init(
             workspaces: [String],
             root: URL = URL(filePath: "/home/dev/projects/sundial/", directoryHint: .isDirectory),
-            ask: AskParts = .unanswered
+            ask: AskParts = .unanswered,
+            hooks: EngineHookRelay? = nil,
+            turns: AgentTurnTimings = AgentTurnTimings(),
+            connections: ConnectionStore? = nil
         ) {
             self.root = root
-            host = LocalHost.inProcess(terminals: terminals, ask: ask)
+            host = LocalHost.inProcess(
+                hooks: hooks,
+                terminals: terminals,
+                turnTimings: turns,
+                ask: ask,
+                connections: connections
+            )
             git = FakeGit(root: root, repository: FakeRepository(branch: "main", workspaces: workspaces))
             worktrees = FakeWorktrees(git: git)
             files.add(root, .folder)

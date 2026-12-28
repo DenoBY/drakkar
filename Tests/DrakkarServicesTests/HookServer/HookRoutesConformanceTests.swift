@@ -23,6 +23,10 @@ struct HookRoutesConformanceTests {
     }
 
     private func served(_ body: (LocalHookServer, HookEndpoint) async throws -> Void) async throws {
+        try await served { server, endpoint, _ in try await body(server, endpoint) }
+    }
+
+    private func served(_ body: (LocalHookServer, HookEndpoint, HostEngine) async throws -> Void) async throws {
         let temp = try TempFolder()
         let engine = HostEngine.userMacForTests(
             identity: HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test"),
@@ -36,7 +40,7 @@ struct HookRoutesConformanceTests {
         )
         EngineWindow.open(on: engine)
         let server = LocalHookServer(receiver: EngineReceiver(engine: engine))
-        try await body(server, try await server.start())
+        try await body(server, try await server.start(), engine)
         await server.stop()
     }
 
@@ -68,4 +72,27 @@ struct HookRoutesConformanceTests {
             #expect(nameless.hasPrefix("HTTP/1.1 400 "))
         }
     }
+
+    #if DEBUG
+        @Test func aQuestionIsHeldForItsAnswerAndEndsOnceItsAgentHangsUp() async throws {
+            try await served { _, endpoint, engine in
+                let asks = try await ClaudeAskOverHTTP(on: engine)
+                func ask() async throws -> (RawClient, PendingAsk) {
+                    let client = try RawClient(port: try #require(endpoint.url.port))
+                    try await client.open()
+                    try await client.send(String(bytes: asks.bytes(token: endpoint.token), encoding: .utf8) ?? "")
+                    #expect(await eventually { try await asks.pending().count == 1 })
+                    return (client, try #require(try await asks.pending().first))
+                }
+                let (gone, lost) = try await ask()
+                gone.close()
+                #expect(await eventually { try await asks.pending().isEmpty })
+                #expect(try await asks.allow(lost) == .agentGone)
+
+                let (client, held) = try await ask()
+                #expect(try await asks.allow(held) == .accepted)
+                #expect(await client.readToEnd().contains(#""behavior":"allow""#))
+            }
+        }
+    #endif
 }

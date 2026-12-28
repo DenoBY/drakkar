@@ -193,19 +193,11 @@ actor CodexShortServer {
 }
 
 private final class CodexStdioLink: Sendable {
-    private typealias Answer = Result<JSONValue, CodexQuestionError>
-
-    private struct State {
-        var lastID = 0
-        var asked: [Int: CheckedContinuation<Answer, Never>] = [:]
-        var hasEnded = false
-    }
-
     private let input = ProcessInput()
     private let stop = ProcessStop()
-    private let state = Mutex(State())
+    private let questions = CodexOpenQuestions()
 
-    var hasEnded: Bool { state.withLock(\.hasEnded) }
+    var hasEnded: Bool { questions.hasEnded }
 
     static func open(
         _ program: CodexProgram,
@@ -241,35 +233,15 @@ private final class CodexStdioLink: Sendable {
     }
 
     func ask(_ question: CodexQuestion, within limit: Duration) async throws(CodexQuestionError) -> JSONValue {
-        let id = state.withLock { state in
-            state.lastID += 1
-            return state.lastID
+        try await questions.ask(question, within: limit) {
+            await self.send($0)
+        } giveUp: {
+            self.close()
         }
-        let overdue = Task {
-            try? await Task.sleep(for: limit)
-            guard !Task.isCancelled else { return }
-            answer(id, .failure(.noAnswer))
-            // One that hangs answers nothing after either.
-            close()
-        }
-        defer { overdue.cancel() }
-        return try await withCheckedContinuation { continuation in
-            let isListening = state.withLock { state in
-                if !state.hasEnded { state.asked[id] = continuation }
-                return !state.hasEnded
-            }
-            guard isListening else { return continuation.resume(returning: .failure(.ended)) }
-            // swiftlint:disable:next unowned_task - writes one question of the connection
-            Task {
-                await send([
-                    "id": .number(Double(id)), "method": .string(question.method), "params": question.parameters,
-                ])
-            }
-        }.get()
     }
 
     func close() {
-        end()
+        questions.end()
         input.close()
         // swiftlint:disable:next unowned_task - the closed connection's own timer
         Task {
@@ -293,30 +265,13 @@ private final class CodexStdioLink: Sendable {
         } catch {
             // It could not start: every question hears that it ended.
         }
-        end()
+        questions.end()
     }
 
     private func take(_ line: Data) {
-        guard let message = try? JSONDecoder().decode(JSONValue.self, from: line), message["method"] == nil,
-            let id = message["id"]?.intValue
-        else { return }
-        if let result = message["result"] {
-            answer(id, .success(result))
-        } else {
-            answer(id, .failure(.refused(message["error"]?["message"]?.stringValue ?? "no reason given")))
+        guard let message = try? JSONDecoder().decode(JSONValue.self, from: line), message["method"] == nil else {
+            return
         }
-    }
-
-    private func answer(_ id: Int, _ answer: Answer) {
-        state.withLock { $0.asked.removeValue(forKey: id) }?.resume(returning: answer)
-    }
-
-    private func end() {
-        let left = state.withLock { state in
-            state.hasEnded = true
-            defer { state.asked = [:] }
-            return state.asked.values
-        }
-        for continuation in left { continuation.resume(returning: .failure(.ended)) }
+        questions.take(answer: message)
     }
 }

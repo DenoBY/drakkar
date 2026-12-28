@@ -18,6 +18,7 @@ package struct ClaudeHookEvent: Sendable, Hashable {
     package var toolName: String?
     /// What the tool is asked to do, from `tool_input`; `nil` when the event has none.
     package var toolInput: ToolInput?
+    package var returnedInput: [String: JSONValue]?
     /// Kind of a `Notification`, such as `permission_prompt` or `idle_prompt`.
     package var notificationType: String?
     /// Text of a `Notification` or an `Elicitation`.
@@ -79,6 +80,7 @@ package struct ClaudeHookEvent: Sendable, Hashable {
         transcript: URL? = nil,
         toolName: String? = nil,
         toolInput: ToolInput? = nil,
+        returnedInput: [String: JSONValue]? = nil,
         notificationType: String? = nil,
         message: String? = nil,
         error: String? = nil,
@@ -108,6 +110,7 @@ package struct ClaudeHookEvent: Sendable, Hashable {
         self.transcript = transcript
         self.toolName = toolName
         self.toolInput = toolInput
+        self.returnedInput = returnedInput
         self.notificationType = notificationType
         self.message = message
         self.error = error
@@ -155,6 +158,7 @@ package struct ClaudeHookEvent: Sendable, Hashable {
             transcript: raw.string("transcript_path").flatMap { URL(absolutePath: $0, isDirectory: false) },
             toolName: raw.string("tool_name"),
             toolInput: raw.input,
+            returnedInput: raw.returnedInput,
             notificationType: raw.string("notification_type"),
             message: raw.string("message"),
             error: raw.string("error"),
@@ -232,6 +236,7 @@ package struct ClaudeHookEvent: Sendable, Hashable {
         var fields: [String: String] = [:]
         /// `nil` when `tool_input` is absent or not an object.
         var input: ToolInput?
+        var returnedInput: [String: JSONValue]?
         /// String fields of `tool_response`; empty when it is absent or not an object.
         var response: [String: String] = [:]
         /// Ids of the running or pending subagents of `background_tasks`; `nil` when it is absent.
@@ -265,6 +270,9 @@ package struct ClaudeHookEvent: Sendable, Hashable {
                 self.input = ToolInput(toolInput)
                 askedTimeoutMs = toolInput.lenient(Double.self, "timeout_ms")
                 askedPersistent = toolInput.lenient(Bool.self, "persistent")
+            }
+            if [.postToolUse, .postToolUseFailure].contains(fields["hook_event_name"].map(Name.init)) {
+                returnedInput = input.lenient([String: JSONValue].self, "tool_input")
             }
             // A `tool_response` of another shape, such as a string, only costs these fields.
             if let output = try? input.nestedContainer(keyedBy: AnyKey.self, forKey: AnyKey("tool_response")) {

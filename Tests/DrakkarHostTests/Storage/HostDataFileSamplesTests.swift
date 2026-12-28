@@ -50,6 +50,9 @@ struct HostDataFileSamplesTests {
         .of("automation-app-change-notices.json") { AutomationPlaces(folder: $0).appChangeNotices.stored },
         .of("automation-change-requests.json") { AutomationPlaces(folder: $0).changeRequests.file },
         .of("automation-trashed.json") { AutomationPlaces(folder: $0).trashed.stored },
+        .of("automation-sessions--idle-end.json") {
+            try state(IdleEndRecord.self, AutomationSessions.idleEndFile, in: $0)
+        },
     ]
 
     private static let automationRecordsSamples: [DataFileSamples] = [

@@ -10,6 +10,7 @@ import Testing
 /// Terminals of a server that run each program in a session of their own, kept so a test sees what started.
 final class ServerSessionTerminals: HostTerminals {
     let opened = Mutex<[TerminalOpenParams]>([])
+    let closed = Mutex<[TerminalSessionID]>([])
 
     func open(_ params: TerminalOpenParams) async throws(HostError) -> TerminalLaunch {
         let count = opened.withLock { opened in
@@ -24,8 +25,15 @@ final class ServerSessionTerminals: HostTerminals {
     }
 
     func resize(_ params: TerminalResizeParams) async throws(HostError) {}
-    func close(_ session: TerminalSessionID) async throws(HostError) {}
-    func list() async -> [TerminalSessionInfo] { [] }
+    func close(_ session: TerminalSessionID) async throws(HostError) { closed.withLock { $0.append(session) } }
+
+    func list() async -> [TerminalSessionInfo] {
+        let gone = closed.withLock { $0 }
+        return opened.withLock { $0.indices }.map { TerminalSessionID(rawValue: "session-\($0 + 1)") }
+            .filter { !gone.contains($0) }
+            .map { TerminalSessionInfo(sessionId: $0, startedAt: Timestamp(rawValue: 0)) }
+    }
+
     func signal(_ params: TerminalSignalParams) async throws(HostError) {}
 
     func foreground(of session: TerminalSessionID) async throws(HostError) -> TerminalForeground {

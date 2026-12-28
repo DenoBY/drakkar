@@ -14,6 +14,8 @@ package struct HookLimits: Sendable, Hashable {
     package var longRequests: Int
     /// Waits for workspace reports held at once; one more gets 503.
     package var reportWaits: Int
+    /// Questions of agents held at once; one more gets 503 and is asked in its terminal alone.
+    package var askWaits: Int
     /// Bytes of a request's line and headers; more get 431.
     package var headBytes: Int
     /// Header fields of a request; more get 431.
@@ -27,12 +29,14 @@ package struct HookLimits: Sendable, Hashable {
     package var connectionCall: Duration
     package var copy: Duration
     package var reportWait: Duration
+    package var askWait: Duration
 
     package init(
         generalConnections: Int = 64,
         toolCalls: Int = 32,
         longRequests: Int = 16,
         reportWaits: Int = 64,
+        askWaits: Int = 64,
         headBytes: Int = 16 * 1024,
         headerFields: Int = 64,
         bodyBytes: Int = 32 * 1024 * 1024,
@@ -40,12 +44,14 @@ package struct HookLimits: Sendable, Hashable {
         toolCall: Duration = .seconds(120),
         connectionCall: Duration = .seconds(1800),
         copy: Duration = AgentCopyPost.deadline,
-        reportWait: Duration = .seconds(HookAddress.reportWaitSeconds)
+        reportWait: Duration = .seconds(HookAddress.reportWaitSeconds),
+        askWait: Duration = .seconds(HookAddress.askWaitSeconds)
     ) {
         self.generalConnections = generalConnections
         self.toolCalls = toolCalls
         self.longRequests = longRequests
         self.reportWaits = reportWaits
+        self.askWaits = askWaits
         self.headBytes = headBytes
         self.headerFields = headerFields
         self.bodyBytes = bodyBytes
@@ -54,6 +60,7 @@ package struct HookLimits: Sendable, Hashable {
         self.connectionCall = connectionCall
         self.copy = copy
         self.reportWait = reportWait
+        self.askWait = askWait
     }
 
     /// The limits every hook server runs with.
@@ -66,6 +73,7 @@ package struct HookLimits: Sendable, Hashable {
         case .tools: toolCalls
         case .long: longRequests
         case .reportWaits: reportWaits
+        case .askWaits: askWaits
         }
     }
 
@@ -88,6 +96,8 @@ package struct HookLimits: Sendable, Hashable {
             return HookAnswerWait(limit: copy + Self.graceAfterOwnDeadline, endsWithConnection: false)
         case .reports:
             return HookAnswerWait(limit: reportWait + Self.graceAfterOwnDeadline, endsWithConnection: true)
+        case .ask:
+            return HookAnswerWait(limit: askWait + Self.graceAfterOwnDeadline, endsWithConnection: true)
         }
     }
 }

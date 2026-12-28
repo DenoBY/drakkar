@@ -42,6 +42,8 @@ extension HostError: UserFacingError {
         case .keyWithPassphrase: "The server's ~/.ssh/id_ed25519 needs a passphrase: Drakkar leaves it to you."
         case .invalidIdentity: "The name and the email must not be empty."
         case .tooLarge: "It is too large to send between the machines."
+        case .askNotReadWhole: "Open the whole request before you allow it."
+        case .answerNotTaken: "The agent doesn't take this answer."
         default: "The server refused: \(reason.rawValue)."
         }
     }

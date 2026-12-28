@@ -21,6 +21,7 @@ final class AgentPlacements {
         case start(AgentStartParams, CheckedContinuation<TerminalLaunch, any Error>)
         case childSetup(AgentChildSetupParams)
         case workspaces(WorkspaceDialogsParams)
+        case view(AgentViewParams)
         case sent(SentMark)
     }
 
@@ -32,6 +33,9 @@ final class AgentPlacements {
     private var untoldSetups: Set<String> = []
     /// The dialogs and what runs in the workspaces the host was told of, `nil` before the first telling.
     private var toldWorkspaces: WorkspaceDialogsParams?
+    private var toldViews: [String: AgentViewParams] = [:]
+    /// The host forgets what is in sight with each connection.
+    private var viewsFollowing: Task<Void, Never>?
     /// What the window last gave to tell: a call the host did not take is told again from it.
     private var latest = Latest()
     /// The next telling again of what the host did not take, while one waits.
@@ -89,11 +93,13 @@ final class AgentPlacements {
         case .childSetup(let told): _ = try await client.call(.agentChildSetup, told)
         case .workspaces(let told):
             try await HostWorkspaceDeletes(client: client).tell(dialogs: told.dialogs, running: told.running ?? [:])
+        case .view(let told): _ = try await client.call(.agentView, told)
         case .start, .sent: break
         }
     }
 
     isolated deinit {
+        viewsFollowing?.cancel()
         calls.finish()
         sender?.cancel()
         retry?.cancel()
@@ -109,8 +115,23 @@ final class AgentPlacements {
         }
         for agentID in told.keys where current[agentID] == nil {
             calls.yield(.forget(agentID))
+            toldViews[agentID] = nil
         }
         told = current
+    }
+
+    func tell(_ view: AgentViewParams, again: Bool = false) {
+        guard again || (toldViews[view.agentID] ?? AgentViewParams(agentID: view.agentID)) != view else { return }
+        toldViews[view.agentID] = view
+        calls.yield(.view(view))
+        guard viewsFollowing == nil else { return }
+        viewsFollowing = Task { [weak self, client] in
+            for await _ in await client.connections() { self?.tellViewsAgain() }
+        }
+    }
+
+    private func tellViewsAgain() {
+        for view in toldViews.values { calls.yield(.view(view)) }
     }
 
     /// Tells the host a fact about the turn of the agent in the pane `agentID` that only the window knows, such as
@@ -238,7 +259,7 @@ final class AgentPlacements {
         case .workspaces:
             toldWorkspaces = nil
             return
-        case .forget, .turn, .start, .sent: return
+        case .forget, .turn, .start, .view, .sent: return
         }
         guard retry == nil else { return }
         retry = Task { [weak self, retryDelay] in

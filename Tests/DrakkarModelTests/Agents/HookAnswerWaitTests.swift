@@ -37,6 +37,7 @@ struct HookAnswerWaitTests {
     @Test func waitsWithADeadlineOfTheirOwnOutlastIt() {
         #expect(wait(.copy).limit > HookLimits.standard.copy)
         #expect(wait(.reports).limit > HookLimits.standard.reportWait)
+        #expect(wait(.ask).limit > HookLimits.standard.askWait)
     }
 
     @Test func whatComesAfterTheCallerLeftIsNotLost() async {
@@ -58,6 +59,6 @@ struct HookAnswerWaitTests {
 
     @Test func onlyWhatNoOneElseNeedsEndsWithTheConnection() {
         let ending = HookRoute.allCases.filter { wait($0, call("list_workspaces")).endsWithConnection }
-        #expect(Set(ending) == [.reports])
+        #expect(Set(ending) == [.reports, .ask])
     }
 }

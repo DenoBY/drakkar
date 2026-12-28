@@ -86,7 +86,7 @@ final class RecordingHookReceiver: QueuedHookReceiver, Sendable {
             return .notFound
         case .env:
             return await window.environments.answer(request)
-        case .flow:
+        case .flow, .ask:
             return .empty
         case .copy:
             return HookAnswer(

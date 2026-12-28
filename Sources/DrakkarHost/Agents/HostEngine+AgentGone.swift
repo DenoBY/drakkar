@@ -5,6 +5,8 @@ extension HostEngine {
     /// - Parameter key: The agent's pane, or its session outside one.
     package func agentGone(_ key: String) {
         turns.forget(key)
+        idleEnds.forget(key)
+        pendingAsks.turnChanged(of: key, on: self)
         // Its pane closed: a Delete waiting for the end of its turn goes with it, without a word.
         removals.dropDeferredDelete(of: key, tells: false, on: self)
         work.endReportWait(of: key, on: self)

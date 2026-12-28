@@ -31,12 +31,15 @@ package struct CodexHookEvent: Sendable, Hashable {
     package var subagentID: String?
     package var cwd: URL?
     package var model: String?
+    package var turnID: String?
     package var toolName: String?
+    package var toolUseID: String?
     /// The shell command of `Bash`.
     package var command: String?
     /// The files an `apply_patch` touches, as the patch spells them.
     package var patchedFiles: [String] = []
     package var questions: [String] = []
+    package var questionInput: [JSONValue] = []
     /// Why the session started: `startup`, `resume`, `clear`, `compact`.
     package var source: String?
     package var prompt: String?
@@ -68,14 +71,17 @@ package struct CodexHookEvent: Sendable, Hashable {
         subagentID = raw.fields["agent_id"]
         cwd = raw.fields["cwd"].flatMap { URL(absolutePath: $0, isDirectory: true) }
         model = raw.fields["model"]
+        turnID = raw.fields["turn_id"]
         toolName = raw.fields["tool_name"]
+        toolUseID = raw.fields["tool_use_id"]
         switch toolName {
         case CodexTools.shell: command = raw.toolCommand
         case CodexTools.patch: patchedFiles = raw.toolCommand.map(CodexPatch.files) ?? []
         default: break
         }
         source = raw.fields["source"]
-        questions = raw.questions
+        questionInput = raw.questions
+        questions = raw.questions.compactMap { $0["title"]?.stringValue ?? $0["question"]?.stringValue }
         prompt = raw.fields["prompt"]
         lastAssistantMessage = raw.fields["last_assistant_message"]
         status = raw.fields["status"]
@@ -90,7 +96,7 @@ package struct CodexHookEvent: Sendable, Hashable {
         var fields: [String: String] = [:]
         /// `tool_input.command`: a shell command or the text of a patch.
         var toolCommand: String?
-        var questions: [String] = []
+        var questions: [JSONValue] = []
         var requestTokens: Int?
 
         init(from decoder: any Decoder) throws {
@@ -102,8 +108,7 @@ package struct CodexHookEvent: Sendable, Hashable {
             toolCommand = tool?.lenient(String.self, "command")
             let tokens = try? input.nestedContainer(keyedBy: AnyKey.self, forKey: AnyKey("token_usage"))
             requestTokens = tokens?.lenient(Int.self, "total_tokens")
-            let asked = tool?.lenient([JSONValue].self, "questions") ?? []
-            questions = asked.compactMap { $0["title"]?.stringValue ?? $0["question"]?.stringValue }
+            questions = tool?.lenient([JSONValue].self, "questions") ?? []
         }
     }
 }

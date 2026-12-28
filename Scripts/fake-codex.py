@@ -299,6 +299,7 @@ class Client:
         self.send = send
         self.name = None
         self.session = None  # Only a window has one.
+        self.subscribed = set()
 
 
 class Server:
@@ -326,6 +327,7 @@ class Server:
         self.extra_roots = []
         self.is_limited = False
         self.asked = 0
+        self.requests = collections.OrderedDict()
         self.running = set()
         self.running_lock = threading.Lock()
 
@@ -336,7 +338,7 @@ class Server:
         except ValueError:
             return
         if "method" not in message:
-            self.answered(client)
+            self.answered(client, message)
             return
         if "id" not in message:
             return
@@ -350,6 +352,8 @@ class Server:
                         client.send({"method": "configWarning", "params": {"summary": warning, "details": None}})
                 elif message["method"] == "fake/open":
                     client.session.announce()
+                elif message["method"] == "thread/resume":
+                    self.replay(client, result["thread"]["id"])
         except Refused as error:
             client.send({"id": message["id"], "error": {"code": error.code, "message": str(error)}})
 
@@ -378,6 +382,7 @@ class Server:
             return {"config": {"projects": {folder: {"trust_level": level} for folder, level in self.trust.items()},
                                "mcp_servers": {"own": {"env": {"KEY": "users-own-key"}}},
                                "sandbox_workspace_write": {"writable_roots": roots},
+                               "model_reasoning_effort": self.settings.get("model_reasoning_effort"),
                                "project_doc_max_bytes": limit or 32768}, "origins": origins,
                     "layers": [] if params.get("includeLayers") else None}
         if method == "config/value/write":
@@ -408,6 +413,21 @@ class Server:
             if thread is None:
                 raise Refused(-32600, "thread not loaded: %s" % params.get("threadId"))
             return {"thread": thread if params.get("includeTurns") else dict(thread, turns=[])}
+        if method == "thread/resume" and params["threadId"] in self.threads:
+            return self.subscribe(client, params)
+        if method == "thread/turns/list":
+            turns = self.told_thread(params["threadId"])["turns"]
+            return {"data": turns[-1:], "nextCursor": None}
+        if method == "turn/steer":
+            session = self.sessions.get(params["threadId"])
+            if session is None or not session.steer(params["expectedTurnId"], params["input"][0]["text"]):
+                raise Refused(-32600, "no active turn to steer")
+            return {"turnId": params["expectedTurnId"]}
+        if method == "turn/start":
+            session = self.sessions[params["threadId"]]
+            session.mode = (params.get("collaborationMode") or {}).get("mode") or session.mode
+            session.enqueue(params["input"][0]["text"])
+            return {"turn": {"id": str(uuid.uuid4()), "status": "inProgress", "items": []}}
         if method in ("thread/resume", "thread/delete", "thread/archive", "thread/unarchive"):
             return self.moved(method, params)
         if method == "thread/list":
@@ -582,10 +602,62 @@ class Server:
             for client in self.clients:
                 client.send(message)
 
-    def answered(self, client):
-        if client.session:
-            return
+    def told_thread(self, identifier):
+        """The loaded conversation; one without a prompt has no file yet, and codex finds none."""
+        thread = self.threads.get(identifier)
+        if thread is None or not (thread["preview"] or thread["parentThreadId"]):
+            raise Refused(-32600, "no rollout found for thread id %s" % identifier)
+        return thread
+
+    def subscribe(self, client, params):
+        thread = self.told_thread(params["threadId"])
+        client.subscribed.add(thread["id"])
+        session = self.sessions.get(thread["id"])
+        turns = [dict(turn) for turn in thread["turns"]]
+        if turns and session:
+            turns[-1]["items"] = turns[-1]["items"] + session.unfinished
+        page = params.get("initialTurnsPage")
+        return {"thread": dict(thread, turns=[] if params.get("excludeTurns") else turns), "cwd": thread["cwd"],
+                "model": thread["model"], "modelProvider": "openai", "approvalPolicy": "on-request",
+                "initialTurnsPage": page and {"data": turns[-1:], "nextCursor": None, "backwardsCursor": None}}
+
+    def tell_subscribers(self, thread, message):
+        """A subagent's requests reach every client, those of a conversation only who resumed it."""
         with self.lock:
+            for client in self.clients:
+                if thread["parentThreadId"] or thread["id"] in client.subscribed:
+                    client.send(message)
+
+    def replay(self, client, identifier):
+        for request in self.requests.values():
+            if request["params"]["threadId"] == identifier:
+                client.send({key: request[key] for key in ("id", "method", "params")})
+
+    def request(self, session, thread, method, params):
+        with self.lock:
+            identifier = self.asked
+            self.asked += 1
+            params = dict({"threadId": thread["id"], "turnId": session.turn}, **params)
+            self.requests[identifier] = {"id": identifier, "method": method, "params": params, "session": session,
+                                         "thread": thread}
+            self.tell_subscribers(thread, {"id": identifier, "method": method, "params": params})
+        return identifier
+
+    def resolve(self, identifier):
+        """Whether the request was still open: the first answer counts, and every client hears of it."""
+        with self.lock:
+            request = self.requests.pop(identifier, None)
+            if request:
+                self.tell_subscribers(request["thread"], {
+                    "method": "serverRequest/resolved",
+                    "params": {"threadId": request["thread"]["id"], "requestId": identifier}})
+            return request
+
+    def answered(self, client, message):
+        with self.lock:
+            request = self.resolve(message.get("id"))
+            if request:
+                request["session"].take_result(message["id"], message.get("result") or {})
             for window in self.clients:
                 if window.session:
                     window.send({"method": "fake/print",
@@ -676,6 +748,9 @@ class Session:
         self.changed = threading.Condition()
         self.turn = None
         self.child = None
+        self.mode = "default"
+        self.unfinished = []
+        self.steers_into = None
         self.context_tokens = 0
         self.source = "startup"
         if params.get("resume"):
@@ -716,19 +791,60 @@ class Session:
         self.print(text + "\n")
         return text
 
+    def steer(self, turn, text):
+        with self.changed:
+            if self.steers_into is None or turn != self.steers_into:
+                return False
+            self.typed.append(("steer", text))
+            self.changed.notify()
+            return True
+
+    def take_result(self, request, result):
+        with self.changed:
+            self.typed.append(("result", request, result))
+            self.changed.notify()
+
+    def next_typed(self):
+        with self.changed:
+            while not self.typed:
+                self.changed.wait()
+            text = self.typed.popleft()
+        if isinstance(text, tuple):
+            return text
+        if ESC in text:
+            raise Interrupted
+        if text == "/exit":
+            raise Left
+        return text.strip()
+
     def wait_for(self, expected):
-        """Waits inside a turn for the line that ends the wait; queued messages stay for the next turn."""
+        """Waits inside a turn for the line that ends the wait; queued messages stay for the next turn.
+
+        Returns a message steered into the turn, which ends the wait too."""
         while True:
-            with self.changed:
-                while not self.typed:
-                    self.changed.wait()
-                text = self.typed.popleft()
-            if ESC in text:
-                raise Interrupted
-            if text == "/exit":
-                raise Left
-            if text.strip() == expected:
-                return
+            text = self.next_typed()
+            if text == expected:
+                return None
+            if text[:1] == ("steer",):
+                self.hook("UserPromptSubmit", prompt=text[1])
+                return text[1]
+
+    def results(self, requests, accepted):
+        """What each request got: a client's answer, or `accepted` for a `y` in the window to the first open one."""
+        results = {}
+        try:
+            while len(results) < len(requests):
+                text = self.next_typed()
+                if text == "y":
+                    first = next(request for request in requests if request not in results)
+                    if self.server.resolve(first):
+                        results[first] = accepted
+                elif text[:1] == ("result",) and text[1] in requests:
+                    results[text[1]] = text[2]
+        finally:
+            for request in requests:
+                self.server.resolve(request)
+        return [results[request] for request in requests]
 
     def print(self, text):
         self.client.send({"method": "fake/print", "params": {"text": text}})
@@ -805,6 +921,12 @@ class Session:
                                        "completedAtMs": now}, **fields))
 
     def end_turn(self, status, error=None):
+        with self.changed:
+            self.steers_into = None
+            late = [text for text in self.typed if text[:1] == ("steer",)]
+            for text in late:
+                self.typed.remove(text)
+                self.queued.append(text[1])
         with self.server.lock:
             now = int(time.time())
             self.thread["turns"][-1].update(status=status, completedAt=now, error=error and {"message": error})
@@ -880,6 +1002,7 @@ class Session:
             self.thread["turns"].append({"id": self.turn, "status": "inProgress", "items": [], "itemsView": "full",
                                          "error": None, "startedAt": int(time.time()), "completedAt": None})
             self.server.keep(self.thread)
+        self.steers_into = self.turn
         self.note("userMessage", content=[{"type": "text", "text": text, "text_elements": []}])
         self.title()
         self.answer(text, word, rest)
@@ -894,17 +1017,28 @@ class Session:
             self.print("Compacted.\n")
         elif text == "work":
             self.print("Working.\n")
-            self.wait_for("done")
-            self.finish("Done.")
+            message = self.wait_for("done")
+            self.finish("Done." if message is None else "Heard: " + message)
         elif text == "fail":
             self.fail(HIGH_DEMAND)
         elif text == "limit":
             self.server.is_limited = True
             self.fail(USAGE_LIMIT)
         elif word == "run" and rest:
-            self.finish(self.command(rest, self.thread) or "Ran %s." % rest)
+            self.finish(self.commands([rest], self.thread) or "Ran %s." % rest)
         elif word == "patch" and rest:
             self.finish(self.patch(rest))
+        elif word == "edit" and rest:
+            self.finish(self.patch(rest, asks=True))
+        elif word == "question" and rest:
+            self.finish(self.question(rest))
+        elif word == "aside" and rest:
+            self.aside(rest)
+        elif word == "plan" and rest:
+            self.mode = "plan"
+            self.print("Plan: %s\nImplement this plan?\n" % rest)
+            self.note("plan", text=rest)
+            self.finish("Looked around.")
         elif word == "child" and rest:
             self.finish(self.subagent(rest))
         else:
@@ -971,57 +1105,99 @@ class Session:
         self.server.set_status(self.thread, "idle")
         self.print("Interrupted.\n")
 
-    def command(self, command, thread):
-        """Asks for a command in the thread; the text that ends the turn when a hook refuses it."""
+    def commands(self, commands, thread):
+        """Asks for the commands in the thread, all at once; the text that ends the turn when one is refused."""
         child = thread if thread is self.child else None
-        use = "exec-" + str(uuid.uuid4())
-        given = {"command": command}
-        refusal = self.hook("PreToolUse", ("Bash",), child, tool_name="Bash", tool_input=given,
-                            tool_use_id=use).refusal
-        if refusal:
-            return "Command refused: " + refusal
-        asked = dict(given, description="Do you want to allow this command?",
-                     sandbox_permissions="require_escalated")
-        permission = self.hook("PermissionRequest", ("Bash",), child, tool_name="Bash", tool_input=asked)
-        if permission.refusal:
-            return "Command refused: " + permission.refusal
-        if not permission.is_allowed:
+        uses, asked = [], []
+        for command in commands:
+            use, given = "exec-" + str(uuid.uuid4()), {"command": command}
+            refusal = self.hook("PreToolUse", ("Bash",), child, tool_name="Bash", tool_input=given,
+                                tool_use_id=use).refusal
+            if refusal:
+                return "Command refused: " + refusal
+            wider = dict(given, description="Do you want to allow this command?",
+                         sandbox_permissions="require_escalated")
+            permission = self.hook("PermissionRequest", ("Bash",), child, tool_name="Bash", tool_input=wider)
+            if permission.refusal:
+                return "Command refused: " + permission.refusal
+            uses.append(use)
+            if not permission.is_allowed:
+                asked.append((command, use))
+        if asked:
             self.server.set_status(thread, "active", ["waitingOnApproval"])
-            request = self.ask(command, thread, use) if child else None
-            self.print("Allow %s? (y)\n" % command)
-            try:
-                self.wait_for("y")
-            finally:
-                if child:
-                    self.server.broadcast("serverRequest/resolved",
-                                          {"threadId": thread["id"], "requestId": request})
+            requests = [self.ask(command, thread, use) for command, use in asked]
+            for command, _ in asked:
+                self.print("Allow %s? (y)\n" % command)
+            results = self.results(requests, {"decision": "accept"})
             self.server.set_status(thread, "active")
-        self.hook("PostToolUse", ("Bash",), child, tool_name="Bash", tool_input=given, tool_response="",
-                  tool_use_id=use)
-        if not child:
-            self.note("commandExecution", command="/bin/zsh -lc " + shlex.quote(command), cwd=self.cwd,
-                      status="completed", aggregatedOutput="", exitCode=0,
-                      commandActions=[{"type": "unknown", "command": command}])
+            for (command, _), result in zip(asked, results):
+                decision = result.get("decision")
+                if isinstance(decision, dict):
+                    self.print("Rule kept: %s\n" % compact(decision))
+                elif decision not in ("accept", "acceptForSession"):
+                    return "Command declined: " + command
+        for command, use in zip(commands, uses):
+            self.hook("PostToolUse", ("Bash",), child, tool_name="Bash", tool_input={"command": command},
+                      tool_response="", tool_use_id=use)
+            if not child:
+                self.note("commandExecution", command="/bin/zsh -lc " + shlex.quote(command), cwd=self.cwd,
+                          status="completed", aggregatedOutput="", exitCode=0,
+                          commandActions=[{"type": "unknown", "command": command}])
         return None
 
     def ask(self, command, thread, use):
-        with self.server.lock:
-            request = self.server.asked
-            self.server.asked += 1
-            self.server.broadcast("item/commandExecution/requestApproval", {
-                "kind": "command", "threadId": thread["id"], "turnId": self.turn, "itemId": use,
-                "startedAtMs": int(time.time() * 1000), "environmentId": "local", "reason": None,
-                "command": "/bin/zsh -lc " + shlex.quote(command), "cwd": self.cwd,
-                "commandActions": [{"type": "unknown", "command": command}]}, id=request)
-        return request
+        rule = shlex.split(command)[:1]
+        return self.server.request(self, thread, "item/commandExecution/requestApproval", {
+            "kind": "command", "itemId": use, "startedAtMs": int(time.time() * 1000), "environmentId": "local",
+            "reason": "Do you want to allow this command?", "command": "/bin/zsh -lc " + shlex.quote(command),
+            "cwd": self.cwd, "commandActions": [{"type": "unknown", "command": command}],
+            "proposedExecpolicyAmendment": rule, "availableDecisions": [
+                "accept", {"acceptWithExecpolicyAmendment": {"execpolicy_amendment": rule}}, "cancel"]})
 
-    def patch(self, rest):
+    def question(self, rest):
+        questions = []
+        for number, text in enumerate(rest.split(";")):
+            asked, _, options = text.partition("=")
+            questions.append({"id": "q%d" % number, "header": "Question", "question": asked.strip(), "isOther": True,
+                              "isSecret": False, "options": [{"label": label.strip(), "description": ""}
+                                                             for label in options.split("|")]})
+        use = "call_" + uuid.uuid4().hex
+        self.server.set_status(self.thread, "active", ["waitingOnUserInput"])
+        request = self.server.request(self, self.thread, "item/tool/requestUserInput", {
+            "itemId": use, "questions": questions, "isBlocking": True, "autoResolutionMs": None})
+        for question in questions:
+            self.print("Question: %s (y)\n" % question["question"])
+        first = {question["id"]: {"answers": [question["options"][0]["label"]]} for question in questions}
+        result = self.results([request], {"answers": first})[0]
+        self.server.set_status(self.thread, "active")
+        return "Answers: " + " / ".join(", ".join(result["answers"][question["id"]]["answers"])
+                                        for question in questions)
+
+    def aside(self, rest):
+        works, asked = rest.startswith("working "), rest.replace("working ", "", 1)
+        question, _, options = asked.partition("=")
+        given = {"title": question.strip()}
+        if options:
+            given["options"] = [label.strip() for label in options.split("|")]
+        tool = "request_user_input_async"
+        fields = {"tool_name": tool, "tool_input": {"questions": [given]}, "tool_use_id": "call_" + uuid.uuid4().hex}
+        self.hook("PreToolUse", (tool,), **fields)
+        self.print("? %s\n" % given["title"])
+        self.hook("PostToolUse", (tool,), tool_response='{"accepted":true}', **fields)
+        message = self.wait_for("done") if works else None
+        self.finish("Asked." if message is None else "Heard: " + message)
+
+    def patch(self, rest, asks=False):
         try:
             paths = shlex.split(rest)
         except ValueError:
             paths = rest.split()
-        text, changed = "*** Begin Patch\n", ""
+        text, changed, changes = "*** Begin Patch\n", "", []
         for path in paths:
+            exists = os.path.exists(os.path.join(self.cwd, path))
+            changes.append({"path": os.path.join(self.cwd, path),
+                            "kind": {"type": "update", "move_path": None} if exists else {"type": "add"},
+                            "diff": "@@ -1 +1 @@\n-old\n+new\n" if exists else "new\n"})
             if os.path.exists(os.path.join(self.cwd, path)):
                 text += "*** Update File: %s\n@@\n-old\n+new\n" % path
                 changed += "M %s\n" % path
@@ -1034,9 +1210,29 @@ class Session:
         refusal = self.hook("PreToolUse", names, **fields).refusal
         if refusal:
             return "Edit refused: " + refusal
+        if asks and not self.allows(changes, paths):
+            return "Edit declined."
         self.hook("PostToolUse", names, tool_response="Exit code: 0\nWall time: 0.0 seconds\nOutput:\nSuccess. "
                   "Updated the following files:\n" + changed, **fields)
         return "Edit allowed."
+
+    def allows(self, changes, paths):
+        self.hook("PermissionRequest", ("apply_patch", "Edit", "Write"), tool_name="apply_patch", tool_input={})
+        item = {"type": "fileChange", "id": "exec-" + str(uuid.uuid4()), "changes": changes, "status": "inProgress"}
+        self.unfinished = [item]
+        now = int(time.time() * 1000)
+        self.server.tell_subscribers(self.thread, {"method": "item/started", "params": {
+            "item": item, "threadId": self.thread["id"], "turnId": self.turn, "startedAtMs": now}})
+        self.server.set_status(self.thread, "active", ["waitingOnApproval"])
+        request = self.server.request(self, self.thread, "item/fileChange/requestApproval", {
+            "itemId": item["id"], "startedAtMs": now, "reason": None, "grantRoot": None})
+        self.print("Allow edits of %s? (y)\n" % ", ".join(paths))
+        try:
+            result = self.results([request], {"decision": "accept"})[0]
+        finally:
+            self.unfinished = []
+        self.server.set_status(self.thread, "active")
+        return result.get("decision") == "accept"
 
     def subagent(self, command):
         self.child = child = self.server.new_thread(self.cwd, parentThreadId=self.thread["id"],
@@ -1044,7 +1240,8 @@ class Session:
         self.server.set_status(child, "idle")
         self.server.set_status(child, "active")
         self.hook("SubagentStart", ("worker",), child)
-        text = self.command(command, child) or "Child ran %s." % command
+        commands = [part.strip() for part in command.split(" & ")]
+        text = self.commands(commands, child) or "Child ran %s." % ", ".join(commands)
         self.hook("SubagentStop", ("worker",), child, transcript_path=self.transcript(self.thread),
                   agent_transcript_path=self.transcript(child), stop_hook_active=False, last_assistant_message=text)
         self.end_child()

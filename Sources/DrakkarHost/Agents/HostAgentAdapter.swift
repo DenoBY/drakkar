@@ -56,6 +56,11 @@ package protocol HostAgentAdapter: Sendable {
     /// named no address; `nil` for an agent that has no such place.
     func liveSourceAddress(ofPane agentID: String) -> String?
 
+    func pendingAskHookReader() -> (any PendingAskHookReader)?
+
+    /// Where the agent tells its asks of itself; `nil` for an agent that tells them only in its terminal or by a hook.
+    func pendingAskSource() -> (any PendingAskSource)?
+
     /// Where the agent of a pane tells of itself since before this host started, as after an update of a server's host;
     /// `nil` when nothing tells there now.
     func liveSourceLeft(ofPane agentID: String) -> String?
@@ -115,10 +120,17 @@ package enum AgentLiveNews: Sendable {
     case running([AgentPresence])
     case notice(AgentNotice)
 
-    package static func running(_ updates: AsyncStream<[AgentPresence]>) -> AsyncStream<AgentLiveNews> {
+    /// `note` sees every update, those a slow reader of the news misses too.
+    package static func running(
+        _ updates: AsyncStream<[AgentPresence]>,
+        note: @escaping @Sendable ([AgentPresence]) -> Void = { _ in }
+    ) -> AsyncStream<AgentLiveNews> {
         AsyncStream(bufferingPolicy: .bufferingNewest(1)) { continuation in
             let reading = Task {
-                for await live in updates { continuation.yield(.running(live)) }
+                for await live in updates {
+                    note(live)
+                    continuation.yield(.running(live))
+                }
                 continuation.finish()
             }
             continuation.onTermination = { _ in reading.cancel() }
@@ -138,6 +150,10 @@ extension HostAgentAdapter {
     package func liveSourceLeft(ofPane agentID: String) -> String? { nil }
 
     package func newHookReader() -> any AgentHookReader { hookReader.init() }
+
+    package func pendingAskHookReader() -> (any PendingAskHookReader)? { nil }
+
+    package func pendingAskSource() -> (any PendingAskSource)? { nil }
 
     package nonisolated(nonsending) func files(
         _ files: AgentOwnValue,

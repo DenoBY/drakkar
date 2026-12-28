@@ -12,6 +12,7 @@ package enum HookRoute: String, Sendable, Hashable, CaseIterable {
     case copy = "/copy"
     /// The wait of an agent's end of turn for reports of the workspaces it created: no hook of the agent either.
     case reports = "/reports"
+    case ask = "/ask"
     /// The plain secrets of the agent a shell's `claude` starts, asked by the `claude` shim.
     case env = "/env"
 
@@ -37,6 +38,7 @@ package enum HookRoute: String, Sendable, Hashable, CaseIterable {
         case .mcp: .tools
         case .copy: .long
         case .reports: .reportWaits
+        case .ask: .askWaits
         }
     }
 }
@@ -52,4 +54,5 @@ package enum HookPool: Sendable, Hashable, CaseIterable {
     case long
     /// Waits for workspace reports, which last hours.
     case reportWaits
+    case askWaits
 }

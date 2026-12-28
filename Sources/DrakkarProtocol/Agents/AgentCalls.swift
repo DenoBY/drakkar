@@ -145,6 +145,7 @@ package struct AgentStartParams: Codable, Hashable, Sendable {
     /// client that does not tell.
     package var withPrompt: Bool?
     package var liveSourceAddress: String?
+    package var endsWhenIdle: Bool?
 
     package init(
         agent: AgentKind,
@@ -156,9 +157,11 @@ package struct AgentStartParams: Codable, Hashable, Sendable {
         size: TerminalSize,
         placement: AgentPlacement? = nil,
         withPrompt: Bool? = nil,
-        liveSourceAddress: String? = nil
+        liveSourceAddress: String? = nil,
+        endsWhenIdle: Bool? = nil
     ) {
         self.liveSourceAddress = liveSourceAddress
+        self.endsWhenIdle = endsWhenIdle
         self.agent = agent
         self.sessionID = sessionID
         self.cwd = cwd

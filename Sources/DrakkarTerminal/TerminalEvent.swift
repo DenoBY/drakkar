@@ -71,6 +71,8 @@ package enum TerminalEvent: Sendable, Equatable {
     case focusChanged(Bool)
     /// The terminal has a new number of columns or rows: the view was resized or the font changed.
     case gridSizeChanged(TerminalGridSize)
+    /// The user typed or pasted text into the program, or Drakkar put some at its prompt without Return.
+    case textEntered
 }
 
 /// The size of a terminal in character cells.

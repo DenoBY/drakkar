@@ -82,6 +82,8 @@ package enum AgentTurnFact: Sendable, Hashable, Codable {
     case messagesSent(UUID)
     /// The wake the answer `id` sent did not come: the agent never got it, or did not wake within its grace.
     case reportWakeLapsed(UUID)
+    /// The host ended the agent when `isEnded`, else the window that runs its terminal ends it.
+    case idleLapsed(isEnded: Bool)
 }
 
 /// The status of one agent's turn as the facts about it tell: its events, the background work they list, the

@@ -90,6 +90,7 @@ package final class PaneModel: Identifiable {
     package internal(set) var isInShell = false
     /// True once the session has a transcript: a restart resumes it instead of starting anew.
     package internal(set) var hasTranscript = false
+    package private(set) var hasUnsentText = false
     /// Set on an agent restored at launch until it first reports work: what a resumed session
     /// reports before that (a stop, a permission prompt) is old news, not something to notify.
     var isQuietAfterRestore = false
@@ -328,10 +329,21 @@ package final class PaneModel: Identifiable {
     }
 
     func begin(_ start: AgentStart) {
+        textSent()
         turn.launch(withPrompt: start.prompt != nil, session: start.runningSession)
         launch.awaitSession(of: start)
         if case .resume = start { hasTranscript = true }
         if !start.goesOnConversation { names.forget() }
+    }
+
+    package func noteTextEntered() {
+        // Each key reports here; a write would wake the observers for nothing.
+        guard !hasUnsentText, kind.isAgent, displayStatus != .needsYou else { return }
+        hasUnsentText = true
+    }
+
+    func textSent() {
+        if hasUnsentText { hasUnsentText = false }
     }
 
     /// The agent's process ended.

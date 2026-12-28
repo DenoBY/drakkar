@@ -1,5 +1,5 @@
 package enum CodexTools {
-    static let shell = "Bash"
+    package static let shell = "Bash"
     package static let patch = "apply_patch"
     /// Its question stays in the window while the turn ends; `request_user_input` keeps the thread waiting instead.
     package static let questionPastTurn = "request_user_input_async"
@@ -24,7 +24,7 @@ package enum CodexTools {
         titles[name.hasPrefix(agentsPrefix) ? String(name.dropFirst(agentsPrefix.count)) : name]
     }
 
-    static func shownTitle(_ name: String) -> String { title(name) ?? MCPToolName.titleOrName(of: name) }
+    package static func shownTitle(_ name: String) -> String { title(name) ?? MCPToolName.titleOrName(of: name) }
 
     /// Codex puts the version of its subagents in front of their tools, as in `multi_agent_v1wait_agent`.
     private static let agentsPrefix = "multi_agent_v1"
