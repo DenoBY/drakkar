@@ -250,7 +250,10 @@ extension AgentTurnsTests {
             try await stand.show(inSight: true)
             await stand.turn()
             await stand.client.disconnect()
-            #expect(await eventually { await stand.host.engine.connectionCount == 0 })
+            let pane = stand.pane
+            #expect(
+                await eventually { await stand.host.engine.isolated { !$0.idleEnds.views.isInSight(pane) } }
+            )
             stand.clock.move(by: Self.limit - 1)
             await stand.look()
             #expect(stand.terminals.closed.withLock { $0.isEmpty })
