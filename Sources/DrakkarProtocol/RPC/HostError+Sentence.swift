@@ -44,7 +44,30 @@ extension HostError: UserFacingError {
         case .tooLarge: "It is too large to send between the machines."
         case .askNotReadWhole: "Open the whole request before you allow it."
         case .answerNotTaken: "The agent doesn't take this answer."
-        default: "The server refused: \(reason.rawValue)."
+        default: deviceSentence(of: reason) ?? "The server refused: \(reason.rawValue)."
+        }
+    }
+
+    private static func deviceSentence(of reason: RefusalReason) -> String? {
+        switch reason {
+        case .devicesFileUnreadable: "Drakkar can't read its list of devices."
+        case .devicesNotSaved: "Drakkar could not save its list of devices."
+        case .deviceKeysRefused: "Keychain did not give the keys for devices."
+        case .deviceKeysLost: "The keys of the paired devices are gone. Remove the devices and pair them again."
+        case .relayNotReached: "Drakkar can't reach its relay. Check the network and try again."
+        case .requestIsOver: "This code is over. Show a new one."
+        case .devicesNotTaken: "The server did not take the list of devices."
+        case .noDevicesFolder: "The server has no folder for the list of devices."
+        default: deviceLimitSentence(of: reason)
+        }
+    }
+
+    private static func deviceLimitSentence(of reason: RefusalReason) -> String? {
+        switch reason {
+        case .tooMuchAtOnce: "Too many requests at once. Try again in a moment."
+        case .uploadStalled: "The connection stalled. Try again."
+        case .tooManyDevices: "This Mac has \(DeviceLimits.devices) devices already. Remove one to pair another."
+        default: nil
         }
     }
 }

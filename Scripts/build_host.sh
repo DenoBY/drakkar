@@ -1,7 +1,7 @@
 #!/bin/sh
 # Builds drakkar-host, the host a Linux server runs, as one static musl binary:
 # build/host/drakkar-host-<arch>, stripped. Stops when the binary links full Foundation or ICU, is larger
-# than 40 MiB, or does not report the build it was given.
+# than 48 MiB, or does not report the build it was given.
 #
 # Usage: Scripts/build_host.sh aarch64|x86_64
 #   DRAKKAR_HOST_BUILD  the build the binary reports and a Mac matches exactly; by default this checkout's,
@@ -25,8 +25,8 @@ cd "$(dirname "$0")/.."
 . Scripts/pins.env
 # shellcheck source=Scripts/linux_docker.sh
 . Scripts/linux_docker.sh
-# Full Foundation with ICU alone is 56 MB: the limit catches it with room for the host's own code.
-MAX_BYTES=$((40 * 1024 * 1024))
+# Full Foundation with ICU adds some 44 MB to the host's own, which with TLS is up to 43 MiB: the limit catches it.
+MAX_BYTES=$((48 * 1024 * 1024))
 
 arch=${1:-}
 case $arch in

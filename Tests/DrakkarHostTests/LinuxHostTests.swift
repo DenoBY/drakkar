@@ -153,6 +153,9 @@ extension HostSuites {
                 #expect((report.diskFreeBytes ?? 0) > 0, "\(machine)")
                 #expect(report.problems.contains("noGit") == (report.tools["git"] == nil), "\(machine)")
                 #expect(report.problems.contains("noSSH") == (report.tools["ssh"] == nil), "\(machine)")
+                let files = RootCertificateFiles.known.map { "[ -s \($0) ]" }.joined(separator: " || ")
+                let hasRoots = try await machine.run(files).status == 0
+                #expect(report.problems.contains("noRootCertificates") == !hasRoots, "\(machine)")
                 #expect(result.status == (report.problems.isEmpty ? 0 : 1), "\(machine)")
             }
         }

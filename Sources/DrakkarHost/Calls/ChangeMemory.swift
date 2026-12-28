@@ -10,10 +10,29 @@ import DrakkarProtocol
 /// again: the client resends a change whose answer it did not get, on the same connection or the next.
 ///
 /// A repeat that comes while the change still runs waits for that run, whichever connection either came
-/// on. An outcome is forgotten `RequestKeyMemory.lifetime` after it was ready, and only then; a change
-/// still running is never forgotten.
+/// on. An outcome is forgotten `RequestKeyMemory.lifetime` after it was ready, a device's also for its newer ones;
+/// a change still running is never forgotten while its device is paired.
 actor ChangeMemory {
-    private var entries: [UUID: Entry] = [:]
+    /// A device's key counts for its own repeats of the same call only: another's must not give it another's answer.
+    struct Key: Hashable {
+        private struct DeviceCall: Hashable {
+            let device: HostEngine.DeviceID
+            let method: String
+        }
+
+        private let requestKey: UUID
+        private let deviceCall: DeviceCall?
+
+        init(_ requestKey: UUID, of method: String, from peer: HostEngine.Peer) {
+            self.requestKey = requestKey
+            deviceCall = peer.device.map { DeviceCall(device: $0, method: method) }
+        }
+
+        var device: HostEngine.DeviceID? { deviceCall?.device }
+    }
+
+    private var entries: [Key: Entry] = [:]
+    private var nextNumber = 0
     private let lifetime: Duration
     private let now: @Sendable () -> ContinuousClock.Instant
 
@@ -26,20 +45,28 @@ actor ChangeMemory {
     }
 
     /// The outcome of the change `key` names: run now by `run`, or the one its first run had.
-    func outcome(of key: UUID, run: @escaping @Sendable () async -> CallOutcome) async -> CallOutcome {
+    func outcome(of key: Key, run: @escaping @Sendable () async -> CallOutcome?) async -> CallOutcome? {
         forgetOld()
-        if let entry = entries[key] {
+        while let entry = entries[key] {
             waiting += 1
-            defer { waiting -= 1 }
-            return await entry.run.value
+            let outcome = await entry.run.value
+            waiting -= 1
+            if let outcome { return outcome }
         }
+        guard makeRoom(for: key) else { return .failure(RPCErrorObject(.refused(.tooMuchAtOnce))) }
+        let number = nextNumber
+        nextNumber += 1
         let task = Task {
             let outcome = await run()
-            self.finished(key)
+            self.finished(key, number, isKept: outcome != nil)
             return outcome
         }
-        entries[key] = Entry(run: task)
+        entries[key] = Entry(number: number, run: task)
         return await task.value
+    }
+
+    func forget(_ device: HostEngine.DeviceID) {
+        entries = entries.filter { $0.key.device != device }
     }
 
     /// How many outcomes it keeps, finished or not.
@@ -48,8 +75,20 @@ actor ChangeMemory {
     /// How many repeats wait for a run still going.
     private(set) var waiting = 0
 
-    private func finished(_ key: UUID) {
-        entries[key]?.readyAt = now()
+    private func finished(_ key: Key, _ number: Int, isKept: Bool) {
+        // Forgotten meanwhile, it may have given way to another run of the same key.
+        guard entries[key]?.number == number else { return }
+        if isKept { entries[key]?.readyAt = now() } else { entries[key] = nil }
+    }
+
+    private func makeRoom(for key: Key) -> Bool {
+        guard let device = key.device else { return true }
+        let own = entries.filter { $0.key.device == device }
+        guard own.count >= DeviceRights.mostKeptChanges else { return true }
+        let finished = own.filter { $0.value.readyAt != nil }
+        guard let oldest = finished.min(by: { $0.value.number < $1.value.number }) else { return false }
+        entries[oldest.key] = nil
+        return true
     }
 
     private func forgetOld() {
@@ -61,7 +100,8 @@ actor ChangeMemory {
     }
 
     private struct Entry {
-        let run: Task<CallOutcome, Never>
+        let number: Int
+        let run: Task<CallOutcome?, Never>
         var readyAt: ContinuousClock.Instant?
     }
 }

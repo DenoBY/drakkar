@@ -1,5 +1,7 @@
+import DrakkarLink
 import DrakkarModel
 import DrakkarProtocol
+import Synchronization
 
 #if canImport(FoundationEssentials)
     import FoundationEssentials
@@ -44,7 +46,7 @@ package actor HostEngine {
     /// The index of the agents' sessions, which the stop writes.
     private let sessionIndex: any SessionStore
     /// The run of this engine: it keeps no `requestKey` results from an earlier one.
-    private let runId: UUID
+    let runId: UUID
     /// The home folder of the engine's user, without a trailing slash.
     let homeFolder: String
     let platform: any HostPlatform
@@ -54,6 +56,7 @@ package actor HostEngine {
     private var clients: [ObjectIdentifier: Client] = [:]
     private let services: [String: any CallService]
     private let changes = ChangeMemory()
+    private let deviceParams: DeviceParams
     /// The journal of events clients subscribe to with `events.subscribe`.
     private var journal: EventJournal
     /// The agents the host runs, by kind.
@@ -78,6 +81,9 @@ package actor HostEngine {
     let turns: EngineTurns
     let idleEnds: EngineIdleEnds
     let pendingAsks: EnginePendingAsks
+    private let pairedDevices: PairedDevices
+    var devices: DeviceRegistry? { pairedDevices.registry }
+    var serverDevices: ServerDevices? { pairedDevices.ofServer }
     let work = EngineWork()
     /// Checks and runs the Deletes the machine's agents ask for of their own workspaces.
     let deleter: WorkspaceDeleter
@@ -176,9 +182,11 @@ package actor HostEngine {
         idleEnds = EngineIdleEnds(timings: turnTimings, role: role, records: launches.sessions)
         let askSources = PendingAskSources(adapters)
         pendingAsks = EnginePendingAsks(askSources)
+        pairedDevices = Self.pairedDevices(given, machine)
         runLog = machine.runLog
         tools = serving.tools
         deleter = serving.deleter
+        deviceParams = serving.deviceParams
         services = Self.services(given, folders, machine, serving)
         startFollowing(given, folders, machine)
         EnginePendingAsks.follow(askSources, for: self)
@@ -207,7 +215,83 @@ package actor HostEngine {
     var liveStreamCount: Int { clients.values.reduce(0) { $0 + $1.live.count } }
 
     package func accept(_ transport: any HostTransport, from peer: Peer) async {
+        var configuration = configuration
+        // The relay counts messages, and its own pings find a dead network.
+        if peer.device != nil { configuration.pingInterval = .seconds(30) }
         await accept(transport, from: peer, configuration: configuration)
+    }
+
+    func disconnect(_ device: DeviceID) async {
+        // All at once and first: a request already read, such as an Allow, would still run after the `await`.
+        let gone = forget(device)
+        await changes.forget(device)
+        await close(gone)
+    }
+
+    func cut(_ device: DeviceID) {
+        let gone = forget(device)
+        background.run {
+            await self.changes.forget(device)
+            await self.close(gone)
+        }
+    }
+
+    func cutWindows(provenBy owner: SigningPublicKey) {
+        let gone = forget { $0 == .provenWindow(owner) }
+        background.run { await self.close(gone) }
+    }
+
+    func keep(_ challenge: Challenge, for connection: FrameConnection) -> UUID? {
+        let key = ObjectIdentifier(connection)
+        clients[key]?.challenge = challenge
+        return clients[key]?.number
+    }
+
+    func takeChallenge(of connection: FrameConnection) -> (number: UUID, challenge: Challenge)? {
+        let key = ObjectIdentifier(connection)
+        guard let client = clients[key], let challenge = client.challenge else { return nil }
+        clients[key]?.challenge = nil
+        return (client.number, challenge)
+    }
+
+    func windowProved(by owner: SigningPublicKey, on connection: FrameConnection) {
+        clients[ObjectIdentifier(connection)]?.peer = .provenWindow(owner)
+    }
+
+    private func forget(_ device: DeviceID) -> [Client] {
+        forget { $0.device == device }
+    }
+
+    private func forget(_ isGone: (Peer) -> Bool) -> [Client] {
+        let gone = clients.filter { isGone($0.value.peer) }.keys.compactMap { clients.removeValue(forKey: $0) }
+        for client in gone { client.standing.end() }
+        return gone
+    }
+
+    /// A channel of a device removed this moment may still be on its way here.
+    private func isRemoved(_ peer: Peer) -> Bool {
+        guard let device = peer.device else { return false }
+        return pairedDevices.isPaired(device) == false
+    }
+
+    private func close(_ gone: [Client]) async {
+        for client in gone {
+            await client.connection.close()
+            await left(client)
+        }
+    }
+
+    var connectedDevices: Set<DeviceID> {
+        Set(clients.values.filter(\.isIntroduced).compactMap(\.peer.device))
+    }
+
+    func sourceHasPairs(_ hasPairs: Bool) {
+        if devices == nil { pairedDevicesChanged(hasPairs) }
+    }
+
+    func pairedDevicesChanged(_ hasPairs: Bool) {
+        pairedDevices.areThere = hasPairs
+        pendingAsks.respondersChanged(on: self)
     }
 
     private func accept(
@@ -215,14 +299,27 @@ package actor HostEngine {
         from peer: Peer,
         configuration: FrameConnection.Configuration
     ) async {
-        guard stopping == nil else {
+        guard stopping == nil, !isRemoved(peer) else {
             await transport.close()
             return
         }
-        let connection = FrameConnection(transport: transport, role: .host, configuration: configuration)
+        let watched = peer.device.map { _ in DeviceTransport(transport) }
+        var configuration = configuration
+        configuration.rpcBacklog = min(configuration.rpcBacklog, peer.mostUnreadMessages)
+        let connection = FrameConnection(
+            transport: watched ?? transport,
+            role: .host,
+            configuration: configuration
+        )
         let key = ObjectIdentifier(connection)
         clients[key] = Client(connection: connection, peer: peer)
         await connection.start()
+        if let sentStreams = watched?.sentStreams {
+            // swiftlint:disable:next unowned_task - the connection's own work
+            Task { [weak self] in
+                for await stream in sentStreams { await self?.wentOut(stream, to: key) }
+            }
+        }
         // The connection's own: they end with it, and the engine's stop closes it.
         // swiftlint:disable:next unowned_task - the connection's own work
         Task { [weak self] in
@@ -284,27 +381,13 @@ package actor HostEngine {
 
     private func answer(_ id: RequestID, _ method: String, _ incoming: Incoming, from key: ObjectIdentifier) {
         let message = incoming.message
-        guard var client = clients[key] else { return }
+        guard let client = clients[key] else { return }
         guard stopping == nil else {
             send(RPCFailure(id: id, error: RPCErrorObject(.refused(.stopping))), on: client.connection)
             return
         }
-        if method == RPCMethod.initialize.name {
-            do {
-                let params = try RPCCoding.decode(RPCRequest<InitializeParams>.self, from: message).params
-                client.info = params.client
-                client.origin = params.connection.uuidString
-            } catch {
-                send(RPCFailure(id: id, error: error), on: client.connection)
-                return
-            }
-            client.isIntroduced = true
-            clients[key] = client
-            pendingAsks.respondersChanged(on: self)
-            reply(id, handshake(), on: client.connection)
-            return
-        }
-        guard client.isIntroduced else {
+        if method == RPCMethod.initialize.name { return introduce(client, id, message, from: key) }
+        guard client.isIntroduced, client.peer.mayCall(method) else {
             send(RPCFailure(id: id, error: RPCErrorObject(.unauthorized)), on: client.connection)
             return
         }
@@ -324,6 +407,27 @@ package actor HostEngine {
         }
         if answersUploaded(id, method, incoming, from: key) { return }
         dispatch(id, method, incoming, of: client, from: key)
+    }
+
+    private func introduce(_ client: Client, _ id: RequestID, _ message: [UInt8], from key: ObjectIdentifier) {
+        guard !client.isIntroduced || client.peer.device == nil else {
+            send(RPCFailure(id: id, error: RPCErrorObject(.unauthorized)), on: client.connection)
+            return
+        }
+        var client = client
+        do {
+            let params = try RPCCoding.decode(RPCRequest<InitializeParams>.self, from: message).params
+            client.info = params.client
+            client.origin = client.peer.origin(of: params.connection)
+        } catch {
+            send(RPCFailure(id: id, error: error), on: client.connection)
+            return
+        }
+        client.isIntroduced = true
+        clients[key] = client
+        pendingAsks.respondersChanged(on: self)
+        if let device = client.peer.device { devices?.channelChanged(of: device, on: self) }
+        reply(id, handshake(), on: client.connection)
     }
 
     /// Answers a call of a group the engine keeps itself, and runs the call of a service otherwise.
@@ -352,6 +456,12 @@ package actor HostEngine {
         case "notices": notices.answer(id, method, incoming.message, on: client.connection, of: self)
         case "power": awake.answer(id, method, incoming.message, on: client.connection, of: self)
         case "flows": flows.answer(id, method, incoming.message, on: client.connection, of: self)
+        case DeviceCall.group[...] where devices != nil:
+            let caller = DeviceRegistry.Caller(id: id, window: client.origin, connection: client.connection)
+            devices?.answer(method, incoming.message, for: caller, on: self)
+        case DeviceCall.group[...] where serverDevices != nil:
+            let caller = ServerDevices.Caller(id: id, peer: client.peer, connection: client.connection)
+            serverDevices?.answer(method, incoming.message, for: caller, on: self)
         default: run(id, method, incoming, of: client, from: key)
         }
     }
@@ -378,6 +488,7 @@ package actor HostEngine {
             send(RPCFailure(id: id, error: error), on: client.connection)
             return
         }
+        guard beginsWork(id, from: key) else { return }
         tools.settings.noteScriptRun(method, incoming.message)
         let call = HostCall(
             method: method,
@@ -387,24 +498,51 @@ package actor HostEngine {
             peer: client.peer
         )
         let log = platform.log
-        let changes = changes
-        guard let requestKey else {
+        let (changes, deviceParams, standing) = (changes, deviceParams, client.standing)
+        let work: @Sendable () async -> CallOutcome? = {
+            await Self.run(call, on: service, checking: deviceParams, log: log) {
+                await self.mayStart(call, standing)
+            }
+        }
+        guard let requestKey, call.peer.keepsOutcome(of: method) else {
             clients[key]?.running[id] = Task {
-                self.conclude(id, await Self.run(call, on: service, log: log), of: call, from: key)
+                let outcome = await work()
+                self.conclude(id, outcome, of: call, from: key)
             }
             return
         }
         // A change runs to its end, the engine's stop waits for it: a repeat of it on another connection may be waiting
         // for its outcome.
         background.run {
-            let outcome = await changes.outcome(of: requestKey) { await Self.run(call, on: service, log: log) }
+            let change = ChangeMemory.Key(requestKey, of: method, from: call.peer)
+            let outcome = await changes.outcome(of: change, run: work)
             await self.conclude(id, outcome, of: call, from: key)
         }
     }
 
+    private func mayStart(_ call: HostCall, _ standing: Standing) -> Bool {
+        !standing.isOver && !isRemoved(call.peer)
+    }
+
+    // MARK: - What a client has under way
+
+    private func beginsWork(_ id: RequestID, from key: ObjectIdentifier) -> Bool {
+        guard let client = clients[key] else { return false }
+        guard client.workCount < client.peer.mostWork else {
+            send(RPCFailure(id: id, error: RPCErrorObject(.refused(.tooMuchAtOnce))), on: client.connection)
+            return false
+        }
+        clients[key]?.callCount += 1
+        return true
+    }
+
+    private func wentOut(_ stream: UInt32, to key: ObjectIdentifier) {
+        clients[key]?.unsentStreams.remove(stream)
+    }
+
     /// Delivers the outcome of `call` and tells the subscribers of what it changed.
-    private func conclude(_ id: RequestID, _ outcome: CallOutcome, of call: HostCall, from key: ObjectIdentifier) {
-        deliver(outcome, to: id, from: key)
+    private func conclude(_ id: RequestID, _ outcome: CallOutcome?, of call: HostCall, from key: ObjectIdentifier) {
+        deliver(outcome ?? .failure(RPCErrorObject(.unauthorized)), to: id, from: key)
         for notice in call.notices.posted {
             publish(.changed(notice.topic, kind: call.method, origin: notice.origin), key: notice.key)
         }
@@ -419,6 +557,7 @@ package actor HostEngine {
         guard case .success(let fields) = incoming.fields, let upload = fields.paramsUpload,
             let client = clients[key]
         else { return false }
+        guard beginsWork(id, from: key) else { return true }
         // swiftlint:disable:next unowned_task - the call's own work
         Task {
             let call = HostCall(
@@ -428,15 +567,42 @@ package actor HostEngine {
                 origin: "",
                 peer: client.peer
             )
-            // The connection ended first: nobody is left to answer.
-            guard let whole = try? await call.upload(upload) else { return }
-            self.answer(id, method, await Incoming.read(whole), from: key)
+            var whole: Incoming?
+            var refusal: HostError.RefusalReason?
+            do {
+                let bytes = try await call.upload(
+                    upload,
+                    atMost: client.peer.largestRequest,
+                    patience: client.peer.uploadPatience
+                )
+                whole = await Incoming.read(bytes)
+            } catch HostError.refused(let reason) {
+                refusal = reason
+            } catch {
+                // The connection ended first: nobody is left to answer.
+            }
+            self.clients[key]?.callCount -= 1
+            if let whole { self.answer(id, method, whole, from: key) }
+            if let refusal {
+                self.send(RPCFailure(id: id, error: RPCErrorObject(.refused(refusal))), on: client.connection)
+            }
         }
         return true
     }
 
-    private static func run(_ call: HostCall, on service: any CallService, log: DrakkarLog) async -> CallOutcome {
+    private static func run(
+        _ call: HostCall,
+        on service: any CallService,
+        checking deviceParams: DeviceParams,
+        log: DrakkarLog,
+        mayStart: @Sendable () async -> Bool
+    ) async -> CallOutcome? {
         do {
+            if call.peer.device != nil {
+                guard await mayStart() else { return nil }
+                try await deviceParams.check(call)
+                guard await mayStart() else { return nil }
+            }
             switch try await service.answer(call) {
             case .value(let value):
                 return .value(value)
@@ -460,6 +626,7 @@ package actor HostEngine {
     private func deliver(_ outcome: CallOutcome, to id: RequestID, from key: ObjectIdentifier) {
         guard var client = clients[key] else { return }
         client.running[id] = nil
+        client.callCount -= 1
         let connection = client.connection
         switch outcome {
         case .value(let value):
@@ -471,6 +638,7 @@ package actor HostEngine {
         case .streamed(let bytes):
             let stream = client.nextStream
             client.nextStream += 1
+            if client.peer.device != nil { client.unsentStreams.insert(stream) }
             clients[key] = client
             reply(id, StreamedAnswer(streamId: stream), on: connection)
             // swiftlint:disable:next unowned_task - the call's own work
@@ -485,9 +653,10 @@ package actor HostEngine {
             client.nextStream += 1
             let live = LiveStream(id: stream, connection: connection)
             client.liveStreams[stream] = live
+            if client.peer.device != nil { client.unsentStreams.insert(stream) }
             client.live[stream] = Task {
                 await run(live)
-                self.stopped(stream, from: key)
+                self.stopped(live, from: key)
             }
             clients[key] = client
             reply(id, StreamedAnswer(streamId: stream), on: connection)
@@ -499,9 +668,10 @@ package actor HostEngine {
         clients[key]?.liveStreams[stream]?.lag()
     }
 
-    private func stopped(_ stream: UInt32, from key: ObjectIdentifier) {
-        clients[key]?.live[stream] = nil
-        clients[key]?.liveStreams[stream] = nil
+    private func stopped(_ live: LiveStream, from key: ObjectIdentifier) {
+        clients[key]?.live[live.id] = nil
+        clients[key]?.liveStreams[live.id] = nil
+        if !live.isFinished { wentOut(live.id, to: key) }
     }
 
     // MARK: - Events
@@ -512,6 +682,7 @@ package actor HostEngine {
             switch method {
             case RPCMethod.eventsSubscribe.name:
                 let params = try RPCCoding.decode(RPCRequest<EventsSubscribeParams>.self, from: message).params
+                guard client.peer.mayFollow(params.topics) else { throw RPCErrorObject(.unauthorized) }
                 client.topics.formUnion(params.topics)
                 clients[key] = client
                 if case .tail(let events) = journal.replay(since: params.since, topics: params.topics) {
@@ -519,7 +690,7 @@ package actor HostEngine {
                         hostId: identity.hostId,
                         head: journal.head,
                         snapshots: nil,
-                        events: events,
+                        events: events.filter { client.peer.mayHear($0.body) },
                         runId: runId
                     )
                     // A tail longer than an RPC frame goes as the snapshots, as after a gap in the journal: the client
@@ -564,7 +735,7 @@ package actor HostEngine {
         case .connections: connections.callsSnapshot(on: self)
         case .connectionSignIns: connections.signInsSnapshot
         case .connectionBook: connections.bookSnapshot
-        default: .null
+        default: devices?.snapshot(of: topic, on: self) ?? .null
         }
     }
 
@@ -573,7 +744,14 @@ package actor HostEngine {
         Set(clients.values.filter { $0.topics.contains(topic) && $0.peer.appliesWindowActions }.map(\.origin))
     }
 
-    var hasResponder: Bool { clients.values.contains { $0.isIntroduced && $0.peer.holdsAsks } }
+    func appliesWindowActions(_ origin: String) -> Bool {
+        clients.values.contains { $0.origin == origin && $0.peer.appliesWindowActions }
+    }
+
+    /// A paired device counts while it is away too: its user is told by a notification.
+    var hasResponder: Bool {
+        pairedDevices.areThere || clients.values.contains { $0.isIntroduced && $0.peer.holdsAsks }
+    }
 
     func isConnected(_ origin: String) -> Bool {
         clients.values.contains { $0.origin == origin }
@@ -587,7 +765,7 @@ package actor HostEngine {
         guard let event = try? journal.append(key: key, body: body, at: Timestamp(Date())),
             let json = try? RPCCoding.encode(RPCNotification(method: RPCNotificationMethod.event.name, params: event))
         else { return }
-        for client in clients.values where client.topics.contains(topic) {
+        for client in clients.values where client.topics.contains(topic) && client.peer.mayHear(body) {
             try? client.connection.sendRPC(json)
         }
     }
@@ -740,7 +918,12 @@ package actor HostEngine {
 
     private func ended(_ key: ObjectIdentifier) async {
         guard let client = clients.removeValue(forKey: key) else { return }
+        await left(client)
+    }
+
+    private func left(_ client: Client) async {
         pendingAsks.respondersChanged(on: self)
+        if let device = client.peer.device { devices?.channelChanged(of: device, on: self) }
         await lists.clientGone(client.origin)
         // Its dialogs are gone, and a Delete waits for its answer no more, once no other connection of it is left: the
         // end of one it replaced may come after the next one's handshake.
@@ -749,6 +932,7 @@ package actor HostEngine {
             tools.settings.clientGone(client.origin, on: self)
             tools.applies.clientGone(client.origin, on: self)
             idleEnds.clientGone(client.origin, on: self)
+            devices?.windowGone(client.origin, on: self)
         }
         for task in client.running.values {
             task.cancel()
@@ -769,7 +953,10 @@ package actor HostEngine {
 /// One client connection of the engine.
 private struct Client {
     let connection: FrameConnection
-    let peer: HostEngine.Peer
+    var peer: HostEngine.Peer
+    /// The engine's own: the `connection` of the handshake is the client's word.
+    let number = UUID()
+    var challenge: Challenge?
     /// Whether the client made the handshake, which every other call waits for.
     var isIntroduced = false
     /// Who the client said it is in the handshake.
@@ -786,6 +973,22 @@ private struct Client {
     var live: [UInt32: Task<Void, Never>] = [:]
     /// The same streams, which hear when the connection drops their queue.
     var liveStreams: [UInt32: LiveStream] = [:]
+    let standing = Standing()
+    /// A client may repeat an id, so ``running`` does not tell how many run.
+    var callCount = 0
+    var unsentStreams: Set<UInt32> = []
+
+    var workCount: Int { callCount + unsentStreams.count }
+}
+
+private final class Standing: Sendable {
+    private let over = Atomic(false)
+
+    var isOver: Bool { over.load(ordering: .acquiring) }
+
+    func end() {
+        over.store(true, ordering: .releasing)
+    }
 }
 
 /// A message of a client as the engine reads it before it answers, read off the engine's actor: a large request

@@ -649,7 +649,7 @@
     <li>Variant labels (<code>&lt;figcaption&gt;</code>, grey mono) belong to this page only: don't copy them into a draft.</li>
   </ul>
   <nav class="toc" aria-label="Blocks">
-    <a href="#window">Window</a><a href="#changes">Changes</a><a href="#diff-tab">Diff in a tab</a><a href="#tabs">Tabs</a><a href="#sidebar-rows">Sidebar</a><a href="#buttons">Buttons</a><a href="#fields">Fields</a><a href="#find-bar">Find bar</a><a href="#menu">Menu</a><a href="#dialog">Dialogs</a><a href="#tree">Tree</a><a href="#list">List</a><a href="#settings">Settings</a><a href="#status">Statuses</a><a href="#spinner">Spinner</a><a href="#context-meter">Context meter</a><a href="#scroller">Scroller</a><a href="#notice">Notices</a><a href="#empty">Empty</a><a href="#hints">Hints</a><a href="#errors">Errors</a>
+    <a href="#window">Window</a><a href="#changes">Changes</a><a href="#diff-tab">Diff in a tab</a><a href="#tabs">Tabs</a><a href="#sidebar-rows">Sidebar</a><a href="#buttons">Buttons</a><a href="#fields">Fields</a><a href="#find-bar">Find bar</a><a href="#menu">Menu</a><a href="#dialog">Dialogs</a><a href="#tree">Tree</a><a href="#list">List</a><a href="#settings">Settings</a><a href="#status">Statuses</a><a href="#shared-rules">Shared rules</a><a href="#spinner">Spinner</a><a href="#context-meter">Context meter</a><a href="#scroller">Scroller</a><a href="#notice">Notices</a><a href="#empty">Empty</a><a href="#hints">Hints</a><a href="#errors">Errors</a>
   </nav>
 
   <!-- ═══════════════════════════════════════════════════════════════ -->
@@ -1501,6 +1501,38 @@
   <span style="display: flex; align-items: center; gap: 10px"><span class="dot d7 working"></span><span class="dot d6 working"></span>7 · 6</span>
 </div>
 <!-- /KIT: status -->
+    </div>
+  </section>
+
+  <!-- ═══════════════════════════════════════════════════════════════ -->
+  <section class="kb" id="shared-rules">
+    <div class="kb-label"><h2>Rules shared with the phone</h2><span class="id">KIT: shared-rules</span></div>
+    <ul class="kb-note"><li>One meaning on the Mac and on the iPhone; the phone's own parts are the <code>MobileKit</code> module of the iPhone app, their colours come from the same <code>tokens.json</code>.</li><li><b>A frame tells what it is</b>: a task's label, a tag, a plain count. <code>border-control</code>, no fill, radius <code>xs</code>.</li><li><b>A fill tells how pressing it is</b>: only <code>urgent</code> (<code>status-error</code>) and <code>high</code> (<code>status-waiting</code>), each on its own colour at 14 %. No other chip is filled, or the pressing one stops standing out.</li><li><b>A dot tells how the agent is</b>: blue works, yellow waits for you, green is done, red failed; rings — the Statuses block.</li><li><b>Orange is to press</b>: the main button is filled, one to a screen; an action in a row is <code>accent-text</code>.</li></ul>
+    <div class="spec">
+<!-- KIT: shared-rules -->
+<div class="k" style="display: grid; grid-template-columns: max-content 1fr; align-items: center; gap: 18px 32px; max-width: 900px">
+  <span style="display: flex; gap: 8px">
+    <span class="chip" style="height: 20px; padding: 0 6px; color: var(--label-feature)">feature</span>
+    <span class="chip" style="height: 20px; padding: 0 6px; color: var(--label-bug)">bug</span>
+    <span class="chip" style="height: 20px; padding: 0 6px; color: var(--tag-sand)">#code</span>
+    <span class="chip" style="height: 20px; padding: 0 6px; color: var(--tag-teal)">#server</span>
+    <span class="chip" style="height: 20px; padding: 0 6px; font-family: var(--font-sans)">2 normal</span>
+  </span><span>What it is</span>
+  <span style="display: flex; gap: 8px">
+    <span class="chip" style="height: 20px; padding: 0 7px; border: 0; font-family: var(--font-sans); color: var(--status-error); background: color-mix(in srgb, var(--status-error) 14%, transparent)">● 1 urgent</span>
+    <span class="chip" style="height: 20px; padding: 0 7px; border: 0; font-family: var(--font-sans); color: var(--status-waiting); background: color-mix(in srgb, var(--status-waiting) 14%, transparent)">● 2 high</span>
+  </span><span>How pressing it is</span>
+  <span style="display: flex; gap: 16px">
+    <span style="display: flex; align-items: center; gap: 6px"><span class="dot working"></span>working</span>
+    <span style="display: flex; align-items: center; gap: 6px"><span class="dot needs"></span>needs you</span>
+    <span style="display: flex; align-items: center; gap: 6px"><span class="dot done"></span>done</span>
+    <span style="display: flex; align-items: center; gap: 6px"><span class="dot error"></span>error</span>
+  </span><span>How the agent is</span>
+  <span style="display: flex; align-items: center; gap: 12px">
+    <button class="btn primary">Allow</button><button class="btn secondary">Deny</button><button class="btn link">Start agent</button>
+  </span><span>What to press</span>
+</div>
+<!-- /KIT: shared-rules -->
     </div>
   </section>
 

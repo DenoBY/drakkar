@@ -28,6 +28,10 @@ struct ProjectPlaces: Sendable {
     /// projects' worktrees.
     let groups: @Sendable (URL) async -> [URL]
 
+    func workspaces(of root: URL) async -> [URL] {
+        await [root] + worktrees(root) + groups(root)
+    }
+
     /// Tells which of `paths` lie in a place of `project`; without a project none does.
     ///
     /// The project's worktrees and workspaces of several repositories are listed only for a path in none of its

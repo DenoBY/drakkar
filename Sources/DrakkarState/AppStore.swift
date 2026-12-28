@@ -49,6 +49,7 @@ package final class AppStore {
     package let connectionsSync: ConnectionsSyncRunner?
     /// The proxy each machine's agents start with, Settings › Proxy; `nil` without its services.
     package let agentProxy: AgentProxyStore?
+    package let serverDevices: ServerDevicesRunner
     /// Keeps the files every machine of a project shares the same on each.
     package let sharedFiles = SharedFilesRunner()
     /// The stores of the projects' places on servers and of the projects that live only there, and what follows the
@@ -134,6 +135,7 @@ package final class AppStore {
         knownProjects = parts.knownProjects
         appWindows = parts.appWindows
         agentProxy = parts.agentProxy
+        serverDevices = parts.serverDevices
         appSettings = parts.appSettings
         agentPrograms = parts.agentPrograms
         agentModels = parts.agentModels
@@ -167,6 +169,7 @@ package final class AppStore {
             connections: connections,
             connectionsSync: connectionsSync,
             agentProxy: agentProxy,
+            serverDevices: serverDevices,
             sharedFiles: sharedFiles,
             appWindows: appWindows
         )
@@ -312,6 +315,7 @@ package final class AppStore {
         await connections.start()
         // After the connections took their folders into their names: the servers get the names that stay.
         connectionsSync?.start()
+        serverDevices.start()
         serverPlaces.serverCalls.start()
         await automations.startProgram()
         await inbox.start()
@@ -332,6 +336,7 @@ package final class AppStore {
         connections.stop()
         connectionsSync?.stop()
         agentProxy?.stop()
+        serverDevices.stop()
         serverPlaces.serverCalls.stop()
         serverPlaces.replicas.stop()
         inbox.stop()
@@ -623,6 +628,7 @@ private struct AppStoreParts {
     let knownProjects: KnownProjects
     let appWindows: AppWindows
     let agentProxy: AgentProxyStore?
+    let serverDevices: ServerDevicesRunner
     let appSettings: AppSettings
     let agentPrograms: AgentPrograms
     let hookListening: HookListening
@@ -688,6 +694,7 @@ private struct AppStoreParts {
         agentProxy = services.agentProxy.map {
             AgentProxyStore(machines: machines, services: $0, watcher: services.fileWatcher)
         }
+        serverDevices = ServerDevicesRunner(machines: machines)
         appSettings = AppSettings(
             storage: services.settings,
             fetcher: services.fetcher,

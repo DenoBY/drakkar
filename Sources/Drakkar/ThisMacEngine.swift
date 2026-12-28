@@ -2,6 +2,7 @@ import DrakkarHost
 import DrakkarHostDarwin
 import DrakkarModel
 import DrakkarProtocol
+import DrakkarRemote
 import DrakkarServices
 import DrakkarState
 import Foundation
@@ -57,7 +58,20 @@ enum ThisMacEngine {
                 ),
                 flowPlugins: flowPluginSetup(in: folder.url),
                 // The ids of the lines and sets its windows' agents add, as the windows name them.
-                flowFold: FlowSlug.folded
+                flowFold: FlowSlug.folded,
+                devices: DeviceParts(
+                    own: OwnDevices(
+                        keys: MacDeviceKeys(keychain: environment.devicesKeychain),
+                        machine: MacFingerprint.current,
+                        machineName: { Host.current().localizedName ?? "Mac" }
+                    ),
+                    proxy: {
+                        await MacAgentProxy.proxy(
+                            settings: settingsStore.load(),
+                            keychain: environment.proxyKeychain.refusingDialogs()
+                        )
+                    }
+                )
             ),
             // From the start: this Mac's agents keep it awake before the windows send the setting.
             keepAwake: keepAwake,
@@ -93,7 +107,12 @@ enum ThisMacEngine {
         let identity = HostEngine.Identity(hostId: hostId, build: build, version: AppBuild.version)
         let engine = HostEngine.userMac(
             identity: identity,
-            platform: DarwinPlatform(processes: SystemProcessRunner(), trash: trash, lid: MacLidState()),
+            platform: DarwinPlatform(
+                processes: SystemProcessRunner(),
+                trash: trash,
+                lid: MacLidState(),
+                networkChanges: networkChanges
+            ),
             storage: storage,
             adapters: adapters,
             home: home,
@@ -108,6 +127,16 @@ enum ThisMacEngine {
             connect: { await engine.connectInMemory() }
         )
         return (host, EngineHooks(engine: engine))
+    }
+
+    private static let networkChanges: @Sendable () -> AsyncStream<Void> = {
+        let (changes, continuation) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
+        let events = MacSystemEvents().events()
+        let following = Task { @concurrent in
+            for await _ in events { continuation.yield() }
+        }
+        continuation.onTermination = { _ in following.cancel() }
+        return changes
     }
 
     /// Where this Mac's agents' flow plugins are built: in the data folder `folder`, the projects' folders named by the

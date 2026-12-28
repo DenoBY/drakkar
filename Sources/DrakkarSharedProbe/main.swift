@@ -1,4 +1,5 @@
 import DrakkarHost
+import DrakkarLink
 import DrakkarModel
 import DrakkarProtocol
 
@@ -8,4 +9,10 @@ _ = GitParser.status("# branch.head main\n")
 if let json = try? RPCCoding.encode(RPCNotification(method: "probe", params: JSONValue.null)) {
     _ = Frame.rpc(json).encoded
 }
+let cryptography = SwiftCryptography()
+_ = try? LinkIdentity(
+    link: cryptography.newAgreementKey(),
+    relay: cryptography.newSigningKey(),
+    cryptography: cryptography
+)
 _ = HostEngine.Identity(hostId: HostID(rawValue: "probe"), build: "probe")

@@ -230,16 +230,15 @@ package final class ScratchTab: Identifiable {
         if unseenEvent != nil { unseenEvent = nil }
     }
 
-    func noteUnseen(from before: AgentStatus) {
+    func noteUnseen(from before: AgentStatus, news: AgentTurnNews) {
         guard let store, let pane else { return }
         let after = pane.displayStatus
-        if UnseenEvents.isWork(after) {
-            markSeen()
-            return
+        if let unseen = unseenEvent,
+            UnseenEvents.isOver(unseen, at: after, answerMayBeUnseen: pane.turn.answerMayBeUnseen)
+        {
+            unseenEvent = nil
         }
-        let questionWithdrawn = after != .needsYou && unseenEvent == .needsYou
-        if questionWithdrawn { unseenEvent = nil }
-        guard let event = UnseenEvents.event(for: after, from: before), !pane.isQuietAfterRestore,
+        guard let event = UnseenEvents.event(for: after, from: before, news: news), !pane.isQuietAfterRestore,
             !store.isVisible(self)
         else { return }
         unseenEvent = event

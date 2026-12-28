@@ -351,8 +351,9 @@ extension EngineRemovals {
         try? await Task.sleep(for: Self.mergedChildrenSettle)
         while let (key, project) = mergeChecks.pending.first {
             mergeChecks.pending[key] = nil
-            // A client that follows the list asks for its own: a layout comes just before its first read of the list.
-            guard await !engine.lists.isFollowed(project, besides: EngineWork.workOrigin) else { continue }
+            // A window that follows the list asks for its own: a layout comes just before its first read of the list.
+            let followers = await engine.lists.followers(of: project)
+            guard !followers.contains(where: engine.appliesWindowActions) else { continue }
             await checkOwnMergedChildren(of: project, on: engine)
         }
         mergeChecks.running = nil

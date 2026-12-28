@@ -130,6 +130,7 @@ struct ServerCheckTests {
             free=524288
             memory=2097152
             systemd=1
+            certificates=0
             tool=gzip:/bin/gzip
             tool=sha256sum:/usr/bin/sha256sum
             build=0.0.0+a
@@ -141,7 +142,7 @@ struct ServerCheckTests {
         #expect(check.systemName == "Alpine Linux v3.20" && check.user == "dev")
         #expect(check.diskFreeBytes == 512 << 20 && check.memoryBytes == 2 << 30)
         #expect(check.installedBuilds == ["0.0.0+a", "0.0.0+b"] && check.installedDigest == "abc")
-        #expect(check.problems == [.notEnoughDisk, .noSSH, .noGit, .tooLittleMemory, .noLinger])
+        #expect(check.problems == [.notEnoughDisk, .noSSH, .noGit, .tooLittleMemory, .noLinger, .noRootCertificates])
         #expect(!check.problems.contains { $0.blocksInstall })
         #expect(ServerCheck(parsing: "sh: not found") == nil)
     }

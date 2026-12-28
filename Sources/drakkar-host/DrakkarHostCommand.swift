@@ -29,6 +29,8 @@ import Synchronization
 /// - `mcp-run --run <id>`: the MCP server of one automation's run, on stdio, which the run's agent starts.
 /// - `command-check --agent <agent> [<command>…]`: whether the call of the agent on stdin runs only these commands, which
 ///   its hook asks before each call of an automation's run.
+/// - `devices --owner <key>`, `devices --forget <key>`: trusts the devices of the Mac with this key, printing the
+///   server's own keys as JSON, or trusts them no more; a Mac runs it over ssh.
 /// - `mcp-launch <connection>`: becomes a connection's stdio MCP server, with its secrets' values filled in.
 /// - `version`: the build and protocol version, for the Mac to check after installing the binary.
 /// - `check`: what the machine has and lacks for Drakkar.
@@ -89,6 +91,8 @@ enum DrakkarHostCommand {
             return command == AutomationRunCommand.name ? await runAutomation(run) : await serveRun(run)
         case commandCheck:
             return await answer(AgentCommandCheck(arguments: Array(arguments.dropFirst())))
+        case ServerDevicesCommand.name:
+            return await trust(Array(arguments.dropFirst()))
         case ServerAutomationConnections.launchCommand:
             guard arguments.count == 2 else { return nil }
             return await launch(arguments[1])
@@ -123,6 +127,9 @@ enum DrakkarHostCommand {
                           status 2 and the reason on stderr when it does not
           mcp-launch <connection>
                           become a connection's MCP server, its secrets filled in
+          devices --owner <key> | --forget <key>
+                          trust the devices of the Mac with this key, 64 hex digits, and print
+                          this server's keys as JSON, or trust them no more
           version         print the build and protocol version as JSON
           check           print what this machine has and lacks for Drakkar as JSON
           machine-key     print the key of this machine among those that share the home
@@ -131,6 +138,18 @@ enum DrakkarHostCommand {
                           line's time in the zone given (else at the offset given)
 
         """
+
+    private static func trust(_ arguments: [String]) async -> Int32? {
+        guard let command = ServerDevicesCommand(arguments: arguments) else { return nil }
+        do {
+            let folder = try HostFolder.ofCurrentUser().machineDevicesFolder()
+            let keys = try await command.run(in: ServerDeviceFiles(folder: URL(filePath: folder)))
+            return keys.map { printJSON($0, pretty: false) } ?? 0
+        } catch {
+            Output.write("drakkar-host: \(ErrorText.of(error))\n", to: STDERR_FILENO)
+            return 1
+        }
+    }
 
     /// Prints the key of this machine in the host's folder, `machines/<key>/`.
     private static func printMachineKey() -> Int32 {
@@ -197,6 +216,7 @@ enum DrakkarHostCommand {
                 ask: askParts(platform: platform, agents: agents),
                 daemon: SchedulingDaemon(daemon: daemon, scheduler: scheduler),
                 flowPlugins: flowPlugins(log: platform.log),
+                devices: devices(log: platform.log) { AgentProxy.inEnvironment(agentProxy.ofPrograms()) },
                 configuration: connectionConfiguration(),
                 retireWait: retireWait()
             )
@@ -233,6 +253,19 @@ enum DrakkarHostCommand {
                     }
                 }
         )
+    }
+
+    private static func devices(
+        log: DrakkarLog,
+        proxy: @escaping ConnectionProxySource
+    ) -> ServerFolderPart<DeviceParts> {
+        do {
+            let folder = try HostFolder.ofCurrentUser().machineDevicesFolder()
+            return .kept(DeviceParts(trusted: ServerDeviceFiles(folder: URL(filePath: folder)), proxy: proxy))
+        } catch {
+            log.error("Paired devices are off: no folder for them", error: error)
+            return .folderRefused
+        }
     }
 
     /// The folder of this machine's automations, Inbox and runs, `machines/<key>/state/`: two machines of one home

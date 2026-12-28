@@ -75,24 +75,27 @@ let grammarTargets: [Target] = grammars.map { grammar in
 let hostPackages: [Package.Dependency] = [
     .package(url: "https://github.com/apple/swift-nio.git", exact: "2.106.0"),
     .package(url: "https://github.com/apple/swift-log.git", exact: "1.18.0"),
+    .package(url: "https://github.com/apple/swift-crypto.git", exact: "5.4.0"),
+    .package(url: "https://github.com/apple/swift-nio-ssl.git", exact: "2.39.1"),
 ]
 
 // On macOS the host's tests also run it on the platform the app gives it; on Linux they run `drakkar-host` too.
 #if os(macOS)
     let hostTestDependencies: [Target.Dependency] = [
-        "DrakkarModel", "DrakkarProtocol", "DrakkarHost", "DrakkarHostDarwin", "DrakkarLocalFiles",
+        "DrakkarModel", "DrakkarProtocol", "DrakkarHost", "DrakkarHostDarwin", "DrakkarLink", "DrakkarLocalFiles",
         "DrakkarTestSupport",
-        // Workaround: never built on macOS, it only marks swift-nio as used. Without it every macOS build warns
+        // Workaround: never built on macOS, it only marks its packages as used. Without it every macOS build warns
         // "dependency 'swift-nio' is not used by any target" (checkAllDependenciesAreUsed in SwiftPM's
         // Sources/PackageGraph/ModulesGraph+Loading.swift). swift-log needs none: SwiftPM skips the check for a
-        // package with traits. Remove when a macOS target uses swift-nio.
+        // package with traits. Remove when a macOS target uses them.
         .product(name: "NIOCore", package: "swift-nio", condition: .when(platforms: [.linux])),
+        .product(name: "NIOSSL", package: "swift-nio-ssl", condition: .when(platforms: [.linux])),
     ]
 #else
     // DrakkarHostLinux for the parts of the Linux platform the tests' platform takes, as the server probe.
     let hostTestDependencies: [Target.Dependency] = [
-        "DrakkarModel", "DrakkarProtocol", "DrakkarHost", "DrakkarHostLinux", "DrakkarLocalFiles", "DrakkarTestSupport",
-        "drakkar-host",
+        "DrakkarModel", "DrakkarProtocol", "DrakkarHost", "DrakkarHostLinux", "DrakkarLink", "DrakkarLocalFiles",
+        "DrakkarTestSupport", "drakkar-host",
     ]
 #endif
 
@@ -113,7 +116,10 @@ let sharedTargets: [Target] = [
     // and the host's protocols): a library only test targets depend on, so it builds on Linux with the host's tests.
     .target(
         name: "DrakkarTestSupport",
-        dependencies: ["DrakkarHost", "DrakkarLocalFiles", "DrakkarModel", "DrakkarProtocol"],
+        dependencies: [
+            "DrakkarHost", "DrakkarLink", "DrakkarLocalFiles", "DrakkarModel", "DrakkarProtocol",
+            .product(name: "Crypto", package: "swift-crypto"),
+        ],
         path: "Tests/DrakkarTestSupport",
         swiftSettings: strict
     ),
@@ -128,8 +134,19 @@ let sharedTargets: [Target] = [
         swiftSettings: strict
     ),
     .target(
+        name: "DrakkarLink",
+        dependencies: ["DrakkarModel", "DrakkarProtocol", .product(name: "Crypto", package: "swift-crypto")],
+        swiftSettings: strict
+    ),
+    .testTarget(
+        name: "DrakkarLinkTests",
+        dependencies: ["DrakkarLink", "DrakkarModel", "DrakkarProtocol", "DrakkarTestSupport"],
+        exclude: ["Fixtures"],
+        swiftSettings: strict
+    ),
+    .target(
         name: "DrakkarHost",
-        dependencies: ["DrakkarLocalFiles", "DrakkarModel", "DrakkarProtocol"],
+        dependencies: ["DrakkarLink", "DrakkarLocalFiles", "DrakkarModel", "DrakkarProtocol"],
         swiftSettings: strict
     ),
     .testTarget(
@@ -181,9 +198,10 @@ let appTargets: [Target] = [
         dependencies: ["DrakkarCore", "DrakkarModel", "DrakkarProtocol", "DrakkarServices"],
         swiftSettings: mainActor
     ),
+    .target(name: "DrakkarLinkDarwin", dependencies: ["DrakkarLink", "DrakkarProtocol"], swiftSettings: strict),
     .target(
         name: "DrakkarHostDarwin",
-        dependencies: ["DrakkarHost", "DrakkarModel", "DrakkarProtocol"],
+        dependencies: ["DrakkarHost", "DrakkarLink", "DrakkarLinkDarwin", "DrakkarModel", "DrakkarProtocol"],
         swiftSettings: strict,
         linkerSettings: [.linkedFramework("CoreGraphics")]
     ),
@@ -233,8 +251,9 @@ let appTargets: [Target] = [
     .testTarget(
         name: "DrakkarRemoteTests",
         dependencies: [
-            "DrakkarCore", "DrakkarHost", "DrakkarMachineLink", "DrakkarModel", "DrakkarProtocol", "DrakkarRemote",
-            "DrakkarServices", "DrakkarState", "DrakkarTestSupport",
+            "DrakkarCore", "DrakkarHost", "DrakkarHostDarwin", "DrakkarLink", "DrakkarLinkDarwin",
+            "DrakkarMachineLink", "DrakkarModel", "DrakkarProtocol", "DrakkarRemote", "DrakkarServices",
+            "DrakkarState", "DrakkarTestSupport",
         ],
         exclude: ["Fixtures"],
         swiftSettings: strict
@@ -242,7 +261,10 @@ let appTargets: [Target] = [
     // The host's macOS platform on its own: what the host's tests do not reach through the engine.
     .testTarget(
         name: "DrakkarHostDarwinTests",
-        dependencies: ["DrakkarHost", "DrakkarHostDarwin", "DrakkarModel", "DrakkarProtocol", "DrakkarTestSupport"],
+        dependencies: [
+            "DrakkarHost", "DrakkarHostDarwin", "DrakkarLink", "DrakkarLinkDarwin", "DrakkarModel", "DrakkarProtocol",
+            "DrakkarTestSupport",
+        ],
         swiftSettings: strict
     ),
     .testTarget(
@@ -264,8 +286,8 @@ let appTargets: [Target] = [
     .testTarget(
         name: "DrakkarStateTests",
         dependencies: [
-            "DrakkarCore", "DrakkarHost", "DrakkarHostDarwin", "DrakkarModel", "DrakkarProtocol", "DrakkarServices",
-            "DrakkarState", "DrakkarTestSupport",
+            "DrakkarCore", "DrakkarHost", "DrakkarHostDarwin", "DrakkarLink", "DrakkarModel", "DrakkarProtocol",
+            "DrakkarServices", "DrakkarState", "DrakkarTestSupport",
         ],
         swiftSettings: mainActor
     ),
@@ -285,7 +307,10 @@ let appTargets: [Target] = [
     // What lives in the app itself and no scenario reaches: Sparkle.
     .testTarget(
         name: "DrakkarTests",
-        dependencies: ["Drakkar", "DrakkarState", .product(name: "Sparkle", package: "Sparkle")],
+        dependencies: [
+            "Drakkar", "DrakkarHost", "DrakkarModel", "DrakkarServices", "DrakkarState",
+            .product(name: "Sparkle", package: "Sparkle"),
+        ],
         swiftSettings: mainActor
     ),
 ]
@@ -317,16 +342,21 @@ let appTargets: [Target] = [
             // pull in.
             .executableTarget(
                 name: "DrakkarSharedProbe",
-                dependencies: ["DrakkarModel", "DrakkarProtocol", "DrakkarHost"],
+                dependencies: ["DrakkarModel", "DrakkarProtocol", "DrakkarHost", "DrakkarLink"],
                 swiftSettings: strict
             ),
             .target(
                 name: "DrakkarHostLinux",
                 dependencies: [
-                    "CDrakkarPTY", "CGhosttyVT", "DrakkarHost", "DrakkarLocalFiles", "DrakkarModel", "DrakkarProtocol",
+                    "CDrakkarPTY", "CGhosttyVT", "DrakkarHost", "DrakkarLink", "DrakkarLocalFiles", "DrakkarModel",
+                    "DrakkarProtocol",
                     .product(name: "NIOCore", package: "swift-nio"),
                     .product(name: "NIOHTTP1", package: "swift-nio"),
                     .product(name: "NIOPosix", package: "swift-nio"),
+                    .product(name: "NIOSSL", package: "swift-nio-ssl"),
+                    .product(name: "NIOTLS", package: "swift-nio"),
+                    .product(name: "NIOWebSocket", package: "swift-nio"),
+                    .product(name: "Crypto", package: "swift-crypto"),
                     .product(name: "Logging", package: "swift-log"),
                 ],
                 swiftSettings: strict
@@ -340,8 +370,11 @@ let appTargets: [Target] = [
             .testTarget(
                 name: "DrakkarHostLinuxTests",
                 dependencies: [
-                    "CGhosttyVT", "DrakkarHost", "DrakkarHostLinux", "DrakkarModel", "DrakkarProtocol",
-                    "DrakkarTestSupport", .product(name: "NIOPosix", package: "swift-nio"),
+                    "CGhosttyVT", "DrakkarHost", "DrakkarHostLinux", "DrakkarLink", "DrakkarModel", "DrakkarProtocol",
+                    "DrakkarTestSupport", .product(name: "NIOCore", package: "swift-nio"),
+                    .product(name: "NIOPosix", package: "swift-nio"),
+                    .product(name: "NIOSSL", package: "swift-nio-ssl"),
+                    .product(name: "NIOWebSocket", package: "swift-nio"),
                     .product(name: "Logging", package: "swift-log"),
                 ],
                 swiftSettings: strict

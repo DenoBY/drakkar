@@ -169,6 +169,8 @@ struct InProcessHost: HostUnderTest {
         liveSessions: (@Sendable () -> AsyncStream<[AgentPresence]>)? = nil,
         flowPlugins: URL? = nil,
         languageServers: LanguageServerSetup = .ofTheTest,
+        devices: DeviceParts = .none,
+        deviceSeams: DeviceLinkSeams = DeviceLinkSeams(),
         deleteParts: DeleteParts = DeleteParts()
     ) {
         self.flowPlugins = flowPlugins
@@ -179,7 +181,8 @@ struct InProcessHost: HostUnderTest {
             connectionUndoWindow: connectionUndoWindow,
             liveSessions: liveSessions,
             deleteParts: deleteParts,
-            connectionsCopy: role == .server ? book : nil
+            connectionsCopy: role == .server ? book : nil,
+            devices: deviceSeams
         )
         assert(connections == nil || role == .server, "Only a server keeps a copy of the Mac's connections")
         switch role {
@@ -194,6 +197,7 @@ struct InProcessHost: HostUnderTest {
                 automations: automations,
                 ask: ask,
                 flowPlugins: flowPlugins.map { FlowPluginSetup(folder: $0) } ?? .ofItsOwn,
+                devices: devices,
                 seams: seams
             )
         case .server:
@@ -207,6 +211,7 @@ struct InProcessHost: HostUnderTest {
                 automations: automations,
                 ask: ask,
                 flowPlugins: flowPlugins.map { FlowPluginSetup(folder: $0) } ?? .ofItsOwn,
+                devices: devices,
                 seams: seams
             )
         case .scheduler:
@@ -262,12 +267,19 @@ final class RecordingPlatform: HostPlatform {
     /// Runs setup and teardown without the user's login files.
     let shell = "/bin/sh"
     let terminals: any HostTerminals
+    let relay: any RelayNetwork
     private let lines = Lines()
 
     /// - Parameters:
     ///   - processes: Runs the engine's programs.
     ///   - terminals: Opens the engine's terminals; by default the surface runs them itself, as on a Mac.
-    init(processes: any ProcessRunner = TestProcesses(), terminals: any HostTerminals = DirectTerminals()) {
+    ///   - relay: Opens the sockets to the relay; none by default.
+    init(
+        processes: any ProcessRunner = TestProcesses(),
+        terminals: any HostTerminals = DirectTerminals(),
+        relay: any RelayNetwork = NoRelayNetwork()
+    ) {
+        self.relay = relay
         self.processes = processes
         self.terminals = terminals
     }
@@ -294,7 +306,9 @@ final class RecordingPlatform: HostPlatform {
     #endif
 
     /// The errors logged so far.
-    var errors: [String] { lines.errors.withLock { $0 } }
+    var errors: [String] { records.filter { $0.level >= .error }.map(\.message) }
+
+    var records: [LogRecord] { lines.records.withLock { $0 } }
 
     func trash(_ item: URL) throws {
         throw CocoaError(.featureUnsupported)
@@ -305,13 +319,11 @@ final class RecordingPlatform: HostPlatform {
 }
 
 private final class Lines: LogBackend {
-    let errors = Mutex<[String]>([])
+    let records = Mutex<[LogRecord]>([])
 
-    func accepts(_ level: LogLevel, in category: LogCategory) -> Bool {
-        level >= .error
-    }
+    func accepts(_ level: LogLevel, in category: LogCategory) -> Bool { true }
 
     func write(_ record: LogRecord) {
-        errors.withLock { $0.append(record.message) }
+        records.withLock { $0.append(record) }
     }
 }

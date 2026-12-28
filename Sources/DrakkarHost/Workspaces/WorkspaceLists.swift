@@ -103,6 +103,8 @@ actor WorkspaceLists {
         }
     }
 
+    var laidOutProjects: [URL] { projects.values.map(\.url) }
+
     /// Reads the workspaces of `project` from the disk and follows them from then on.
     ///
     /// - Parameters:
@@ -124,9 +126,8 @@ actor WorkspaceLists {
         stopIfUnfollowed(key)
     }
 
-    /// Whether a connection other than `besides` follows the list of `project`: a client that has it open.
-    func isFollowed(_ project: URL, besides: String) -> Bool {
-        projects[PathKey.normalized(project)]?.followers.contains { $0 != besides } ?? false
+    func followers(of project: URL) -> Set<String> {
+        projects[PathKey.normalized(project)]?.followers ?? []
     }
 
     /// Stops following every project for the client of `origin`, whose connection ended.
