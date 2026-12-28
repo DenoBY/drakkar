@@ -54,6 +54,7 @@ package actor HostEngine {
     private var clients: [ObjectIdentifier: Client] = [:]
     private let services: [String: any CallService]
     private let changes = ChangeMemory()
+    private let deviceParams: DeviceParams
     /// The journal of events clients subscribe to with `events.subscribe`.
     private var journal: EventJournal
     /// The agents the host runs, by kind.
@@ -179,6 +180,7 @@ package actor HostEngine {
         runLog = machine.runLog
         tools = serving.tools
         deleter = serving.deleter
+        deviceParams = serving.deviceParams
         services = Self.services(given, folders, machine, serving)
         startFollowing(given, folders, machine)
         EnginePendingAsks.follow(askSources, for: self)
@@ -293,7 +295,7 @@ package actor HostEngine {
             do {
                 let params = try RPCCoding.decode(RPCRequest<InitializeParams>.self, from: message).params
                 client.info = params.client
-                client.origin = params.connection.uuidString
+                client.origin = client.peer.origin(of: params.connection)
             } catch {
                 send(RPCFailure(id: id, error: error), on: client.connection)
                 return
@@ -304,7 +306,7 @@ package actor HostEngine {
             reply(id, handshake(), on: client.connection)
             return
         }
-        guard client.isIntroduced else {
+        guard client.isIntroduced, client.peer.mayCall(method) else {
             send(RPCFailure(id: id, error: RPCErrorObject(.unauthorized)), on: client.connection)
             return
         }
@@ -387,17 +389,20 @@ package actor HostEngine {
             peer: client.peer
         )
         let log = platform.log
-        let changes = changes
+        let (changes, deviceParams) = (changes, deviceParams)
         guard let requestKey else {
             clients[key]?.running[id] = Task {
-                self.conclude(id, await Self.run(call, on: service, log: log), of: call, from: key)
+                let outcome = await Self.run(call, on: service, checking: deviceParams, log: log)
+                self.conclude(id, outcome, of: call, from: key)
             }
             return
         }
         // A change runs to its end, the engine's stop waits for it: a repeat of it on another connection may be waiting
         // for its outcome.
         background.run {
-            let outcome = await changes.outcome(of: requestKey) { await Self.run(call, on: service, log: log) }
+            let outcome = await changes.outcome(of: ChangeMemory.Key(requestKey, of: method, from: call.peer)) {
+                await Self.run(call, on: service, checking: deviceParams, log: log)
+            }
             await self.conclude(id, outcome, of: call, from: key)
         }
     }
@@ -428,15 +433,26 @@ package actor HostEngine {
                 origin: "",
                 peer: client.peer
             )
-            // The connection ended first: nobody is left to answer.
-            guard let whole = try? await call.upload(upload) else { return }
-            self.answer(id, method, await Incoming.read(whole), from: key)
+            do {
+                let whole = try await call.upload(upload, atMost: client.peer.largestRequest)
+                self.answer(id, method, await Incoming.read(whole), from: key)
+            } catch HostError.refused(.tooLarge) {
+                self.send(RPCFailure(id: id, error: RPCErrorObject(.refused(.tooLarge))), on: client.connection)
+            } catch {
+                // The connection ended first: nobody is left to answer.
+            }
         }
         return true
     }
 
-    private static func run(_ call: HostCall, on service: any CallService, log: DrakkarLog) async -> CallOutcome {
+    private static func run(
+        _ call: HostCall,
+        on service: any CallService,
+        checking deviceParams: DeviceParams,
+        log: DrakkarLog
+    ) async -> CallOutcome {
         do {
+            if call.peer.device != nil { try await deviceParams.check(call) }
             switch try await service.answer(call) {
             case .value(let value):
                 return .value(value)
@@ -512,6 +528,7 @@ package actor HostEngine {
             switch method {
             case RPCMethod.eventsSubscribe.name:
                 let params = try RPCCoding.decode(RPCRequest<EventsSubscribeParams>.self, from: message).params
+                guard client.peer.mayFollow(params.topics) else { throw RPCErrorObject(.unauthorized) }
                 client.topics.formUnion(params.topics)
                 clients[key] = client
                 if case .tail(let events) = journal.replay(since: params.since, topics: params.topics) {
@@ -519,7 +536,7 @@ package actor HostEngine {
                         hostId: identity.hostId,
                         head: journal.head,
                         snapshots: nil,
-                        events: events,
+                        events: events.filter { client.peer.mayHear($0.body) },
                         runId: runId
                     )
                     // A tail longer than an RPC frame goes as the snapshots, as after a gap in the journal: the client
@@ -573,6 +590,10 @@ package actor HostEngine {
         Set(clients.values.filter { $0.topics.contains(topic) && $0.peer.appliesWindowActions }.map(\.origin))
     }
 
+    func appliesWindowActions(_ origin: String) -> Bool {
+        clients.values.contains { $0.origin == origin && $0.peer.appliesWindowActions }
+    }
+
     var hasResponder: Bool { clients.values.contains { $0.isIntroduced && $0.peer.holdsAsks } }
 
     func isConnected(_ origin: String) -> Bool {
@@ -587,7 +608,7 @@ package actor HostEngine {
         guard let event = try? journal.append(key: key, body: body, at: Timestamp(Date())),
             let json = try? RPCCoding.encode(RPCNotification(method: RPCNotificationMethod.event.name, params: event))
         else { return }
-        for client in clients.values where client.topics.contains(topic) {
+        for client in clients.values where client.topics.contains(topic) && client.peer.mayHear(body) {
             try? client.connection.sendRPC(json)
         }
     }

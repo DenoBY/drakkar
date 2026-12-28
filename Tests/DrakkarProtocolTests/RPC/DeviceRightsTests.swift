@@ -1,0 +1,49 @@
+import DrakkarModel
+import DrakkarProtocol
+import Foundation
+import Testing
+
+struct DeviceRightsTests {
+    @Test func openCallsAreExactlyThese() {
+        #expect(
+            DeviceRights.calls.sorted() == [
+                "agent.answerAsk", "agent.hand", "agent.models", "agent.pendingAsk", "agent.returnAsk",
+                "agentSetup.auth.status",
+                "automation.find", "automation.follow", "automation.list", "automation.output", "automation.read",
+                "automation.request", "automation.result", "automation.running", "automation.runs",
+                "automation.stopFollowing",
+                "backlog.change", "backlog.load",
+                "events.subscribe", "events.unsubscribe",
+                "host.initialize",
+                "inbox.delete", "inbox.get", "inbox.list", "inbox.restore",
+                "notices.dismiss", "notices.list",
+                "places.list",
+                "power.status",
+                "review.notes.change", "review.notes.load",
+                "workspace.list",
+            ]
+        )
+    }
+
+    @Test func openTopicsAreExactlyThese() {
+        #expect(
+            DeviceRights.topics.map(\.rawValue).sorted() == [
+                "agents", "automations", "backlog", "git", "inbox", "machine", "notices", "pendingAsks", "reviewNotes",
+                "runs", "workspaces",
+            ]
+        )
+    }
+
+    @Test func onlyRequestsOfTheUserToTheSchedulerAreOpen() {
+        let id = UUID()
+        let open: [AutomationRequest.Action] = [
+            .runNow(automationID: id), .stop(runID: id), .stopAll, .answer(itemID: id, label: "Yes"),
+        ]
+        let closed: [AutomationRequest.Action] = [
+            .startTask(AutomationTaskRequest(runID: id, title: "t", prompt: "p")), .showItem(id),
+            .adoptSchedule(automationID: id, lastRun: nil, since: nil),
+        ]
+        #expect(open.allSatisfy(DeviceRights.mayAsk))
+        #expect(!closed.contains(where: DeviceRights.mayAsk))
+    }
+}

@@ -1,4 +1,20 @@
+import DrakkarProtocol
+
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
+
 extension HostEngine {
+    package struct DeviceID: RawRepresentable, Hashable, Sendable {
+        package let rawValue: String
+
+        package init(rawValue: String) {
+            self.rawValue = rawValue
+        }
+    }
+
     /// Who is at the other end of a connection, as the transport that took it knows.
     ///
     /// Never by the client's word: every process of the user reaches a server's socket, an agent there too, which could
@@ -8,6 +24,7 @@ extension HostEngine {
         case window
         /// Any process of the user: a Mac over ssh, or one of the machine's own.
         case socket
+        case device(DeviceID)
         #if DEBUG
             /// A test's or a scenario's stand-in for one who answers away from the agents' terminals.
             case responder
@@ -17,6 +34,7 @@ extension HostEngine {
         var holdsAsks: Bool {
             switch self {
             case .window, .socket: false
+            case .device: true
             #if DEBUG
                 case .responder: true
             #endif
@@ -25,7 +43,7 @@ extension HostEngine {
 
         var mayAnswerAsks: Bool {
             switch self {
-            case .window: true
+            case .window, .device: true
             case .socket: false
             #if DEBUG
                 case .responder: true
@@ -37,10 +55,34 @@ extension HostEngine {
         var appliesWindowActions: Bool {
             switch self {
             case .window, .socket: true
+            case .device: false
             #if DEBUG
                 case .responder: false
             #endif
             }
+        }
+
+        var device: DeviceID? {
+            if case .device(let id) = self { id } else { nil }
+        }
+
+        func mayCall(_ method: String) -> Bool {
+            device == nil || DeviceRights.calls.contains(method)
+        }
+
+        func mayFollow(_ topics: Set<EventTopic>) -> Bool {
+            device == nil || topics.isSubset(of: DeviceRights.topics)
+        }
+
+        func mayHear(_ body: HostEventBody) -> Bool {
+            device == nil || DeviceRights.mayHear(body)
+        }
+
+        var largestRequest: Int { device == nil ? .max : DeviceRights.largestRequest }
+
+        /// A device reads the connections of others in the events: under their names it would end or read for them.
+        func origin(of connection: UUID) -> String {
+            device.map { "\($0.rawValue)/\(connection.uuidString)" } ?? connection.uuidString
         }
     }
 }

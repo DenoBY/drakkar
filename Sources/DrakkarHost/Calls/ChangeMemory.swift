@@ -13,7 +13,23 @@ import DrakkarProtocol
 /// on. An outcome is forgotten `RequestKeyMemory.lifetime` after it was ready, and only then; a change
 /// still running is never forgotten.
 actor ChangeMemory {
-    private var entries: [UUID: Entry] = [:]
+    /// A device's key counts for its own repeats of the same call only: another's must not give it another's answer.
+    struct Key: Hashable {
+        private struct DeviceCall: Hashable {
+            let device: HostEngine.DeviceID
+            let method: String
+        }
+
+        private let requestKey: UUID
+        private let deviceCall: DeviceCall?
+
+        init(_ requestKey: UUID, of method: String, from peer: HostEngine.Peer) {
+            self.requestKey = requestKey
+            deviceCall = peer.device.map { DeviceCall(device: $0, method: method) }
+        }
+    }
+
+    private var entries: [Key: Entry] = [:]
     private let lifetime: Duration
     private let now: @Sendable () -> ContinuousClock.Instant
 
@@ -26,7 +42,7 @@ actor ChangeMemory {
     }
 
     /// The outcome of the change `key` names: run now by `run`, or the one its first run had.
-    func outcome(of key: UUID, run: @escaping @Sendable () async -> CallOutcome) async -> CallOutcome {
+    func outcome(of key: Key, run: @escaping @Sendable () async -> CallOutcome) async -> CallOutcome {
         forgetOld()
         if let entry = entries[key] {
             waiting += 1
@@ -48,7 +64,7 @@ actor ChangeMemory {
     /// How many repeats wait for a run still going.
     private(set) var waiting = 0
 
-    private func finished(_ key: UUID) {
+    private func finished(_ key: Key) {
         entries[key]?.readyAt = now()
     }
 

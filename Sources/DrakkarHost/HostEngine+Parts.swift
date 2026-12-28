@@ -215,6 +215,7 @@ extension HostEngine {
         let deleter: WorkspaceDeleter
         let placeKeeper: PlaceKeeper
         let projectPlaces: ProjectPlaces
+        let deviceParams: DeviceParams
 
         init(_ given: Given, _ folders: WorkspaceParts, _ machine: SessionParts) {
             let platform = given.platform
@@ -273,7 +274,7 @@ extension HostEngine {
             }
             self.placeKeeper = placeKeeper
             given.background.run { await placeKeeper.sweepLeftDrafts() }
-            projectPlaces = ProjectPlaces(
+            let projectPlaces = ProjectPlaces(
                 layout: { [lists, scopes] in await lists.layout(of: $0) ?? scopes.folderLayout(of: $0) },
                 worktrees: { [git] in (try? await git.worktrees(in: $0))?.map(\.path) ?? [] },
                 groups: { [groups] root in
@@ -281,6 +282,13 @@ extension HostEngine {
                     return await groups.load().filter { PathKey.normalized($0.root) == key }
                         .flatMap { [$0.folder] + $0.members.map(\.worktree) }
                 }
+            )
+            self.projectPlaces = projectPlaces
+            deviceParams = DeviceParams(
+                projects: { [lists, scopes] in
+                    await lists.laidOutProjects + scopes.laidOutFolders + placeKeeper.list().map(\.path)
+                },
+                workspaces: { await projectPlaces.workspaces(of: $0) }
             )
         }
     }

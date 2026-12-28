@@ -1,0 +1,72 @@
+import DrakkarModel
+
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
+
+package enum DeviceRights {
+    package static let calls = Set(connection + agents + data + automations)
+
+    package static let topics: Set<EventTopic> = [
+        .workspaces, .agents, .pendingAsks, .inbox, .notices, .automations, .runs, .backlog, .reviewNotes, .git,
+        .machine,
+    ]
+
+    /// The most bytes of a request that did not fit a frame: all a device writes is text the user typed or pasted.
+    package static let largestRequest = 1 << 20
+
+    private static let connection = [
+        RPCMethod.initialize.name, RPCMethod.eventsSubscribe.name, RPCMethod.eventsUnsubscribe.name,
+    ]
+
+    private static let agents = [
+        RPCMethod.agentPendingAsk.name, RPCMethod.agentAnswerAsk.name, RPCMethod.agentReturnAsk.name,
+        RPCMethod.agentHand.name, RPCMethod.agentModels.name, AgentSetupCall.authStatus.method,
+    ]
+
+    private static let data = [
+        WorkspaceCall.list(project: URL(filePath: "/")).method,
+        PlaceCall.list.method,
+        BacklogCall.load(project: "").method,
+        BacklogCall.change(project: "", changes: BacklogChanges(tasks: [], nextNumber: 0)).method,
+        ReviewNotesCall.load(project: "").method,
+        ReviewNotesCall.change(project: "", changes: ReviewNotesChanges(from: [:], to: [:])).method,
+        InboxCall.list.method,
+        InboxCall.get(id: anyID).method,
+        InboxCall.delete(id: anyID).method,
+        InboxCall.restore(id: anyID, trashed: "").method,
+        NoticesCall.list(after: nil).method,
+        NoticesCall.dismiss(ids: []).method,
+        PowerCall.status.method,
+    ]
+
+    private static let automations = [
+        AutomationCall.list, .read(slug: "", path: ""), .runs(id: anyID), .running, .find(run: anyID),
+        .output(run: anyRun), .result(run: anyRun), .follow(run: anyRun, id: anyID), .stopFollowing(id: anyID),
+        .request(.stopAll),
+    ].map(\.method)
+
+    private static let anyID = UUID()
+    private static let anyRun = AutomationRun(id: anyID, automationID: anyID, status: .done, startedAt: .distantPast)
+
+    package static func mayAsk(_ action: AutomationRequest.Action) -> Bool {
+        switch action {
+        case .runNow, .stop, .stopAll, .answer: true
+        case .startTask, .showItem, .adoptSchedule: false
+        }
+    }
+
+    package static func mayHear(_ body: HostEventBody) -> Bool {
+        switch body {
+        case .agentNotice, .notice, .awake, .askAppeared, .askClosed, .workspaceListed, .changed: true
+        // They carry the teardown's command, environment and output.
+        case .delete, .trashPurged: false
+        case .flowsSynced, .flowProposed, .flowProposalsTaken, .agentStarted, .agentForgotten, .setupWaiting,
+            .setupSettled, .setupRunning, .setupEnded, .settingsSave, .connectionCall, .connectionSignIn,
+            .connectionsChanged, .connectionDeleted, .connectionDeleteEnded, .unknown:
+            false
+        }
+    }
+}

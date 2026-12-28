@@ -10,7 +10,7 @@ import Testing
 struct ChangeMemoryTests {
     @Test func repeatWhileTheChangeRunsWaitsForThatRun() async throws {
         let memory = ChangeMemory()
-        let key = UUID()
+        let key = ChangeMemory.Key(UUID(), of: "git.commit", from: .window)
         let runs = Runs()
         let (gate, open) = AsyncStream.makeStream(of: Void.self)
         let first = Task {
@@ -37,7 +37,7 @@ struct ChangeMemoryTests {
     @Test func outcomeIsForgottenOnlyAfterItsLifetime() async throws {
         let clock = HandClock()
         let memory = ChangeMemory(lifetime: .seconds(600)) { clock.now }
-        let key = UUID()
+        let key = ChangeMemory.Key(UUID(), of: "git.commit", from: .window)
         _ = await memory.outcome(of: key) { .value("first") }
         clock.advance(by: .seconds(599))
         #expect(Self.text(await memory.outcome(of: key) { .value("second") }) == "first")
@@ -48,7 +48,7 @@ struct ChangeMemoryTests {
     @Test func runStillGoingIsNotForgottenPastTheLifetime() async throws {
         let clock = HandClock()
         let memory = ChangeMemory(lifetime: .seconds(600)) { clock.now }
-        let key = UUID()
+        let key = ChangeMemory.Key(UUID(), of: "git.commit", from: .window)
         let (gate, open) = AsyncStream.makeStream(of: Void.self)
         let first = Task {
             await memory.outcome(of: key) {

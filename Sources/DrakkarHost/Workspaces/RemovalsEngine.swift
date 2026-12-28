@@ -19,6 +19,7 @@ protocol RemovalsEngine: AreaEngine {
 
     func publish(_ body: HostEventBody, key: String)
     func subscribers(of topic: EventTopic) -> Set<String>
+    func appliesWindowActions(_ origin: String) -> Bool
     func reply(_ id: RequestID, _ result: some Codable & Sendable, on connection: FrameConnection)
     func send(_ failure: RPCFailure, on connection: FrameConnection)
 
