@@ -28,6 +28,7 @@ struct LaunchEnvironment {
     /// False keeps the speakers out of it, notices going on as ever: no notification sound and no terminal bell.
     var playsSounds = true
     var sinceLastInput: @Sendable () -> Duration = MacInput.sinceLast
+    var nextInput: @Sendable () async -> Void = MacInput.next
     /// Variables set on the app's process before the shell environment is read, so the resolving shell
     /// and every pane's shell inherit them; empty for the user's launch.
     var processVariables: [String: String] = [:]
@@ -82,6 +83,7 @@ struct LaunchEnvironment {
                 activatesApp: false,
                 playsSounds: false,
                 sinceLastInput: { .zero },
+                nextInput: {},
                 // zsh reads its startup files and history from `ZDOTDIR`, the rest of the shell from `HOME`:
                 // neither the user's rc files nor their history are touched. Panes run zsh whatever the developer's
                 // login shell is: only zsh's startup file puts the scenario's `HOME` back after `login(1)` set the

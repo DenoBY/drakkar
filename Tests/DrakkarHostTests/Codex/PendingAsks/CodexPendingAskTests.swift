@@ -57,7 +57,10 @@ struct CodexPendingAskTests {
                     purpose: "First?",
                     subject: .command(PendingAsk.Text("ls | wc")),
                     suggestions: [
-                        PendingAsk.Suggestion(id: "1", title: "Always allow commands that start with echo one")
+                        PendingAsk.Suggestion(
+                            id: "1",
+                            title: "Always allow commands that start with echo one in any project"
+                        )
                     ]
                 )
         )
@@ -92,9 +95,9 @@ struct CodexPendingAskTests {
 
     @Test(
         arguments: [
-            (["git", "push it"], "Always allow commands that start with git 'push it'"),
-            (["/bin/zsh", "-lc", "echo hi > a"], "Always allow echo hi > a"),
-            (["/tmp/notsh", "-lc", "a b"], "Always allow commands that start with /tmp/notsh -lc 'a b'"),
+            (["git", "push it"], "Always allow commands that start with git 'push it' in any project"),
+            (["/bin/zsh", "-lc", "echo hi > a"], "Always allow echo hi > a in any project"),
+            (["/tmp/sh", "-lc", "a b"], "Always allow commands that start with /tmp/sh -lc 'a b' in any project"),
         ] as [([JSONValue], String)]
     )
     func aRuleSaysWhatItAllows(_ rule: [JSONValue], title: String) {
@@ -348,6 +351,7 @@ struct CodexPendingAskTests {
         tab.waits(session, subagent: subagent)
         let (first, second) = (try await tab.ask(0), try await tab.ask(1))
         #expect([first, second].allSatisfy { $0.subagentID == subagent && $0.seat.session == session })
+        #expect(![first, second].contains { $0.isHiddenInTerminal })
         #expect(await tab.give(.deny, to: second))
         #expect(tab.server.openConnections == 1)
         #expect(await tab.give(.allow, to: first))

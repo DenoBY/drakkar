@@ -67,7 +67,7 @@ struct CodexDecision: Sendable, Hashable {
         // for that line alone, as its shell gets it.
         let command = words.map(ShellQuote.word).joined(separator: " ")
         let line = CodexAsk.line(of: command)
-        if words.count == 3, line != command { return "Always allow \(line)" }
-        return "Always allow commands that start with \(command)"
+        if words.count == 3, line != command { return "Always allow \(line) in any project" }
+        return "Always allow commands that start with \(command) in any project"
     }
 }

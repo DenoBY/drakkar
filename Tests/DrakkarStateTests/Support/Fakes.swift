@@ -1359,6 +1359,7 @@ struct Harness {
             services: services,
             thisMac: thisMac,
             sinceLastInput: { [userInput] in userInput.sinceLast },
+            nextInput: { [userInput] in await userInput.next.wait() },
             commandShortcut: { _, _ in nil }
         )
         store.playHooks(into: hooks)

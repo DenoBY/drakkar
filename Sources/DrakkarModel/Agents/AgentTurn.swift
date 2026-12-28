@@ -67,6 +67,9 @@ package enum AgentTurnFact: Sendable, Hashable, Codable {
     case serversFound(Set<String>)
     /// The usage limit the agent was at started over.
     case limitEnded
+    /// The question of this subagent was answered away from the agent's terminal: no event tells it before the work it
+    /// allowed is over.
+    case subagentAnswered(String)
     /// One count of the workspaces the agent created (``AgentTurn/takeChildren(_:now:)``).
     case children(ChildHolds)
     /// The agent's end of turn waits for reports of the workspaces it created and messages of other agents.
@@ -225,6 +228,9 @@ package struct AgentTurn: Sendable, Hashable {
             noteServers(ids, now: now)
         case .limitEnded where status.limitResetsAt != nil:
             endLimit(now: now)
+        case .subagentAnswered(let id) where background.asking == id:
+            let back = endSubagentAsk()
+            set(back, at: now)
         default:
             break
         }
@@ -399,15 +405,20 @@ package struct AgentTurn: Sendable, Hashable {
         }
         if background.asking == id {
             // Answered, or the asker went on or stopped another way.
-            let under = background.askUnder
-            let back = background.resting(background.endAsk() ?? .working)
+            let back = endSubagentAsk()
             setStatus(back, at: event, now: now)
-            self.ask = back == .needsYou ? under : nil
         } else if let under = background.statusUnderAsk {
             background.statusUnderAsk = background.resting(under)
         } else if status.isWaiting, background.resting(status) != status {
             setStatus(background.resting(status), at: event, now: now)
         }
+    }
+
+    private mutating func endSubagentAsk() -> AgentStatus {
+        let under = background.askUnder
+        let back = background.resting(background.endAsk() ?? .working)
+        ask = back == .needsYou ? under : nil
+        return back
     }
 
     /// Takes `ids`, background shells of the agent found to serve at `now`: an agent whose turn is over and that

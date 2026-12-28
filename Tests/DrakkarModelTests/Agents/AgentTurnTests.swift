@@ -46,6 +46,21 @@ struct AgentTurnTests {
         #expect(turn.statusSetAt == now.addingTimeInterval(10))
     }
 
+    @Test func aSubagentAnsweredElsewhereGoesOnBeforeAnyEventOfIt() {
+        let waiting = applied([
+            event(.promptSubmitted(by: .user, title: nil)),
+            event(.subagentStarted, subagent: "a1", at: 1),
+            event(.turnEnded(lastMessage: "Started.", work: BackgroundWork(agents: ["a1"])), at: 2),
+        ])
+        var turn = applied([event(.needsUser(activity: "Bash", ask: nil), subagent: "a1", at: 3)], to: waiting)
+        let another = turn.take(.subagentAnswered("a2"), now: now)
+        #expect(!another && turn.status == .needsYou)
+        let asker = turn.take(.subagentAnswered("a1"), now: now)
+        #expect(asker && turn.status == .waiting(agents: 1))
+        let again = turn.take(.subagentAnswered("a1"), now: now)
+        #expect(!again)
+    }
+
     @Test("A start that asks the user needs them until it is answered, then goes on starting")
     func startAsks() {
         var turn = AgentTurn()

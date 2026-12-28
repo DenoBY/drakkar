@@ -367,7 +367,7 @@ struct HostEventBodyTests {
                 )
             ),
             json:
-                #"{"at":1700000000123,"hostId":"h1","key":"k","kind":"appeared","payload":{"agent":"claude","content":{"kind":"permission","permission":{"purpose":"Look","subject":{"command":{"lineCount":1,"text":"ls"},"kind":"command"},"suggestions":[{"id":"0","title":"Always"}],"tool":"Bash"}},"id":"11111111-1111-1111-1111-111111111111","isCut":false,"offers":["allow","deny"],"receivedAt":721692800.5,"seat":{"pane":"pane-1","session":"s-1"},"subagentID":"a1"},"runId":"11111111-1111-1111-1111-111111111111","seq":7,"topic":"pendingAsks"}"#
+                #"{"at":1700000000123,"hostId":"h1","key":"k","kind":"appeared","payload":{"agent":"claude","content":{"kind":"permission","permission":{"purpose":"Look","subject":{"command":{"lineCount":1,"text":"ls"},"kind":"command"},"suggestions":[{"id":"0","title":"Always"}],"tool":"Bash"}},"id":"11111111-1111-1111-1111-111111111111","isCut":false,"isHiddenInTerminal":false,"offers":["allow","deny"],"receivedAt":721692800.5,"seat":{"pane":"pane-1","session":"s-1"},"subagentID":"a1"},"runId":"11111111-1111-1111-1111-111111111111","seq":7,"topic":"pendingAsks"}"#
         ),
         Sample(
             name: "askClosed",

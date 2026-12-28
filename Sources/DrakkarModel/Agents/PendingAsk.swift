@@ -11,6 +11,8 @@ package struct PendingAsk: Codable, Hashable, Sendable, Identifiable {
     package var seat: AgentSeat
     /// `nil` when the agent itself asks.
     package var subagentID: String?
+    /// Whether the agent's terminal does not show the question while an answer to it may come from elsewhere.
+    package var isHiddenInTerminal: Bool
     package var receivedAt: Date
     package var content: Content
     /// Agents differ in what they take for the same content.
@@ -23,6 +25,7 @@ package struct PendingAsk: Codable, Hashable, Sendable, Identifiable {
         agent: AgentKind,
         seat: AgentSeat,
         subagentID: String? = nil,
+        isHiddenInTerminal: Bool = false,
         receivedAt: Date,
         content: Content,
         offers: [PendingAskAnswer.Kind]
@@ -31,6 +34,7 @@ package struct PendingAsk: Codable, Hashable, Sendable, Identifiable {
         self.agent = agent
         self.seat = seat
         self.subagentID = subagentID
+        self.isHiddenInTerminal = isHiddenInTerminal
         self.receivedAt = receivedAt
         self.content = content
         self.offers = offers

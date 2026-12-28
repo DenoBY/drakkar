@@ -262,6 +262,8 @@ struct ClaudePendingAskTests {
         let ask = try #require(await ClaudePendingAsks().read(request, receivedAt: Self.came)).ask
         #expect(ask.seat == AgentSeat(pane: "pane-1", session: session))
         #expect(ask.subagentID == "a1" && ask.receivedAt == Self.came && ask.agent == .claude && !ask.isCut)
+        #expect(ask.isHiddenInTerminal)
+        #expect(await pending("Bash", bash)?.isHiddenInTerminal == false)
         #expect(ask.offers == [.allow, .deny])
         #expect(
             ask.content
