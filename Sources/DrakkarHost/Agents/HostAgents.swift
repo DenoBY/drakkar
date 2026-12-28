@@ -164,7 +164,7 @@ struct HostAgents {
             return [notice]
         case .usage(let agentID, let kind, let usage):
             return read(.statusLine(usage, agent: kind), agentID: agentID, at: now).notices
-        case .turn, .caution, .flowRefusals:
+        case .turn, .caution, .flowRefusals, .gone:
             return [notice]
         }
     }
@@ -210,6 +210,8 @@ struct HostAgents {
         for kind in readers.keys { readers[kind]?.forget(session: session) }
         for record in records.values where record.sessionID == session { records[record.key] = nil }
     }
+
+    mutating func forget(pane agentID: String) { records[agentID] = nil }
 
     /// Keeps `record`, dropping the agent heard of longest ago past ``limit``.
     ///

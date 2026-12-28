@@ -83,6 +83,50 @@ struct AgentPlacesTests {
         await client.disconnect()
     }
 
+    @Test func closedPaneIsToldOnceAndLeavesTheSnapshot() async throws {
+        let host = InProcessHost()
+        let client = try await Self.client(of: host)
+        _ = try await client.call(.agentPlace, AgentPlacement(agentID: "pane-1", workspace: Self.workspace))
+        let working = HookRequest(route: .hook, agent: .claude, agentID: "pane-1", body: Self.hook("UserPromptSubmit"))
+        _ = await host.engine.receiveHook(working)
+        #expect(try await Self.records(from: client).map(\.status) == [.working])
+        var deliveries = await client.events([.agents]).makeAsyncIterator()
+        _ = try await deliveries.next()
+        for _ in 1...2 { _ = try await client.call(.agentForget, AgentForgetParams(agentID: "pane-1")) }
+        host.engine.queueForget(session: Self.session)
+        _ = await host.engine.receiveHook(
+            HookRequest(route: .hook, agent: .claude, agentID: "pane-2", body: Self.hook("Stop"))
+        )
+        var told: [AgentNotice] = []
+        while told.count < 2, case .event(let event) = try await deliveries.next() {
+            if case .agentNotice(let notice, _) = event.body { told.append(notice) }
+        }
+        #expect(told.first == .gone(agentID: "pane-1"))
+        guard case .event(let next)? = told.last else {
+            Issue.record("The closed pane was told again")
+            return
+        }
+        #expect(next.paneID == "pane-2")
+        #expect(try await Self.records(from: client).map(\.agentID) == ["pane-2"])
+        await client.disconnect()
+    }
+
+    @Test func snapshotTellsTheSessionOfAnInboxItemFromScratch() async throws {
+        let host = InProcessHost()
+        let client = try await Self.client(of: host)
+        let item = UUID()
+        for (pane, item) in [("report", item), ("scratch", nil)] {
+            _ = try await client.call(.agentPlace, AgentPlacement(agentID: pane, workspace: nil, inboxItem: item))
+            _ = await host.engine.receiveHook(
+                HookRequest(route: .hook, agent: .claude, agentID: pane, body: Self.hook("Stop"))
+            )
+        }
+        let records = try await Self.records(from: client)
+        #expect(Dictionary(records.map { ($0.agentID, $0.inboxItem) }) { $1 } == ["report": item, "scratch": nil])
+        #expect(records.allSatisfy { $0.workspace == nil })
+        await client.disconnect()
+    }
+
     @Test("A terminal opened for a pane places it")
     func terminalOpenPlaces() async throws {
         let host = InProcessHost()
