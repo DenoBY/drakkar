@@ -1,4 +1,5 @@
 import Darwin
+import DrakkarLocalFiles
 import DrakkarModel
 import DrakkarProtocol
 import DrakkarTestSupport
@@ -65,6 +66,26 @@ struct CodexTabTests {
         let window = try #require(await run.windowProcess)
         kill(what == "tab" ? run.processID : window, SIGKILL)
         _ = await run.ends()
+        #expect(await run.leavesNothing())
+    }
+
+    @Test("A tab asked for a new window keeps its server and its end", arguments: ["exit", "crash", "kill"])
+    func reopened(end: String) async throws {
+        let tab = try await CodexTabStand()
+        let run = try await tab.start(inTerminal: true)
+        let session = try #require(await run.session)
+        run.press("Hello\r")
+        #expect(await run.prints("Fake codex: Hello"))
+        let request = URL(filePath: tab.sockets.path(of: .reopen, ofPane: tab.pane))
+        try AtomicFile.write(Data(session.utf8), to: request)
+        #expect(await run.opens(2))
+        #expect(await eventually { !FileManager.default.fileExists(atPath: request.path) })
+        switch end {
+        case "kill": kill(try #require(await run.windowProcess), SIGKILL)
+        default: run.press((end == "exit" ? "/exit" : end) + "\n")
+        }
+        let status = await run.ends()
+        #expect(status == (end == "exit" ? 0 : end == "crash" ? 1 : 137), "\(run.output)")
         #expect(await run.leavesNothing())
     }
 

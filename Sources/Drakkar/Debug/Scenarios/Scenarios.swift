@@ -95,6 +95,8 @@ enum Scenarios {
         ("notice-history", NoticeHistoryScenario.scenario),
         ("merge-tool", MergeToolScenario.scenario),
         ("agent-status", AgentStatusScenario.scenario),
+        ("answer-elsewhere", AnswerElsewhereScenario.scenario),
+        ("answer-elsewhere-codex", AnswerElsewhereCodexScenario.scenario),
         ("agent-waits-workspaces", WorkspaceWaitScenario.scenario),
         ("report-after-clear", ReportAfterClearScenario.scenario),
         ("tools-notice", ToolsNoticeScenario.scenario),
@@ -606,6 +608,12 @@ enum FakeClaude {
     static let escReceived = "Esc received."
     /// What `env <name>` prints before the value of that variable in its environment (`unset` without one).
     static func environment(_ name: String) -> String { "Env \(name): " }
+    static func question(_ command: String) -> String { "Allow \(command)? (y)" }
+    static func running(_ command: String) -> String { "Running \(command)." }
+    static func ran(_ command: String) -> String { "Ran \(command)." }
+    /// The start of what a subagent's denied command prints; the words it got follow.
+    static let refused = "Refused: "
+    static let interrupted = "Interrupted."
     /// What `fail <status>` prints before it ends with that status.
     static let failed = "Fake claude failed."
     /// What `-p` with `FAKE_CLAUDE_COMMANDS` reports before a command that ended well.

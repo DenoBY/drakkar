@@ -61,6 +61,19 @@ enum HookFileSamples {
             "timeout" : 5,
             "type" : "http",
             "url" : "http://127.0.0.1:41234/hook"
+          },
+          {
+            "allowedEnvVars" : [
+              "DRAKKAR_TOKEN",
+              "DRAKKAR_AGENT_ID"
+            ],
+            "headers" : {
+              "X-Drakkar-Agent" : "${DRAKKAR_AGENT_ID}",
+              "X-Drakkar-Token" : "${DRAKKAR_TOKEN}"
+            },
+            "timeout" : 86400,
+            "type" : "http",
+            "url" : "http://127.0.0.1:41234/ask"
           }
         ]
       }
@@ -341,6 +354,19 @@ enum HookFileSamples {
             "timeout" : 5,
             "type" : "http",
             "url" : "http://127.0.0.1:41234/hook"
+          },
+          {
+            "allowedEnvVars" : [
+              "DRAKKAR_TOKEN",
+              "DRAKKAR_AGENT_ID"
+            ],
+            "headers" : {
+              "X-Drakkar-Agent" : "${DRAKKAR_AGENT_ID}",
+              "X-Drakkar-Token" : "${DRAKKAR_TOKEN}"
+            },
+            "timeout" : 86400,
+            "type" : "http",
+            "url" : "http://127.0.0.1:41234/ask"
           }
         ]
       }

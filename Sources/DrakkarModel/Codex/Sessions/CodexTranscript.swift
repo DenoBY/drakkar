@@ -85,7 +85,7 @@ package enum CodexTranscript {
             switch part["type"]?.stringValue {
             case "text":
                 let text = part["text"]?.stringValue ?? ""
-                typed.append(questionReply(text) ?? text)
+                typed.append(CodexQuestionReply(text)?.words ?? text)
             case "image", "localImage": attached.append(.attachment(label: "[Image]"))
             case "audio", "localAudio": attached.append(.attachment(label: "[Audio]"))
             case "skill", "mention": attached.append(.attachment(label: part["name"]?.stringValue ?? ""))
@@ -96,18 +96,6 @@ package enum CodexTranscript {
         guard !text.isEmpty || !attached.isEmpty else { return [] }
         let date = item["startedAtMs"]?.doubleValue.map { Date(timeIntervalSince1970: $0 / 1000) }
         return [.prompt(text: text, date: date)] + attached
-    }
-
-    /// The answers the user picked for questions asked past a turn, which Codex records as a message in its own
-    /// markup; `nil` for any other text.
-    private static func questionReply(_ text: String) -> String? {
-        guard let body = TranscriptText.element("send_user_message_question_reply", in: text),
-            let replies = try? JSONDecoder().decode([JSONValue].self, from: Data(body.utf8)), !replies.isEmpty
-        else { return nil }
-        return replies.map { reply in
-            "\(reply["question"]?.stringValue ?? "") → \(reply["answer"]?.stringValue ?? "")"
-        }
-        .joined(separator: "\n")
     }
 
     private static func answer(_ value: JSONValue?) -> [TranscriptItem] {
@@ -151,7 +139,7 @@ package enum CodexTranscript {
             let diff = change["diff"]?.stringValue ?? ""
             let id = index == 0 ? id : "\(id)-\(index)"
             let kind = change["kind"]?["type"]?.stringValue
-            let title = kind == "add" ? "Write" : kind == "delete" ? "Delete" : "Update"
+            let title = CodexTools.editTitle(ofChange: kind)
             let patch = kind == "add" ? EditPatch(created: diff) : EditPatch(unified: diff)
             guard state == .succeeded, kind != "delete", !patch.hunks.isEmpty else {
                 return .toolCall(

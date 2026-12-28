@@ -173,14 +173,15 @@ struct TurnNoticesTests {
         return AgentNotices.told(from: before, to: &after, marks: &marks)
     }
 
-    @Test("A question, a turn done, failed or at its own limit each tell; work again takes the notice back")
+    @Test("A question, a turn done, failed or at its own limit each tell; work again, or a denial, takes it back")
     func kinds() {
         #expect(told(.working, .done) == .notice(.done))
         #expect(told(.working, .needsYou) == .notice(.needsYou))
         #expect(told(.working, .error) == .notice(.failed))
         #expect(told(.working, .limit(resetsAt: nil), reachedLimit: true) == .notice(.limit))
-        #expect(told(.done, .working) == .backAtWork)
-        #expect(told(.needsYou, .waiting(agents: 1)) == .backAtWork)
+        #expect(told(.done, .working) == .noticeOver)
+        #expect(told(.needsYou, .waiting(agents: 1)) == .noticeOver)
+        #expect(told(.needsYou, .idle) == .noticeOver)
     }
 
     @Test("A status told once is not told again; a done with no turn before it, or a limit not its own, tells none")

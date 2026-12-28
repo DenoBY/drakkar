@@ -185,7 +185,7 @@ package final class TerminalView: NSView {
         if !text.isEmpty {
             text.withCString { ghostty_surface_text(surface, $0, UInt(text.utf8.count)) }
         }
-        if submit { pressReturn(surface) }
+        if submit { pressReturn(surface) } else if !text.isEmpty { onEvent?(.textEntered) }
     }
 
     /// Reads the text currently visible on screen, without the scrollback.

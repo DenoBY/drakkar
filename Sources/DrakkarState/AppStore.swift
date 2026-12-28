@@ -100,12 +100,14 @@ package final class AppStore {
     ///   - thisMac: This Mac's host, which only ``machines`` connects to.
     ///   - screenHold: Keeps this Mac's screen on; `nil` leaves ``screenAwake`` off.
     ///   - sinceLastInput: How long ago the user last touched a key or the mouse.
+    ///   - nextInput: Returns once the user touches a key or the mouse, or its task is cancelled.
     ///   - commandShortcut: The shortcut a keymap gives a command a text names.
     package init(
         services: StoreServices,
         thisMac: LocalHost,
         screenHold: (any SleepHold)? = nil,
         sinceLastInput: @escaping @Sendable () -> Duration = { .zero },
+        nextInput: @escaping @Sendable () async -> Void = {},
         commandShortcut: @escaping CommandShortcut
     ) {
         let parts = AppStoreParts(
@@ -143,7 +145,7 @@ package final class AppStore {
         placeRemovals = parts.placeRemovals
         workspaceGroups = parts.workspaceGroups
         let agentPlacements = AgentPlacements(client: machines.thisMac.client)
-        let hostNotices = HostNoticeRelay()
+        let hostNotices = HostNoticeRelay(asks: PendingAsksStore(nextInput: nextInput))
         deletes = HostDeletes(
             machines: machines,
             agentPlacements: agentPlacements,
@@ -494,6 +496,8 @@ package final class AppStore {
             tab.markSeen()
             appNotices.forgetNotifications(ofTab: tab.id)
         }
+        // Observation does not tell of another desktop.
+        appNotices.hostNotices.asks.look()
     }
 
     /// Brings a tab forward, as after a click on its notification.
@@ -576,6 +580,7 @@ extension AppStore {
         serverPlaces.hostLogs.app = self
         serverPlaces.hostShells.app = self
         appNotices.hostNotices.app = self
+        appNotices.hostNotices.asks.viewer = appNotices
         agentProxy?.delegate = hookListening
         serverPlaces.serverCalls.app = self
         workspaceTrash.trash.delegate = self

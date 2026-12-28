@@ -328,6 +328,8 @@ extension TerminalView: NSTextInputClient {
         composing: Bool = false
     ) -> Bool {
         guard let surface else { return false }
+        let isPress = action != GHOSTTY_ACTION_RELEASE
+        if isPress, !composing { tellTyped(text, event) }
         var key = TerminalInput.keyEvent(event, action: action, translationFlags: translationEvent?.modifierFlags)
         key.composing = composing
         guard let text = TerminalInput.keyEventText(text) else { return ghostty_surface_key(surface, key) }
@@ -337,9 +339,18 @@ extension TerminalView: NSTextInputClient {
         }
     }
 
+    private func tellTyped(_ text: String?, _ event: NSEvent) {
+        if let key = TerminalInput.answerKey(event, text: text) {
+            onEvent?(.answerKeyPressed(key))
+        } else if TerminalInput.entersText(text, flags: event.modifierFlags) {
+            onEvent?(.textEntered)
+        }
+    }
+
     /// Sends text an input method committed, as a key event without a physical key.
     private func sendCommittedText(_ text: String, action: ghostty_input_action_e) {
         guard let surface else { return }
+        onEvent?(.textEntered)
         var key = ghostty_input_key_s()
         key.action = action
         key.mods = GHOSTTY_MODS_NONE

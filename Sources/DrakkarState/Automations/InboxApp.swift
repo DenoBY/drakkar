@@ -54,10 +54,13 @@ protocol InboxPanesApp: NoticePostingApp {
     var windowsOfInbox: any InboxWindows { get }
     var connectionsOfInbox: any InboxConnections { get }
     var serverAgentsOfInbox: any InboxServerAgents { get }
+    func placeAgentsOfInbox()
 }
 
 extension AppStore: InboxPanesApp {
     var serverAgentsOfInbox: any InboxServerAgents { serverAgents }
+
+    func placeAgentsOfInbox() { agentRuns.placeAgents() }
 }
 
 @MainActor
@@ -105,7 +108,8 @@ extension Backlogs: InboxBacklogs {}
 @MainActor
 protocol InboxServerAgents: AnyObject {
     func launchInboxServerAgent(in pane: PaneModel, item: UUID, session: String, on host: HostID, client: HostClient)
-    func placeServerAgents()
+    func tellView(_ view: AgentViewParams, of pane: PaneModel, again: Bool)
+    func wasIdleEnd(of pane: PaneModel) async -> Bool
 }
 
 extension ServerAgents: InboxServerAgents {}

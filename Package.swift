@@ -271,7 +271,7 @@ let appTargets: [Target] = [
     ),
     .testTarget(
         name: "DrakkarTerminalTests",
-        dependencies: ["DrakkarCore", "DrakkarTerminal"],
+        dependencies: ["DrakkarCore", "DrakkarModel", "DrakkarTerminal"],
         swiftSettings: mainActor
     ),
     .testTarget(

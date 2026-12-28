@@ -307,16 +307,18 @@ struct HookListenerTests {
         await listener.close()
     }
 
-    @Test func everyRouteIsAnsweredAsOnEveryMachine() async throws {
-        let temp = try TempFolder()
-        let engine = HostEngine.serverForTests(
+    private func engine(in temp: TempFolder) -> HostEngine {
+        HostEngine.serverForTests(
             identity: HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test"),
             platform: LinuxPlatform(logFile: nil, process: "test"),
             storage: .inMemory,
             adapters: HostAgentAdapters([ClaudeHostAdapter(folders: ClaudeFolders(root: temp.url))]),
             home: temp.url
         )
-        let listener = try #require(
+    }
+
+    private func listener(of engine: HostEngine, in temp: TempFolder) async throws -> HookListener {
+        try #require(
             await HookListener.start(
                 keptIn: temp.url.appending(path: "hooks.json").path,
                 log: DrakkarLog.silent,
@@ -324,6 +326,35 @@ struct HookListenerTests {
                 agents: engine.hookAgents
             ) { engine.queueHook($0) }
         )
+    }
+
+    #if DEBUG
+        @Test func aQuestionIsHeldForItsAnswerAndEndsOnceItsAgentHangsUp() async throws {
+            let temp = try TempFolder()
+            let engine = engine(in: temp)
+            let listener = try await listener(of: engine, in: temp)
+            let asks = try await ClaudeAskOverHTTP(on: engine)
+            func ask() async throws -> (RawConnection, PendingAsk) {
+                let connection = try RawConnection(port: listener.endpoint.port)
+                connection.send(asks.bytes(token: listener.endpoint.token))
+                #expect(await eventually { try await asks.pending().count == 1 })
+                return (connection, try #require(try await asks.pending().first))
+            }
+            let lost = try await ask().1
+            #expect(await eventually { try await asks.pending().isEmpty })
+            #expect(try await asks.allow(lost) == .agentGone)
+
+            let (connection, held) = try await ask()
+            #expect(try await asks.allow(held) == .accepted)
+            #expect(connection.response().contains(#""behavior":"allow""#))
+            await listener.close()
+        }
+    #endif
+
+    @Test func everyRouteIsAnsweredAsOnEveryMachine() async throws {
+        let temp = try TempFolder()
+        let engine = engine(in: temp)
+        let listener = try await listener(of: engine, in: temp)
         for exchange in HookExchange.onEveryMachine {
             let connection = try RawConnection(port: listener.endpoint.port)
             connection.send(exchange.bytes(token: listener.endpoint.token))

@@ -14,10 +14,10 @@ struct PatchHunk: Sendable, Decodable {
 }
 
 /// An edit's diff as hunks with line numbers, cut to the limits of tool output; counters cover the whole patch.
-struct EditPatch: Sendable {
-    var hunks: [Hunk] = []
-    var additions = 0
-    var deletions = 0
+package struct EditPatch: Sendable {
+    package internal(set) var hunks: [Hunk] = []
+    package internal(set) var additions = 0
+    package internal(set) var deletions = 0
 
     /// The diff of a new file: all of `content` added, its lines cut to the limits of tool output.
     init(created content: String) {

@@ -29,7 +29,7 @@ struct HookGateTests {
     @Test func everyRouteIsAdmittedWithItsPool() throws {
         let pools: [HookRoute: HookPool] = [
             .hook: .general, .statusLine: .general, .env: .general, .mcp: .tools, .flow: .general, .copy: .long,
-            .reports: .reportWaits,
+            .reports: .reportWaits, .ask: .askWaits,
         ]
         #expect(Set(pools.keys) == Set(HookRoute.allCases))
         for (route, pool) in pools {
@@ -150,7 +150,7 @@ struct HookGateTests {
 
 @Suite("The connection slots of a hook server")
 struct HookSlotsTests {
-    private let limits = HookLimits(generalConnections: 2, toolCalls: 1, longRequests: 1, reportWaits: 1)
+    private let limits = HookLimits(generalConnections: 2, toolCalls: 1, longRequests: 1, reportWaits: 1, askWaits: 1)
 
     @Test func aFullGeneralPoolAdmitsNoConnection() throws {
         let slots = HookSlots(limits: limits)
@@ -163,7 +163,7 @@ struct HookSlotsTests {
     }
 
     @Test func aSlotMovesToEachPoolAndAFullPoolRefuses() throws {
-        for pool in [HookPool.tools, .long, .reportWaits] {
+        for pool in [HookPool.tools, .long, .reportWaits, .askWaits] {
             let slots = HookSlots(limits: limits)
             let first = try #require(slots.admit())
             let second = try #require(slots.admit())
@@ -209,7 +209,7 @@ struct HookSlotsTests {
 
     @Test func theStandardLimitsAreTheTable() {
         let standard = HookLimits.standard
-        #expect(HookPool.allCases.map(standard.size(of:)) == [64, 32, 16, 64])
+        #expect(HookPool.allCases.map(standard.size(of:)) == [64, 32, 16, 64, 64])
         #expect(standard.headBytes == 16 * 1024)
         #expect(standard.headerFields == 64)
         #expect(standard.bodyBytes == 32 * 1024 * 1024)

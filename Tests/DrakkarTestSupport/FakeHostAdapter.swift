@@ -15,6 +15,8 @@
         private let inbox: FakeInbox?
         private let chats: FakeChatMoving
         private let toldModels: ToldAgentModels?
+        private let asks: FakeAskSource?
+        private let askHooks: FakeAskHookReader?
 
         package init(
             setup: (any HostAgentSetup)? = nil,
@@ -24,8 +26,12 @@
             summaries: [SessionSummary] = [],
             inbox: FakeInbox? = nil,
             chats: FakeChatMoving = FakeChatMoving(folder: URL(filePath: "/no-fake-chats")),
-            toldModels: ToldAgentModels? = nil
+            toldModels: ToldAgentModels? = nil,
+            asks: FakeAskSource? = nil,
+            askHooks: FakeAskHookReader? = nil
         ) {
+            self.asks = asks
+            self.askHooks = askHooks
             self.toldModels = toldModels
             self.chats = chats
             self.inbox = inbox
@@ -35,6 +41,10 @@
             self.typedAddress = typedAddress
             self.summaries = summaries
         }
+
+        package func pendingAskSource() -> (any PendingAskSource)? { asks }
+
+        package func pendingAskHookReader() -> (any PendingAskHookReader)? { askHooks }
 
         package func modelsToldByProgram() async -> ToldAgentModels? { toldModels }
 

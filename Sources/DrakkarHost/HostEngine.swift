@@ -76,6 +76,8 @@ package actor HostEngine {
     /// Keeps the machine awake while its work goes on (`power.*`).
     let awake: AwakeKeeper
     let turns: EngineTurns
+    let idleEnds: EngineIdleEnds
+    let pendingAsks: EnginePendingAsks
     let work = EngineWork()
     /// Checks and runs the Deletes the machine's agents ask for of their own workspaces.
     let deleter: WorkspaceDeleter
@@ -171,11 +173,15 @@ package actor HostEngine {
             serverProbe: platform.serverProbe,
             liveSources: machine.liveSources
         )
+        idleEnds = EngineIdleEnds(timings: turnTimings, role: role, records: launches.sessions)
+        let askSources = PendingAskSources(adapters)
+        pendingAsks = EnginePendingAsks(askSources)
         runLog = machine.runLog
         tools = serving.tools
         deleter = serving.deleter
         services = Self.services(given, folders, machine, serving)
         startFollowing(given, folders, machine)
+        EnginePendingAsks.follow(askSources, for: self)
     }
 
     deinit {
@@ -200,21 +206,22 @@ package actor HostEngine {
     /// How many streams stay open after their answer, such as watches of folders, on every connection.
     var liveStreamCount: Int { clients.values.reduce(0) { $0 + $1.live.count } }
 
-    /// Serves a connection over `transport` until it ends.
-    ///
-    /// - Parameter transport: A fresh transport from a client.
-    package func accept(_ transport: any HostTransport) async {
-        await accept(transport, configuration: configuration)
+    package func accept(_ transport: any HostTransport, from peer: Peer) async {
+        await accept(transport, from: peer, configuration: configuration)
     }
 
-    private func accept(_ transport: any HostTransport, configuration: FrameConnection.Configuration) async {
+    private func accept(
+        _ transport: any HostTransport,
+        from peer: Peer,
+        configuration: FrameConnection.Configuration
+    ) async {
         guard stopping == nil else {
             await transport.close()
             return
         }
         let connection = FrameConnection(transport: transport, role: .host, configuration: configuration)
         let key = ObjectIdentifier(connection)
-        clients[key] = Client(connection: connection)
+        clients[key] = Client(connection: connection, peer: peer)
         await connection.start()
         // The connection's own: they end with it, and the engine's stop closes it.
         // swiftlint:disable:next unowned_task - the connection's own work
@@ -238,11 +245,11 @@ package actor HostEngine {
     /// the Mac.
     ///
     /// - Returns: The client's end.
-    package func connectInMemory() async -> any HostTransport {
+    package func connectInMemory(as peer: Peer = .window) async -> any HostTransport {
         let (client, host) = InMemoryTransport.pair()
         var configuration = configuration
         configuration.pingInterval = nil
-        await accept(host, configuration: configuration)
+        await accept(host, from: peer, configuration: configuration)
         return client
     }
 
@@ -293,6 +300,7 @@ package actor HostEngine {
             }
             client.isIntroduced = true
             clients[key] = client
+            pendingAsks.respondersChanged(on: self)
             reply(id, handshake(), on: client.connection)
             return
         }
@@ -375,7 +383,8 @@ package actor HostEngine {
             method: method,
             message: incoming.message,
             connection: client.connection,
-            origin: client.origin
+            origin: client.origin,
+            peer: client.peer
         )
         let log = platform.log
         let changes = changes
@@ -408,11 +417,17 @@ package actor HostEngine {
         -> Bool
     {
         guard case .success(let fields) = incoming.fields, let upload = fields.paramsUpload,
-            let connection = clients[key]?.connection
+            let client = clients[key]
         else { return false }
         // swiftlint:disable:next unowned_task - the call's own work
         Task {
-            let call = HostCall(method: method, message: incoming.message, connection: connection, origin: "")
+            let call = HostCall(
+                method: method,
+                message: incoming.message,
+                connection: client.connection,
+                origin: "",
+                peer: client.peer
+            )
             // The connection ended first: nobody is left to answer.
             guard let whole = try? await call.upload(upload) else { return }
             self.answer(id, method, await Incoming.read(whole), from: key)
@@ -545,6 +560,7 @@ package actor HostEngine {
         case .machine: .object([AwakeStatus.eventKey: (try? JSONValue(encoding: awakeStatus)) ?? .null])
         case .flows: flows.snapshot
         case .agentStarts: creations.agentStartsSnapshot(on: self)
+        case .pendingAsks: pendingAsks.snapshot
         case .connections: connections.callsSnapshot(on: self)
         case .connectionSignIns: connections.signInsSnapshot
         case .connectionBook: connections.bookSnapshot
@@ -552,9 +568,15 @@ package actor HostEngine {
         }
     }
 
-    /// The connections of the clients subscribed to `topic` now.
+    /// The connections of the clients subscribed to `topic` now that do what the engine asks of a window.
     func subscribers(of topic: EventTopic) -> Set<String> {
-        Set(clients.values.filter { $0.topics.contains(topic) }.map(\.origin))
+        Set(clients.values.filter { $0.topics.contains(topic) && $0.peer.appliesWindowActions }.map(\.origin))
+    }
+
+    var hasResponder: Bool { clients.values.contains { $0.isIntroduced && $0.peer.holdsAsks } }
+
+    func isConnected(_ origin: String) -> Bool {
+        clients.values.contains { $0.origin == origin }
     }
 
     /// Adds an event to the journal and sends it to every client subscribed to its body's topic.
@@ -575,7 +597,7 @@ package actor HostEngine {
             hostId: identity.hostId,
             build: identity.build,
             protocolVersion: ProtocolVersion.current,
-            capabilities: Capability.current,
+            capabilities: Capability.ofHost,
             os: platform.system.os,
             arch: platform.system.arch,
             hostTime: Timestamp(Date()),
@@ -718,13 +740,15 @@ package actor HostEngine {
 
     private func ended(_ key: ObjectIdentifier) async {
         guard let client = clients.removeValue(forKey: key) else { return }
+        pendingAsks.respondersChanged(on: self)
         await lists.clientGone(client.origin)
         // Its dialogs are gone, and a Delete waits for its answer no more, once no other connection of it is left: the
         // end of one it replaced may come after the next one's handshake.
-        if !clients.values.contains(where: { $0.origin == client.origin }) {
+        if !isConnected(client.origin) {
             removals.deleteClientGone(client.origin)
             tools.settings.clientGone(client.origin, on: self)
             tools.applies.clientGone(client.origin, on: self)
+            idleEnds.clientGone(client.origin, on: self)
         }
         for task in client.running.values {
             task.cancel()
@@ -745,6 +769,7 @@ package actor HostEngine {
 /// One client connection of the engine.
 private struct Client {
     let connection: FrameConnection
+    let peer: HostEngine.Peer
     /// Whether the client made the handshake, which every other call waits for.
     var isIntroduced = false
     /// Who the client said it is in the handshake.

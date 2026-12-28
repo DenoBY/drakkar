@@ -20,6 +20,7 @@ package struct CodexHostAdapter: HostAgentAdapter {
     private let codexSetup: CodexSetup?
     private let log: DrakkarLog?
     private let told = CodexTold()
+    private let asks: CodexPendingAsks
 
     package init(
         folders: CodexFolders,
@@ -36,6 +37,7 @@ package struct CodexHostAdapter: HostAgentAdapter {
         self.program = program
         codexSetup = nil
         self.log = log
+        asks = Self.asks(sockets, dialer, processes, log)
     }
 
     private init(setup: CodexSetup, sockets: CodexSockets, dialer: any CodexServerDialing, log: DrakkarLog) {
@@ -46,6 +48,16 @@ package struct CodexHostAdapter: HostAgentAdapter {
         program = { setup.ownProgram() }
         codexSetup = setup
         self.log = log
+        asks = Self.asks(sockets, dialer, setup.processes, log)
+    }
+
+    private static func asks(
+        _ sockets: CodexSockets,
+        _ dialer: any CodexServerDialing,
+        _ processes: any ProcessRunner,
+        _ log: DrakkarLog?
+    ) -> CodexPendingAsks {
+        CodexPendingAsks(CodexTabReach(sockets: sockets, dialer: dialer, processes: processes, log: log))
     }
 
     /// Codex as a server's host installs and signs it in for its agents, in `<root>/codex`: their `CODEX_HOME` is its
@@ -79,7 +91,7 @@ package struct CodexHostAdapter: HostAgentAdapter {
     }
 
     package var hookReader: any AgentHookReader.Type { CodexHookReader.self }
-    package func newHookReader() -> any AgentHookReader { CodexHookReader(told: told) }
+    package func newHookReader() -> any AgentHookReader { CodexHookReader(told: told, asks: asks) }
     package var alwaysWritable: [URL] { [] }
     package var setup: (any HostAgentSetup)? { codexSetup }
 
@@ -138,8 +150,11 @@ package struct CodexHostAdapter: HostAgentAdapter {
 
     package func liveSource(at address: String, ofPane agentID: String) -> AsyncStream<AgentLiveNews>? {
         guard address == sockets.path(forPane: agentID) else { return nil }
-        return CodexLiveSource(sockets: sockets, pane: agentID, told: told, dialer: dialer, log: log).news()
+        let source = CodexLiveSource(sockets: sockets, pane: agentID, told: told, dialer: dialer, log: log)
+        return asks.following(source.news(), ofPane: agentID)
     }
+
+    package func pendingAskSource() -> (any PendingAskSource)? { asks }
 
     package func liveSourceAddress(ofPane agentID: String) -> String? { sockets.path(forPane: agentID) }
 
@@ -157,11 +172,14 @@ package struct CodexHostAdapter: HostAgentAdapter {
             session: session,
             log: log
         )
-        guard !recipient.isFromUser else { return { await courier.hand($0) } }
-        return { [told] text in
-            told.handing(text, toSession: session)
+        let window = asks.window(ofPane: recipient.seat.pane)
+        let (told, isFromUser) = (told, recipient.isFromUser)
+        return { text in
+            window?.hands(text)
+            if !isFromUser { told.handing(text, toSession: session) }
             if await courier.hand(text) { return true }
-            _ = told.takesHanded(text, ofSession: session)
+            window?.handedNothing(text)
+            if !isFromUser { _ = told.takesHanded(text, ofSession: session) }
             return false
         }
     }

@@ -31,6 +31,13 @@ extension HostEngine {
             } givenTooLate: {
                 $0.settle?(false)
             }
+        case .ask:
+            let receivedAt = hooks.now()
+            return .now {
+                await EnginePendingAsks.hookAnswer(to: request, receivedAt: receivedAt, from: self)
+            } givenTooLate: {
+                $0.settle?(false)
+            }
         case .flow:
             return .now { self.hooks.retiredFlowCheckAnswer(to: request) }
         case .mcp:
@@ -81,7 +88,12 @@ extension HostEngine {
     /// Queues a fact a client told about a pane's turn after every hook queued before it
     /// (``EngineTurns/takeTold(_:on:)``), and lets the client's call answer.
     nonisolated func queueTold(_ told: ToldTurnFact) {
-        _ = hooks.order.enqueue { await self.isolated { $0.turns.takeTold(told, on: $0) } }
+        _ = hooks.order.enqueue {
+            await self.isolated {
+                $0.turns.takeTold(told, on: $0)
+                $0.idleEnds.take(told, on: $0)
+            }
+        }
         told.queued()
     }
 

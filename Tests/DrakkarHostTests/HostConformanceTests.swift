@@ -46,7 +46,7 @@ extension HostSuites {
             #expect(result.hostId == host.identity.hostId)
             #expect(result.build == host.identity.build)
             #expect(result.protocolVersion == ProtocolVersion.current)
-            #expect(result.capabilities == Capability.current)
+            #expect(result.capabilities == Capability.ofHost)
             #expect(["macos", "linux"].contains(result.os))
             #expect(["aarch64", "x86_64"].contains(result.arch))
             // Loose: the clocks of a client and a remote host may differ a little.

@@ -2,7 +2,7 @@
 package enum ShellLine {
     /// The line the user would type for a command recorded as its shell got it: `git status` for
     /// `/bin/zsh -lc 'git status'`; any other command as it is.
-    static func inner(of command: String) -> String {
+    package static func inner(of command: String) -> String {
         guard let match = command.prefixMatch(of: #/\S*sh -l?c /#) else { return command }
         return unquoted(command[match.range.upperBound...]) ?? command
     }

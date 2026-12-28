@@ -346,6 +346,37 @@ struct HostEventBodyTests {
                 #"{"at":1700000000123,"hostId":"h1","key":"k","kind":"connection.deleted","payload":{"until":1700000000123},"runId":"11111111-1111-1111-1111-111111111111","seq":7,"topic":"connectionBook"}"#
         ),
         Sample(
+            name: "askAppeared",
+            topic: .pendingAsks,
+            body: .askAppeared(
+                PendingAsk(
+                    id: Self.first,
+                    agent: .claude,
+                    seat: AgentSeat(pane: "pane-1", session: "s-1"),
+                    subagentID: "a1",
+                    receivedAt: Date(timeIntervalSince1970: 1_700_000_000.5),
+                    content: .permission(
+                        PendingAsk.Permission(
+                            tool: "Bash",
+                            purpose: "Look",
+                            subject: .command(PendingAsk.Text("ls")),
+                            suggestions: [PendingAsk.Suggestion(id: "0", title: "Always")]
+                        )
+                    ),
+                    offers: [.allow, .deny]
+                )
+            ),
+            json:
+                #"{"at":1700000000123,"hostId":"h1","key":"k","kind":"appeared","payload":{"agent":"claude","content":{"kind":"permission","permission":{"purpose":"Look","subject":{"command":{"lineCount":1,"text":"ls"},"kind":"command"},"suggestions":[{"id":"0","title":"Always"}],"tool":"Bash"}},"id":"11111111-1111-1111-1111-111111111111","isCut":false,"isHiddenInTerminal":false,"offers":["allow","deny"],"receivedAt":721692800.5,"seat":{"pane":"pane-1","session":"s-1"},"subagentID":"a1"},"runId":"11111111-1111-1111-1111-111111111111","seq":7,"topic":"pendingAsks"}"#
+        ),
+        Sample(
+            name: "askClosed",
+            topic: .pendingAsks,
+            body: .askClosed,
+            json:
+                #"{"at":1700000000123,"hostId":"h1","key":"k","kind":"closed","payload":null,"runId":"11111111-1111-1111-1111-111111111111","seq":7,"topic":"pendingAsks"}"#
+        ),
+        Sample(
             name: "connectionDeleteEnded",
             topic: .connectionBook,
             body: .connectionDeleteEnded(ConnectionDeleteEnd(undone: true)),

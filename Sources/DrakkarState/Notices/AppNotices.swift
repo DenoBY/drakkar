@@ -111,6 +111,17 @@ package final class AppNotices {
     }
 }
 
+extension AppNotices: AgentViewer {
+    var userIsAway: Bool { noticeCenter.userIsAway }
+
+    func isInSight(agent agentID: String) -> Bool {
+        guard let agent = agentRuns.runningAgent(agentID) else { return false }
+        if let place = agent.place { return appWindows.isVisible(place.tab, in: place.project) }
+        if let item = inboxPanes.item(of: agent.pane) { return inboxPanes.isInSight(ofItem: item) }
+        return scratch.tab(of: agent.pane).map(scratch.isVisible) ?? false
+    }
+}
+
 extension AppNotices {
     /// Tells the user that the agent of `pane` needs them, finished or failed, as its host told, unless they look at
     /// it: in its tab, Scratch or the Inbox, with a key or the mouse used within ``NoticeCenter/userIsAwayAfter``.
@@ -121,7 +132,9 @@ extension AppNotices {
     /// - Returns: The notice; `nil` when none was posted, as the user sees the agent or it is a restored session's
     ///   old news.
     func notifyAgent(_ kind: AgentStateNotice.Kind, of pane: PaneModel) -> UUID? {
-        guard let agent = agentRuns.runningAgent(pane.agentID) else { return nil }
+        guard let agent = agentRuns.runningAgent(pane.agentID), !pane.isQuietAfterRestore,
+            !isInSight(agent: pane.agentID) || userIsAway
+        else { return nil }
         if let place = agent.place {
             return notify(kind, project: place.project, tab: place.tab, pane: place.pane)
         } else if inboxPanes.item(of: pane) != nil {
@@ -135,10 +148,7 @@ extension AppNotices {
         project: ProjectStore,
         tab: TabModel,
         pane: PaneModel
-    ) -> UUID? {
-        guard !pane.isQuietAfterRestore, !appWindows.isVisible(tab, in: project) || noticeCenter.userIsAway else {
-            return nil
-        }
+    ) -> UUID {
         notifiedPanes[tab.id.uuidString] = pane.id
         return post(
             kind,
@@ -150,9 +160,7 @@ extension AppNotices {
     }
 
     private func notifyScratch(_ kind: AgentStateNotice.Kind, pane: PaneModel) -> UUID? {
-        guard !pane.isQuietAfterRestore, let tab = scratch.tab(of: pane),
-            !scratch.isVisible(tab) || noticeCenter.userIsAway
-        else { return nil }
+        guard let tab = scratch.tab(of: pane) else { return nil }
         return post(
             kind,
             of: pane,

@@ -23,8 +23,18 @@ package struct Capability: RawRepresentable, Codable, Hashable, Sendable {
         self.rawValue = rawValue
     }
 
-    /// The capabilities of this build: version 1 needs none.
+    /// The capabilities of a client of this build: version 1 needs none.
     package static let current: Set<Capability> = []
+    /// The capabilities of a host of this build.
+    ///
+    /// What only a host can do a client reads in its handshake, not in ``Compatibility``, which keeps what both
+    /// announce.
+    package static let ofHost: Set<Capability> = [.pendingAsks]
+
+    /// The host tells what its agents ask on the topic `pendingAsks` and takes answers.
+    ///
+    /// No client announces it: whose answers a host takes goes by the connection, never by a client's word.
+    package static let pendingAsks = Capability(rawValue: "pendingAsks")
 }
 
 /// Wall-clock time on the wire: whole milliseconds since 1970, the same on every platform.

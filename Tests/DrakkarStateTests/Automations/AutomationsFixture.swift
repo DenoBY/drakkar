@@ -390,6 +390,12 @@ struct AutomationsFixture {
         harness = Harness(
             repository: repository,
             root: project,
+            writeHookSettings: { _ in
+                ClaudeLaunchFiles(
+                    settings: URL(filePath: "/hooks.json"),
+                    cleanSettings: URL(filePath: "/hooks-clean.json")
+                )
+            },
             automations: services,
             turns: turns,
             connectionsSource: syncsConnections ? KeychainConnectionsSource(config: connections.config) : nil,

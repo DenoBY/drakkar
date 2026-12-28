@@ -25,6 +25,8 @@ package struct AgentTurnTimings: Sendable {
     /// The longest wait between checks of a deadline or of the end of a usage limit: the wall clock they go by can
     /// jump, such as after the machine slept.
     package var checkInterval = Duration.seconds(60)
+    /// Read at each check: a scenario shortens it while the app runs.
+    package var idleLimit: @Sendable () -> Duration = { .seconds(600) }
     /// The current time the turns take their facts at, a hook is read as of when it comes, and the deadlines and the
     /// ends of usage limits go by.
     package var now: @Sendable () -> Date = { Date() }
@@ -140,6 +142,10 @@ final class EngineTurns {
         guard let agentID = event.paneID else { return nil }
         if event.subagentID == nil, let entry = kept[agentID], entry.turn.owns(event) {
             engine.followAnswer(event, of: agentID, hold: entry.turn.hold)
+        }
+        if event.subagentID == nil, kept[agentID]?.turn.owns(event) ?? true {
+            engine.followIdleEnd(event, of: agentID)
+            engine.followAsks(event, of: agentID)
         }
         // Its turn goes on or another starts: the next end of turn waits for reports again.
         if event.subagentID == nil, event.isPrompt { engine.endReportWait(of: agentID) }
@@ -292,6 +298,8 @@ final class EngineTurns {
         if after.status.limitResetsAt != nil, before.status != after.status { watchLimit(of: agentID, on: engine) }
         watchDeadlines(of: agentID, on: engine)
         probeShells(of: agentID, on: engine)
+        engine.followIdleEnd(ofTurnOf: agentID)
+        engine.followAsks(ofTurnOf: agentID)
     }
 
     func wakeGrace(of kind: AgentKind) -> Duration {
@@ -454,7 +462,7 @@ final class EngineTurns {
 
     // MARK: - Live sources
 
-    private func followLiveSources(on engine: isolated some TurnsEngine) {
+    func followLiveSources(on engine: isolated some TurnsEngine) {
         guard !waits.followsLiveSources else { return }
         waits.followsLiveSources = true
         for (kind, open) in liveSources {
@@ -547,6 +555,12 @@ final class EngineTurns {
             return (address, turn.lastTurnEnd?.date ?? .distantPast)
         }
         return reachable.max { $0.ended < $1.ended }?.address
+    }
+
+    func mayBeIdle(session: String?, of kind: AgentKind) -> Bool {
+        guard waits.live[kind] != nil else { return true }
+        guard let session, let process = onlyProcess(of: session, by: kind) else { return false }
+        return process.status != .busy && process.status != .waiting
     }
 
     private func onlyProcess(of sessionID: String, by kind: AgentKind) -> AgentPresence? {

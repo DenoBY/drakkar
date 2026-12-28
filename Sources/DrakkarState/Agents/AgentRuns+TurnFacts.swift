@@ -13,10 +13,10 @@ extension AgentRuns {
     /// outran changes nothing.
     func take(_ fact: AgentTurnFact, ofAgent agentID: String) {
         guard let agent = runningAgent(agentID) else { return }
-        if case .children(let children) = fact {
-            take(children, of: agent)
-        } else {
-            take(fact, of: agent)
+        switch fact {
+        case .children(let children): take(children, of: agent)
+        case .idleLapsed(let isEnded): inboxPanes.idleLapsed(agent.pane, isEnded: isEnded)
+        default: take(fact, of: agent)
         }
     }
 
