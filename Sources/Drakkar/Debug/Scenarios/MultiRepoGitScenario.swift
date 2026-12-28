@@ -424,9 +424,12 @@ enum MultiRepoGitScenario {
             } expect: {
                 _ = try s.ui.menuItem("Checkout", in: window)
             }
+            let toldBefore = timesToldOfSwitchToMain(s)
             try await s.step("Click Checkout") {
                 try s.user.press(try s.ui.menuItem("Checkout", in: window))
             } expect: {
+                // The projects share the window's git: until it tells of this checkout, the next menu greys its own.
+                try s.check(timesToldOfSwitchToMain(s) > toldBefore, "the notice of the checkout", got: "none yet")
                 let repo = root.appending(path: name, directoryHint: .isDirectory)
                 try ScenarioCheckFailure.requireEqual(
                     try await s.disk.currentBranch(of: repo),
@@ -452,6 +455,14 @@ enum MultiRepoGitScenario {
                 "the button on main",
                 got: branch.text
             )
+        }
+    }
+
+    private static func timesToldOfSwitchToMain(_ s: ScenarioContext) -> Int {
+        let center = s.app.store.noticeCenter
+        return (center.stacks.values.joined() + center.history).reduce(0) { sum, notice in
+            guard case .gitAction(let report) = notice.content, report.title == "Switched to main" else { return sum }
+            return sum + notice.count
         }
     }
 
