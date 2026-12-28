@@ -1,4 +1,3 @@
-import DrakkarCore
 import DrakkarModel
 
 /// Syntax colours of every line a diff can show, from Core's highlighter in the language of
@@ -8,7 +7,7 @@ import DrakkarModel
 /// new file is highlighted as one text and so is the old one rebuilt from it; when the full text is
 /// unknown, or does not fit the diff, lines are highlighted with the rest of their hunk's side.
 /// Building it is linear in the file and runs off the main actor; drawing only looks tokens up.
-package nonisolated struct DiffSyntaxColors: Sendable {
+package struct DiffSyntaxColors: Sendable {
     /// Tokens of each line, ranges relative to the line.
     private let tokensByLine: [DiffLineID: [SyntaxToken]]
 
@@ -59,7 +58,9 @@ package nonisolated struct DiffSyntaxColors: Sendable {
             guard !Task.isCancelled else { break }
             for side in sides {
                 let sideLines = hunk.lines.filter { $0.kind == .context || $0.kind == side }
-                let perLine = Self.highlight(sideLines.map(\.text), language: language)
+                let texts = sideLines.map(\.text)
+                let excerpt = SyntaxHighlighter.tokens(inExcerpt: texts.joined(separator: "\n"), language: language)
+                let perLine = Self.perLine(excerpt, texts)
                 // Context lines are new-file lines too: without the full text the new side colours them.
                 for (line, lineTokens) in zip(sideLines, perLine) where line.kind == side || side == .added {
                     let id: DiffLineID = side == .removed ? .old(line.oldNumber ?? 0) : .new(line.newNumber ?? 0)
@@ -113,7 +114,7 @@ package nonisolated struct DiffSyntaxColors: Sendable {
     }
 
     /// The syntax colours of each of `lines`, relative to its start.
-    static func highlight(_ lines: [String], language: SyntaxLanguage) -> [[SyntaxToken]] {
+    package static func highlight(_ lines: [String], language: SyntaxLanguage) -> [[SyntaxToken]] {
         perLine(SyntaxHighlighter.tokens(in: lines.joined(separator: "\n"), language: language), lines)
     }
 

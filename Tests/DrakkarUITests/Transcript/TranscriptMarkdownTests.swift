@@ -36,6 +36,12 @@ struct TranscriptMarkdownTests {
         #expect(lines[3].hanging == 4)
     }
 
+    @Test("Fenced PHP without its opening tag is coloured as code")
+    func fencedPHP() {
+        let lines = TranscriptMarkdown.lines("```php\n    return $this->sum;\n```", level: 1)
+        #expect(lines[0].runs.contains { $0.text == "return" && $0.ink == .syntax(.keyword) })
+    }
+
     @Test("A fenced block is filled, not wrapped, and coloured by its language")
     func codeBlock() {
         let lines = TranscriptMarkdown.lines("Look:\n```python\ndef attach(self):\n    pass\n```\nDone", level: 1)
