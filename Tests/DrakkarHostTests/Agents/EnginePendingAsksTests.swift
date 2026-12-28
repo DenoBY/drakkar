@@ -209,6 +209,41 @@ extension HostSuites.HostConformanceTests {
             #expect(await eventually { stand.seen.ends == [PendingAskEnd(place: "Asks", answer: .allow)] })
         }
 
+        @Test(arguments: [true, false])
+        func agentAnsweredElsewhereWorksBeforeItsNextEventButNotAfterADenial(isAllowed: Bool) async throws {
+            let stand = try await Stand()
+            let responder = try await stand.responder()
+            await stand.hook(.prompt("go on"))
+            await stand.hook(.asksUser)
+            let ask = stand.ask()
+            await stand.tell(ask, to: FakeAskDelivery(goesOnInSilence: true))
+            #expect(await stand.host.engine.turn(ofAgent: stand.pane)?.status == .needsYou)
+            #expect(try await stand.call(responder, isAllowed ? .allow : .deny, to: ask) == .accepted)
+            #expect(await stand.host.engine.turn(ofAgent: stand.pane)?.status == (isAllowed ? .working : .needsYou))
+        }
+
+        @Test func agentWithAnotherOpenAskStillNeedsTheUser() async throws {
+            let stand = try await Stand()
+            let responder = try await stand.responder()
+            await stand.hook(.asksUser)
+            let (first, second) = (stand.ask(), stand.ask("pwd"))
+            for ask in [first, second] { await stand.tell(ask, to: FakeAskDelivery(goesOnInSilence: true)) }
+            #expect(try await stand.call(responder, .allow, to: first) == .accepted)
+            #expect(await stand.host.engine.turn(ofAgent: stand.pane)?.status == .needsYou)
+            #expect(try await stand.call(responder, .allow, to: second) == .accepted)
+            #expect(await stand.host.engine.turn(ofAgent: stand.pane)?.status == .working)
+        }
+
+        @Test func agentWhoseServerTellsItsStatusIsLeftToIt() async throws {
+            let stand = try await Stand()
+            let responder = try await stand.responder()
+            await stand.hook(.asksUser)
+            let ask = stand.ask()
+            await stand.tell(ask, to: FakeAskDelivery())
+            #expect(try await stand.call(responder, .allow, to: ask) == .accepted)
+            #expect(await stand.host.engine.turn(ofAgent: stand.pane)?.status == .needsYou)
+        }
+
         @Test func windowMayAnswerWhatAResponderHolds() async throws {
             let stand = try await Stand()
             let responder = try await stand.responder()

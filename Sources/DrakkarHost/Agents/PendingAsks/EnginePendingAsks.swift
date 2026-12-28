@@ -158,6 +158,7 @@ final class EnginePendingAsks {
         guard ask.ask.takes(answer) else { throw .refused(.answerNotTaken) }
         if answer.kind.approves, ask.wasCut, !ask.readers.contains(origin) { throw .refused(.askNotReadWhole) }
         let deliver = ask.delivery.answer
+        let answeredAt = engine.turnNow()
         let delivery = Task { await deliver(answer) }
         kept[id]?.answering = delivery
         let isTaken = await delivery.value
@@ -170,15 +171,26 @@ final class EnginePendingAsks {
                 kept[id]?.isPastInTerminal == true ? Self.endInTerminal(on: engine) : nil
             }
         close(id, as: isTaken ? .alreadyAnswered : .agentGone, end: end, on: engine)
-        if isTaken { tellAnswered(ask.ask, on: engine) }
+        if isTaken { tellAnswered(ask, with: answer.kind, at: answeredAt, on: engine) }
         return outcome
     }
 
-    private func tellAnswered(_ ask: PendingAsk, on engine: isolated some PendingAsksEngine) {
-        guard let subagent = ask.subagentID,
-            !kept.values.contains(where: { $0.ask.seat == ask.seat && $0.ask.subagentID == subagent })
-        else { return }
-        engine.answered(subagent: subagent, of: ask.seat.pane)
+    private func tellAnswered(
+        _ answered: Kept,
+        with answer: PendingAskAnswer.Kind,
+        at date: Date,
+        on engine: isolated some PendingAsksEngine
+    ) {
+        let ask = answered.ask
+        guard !kept.values.contains(where: { $0.ask.seat == ask.seat && $0.ask.subagentID == ask.subagentID }) else {
+            return
+        }
+        if let subagent = ask.subagentID {
+            engine.answered(subagent: subagent, of: ask.seat.pane)
+        } else if answered.delivery.goesOnInSilence, answer != .deny {
+            // A bare denial ends the turn, and what the agent does then its own word tells.
+            engine.answered(agent: ask.seat.pane, at: date)
+        }
     }
 
     // MARK: - Hooks
@@ -199,7 +211,7 @@ final class EnginePendingAsks {
             // swiftlint:disable:next unowned_task - a hop into the actor
             Task { await engine?.isolated { $0.pendingAsks.close(id, as: .agentGone, on: $0) } }
         }
-        let delivery = PendingAskDelivery { answer in
+        let delivery = PendingAskDelivery(goesOnInSilence: true) { answer in
             await held.give { settle in
                 var output = HookAnswer.json(hook.output(answer))
                 output.settle = settle

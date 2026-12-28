@@ -1,6 +1,12 @@
 import DrakkarModel
 import DrakkarProtocol
 
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
+
 protocol PendingAsksEngine: AreaEngine {
     var pendingAsks: EnginePendingAsks { get }
     var hasResponder: Bool { get }
@@ -10,6 +16,8 @@ protocol PendingAsksEngine: AreaEngine {
     func turnEntry(of agentID: String) -> AgentTurns.Entry?
     func publish(_ body: HostEventBody, key: String)
     func answered(subagent id: String, of agentID: String)
+    func answered(agent agentID: String, at date: Date)
+    func turnNow() -> Date
     func name(of peer: HostEngine.Peer, at origin: String) -> String?
 }
 
@@ -29,6 +37,10 @@ extension HostEngine: PendingAsksEngine {
 
     func answered(subagent id: String, of agentID: String) {
         turns.take(.subagentAnswered(id), of: agentID, origin: nil, on: self)
+    }
+
+    func answered(agent agentID: String, at date: Date) {
+        turns.take(.askAnswered(at: date), of: agentID, origin: nil, on: self)
     }
 
     func wholeAsk(_ id: PendingAsk.ID, for origin: String, as peer: Peer) throws(HostError) -> PendingAsk {
