@@ -98,12 +98,10 @@ extension CodexAsk {
         default:
             return nil
         }
-        let heading = note.map {
-            Hunk(oldStart: 0, oldCount: 0, newStart: 0, newCount: 0, header: VisibleText.of($0), lines: [])
-        }
+        let heading = note.map { Hunk(note: VisibleText.of($0)) }
         return FileEdit(
             id: id,
-            displayName: kind == "add" ? "Write" : kind == "delete" ? "Delete" : "Update",
+            displayName: CodexTools.editTitle(ofChange: kind),
             path: VisibleText.of(path),
             hunks: [heading].compactMap(\.self) + patch.hunks,
             additions: patch.additions,

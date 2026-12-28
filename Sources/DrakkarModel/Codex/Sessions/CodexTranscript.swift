@@ -139,7 +139,7 @@ package enum CodexTranscript {
             let diff = change["diff"]?.stringValue ?? ""
             let id = index == 0 ? id : "\(id)-\(index)"
             let kind = change["kind"]?["type"]?.stringValue
-            let title = kind == "add" ? "Write" : kind == "delete" ? "Delete" : "Update"
+            let title = CodexTools.editTitle(ofChange: kind)
             let patch = kind == "add" ? EditPatch(created: diff) : EditPatch(unified: diff)
             guard state == .succeeded, kind != "delete", !patch.hunks.isEmpty else {
                 return .toolCall(

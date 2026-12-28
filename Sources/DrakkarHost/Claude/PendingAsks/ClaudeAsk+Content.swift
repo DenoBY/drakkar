@@ -124,8 +124,8 @@ extension ClaudeAsk {
 
     private func path(_ key: String) -> String? {
         guard let path = input[key]?.stringValue, !path.isEmpty else { return nil }
-        if path.hasPrefix("/") { return path }
-        return event.cwd?.appending(path: path, directoryHint: .notDirectory).path(percentEncoded: false)
+        guard let cwd = event.cwd else { return path.hasPrefix("/") ? path : nil }
+        return EditScopeCheck.absolute(path, cwd: PathKey.plain(cwd))
     }
 
     private func edit(of path: String, _ patch: EditPatch, createsFile: Bool = false) -> FileEdit {

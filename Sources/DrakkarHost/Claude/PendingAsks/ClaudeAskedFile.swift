@@ -30,7 +30,10 @@ enum ClaudeAskedFile: Sendable, Hashable {
 
     private static func readNow(_ path: String) -> ClaudeAskedFile {
         var info = stat()
-        guard stat(path, &info) == 0 else { return errno == ENOENT ? .missing : .unread }
+        guard stat(path, &info) == 0 else {
+            // A link to a file that is not there: what is written goes to another place than the path says.
+            return errno == ENOENT && lstat(path, &info) != 0 ? .missing : .unread
+        }
         // Looked at before it is opened too: opening alone does something to some devices.
         guard info.st_mode & S_IFMT == S_IFREG else { return .unread }
         let number = open(path, O_RDONLY | O_NONBLOCK | O_NOCTTY | O_CLOEXEC)

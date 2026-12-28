@@ -13,7 +13,7 @@ struct CodexLiveSource: Sendable {
     static let startLimit = Duration.seconds(60)
     private static let pollInterval = Duration.milliseconds(50)
     private static let askingInterval = Duration.milliseconds(500)
-    private static let reconnectDelays: [Duration] = [.milliseconds(100), .milliseconds(500), .seconds(2), .seconds(5)]
+    static let reconnectDelays: [Duration] = [.milliseconds(100), .milliseconds(500), .seconds(2), .seconds(5)]
 
     let sockets: CodexSockets
     let pane: String

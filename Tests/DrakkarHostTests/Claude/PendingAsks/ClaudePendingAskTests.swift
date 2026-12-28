@@ -370,6 +370,11 @@ struct ClaudePendingAskTests {
             input.merging(["cell_id": "cell-1", "edit_mode": "delete"]) { $1 }
         )
         #expect(lines(deleted) == ["0:0 removed x"])
+        let retyped = try await shownEdit(
+            "NotebookEdit",
+            input.merging(["new_source": "a\nb", "cell_type": "markdown"]) { $1 }
+        )
+        #expect(retyped.hunks.map(\.header) == ["Replace markdown cell c1"] && lines(retyped).isEmpty)
         let inserted = try await shownEdit(
             "NotebookEdit",
             input.merging(["cell_type": "code", "edit_mode": "insert"]) { $1 }
@@ -402,6 +407,16 @@ struct ClaudePendingAskTests {
         #expect(lines(edit) == ["0:0 removed a", "0:0 added b"])
         #expect(edit.hunks.map(\.header) == ["Every match in the file"])
         let written = try await shownEdit("Write", ["file_path": .string(path), "content": "b"])
+        #expect(written.hunks.map(\.header) == ["In place of the whole file"] && !written.createsFile)
+        let emptied = try await shownEdit("Write", ["file_path": .string(path), "content": ""])
+        #expect(emptied.hunks.map(\.header) == ["In place of the whole file"] && !emptied.createsFile)
+    }
+
+    @Test func aLinkToNoFileIsNoNewFile() async throws {
+        let temp = try TempFolder()
+        let link = temp.url.appending(path: "link").path(percentEncoded: false)
+        try FileManager.default.createSymbolicLink(atPath: link, withDestinationPath: "/nowhere/file")
+        let written = try await shownEdit("Write", ["file_path": .string(link), "content": "b"])
         #expect(written.hunks.map(\.header) == ["In place of the whole file"] && !written.createsFile)
     }
 

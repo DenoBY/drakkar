@@ -85,6 +85,32 @@ struct CodexTabReach: Sendable {
         try await CodexTabLink.open(to: sockets.path(forPane: pane), by: dialer)
     }
 
+    /// Talks to the tab's server, over a new connection after each one lost.
+    ///
+    /// - Returns: False once it gave up.
+    @discardableResult
+    func retry(
+        toPane pane: String,
+        orSay failure: String,
+        while isNeeded: () -> Bool = { true },
+        talk: (CodexTabLink) async throws(CodexQuestionError) -> Void
+    ) async -> Bool {
+        for delay in [.zero] + CodexLiveSource.reconnectDelays {
+            if delay > .zero { try? await Task.sleep(for: delay) }
+            guard !Task.isCancelled, isNeeded() else { return true }
+            do throws(CodexQuestionError) {
+                let link = try await link(toPane: pane)
+                defer { link.close() }
+                try await talk(link)
+                return true
+            } catch {
+                guard !Task.isCancelled else { return true }
+                log?.notice(failure, detail: ErrorText.of(error))
+            }
+        }
+        return false
+    }
+
     func courier(to seat: AgentSeat) -> CodexCourier? {
         seat.session.map {
             CodexCourier(processes: processes, sockets: sockets, pane: seat.pane, session: $0, log: log)

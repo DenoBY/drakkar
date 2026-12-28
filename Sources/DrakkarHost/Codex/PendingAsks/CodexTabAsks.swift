@@ -41,8 +41,6 @@ final class CodexTabAsks: Sendable {
         }
     }
 
-    private static let reconnectDelays: [Duration] = [.milliseconds(100), .milliseconds(500), .seconds(2), .seconds(5)]
-
     private let pane: String
     private let reach: CodexTabReach
     private let telling: AsyncStream<PendingAskNews>.Continuation
@@ -165,20 +163,17 @@ final class CodexTabAsks: Sendable {
     }
 
     private func follow(_ thread: String, of seat: AgentSeat) async {
-        for delay in [.zero] + Self.reconnectDelays {
-            if delay > .zero { try? await Task.sleep(for: delay) }
-            guard !Task.isCancelled, state.withLock({ $0.waits[thread] != nil }) else { return }
-            do throws(CodexQuestionError) {
-                let link = try await reach.link(toPane: pane)
-                return try await CodexWaitingThread(thread, of: seat, over: link, telling: telling) { [window] in
+        await reach.retry(
+            toPane: pane,
+            orSay: "What a Codex tab asks is not heard",
+            while: { state.withLock { $0.waits[thread] != nil } },
+            talk: { link throws(CodexQuestionError) in
+                try await CodexWaitingThread(thread, of: seat, over: link, telling: telling) { [window] in
                     // Codex closes the question of the session itself.
                     if let session = seat.session, session != thread { window.answeredElsewhere(in: session) }
                 }.follow()
-            } catch {
-                guard !Task.isCancelled else { return }
-                reach.log?.notice("What a Codex tab asks is not heard", detail: ErrorText.of(error))
             }
-        }
+        )
     }
 
     private func leaveThreads(_ state: inout State) {

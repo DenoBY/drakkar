@@ -26,8 +26,6 @@ final class CodexWindowRenewal: Sendable {
         var changes: AsyncStream<Void>.Continuation?
     }
 
-    private static let reconnectDelays: [Duration] = [.milliseconds(100), .milliseconds(500), .seconds(2), .seconds(5)]
-
     private let pane: String
     private let reach: CodexTabReach
     private let clock = ContinuousClock()
@@ -159,18 +157,12 @@ final class CodexWindowRenewal: Sendable {
     }
 
     private func follow() async {
-        for delay in [.zero] + Self.reconnectDelays {
-            if delay > .zero { try? await Task.sleep(for: delay) }
-            guard !Task.isCancelled else { return }
-            do throws(CodexQuestionError) {
-                let link = try await reach.link(toPane: pane)
-                defer { link.close() }
-                return try await renew(over: link)
-            } catch {
-                guard !Task.isCancelled else { return }
-                reach.log?.notice("Whether a Codex window may open again is not known", detail: ErrorText.of(error))
-            }
-        }
+        let isDone = await reach.retry(
+            toPane: pane,
+            orSay: "Whether a Codex window may open again is not known",
+            talk: { link throws(CodexQuestionError) in try await renew(over: link) }
+        )
+        guard !isDone else { return }
         state.withLock { if !Task.isCancelled { forget(&$0) } }
     }
 
