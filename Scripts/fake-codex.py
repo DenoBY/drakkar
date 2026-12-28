@@ -15,6 +15,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import termios
 import threading
 import time
 import uuid
@@ -351,7 +352,10 @@ class Server:
                     for warning in self.role_warnings:
                         client.send({"method": "configWarning", "params": {"summary": warning, "details": None}})
                 elif message["method"] == "fake/open":
-                    client.session.announce()
+                    if client.session.client is client:
+                        client.session.announce()
+                    else:
+                        client.session.show_in(client)
                 elif message["method"] == "thread/resume":
                     self.replay(client, result["thread"]["id"])
         except Refused as error:
@@ -486,7 +490,7 @@ class Server:
         raise Refused(-32601, "Method not found: %s" % method)
 
     def open(self, client, params):
-        return Session(self, client, params)
+        return self.sessions.get(params.get("resume")) or Session(self, client, params)
 
     def limits(self):
         """What is used of the five hours and of the week, and when each starts over."""
@@ -657,7 +661,7 @@ class Server:
         with self.lock:
             request = self.resolve(message.get("id"))
             if request:
-                request["session"].take_result(message["id"], message.get("result") or {})
+                request["session"].answered_elsewhere(message["id"], message.get("result") or {})
             for window in self.clients:
                 if window.session:
                     window.send({"method": "fake/print",
@@ -733,7 +737,18 @@ def kill_group(process):
         pass
 
 
+PLAN_QUESTION = "Implement this plan?"
 Outcome = collections.namedtuple("Outcome", "refusal context is_allowed")
+
+
+class Shown:
+    """A question the window shows, the one about a plan without a request; the oldest takes what is typed."""
+
+    def __init__(self, text, request, is_childs, is_open):
+        self.text = text
+        self.request = request
+        self.is_childs = is_childs
+        self.is_open = is_open
 
 
 class Session:
@@ -750,6 +765,8 @@ class Session:
         self.child = None
         self.mode = "default"
         self.unfinished = []
+        self.questions = []
+        self.is_child_heard = True
         self.steers_into = None
         self.context_tokens = 0
         self.source = "startup"
@@ -769,6 +786,45 @@ class Session:
             self.server.broadcast("thread/started", {"thread": self.thread})
 
 
+    def show_in(self, client):
+        """The window was opened again: it asks only what the conversation itself does, and hears no older subagent."""
+        with self.changed:
+            self.client = client
+            self.questions = [asked for asked in self.questions if asked.is_open and not asked.is_childs]
+            self.is_child_heard = self.child is None
+            for asked in self.questions:
+                self.print(asked.text + " (y)\n")
+
+    def show_question(self, text, request=None, is_childs=False):
+        with self.server.lock, self.changed:
+            # A client may have been faster than the window.
+            is_open = request is None or request in self.server.requests
+            if is_open or is_childs:
+                self.questions.append(Shown(text, request, is_childs, is_open))
+        self.print(text + (" (y)\n" if request is not None else "\n"))
+
+    def answered_elsewhere(self, request, result):
+        self.close(request)
+        self.take_result(request, result)
+
+    def takes_line(self, text):
+        """Whether the question the window shows took the line, not the conversation."""
+        with self.changed:
+            asked = self.questions[0] if self.questions else None
+            if asked is None or text == "/exit" or asked.is_open and asked.request is not None:
+                return False
+            if asked.is_open and not (ESC in text or text in ("", "1", "3")):
+                return True
+            self.questions.pop(0)
+        if not asked.is_open:
+            self.print("Closed an old question: %s\n" % asked.text)
+        elif text in ("", "1"):
+            self.mode = "default"
+            self.enqueue("Implement the plan.")
+        else:
+            self.print("Stays in Plan mode.\n")
+        return True
+
     def type(self, text):
         if text == "crash":
             self.server.end(1)
@@ -782,14 +838,17 @@ class Session:
             self.changed.notify()
 
     def next_line(self):
-        with self.changed:
-            while not self.queued and not self.typed:
-                self.changed.wait()
-            if self.typed:
-                return self.typed.popleft()
-            text = self.queued.popleft()
-        self.print(text + "\n")
-        return text
+        while True:
+            with self.changed:
+                while not self.queued and not self.typed:
+                    self.changed.wait()
+                typed = self.typed.popleft() if self.typed else None
+                text = self.queued.popleft() if typed is None else None
+            if typed is None:
+                self.print(text + "\n")
+                return text
+            if isinstance(typed, tuple) or not self.takes_line(typed):
+                return typed
 
     def steer(self, turn, text):
         with self.changed:
@@ -805,12 +864,15 @@ class Session:
             self.changed.notify()
 
     def next_typed(self):
-        with self.changed:
-            while not self.typed:
-                self.changed.wait()
-            text = self.typed.popleft()
-        if isinstance(text, tuple):
-            return text
+        while True:
+            with self.changed:
+                while not self.typed:
+                    self.changed.wait()
+                text = self.typed.popleft()
+            if isinstance(text, tuple):
+                return text
+            if not self.takes_line(text):
+                break
         if ESC in text:
             raise Interrupted
         if text == "/exit":
@@ -830,21 +892,35 @@ class Session:
                 return text[1]
 
     def results(self, requests, accepted):
-        """What each request got: a client's answer, or `accepted` for a `y` in the window to the first open one."""
+        """What each request got: a client's answer, or `accepted` for a `y` in the window to the first open one.
+
+        A `cancel` ends the turn, and the other requests with it, as Esc in the window does."""
         results = {}
         try:
             while len(results) < len(requests):
                 text = self.next_typed()
                 if text == "y":
-                    first = next(request for request in requests if request not in results)
-                    if self.server.resolve(first):
+                    with self.changed:
+                        first = self.questions.pop(0).request if self.questions else None
+                    if first in requests and self.server.resolve(first):
                         results[first] = accepted
                 elif text[:1] == ("result",) and text[1] in requests:
+                    if text[2].get("decision") == "cancel":
+                        raise Interrupted
                     results[text[1]] = text[2]
         finally:
             for request in requests:
-                self.server.resolve(request)
+                if self.server.resolve(request):
+                    self.close(request)
         return [results[request] for request in requests]
+
+    def close(self, request):
+        """Codex leaves in its window a subagent's question that was not answered there."""
+        with self.changed:
+            for asked in self.questions:
+                if asked.request == request:
+                    asked.is_open = False
+            self.questions = [asked for asked in self.questions if asked.is_open or asked.is_childs]
 
     def print(self, text):
         self.client.send({"method": "fake/print", "params": {"text": text}})
@@ -985,6 +1061,9 @@ class Session:
 
     def start_turn(self, text, word, rest):
         self.turn = str(uuid.uuid4())
+        with self.changed:
+            for asked in self.questions:
+                asked.is_open = asked.is_open and asked.request is not None
         if self.source:
             source, self.source = self.source, None
             context = self.hook("SessionStart", (source,), source=source).context
@@ -1036,11 +1115,20 @@ class Session:
             self.aside(rest)
         elif word == "plan" and rest:
             self.mode = "plan"
-            self.print("Plan: %s\nImplement this plan?\n" % rest)
+            self.print("Plan: %s\n" % rest)
             self.note("plan", text=rest)
             self.finish("Looked around.")
+            with self.changed:
+                self.questions = [asked for asked in self.questions if asked.request is not None]
+            self.show_question(PLAN_QUESTION)
         elif word == "child" and rest:
-            self.finish(self.subagent(rest))
+            command, _, then = rest.partition(" then ")
+            text = self.subagent(command)
+            if then == "work":
+                self.print(text + "\nWorking.\n")
+                message = self.wait_for("done")
+                text = "Done." if message is None else "Heard: " + message
+            self.finish(text)
         else:
             self.finish("Fake codex: " + text)
 
@@ -1098,8 +1186,6 @@ class Session:
 
     def interrupt(self):
         self.hook("Interrupt")
-        if self.child:
-            self.end_child()
         if self.thread["turns"]:
             self.end_turn("interrupted")
         self.server.set_status(self.thread, "idle")
@@ -1126,8 +1212,9 @@ class Session:
         if asked:
             self.server.set_status(thread, "active", ["waitingOnApproval"])
             requests = [self.ask(command, thread, use) for command, use in asked]
-            for command, _ in asked:
-                self.print("Allow %s? (y)\n" % command)
+            if child is None or self.is_child_heard:
+                for (command, _), request in zip(asked, requests):
+                    self.show_question("Allow %s?" % command, request, child is not None)
             results = self.results(requests, {"decision": "accept"})
             self.server.set_status(thread, "active")
             for (command, _), result in zip(asked, results):
@@ -1165,8 +1252,7 @@ class Session:
         self.server.set_status(self.thread, "active", ["waitingOnUserInput"])
         request = self.server.request(self, self.thread, "item/tool/requestUserInput", {
             "itemId": use, "questions": questions, "isBlocking": True, "autoResolutionMs": None})
-        for question in questions:
-            self.print("Question: %s (y)\n" % question["question"])
+        self.show_question("Question: " + " / ".join(question["question"] for question in questions), request)
         first = {question["id"]: {"answers": [question["options"][0]["label"]]} for question in questions}
         result = self.results([request], {"answers": first})[0]
         self.server.set_status(self.thread, "active")
@@ -1226,7 +1312,7 @@ class Session:
         self.server.set_status(self.thread, "active", ["waitingOnApproval"])
         request = self.server.request(self, self.thread, "item/fileChange/requestApproval", {
             "itemId": item["id"], "startedAtMs": now, "reason": None, "grantRoot": None})
-        self.print("Allow edits of %s? (y)\n" % ", ".join(paths))
+        self.show_question("Allow edits of %s?" % ", ".join(paths), request)
         try:
             result = self.results([request], {"decision": "accept"})[0]
         finally:
@@ -1235,13 +1321,23 @@ class Session:
         return result.get("decision") == "accept"
 
     def subagent(self, command):
+        self.is_child_heard = True
         self.child = child = self.server.new_thread(self.cwd, parentThreadId=self.thread["id"],
                                                     sessionId=self.thread["id"], threadSource="subagent")
         self.server.set_status(child, "idle")
         self.server.set_status(child, "active")
         self.hook("SubagentStart", ("worker",), child)
+        if command.startswith("once "):
+            _, gate, command = command.split(" ", 2)
+            while not os.path.exists(os.path.join(self.cwd, gate)):
+                time.sleep(0.05)
         commands = [part.strip() for part in command.split(" & ")]
-        text = self.commands(commands, child) or "Child ran %s." % ", ".join(commands)
+        try:
+            text = self.commands(commands, child) or "Child ran %s." % ", ".join(commands)
+        except Interrupted:
+            # Codex runs no hook for it, and the turn of the parent goes on.
+            self.end_child()
+            return "Child interrupted."
         self.hook("SubagentStop", ("worker",), child, transcript_path=self.transcript(self.thread),
                   agent_transcript_path=self.transcript(child), stop_hook_active=False, last_assistant_message=text)
         self.end_child()
@@ -1356,6 +1452,16 @@ def show(text):
     sys.stdout.buffer.flush()
 
 
+def take_terminal():
+    """Codex sets the terminal up for itself, whatever the tab left it in; this window reads lines."""
+    if not sys.stdin.isatty():
+        return
+    modes = termios.tcgetattr(sys.stdin)
+    modes[0] |= termios.ICRNL
+    modes[3] |= termios.ICANON | termios.ECHO | termios.ISIG | termios.IEXTEN
+    termios.tcsetattr(sys.stdin, termios.TCSANOW, modes)
+
+
 def run_window(options, words):
     cwd = os.path.realpath(options.get("-C") or options.get("--cd") or os.getcwd())
     opening = {"cwd": cwd}
@@ -1364,6 +1470,7 @@ def run_window(options, words):
             fail("%s needs a session id" % words[0])
         opening[words[0]] = words[1]
         words = words[2:]
+    take_terminal()
     remote = Remote(options["--remote"], "codex-tui")
     state = {"is_connected": True, "is_leaving": False}
 

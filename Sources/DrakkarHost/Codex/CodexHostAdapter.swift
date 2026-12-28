@@ -172,11 +172,14 @@ package struct CodexHostAdapter: HostAgentAdapter {
             session: session,
             log: log
         )
-        guard !recipient.isFromUser else { return { await courier.hand($0) } }
-        return { [told] text in
-            told.handing(text, toSession: session)
+        let window = asks.window(ofPane: recipient.seat.pane)
+        let (told, isFromUser) = (told, recipient.isFromUser)
+        return { text in
+            window?.hands(text)
+            if !isFromUser { told.handing(text, toSession: session) }
             if await courier.hand(text) { return true }
-            _ = told.takesHanded(text, ofSession: session)
+            window?.handedNothing(text)
+            if !isFromUser { _ = told.takesHanded(text, ofSession: session) }
             return false
         }
     }

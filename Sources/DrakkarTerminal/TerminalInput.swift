@@ -1,4 +1,5 @@
 import AppKit
+import DrakkarModel
 import GhosttyKit
 
 /// Conversions between AppKit input and libghostty's C input types, after Ghostty's
@@ -76,6 +77,16 @@ enum TerminalInput {
 
     static func entersText(_ text: String?, flags: NSEvent.ModifierFlags) -> Bool {
         keyEventText(text) != nil && flags.isDisjoint(with: [.command, .control])
+    }
+
+    static func answerKey(_ event: NSEvent, text: String?) -> TerminalKey? {
+        let escapeKey: UInt16 = 0x35
+        let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        if isPlainReturn(keyCode: event.keyCode, flags: flags) { return .enter }
+        if event.keyCode == escapeKey, flags.isEmpty { return .escape }
+        if flags == .control, event.charactersIgnoringModifiers == "c" { return .controlC }
+        guard entersText(text, flags: flags), let text, text.count == 1, let digit = Int(text) else { return nil }
+        return .digit(digit)
     }
 
     /// Whether a lone C0 control character arrived while an input method is composing:

@@ -262,6 +262,8 @@ struct ClaudePendingAskTests {
         let ask = try #require(await ClaudePendingAsks().read(request, receivedAt: Self.came)).ask
         #expect(ask.seat == AgentSeat(pane: "pane-1", session: session))
         #expect(ask.subagentID == "a1" && ask.receivedAt == Self.came && ask.agent == .claude && !ask.isCut)
+        #expect(ask.isHiddenInTerminal)
+        #expect(await pending("Bash", bash)?.isHiddenInTerminal == false)
         #expect(ask.offers == [.allow, .deny])
         #expect(
             ask.content
@@ -368,6 +370,11 @@ struct ClaudePendingAskTests {
             input.merging(["cell_id": "cell-1", "edit_mode": "delete"]) { $1 }
         )
         #expect(lines(deleted) == ["0:0 removed x"])
+        let retyped = try await shownEdit(
+            "NotebookEdit",
+            input.merging(["new_source": "a\nb", "cell_type": "markdown"]) { $1 }
+        )
+        #expect(retyped.hunks.map(\.header) == ["Replace markdown cell c1"] && lines(retyped).isEmpty)
         let inserted = try await shownEdit(
             "NotebookEdit",
             input.merging(["cell_type": "code", "edit_mode": "insert"]) { $1 }
@@ -401,6 +408,16 @@ struct ClaudePendingAskTests {
         #expect(edit.hunks.map(\.header) == ["Every match in the file"])
         let written = try await shownEdit("Write", ["file_path": .string(path), "content": "b"])
         #expect(written.hunks.map(\.header) == ["In place of the whole file"] && !written.createsFile)
+        let emptied = try await shownEdit("Write", ["file_path": .string(path), "content": ""])
+        #expect(emptied.hunks.map(\.header) == ["In place of the whole file"] && !emptied.createsFile)
+    }
+
+    @Test func aLinkToNoFileIsNoNewFile() async throws {
+        let temp = try TempFolder()
+        let link = temp.url.appending(path: "link").path(percentEncoded: false)
+        try FileManager.default.createSymbolicLink(atPath: link, withDestinationPath: "/nowhere/file")
+        let written = try await shownEdit("Write", ["file_path": .string(link), "content": "b"])
+        #expect(written.hunks.map(\.header) == ["In place of the whole file"] && !written.createsFile)
     }
 
     // MARK: - Answers
@@ -409,9 +426,10 @@ struct ClaudePendingAskTests {
         _ answer: PendingAskAnswer,
         to tool: String = "Bash",
         _ input: [String: JSONValue] = bash,
+        of subagent: String? = nil,
         suggestions: JSONValue? = nil
     ) async throws -> JSONValue? {
-        let request = askRequest(tool, input, suggestions: suggestions)
+        let request = askRequest(tool, input, subagent: subagent, suggestions: suggestions)
         let hook = try #require(await ClaudePendingAsks().read(request, receivedAt: Self.came))
         #expect(hook.ask.takes(answer))
         let output = try JSONDecoder().decode(JSONValue.self, from: Data(hook.output(answer)))
@@ -419,10 +437,14 @@ struct ClaudePendingAskTests {
         return output.value(atPath: "hookSpecificOutput.decision")
     }
 
-    @Test func aPermissionIsGivenOrNot() async throws {
+    @Test func aDenialEndsTheTurnOfTheAgentButOnlyTheCallOfASubagent() async throws {
         #expect(try await decision(.allow) == ["behavior": "allow"])
-        let denied = try await decision(.deny)
-        #expect(denied?["behavior"] == "deny" && denied?["message"]?.stringValue?.isEmpty == false)
+        #expect(try await decision(.allow, of: "sub-1") == ["behavior": "allow"])
+        #expect(try await decision(.deny) == ["behavior": "deny", "interrupt": true])
+        let words =
+            "Permission for this tool use was denied. The tool use was rejected (eg. if it was a file edit, the"
+            + " new_string was NOT written to the file). The user declined it."
+        #expect(try await decision(.deny, of: "sub-1") == ["behavior": "deny", "message": .string(words)])
     }
 
     @Test func aSuggestionGoesBackAsItCame() async throws {

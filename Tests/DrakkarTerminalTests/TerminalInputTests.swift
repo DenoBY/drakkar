@@ -1,4 +1,5 @@
 import AppKit
+import DrakkarModel
 import Testing
 
 @testable import DrakkarTerminal
@@ -34,4 +35,34 @@ func keysThatEnterText() {
     }
     #expect(!TerminalInput.entersText("v", flags: [.command]))
     #expect(!TerminalInput.entersText("c", flags: [.control]))
+}
+
+@Test("Only a key a program takes for an answer is told by its name: no arrow, letter or combination with it")
+func keysThatAnswer() throws {
+    func key(_ code: UInt16, _ characters: String, _ flags: NSEvent.ModifierFlags = []) throws -> TerminalKey? {
+        let event = try #require(
+            NSEvent.keyEvent(
+                with: .keyDown,
+                location: .zero,
+                modifierFlags: flags,
+                timestamp: 0,
+                windowNumber: 0,
+                context: nil,
+                characters: characters,
+                charactersIgnoringModifiers: characters,
+                isARepeat: false,
+                keyCode: code
+            )
+        )
+        return TerminalInput.answerKey(event, text: TerminalInput.characters(of: event))
+    }
+    #expect(try key(0x24, "\r") == .enter)
+    #expect(try key(0x4C, "\r", .numericPad) == .enter)
+    #expect(try key(0x35, "\u{1b}") == .escape)
+    #expect(try key(0x08, "c", .control) == .controlC)
+    #expect(try key(0x14, "3") == .digit(3))
+    #expect(try key(0x24, "\r", .shift) == nil)
+    #expect(try key(0x7D, "\u{F701}", [.function, .numericPad]) == nil)
+    #expect(try key(0x08, "c") == nil)
+    #expect(try key(0x14, "3", .command) == nil)
 }

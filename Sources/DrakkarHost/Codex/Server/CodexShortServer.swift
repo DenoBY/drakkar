@@ -51,6 +51,7 @@ struct CodexQuestion: Sendable {
     }
 
     static let hooks = CodexQuestion(method: "hooks/list", parameters: ["cwds": ["/"]])
+    static let loadedThreads = CodexQuestion(method: "thread/loaded/list", parameters: [:])
 
     static func features(after cursor: String?) -> CodexQuestion {
         CodexQuestion(method: "experimentalFeature/list", parameters: ["cursor": cursor.map(JSONValue.string) ?? .null])

@@ -269,7 +269,7 @@ private struct MarkdownHTMLWriter {
         let text = source as NSString
         var out = ""
         var position = 0
-        for token in SyntaxHighlighter.tokens(in: source, language: language) {
+        for token in SyntaxHighlighter.tokens(inExcerpt: source, language: language) {
             if token.range.lowerBound > position {
                 out += MarkdownHTML.escape(text.substring(with: NSRange(position..<token.range.lowerBound)))
             }

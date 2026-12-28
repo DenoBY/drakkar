@@ -57,7 +57,10 @@ struct CodexPendingAskTests {
                     purpose: "First?",
                     subject: .command(PendingAsk.Text("ls | wc")),
                     suggestions: [
-                        PendingAsk.Suggestion(id: "1", title: "Always allow commands that start with echo one")
+                        PendingAsk.Suggestion(
+                            id: "1",
+                            title: "Always allow commands that start with echo one in all projects"
+                        )
                     ]
                 )
         )
@@ -92,9 +95,9 @@ struct CodexPendingAskTests {
 
     @Test(
         arguments: [
-            (["git", "push it"], "Always allow commands that start with git 'push it'"),
-            (["/bin/zsh", "-lc", "echo hi > a"], "Always allow echo hi > a"),
-            (["/tmp/notsh", "-lc", "a b"], "Always allow commands that start with /tmp/notsh -lc 'a b'"),
+            (["git", "push it"], "Always allow commands that start with git 'push it' in all projects"),
+            (["/bin/zsh", "-lc", "echo hi > a"], "Always allow echo hi > a in all projects"),
+            (["/tmp/sh", "-lc", "a b"], "Always allow commands that start with /tmp/sh -lc 'a b' in all projects"),
         ] as [([JSONValue], String)]
     )
     func aRuleSaysWhatItAllows(_ rule: [JSONValue], title: String) {
@@ -105,7 +108,7 @@ struct CodexPendingAskTests {
     @Test func theAnswerIsADecisionOfCodexItself() throws {
         let asked = try #require(ask(command, commandFields()))
         #expect(asked.result(of: .allow) == ["decision": "accept"])
-        #expect(asked.result(of: .deny) == ["decision": "decline"])
+        #expect(asked.result(of: .deny) == ["decision": "cancel"])
         #expect(
             asked.result(of: .allowSuggested(id: "1"))
                 == ["decision": ["acceptWithExecpolicyAmendment": ["execpolicy_amendment": ["echo", "one"]]]]
@@ -161,7 +164,7 @@ struct CodexPendingAskTests {
         )
         #expect(asked?.offers == [.allow, .deny])
         #expect(
-            asked?.result(of: .allow) == ["decision": "accept"] && asked?.result(of: .deny) == ["decision": "decline"]
+            asked?.result(of: .allow) == ["decision": "accept"] && asked?.result(of: .deny) == ["decision": "cancel"]
         )
     }
 
@@ -286,7 +289,7 @@ struct CodexPendingAskTests {
     // MARK: - A tab that asks
 
     @Test func aTabIsLeftAloneWhileNobodyAnswers() async throws {
-        let tab = try Tab(isAnswerable: false)
+        let tab = try CodexAskingTab(isAnswerable: false)
         tab.server.ask(command, 5, in: session, commandFields())
         tab.waits(session)
         await tab.hears()
@@ -301,7 +304,7 @@ struct CodexPendingAskTests {
     }
 
     @Test func anAnswerIsTakenOnceTheServerSaysSo() async throws {
-        let tab = try Tab()
+        let tab = try CodexAskingTab()
         tab.server.ask(command, 5, in: session, commandFields())
         tab.waits(session)
         let ask = try await tab.ask()
@@ -316,7 +319,7 @@ struct CodexPendingAskTests {
     }
 
     @Test func anAnswerTheServerSaysNothingToIsNotTaken() async throws {
-        let tab = try Tab()
+        let tab = try CodexAskingTab()
         tab.server.goDeaf()
         tab.server.ask(command, 5, in: session, commandFields())
         tab.waits(session)
@@ -328,7 +331,7 @@ struct CodexPendingAskTests {
     }
 
     @Test func anAnswerInTheWindowClosesTheAsk() async throws {
-        let tab = try Tab()
+        let tab = try CodexAskingTab()
         tab.server.ask(command, 5, in: session, commandFields())
         tab.waits(session)
         let ask = try await tab.ask()
@@ -342,17 +345,31 @@ struct CodexPendingAskTests {
     }
 
     @Test func asksOfASubagentAreAnsweredInAnyOrder() async throws {
-        let tab = try Tab()
+        let tab = try CodexAskingTab()
         tab.server.ask(command, 5, in: subagent, commandFields("echo one"))
         tab.server.ask(command, 6, in: subagent, commandFields("echo two"))
         tab.waits(session, subagent: subagent)
         let (first, second) = (try await tab.ask(0), try await tab.ask(1))
         #expect([first, second].allSatisfy { $0.subagentID == subagent && $0.seat.session == session })
-        #expect(await tab.give(.deny, to: second))
+        #expect(![first, second].contains { $0.isHiddenInTerminal })
+        #expect(await tab.give(.allow, to: second))
         #expect(tab.server.openConnections == 1)
-        #expect(await tab.give(.allow, to: first))
-        #expect(tab.server.results == [["decision": "decline"], ["decision": "accept"]])
+        #expect(await tab.give(.deny, to: first))
+        #expect(tab.server.results == [["decision": "accept"], ["decision": "cancel"]])
         #expect(await eventually { tab.server.openConnections == 0 })
+    }
+
+    @Test(arguments: [session, subagent])
+    func aDenialClosesWhatItsThreadAskedBesides(_ thread: String) async throws {
+        let tab = try CodexAskingTab()
+        tab.server.ask(command, 5, in: thread, commandFields("echo one"))
+        tab.server.ask(command, 6, in: thread, commandFields("echo two"))
+        tab.waits(session, subagent: thread == session ? nil : thread)
+        let (first, second) = (try await tab.ask(0), try await tab.ask(1))
+        #expect(await tab.give(.deny, to: first))
+        #expect(await eventually { tab.closed == [second.id] && tab.server.openConnections == 0 })
+        #expect(await !tab.give(.allow, to: second))
+        #expect(tab.server.results == [["decision": "cancel"]])
     }
 
     @Test func aSubagentsRequestIsNotThatOfItsParent() {
@@ -365,14 +382,14 @@ struct CodexPendingAskTests {
     }
 
     @Test func aThreadThatWentOnMeanwhileIsLeft() async throws {
-        let tab = try Tab()
+        let tab = try CodexAskingTab()
         tab.waits(session)
         #expect(await eventually { tab.server.connections == 1 && tab.server.openConnections == 0 })
         #expect(tab.told.appeared.isEmpty)
     }
 
     @Test func aWaitThatBeganBeforeTheLastWasLeftIsHeardToo() async throws {
-        let tab = try Tab()
+        let tab = try CodexAskingTab()
         tab.server.ask(command, 5, in: session, commandFields())
         tab.waits(session)
         _ = try await tab.ask()
@@ -383,7 +400,7 @@ struct CodexPendingAskTests {
     }
 
     @Test func theEditsComeWithTheConversation() async throws {
-        let tab = try Tab()
+        let tab = try CodexAskingTab()
         tab.server.hold(edits: Self.changes, as: "exec-1")
         tab.server.ask(edits, 5, in: session, ["itemId": "exec-1", "turnId": "t1", "startedAtMs": 1])
         tab.waits(session)
@@ -391,7 +408,7 @@ struct CodexPendingAskTests {
     }
 
     @Test func aConversationNotReadyOrLostIsAskedAgain() async throws {
-        let tab = try Tab()
+        let tab = try CodexAskingTab()
         tab.server.refuse("thread/resume", because: "no rollout found for thread id \(session)")
         tab.server.ask(command, 5, in: session, commandFields())
         tab.waits(session)
@@ -414,7 +431,7 @@ struct CodexPendingAskTests {
         ] as [String: JSONValue]
 
     @Test func aQuestionLeftInTheWindowIsAnsweredInItsTurn() async throws {
-        let tab = try Tab(isAnswerable: false)
+        let tab = try CodexAskingTab(isAnswerable: false)
         try tab.hook("PostToolUse", Self.left)
         tab.asks.setAnswerable(true)
         let ask = try await tab.ask()
@@ -434,7 +451,7 @@ struct CodexPendingAskTests {
     }
 
     @Test func onceItsTurnIsOverTheAnswerStartsTheNext() async throws {
-        let tab = try Tab()
+        let tab = try CodexAskingTab()
         try tab.hook("PostToolUse", Self.left)
         let ask = try await tab.ask()
         tab.server.refuse("turn/steer", because: "no active turn to steer")
@@ -457,7 +474,7 @@ struct CodexPendingAskTests {
         Hook(name: "Interrupt", ends: true), Hook(name: "SessionEnd", ends: true), Hook(name: "Stop", ends: false),
     ])
     func theHooksTellThatTheQuestionIsOver(_ hook: Hook) async throws {
-        let tab = try Tab()
+        let tab = try CodexAskingTab()
         try tab.hook("PostToolUse", Self.left)
         let ask = try await tab.ask()
         try tab.hook(hook.name, hook.fields)
@@ -470,8 +487,8 @@ struct CodexPendingAskTests {
 
     // MARK: - Plans
 
-    private func planned() async throws -> (Tab, PendingAsk) {
-        let tab = try Tab()
+    private func planned() async throws -> (CodexAskingTab, PendingAsk) {
+        let tab = try CodexAskingTab()
         tab.server.end(turn: "t1", with: [["type": "plan", "text": "# Do it"]])
         tab.goes(.idle)
         let ask = try await tab.ask()
@@ -511,119 +528,5 @@ struct CodexPendingAskTests {
         #expect(tab.queue.requests.first?.arguments.last == "--message=Shorter")
         try tab.hook("UserPromptSubmit", ["prompt": "Shorter"])
         #expect(try await tab.closedNow == [ask.id])
-    }
-}
-
-private final class Tab: Sendable {
-    let pane = "pane-1"
-    let server = FakeCodexServer()
-    let queue = Queue()
-    let asks: CodexPendingAsks
-    private let source = AsyncStream<AgentLiveNews>.makeStream()
-    private let folder: TempFolder
-    let told: ToldAsks
-    private let passed = Mutex(0)
-    private let sent = Mutex(0)
-    private let reading = Mutex<Task<Void, Never>?>(nil)
-
-    init(isAnswerable: Bool = true) throws {
-        folder = try TempFolder()
-        let sockets = CodexSockets(temporary: folder.url, support: folder.url)
-        try FileManager.default.createDirectory(
-            atPath: folder.url.path + "/codex/tabs",
-            withIntermediateDirectories: true
-        )
-        try Data("/fake/codex".utf8).write(to: URL(filePath: sockets.path(of: .program, ofPane: pane)))
-        asks = CodexPendingAsks(CodexTabReach(sockets: sockets, dialer: server, processes: queue, log: nil))
-        asks.setAnswerable(isAnswerable)
-        let followed = asks.following(source.stream, ofPane: pane)
-        told = ToldAsks(of: asks)
-        reading.withLock {
-            $0 = Task { [weak self] in for await _ in followed { self?.passed.withLock { $0 += 1 } } }
-        }
-        tell(.sessionStarted(reason: .startup, title: nil))
-    }
-
-    deinit { reading.withLock(\.self)?.cancel() }
-
-    var closed: [PendingAsk.ID] { told.closed }
-
-    /// What was closed before now, told by an ask of another tab that comes after it.
-    var closedNow: [PendingAsk.ID] {
-        get async throws {
-            let count = told.appeared.count
-            let other = AsyncStream<AgentLiveNews>.makeStream()
-            let following = asks.following(other.stream, ofPane: "pane-2")
-            defer { withExtendedLifetime(following) {} }
-            try hook("PostToolUse", CodexPendingAskTests.other, pane: "pane-2")
-            _ = try await ask(count)
-            return closed
-        }
-    }
-
-    func ask(_ place: Int = 0) async throws -> PendingAsk { try await told.ask(place).ask }
-
-    func give(_ answer: PendingAskAnswer, to ask: PendingAsk) async -> Bool {
-        await told.appeared.first { $0.ask.id == ask.id }?.delivery.answer(answer) ?? false
-    }
-
-    private func tell(_ kind: AgentEvent.Kind, of subagent: String? = nil) {
-        let event = AgentEvent(
-            agent: .codex,
-            paneID: pane,
-            sessionID: session,
-            subagentID: subagent,
-            receivedAt: Date(),
-            kind: kind
-        )
-        tell(.notice(.event(event)))
-    }
-
-    private func tell(_ told: AgentLiveNews) {
-        sent.withLock { $0 += 1 }
-        source.continuation.yield(told)
-    }
-
-    func waits(_ session: String, subagent: String? = nil) {
-        tell(.needsUser(activity: nil, ask: nil), of: subagent)
-    }
-
-    func goes(_ status: AgentPresence.Status) {
-        tell(.running([AgentPresence(pid: 1, sessionID: session, status: status, statusUpdatedAt: Date())]))
-    }
-
-    func hears() async {
-        #expect(await eventually { self.passed.withLock(\.self) == self.sent.withLock(\.self) })
-    }
-
-    func hook(_ name: String, _ fields: [String: JSONValue], pane: String? = nil) throws {
-        let own: [String: JSONValue] = ["hook_event_name": .string(name), "session_id": .string(session)]
-        let body = try JSONEncoder().encode(own.merging(fields) { $1 })
-        var event = try CodexHookEvent(json: body, agentID: pane ?? self.pane)
-        event.receivedAt = Date()
-        asks.note(event)
-    }
-}
-
-extension CodexPendingAskTests {
-    fileprivate static let other =
-        [
-            "turn_id": "t1", "tool_name": "request_user_input_async", "tool_use_id": "call_9",
-            "tool_input": ["questions": [["title": "Still there?"]]],
-        ] as [String: JSONValue]
-}
-
-private final class Queue: ProcessRunner {
-    private let ran = Mutex<[ProcessRequest]>([])
-
-    var requests: [ProcessRequest] { ran.withLock(\.self) }
-
-    func run(_ request: ProcessRequest) async throws -> ProcessResult {
-        ran.withLock { $0.append(request) }
-        return ProcessResult(status: 0)
-    }
-
-    func stream(_ request: ProcessRequest) -> AsyncThrowingStream<ProcessEvent, any Error> {
-        AsyncThrowingStream { $0.finish() }
     }
 }

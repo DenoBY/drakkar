@@ -1,4 +1,5 @@
 import DrakkarModel
+import DrakkarProtocol
 import DrakkarTestSupport
 import Foundation
 import Testing
@@ -14,11 +15,12 @@ struct CodexTabAsksTests {
         var title: String
         var answer: PendingAskAnswer
         var printed: String
+        var leavesOldQuestion = false
     }
 
     private static let cases = [
         Case(line: "run git push", title: "Codex wants to run a command", answer: .allow, printed: "Ran git push."),
-        Case(line: "run ls", title: "Codex wants to run a command", answer: .deny, printed: "Command declined: ls"),
+        Case(line: "run ls", title: "Codex wants to run a command", answer: .deny, printed: "Interrupted."),
         Case(
             line: "run make it",
             title: "Codex wants to run a command",
@@ -48,9 +50,16 @@ struct CodexTabAsksTests {
             line: "plan Do it",
             title: "Codex has a plan",
             answer: .startPlan(mode: nil),
-            printed: "Fake codex: Implement the plan."
+            printed: "Fake codex: Implement the plan.",
+            leavesOldQuestion: true
         ),
-        Case(line: "plan Do more", title: "Codex has a plan", answer: .changePlan("Less"), printed: "Fake codex: Less"),
+        Case(
+            line: "plan Do more",
+            title: "Codex has a plan",
+            answer: .changePlan("Less"),
+            printed: "Fake codex: Less",
+            leavesOldQuestion: true
+        ),
     ]
 
     @Test func everythingATabAsksIsAnsweredAwayFromItsWindow() async throws {
@@ -60,12 +69,15 @@ struct CodexTabAsksTests {
         let asks = ToldAsks(of: source)
         let run = try await tab.start()
         let session = try #require(await run.session)
+        var openings = 1
         for (place, one) in Self.cases.enumerated() {
             run.type(one.line)
             let ask = try await asks.ask(place)
             #expect(ask.ask.title == one.title && ask.ask.seat == AgentSeat(pane: tab.pane, session: session))
             #expect(await ask.delivery.answer(one.answer), "\(one.line)")
             #expect(await run.prints(one.printed))
+            if one.leavesOldQuestion { openings += 1 }
+            #expect(await run.opens(openings))
         }
 
         run.type("child ls & pwd")
@@ -77,7 +89,78 @@ struct CodexTabAsksTests {
         #expect(await run.prints("Child ran ls, pwd."))
         #expect(await eventually { asks.closed.contains(first.ask.id) })
         #expect(await !first.delivery.answer(.allow))
+        #expect(await run.opens(openings + 1))
+
+        run.type("child ls & pwd")
+        let denied = try await asks.ask(Self.cases.count + 2)
+        let besides = try await asks.ask(Self.cases.count + 3)
+        #expect(await denied.delivery.answer(.deny))
+        #expect(await run.prints("Child interrupted."))
+        #expect(await eventually { asks.closed.contains(besides.ask.id) })
+        let ended = AgentEvent.Kind.subagentEnded(work: nil, maybeInCopy: false)
+        #expect(
+            await eventually {
+                run.news.contains { $0.event?.kind == ended && $0.event?.subagentID == denied.ask.subagentID }
+            }
+        )
+        #expect(await run.opens(openings + 2))
+        #expect(!run.output.contains("Closed an old question"))
+        run.type("/exit")
+        #expect(await run.ends() == 0)
+        #expect(await run.leavesNothing())
+    }
+
+    @Test func theNewWindowGoesOnWithTheTurn() async throws {
+        let tab = try await CodexTabStand()
+        let source = try #require(tab.asks)
+        source.setAnswerable(true)
+        let asks = ToldAsks(of: source)
+        let run = try await tab.start()
+        let session = try #require(await run.session)
+        let window = try #require(await run.windowProcess)
+        run.type("child ls then work")
+        #expect(await (try await asks.ask()).delivery.answer(.allow))
+        #expect(await run.prints("Working."))
+        #expect(await run.opens(2))
+        #expect(run.output.components(separatedBy: session).count == 3)
+        #expect(await eventually { await run.windowProcess.map { $0 != window } ?? false })
+        run.type("done")
+        #expect(await run.prints("Done."))
+        #expect(!run.output.contains("Interrupted."))
+        #expect(tab.hooks.all.count { $0.contains(#""SessionStart""#) } == 1)
+        #expect(!tab.hooks.all.contains { $0.contains(#""SessionEnd""#) || $0.contains(#""Interrupt""#) })
+        #expect(run.news.compactMap { $0.event?.sessionStart }.count == 1)
+        run.type("/exit")
+        #expect(await run.ends() == 0)
+        #expect(await run.leavesNothing())
+    }
+
+    @Test func aTextInTheWindowKeepsItsOldQuestion() async throws {
+        let tab = try await CodexTabStand()
+        let source = try #require(tab.asks)
+        source.setAnswerable(true)
+        let asks = ToldAsks(of: source)
+        let run = try await tab.start()
+        _ = try #require(await run.session)
+        run.type("child ls")
+        let ask = try await asks.ask()
+        source.take(AgentViewParams(agentID: tab.pane, hasUnsentText: true))
+        #expect(await ask.delivery.answer(.allow))
+        #expect(await run.prints("Child ran ls."))
+        #expect(await !eventually(looks: 200) { run.openings > 1 })
+        run.type("the line the old question takes")
+        #expect(await run.prints("Closed an old question: Allow ls?"))
+        run.type("Hello")
+        #expect(await run.prints("Fake codex: Hello"))
+        // It was typed before the answer, so nothing tells whether the question is still there.
+        #expect(await run.opens(2))
         run.type("/exit")
         _ = await run.ends()
+    }
+}
+
+extension AgentEvent {
+    fileprivate var sessionStart: String? {
+        if case .sessionStarted = kind { sessionID } else { nil }
     }
 }

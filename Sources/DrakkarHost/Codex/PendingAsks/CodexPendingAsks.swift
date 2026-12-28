@@ -1,6 +1,13 @@
+import DrakkarLocalFiles
 import DrakkarModel
 import DrakkarProtocol
 import Synchronization
+
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
 /// Which tab waits it hears from the live sources and the hooks: it asks no server anything while nobody answers.
 final class CodexPendingAsks: PendingAskSource {
@@ -54,6 +61,15 @@ final class CodexPendingAsks: PendingAskSource {
         state.withLock { $0.tabs[pane] }?.note(event)
     }
 
+    func take(_ view: AgentViewParams) {
+        guard view.hasUnsentText else { return }
+        window(ofPane: view.agentID)?.typed()
+    }
+
+    func window(ofPane pane: String) -> CodexWindowRenewal? {
+        state.withLock { $0.tabs[pane]?.window }
+    }
+
     func forget(session: String) {
         for tab in state.withLock({ Array($0.tabs.values) }) { tab.forget(session: session) }
     }
@@ -69,9 +85,56 @@ struct CodexTabReach: Sendable {
         try await CodexTabLink.open(to: sockets.path(forPane: pane), by: dialer)
     }
 
+    /// Talks to the tab's server, over a new connection after each one lost.
+    ///
+    /// - Returns: False once it gave up.
+    @discardableResult
+    func retry(
+        toPane pane: String,
+        orSay failure: String,
+        while isNeeded: () -> Bool = { true },
+        talk: (CodexTabLink) async throws(CodexQuestionError) -> Void
+    ) async -> Bool {
+        for delay in [.zero] + CodexLiveSource.reconnectDelays {
+            if delay > .zero { try? await Task.sleep(for: delay) }
+            guard !Task.isCancelled, isNeeded() else { return true }
+            do throws(CodexQuestionError) {
+                let link = try await link(toPane: pane)
+                defer { link.close() }
+                try await talk(link)
+                return true
+            } catch {
+                guard !Task.isCancelled else { return true }
+                log?.notice(failure, detail: ErrorText.of(error))
+            }
+        }
+        return false
+    }
+
     func courier(to seat: AgentSeat) -> CodexCourier? {
         seat.session.map {
             CodexCourier(processes: processes, sockets: sockets, pane: seat.pane, session: $0, log: log)
         }
+    }
+
+    func isThere(_ pane: String) -> Bool {
+        FileManager.default.fileExists(atPath: sockets.path(forPane: pane))
+    }
+
+    func askForWindow(ofPane pane: String, on session: String) {
+        do {
+            try AtomicFile.write(Data(session.utf8), to: request(ofPane: pane), mode: 0o600)
+        } catch {
+            log?.error("A Codex tab was not asked for a new window", error: error)
+        }
+    }
+
+    /// False once the tab took the request.
+    func takeBackWindow(ofPane pane: String) -> Bool {
+        (try? FileManager.default.removeItem(at: request(ofPane: pane))) != nil
+    }
+
+    private func request(ofPane pane: String) -> URL {
+        URL(filePath: sockets.path(of: .reopen, ofPane: pane), directoryHint: .notDirectory)
     }
 }

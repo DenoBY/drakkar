@@ -3,7 +3,9 @@ import DrakkarModel
 /// The plan a conversation's last turn ended with: Codex makes an item of a plan in its Plan mode alone, and asks no
 /// client whether to start on it.
 struct CodexPlan: Sendable, Hashable {
-    private static let start = "Implement the plan."
+    static let start = "Implement the plan."
+    /// What chooses or closes in the window's `Implement this plan?`: it has three answers, and tells no client which.
+    static let menuKeys: [TerminalKey] = [.enter, .escape, .controlC] + (1...3).map(TerminalKey.digit)
 
     let turn: String
     let text: String

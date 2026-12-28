@@ -271,7 +271,12 @@ extension HostEngine: IdleEndsEngine {
 
     /// After the hooks queued before it: the prompt that sent the text comes first.
     nonisolated func queueView(_ view: AgentViewParams, from origin: String) {
-        _ = hooks.order.enqueue { await self.isolated { $0.idleEnds.take(view, from: origin, on: $0) } }
+        _ = hooks.order.enqueue {
+            await self.isolated {
+                $0.idleEnds.take(view, from: origin, on: $0)
+                $0.pendingAsks.take(view)
+            }
+        }
     }
 
     nonisolated func queueTerminal(_ launch: TerminalLaunch, ofAgent agentID: String) {

@@ -88,6 +88,10 @@ final class EnginePendingAsks {
         for (id, ask) in kept where ask.answering == nil { close(id, as: .agentGone, on: engine) }
     }
 
+    func take(_ view: AgentViewParams) {
+        for source in sources.own { source.take(view) }
+    }
+
     func take(_ event: AgentEvent, of agentID: String, on engine: isolated some PendingAsksEngine) {
         guard event.endsSession else { return }
         close(of: agentID, on: engine) { $0.session == event.sessionID }
@@ -143,7 +147,15 @@ final class EnginePendingAsks {
         // Closed meanwhile, such as answered in the terminal: that is why the agent took nothing.
         let outcome = isTaken ? .accepted : over[id] ?? .agentGone
         close(id, as: isTaken ? .alreadyAnswered : .agentGone, on: engine)
+        if isTaken { tellAnswered(ask.ask, on: engine) }
         return outcome
+    }
+
+    private func tellAnswered(_ ask: PendingAsk, on engine: isolated some PendingAsksEngine) {
+        guard let subagent = ask.subagentID,
+            !kept.values.contains(where: { $0.ask.seat == ask.seat && $0.ask.subagentID == subagent })
+        else { return }
+        engine.answered(subagent: subagent, of: ask.seat.pane)
     }
 
     // MARK: - Hooks

@@ -1,6 +1,7 @@
 #if DEBUG
     import DrakkarHost
     import DrakkarModel
+    import DrakkarProtocol
     import Foundation
     import Synchronization
     import Testing
@@ -40,6 +41,7 @@
         package let news: AsyncStream<PendingAskNews>
         private let teller: AsyncStream<PendingAskNews>.Continuation
         private let told = Mutex<[Bool]>([])
+        private let seen = Mutex<[AgentViewParams]>([])
 
         package init() {
             (news, teller) = AsyncStream.makeStream(of: PendingAskNews.self)
@@ -48,6 +50,10 @@
         package var answerable: [Bool] { told.withLock { $0 } }
 
         package func setAnswerable(_ isAnswerable: Bool) { told.withLock { $0.append(isAnswerable) } }
+
+        package var views: [AgentViewParams] { seen.withLock { $0 } }
+
+        package func take(_ view: AgentViewParams) { seen.withLock { $0.append(view) } }
 
         package func tell(_ ask: PendingAsk, to delivery: FakeAskDelivery) {
             teller.yield(.appeared(ask, delivery.delivery))

@@ -86,7 +86,8 @@ struct CodexTabFollower {
     private var model: String?
     private var modelNames: [String: String] = [:]
     private var sessionFile: URL?
-    private var waitingSubagents: Set<String> = []
+    /// The subagents that asked the user, by whether they still wait.
+    private var askedSubagents: [String: Bool] = [:]
     /// The turn failed, and whether at a usage limit is being asked.
     private var isFailing = false
 
@@ -174,7 +175,7 @@ struct CodexTabFollower {
 
     private mutating func show(_ thread: Thread, reason: SessionStartReason, at now: Date) -> [Step] {
         session = thread
-        waitingSubagents = []
+        askedSubagents = [:]
         isFailing = false
         sessionFile = nil
         noteModel(of: thread)
@@ -222,11 +223,16 @@ struct CodexTabFollower {
 
     private mutating func take(_ status: Status, ofSubagent id: String, at now: Date) -> [Step] {
         let kind: AgentEvent.Kind
-        if status == .waiting {
-            waitingSubagents.insert(id)
+        switch status {
+        case .waiting:
+            askedSubagents[id] = true
             kind = .needsUser(activity: nil, ask: told.ask(ofThread: id))
-        } else {
-            guard waitingSubagents.remove(id) != nil else { return [] }
+        case .idle where askedSubagents.removeValue(forKey: id) != nil:
+            // Codex runs no hook for a turn that ended with the user's "No": its agent would wait for it for ever.
+            kind = .subagentEnded(work: nil, maybeInCopy: false)
+        default:
+            guard askedSubagents[id] == true else { return [] }
+            askedSubagents[id] = false
             kind = .working(activity: nil)
         }
         return [event(kind, of: id, at: now)].compactMap(\.self)

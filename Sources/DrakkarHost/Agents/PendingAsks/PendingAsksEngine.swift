@@ -7,9 +7,14 @@ protocol PendingAsksEngine: AreaEngine {
 
     func turnEntry(of agentID: String) -> AgentTurns.Entry?
     func publish(_ body: HostEventBody, key: String)
+    func answered(subagent id: String, of agentID: String)
 }
 
 extension HostEngine: PendingAsksEngine {
+    func answered(subagent id: String, of agentID: String) {
+        turns.take(.subagentAnswered(id), of: agentID, origin: nil, on: self)
+    }
+
     func wholeAsk(_ id: PendingAsk.ID, for origin: String, as peer: Peer) throws(HostError) -> PendingAsk {
         try pendingAsks.whole(id, for: origin, as: peer)
     }

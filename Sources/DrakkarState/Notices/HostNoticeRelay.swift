@@ -75,6 +75,7 @@ package final class HostNoticeRelay {
     }
 
     weak var app: (any HostNoticeRelayApp)?
+    let asks: PendingAsksStore
     /// Gets what the servers posted: their notices as they come and go, and what they posted while this Mac was away.
     package weak var delegate: (any HostNoticeRelayDelegate)?
     /// How long an agent's notice waits for its pane to show the status it tells: past it, it shows anyway.
@@ -98,6 +99,10 @@ package final class HostNoticeRelay {
 
     /// The most host notices whose window notice is remembered: the history keeps fewer.
     static let shownLimit = 512
+
+    init(asks: PendingAsksStore) {
+        self.asks = asks
+    }
 
     /// Follows the notices of this Mac and of each server whose host is known, from where the last run read up to.
     func start() {
@@ -125,6 +130,7 @@ package final class HostNoticeRelay {
         held = [:]
         questionsInSight.values.forEach { $0.cancel() }
         questionsInSight = [:]
+        asks.stop()
     }
 
     /// The servers' caches were read: their feeds may start.
@@ -147,6 +153,7 @@ package final class HostNoticeRelay {
             else { continue }
             wanted[id] = link.client
         }
+        asks.follow(wanted)
         for (id, feed) in feeds where wanted[id] !== feed.client {
             feed.stop()
             feeds[id] = nil

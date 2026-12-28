@@ -26,6 +26,14 @@ package enum CodexTools {
 
     package static func shownTitle(_ name: String) -> String { title(name) ?? MCPToolName.titleOrName(of: name) }
 
+    package static func editTitle(ofChange kind: String?) -> String {
+        switch kind {
+        case "add": "Write"
+        case "delete": "Delete"
+        default: "Update"
+        }
+    }
+
     /// Codex puts the version of its subagents in front of their tools, as in `multi_agent_v1wait_agent`.
     private static let agentsPrefix = "multi_agent_v1"
 

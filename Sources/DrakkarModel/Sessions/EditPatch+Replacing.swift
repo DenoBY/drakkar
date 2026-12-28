@@ -1,3 +1,9 @@
+extension Hunk {
+    package init(note: String) {
+        self.init(oldStart: 0, oldCount: 0, newStart: 0, newCount: 0, header: note, lines: [])
+    }
+}
+
 // Edits before they are made, for the user to approve: nothing is cut, and what a font shows as nothing is seen.
 extension EditPatch {
     package struct Replacement: Sendable, Hashable {
@@ -37,7 +43,7 @@ extension EditPatch {
     }
 
     /// The diff of `replacements` in a file that is not read: their own texts, without line numbers, and `everywhere`
-    /// over one made wherever its text stands.
+    /// over one made wherever its text stands, which says what is done though both texts are the same or empty.
     package init(unplaced replacements: [Replacement], everywhere: String) {
         self.init([])
         for replacement in replacements {
@@ -45,7 +51,10 @@ extension EditPatch {
             let new = TextLines(Array(replacement.new.utf8), isPart: true)
             var part = EditPatch(from: old, to: new, changed: [old.all(to: new)], context: old.count)
             part.dropNumbers()
-            for index in part.hunks.indices where replacement.isEverywhere { part.hunks[index].header = everywhere }
+            if replacement.isEverywhere {
+                if part.hunks.isEmpty { part.hunks = [Hunk(note: everywhere)] }
+                for index in part.hunks.indices { part.hunks[index].header = everywhere }
+            }
             hunks += part.hunks
             additions += part.additions
             deletions += part.deletions

@@ -307,6 +307,7 @@ extension AgentRuns {
             if event.isUserPrompt {
                 pane.wokenByReports = false
                 pane.textSent()
+                tellText(of: pane)
             }
         }
         // As this Mac's host's turn of the agent does, which ends its wait for reports at a prompt.

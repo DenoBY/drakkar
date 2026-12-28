@@ -3,6 +3,8 @@
 package struct AgentViewParams: Codable, Hashable, Sendable {
     package var agentID: String
     /// Whether the user has the pane in front of them at this client: the host forgets it with the client's connection.
+    ///
+    /// Told of an Inbox session alone; `false` of any other pane tells nothing.
     package var isInSight: Bool
     /// Whether the user typed or pasted text into the pane that no prompt sent yet: it outlives the connection.
     package var hasUnsentText: Bool

@@ -53,6 +53,8 @@ struct ClaudeAsk: Sendable {
             agent: .claude,
             seat: seat,
             subagentID: event.subagentID,
+            // Claude Code asks for a background subagent only once its hooks are over.
+            isHiddenInTerminal: event.subagentID != nil,
             receivedAt: receivedAt,
             content: content,
             offers: offers

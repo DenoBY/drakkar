@@ -50,6 +50,10 @@ final class FakeCodexServer: CodexServerDialing {
         }
     }
 
+    func set(_ status: JSONValue, of thread: String) {
+        state.withLock { change(status, of: thread, &$0) }
+    }
+
     func ask(_ method: String, _ id: Int, in thread: String, _ fields: [String: JSONValue]) {
         let request: JSONValue = [
             "id": .number(Double(id)), "method": .string(method),
@@ -57,7 +61,7 @@ final class FakeCodexServer: CodexServerDialing {
         ]
         state.withLock { state in
             state.open[id] = request
-            state.statuses[thread] = Self.waiting
+            change(Self.waiting, of: thread, &state)
             for link in state.links where link.follows(thread) { link.tell(request) }
         }
     }
@@ -70,8 +74,9 @@ final class FakeCodexServer: CodexServerDialing {
 
     // MARK: - The server
 
+    static let idle: JSONValue = ["type": "idle"]
     private static let waiting: JSONValue = ["type": "active", "activeFlags": ["waitingOnApproval"]]
-    private static let active: JSONValue = ["type": "active", "activeFlags": []]
+    static let active: JSONValue = ["type": "active", "activeFlags": []]
 
     func connect(to path: String) async throws -> any CodexByteLink {
         let link = Link { [weak self] message, link in self?.take(message, from: link) }
@@ -83,7 +88,16 @@ final class FakeCodexServer: CodexServerDialing {
         state.withLock { state in
             guard let method = message["method"]?.stringValue else {
                 state.results.append(message["result"] ?? .null)
-                if !state.isDeaf, let id = message["id"]?.intValue { resolve(id, &state) }
+                if !state.isDeaf, let id = message["id"]?.intValue {
+                    let thread = state.open[id]?["params"]?["threadId"]
+                    resolve(id, &state)
+                    // The turn ends, and the other requests of its thread with it.
+                    guard message["result"]?["decision"] == "cancel" else { return }
+                    for other in state.open.filter({ $0.value["params"]?["threadId"] == thread }).keys {
+                        resolve(other, &state)
+                    }
+                    if let thread = thread?.stringValue { change(Self.idle, of: thread, &state) }
+                }
                 return
             }
             guard let id = message["id"] else { return }
@@ -116,6 +130,7 @@ final class FakeCodexServer: CodexServerDialing {
                 "initialTurnsPage": ["data": [["id": "t1", "items": .array(state.unfinished)]]],
             ]
         case "thread/read": ["thread": told]
+        case "thread/loaded/list": ["data": .array(state.statuses.keys.map(JSONValue.string))]
         case "thread/turns/list": ["data": state.turn == .null ? [] : [state.turn]]
         case "config/read": ["config": ["model_reasoning_effort": "high"]]
         default: [:]
@@ -125,16 +140,21 @@ final class FakeCodexServer: CodexServerDialing {
     private func resolve(_ id: Int, _ state: inout State) {
         guard let thread = state.open.removeValue(forKey: id)?["params"]?["threadId"]?.stringValue else { return }
         let isWaiting = state.open.values.contains { $0["params"]?["threadId"]?.stringValue == thread }
-        state.statuses[thread] = isWaiting ? Self.waiting : Self.active
         for link in state.links where link.follows(thread) {
             link.tell([
                 "method": "serverRequest/resolved",
                 "params": ["threadId": .string(thread), "requestId": .number(Double(id))],
             ])
-            guard !isWaiting else { continue }
-            link.tell([
-                "method": "thread/status/changed", "params": ["threadId": .string(thread), "status": Self.active],
-            ])
+        }
+        change(isWaiting ? Self.waiting : Self.active, of: thread, &state)
+    }
+
+    /// Every client hears of every conversation, whether it follows it or not.
+    private func change(_ status: JSONValue, of thread: String, _ state: inout State) {
+        guard state.statuses[thread] != status else { return }
+        state.statuses[thread] = status
+        for link in state.links {
+            link.tell(["method": "thread/status/changed", "params": ["threadId": .string(thread), "status": status]])
         }
     }
 

@@ -18,15 +18,18 @@ final class CodexWaitingThread: Sendable {
     private let link: CodexTabLink
     private let news: AsyncStream<PendingAskNews>.Continuation
     private let state: Mutex<State>
+    private let answered: @Sendable () -> Void
 
     init(
         _ thread: String,
         of seat: AgentSeat,
         over link: CodexTabLink,
-        telling news: AsyncStream<PendingAskNews>.Continuation
+        telling news: AsyncStream<PendingAskNews>.Continuation,
+        answered: @escaping @Sendable () -> Void
     ) {
         self.link = link
         self.news = news
+        self.answered = answered
         state = Mutex(State(asks: CodexThreadAsks(thread: thread, seat: seat)))
     }
 
@@ -75,7 +78,9 @@ final class CodexWaitingThread: Sendable {
         }
         guard let message else { return false }
         await link.send(message)
-        return await TimeLimit.run(within: Self.answerLimit) { await taken.first { true } != nil } ?? false
+        let isTaken = await TimeLimit.run(within: Self.answerLimit) { await taken.first { true } != nil } ?? false
+        if isTaken { answered() }
+        return isTaken
     }
 
     private func forget(_ id: PendingAsk.ID) { state.withLock { $0.asks.forget(id) } }

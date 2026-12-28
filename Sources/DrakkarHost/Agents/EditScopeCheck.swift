@@ -69,11 +69,15 @@ enum EditScopeCheck {
         folders.map { PathKey.lexical(PathKey.real($0)) }
     }
 
-    /// The file's path with `..` removed before links are followed, and after.
-    static func spellings(of given: String, cwd: String) -> [String] {
+    static func absolute(_ given: String, cwd: String) -> String {
         let home = PathKey.plain(FileManager.default.homeDirectoryForCurrentUser)
         let expanded = PathKey.expandingTilde(given, home: home)
-        let absolute = expanded.hasPrefix("/") ? expanded : PathKey.joined(cwd, expanded)
+        return expanded.hasPrefix("/") ? expanded : PathKey.joined(cwd, expanded)
+    }
+
+    /// The file's path with `..` removed before links are followed, and after.
+    static func spellings(of given: String, cwd: String) -> [String] {
+        let absolute = absolute(given, cwd: cwd)
         let plain = URL(filePath: PathKey.lexical(absolute), directoryHint: .notDirectory)
         let raw = URL(filePath: absolute, directoryHint: .notDirectory)
         return [PathKey.real(plain), PathKey.real(raw)].map(PathKey.lexical)

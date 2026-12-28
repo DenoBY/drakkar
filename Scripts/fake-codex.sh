@@ -37,7 +37,7 @@
 # that is missing or has an unknown field is told by configWarning and left out.
 #
 # `[resume <id>|fork <id>] [prompt] --remote unix://<path>` is the window. It prints `Fake codex`, the thread id and
-# the prompt `› `. Any id can be resumed. When the server goes away it prints `Connection lost.` and stays until
+# the prompt `› `, and sets the terminal up for lines itself, as the real one does for its keys. Any id can be resumed. When the server goes away it prints `Connection lost.` and stays until
 # `/exit`, a signal or the end of its terminal, as the real one does. Closing it runs no hook.
 #
 # `queue --remote unix://<path> --thread <id> --message <text>` prints `Queued message <uuid> for thread <id>.`; the
@@ -57,23 +57,28 @@
 # - any other text answers `Fake codex: <text>`;
 # - `work` prints `Working.` and goes on until a line `done`, which prints `Done.`;
 # - `run <command>` asks `Allow <command>? (y)`; `y` prints `Ran <command>.` without running it, a client's `decline`
-#   `Command declined: <command>`, its rule `Rule kept: <decision>` first;
+#   `Command declined: <command>`, its rule `Rule kept: <decision>` first, its `cancel` interrupts the turn as Esc does;
 # - `patch <path>...` sends one apply_patch with all the files, writes none of them, and prints `Edit allowed.` or
 #   `Edit refused: <reason>`;
 # - `edit <path>...` is `patch` that asks `Allow edits of <path>, ...? (y)` first; declined it prints `Edit declined.`;
-# - `question <text> = <option> | <option>[; <text> = ...]` prints `Question: <text> (y)` and waits; `y` takes the first
+# - `question <text> = <option> | <option>[; <text> = ...]` prints `Question: <text> / <text> (y)` and waits; `y` takes the first
 #   options; prints `Answers: <answer> / <answer>` as they came;
 # - `aside <text>[ = <option> | <option>]` leaves the question in the window, prints `? <text>` and `Asked.`;
 #   `aside working <text>...` goes on until `done` or a message steered into the turn, which prints `Heard: <message>`;
-# - `plan <text>` ends with a plan of Plan mode, prints `Plan: <text>` and `Implement this plan?`;
+# - `plan <text>` ends with a plan of Plan mode, prints `Plan: <text>` and `Implement this plan?`, whose menu takes the
+#   lines typed next: `1` or an empty one starts a turn with `Implement the plan.`, `3` or one with Esc prints `Stays in
+#   Plan mode.`, any other does nothing;
 # - `child <command>[ & <command>]` is `run` in a subagent, of all the commands at once: the child's thread waits for the
-#   approval and every client gets the request; `y` prints `Child ran <command>.`;
+#   approval and every client gets the request; `y` prints `Child ran <command>.`, a `cancel` or Esc interrupts the child
+#   alone, without a hook, and prints `Child interrupted.`;
+#   `child <command> then work` goes on as `work` does once the subagent is done;
+#   `child once <file> <command>` asks only once <file> is there;
 # - `compact` prints `Compacted.`: the context is 20 000 tokens again, which only the session's file tells; an answer adds
 #   30 000;
 # - `fail` prints `Failed.`: the model request failed and the thread is in systemError;
 # - `limit` does the same for a used up limit, which account/rateLimits/read then reports.
-# A command a hook refuses prints `Command refused: <reason>`. While `work`, `run` or `child` waits, a line holding
-# the Esc byte prints `Interrupted.`, and any other line is ignored.
+# A command a hook refuses prints `Command refused: <reason>`. While `work` or `run` waits, a line holding the Esc byte
+# prints `Interrupted.`, and any other line is ignored.
 #
 # Lines that do not:
 # - `/new` and `/clear` open another thread and print the banner again;
@@ -86,4 +91,9 @@
 #
 # A client other than the window that answers a request makes the window print `Answered by a client: <name>`: without
 # somebody who answers away from the window, Drakkar must leave the question to the person.
+#
+# As in the real one, a subagent's question stays in the window once a client answered it or its turn ended, and so does
+# the menu of a plan once a client started a turn: each takes one typed line and prints `Closed an old question: <text>`.
+# `resume` of a conversation the server runs opens another window on it, without a SessionStart: it has none of the old
+# questions, asks what the conversation itself waits for again, and does not show those of a subagent that was there.
 exec /usr/bin/env python3 "$(dirname "$0")/fake-codex.py" "$@"
