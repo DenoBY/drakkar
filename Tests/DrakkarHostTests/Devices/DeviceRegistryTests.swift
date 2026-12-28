@@ -138,6 +138,32 @@ struct DeviceRegistryTests {
         #expect(try await mac.state.leaving.isEmpty)
     }
 
+    @Test func nextDeviceDoesNotMeetTheServersOfTheOnesBefore() async throws {
+        let mac = try await MacWithDevices()
+        try await mac.call(.setServers([try DeviceServer.new("dev-1")]))
+        let paired = try await mac.pair(try mac.phone())
+        #expect(paired.mac.servers.count == 1)
+        try await mac.call(.remove(device: paired.id))
+        #expect(try await mac.state.delivery?.servers.count == 1)
+        try await mac.call(.serverKeeps(server: "id-dev-1", devices: []))
+        #expect(await mac.isState { $0 == DevicesState() })
+        let next = try await mac.pair(try mac.phone())
+        #expect(next.mac.servers.isEmpty)
+        #expect(await mac.isState { $0.delivery?.owner == next.keys.owner.hex && $0.delivery?.servers.isEmpty == true })
+    }
+
+    @Test func macWhoseKeysAreRefusedQuitsWithoutAWait() async throws {
+        let folder = try TempFolder()
+        let first = try await MacWithDevices(folder: folder.url)
+        _ = try await first.pair(try first.phone())
+        await first.host.engine.stop()
+        first.keys.refuse("no")
+        let mac = try await first.restarted(in: folder.url)
+        #expect(await mac.isState { $0.trouble == .keysRefused(reason: "no") })
+        await mac.host.engine.stop()
+        #expect(!mac.platform.errors.contains { $0.contains("was cancelled after") })
+    }
+
     @Test func windowProvesItselfWithTheKeyTheDevicesKnow() async throws {
         let mac = try await MacWithDevices()
         let paired = try await mac.pair(try mac.phone())

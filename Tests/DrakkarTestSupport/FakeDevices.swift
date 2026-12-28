@@ -2,6 +2,7 @@ import DrakkarHost
 import DrakkarLink
 import DrakkarModel
 import DrakkarProtocol
+import Foundation
 import Synchronization
 
 package struct DeviceStand: Sendable {
@@ -113,15 +114,23 @@ package final class FakeRelayNetwork: RelayNetwork {
         var failures: [RelayDialFailure] = []
         var dials: [Dial] = []
         var sockets: [RelayRoom: [FakeRelaySocket]] = [:]
-        var listeners: [AsyncStream<Void>.Continuation] = []
+        var listeners: [UUID: AsyncStream<Void>.Continuation] = [:]
         var isDown = false
     }
 
     private let state = Mutex(State())
     package let gate: Latch
+    private let other: FakeRelayNetwork?
+
+    /// The network of another machine: the same relay, its own changes.
+    package init(beside other: FakeRelayNetwork) {
+        gate = Latch(isOpen: true)
+        self.other = other
+    }
 
     package init(_ stands: DeviceStand..., gate: Latch = Latch(isOpen: true)) {
         self.gate = gate
+        other = nil
         for stand in stands { add(stand) }
     }
 
@@ -143,7 +152,7 @@ package final class FakeRelayNetwork: RelayNetwork {
         return try state.withLock { state throws(RelayDialFailure) in
             guard state.failures.isEmpty else { throw state.failures.removeFirst() }
             guard !state.isDown else { throw .unreachable }
-            let relay = state.relays[room] ?? FakeRelay(room)
+            let relay = other?.madeRelay(in: room) ?? state.relays[room] ?? FakeRelay(room)
             state.relays[room] = relay
             let socket = relay.connect()
             state.sockets[room, default: []].append(socket)
@@ -151,14 +160,24 @@ package final class FakeRelayNetwork: RelayNetwork {
         }
     }
 
+    private func madeRelay(in room: RelayRoom) -> FakeRelay {
+        state.withLock { state in
+            let relay = state.relays[room] ?? FakeRelay(room)
+            state.relays[room] = relay
+            return relay
+        }
+    }
+
     package func changes() -> AsyncStream<Void> {
         let (stream, listener) = AsyncStream.makeStream(of: Void.self)
-        state.withLock { $0.listeners.append(listener) }
+        let id = UUID()
+        listener.onTermination = { [weak self] _ in self?.state.withLock { $0.listeners[id] = nil } }
+        state.withLock { $0.listeners[id] = listener }
         return stream
     }
 
     package func change() {
-        for listener in state.withLock({ $0.listeners }) { listener.yield() }
+        for listener in state.withLock({ Array($0.listeners.values) }) { listener.yield() }
     }
 
     package var dials: [Dial] { state.withLock { $0.dials } }

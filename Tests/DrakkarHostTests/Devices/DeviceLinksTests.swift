@@ -206,6 +206,7 @@ struct DeviceLinksTests {
         if let client { #expect(await eventually { await client.state == .disconnected }) }
         #expect(await eventually { await stand.devices() == 0 })
         await stopping?.value
+        #expect(await eventually { network.listenerCount == 0 })
         network.change()
         for _ in 0..<50 { await Task.yield() }
         #expect(network.dials.count == 1)

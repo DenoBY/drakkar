@@ -11,17 +11,44 @@ package struct DevicesState: Codable, Hashable, Sendable {
     package var leaving: [LeavingDevice]
     package var pairing: DevicePairing?
     package var trouble: DevicesTrouble?
+    /// `nil` while no server has anything to hear.
+    package var delivery: DeviceDelivery?
 
     package init(
         devices: [PairedDevice] = [],
         leaving: [LeavingDevice] = [],
         pairing: DevicePairing? = nil,
-        trouble: DevicesTrouble? = nil
+        trouble: DevicesTrouble? = nil,
+        delivery: DeviceDelivery? = nil
     ) {
         self.devices = devices
         self.leaving = leaving
         self.pairing = pairing
         self.trouble = trouble
+        self.delivery = delivery
+    }
+}
+
+package struct DeviceDelivery: Codable, Hashable, Sendable {
+    package struct Server: Codable, Hashable, Sendable {
+        package let server: DeviceServer
+        package let rooms: Set<String>
+
+        package init(server: DeviceServer, rooms: Set<String>) {
+            self.server = server
+            self.rooms = rooms
+        }
+    }
+
+    package let owner: String?
+    /// Whose keys this Mac has no more: a server would keep their removed devices for ever.
+    package let lostOwners: [String]
+    package let servers: [Server]
+
+    package init(owner: String?, lostOwners: [String] = [], servers: [Server] = []) {
+        self.owner = owner
+        self.lostOwners = lostOwners
+        self.servers = servers
     }
 }
 

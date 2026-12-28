@@ -41,6 +41,8 @@ final class DeviceRegistry {
     private let isUnreadable: Bool
     private(set) var book: DeviceBook
     private(set) var keys: DeviceKeys?
+    private var areKeysRead = false
+    private var letIn: [HostEngine.DeviceID: Set<SigningPublicKey>] = [:]
     private var trouble: DevicesTrouble?
     private var told: DevicesState?
     private var writtenAt: ContinuousClock.Instant?
@@ -69,11 +71,13 @@ final class DeviceRegistry {
 
     // MARK: - Keys
 
-    private var needsKeys: Bool { hasPairs || book.removed.contains { !$0.isRelayTold } }
+    private var needsKeys: Bool { hasPairs || book.removed.contains { !$0.isRelayTold || !$0.untold.isEmpty } }
 
     static func follow(for engine: some DevicesEngine) {
         engine.background.follow { [weak engine] in
-            while let pause = await engine?.isolated({ await $0.devices?.start(on: $0) ?? nil }) { await pause() }
+            while !Task.isCancelled,
+                let pause = await engine?.isolated({ await $0.devices?.start(on: $0) ?? nil })
+            { await pause() }
         }
     }
 
@@ -121,6 +125,7 @@ final class DeviceRegistry {
     private func take(_ found: DeviceKeys?, on engine: isolated some DevicesEngine) {
         guard keys == nil else { return }
         keys = found
+        areKeysRead = true
         let areLost = book.pairs.contains { !isOurs($0) }
         trouble = areLost ? .keysLost : nil
         if areLost { seams.log.error("The keys for devices are not those the devices were paired with") }
@@ -150,8 +155,9 @@ final class DeviceRegistry {
 
     @discardableResult
     private func write(_ changed: DeviceBook) -> Bool {
+        let now = seams.links.now()
         guard !isUnreadable, file.write(changed) else { return false }
-        writtenAt = seams.links.now()
+        writtenAt = now
         return true
     }
 
@@ -159,7 +165,9 @@ final class DeviceRegistry {
     @discardableResult
     private func keep(_ changed: DeviceBook) -> Bool {
         book = changed
-        return write(changed)
+        // The next device must not meet a server that left this Mac while there was nobody to tell of it.
+        if !hasPairs, book.removed.allSatisfy(\.untold.isEmpty) { book.servers = [] }
+        return write(book)
     }
 
     // MARK: - Pairs come and go
@@ -192,6 +200,7 @@ final class DeviceRegistry {
     }
 
     private func gone(_ device: HostEngine.DeviceID, on engine: isolated some DevicesEngine) {
+        letIn[device] = nil
         if code?.device == device { dropCode(on: engine) }
         if !hasPairs, trouble == .keysLost { trouble = nil }
         refresh(on: engine)
@@ -229,11 +238,11 @@ final class DeviceRegistry {
 
     func trust(of server: String) throws(HostError) -> DeviceTrust {
         guard book.servers.contains(where: { $0.id == server }) else { throw .notFound }
-        guard let known = (book.pairs.last ?? book.removed.last?.pair)?.keys else { throw .refused(.noDeviceKeys) }
+        guard let keys, hasPairs || !book.removed.isEmpty else { throw .refused(.noDeviceKeys) }
         return DeviceTrust(
-            relay: known.mac.hex,
-            owner: known.owner.hex,
-            devices: book.pairs.filter { $0.keys.mac == known.mac && $0.keys.owner == known.owner }.map {
+            relay: keys.identity.publicKeys.relay.hex,
+            owner: keys.ownerPublic.hex,
+            devices: book.pairs.filter(isOurs).map {
                 DeviceTrust.Device(
                     id: $0.device.rawValue,
                     name: $0.name.text,
@@ -256,12 +265,16 @@ final class DeviceRegistry {
         switch news {
         case .entered(let welcome): entered(device, isNew: welcome.created, on: engine)
         case .closed(let closure): closed(device, by: closure, on: engine)
-        case .presence, .servers, .arrived: break
+        case .servers(let servers):
+            letIn[device] = Set(servers)
+            tell(on: engine)
+        case .presence, .arrived: break
         }
     }
 
     private func entered(_ device: HostEngine.DeviceID, isNew: Bool, on engine: isolated some DevicesEngine) {
         guard let index = book.pairs.firstIndex(where: { $0.device == device }) else { return }
+        if isNew { letIn[device] = nil }
         var changed = book
         if isNew, changed.pairs[index].hadRoom {
             // The relay lost its data, the removals too: servers that were away would never hear of them.
@@ -399,7 +412,32 @@ final class DeviceRegistry {
                 )
             },
             pairing: pairingState,
-            trouble: isUnreadable ? .fileUnreadable : trouble
+            trouble: isUnreadable ? .fileUnreadable : trouble,
+            delivery: delivery
+        )
+    }
+
+    private var delivery: DeviceDelivery? {
+        let untold = book.removed.filter { !$0.untold.isEmpty }.map(\.pair)
+        let owner = (book.pairs + untold).contains(where: isOurs) ? keys?.ownerPublic : nil
+        // This Mac can sign no removal of theirs: without this the servers would let them in for ever.
+        let lost = areKeysRead ? Set(untold.map(\.keys.owner)).filter { $0 != keys?.ownerPublic } : []
+        guard owner != nil || !lost.isEmpty else { return nil }
+        return DeviceDelivery(
+            owner: owner?.hex,
+            lostOwners: lost.map(\.hex).sorted(),
+            servers: book.servers.map { server in
+                let rooms = book.pairs.map(\.device).filter { letIn[$0]?.contains(server.relay) == true }
+                return DeviceDelivery.Server(
+                    server: DeviceServer(
+                        id: server.id,
+                        name: server.name.text,
+                        link: server.link.hex,
+                        relay: server.relay.hex
+                    ),
+                    rooms: Set(rooms.map(\.rawValue))
+                )
+            }
         )
     }
 
@@ -429,12 +467,17 @@ final class DeviceRegistry {
 }
 
 final class PairedDevices {
-    /// `nil` for a machine that takes its devices from elsewhere.
     let registry: DeviceRegistry?
+    let ofServer: ServerDevices?
     var areThere = false
 
-    init(registry: DeviceRegistry?) {
+    init(registry: DeviceRegistry? = nil, ofServer: ServerDevices? = nil) {
         self.registry = registry
+        self.ofServer = ofServer
+    }
+
+    func isPaired(_ device: HostEngine.DeviceID) -> Bool? {
+        registry?.isPaired(device) ?? ofServer?.isPaired(device)
     }
 }
 
@@ -461,6 +504,9 @@ final class OwnDevicePairs: DevicePairSource {
     func pairs() -> AsyncStream<[DevicePair]> { changes.stream }
 
     func heard(_ news: RelayNews, of pair: DevicePair) async {
-        await (try? engine())?.isolated { $0.devices?.heard(news, of: pair.device, on: $0) }
+        await (try? engine())?.isolated {
+            $0.devices?.heard(news, of: pair.device, on: $0)
+            await $0.serverDevices?.heard(news, of: pair.device, on: $0)
+        }
     }
 }

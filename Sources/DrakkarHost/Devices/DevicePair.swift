@@ -8,6 +8,7 @@ package struct DevicePair: Sendable, Equatable {
     package let machine: RelayMachine
     package let servers: [SigningPublicKey]
     package let removal: Signature?
+    package let timesNamed: Int
 
     package init(
         device: HostEngine.DeviceID,
@@ -16,7 +17,8 @@ package struct DevicePair: Sendable, Equatable {
         peer: LinkPeer,
         machine: RelayMachine,
         servers: [SigningPublicKey] = [],
-        removal: Signature? = nil
+        removal: Signature? = nil,
+        timesNamed: Int = 0
     ) {
         self.device = device
         self.room = room
@@ -25,6 +27,7 @@ package struct DevicePair: Sendable, Equatable {
         self.machine = machine
         self.servers = servers
         self.removal = removal
+        self.timesNamed = timesNamed
     }
 
     func keepsConnection(of other: DevicePair) -> Bool {
@@ -33,6 +36,6 @@ package struct DevicePair: Sendable, Equatable {
     }
 
     package static func == (one: DevicePair, other: DevicePair) -> Bool {
-        one.keepsConnection(of: other) && one.servers == other.servers
+        one.keepsConnection(of: other) && one.servers == other.servers && one.timesNamed == other.timesNamed
     }
 }

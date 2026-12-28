@@ -84,6 +84,10 @@ package final class FakeRelay: Sendable {
 
     package var memberCount: Int { state.withLock { $0.members.count } }
 
+    package func isMember(_ key: SigningPublicKey) -> Bool {
+        state.withLock { $0.members[Self.name(key)] != nil }
+    }
+
     package func loseData() {
         state.withLock { state in
             state.pair = nil

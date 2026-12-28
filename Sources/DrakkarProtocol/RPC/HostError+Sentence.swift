@@ -56,6 +56,7 @@ extension HostError: UserFacingError {
         case .deviceKeysLost: "The keys of the paired devices are gone. Remove the devices and pair them again."
         case .relayNotReached: "Drakkar can't reach its relay. Check the network and try again."
         case .requestIsOver: "This code is over. Show a new one."
+        case .devicesNotTaken: "The server did not take the list of devices."
         default: nil
         }
     }

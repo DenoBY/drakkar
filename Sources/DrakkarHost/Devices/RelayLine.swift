@@ -10,6 +10,9 @@ actor RelayLine {
     private var socket: (any RelaySocket)?
     private var pause: Task<Void, Never>?
     private var networkChanged = false
+    private var isIn = false
+    private var isNamedAgain = false
+    private var waitsToBeLetIn = false
     private var toldFailure: RelayDialFailure?
 
     init(
@@ -39,7 +42,9 @@ actor RelayLine {
             while !Task.isCancelled {
                 let (end, lived) = await connect(use)
                 guard !Task.isCancelled, await goesOn(end) else { break }
+                waitsToBeLetIn = [.refused(.denied), .refused(.unknownRoom)].contains(end)
                 await wait(rule.answer(to: end, lived: lived, random: seams.random()))
+                waitsToBeLetIn = false
             }
             group.cancelAll()
         }
@@ -47,6 +52,14 @@ actor RelayLine {
 
     func entered() {
         toldFailure = nil
+        isIn = true
+    }
+
+    /// A server may come before its Mac tells the relay of it: refused, it would wait a quarter of an hour.
+    func namedAgain() {
+        guard !isIn else { return }
+        isNamedAgain = true
+        if waitsToBeLetIn { pause?.cancel() }
     }
 
     private func changed() async {
@@ -57,7 +70,7 @@ actor RelayLine {
 
     private func wait(_ answer: RetryRule.Answer) async {
         defer { networkChanged = false }
-        guard !networkChanged else { return }
+        guard !networkChanged, !(waitsToBeLetIn && isNamedAgain) else { return }
         let seams = seams
         let pause = Task {
             switch answer {
@@ -79,6 +92,8 @@ actor RelayLine {
     private func connect(
         _ use: @Sendable (any RelaySocket) async -> RelayEnd
     ) async -> (end: RelayEnd, lived: Duration) {
+        isNamedAgain = false
+        defer { isIn = false }
         let socket: any RelaySocket
         do {
             socket = try await network.open(seams.address, room: room, through: await proxy())

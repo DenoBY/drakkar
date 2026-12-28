@@ -295,8 +295,19 @@ extension HostEngine {
         }
     }
 
-    static func deviceRegistry(_ given: Given, _ machine: SessionParts) -> DeviceRegistry? {
-        guard let parts = given.devices, case .own(let own) = parts.pairs else { return nil }
+    static func pairedDevices(_ given: Given, _ machine: SessionParts) -> PairedDevices {
+        switch given.devices?.pairs {
+        case .own(let own): PairedDevices(registry: deviceRegistry(own, given, machine))
+        case .trusted(let files):
+            PairedDevices(
+                ofServer: ServerDevices(files: files, source: machine.ownDevicePairs, log: given.platform.log)
+            )
+        case .given, nil: PairedDevices()
+        }
+    }
+
+    private static func deviceRegistry(_ own: OwnDevices, _ given: Given, _ machine: SessionParts) -> DeviceRegistry? {
+        guard let parts = given.devices else { return nil }
         return DeviceRegistry(
             own,
             source: machine.ownDevicePairs,
@@ -485,23 +496,30 @@ extension HostEngine {
             await self?.isolated { $0.work.status(ofProject: project) } ?? []
         }
         machine.engineLink.follow { [weak self] in self }
-        if let parts = given.devices {
-            let source: any DevicePairSource =
-                switch parts.pairs {
-                case .own: machine.ownDevicePairs
-                case .given(let source): source
-                }
-            let links = DeviceLinks(
-                source: source,
-                proxy: parts.proxy,
-                network: given.platform.relay,
-                seams: given.seams.devices,
-                background: background,
-                log: log,
-                engine: machine.engineLink.narrowed { $0 }
-            )
-            background.follow { await links.follow() }
-            DeviceRegistry.follow(for: self)
+        followDevices(given, machine)
+    }
+
+    private nonisolated func followDevices(_ given: Given, _ machine: SessionParts) {
+        guard let parts = given.devices else { return }
+        let source: any DevicePairSource =
+            switch parts.pairs {
+            case .own, .trusted: machine.ownDevicePairs
+            case .given(let source): source
+            }
+        let links = DeviceLinks(
+            source: source,
+            proxy: parts.proxy,
+            network: given.platform.relay,
+            seams: given.seams.devices,
+            background: background,
+            log: log,
+            engine: machine.engineLink.narrowed { $0 }
+        )
+        background.follow { await links.follow() }
+        switch parts.pairs {
+        case .own: DeviceRegistry.follow(for: self)
+        case .trusted(let files): ServerDevices.follow(files, for: self, watcher: given.platform.watcher)
+        case .given: break
         }
     }
 

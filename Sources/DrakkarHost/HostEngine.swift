@@ -1,3 +1,4 @@
+import DrakkarLink
 import DrakkarModel
 import DrakkarProtocol
 
@@ -44,7 +45,7 @@ package actor HostEngine {
     /// The index of the agents' sessions, which the stop writes.
     private let sessionIndex: any SessionStore
     /// The run of this engine: it keeps no `requestKey` results from an earlier one.
-    private let runId: UUID
+    let runId: UUID
     /// The home folder of the engine's user, without a trailing slash.
     let homeFolder: String
     let platform: any HostPlatform
@@ -81,6 +82,7 @@ package actor HostEngine {
     let pendingAsks: EnginePendingAsks
     private let pairedDevices: PairedDevices
     var devices: DeviceRegistry? { pairedDevices.registry }
+    var serverDevices: ServerDevices? { pairedDevices.ofServer }
     let work = EngineWork()
     /// Checks and runs the Deletes the machine's agents ask for of their own workspaces.
     let deleter: WorkspaceDeleter
@@ -179,7 +181,7 @@ package actor HostEngine {
         idleEnds = EngineIdleEnds(timings: turnTimings, role: role, records: launches.sessions)
         let askSources = PendingAskSources(adapters)
         pendingAsks = EnginePendingAsks(askSources)
-        pairedDevices = PairedDevices(registry: Self.deviceRegistry(given, machine))
+        pairedDevices = Self.pairedDevices(given, machine)
         runLog = machine.runLog
         tools = serving.tools
         deleter = serving.deleter
@@ -228,14 +230,40 @@ package actor HostEngine {
         background.run { await self.close(gone) }
     }
 
+    func cutWindows(provenBy owner: SigningPublicKey) {
+        let gone = forget { $0 == .provenWindow(owner) }
+        background.run { await self.close(gone) }
+    }
+
+    func keep(_ challenge: Challenge, for connection: FrameConnection) -> UUID? {
+        let key = ObjectIdentifier(connection)
+        clients[key]?.challenge = challenge
+        return clients[key]?.number
+    }
+
+    func takeChallenge(of connection: FrameConnection) -> (number: UUID, challenge: Challenge)? {
+        let key = ObjectIdentifier(connection)
+        guard let client = clients[key], let challenge = client.challenge else { return nil }
+        clients[key]?.challenge = nil
+        return (client.number, challenge)
+    }
+
+    func windowProved(by owner: SigningPublicKey, on connection: FrameConnection) {
+        clients[ObjectIdentifier(connection)]?.peer = .provenWindow(owner)
+    }
+
     private func forget(_ device: DeviceID) -> [Client] {
-        clients.filter { $0.value.peer.device == device }.keys.compactMap { clients.removeValue(forKey: $0) }
+        forget { $0.device == device }
+    }
+
+    private func forget(_ isGone: (Peer) -> Bool) -> [Client] {
+        clients.filter { isGone($0.value.peer) }.keys.compactMap { clients.removeValue(forKey: $0) }
     }
 
     /// A channel of a device removed this moment may still be on its way here.
     private func isRemoved(_ peer: Peer) -> Bool {
-        guard let device = peer.device, let devices else { return false }
-        return !devices.isPaired(device)
+        guard let device = peer.device else { return false }
+        return pairedDevices.isPaired(device) == false
     }
 
     private func close(_ gone: [Client]) async {
@@ -404,6 +432,9 @@ package actor HostEngine {
         case DeviceCall.group[...] where devices != nil:
             let caller = DeviceRegistry.Caller(id: id, window: client.origin, connection: client.connection)
             devices?.answer(method, incoming.message, for: caller, on: self)
+        case DeviceCall.group[...] where serverDevices != nil:
+            let caller = ServerDevices.Caller(id: id, peer: client.peer, connection: client.connection)
+            serverDevices?.answer(method, incoming.message, for: caller, on: self)
         default: run(id, method, incoming, of: client, from: key)
         }
     }
@@ -849,7 +880,10 @@ package actor HostEngine {
 /// One client connection of the engine.
 private struct Client {
     let connection: FrameConnection
-    let peer: HostEngine.Peer
+    var peer: HostEngine.Peer
+    /// The engine's own: the `connection` of the handshake is the client's word.
+    let number = UUID()
+    var challenge: Challenge?
     /// Whether the client made the handshake, which every other call waits for.
     var isIntroduced = false
     /// Who the client said it is in the handshake.

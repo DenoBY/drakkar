@@ -62,6 +62,7 @@ package final class ServerPlaces {
     let connections: ConnectionsStore
     let connectionsSync: ConnectionsSyncRunner?
     let agentProxy: AgentProxyStore?
+    let serverDevices: ServerDevicesRunner
     package let sharedFiles: SharedFilesRunner
     /// The open projects and their windows.
     let appWindows: AppWindows
@@ -84,6 +85,7 @@ package final class ServerPlaces {
         connections: ConnectionsStore,
         connectionsSync: ConnectionsSyncRunner?,
         agentProxy: AgentProxyStore?,
+        serverDevices: ServerDevicesRunner,
         sharedFiles: SharedFilesRunner,
         appWindows: AppWindows
     ) {
@@ -100,6 +102,7 @@ package final class ServerPlaces {
         self.connections = connections
         self.connectionsSync = connectionsSync
         self.agentProxy = agentProxy
+        self.serverDevices = serverDevices
         self.sharedFiles = sharedFiles
         self.appWindows = appWindows
         replicas = ReplicaRunner(machines: machines)
@@ -391,6 +394,7 @@ extension ServerPlaces: MachineStoreDelegate {
         moveCleanup.reachChanged()
         sharedFiles.reachChanged()
         agentProxy?.reachChanged()
+        serverDevices.reachChanged()
     }
 
     func syncConnectionsChanged(of name: String) {
@@ -404,15 +408,18 @@ extension ServerPlaces: MachineStoreDelegate {
         connections.signIns.serverRenamed(old, to: new)
         moveCleanup.renamed(old, to: new)
         agentProxy?.renamed(old, to: new)
+        serverDevices.renamed(old, to: new)
     }
 
     func serverRemoved(_ server: SavedServer) {
         agentProxy?.removed(server)
         connectionsSync?.removed(server.name)
+        if let host = server.hostId { serverDevices.left(HostID(rawValue: host)) }
     }
 
     func hostReplaced(_ old: HostID) {
         knownProjects.forgetPlaces(on: old)
+        serverDevices.left(old)
     }
 }
 

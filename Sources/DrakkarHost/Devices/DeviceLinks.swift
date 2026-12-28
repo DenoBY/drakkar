@@ -2,7 +2,7 @@ import DrakkarModel
 
 struct DeviceLinks: Sendable {
     private struct Open {
-        let pair: DevicePair
+        var pair: DevicePair
         let link: DeviceLink
         let task: Task<Void, Never>
     }
@@ -29,7 +29,13 @@ struct DeviceLinks: Sendable {
                 open[device] = nil
             }
             for (device, pair) in wanted {
-                if let link = open[device]?.link { await link.letIn(pair.servers) } else { open[device] = start(pair) }
+                guard let known = open[device] else {
+                    open[device] = start(pair)
+                    continue
+                }
+                await known.link.letIn(pair.servers)
+                if pair.timesNamed != known.pair.timesNamed { await known.link.namedAgain() }
+                open[device]?.pair = pair
             }
         }
     }

@@ -131,6 +131,7 @@ struct ServerWiring {
             machines?.thisMacFacts = detail
             machines?.model.thisMac.address = ThisMacFacts.listLine(model: model)
         }
+        store.serverDevices.owners = machines
         places.attach(to: machines)
         let placeMarks = PlaceMarks(app: store, machines: machines)
         placeMarks.start()

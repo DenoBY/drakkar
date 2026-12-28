@@ -32,6 +32,7 @@ package struct OwnDevices: Sendable {
 package struct DeviceParts: Sendable {
     package enum Pairs: Sendable {
         case own(OwnDevices)
+        case trusted(ServerDeviceFiles)
         case given(any DevicePairSource)
     }
 
@@ -45,6 +46,11 @@ package struct DeviceParts: Sendable {
 
     package init(own: OwnDevices, proxy: @escaping ConnectionProxySource) {
         pairs = .own(own)
+        self.proxy = proxy
+    }
+
+    package init(trusted files: ServerDeviceFiles, proxy: @escaping ConnectionProxySource) {
+        pairs = .trusted(files)
         self.proxy = proxy
     }
 }

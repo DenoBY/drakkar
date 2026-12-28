@@ -179,6 +179,7 @@ actor FakeSession: ServerSession {
     private(set) var closed = 0
     /// How a command that is not the check ends.
     var commandStatus: Int32 = 0
+    private var commandOutput = ""
     /// What ssh asks on each connect of the link, as a server with a password would.
     let connectAsks: [AskpassPrompt]
     /// How ssh reaches the server.
@@ -206,6 +207,10 @@ actor FakeSession: ServerSession {
         commandStatus = status
     }
 
+    func print(_ output: String) {
+        commandOutput = output
+    }
+
     func ensureSignedIn() async throws(SSHFailure) {
         guard !signIns.isEmpty else { return }
         let signIn = signIns.removeFirst()
@@ -224,7 +229,7 @@ actor FakeSession: ServerSession {
         }
         return RemoteRun(
             status: commandStatus,
-            output: "",
+            output: commandOutput,
             errors: commandStatus == 0 ? "" : "sudo: 1 incorrect password"
         )
     }

@@ -40,6 +40,10 @@ actor DeviceLink {
         if let ask { await sendServers(ask) }
     }
 
+    func namedAgain() async {
+        await line.namedAgain()
+    }
+
     private func sendServers(_ ask: @Sendable (RelayRequest) async -> Void) async {
         sentServers.append(servers)
         await ask(.servers(servers))

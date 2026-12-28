@@ -37,6 +37,15 @@ package struct RemoteCommand: Sendable, Hashable {
         return host(build: build, ["daemon", "--replace", "--detach"])
     }
 
+    package static func hostDevices(
+        build: String,
+        owner: String,
+        forgetting: Bool = false
+    ) throws(RemoteCommandError) -> RemoteCommand {
+        guard HostBuildName.isValid(build) else { throw RemoteCommandError(build: build) }
+        return host(build: build, ["devices", forgetting ? "--forget" : "--owner", owner])
+    }
+
     /// `drakkar-host` of `build` with `arguments`, through `/bin/sh` whatever the login shell: a binary missing from
     /// the build's folder exits 127, which tells the Mac to install it, where csh and tcsh exit 1.
     private static func host(build: String, _ arguments: [String]) -> RemoteCommand {
