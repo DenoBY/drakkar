@@ -18,7 +18,7 @@ struct CodexTabAsksTests {
 
     private static let cases = [
         Case(line: "run git push", title: "Codex wants to run a command", answer: .allow, printed: "Ran git push."),
-        Case(line: "run ls", title: "Codex wants to run a command", answer: .deny, printed: "Command declined: ls"),
+        Case(line: "run ls", title: "Codex wants to run a command", answer: .deny, printed: "Interrupted."),
         Case(
             line: "run make it",
             title: "Codex wants to run a command",
@@ -77,6 +77,19 @@ struct CodexTabAsksTests {
         #expect(await run.prints("Child ran ls, pwd."))
         #expect(await eventually { asks.closed.contains(first.ask.id) })
         #expect(await !first.delivery.answer(.allow))
+
+        run.type("child ls & pwd")
+        let denied = try await asks.ask(Self.cases.count + 2)
+        let besides = try await asks.ask(Self.cases.count + 3)
+        #expect(await denied.delivery.answer(.deny))
+        #expect(await run.prints("Child interrupted."))
+        #expect(await eventually { asks.closed.contains(besides.ask.id) })
+        let ended = AgentEvent.Kind.subagentEnded(work: nil, maybeInCopy: false)
+        #expect(
+            await eventually {
+                run.news.contains { $0.event?.kind == ended && $0.event?.subagentID == denied.ask.subagentID }
+            }
+        )
         run.type("/exit")
         _ = await run.ends()
     }

@@ -26,6 +26,17 @@
 # background, as claude runs an async one, and prints `Woken: <its stderr>`
 # when it exits 2, as claude wakes the agent with it, or `Not woken.`.
 #
+# A line `run <command>` is a turn whose Bash tool asks leave for <command>: it sends the PermissionRequest hook to
+# DRAKKAR_HOOK_URL and to `/ask` beside it, prints `Allow <command>? (y)` and takes the first answer, the reply of `/ask`
+# or a line. Allowed, it prints `Ran <command>.` without running it, and sends PostToolUse and Stop. Denied, it prints
+# `Refused: <message>` and goes on to Stop; with `interrupt`, or at a line holding the Esc byte, it prints `Interrupted.`
+# and sends no hook, as claude. An empty reply leaves the question to the terminal. With CLAUDE_CONFIG_DIR set it notes
+# in claude's session registry there whether it works, waits or is idle, which alone tells of an interrupted turn.
+#
+# A line `child <command>` is `run` in a background subagent, after the turn that started it ended: the question shows
+# only once `/ask` left it to the terminal, Esc refuses the command alone, and `interrupt` ends the subagent, which prints
+# `Child ended.` and sends no hook; else it sends SubagentStop, and the agent wakes to a turn of its own.
+#
 # A line `args <file>` writes the arguments it was started with to <file>, one a line.
 #
 # A line holding the Esc byte prints `Esc received.`: the terminal let the key through.
@@ -205,6 +216,77 @@ plugin_refusal() {
         done
     done
 }
+headers() {
+    printf 'X-Drakkar-Token: %s\nX-Drakkar-Agent: %s\n' "${DRAKKAR_TOKEN:-}" "${DRAKKAR_AGENT_ID:-}"
+}
+# Sends the hook <event> with the JSON <fields>.
+hook() {
+    headers | /usr/bin/curl -s -o /dev/null -X POST -H 'Content-Type: application/json' -H @- --data \
+        "$(printf '{"hook_event_name":"%s","session_id":"%s","cwd":"%s"%s}' "$1" "$session" "$PWD" "$2")" \
+        "${DRAKKAR_HOOK_URL:-}"
+}
+register() {
+    [ -n "${CLAUDE_CONFIG_DIR:-}" ] || return 0
+    /bin/mkdir -p "$CLAUDE_CONFIG_DIR/sessions"
+    printf '{"pid":%s,"sessionId":"%s","status":"%s","statusUpdatedAt":%s}' "$$" "$session" "$1" \
+        "$(($(/bin/date +%s%N) / 1000000))" >"$CLAUDE_CONFIG_DIR/sessions/.$$" &&
+        /bin/mv "$CLAUDE_CONFIG_DIR/sessions/.$$" "$CLAUDE_CONFIG_DIR/sessions/$$.json"
+}
+# Asks leave for the call with the JSON <fields>; sets `answer` to allow, deny or interrupt, and `message`.
+ask() {
+    reply=$(/usr/bin/mktemp -d -t fake-claude)/reply
+    answer=
+    message='The user declined it.'
+    hook PermissionRequest "$1"
+    [ -n "$child" ] || register waiting
+    (
+        headers | /usr/bin/curl -s -o "$reply" -X POST -H 'Content-Type: application/json' -H @- --data \
+            "$(printf '{"hook_event_name":"PermissionRequest","session_id":"%s","cwd":"%s"%s}' "$session" "$PWD" "$1")" \
+            "${DRAKKAR_HOOK_URL%/hook}/ask"
+        # Gone once the window answered.
+        [ ! -d "${reply%/*}" ] || : >"$reply.done"
+    ) 2>/dev/null &
+    asking=$!
+    [ -n "$child" ] || printf 'Allow %s? (y)\n' "$command"
+    while [ -z "$answer" ]; do
+        if [ -e "$reply.done" ]; then
+            /bin/rm "$reply.done"
+            answer=$(/usr/bin/plutil -extract hookSpecificOutput.decision.behavior raw -o - "$reply" 2>/dev/null) || answer=
+            [ -z "$answer" ] ||
+                message=$(/usr/bin/plutil -extract hookSpecificOutput.decision.message raw -o - "$reply" 2>/dev/null)
+            stops=$(/usr/bin/plutil -extract hookSpecificOutput.decision.interrupt raw -o - "$reply" 2>/dev/null)
+            [ "$answer$stops" != denytrue ] || answer=interrupt
+            [ -n "$answer" ] || [ -z "$child" ] || printf 'Allow %s? (y)\n' "$command"
+            continue
+        fi
+        # A second at a time: the reply may come meanwhile. The sh of macOS is bash, which has `-t`.
+        # shellcheck disable=SC3045
+        IFS= read -r -t 1 typed || continue
+        case $typed in
+        y) answer=allow ;;
+        *"$esc"*)
+            if [ -n "$child" ]; then answer=deny; else answer=interrupt; fi
+            # claude hangs up on the hook of a question denied in its window, and leaves that of an allowed one.
+            /usr/bin/pkill -P "$asking" curl
+            ;;
+        esac
+    done
+    /bin/rm -rf "${reply%/*}"
+}
+# The turn of `run`, or that of the subagent <child>.
+leave() {
+    given=$(printf '%s' "$command" | /usr/bin/sed 's/[\\"]/\\&/g')
+    call=$(printf '%s,"tool_name":"Bash","tool_input":{"command":"%s"}' "$child" "$given")
+    ask "$call"
+    case $answer in
+    allow)
+        [ -n "$child" ] || register busy
+        hook PostToolUse "$call"
+        printf 'Ran %s.\n' "$command"
+        ;;
+    deny) printf 'Refused: %s\n' "$message" ;;
+    esac
+}
 printf '\033[38;5;173m*\033[0m Fake claude is ready\n> '
 while IFS= read -r line; do
     case $line in
@@ -270,6 +352,38 @@ while IFS= read -r line; do
     "bg "*)
         pids=$(/bin/sh -c "set -m; ${line#bg } >/dev/null & echo \$(jobs -p) \$!" </dev/null 2>/dev/null)
         printf 'Left running: %s\n' "$pids"
+        printf 'Fake claude: done.\n> '
+        ;;
+    "run "*)
+        command=${line#run }
+        child=
+        hook UserPromptSubmit ',"prompt":"run"'
+        register busy
+        leave
+        if [ "$answer" = interrupt ]; then
+            printf 'Interrupted.\n> '
+        else
+            hook Stop ',"last_assistant_message":"Done.","background_tasks":[]'
+            printf 'Fake claude: done.\n> '
+        fi
+        register idle
+        ;;
+    "child "*)
+        command=${line#child }
+        kid=a$(/usr/bin/uuidgen | /usr/bin/tr -dc '[:alnum:]' | /usr/bin/cut -c 1-16 | /usr/bin/tr '[:upper:]' '[:lower:]')
+        child=$(printf ',"agent_id":"%s","agent_type":"general-purpose"' "$kid")
+        running=$(printf '[{"id":"%s","type":"subagent","status":"running"}]' "$kid")
+        hook UserPromptSubmit ',"prompt":"child"'
+        hook Stop ',"last_assistant_message":"Started.","background_tasks":'"$running"
+        printf 'Started a subagent.\n'
+        leave
+        if [ "$answer" = interrupt ]; then
+            printf 'Child ended.\n'
+        else
+            hook SubagentStop "$child"',"background_tasks":'"$running"
+        fi
+        hook UserPromptSubmit ',"prompt":"<task-notification></task-notification>"'
+        hook Stop ',"last_assistant_message":"Done.","background_tasks":[]'
         printf 'Fake claude: done.\n> '
         ;;
     "mcp "*)

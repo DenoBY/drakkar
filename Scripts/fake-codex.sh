@@ -57,7 +57,7 @@
 # - any other text answers `Fake codex: <text>`;
 # - `work` prints `Working.` and goes on until a line `done`, which prints `Done.`;
 # - `run <command>` asks `Allow <command>? (y)`; `y` prints `Ran <command>.` without running it, a client's `decline`
-#   `Command declined: <command>`, its rule `Rule kept: <decision>` first;
+#   `Command declined: <command>`, its rule `Rule kept: <decision>` first, its `cancel` interrupts the turn as Esc does;
 # - `patch <path>...` sends one apply_patch with all the files, writes none of them, and prints `Edit allowed.` or
 #   `Edit refused: <reason>`;
 # - `edit <path>...` is `patch` that asks `Allow edits of <path>, ...? (y)` first; declined it prints `Edit declined.`;
@@ -67,13 +67,14 @@
 #   `aside working <text>...` goes on until `done` or a message steered into the turn, which prints `Heard: <message>`;
 # - `plan <text>` ends with a plan of Plan mode, prints `Plan: <text>` and `Implement this plan?`;
 # - `child <command>[ & <command>]` is `run` in a subagent, of all the commands at once: the child's thread waits for the
-#   approval and every client gets the request; `y` prints `Child ran <command>.`;
+#   approval and every client gets the request; `y` prints `Child ran <command>.`, a `cancel` or Esc interrupts the child
+#   alone, without a hook, and prints `Child interrupted.`;
 # - `compact` prints `Compacted.`: the context is 20 000 tokens again, which only the session's file tells; an answer adds
 #   30 000;
 # - `fail` prints `Failed.`: the model request failed and the thread is in systemError;
 # - `limit` does the same for a used up limit, which account/rateLimits/read then reports.
-# A command a hook refuses prints `Command refused: <reason>`. While `work`, `run` or `child` waits, a line holding
-# the Esc byte prints `Interrupted.`, and any other line is ignored.
+# A command a hook refuses prints `Command refused: <reason>`. While `work` or `run` waits, a line holding the Esc byte
+# prints `Interrupted.`, and any other line is ignored.
 #
 # Lines that do not:
 # - `/new` and `/clear` open another thread and print the banner again;

@@ -131,7 +131,7 @@ struct LiveCodexTabTests {
     /// Codex takes keys that come at once for a pasted text, and its Return for a line break.
     private static func submit(_ command: String, to run: CodexTabRun) async {
         run.press(command)
-        try? await Task.sleep(for: .milliseconds(300))
+        try? await Task.sleep(for: .seconds(1))
         run.press("\r")
     }
 
@@ -287,24 +287,42 @@ struct LiveCodexTabTests {
         #expect(await edits.delivery.answer(.allow))
         #expect(await eventually { file("ran.txt") == "again\n" && file("b.txt") == "new\n" })
 
-        try await hand(Self.code(Self.command("echo no > no.txt")))
-        #expect(await (try await log.ask(2)).delivery.answer(.deny))
-
         let two = try Self.script(Self.code(Self.command("echo 1 > 1.txt"), Self.command("echo 2 > 2.txt")))
-        let kid: JSONValue = ["task_name": "kid", "message": .string(two), "fork_turns": "none"]
-        try await hand(Self.call("spawn_agent", kid, in: "collaboration"))
-        let (first, second) = (try await log.ask(3), try await log.ask(4))
+        func spawn(_ name: String) async throws {
+            let kid: JSONValue = ["task_name": .string(name), "message": .string(two), "fork_turns": "none"]
+            try await hand(Self.call("spawn_agent", kid, in: "collaboration"))
+        }
+        try await spawn("kid")
+        let (first, second) = (try await log.ask(2), try await log.ask(3))
         #expect(first.ask.subagentID != nil && first.ask.subagentID != session)
         #expect(await second.delivery.answer(.allow))
         #expect(await first.delivery.answer(.allow))
         #expect(await eventually { file("1.txt") == "1\n" && file("2.txt") == "2\n" })
-        #expect(file("no.txt") == nil)
+        try await spawn("other")
+        let (refused, besides) = (try await log.ask(4), try await log.ask(5))
+        #expect(await refused.delivery.answer(.deny))
+        #expect(await eventually { log.closed == [besides.ask.id] })
+        let ended = AgentEvent.Kind.subagentEnded(work: nil, maybeInCopy: false)
+        #expect(
+            await eventually {
+                run.news.contains { $0.event?.kind == ended && $0.event?.subagentID == refused.ask.subagentID }
+            }
+        )
 
         let left: JSONValue = ["questions": [["title": "Which color?", "options": ["Red", "Green"]]]]
         try await hand(Self.call("request_user_input_async", left))
-        #expect(await (try await log.ask(5)).delivery.answer(.replies([.init(options: [1])])))
+        #expect(await (try await log.ask(6)).delivery.answer(.replies([.init(options: [1])])))
         #expect(await eventually { live.requests.last?.contains(#"\"answer\":\"Green\""#) == true })
-        #expect(log.closed.allSatisfy { $0 == log.appeared.last?.ask.id })
+        #expect(log.closed.dropFirst().allSatisfy { $0 == log.appeared[6].ask.id })
+
+        // Last: Codex keeps what is handed to it after an interrupted turn until the user writes.
+        try await hand(Self.code(Self.command("echo no > no.txt")))
+        let denied = try await log.ask(7)
+        let (sent, told) = (live.requests.count, run.news.count)
+        #expect(await denied.delivery.answer(.deny))
+        #expect(await eventually { run.news.dropFirst(told).contains { $0.presence?.status == .idle } })
+        #expect(live.requests.count == sent)
+        #expect(file("no.txt") == nil)
         await Self.close(run)
     }
 

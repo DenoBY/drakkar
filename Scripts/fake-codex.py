@@ -830,7 +830,9 @@ class Session:
                 return text[1]
 
     def results(self, requests, accepted):
-        """What each request got: a client's answer, or `accepted` for a `y` in the window to the first open one."""
+        """What each request got: a client's answer, or `accepted` for a `y` in the window to the first open one.
+
+        A `cancel` ends the turn, and the other requests with it, as Esc in the window does."""
         results = {}
         try:
             while len(results) < len(requests):
@@ -840,6 +842,8 @@ class Session:
                     if self.server.resolve(first):
                         results[first] = accepted
                 elif text[:1] == ("result",) and text[1] in requests:
+                    if text[2].get("decision") == "cancel":
+                        raise Interrupted
                     results[text[1]] = text[2]
         finally:
             for request in requests:
@@ -1098,8 +1102,6 @@ class Session:
 
     def interrupt(self):
         self.hook("Interrupt")
-        if self.child:
-            self.end_child()
         if self.thread["turns"]:
             self.end_turn("interrupted")
         self.server.set_status(self.thread, "idle")
@@ -1241,7 +1243,12 @@ class Session:
         self.server.set_status(child, "active")
         self.hook("SubagentStart", ("worker",), child)
         commands = [part.strip() for part in command.split(" & ")]
-        text = self.commands(commands, child) or "Child ran %s." % ", ".join(commands)
+        try:
+            text = self.commands(commands, child) or "Child ran %s." % ", ".join(commands)
+        except Interrupted:
+            # Codex runs no hook for it, and the turn of the parent goes on.
+            self.end_child()
+            return "Child interrupted."
         self.hook("SubagentStop", ("worker",), child, transcript_path=self.transcript(self.thread),
                   agent_transcript_path=self.transcript(child), stop_hook_active=False, last_assistant_message=text)
         self.end_child()

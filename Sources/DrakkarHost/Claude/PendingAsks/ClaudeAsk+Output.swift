@@ -7,8 +7,10 @@ import DrakkarModel
 #endif
 
 extension ClaudeAsk {
-    private static let denial =
-        "The user denied this. Don't look for another way to do the same: go on without it, or stop and ask the user."
+    /// What a subagent hears of the "No" in Claude Code's window, word for word (2.1.358).
+    private static let refusalOfSubagent =
+        "Permission for this tool use was denied. The tool use was rejected (eg. if it was a file edit, the new_string"
+        + " was NOT written to the file). The user declined it."
 
     /// The hook's output that gives Claude Code `answer`; empty, which decides nothing, for one that does not fit.
     func output(_ answer: PendingAskAnswer) -> [UInt8] {
@@ -24,7 +26,7 @@ extension ClaudeAsk {
             guard let suggestion = suggestions.first(where: { $0.id == id }) else { return nil }
             return ["behavior": "allow", "updatedPermissions": [suggestion.update]]
         case .deny:
-            return Self.deny(Self.denial)
+            return refusal
         case .denySaying(let text), .changePlan(let text):
             return Self.deny(text)
         case .replies(let replies):
@@ -39,6 +41,13 @@ extension ClaudeAsk {
             ]
             return ["behavior": "allow", "updatedInput": .object(input), "updatedPermissions": [update]]
         }
+    }
+
+    /// The "No" of the window: it ends the agent's turn, but only the call of a subagent, which `interrupt` would end.
+    ///
+    /// Claude Code tells an interrupted agent its own words, whatever `message` says.
+    private var refusal: [String: JSONValue] {
+        event.subagentID == nil ? ["behavior": "deny", "interrupt": true] : Self.deny(Self.refusalOfSubagent)
     }
 
     private static func deny(_ message: String) -> [String: JSONValue] {

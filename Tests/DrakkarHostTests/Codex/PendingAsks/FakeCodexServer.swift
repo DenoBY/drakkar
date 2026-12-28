@@ -83,7 +83,15 @@ final class FakeCodexServer: CodexServerDialing {
         state.withLock { state in
             guard let method = message["method"]?.stringValue else {
                 state.results.append(message["result"] ?? .null)
-                if !state.isDeaf, let id = message["id"]?.intValue { resolve(id, &state) }
+                if !state.isDeaf, let id = message["id"]?.intValue {
+                    let thread = state.open[id]?["params"]?["threadId"]
+                    resolve(id, &state)
+                    // The turn ends, and the other requests of its thread with it.
+                    guard message["result"]?["decision"] == "cancel" else { return }
+                    for other in state.open.filter({ $0.value["params"]?["threadId"] == thread }).keys {
+                        resolve(other, &state)
+                    }
+                }
                 return
             }
             guard let id = message["id"] else { return }

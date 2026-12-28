@@ -26,8 +26,8 @@ enum AgentNotices {
     enum Told: Equatable {
         /// A notice of this kind.
         case notice(HostNotice.Kind)
-        /// The agent is at work again: its notice goes.
-        case backAtWork
+        /// The agent is at work again, or its question is over with its turn: its notice goes.
+        case noticeOver
         /// Nothing.
         case nothing
     }
@@ -70,7 +70,7 @@ enum AgentNotices {
         if status == .error { return .notice(.failed) }
         if status.isLimit, reachedLimit { return .notice(.limit) }
         if answeredWhileHeld { return .notice(.done) }
-        return status.isBusy ? .backAtWork : .nothing
+        return status.isBusy || before == .needsYou ? .noticeOver : .nothing
     }
 
     /// The notices of `told` for the agent in the pane `agent.id`.
@@ -92,7 +92,7 @@ enum AgentNotices {
         let subject = HostNotice.subject(ofAgent: agent.id)
         switch told {
         case .nothing: return Outcome()
-        case .backAtWork: return Outcome(dismissed: [subject])
+        case .noticeOver: return Outcome(dismissed: [subject])
         case .notice(let noticeKind):
             let notice = HostNotice(
                 at: Timestamp(now),

@@ -27,8 +27,8 @@ struct CodexAsk: Sendable {
     func result(of answer: PendingAskAnswer) -> JSONValue? {
         switch (request, answer) {
         case (.command, .allow), (.edits, .allow): return ["decision": "accept"]
-        // Codex takes it though it does not list it, and goes on with the turn; the `cancel` it lists ends the turn.
-        case (.command, .deny), (.edits, .deny): return ["decision": "decline"]
+        // The "No" of the window, which ends the turn of the thread that asked; after `decline` it would go on.
+        case (.command, .deny), (.edits, .deny): return ["decision": "cancel"]
         case (.command(let decisions), .allowSuggested(let id)):
             return decisions.first { $0.shown?.id == id }.map { ["decision": $0.value] }
         case (.questions(let forms), .replies(let replies)):
@@ -67,7 +67,7 @@ struct CodexDecision: Sendable, Hashable {
         // for that line alone, as its shell gets it.
         let command = words.map(ShellQuote.word).joined(separator: " ")
         let line = CodexAsk.line(of: command)
-        if words.count == 3, line != command { return "Always allow \(line) in any project" }
-        return "Always allow commands that start with \(command) in any project"
+        if words.count == 3, line != command { return "Always allow \(line) in all projects" }
+        return "Always allow commands that start with \(command) in all projects"
     }
 }

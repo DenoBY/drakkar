@@ -59,7 +59,7 @@ struct CodexPendingAskTests {
                     suggestions: [
                         PendingAsk.Suggestion(
                             id: "1",
-                            title: "Always allow commands that start with echo one in any project"
+                            title: "Always allow commands that start with echo one in all projects"
                         )
                     ]
                 )
@@ -95,9 +95,9 @@ struct CodexPendingAskTests {
 
     @Test(
         arguments: [
-            (["git", "push it"], "Always allow commands that start with git 'push it' in any project"),
-            (["/bin/zsh", "-lc", "echo hi > a"], "Always allow echo hi > a in any project"),
-            (["/tmp/sh", "-lc", "a b"], "Always allow commands that start with /tmp/sh -lc 'a b' in any project"),
+            (["git", "push it"], "Always allow commands that start with git 'push it' in all projects"),
+            (["/bin/zsh", "-lc", "echo hi > a"], "Always allow echo hi > a in all projects"),
+            (["/tmp/sh", "-lc", "a b"], "Always allow commands that start with /tmp/sh -lc 'a b' in all projects"),
         ] as [([JSONValue], String)]
     )
     func aRuleSaysWhatItAllows(_ rule: [JSONValue], title: String) {
@@ -108,7 +108,7 @@ struct CodexPendingAskTests {
     @Test func theAnswerIsADecisionOfCodexItself() throws {
         let asked = try #require(ask(command, commandFields()))
         #expect(asked.result(of: .allow) == ["decision": "accept"])
-        #expect(asked.result(of: .deny) == ["decision": "decline"])
+        #expect(asked.result(of: .deny) == ["decision": "cancel"])
         #expect(
             asked.result(of: .allowSuggested(id: "1"))
                 == ["decision": ["acceptWithExecpolicyAmendment": ["execpolicy_amendment": ["echo", "one"]]]]
@@ -164,7 +164,7 @@ struct CodexPendingAskTests {
         )
         #expect(asked?.offers == [.allow, .deny])
         #expect(
-            asked?.result(of: .allow) == ["decision": "accept"] && asked?.result(of: .deny) == ["decision": "decline"]
+            asked?.result(of: .allow) == ["decision": "accept"] && asked?.result(of: .deny) == ["decision": "cancel"]
         )
     }
 
@@ -352,11 +352,24 @@ struct CodexPendingAskTests {
         let (first, second) = (try await tab.ask(0), try await tab.ask(1))
         #expect([first, second].allSatisfy { $0.subagentID == subagent && $0.seat.session == session })
         #expect(![first, second].contains { $0.isHiddenInTerminal })
-        #expect(await tab.give(.deny, to: second))
+        #expect(await tab.give(.allow, to: second))
         #expect(tab.server.openConnections == 1)
-        #expect(await tab.give(.allow, to: first))
-        #expect(tab.server.results == [["decision": "decline"], ["decision": "accept"]])
+        #expect(await tab.give(.deny, to: first))
+        #expect(tab.server.results == [["decision": "accept"], ["decision": "cancel"]])
         #expect(await eventually { tab.server.openConnections == 0 })
+    }
+
+    @Test(arguments: [session, subagent])
+    func aDenialClosesWhatItsThreadAskedBesides(_ thread: String) async throws {
+        let tab = try Tab()
+        tab.server.ask(command, 5, in: thread, commandFields("echo one"))
+        tab.server.ask(command, 6, in: thread, commandFields("echo two"))
+        tab.waits(session, subagent: thread == session ? nil : thread)
+        let (first, second) = (try await tab.ask(0), try await tab.ask(1))
+        #expect(await tab.give(.deny, to: first))
+        #expect(await eventually { tab.closed == [second.id] && tab.server.openConnections == 0 })
+        #expect(await !tab.give(.allow, to: second))
+        #expect(tab.server.results == [["decision": "cancel"]])
     }
 
     @Test func aSubagentsRequestIsNotThatOfItsParent() {

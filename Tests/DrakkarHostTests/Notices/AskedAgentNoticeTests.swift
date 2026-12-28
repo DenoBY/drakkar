@@ -15,13 +15,14 @@
             let source = FakeAskSource()
             let host: InProcessHost
             let responder: HostClient?
+            private let registry = AsyncStream<[AgentPresence]>.makeStream()
 
             init(isAnswered: Bool = true) async throws {
                 host = InProcessHost(
                     role: .server,
                     platform: RecordingPlatform(),
                     agent: .claude.beside(FakeHostAdapter(asks: source)),
-                    liveSessions: { AsyncStream { _ in } }
+                    liveSessions: { [updates = registry.stream] in updates }
                 )
                 if isAnswered {
                     let client = HostClient(
@@ -42,6 +43,12 @@
 
             func hook(_ name: String, _ extra: String = "") async {
                 _ = await host.engine.receiveHook(TestHooks.request(name, agent: pane, session: session, extra))
+            }
+
+            func register(_ status: AgentPresence.Status) {
+                registry.continuation.yield([
+                    AgentPresence(pid: 1, sessionID: session, status: status, statusUpdatedAt: .now)
+                ])
             }
 
             func question(of subagent: String?) async {
@@ -92,6 +99,18 @@
             #expect(await stand.status == .needsYou)
             #expect(try await stand.answer(ask, answer) == .accepted)
             #expect(await stand.status == .working)
+            #expect(await stand.notices.isEmpty)
+        }
+
+        /// Claude Code runs no `Stop` hook for it: its registry alone tells that the agent is idle.
+        @Test func aDenialThatEndsTheTurnTakesTheNotice() async throws {
+            let stand = try await Stand()
+            await stand.question(of: nil)
+            let ask = await stand.hold(of: nil)
+            #expect(await stand.notices.map(\.kind) == [.needsYou])
+            #expect(try await stand.answer(ask, .deny) == .accepted)
+            stand.register(.idle)
+            #expect(await eventually { await stand.status == .idle })
             #expect(await stand.notices.isEmpty)
         }
 
