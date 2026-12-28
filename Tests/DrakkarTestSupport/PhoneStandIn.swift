@@ -11,6 +11,7 @@ package final class PhoneStandIn: Sendable {
 
     package let identity: LinkIdentity
     private let push: AgreementPublicKey
+    private let kind: DeviceKind
     private let model: String
     private let address: String
     private let dial: Dial
@@ -18,10 +19,16 @@ package final class PhoneStandIn: Sendable {
     private let connection = Mutex<PlainRelayConnection?>(nil)
     private let given = Mutex<PairedMac?>(nil)
 
-    package init(model: String = "iPhone 17", address: String = FakeRelay.address, dial: @escaping Dial) throws {
+    package init(
+        kind: DeviceKind = .iPhone,
+        model: String = "iPhone 17",
+        address: String = FakeRelay.address,
+        dial: @escaping Dial
+    ) throws {
         let cryptography = SwiftCryptography()
         identity = try .new(cryptography)
         push = try cryptography.publicKey(of: cryptography.newAgreementKey())
+        self.kind = kind
         self.model = model
         self.address = address
         self.dial = dial
@@ -37,7 +44,7 @@ package final class PhoneStandIn: Sendable {
     ) async throws -> Result<PairedMac, PhonePairing.End> {
         let link = try PairingLink(text, relays: [address])
         return try await pair(
-            PhonePairing(link: link, identity: identity, push: push, model: model),
+            PhonePairing(link: link, identity: identity, push: push, kind: kind, model: model),
             keepsAnswer: keepsAnswer
         )
     }
@@ -54,8 +61,15 @@ package final class PhoneStandIn: Sendable {
         var pairing = pairing
         while true {
             shown.withLock { $0 = pairing }
+            let socket: any RelaySocket
+            do {
+                socket = try await dial(.code(pairing.room))
+            } catch let failure as RelayDialFailure where failure != .cancelled {
+                try await Task.sleep(for: .milliseconds(20))
+                continue
+            }
             let connection = PlainRelayConnection(
-                socket: try await dial(.code(pairing.room)),
+                socket: socket,
                 address: address,
                 room: pairing.room,
                 identity: pairing.entry,

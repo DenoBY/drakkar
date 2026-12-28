@@ -25,7 +25,7 @@ private struct Stand {
         _ link: PairingLink,
         model: String = "iPhone 17"
     ) throws -> PhonePairing {
-        try PhonePairing(link: link, identity: identity, push: newIdentity().publicKeys.link, model: model)
+        try PhonePairing(link: link, identity: identity, push: newIdentity().publicKeys.link, kind: .iPhone, model: model)
     }
 
     var answer: PairedMac {
@@ -154,7 +154,7 @@ struct PairingTests {
         var stand = try Stand()
         let push = try newIdentity().publicKeys.link
         func phone() throws -> PhonePairing {
-            try PhonePairing(link: stand.link, identity: stand.phoneIdentity, push: push, model: "iPhone 17")
+            try PhonePairing(link: stand.link, identity: stand.phoneIdentity, push: push, kind: .iPhone, model: "iPhone 17")
         }
         stand.phone = try phone()
         let (answer, mac) = try stand.connect()

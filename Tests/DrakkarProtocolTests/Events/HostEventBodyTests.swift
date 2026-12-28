@@ -388,7 +388,7 @@ struct HostEventBodyTests {
             topic: .devices,
             body: .devices(Self.devices),
             json:
-                #"{"at":1700000000123,"hostId":"h1","key":"k","kind":"state","payload":{"devices":[{"addedAt":1,"id":"a","isConnected":true,"lastSeen":2,"name":"iPhone 17"}],"leaving":[{"id":"b","isRelayTold":false,"name":"Old","removedAt":3,"untoldServers":["dev-1"]}],"pairing":{"asking":{"code":"0042","expires":4,"model":"iPhone 17","request":"11111111-1111-1111-1111-111111111111"}},"trouble":{"keysRefused":{"reason":"No."}}},"runId":"11111111-1111-1111-1111-111111111111","seq":7,"topic":"devices"}"#
+                #"{"at":1700000000123,"hostId":"h1","key":"k","kind":"state","payload":{"devices":[{"addedAt":1,"id":"a","isConnected":true,"kind":"iPhone","lastSeen":2,"name":"iPhone 17"}],"leaving":[{"id":"b","isRelayTold":false,"kind":"iPad","name":"Old","removedAt":3,"untoldServers":["dev-1"]}],"pairing":{"asking":{"code":"0042","expires":4,"kind":"iPhone","model":"iPhone 17","request":"11111111-1111-1111-1111-111111111111"}},"trouble":{"keysRefused":{"reason":"No."}}},"runId":"11111111-1111-1111-1111-111111111111","seq":7,"topic":"devices"}"#
         ),
         Sample(
             name: "servers",
@@ -404,6 +404,7 @@ struct HostEventBodyTests {
             PairedDevice(
                 id: "a",
                 name: "iPhone 17",
+                kind: .iPhone,
                 addedAt: Timestamp(rawValue: 1),
                 isConnected: true,
                 lastSeen: Timestamp(rawValue: 2)
@@ -413,12 +414,19 @@ struct HostEventBodyTests {
             LeavingDevice(
                 id: "b",
                 name: "Old",
+                kind: .iPad,
                 removedAt: Timestamp(rawValue: 3),
                 isRelayTold: false,
                 untoldServers: ["dev-1"]
             )
         ],
-        pairing: .asking(request: Self.first, code: "0042", model: "iPhone 17", expires: Timestamp(rawValue: 4)),
+        pairing: .asking(
+            request: Self.first,
+            code: "0042",
+            kind: .iPhone,
+            model: "iPhone 17",
+            expires: Timestamp(rawValue: 4)
+        ),
         trouble: .keysRefused(reason: "No.")
     )
 

@@ -49,7 +49,7 @@ struct LivePairingTests {
         let request = try #require(
             await eventuallyRead(looks: 4000) { () -> UUID? in
                 guard
-                    case .asking(let request, phone.code, _, _) =
+                    case .asking(let request, phone.code, _, _, _) =
                         try await (Self.call(.list, on: window) as DevicesState).pairing
                 else { return nil }
                 return request

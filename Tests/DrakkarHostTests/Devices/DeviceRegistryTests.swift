@@ -9,6 +9,30 @@ import Testing
 
 @Suite(.hangGuard)
 struct DeviceRegistryTests {
+    @Test func secondOfTwoDevicesHearsThatAnAskIsAnswered() async throws {
+        let source = FakeAskSource()
+        let mac = try await MacWithDevices(agent: .fake.beside(FakeHostAdapter(asks: source)))
+        let iPhone = try await mac.client(of: try await mac.pair(try mac.phone()))
+        let iPad = try await mac.client(of: try await mac.pair(try mac.phone("iPad Air", kind: .iPad)))
+        #expect(try await mac.state.devices.map(\.kind) == [.iPhone, .iPad])
+        _ = await mac.host.engine.receiveHook(
+            AgentUnderTest.fake.request(.sessionStarted, session: "s", pane: "p")
+        )
+        let ask = PendingAsk(
+            agent: .fake,
+            seat: AgentSeat(pane: "p", session: "s"),
+            receivedAt: Date(timeIntervalSince1970: 0),
+            content: .permission(PendingAsk.Permission(tool: "Shell", subject: .command(PendingAsk.Text("ls")))),
+            offers: [.allow, .deny]
+        )
+        let delivery = FakeAskDelivery()
+        source.tell(ask, to: delivery)
+        #expect(await eventually { try await iPad.client.pendingAsk(ask.id).id == ask.id })
+        #expect(try await iPad.client.call(.agentAnswerAsk, .init(id: ask.id, answer: .allow)) == .accepted)
+        #expect(try await iPhone.client.call(.agentAnswerAsk, .init(id: ask.id, answer: .deny)) == .alreadyAnswered)
+        #expect(delivery.answers == [.allow])
+    }
+
     private let cryptography = SwiftCryptography()
 
     private static var everyCall: [DeviceCall] {

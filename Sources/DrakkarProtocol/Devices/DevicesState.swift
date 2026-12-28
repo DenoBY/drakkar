@@ -55,13 +55,22 @@ package struct DeviceDelivery: Codable, Hashable, Sendable {
 package struct PairedDevice: Codable, Hashable, Sendable {
     package let id: String
     package let name: String
+    package let kind: DeviceKind
     package let addedAt: Timestamp
     package let isConnected: Bool
     package let lastSeen: Timestamp?
 
-    package init(id: String, name: String, addedAt: Timestamp, isConnected: Bool, lastSeen: Timestamp?) {
+    package init(
+        id: String,
+        name: String,
+        kind: DeviceKind,
+        addedAt: Timestamp,
+        isConnected: Bool,
+        lastSeen: Timestamp?
+    ) {
         self.id = id
         self.name = name
+        self.kind = kind
         self.addedAt = addedAt
         self.isConnected = isConnected
         self.lastSeen = lastSeen
@@ -71,13 +80,22 @@ package struct PairedDevice: Codable, Hashable, Sendable {
 package struct LeavingDevice: Codable, Hashable, Sendable {
     package let id: String
     package let name: String
+    package let kind: DeviceKind
     package let removedAt: Timestamp
     package let isRelayTold: Bool
     package let untoldServers: [String]
 
-    package init(id: String, name: String, removedAt: Timestamp, isRelayTold: Bool, untoldServers: [String]) {
+    package init(
+        id: String,
+        name: String,
+        kind: DeviceKind,
+        removedAt: Timestamp,
+        isRelayTold: Bool,
+        untoldServers: [String]
+    ) {
         self.id = id
         self.name = name
+        self.kind = kind
         self.removedAt = removedAt
         self.isRelayTold = isRelayTold
         self.untoldServers = untoldServers
@@ -92,7 +110,7 @@ package enum DevicePairing: Codable, Hashable, Sendable {
     }
 
     case waiting(expires: Timestamp)
-    case asking(request: UUID, code: String, model: String, expires: Timestamp)
+    case asking(request: UUID, code: String, kind: DeviceKind, model: String, expires: Timestamp)
     case over(End)
 }
 

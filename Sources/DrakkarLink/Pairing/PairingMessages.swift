@@ -1,4 +1,5 @@
 import DrakkarModel
+import DrakkarProtocol
 
 #if canImport(FoundationEssentials)
     import FoundationEssentials
@@ -9,11 +10,13 @@ import DrakkarModel
 package struct PairingPhone: Sendable, Hashable, Codable {
     package let relay: SigningPublicKey
     package let push: AgreementPublicKey
+    package let kind: DeviceKind
     package let model: PlainLine
 
-    package init(relay: SigningPublicKey, push: AgreementPublicKey, model: PlainLine) {
+    package init(relay: SigningPublicKey, push: AgreementPublicKey, kind: DeviceKind, model: PlainLine) {
         self.relay = relay
         self.push = push
+        self.kind = kind
         self.model = model
     }
 }

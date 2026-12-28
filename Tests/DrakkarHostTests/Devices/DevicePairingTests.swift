@@ -52,6 +52,28 @@ struct DevicePairingTests {
         #expect(mac.keys.writes == 1 && again.mac.owner == paired.mac.owner && again.id != paired.id)
     }
 
+    @Test(arguments: [(DeviceKind.iPad, "iPad"), (DeviceKind(rawValue: "Vision\nPro\u{7}"), "device")])
+    func kindOfTheDeviceStaysWithItsPair(kind: DeviceKind, word: String) async throws {
+        let folder = try TempFolder()
+        let mac = try await MacWithDevices(folder: folder.url)
+        let phone = try mac.phone("Tablet", kind: kind)
+        let link = try await mac.begin()
+        async let answer = phone.pair(with: link)
+        let request = try await mac.request(of: phone)
+        guard case .asking(_, _, kind, "Tablet", _) = try await mac.state.pairing else {
+            Issue.record("The Mac does not show the device")
+            return
+        }
+        try await mac.call(.connect(request: request))
+        _ = try await answer.get()
+        await mac.host.engine.stop()
+        let again = try await mac.restarted(in: folder.url)
+        let device = try #require(try await again.state.devices.first)
+        #expect(device.kind == kind && device.kind.word == word && !kind.rawValue.contains("\n"))
+        try await again.call(.remove(device: device.id))
+        #expect(try await again.state.leaving.first?.kind == kind)
+    }
+
     @Test func nothingIsSaidBeforeConnect() async throws {
         let mac = try await MacWithDevices()
         let link = try await mac.begin()
@@ -235,7 +257,7 @@ struct DevicePairingTests {
                 return relay.memberCount == 2
             }
         )
-        guard case .asking(request, phone.code, _, _) = try await mac.state.pairing else {
+        guard case .asking(request, phone.code, _, _, _) = try await mac.state.pairing else {
             Issue.record("another request")
             return
         }

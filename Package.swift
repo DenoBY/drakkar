@@ -251,8 +251,9 @@ let appTargets: [Target] = [
     .testTarget(
         name: "DrakkarRemoteTests",
         dependencies: [
-            "DrakkarCore", "DrakkarHost", "DrakkarMachineLink", "DrakkarModel", "DrakkarProtocol", "DrakkarRemote",
-            "DrakkarServices", "DrakkarState", "DrakkarTestSupport",
+            "DrakkarCore", "DrakkarHost", "DrakkarHostDarwin", "DrakkarLink", "DrakkarLinkDarwin",
+            "DrakkarMachineLink", "DrakkarModel", "DrakkarProtocol", "DrakkarRemote", "DrakkarServices",
+            "DrakkarState", "DrakkarTestSupport",
         ],
         exclude: ["Fixtures"],
         swiftSettings: strict
@@ -285,8 +286,8 @@ let appTargets: [Target] = [
     .testTarget(
         name: "DrakkarStateTests",
         dependencies: [
-            "DrakkarCore", "DrakkarHost", "DrakkarHostDarwin", "DrakkarModel", "DrakkarProtocol", "DrakkarServices",
-            "DrakkarState", "DrakkarTestSupport",
+            "DrakkarCore", "DrakkarHost", "DrakkarHostDarwin", "DrakkarLink", "DrakkarModel", "DrakkarProtocol",
+            "DrakkarServices", "DrakkarState", "DrakkarTestSupport",
         ],
         swiftSettings: mainActor
     ),

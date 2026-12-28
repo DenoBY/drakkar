@@ -99,6 +99,7 @@ extension DeviceRegistry {
         let pairKeys = keys.pair(with: asked.phone.relay)
         let pair = DeviceBook.Pair(
             name: asked.phone.model,
+            kind: asked.phone.kind,
             room: pairKeys.room(cryptography),
             keys: pairKeys,
             link: asked.link,

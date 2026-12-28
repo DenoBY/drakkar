@@ -52,7 +52,7 @@ extension HostInstallIntegrationTests {
             async let answer = phone.pair(with: link)
             let request = try #require(
                 await eventuallyRead(looks: 4000) { () -> UUID? in
-                    guard case .asking(let request, phone.code, _, _) = try await call(.list).pairing else {
+                    guard case .asking(let request, phone.code, _, _, _) = try await call(.list).pairing else {
                         return nil
                     }
                     return request

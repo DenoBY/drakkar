@@ -1,4 +1,5 @@
 import DrakkarModel
+import DrakkarProtocol
 
 /// The phone's side of one code; it keeps its ``entry`` key for as long as it asks, or the relay takes it for another.
 package struct PhonePairing: Sendable {
@@ -29,6 +30,7 @@ package struct PhonePairing: Sendable {
         link: PairingLink,
         identity: LinkIdentity,
         push: AgreementPublicKey,
+        kind: DeviceKind,
         model: String,
         cryptography: any LinkCryptography = SwiftCryptography()
     ) throws {
@@ -44,7 +46,7 @@ package struct PhonePairing: Sendable {
             secret: link.secret,
             cryptography: cryptography
         )
-        let phone = PairingPhone(relay: identity.publicKeys.relay, push: push, model: PlainLine(model))
+        let phone = PairingPhone(relay: identity.publicKeys.relay, push: push, kind: kind, model: PlainLine(model))
         let body = try state.write(try PairingMessage.bytes(of: phone))
         hello = Envelope(
             .handshake,

@@ -120,6 +120,8 @@ package final class ServerMachines {
     let kit: ServerKit
     var remotes: [String: RemoteHostClient] = [:]
     var sessions: [String: any ServerSession] = [:]
+    var devicesOwners: [String: String] = [:]
+    var withdrawingDevices: Set<String> = []
     /// The name each saved server's ssh asks its questions under, by name: it follows a rename.
     private var promptRoutes: [String: PromptRoute] = [:]
     private let follower = LinkFollower()
@@ -503,6 +505,8 @@ package final class ServerMachines {
         if let remote = remotes[name] { installsGoingOn[ObjectIdentifier(remote)] = nil }
         remotes[name] = nil
         sessions[name] = nil
+        devicesOwners[name] = nil
+        withdrawingDevices.remove(name)
         promptRoutes[name] = nil
         statuses[name] = nil
         tries[name] = nil
@@ -539,6 +543,7 @@ package final class ServerMachines {
         }
         move(&remotes)
         move(&sessions)
+        move(&devicesOwners)
         move(&promptRoutes)
         promptRoutes[new]?.name = new
         follower.renamed(name, to: new)

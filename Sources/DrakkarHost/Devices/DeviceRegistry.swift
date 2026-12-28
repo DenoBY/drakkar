@@ -397,6 +397,7 @@ final class DeviceRegistry {
                 PairedDevice(
                     id: pair.device.rawValue,
                     name: pair.name.text,
+                    kind: pair.kind,
                     addedAt: pair.addedAt,
                     isConnected: connected.contains(pair.device),
                     lastSeen: pair.lastSeen
@@ -406,6 +407,7 @@ final class DeviceRegistry {
                 LeavingDevice(
                     id: removed.pair.device.rawValue,
                     name: removed.pair.name.text,
+                    kind: removed.pair.kind,
                     removedAt: removed.at,
                     isRelayTold: removed.isRelayTold,
                     untoldServers: removed.untold.compactMap { serverNames[$0] }
@@ -448,6 +450,7 @@ final class DeviceRegistry {
         return .asking(
             request: request.id,
             code: request.code,
+            kind: request.phone.kind,
             model: request.phone.model.text,
             expires: code.expires
         )

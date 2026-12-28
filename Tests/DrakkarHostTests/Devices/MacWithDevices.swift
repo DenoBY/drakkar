@@ -58,8 +58,8 @@ struct MacWithDevices {
         return client
     }
 
-    func phone(_ model: String = "iPhone 17") throws -> PhoneStandIn {
-        try PhoneStandIn(model: model) { [network] room in
+    func phone(_ model: String = "iPhone 17", kind: DeviceKind = .iPhone) throws -> PhoneStandIn {
+        try PhoneStandIn(kind: kind, model: model) { [network] room in
             try await network.open(RelayAddress(host: FakeRelay.address), room: room, through: nil)
         }
     }
@@ -86,7 +86,7 @@ struct MacWithDevices {
     func request(of phone: PhoneStandIn) async throws -> UUID {
         try #require(
             await eventuallyRead {
-                guard case .asking(let request, let code, _, _) = try await state.pairing, code == phone.code else {
+                guard case .asking(let request, let code, _, _, _) = try await state.pairing, code == phone.code else {
                     return nil
                 }
                 return request

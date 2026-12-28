@@ -169,9 +169,13 @@ extension ServerMachines {
             }
             if choice.deleteHostFolder {
                 await deleteHostFolder(of: name, over: session)
+            } else {
+                await withdrawDevices(from: name)
             }
             // The link left its ssh signed in for the removal: it goes with the server.
             await session.close()
+        } else if let remote = remotes[name], case .online = await remote.status {
+            await withdrawDevices(from: name)
         }
         await forget(name)
         model.removed(name)

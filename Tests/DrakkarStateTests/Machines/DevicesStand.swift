@@ -286,7 +286,7 @@ final class DevicesStand {
         async let answer = phone.pair(with: link)
         let request = try #require(
             await eventuallyRead { () -> UUID? in
-                guard case .asking(let request, phone.code, _, _) = try await state.pairing else { return nil }
+                guard case .asking(let request, phone.code, _, _, _) = try await state.pairing else { return nil }
                 return request
             }
         )

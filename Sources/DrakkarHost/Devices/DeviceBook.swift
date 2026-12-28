@@ -12,6 +12,7 @@ import DrakkarProtocol
 struct DeviceBook: Codable, Sendable {
     struct Pair: Codable, Sendable {
         let name: PlainLine
+        let kind: DeviceKind
         let room: RoomNumber
         let keys: PairKeys
         let link: AgreementPublicKey
