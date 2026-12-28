@@ -456,6 +456,23 @@ struct DeviceEventsTests {
         #expect(try await device.next(after: power).contains(#""id":3"#))
     }
 
+    @Test func deviceIsToldOfTheChangesOfOthersAlone() async throws {
+        let host = InProcessHost()
+        let (own, others) = (try await host.knownProject(), try await host.knownProject())
+        let storage = HostBacklogStorage(client: try await host.client(as: .oneDevice), delay: .zero)
+        var changes = storage.changes().makeAsyncIterator()
+        #expect(await changes.next() == .some(nil))
+        var backlog = try #require(await storage.load(project: own))
+        let before = backlog
+        try backlog.add(title: "Of the device", at: Date(timeIntervalSince1970: 0))
+        storage.keep(backlog, project: own, previous: before)
+        await storage.flush()
+        try await host.addTask("Of the window", to: own)
+        try await host.addTask("Of the window", to: others)
+        #expect(await changes.next() == own)
+        #expect(await changes.next() == others)
+    }
+
     @Test func removedFoldersAreToldToWindowsAlone() async throws {
         let host = InProcessHost()
         let device = try await host.client(as: .oneDevice)
