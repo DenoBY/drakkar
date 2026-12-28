@@ -280,8 +280,12 @@ extension HostEngine: IdleEndsEngine {
     }
 
     nonisolated func queueTerminal(_ launch: TerminalLaunch, ofAgent agentID: String) {
-        guard case .session(let terminal) = launch else { return }
-        _ = hooks.order.enqueue { await self.isolated { $0.idleEnds.runs(in: terminal, agentID: agentID) } }
+        _ = hooks.order.enqueue {
+            await self.isolated {
+                if case .session(let terminal) = launch { $0.idleEnds.runs(in: terminal, agentID: agentID) }
+                $0.agentTerminals.runs(in: launch, agentID: agentID, on: $0)
+            }
+        }
     }
 
     func hasEndedIdle(_ agentID: String) -> Bool { idleEnds.hasEnded(agentID) }

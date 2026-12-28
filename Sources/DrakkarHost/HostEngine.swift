@@ -84,6 +84,7 @@ package actor HostEngine {
     private let pairedDevices: PairedDevices
     var devices: DeviceRegistry? { pairedDevices.registry }
     var serverDevices: ServerDevices? { pairedDevices.ofServer }
+    let agentTerminals = EngineAgentTerminals()
     let work = EngineWork()
     /// Checks and runs the Deletes the machine's agents ask for of their own workspaces.
     let deleter: WorkspaceDeleter
@@ -757,6 +758,8 @@ package actor HostEngine {
         clients.values.contains { $0.origin == origin }
     }
 
+    func isOpen(_ connection: ObjectIdentifier) -> Bool { clients[connection] != nil }
+
     /// Adds an event to the journal and sends it to every client subscribed to its body's topic.
     func publish(_ body: HostEventBody, key: String) {
         let topic = body.topic
@@ -922,6 +925,7 @@ package actor HostEngine {
     }
 
     private func left(_ client: Client) async {
+        agentTerminals.connectionGone(ObjectIdentifier(client.connection), on: self)
         pendingAsks.respondersChanged(on: self)
         if let device = client.peer.device { devices?.channelChanged(of: device, on: self) }
         await lists.clientGone(client.origin)

@@ -30,6 +30,14 @@ extension AgentTerminalsEngine {
     }
 }
 
+extension HostEngine: AgentTerminalsEngine {
+    func followTerminal(_ event: AgentEvent, of agentID: String) {
+        agentTerminals.take(event, of: agentID, on: self)
+    }
+
+    func terminalChanged(_ session: TerminalSessionID, to state: AgentTerminalState?) {}
+}
+
 struct AgentTerminalState: Hashable, Sendable {
     let session: TerminalSessionID
     let agentID: String
@@ -47,6 +55,12 @@ struct TerminalClient: Hashable, Sendable {
     var ownsTerminals: Bool { peer == .window }
 
     var hasTabs: Bool { peer.appliesWindowActions }
+}
+
+extension TerminalClient {
+    init(_ call: HostCall) {
+        self.init(connection: ObjectIdentifier(call.connection), origin: call.origin, peer: call.peer)
+    }
 }
 
 extension TerminalSessionID {

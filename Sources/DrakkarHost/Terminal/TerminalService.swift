@@ -10,6 +10,7 @@ struct TerminalService: CallService {
     /// Where the agents of the panes whose terminals it opens work.
     let places: AgentPlaces
     let scratch: ScratchFolder?
+    let engine: EngineReach<any AgentTerminalsEngine>
 
     var group: String { "terminal" }
 
@@ -20,7 +21,7 @@ struct TerminalService: CallService {
         case RPCMethod.terminalAttach.name:
             let params = try call.params(TerminalAttachParams.self)
             let input = await call.connection.inboundStream(params.inputStream)
-            let feed = try await terminals.attach(params, input: input)
+            let feed = try await (try engine()).attachTerminal(params, input: input, by: TerminalClient(call))
             let attachments = attachments
             let connection = ObjectIdentifier(call.connection)
             return .live { stream in
@@ -42,7 +43,8 @@ struct TerminalService: CallService {
             )
             return .value(Empty())
         case RPCMethod.terminalResize.name:
-            try await terminals.resize(try call.params(TerminalResizeParams.self))
+            let params = try call.params(TerminalResizeParams.self)
+            try await (try engine()).resizeTerminal(params, control: nil, by: TerminalClient(call))
             return .value(Empty())
         case RPCMethod.terminalClose.name:
             try await terminals.close(try call.params(TerminalCloseParams.self).sessionId)

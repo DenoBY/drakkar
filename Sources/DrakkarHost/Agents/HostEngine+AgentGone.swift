@@ -6,6 +6,7 @@ extension HostEngine {
     package func agentGone(_ key: String) {
         turns.forget(key)
         idleEnds.forget(key)
+        agentTerminals.agentGone(key, on: self)
         pendingAsks.turnChanged(of: key, on: self)
         // Its pane closed: a Delete waiting for the end of its turn goes with it, without a word.
         removals.dropDeferredDelete(of: key, tells: false, on: self)
