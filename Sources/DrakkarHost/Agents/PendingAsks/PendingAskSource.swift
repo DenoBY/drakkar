@@ -1,4 +1,5 @@
 import DrakkarModel
+import DrakkarProtocol
 
 #if canImport(FoundationEssentials)
     import FoundationEssentials
@@ -36,6 +37,13 @@ package protocol PendingAskSource: Sendable {
     /// Told whether somebody answers away from the terminal, first when the engine starts and then at each change: while
     /// nobody does, the source tells no asks and holds nothing.
     func setAnswerable(_ isAnswerable: Bool)
+
+    /// Told what a client shows of a pane, whether or not anybody answers.
+    func take(_ view: AgentViewParams)
+}
+
+extension PendingAskSource {
+    package func take(_ view: AgentViewParams) {}
 }
 
 /// Reads the hook an agent waits at for the user's answer.

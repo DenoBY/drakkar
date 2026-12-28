@@ -292,12 +292,15 @@ struct LiveCodexTabTests {
             let kid: JSONValue = ["task_name": .string(name), "message": .string(two), "fork_turns": "none"]
             try await hand(Self.call("spawn_agent", kid, in: "collaboration"))
         }
+        let window = try #require(await run.windowProcess)
         try await spawn("kid")
         let (first, second) = (try await log.ask(2), try await log.ask(3))
         #expect(first.ask.subagentID != nil && first.ask.subagentID != session)
         #expect(await second.delivery.answer(.allow))
         #expect(await first.delivery.answer(.allow))
         #expect(await eventually { file("1.txt") == "1\n" && file("2.txt") == "2\n" })
+        #expect(await run.replacesWindow(window))
+        let next = try #require(await run.windowProcess)
         try await spawn("other")
         let (refused, besides) = (try await log.ask(4), try await log.ask(5))
         #expect(await refused.delivery.answer(.deny))
@@ -308,6 +311,9 @@ struct LiveCodexTabTests {
                 run.news.contains { $0.event?.kind == ended && $0.event?.subagentID == refused.ask.subagentID }
             }
         )
+
+        #expect(await run.replacesWindow(next))
+        #expect(run.news.count { $0.event?.startsSession == true } == 1)
 
         let left: JSONValue = ["questions": [["title": "Which color?", "options": ["Red", "Green"]]]]
         try await hand(Self.call("request_user_input_async", left))
@@ -355,9 +361,13 @@ struct LiveCodexTabTests {
         #expect(await first.delivery.answer(.changePlan(try Self.script(plan("# Second")))))
         let second = try await log.ask(2)
         #expect(second.ask.content == .plan(PendingAsk.Text("# Second\n")) && log.closed == [first.ask.id])
+        let window = try #require(await run.windowProcess)
+        let shown = run.output.count
         #expect(await second.delivery.answer(.startPlan(mode: nil)))
         #expect(await eventually { live.requests.last?.contains("Implement the plan.") == true })
         #expect(live.requests.last?.contains("Collaboration Mode: Default") == true)
+        #expect(await run.replacesWindow(window))
+        #expect(await eventually { run.output.dropFirst(shown).contains("Ask Codex") })
         await Self.close(run)
     }
 
@@ -388,4 +398,8 @@ extension PendingAsk.Content {
         }
         return command.text
     }
+}
+
+extension AgentEvent {
+    fileprivate var startsSession: Bool { if case .sessionStarted = kind { true } else { false } }
 }

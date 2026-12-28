@@ -336,10 +336,13 @@ package final class PaneModel: Identifiable {
         if !start.goesOnConversation { names.forget() }
     }
 
-    package func noteTextEntered() {
+    /// True for the first text since the last prompt.
+    @discardableResult
+    func noteTextEntered() -> Bool {
         // Each key reports here; a write would wake the observers for nothing.
-        guard !hasUnsentText, kind.isAgent, displayStatus != .needsYou else { return }
+        guard !hasUnsentText, kind.isAgent, displayStatus != .needsYou else { return false }
         hasUnsentText = true
+        return true
     }
 
     func textSent() {

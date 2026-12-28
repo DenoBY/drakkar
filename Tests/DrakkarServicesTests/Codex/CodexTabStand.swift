@@ -1,3 +1,4 @@
+import Darwin
 import DrakkarModel
 import DrakkarProtocol
 import DrakkarTestSupport
@@ -187,6 +188,10 @@ final class CodexTabRun: Sendable {
         }
     }
 
+    func replacesWindow(_ last: Int32) async -> Bool {
+        await eventually { await self.windowProcess.map { $0 != last && kill($0, 0) == 0 } ?? false }
+    }
+
     func type(_ line: String) { press(line + "\n") }
 
     func press(_ keys: String) { input.fileHandleForWriting.write(Data(keys.utf8)) }
@@ -195,6 +200,18 @@ final class CodexTabRun: Sendable {
         if await eventually({ self.output.contains(text) }) { return true }
         Issue.record("The tab printed: \(output)")
         return false
+    }
+
+    /// Whether the tab opened its window so many times; one opened again tells the same conversation.
+    func opens(_ times: Int) async -> Bool {
+        let isOpened = await eventually { self.openings == times }
+        if !isOpened { Issue.record("Opened \(openings) times, printed: \(output)") }
+        return isOpened
+    }
+
+    var openings: Int {
+        // The end of a line depends on who set the terminal last.
+        String(output.unicodeScalars.filter { $0 != "\r" }).components(separatedBy: "Fake codex\n").count - 1
     }
 
     func ends() async -> Int32? {

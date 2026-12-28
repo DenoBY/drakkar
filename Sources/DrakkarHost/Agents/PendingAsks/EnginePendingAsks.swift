@@ -88,6 +88,10 @@ final class EnginePendingAsks {
         for (id, ask) in kept where ask.answering == nil { close(id, as: .agentGone, on: engine) }
     }
 
+    func take(_ view: AgentViewParams) {
+        for source in sources.own { source.take(view) }
+    }
+
     func take(_ event: AgentEvent, of agentID: String, on engine: isolated some PendingAsksEngine) {
         guard event.endsSession else { return }
         close(of: agentID, on: engine) { $0.session == event.sessionID }

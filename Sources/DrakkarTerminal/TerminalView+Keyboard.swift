@@ -329,13 +329,21 @@ extension TerminalView: NSTextInputClient {
     ) -> Bool {
         guard let surface else { return false }
         let isPress = action != GHOSTTY_ACTION_RELEASE
-        if isPress, !composing, TerminalInput.entersText(text, flags: event.modifierFlags) { onEvent?(.textEntered) }
+        if isPress, !composing { tellTyped(text, event) }
         var key = TerminalInput.keyEvent(event, action: action, translationFlags: translationEvent?.modifierFlags)
         key.composing = composing
         guard let text = TerminalInput.keyEventText(text) else { return ghostty_surface_key(surface, key) }
         return text.withCString { pointer in
             key.text = pointer
             return ghostty_surface_key(surface, key)
+        }
+    }
+
+    private func tellTyped(_ text: String?, _ event: NSEvent) {
+        if let key = TerminalInput.answerKey(event, text: text) {
+            onEvent?(.answerKeyPressed(key))
+        } else if TerminalInput.entersText(text, flags: event.modifierFlags) {
+            onEvent?(.textEntered)
         }
     }
 

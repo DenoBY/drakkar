@@ -49,12 +49,15 @@
             return client
         }
 
-        func hold(isHidden: Bool = true) async -> (ask: PendingAsk, delivery: FakeAskDelivery) {
+        func hold(isHidden: Bool = true, closedBy keys: [TerminalKey]? = nil) async -> (
+            ask: PendingAsk, delivery: FakeAskDelivery
+        ) {
             let ask = PendingAsk(
                 agent: .fake,
                 seat: AgentSeat(pane: pane, session: "s-1"),
                 subagentID: "sub-1",
                 isHiddenInTerminal: isHidden,
+                closingKeys: keys,
                 receivedAt: Date(timeIntervalSince1970: 1_700_000_000),
                 content: .permission(PendingAsk.Permission(tool: "Shell", subject: .command(PendingAsk.Text("ls")))),
                 offers: [.allow, .deny]
@@ -115,6 +118,36 @@
             viewer.userIsAway = false
             input.open()
             #expect(await eventually { held.delivery.releases == 1 })
+            store.stop()
+        }
+
+        @Test(arguments: [HostEngine.Peer.window, .socket])
+        func aKeyThatClosesTheQuestionInItsTerminalTakesItBackOnce(peer: HostEngine.Peer) async throws {
+            let machine = try await AskingMachine("one", windowAs: peer)
+            let store = store(over: machine)
+            let plan = await machine.hold(isHidden: false, closedBy: [.enter, .digit(3)])
+            let other = await machine.hold(isHidden: false)
+            #expect(await eventually { store.closingKeys(ofAgent: machine.pane) == [.enter, .digit(3)] })
+            #expect(!store.answer(by: .escape, ofAgent: machine.pane))
+            #expect(!store.answer(by: .enter, ofAgent: "another pane"))
+            #expect(await !eventually(looks: 20) { plan.delivery.releases > 0 })
+            #expect(store.answer(by: .digit(3), ofAgent: machine.pane))
+            #expect(!store.answer(by: .enter, ofAgent: machine.pane))
+            #expect(await eventually { plan.delivery.releases == 1 })
+            #expect(other.delivery.releases == 0 && plan.delivery.answers.isEmpty)
+            store.stop()
+        }
+
+        @Test func anAnswerFromElsewhereLeavesTheKeysToTheAgent() async throws {
+            let machine = try await AskingMachine("one", windowAs: .window)
+            let store = store(over: machine)
+            let plan = await machine.hold(isHidden: false, closedBy: [.enter])
+            #expect(await eventually { store.closingKeys(ofAgent: machine.pane) == [.enter] })
+            let answer = PendingAskAnswerParams(id: plan.ask.id, answer: .allow)
+            #expect(try await machine.responder.call(.agentAnswerAsk, answer) == .accepted)
+            #expect(await eventually { store.closingKeys(ofAgent: machine.pane).isEmpty })
+            #expect(!store.answer(by: .enter, ofAgent: machine.pane))
+            #expect(plan.delivery.releases == 0)
             store.stop()
         }
     }

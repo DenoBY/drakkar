@@ -31,6 +31,7 @@ final class CodexTabAsks: Sendable {
         var following: [String: Following] = [:]
         var left: [Left] = []
         var plan: PendingAsk.ID?
+        var answeredPlan: String?
         var planSearch: Task<Void, Never>?
         private var lastNumber = 0
 
@@ -46,11 +47,13 @@ final class CodexTabAsks: Sendable {
     private let reach: CodexTabReach
     private let telling: AsyncStream<PendingAskNews>.Continuation
     private let state = Mutex(State())
+    let window: CodexWindowRenewal
 
     init(pane: String, reach: CodexTabReach, telling: AsyncStream<PendingAskNews>.Continuation) {
         self.pane = pane
         self.reach = reach
         self.telling = telling
+        window = CodexWindowRenewal(pane: pane, reach: reach)
     }
 
     func setAnswerable(_ isAnswerable: Bool) {
@@ -72,6 +75,7 @@ final class CodexTabAsks: Sendable {
     func end() {
         setAnswerable(false)
         state.withLock { $0 = State() }
+        window.end()
     }
 
     // MARK: - What the tab tells
@@ -83,6 +87,7 @@ final class CodexTabAsks: Sendable {
                 guard let presence = live.first, presence.sessionID == state.session else { return }
                 state.waits[presence.sessionID] = nil
                 state.isIdle = presence.status == .idle
+                window.note(presence.status)
                 closePlan(&state)
                 if state.isIdle { lookForPlan(&state) }
             case .notice(.event(let event)):
@@ -99,6 +104,7 @@ final class CodexTabAsks: Sendable {
         case .sessionStarted:
             guard state.session != event.sessionID else { return }
             state.session = event.sessionID
+            window.shows(event.sessionID)
             state.isIdle = false
             state.waits = [:]
             leaveThreads(&state)
@@ -109,6 +115,7 @@ final class CodexTabAsks: Sendable {
                 state.isIdle = false
                 closePlan(&state)
             }
+            window.agentAsks()
             state.waits[thread] = state.number()
             follow(thread, &state)
         default:
@@ -117,10 +124,12 @@ final class CodexTabAsks: Sendable {
     }
 
     func note(_ event: CodexHookEvent) {
+        window.note(event)
         guard event.subagentID == nil else { return }
         state.withLock { state in
             if let questions = CodexLeftQuestions(event) {
                 state.left.append(Left(questions: questions, askedAt: event.receivedAt ?? Date()))
+                window.setHasQuestions(true)
                 tellLeft(&state)
             }
             switch event.name {
@@ -161,7 +170,10 @@ final class CodexTabAsks: Sendable {
             guard !Task.isCancelled, state.withLock({ $0.waits[thread] != nil }) else { return }
             do throws(CodexQuestionError) {
                 let link = try await reach.link(toPane: pane)
-                return try await CodexWaitingThread(thread, of: seat, over: link, telling: telling).follow()
+                return try await CodexWaitingThread(thread, of: seat, over: link, telling: telling) { [window] in
+                    // Codex closes the question of the session itself.
+                    if let session = seat.session, session != thread { window.answeredElsewhere(in: session) }
+                }.follow()
             } catch {
                 guard !Task.isCancelled else { return }
                 reach.log?.notice("What a Codex tab asks is not heard", detail: ErrorText.of(error))
@@ -200,23 +212,33 @@ final class CodexTabAsks: Sendable {
         guard let text = questions.reply(answer),
             state.withLock({ $0.left.contains { $0.questions == questions } })
         else { return false }
-        do throws(CodexQuestionError) {
-            let link = try await reach.link(toPane: pane)
-            defer { link.close() }
-            _ = try await link.ask(questions.steer(text))
-            return true
-        } catch .refused {
-            // The turn that asked is over: the answer starts the next.
-            return await reach.courier(to: AgentSeat(pane: pane, session: questions.session))?.hand(text) ?? false
-        } catch {
-            reach.log?.error("Codex took no answer to its question", error: error)
-            return false
+        return await handing(text) {
+            do throws(CodexQuestionError) {
+                let link = try await reach.link(toPane: pane)
+                defer { link.close() }
+                _ = try await link.ask(questions.steer(text))
+                return true
+            } catch .refused {
+                // The turn that asked is over: the answer starts the next.
+                return await reach.courier(to: AgentSeat(pane: pane, session: questions.session))?.hand(text) ?? false
+            } catch {
+                reach.log?.error("Codex took no answer to its question", error: error)
+                return false
+            }
         }
+    }
+
+    private func handing(_ text: String, by hand: () async -> Bool) async -> Bool {
+        window.hands(text)
+        let isTaken = await hand()
+        if !isTaken { window.handedNothing(text) }
+        return isTaken
     }
 
     private func closeLeft(_ state: inout State, where isOver: (CodexLeftQuestions) -> Bool) {
         for index in state.left.indices where isOver(state.left[index].questions) { close(&state.left[index]) }
         state.left.removeAll { isOver($0.questions) }
+        if state.left.isEmpty { window.setHasQuestions(false) }
     }
 
     private func close(_ left: inout Left) {
@@ -244,32 +266,61 @@ final class CodexTabAsks: Sendable {
     private func tell(_ plan: CodexPlan, of session: String) {
         state.withLock { state in
             // Another turn cancels the search under the same lock.
-            guard !Task.isCancelled, state.isAnswerable, state.plan == nil else { return }
-            let seat = AgentSeat(pane: pane, session: session)
-            let content = PendingAsk.Content.plan(PendingAsk.Text(VisibleText.of(plan.text)))
-            state.plan = tell(content, by: seat, at: Date(), offers: [.startPlan, .changePlan]) {
-                await self.give($0, to: plan, by: seat)
+            guard !Task.isCancelled, state.isAnswerable, state.plan == nil, state.answeredPlan != plan.turn else {
+                return
             }
+            let ask = PendingAsk(
+                agent: .codex,
+                seat: AgentSeat(pane: pane, session: session),
+                closingKeys: CodexPlan.menuKeys,
+                receivedAt: Date(),
+                content: .plan(PendingAsk.Text(VisibleText.of(plan.text))),
+                offers: [.startPlan, .changePlan]
+            )
+            state.plan = ask.id
+            let delivery = PendingAskDelivery {
+                await self.give($0, to: plan, in: session)
+            } release: {
+                self.leave(plan, askedAs: ask.id)
+            }
+            telling.yield(.appeared(ask, delivery))
         }
     }
 
-    private func give(_ answer: PendingAskAnswer, to plan: CodexPlan, by seat: AgentSeat) async -> Bool {
+    /// The plan is still there when nobody answers any more: only one answered in its window is not asked about again.
+    private func leave(_ plan: CodexPlan, askedAs id: PendingAsk.ID) {
+        state.withLock { state in
+            guard state.plan == id else { return }
+            state.plan = nil
+            state.answeredPlan = plan.turn
+        }
+    }
+
+    private func give(_ answer: PendingAskAnswer, to plan: CodexPlan, in session: String) async -> Bool {
+        let isTaken: Bool
         switch answer {
         case .changePlan(let text):
-            return await reach.courier(to: seat)?.hand(text) ?? false
+            isTaken = await handing(text) {
+                await reach.courier(to: AgentSeat(pane: pane, session: session))?.hand(text) ?? false
+            }
         case .startPlan:
-            guard let session = seat.session else { return false }
-            do throws(CodexQuestionError) {
-                let link = try await reach.link(toPane: pane)
-                defer { link.close() }
-                return try await CodexPlan.begin(plan, in: session, over: link)
-            } catch {
-                reach.log?.error("Codex did not start on its plan", error: error)
-                return false
+            isTaken = await handing(CodexPlan.start) {
+                do throws(CodexQuestionError) {
+                    let link = try await reach.link(toPane: pane)
+                    defer { link.close() }
+                    return try await CodexPlan.begin(plan, in: session, over: link)
+                } catch {
+                    reach.log?.error("Codex did not start on its plan", error: error)
+                    return false
+                }
             }
         default:
             return false
         }
+        guard isTaken else { return false }
+        state.withLock { $0.answeredPlan = plan.turn }
+        window.answeredElsewhere(in: session)
+        return true
     }
 
     private func closePlan(_ state: inout State) {

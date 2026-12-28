@@ -13,6 +13,8 @@ package struct PendingAsk: Codable, Hashable, Sendable, Identifiable {
     package var subagentID: String?
     /// Whether the agent's terminal does not show the question while an answer to it may come from elsewhere.
     package var isHiddenInTerminal: Bool
+    /// The keys that close the question in the terminal, for one whose agent does not tell that it was answered there.
+    package var closingKeys: [TerminalKey]?
     package var receivedAt: Date
     package var content: Content
     /// Agents differ in what they take for the same content.
@@ -26,6 +28,7 @@ package struct PendingAsk: Codable, Hashable, Sendable, Identifiable {
         seat: AgentSeat,
         subagentID: String? = nil,
         isHiddenInTerminal: Bool = false,
+        closingKeys: [TerminalKey]? = nil,
         receivedAt: Date,
         content: Content,
         offers: [PendingAskAnswer.Kind]
@@ -35,6 +38,7 @@ package struct PendingAsk: Codable, Hashable, Sendable, Identifiable {
         self.seat = seat
         self.subagentID = subagentID
         self.isHiddenInTerminal = isHiddenInTerminal
+        self.closingKeys = closingKeys
         self.receivedAt = receivedAt
         self.content = content
         self.offers = offers

@@ -33,6 +33,8 @@ package struct CodexSockets: Sendable, Hashable {
         /// The lines of the flow Codex did not take (``CodexFlowRefusals``).
         case refused
         case trustAskingProcess = "asking"
+        /// The session to open the window again with; the tab renames the file before it stops the window.
+        case reopen
     }
 
     package var folder: URL

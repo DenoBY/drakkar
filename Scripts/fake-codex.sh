@@ -61,14 +61,17 @@
 # - `patch <path>...` sends one apply_patch with all the files, writes none of them, and prints `Edit allowed.` or
 #   `Edit refused: <reason>`;
 # - `edit <path>...` is `patch` that asks `Allow edits of <path>, ...? (y)` first; declined it prints `Edit declined.`;
-# - `question <text> = <option> | <option>[; <text> = ...]` prints `Question: <text> (y)` and waits; `y` takes the first
+# - `question <text> = <option> | <option>[; <text> = ...]` prints `Question: <text> / <text> (y)` and waits; `y` takes the first
 #   options; prints `Answers: <answer> / <answer>` as they came;
 # - `aside <text>[ = <option> | <option>]` leaves the question in the window, prints `? <text>` and `Asked.`;
 #   `aside working <text>...` goes on until `done` or a message steered into the turn, which prints `Heard: <message>`;
-# - `plan <text>` ends with a plan of Plan mode, prints `Plan: <text>` and `Implement this plan?`;
+# - `plan <text>` ends with a plan of Plan mode, prints `Plan: <text>` and `Implement this plan?`, whose menu takes the
+#   lines typed next: `1` or an empty one starts a turn with `Implement the plan.`, `3` or one with Esc prints `Stays in
+#   Plan mode.`, any other does nothing;
 # - `child <command>[ & <command>]` is `run` in a subagent, of all the commands at once: the child's thread waits for the
 #   approval and every client gets the request; `y` prints `Child ran <command>.`, a `cancel` or Esc interrupts the child
 #   alone, without a hook, and prints `Child interrupted.`;
+#   `child <command> then work` goes on as `work` does once the subagent is done;
 # - `compact` prints `Compacted.`: the context is 20 000 tokens again, which only the session's file tells; an answer adds
 #   30 000;
 # - `fail` prints `Failed.`: the model request failed and the thread is in systemError;
@@ -87,4 +90,9 @@
 #
 # A client other than the window that answers a request makes the window print `Answered by a client: <name>`: without
 # somebody who answers away from the window, Drakkar must leave the question to the person.
+#
+# As in the real one, a subagent's question stays in the window once a client answered it or its turn ended, and so does
+# the menu of a plan once a client started a turn: each takes one typed line and prints `Closed an old question: <text>`.
+# `resume` of a conversation the server runs opens another window on it, without a SessionStart: it has none of the old
+# questions, asks what the conversation itself waits for again, and does not show those of a subagent that was there.
 exec /usr/bin/env python3 "$(dirname "$0")/fake-codex.py" "$@"

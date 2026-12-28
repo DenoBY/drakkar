@@ -9,7 +9,8 @@ protocol AgentViewer: AnyObject {
     func isInSight(agent agentID: String) -> Bool
 }
 
-/// Leaves the questions agents' terminals hide to those terminals once the user looks at the agent.
+/// Leaves the questions agents' terminals hide to those terminals once the user looks at the agent, and takes back those
+/// the user answered in a terminal whose agent does not tell.
 ///
 /// On this Mac the terminal is where they are answered; until then they wait for an answer from elsewhere.
 @Observable
@@ -21,7 +22,13 @@ final class PendingAsksStore {
 
     private static let log = DrakkarLog(.agents)
 
+    private struct Closing {
+        let agentID: String
+        let keys: [TerminalKey]
+    }
+
     private var hidden: [HostID: [PendingAsk.ID: String]] = [:]
+    @ObservationIgnored private var closing: [HostID: [PendingAsk.ID: Closing]] = [:]
     @ObservationIgnored private var following: [HostID: Followed] = [:]
     @ObservationIgnored private var leaving: Set<PendingAsk.ID> = []
     @ObservationIgnored private var returning: Task<Void, Never>?
@@ -44,6 +51,7 @@ final class PendingAsksStore {
             followed.task.cancel()
             following[host] = nil
             hidden[host] = nil
+            closing[host] = nil
         }
         for (host, client) in clients where following[host] == nil {
             let task = Task { [weak self] in
@@ -69,16 +77,44 @@ final class PendingAsksStore {
         case .snapshot(_, let snapshots):
             let payload = snapshots.first { $0.topic == .pendingAsks }?.payload
             let asks = (try? payload?.decode([PendingAsk].self)) ?? []
-            let told = asks.filter(\.isHiddenInTerminal).map { ($0.id, $0.seat.pane) }
-            hidden[host] = Dictionary(told) { $1 }
+            hidden[host] = nil
+            closing[host] = nil
+            for ask in asks { keep(ask, of: host) }
         case .event(let event):
             switch event.body {
-            case .askAppeared(let ask) where ask.isHiddenInTerminal: hidden[host, default: [:]][ask.id] = ask.seat.pane
-            case .askClosed: UUID(uuidString: event.key).map { hidden[host]?[$0] = nil }
+            case .askAppeared(let ask): keep(ask, of: host)
+            case .askClosed:
+                guard let id = UUID(uuidString: event.key) else { return }
+                if hidden[host]?[id] != nil { hidden[host]?[id] = nil }
+                closing[host]?[id] = nil
             default: return
             }
         }
         look()
+    }
+
+    private func keep(_ ask: PendingAsk, of host: HostID) {
+        if ask.isHiddenInTerminal { hidden[host, default: [:]][ask.id] = ask.seat.pane }
+        guard let keys = ask.closingKeys else { return }
+        closing[host, default: [:]][ask.id] = Closing(agentID: ask.seat.pane, keys: keys)
+    }
+
+    // MARK: - What the user presses
+
+    func closingKeys(ofAgent agentID: String) -> [TerminalKey] {
+        closing.values.flatMap(\.values).filter { $0.agentID == agentID }.flatMap(\.keys)
+    }
+
+    func answer(by key: TerminalKey, ofAgent agentID: String) -> Bool {
+        var isTaken = false
+        for (host, asks) in closing {
+            for (id, asked) in asks where asked.agentID == agentID && asked.keys.contains(key) {
+                closing[host]?[id] = nil
+                leave(id, on: host)
+                isTaken = true
+            }
+        }
+        return isTaken
     }
 
     // MARK: - What the user sees
@@ -122,7 +158,7 @@ final class PendingAsksStore {
             do {
                 _ = try await client.call(.agentReturnAsk, PendingAskParams(id: ask))
             } catch {
-                Self.log.error("A question in sight was not left to its terminal", error: error)
+                Self.log.error("A question was not left to its terminal", error: error)
             }
             self?.leaving.remove(ask)
         }
