@@ -235,6 +235,8 @@ struct InboxSessionEndTests {
 
         @MainActor
         func passItsTime() async {
+            // The host counts the time from the moment it takes the window for gone.
+            #expect(await eventually { await hostHasNoWindow })
             clock.date += InboxSessionEndTests.limit
             #expect(await eventually { server.terminals.closed.withLock { !$0.isEmpty } })
         }
@@ -249,6 +251,16 @@ struct InboxSessionEndTests {
             get async {
                 let agentID = pane.agentID
                 return await hooks.engine.withLock { $0 }?.isolated { $0.idleEnds.views.isInSight(agentID) } == true
+            }
+        }
+
+        @MainActor
+        private var hostHasNoWindow: Bool {
+            get async {
+                let agentID = pane.agentID
+                return await hooks.engine.withLock { $0 }?.isolated {
+                    $0.connectionCount == 0 && !$0.idleEnds.views.isInSight(agentID)
+                } == true
             }
         }
 
