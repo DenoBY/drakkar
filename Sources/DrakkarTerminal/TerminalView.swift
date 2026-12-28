@@ -5,7 +5,7 @@ import GhosttyKit
 /// An NSView hosting one libghostty surface: a live terminal.
 ///
 /// The surface (and the process in it) starts the first time the view has a window
-/// and a non-zero size, and stops when the view is deallocated.
+/// and a non-zero size, or with ``start(grid:)``, and stops when the view is deallocated.
 package final class TerminalView: NSView {
     /// Receives what the program in the terminal does; capture the owner weakly.
     package var onEvent: ((TerminalEvent) -> Void)?
@@ -59,6 +59,9 @@ package final class TerminalView: NSView {
     lazy var searchDriver = TerminalSearchDriver { [weak self] action in
         self?.performSearchBinding(action) ?? false
     }
+    /// libghostty holds it unretained: kept until another one, or none, is attached.
+    var tap: TerminalTap?
+    var hold: TerminalHold?
     var searchJump = TerminalSearchJump()
     private var jumpCorrection: Task<Void, Never>?
     /// How far from the top a match find jumps to must stay below, in points: the find card over the text.
@@ -102,6 +105,7 @@ package final class TerminalView: NSView {
         if let surface {
             ghostty_surface_free(surface)
         }
+        tap?.finish()
     }
 
     // MARK: - Public API
@@ -260,13 +264,21 @@ package final class TerminalView: NSView {
     // MARK: - Surface lifecycle
 
     /// Creates the surface on the first non-zero size: a zero-sized surface renders blank (TERM-3).
-    private func updateSurfaceSize() {
-        guard let window, bounds.width > 0, bounds.height > 0 else { return }
-        if surface == nil, !surfaceFailed { createSurface(in: window) }
+    func updateSurfaceSize() {
+        let fits = window != nil && bounds.width > 0 && bounds.height > 0
+        if fits, let window, surface == nil, !surfaceFailed { createSurface(scale: window.backingScaleFactor) }
+        if let heldGrid {
+            setSurfaceSize(pixels(of: heldGrid))
+        } else if fits {
+            setSurfaceSize(convertToBacking(bounds).size)
+        }
+    }
+
+    func setSurfaceSize(_ pixels: NSSize) {
         guard let surface else { return }
-        let pixels = convertToBacking(bounds).size
         ghostty_surface_set_size(surface, UInt32(pixels.width), UInt32(pixels.height))
         updateGridSize()
+        placeHeldSurface()
     }
 
     /// Reads the grid libghostty derived from the size and the font, and reports a change.
@@ -279,7 +291,13 @@ package final class TerminalView: NSView {
         onEvent?(.gridSizeChanged(grid))
     }
 
-    private func createSurface(in window: NSWindow) {
+    private func cellSizeChanged(_ pixels: NSSize) {
+        cellSize = NSSize(width: pixels.width / surfaceScale, height: pixels.height / surfaceScale)
+        // A new font size changes the grid without a resize, and a held grid keeps its own with one.
+        if heldGrid == nil { updateGridSize() } else { updateSurfaceSize() }
+    }
+
+    func createSurface(scale: CGFloat) {
         let strings = LaunchStrings(launch)
         var config = ghostty_surface_config_new()
         config.platform_tag = GHOSTTY_PLATFORM_MACOS
@@ -287,7 +305,7 @@ package final class TerminalView: NSView {
             macos: ghostty_platform_macos_s(nsview: Unmanaged.passUnretained(self).toOpaque())
         )
         config.userdata = Unmanaged.passUnretained(token).toOpaque()
-        config.scale_factor = window.backingScaleFactor
+        config.scale_factor = scale
         config.working_directory = strings.workingDirectory
         config.command = strings.command
         config.initial_input = strings.initialInput
@@ -316,9 +334,8 @@ package final class TerminalView: NSView {
     }
 
     private func updateContentScale() {
-        guard let surface, frame.width > 0, frame.height > 0 else { return }
-        let backing = convertToBacking(frame)
-        ghostty_surface_set_content_scale(surface, backing.width / frame.width, backing.height / frame.height)
+        guard let surface, let window else { return }
+        ghostty_surface_set_content_scale(surface, window.backingScaleFactor, window.backingScaleFactor)
     }
 
     // The renderer syncs to the display's refresh rate, so it must follow the window
@@ -403,7 +420,7 @@ package final class TerminalView: NSView {
             // The renderer draws at the backing scale itself; the compositor must not scale again.
             CATransaction.begin()
             CATransaction.setDisableActions(true)
-            layer?.contentsScale = window.backingScaleFactor
+            surfaceLayer?.contentsScale = window.backingScaleFactor
             CATransaction.commit()
         }
         updateContentScale()
@@ -467,9 +484,7 @@ package final class TerminalView: NSView {
         case .hoverLink(let link):
             hoveredLink = link
         case .cellSize(let width, let height):
-            cellSize = convertFromBacking(NSSize(width: Double(width), height: Double(height)))
-            // A new font size changes the grid without a resize.
-            updateGridSize()
+            cellSizeChanged(NSSize(width: Double(width), height: Double(height)))
         case .rendererHealthy(let healthy):
             if !healthy { Self.log.error("Terminal renderer is unhealthy") }
         case .passwordPrompt(let prompting):
@@ -541,6 +556,7 @@ package final class TerminalView: NSView {
         switch event {
         case .titleChanged(let newTitle): title = newTitle
         case .workingDirectoryChanged(let directory): workingDirectory = directory
+        case .childExited, .closeRequested(processAlive: false): endTapAfterExit()
         default: break
         }
     }
@@ -727,7 +743,7 @@ package final class TerminalView: NSView {
         guard let surface else { return }
         let point = convert(event.locationInWindow, from: nil)
         // libghostty's origin is the top-left corner.
-        ghostty_surface_mouse_pos(surface, point.x, bounds.height - point.y, mods(event))
+        ghostty_surface_mouse_pos(surface, point.x - surfaceFrame.minX, surfaceFrame.maxY - point.y, mods(event))
     }
 
     private func mods(_ event: NSEvent) -> ghostty_input_mods_e {

@@ -246,7 +246,12 @@ extension TerminalView: NSTextInputClient {
             x += Double(cellSize.width) * Double(range.location + range.length)
         }
         // libghostty measures from the top-left corner; AppKit from the bottom-left.
-        let viewRect = NSRect(x: x, y: frame.height - y, width: width, height: max(height, Double(cellSize.height)))
+        let viewRect = NSRect(
+            x: surfaceFrame.minX + x,
+            y: surfaceFrame.maxY - y,
+            width: width,
+            height: max(height, Double(cellSize.height))
+        )
         let windowRect = convert(viewRect, to: nil)
         return window?.convertToScreen(windowRect) ?? windowRect
     }
