@@ -43,7 +43,7 @@ struct ClaudeAsk: Sendable {
         guard let content = await content() else { return nil }
         let offers: [PendingAskAnswer.Kind] =
             switch content {
-            case .permission: suggestions.isEmpty ? [.allow, .deny] : [.allow, .allowSuggested, .deny]
+            case .permission: [.allow] + (suggestions.isEmpty ? [] : [.allowSuggested]) + [.deny, .denySaying]
             case .questions: [.replies]
             case .plan: [.startPlan, .changePlan]
             case .unknown: []

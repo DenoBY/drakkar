@@ -35,11 +35,19 @@ extension ClaudeAsk {
             answered["answers"] = .object(answers)
             return ["behavior": "allow", "updatedInput": .object(answered)]
         case .startPlan(let mode):
-            let next: ClaudePermissionMode = mode == ClaudePermissionMode.acceptEdits.id ? .acceptEdits : .manual
-            let update: JSONValue = [
-                "type": "setMode", "mode": .string(next.argument), "destination": "session",
-            ]
-            return ["behavior": "allow", "updatedInput": .object(input), "updatedPermissions": [update]]
+            let updates = Self.modes(toStartIn: mode).map { mode -> JSONValue in
+                ["type": "setMode", "mode": .string(mode.argument), "destination": "session"]
+            }
+            return ["behavior": "allow", "updatedInput": .object(input), "updatedPermissions": .array(updates)]
+        }
+    }
+
+    // Claude Code ignores auto mode where the session has none (2.1.358), and its window offers accept edits there.
+    private static func modes(toStartIn asked: AgentPermissionMode.Name?) -> [ClaudePermissionMode] {
+        switch asked.map(ClaudePermissionMode.init) {
+        case .auto: [.acceptEdits, .auto]
+        case .acceptEdits: [.acceptEdits]
+        case .manual, .dontAsk, .plan, .bypassPermissions, nil: [.manual]
         }
     }
 
