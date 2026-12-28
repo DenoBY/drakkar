@@ -71,6 +71,40 @@ struct SessionSupervisorTests {
         #expect(await eventually { await supervisor.isEmpty })
     }
 
+    @Test func aSessionTellsWhoseItIsAndOneOfAnOlderBuildServesNoCopies() async throws {
+        let folders = try Folders()
+        let agent = TerminalAgent(agentID: "pane-1", kind: .claude, sessionID: "a", workspace: nil)
+        let ours = try await FakeSession.start(
+            "s1",
+            in: folders.sessions,
+            agent: try JSONValue(encoding: agent),
+            servesCopies: true
+        )
+        let foreign = try await FakeSession.start(
+            "s2",
+            in: folders.sessions,
+            agent: .object(["agentID": .number(7)]),
+            servesCopies: true
+        )
+        let older = try await FakeSession.start("s3", in: folders.sessions)
+        let supervisor = folders.supervisor()
+        let news = Mutex<[TerminalSessionNews]>([])
+        await supervisor.onNews { told in news.withLock { $0.append(told) } }
+
+        await supervisor.refresh()
+        let (first, last) = (TerminalSessionID(rawValue: "s1"), TerminalSessionID(rawValue: "s3"))
+        #expect(news.withLock { $0 } == [.leftByLastRun(first, agent)])
+        #expect(await supervisor.running.count == 3)
+        #expect(folders.terminals(supervisor).source(of: first) != nil)
+        #expect(folders.terminals(supervisor).source(of: last) == nil)
+
+        await ours.end()
+        #expect(await eventually { news.withLock { $0.last } == .ended(first) })
+        #expect(folders.terminals(supervisor).source(of: first) == nil)
+        await foreign.end()
+        await older.end()
+    }
+
     @Test func socketsNobodyListensOnGoWithTheFilesOfSessionsThatEndedWhileNoDaemonRan() async throws {
         let folders = try Folders()
         for name in ["s3.sock", "s4.new", "Notes.sock"] {
@@ -262,7 +296,9 @@ private final class FakeSession: Sendable {
         startedAt: Timestamp = Timestamp(rawValue: 0),
         endsOn: Set<TerminalSignal> = [],
         refusing: [String: HostError] = [:],
-        holding: Set<String> = []
+        holding: Set<String> = [],
+        agent: JSONValue? = nil,
+        servesCopies: Bool? = nil
     ) async throws -> FakeSession {
         let path = folder + "/" + id + ".sock"
         let hello = SessionHello(
@@ -272,7 +308,9 @@ private final class FakeSession: Sendable {
             // No such process: the daemon waits for the end of the session's process before it tells of the end.
             pid: Int32.max,
             programPid: Int32.max,
-            startedAt: startedAt
+            startedAt: startedAt,
+            servesCopies: servesCopies,
+            agent: agent
         )
         let session = FakeSession(
             path: path,

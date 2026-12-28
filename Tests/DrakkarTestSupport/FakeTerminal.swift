@@ -15,10 +15,27 @@ package final class FakeTerminal: TerminalSource {
     private struct State {
         var printed: [UInt8] = []
         var size: TerminalSize
+        var window = FakeTerminal.windowSize
+        var held: TerminalSize?
         var acts: [Act] = []
+        var owners: [TerminalAgent?] = []
         var copy: FakeTerminalCopy?
         var opened = 0
         var isRunning = true
+
+        mutating func takeSize() {
+            let new = held ?? window
+            guard new != size else { return }
+            size = new
+            copy?.add(.resized(new))
+        }
+    }
+
+    package func resizeWindow(_ size: TerminalSize) {
+        state.withLock { state in
+            state.window = size
+            state.takeSize()
+        }
     }
 
     package static let windowSize = TerminalSize(cols: 120, rows: 40)
@@ -38,6 +55,7 @@ package final class FakeTerminal: TerminalSource {
     package var holds: [TerminalSize?] {
         acts.compactMap { act -> TerminalSize?? in if case .held(let size) = act { size } else { nil } }
     }
+    package var owners: [TerminalAgent?] { state.withLock { $0.owners } }
     package var copy: FakeTerminalCopy? { state.withLock { $0.copy } }
     package var opened: Int { state.withLock { $0.opened } }
 
@@ -78,12 +96,12 @@ package final class FakeTerminal: TerminalSource {
     package func hold(_ size: TerminalSize?) {
         state.withLock { state in
             state.acts.append(.held(size))
-            let new = size ?? Self.windowSize
-            guard new != state.size else { return }
-            state.size = new
-            state.copy?.add(.resized(new))
+            state.held = size
+            state.takeSize()
         }
     }
+
+    package func keepForNextRun(_ agent: TerminalAgent?) { state.withLock { $0.owners.append(agent) } }
 
     fileprivate func snapshot(_ scope: TerminalSnapshotScope, for copy: FakeTerminalCopy) -> TerminalPiece? {
         state.withLock { state in
@@ -92,6 +110,13 @@ package final class FakeTerminal: TerminalSource {
             return .snapshot(scope, scope == .screen ? head : head + state.printed, state.size)
         }
     }
+}
+
+extension FakeTerminal: PlayedTerminal {
+    package var source: any TerminalSource { self }
+
+    package func typedText() async -> String { typed }
+    package func programSize() async -> TerminalSize { state.withLock { $0.size } }
 }
 
 package final class FakeTerminalCopy: TerminalCopy {

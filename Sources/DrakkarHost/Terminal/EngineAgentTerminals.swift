@@ -38,7 +38,7 @@ final class EngineAgentTerminals {
 
     private final class Session {
         let key: Key
-        let agentID: String
+        private(set) var agent: TerminalAgent
         let source: any TerminalSource
         var controller: TerminalClient?
         var shownController: TerminalController?
@@ -56,11 +56,19 @@ final class EngineAgentTerminals {
         var copy: Copy?
         var snapshotPace = TerminalPace(every: TerminalLimits.snapshotInterval)
 
-        init(key: Key, agentID: String, source: any TerminalSource) {
+        init(key: Key, agent: TerminalAgent, source: any TerminalSource) {
             self.key = key
-            self.agentID = agentID
+            self.agent = agent
             self.source = source
             control = key.run
+        }
+
+        var agentID: String { agent.agentID }
+
+        func runs(session: String) {
+            guard agent.sessionID != session else { return }
+            agent.sessionID = session
+            source.keepForNextRun(agent)
         }
 
         var state: AgentTerminalState {
@@ -116,17 +124,53 @@ final class EngineAgentTerminals {
             }
         close(ofAgent: agentID, on: engine)
         // Its end may have come before the word of its terminal.
-        guard let turn = engine.turnEntry(of: agentID)?.turn, turn.exit == nil, !turn.isRetired,
+        guard let entry = engine.turnEntry(of: agentID), entry.turn.exit == nil, !entry.turn.isRetired,
             let source = engine.terminals.source(of: id)
         else { return }
-        let session = Session(key: Key(session: id, run: newNumber()), agentID: agentID, source: source)
+        let agent = TerminalAgent(
+            agentID: agentID,
+            kind: entry.kind,
+            sessionID: entry.turn.sessionID,
+            workspace: engine.workspace(ofAgent: agentID)
+        )
+        source.keepForNextRun(agent)
+        open(id, of: agent, source, on: engine)
+    }
+
+    func resumes(_ agent: TerminalAgent, in id: TerminalSessionID, on engine: isolated some AgentTerminalsEngine)
+        -> Bool
+    {
+        let turn = engine.turnEntry(of: agent.agentID)?.turn
+        guard turn?.exit == nil, turn?.isRetired != true, sessions[id] == nil,
+            !sessions.values.contains(where: { $0.agentID == agent.agentID }),
+            let source = engine.terminals.source(of: id)
+        else { return false }
+        open(id, of: agent, source, on: engine)
+        return true
+    }
+
+    private func open(
+        _ id: TerminalSessionID,
+        of agent: TerminalAgent,
+        _ source: any TerminalSource,
+        on engine: isolated some AgentTerminalsEngine
+    ) {
+        let session = Session(key: Key(session: id, run: newNumber()), agent: agent, source: source)
         sessions[id] = session
         tell(session, on: engine)
     }
 
+    func sessionEnded(_ id: TerminalSessionID, on engine: isolated some AgentTerminalsEngine) {
+        if let session = sessions[id] { close(session, on: engine) }
+    }
+
     func take(_ event: AgentEvent, of agentID: String, on engine: isolated some AgentTerminalsEngine) {
         // The shell it ran in may go on: that one is the user's.
-        if case .sessionEnded(let reason) = event.kind, !reason.agentGoesOn { close(ofAgent: agentID, on: engine) }
+        if case .sessionEnded(let reason) = event.kind, !reason.agentGoesOn {
+            close(ofAgent: agentID, on: engine)
+        } else {
+            sessions.values.first { $0.agentID == agentID }?.runs(session: event.sessionID)
+        }
     }
 
     func take(_ fact: AgentTurnFact, of agentID: String, on engine: isolated some AgentTerminalsEngine) {
@@ -141,11 +185,15 @@ final class EngineAgentTerminals {
     }
 
     private func close(ofAgent agentID: String, on engine: isolated some AgentTerminalsEngine) {
-        guard let session = sessions.values.first(where: { $0.agentID == agentID }) else { return }
+        if let session = sessions.values.first(where: { $0.agentID == agentID }) { close(session, on: engine) }
+    }
+
+    private func close(_ session: Session, on engine: isolated some AgentTerminalsEngine) {
         sessions[session.key.session] = nil
         endCopy(of: session)
         session.wantedSize = nil
         applySize(of: session)
+        session.source.keepForNextRun(nil)
         engine.terminalChanged(session.key.session, to: nil)
     }
 

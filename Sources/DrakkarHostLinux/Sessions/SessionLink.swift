@@ -60,6 +60,11 @@ actor SessionLink {
         )
     }
 
+    func copy() async throws(HostError) -> (stream: UInt32, chunks: InboundStream) {
+        let stream = try await call(.sessionCopy, Empty()).streamId
+        return (stream, await connection.inboundStream(stream))
+    }
+
     private func received(_ message: [UInt8]) {
         guard let envelope = try? RPCEnvelope(json: message) else { return }
         switch envelope {

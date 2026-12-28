@@ -113,6 +113,37 @@ extension HostSuites {
         }
 
         @Test(arguments: HostKind.runningSessions)
+        func nextDaemonKnowsWhoseTerminalASessionIs(kind: HostKind) async throws {
+            guard case .linuxStdio(let name) = kind else { return }
+            let home = FreshHome(on: try LinuxMachines.require(name))
+            let host = FreshLinuxHost(home: home, hostId: HostID(rawValue: UUID().uuidString.lowercased()))
+            do {
+                try await host.keepHostId()
+                let client = try await connectedClient(of: host)
+                var start = Self.agent(["sleep", "600"])
+                start.placement = AgentPlacement(agentID: "pane-1", workspace: nil)
+                guard case .session(let id) = try await client.call(.agentStart, start) else {
+                    throw FixtureError(description: "A server's agent.start gave no session.")
+                }
+                let daemons = try await home.processes(of: nil, running: "daemon")
+                try await home.signal("KILL", to: daemons)
+                await client.disconnect()
+                let next = try await connectedClient(of: host)
+                let left = try await next.snapshot(of: .terminals, as: [AgentTerminalState].self)
+                #expect(left.map { [$0.sessionId.rawValue, $0.agentID] } == [[id.rawValue, "pane-1"]])
+                _ = try await next.call(.terminalClose, TerminalCloseParams(sessionId: id))
+                #expect(
+                    await eventually { try await next.snapshot(of: .terminals, as: [AgentTerminalState].self).isEmpty }
+                )
+                await next.disconnect()
+            } catch {
+                await home.remove()
+                throw error
+            }
+            await home.remove()
+        }
+
+        @Test(arguments: HostKind.runningSessions)
         func attachedClientSeesTheProgramAndTypesIntoIt(kind: HostKind) async throws {
             let client = try await connectedClient(of: try kind.start())
             let id = try await open(["sh", "-c", "printf 'ready\\n'; exec cat"], on: client)
@@ -361,6 +392,14 @@ extension HostSuites {
             #expect(screen.text.contains("bye-42"))
             await client.disconnect()
         }
+    }
+}
+
+extension HostClient {
+    func snapshot<Value: Decodable & Sendable>(of topic: EventTopic, as type: Value.Type) async throws -> Value {
+        var deliveries = events([topic]).makeAsyncIterator()
+        guard case .snapshot(_, let snapshots) = try await deliveries.next() else { throw HostError.internal }
+        return try #require(snapshots.first?.payload).decode(type)
     }
 }
 

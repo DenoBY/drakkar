@@ -112,7 +112,7 @@ import Testing
             _ = await host.engine.receiveHook(
                 TestHooks.request("SessionStart", agent: Self.pane, session: Self.pane, #","source":"startup""#)
             )
-            #expect(try await snapshot(of: .agents, by: away, as: [AgentRecord].self).map(\.terminal) == [session])
+            #expect(try await away.snapshot(of: .agents, as: [AgentRecord].self).map(\.terminal) == [session])
 
             let take = TerminalControlTakeParams(sessionId: session, size: size)
             let control = try await away.call(.terminalControlTake, take).control
@@ -128,7 +128,7 @@ import Testing
                 size: size
             )
             #expect(await eventually { news.told.last == [taken] })
-            #expect(try await snapshot(of: .terminals, by: away, as: [AgentTerminalState].self) == [taken])
+            #expect(try await away.snapshot(of: .terminals, as: [AgentTerminalState].self) == [taken])
 
             let wider = TerminalSize(cols: 60, rows: 40)
             _ = try await away.call(
@@ -147,7 +147,7 @@ import Testing
 
             _ = try await window.call(.agentTurn, AgentTurnParams(agentID: Self.pane, fact: .exited(code: 0)))
             #expect(await eventually { news.told.last == [] })
-            #expect(try await snapshot(of: .terminals, by: away, as: [AgentTerminalState].self).isEmpty)
+            #expect(try await away.snapshot(of: .terminals, as: [AgentTerminalState].self).isEmpty)
             #expect(terminals.terminal.typed == "a")
         }
 
@@ -231,7 +231,7 @@ import Testing
                 )
             }
             func asks() async throws -> [PendingAsk] {
-                try await snapshot(of: .pendingAsks, by: window, as: [PendingAsk].self)
+                try await window.snapshot(of: .pendingAsks, as: [PendingAsk].self)
             }
             try await start(on: window, agent: .fake)
             await hook(.sessionStarted)
@@ -274,16 +274,6 @@ import Testing
             await host.engine.waitForQueued()
             #expect(source.views.count == views)
         }
-
-        private func snapshot<Value: Decodable>(
-            of topic: EventTopic,
-            by client: HostClient,
-            as type: Value.Type
-        ) async throws -> Value {
-            var deliveries = await client.events([topic]).makeAsyncIterator()
-            guard case .snapshot(_, let snapshots) = try await deliveries.next() else { throw HostError.internal }
-            return try #require(snapshots.first?.payload).decode(type)
-        }
     }
 
     private final class TerminalNews: Sendable {
@@ -316,10 +306,11 @@ import Testing
         }
     }
 
-    private struct WatchedTransport: HostTransport {
+    struct WatchedTransport: HostTransport {
         enum Seen: Hashable {
             case size(TerminalSize)
             case output(epoch: UInt32)
+            case ended(stream: UInt32)
         }
 
         final class Frames: Sendable {
@@ -339,7 +330,7 @@ import Testing
             private static func read(_ frame: Frame) -> Seen? {
                 switch frame {
                 case .data(let chunk):
-                    return .output(epoch: chunk.epoch)
+                    return chunk.flags.contains(.end) ? .ended(stream: chunk.stream) : .output(epoch: chunk.epoch)
                 case .rpc(let json):
                     let event = try? RPCCoding.decode(RPCNotification<HostEvent>.self, from: json).params
                     guard case .terminalChanged(let state) = event?.body else { return nil }

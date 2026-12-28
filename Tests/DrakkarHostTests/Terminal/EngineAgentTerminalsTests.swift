@@ -197,7 +197,9 @@ import Testing
             let feed = HandedFeed(snapshotOf: 60)
             let (clientEnd, hostEnd) = InMemoryTransport.pair()
             let host = FrameConnection(transport: hostEnd, role: .host, configuration: .inMemory)
-            let client = FrameConnection(transport: clientEnd, role: .client, configuration: .inMemory)
+            let wire = WatchedTransport.Frames()
+            let watched = WatchedTransport(clientEnd, wire)
+            let client = FrameConnection(transport: watched, role: .client, configuration: .inMemory)
             await host.start()
             let stream = LiveStream(id: 1, connection: host)
             await stream.dropsWhenLagging()
@@ -208,20 +210,15 @@ import Testing
             #expect(await !eventually(looks: 20) { feed.handed > part + 1 })
             try host.send(DataChunk(stream: 2, offset: 0, flags: .end, bytes: Array("answer".utf8)))
             let (history, answer) = (await client.inboundStream(1), await client.inboundStream(2))
-            let ends = Mutex<[UInt32]>([])
             await client.start()
-            async let read: Void = {
-                for try await chunk in answer { ends.withLock { $0.append(chunk.stream) } }
-            }()
+            async let read: Void = { for try await _ in answer {} }()
             var received = 0
-            for try await chunk in history {
-                received += chunk.bytes.count
-                if chunk.flags.contains(.end) { ends.withLock { $0.append(chunk.stream) } }
-            }
+            for try await chunk in history { received += chunk.bytes.count }
             try await read
             await sending.value
             #expect(received == 60 * DataChunk.maximumBytes)
-            #expect(ends.withLock { $0 } == [2, 1])
+            let ends = wire.order.filter { if case .ended = $0 { true } else { false } }
+            #expect(ends == [.ended(stream: 2), .ended(stream: 1)])
             await host.close()
             await client.close()
         }
@@ -468,6 +465,42 @@ import Testing
             #expect(await stand.engine.isolated { $0.agentTerminals.states.map(\.sessionId) } == [session])
         }
 
+        @Test func terminalIsToldWhoseItIsUntilItsAgentEnds() async throws {
+            let stand = await Stand()
+            await stand.take(.sessionEnded(reason: .clear))
+            await stand.take(.sessionEnded(reason: .clear))
+            await stand.tell(.exited(code: 0))
+            #expect(stand.terminal.owners == [Stand.agent(session: nil), Stand.agent(session: "s"), nil])
+        }
+
+        @Test func agentLeftByTheLastRunOfTheHostKeepsItsTerminalForItsOwner() async throws {
+            let stand = await Stand(starts: false)
+            let left = Stand.agent(session: "s")
+            #expect(await stand.resume(left))
+            #expect(await !stand.resume(left))
+            #expect(await stand.state?.controller == nil)
+            let caller = await stand.caller()
+            _ = try await stand.takeControl(caller, size)
+            let screen = try await stand.look(as: caller)
+            #expect(await eventually { screen.snapshots.count == 1 })
+            #expect(stand.terminal.owners.isEmpty)
+            await stand.engine.isolated { $0.agentTerminals.sessionEnded(stand.session, on: $0) }
+            #expect(await stand.state == nil)
+            #expect(await eventually { screen.hasEnded })
+        }
+
+        @Test func agentThatEndedOrStartedAnewSinceTheLastRunOfTheHostHasNoTerminalLeft() async {
+            let ended = await Stand(starts: false)
+            await ended.tell(.launched(withPrompt: false, session: "s"))
+            await ended.tell(.exited(code: 0))
+            #expect(await !ended.resume(Stand.agent(session: "s")))
+            #expect(await ended.state == nil)
+            let anew = await Stand(starts: false)
+            await anew.start(in: .session(TerminalSessionID(rawValue: "new")))
+            #expect(await !anew.resume(Stand.agent(session: "s")))
+            #expect(await anew.engine.isolated { $0.agentTerminals.states.map(\.sessionId.rawValue) } == ["new"])
+        }
+
         @Test func terminalThatDoesNotRunIsNotFound() async throws {
             let stand = await Stand()
             stand.terminal.finish()
@@ -491,7 +524,7 @@ import Testing
             let window = await stand.caller(peer)
             await #expect(throws: HostError.notFound) { try await stand.look(as: window) }
             try await stand.resize(window, size, under: nil)
-            #expect(stand.terminals.attached.withLock { $0 } == [stand.params(for: stand.session)])
+            #expect(stand.terminals.attached.withLock { $0 } == [stand.params(for: stand.session, input: 1)])
             #expect(stand.terminals.resized.withLock { $0 } == [size])
             #expect(stand.terminal.acts.isEmpty)
         }
@@ -540,6 +573,8 @@ import Testing
 
         func turnEntry(of agentID: String) -> AgentTurns.Entry? { turns[agentID] }
 
+        func workspace(ofAgent agentID: String) -> AgentWorkspace? { nil }
+
         func isOpen(_ connection: ObjectIdentifier) -> Bool { open.contains(connection) }
 
         func deviceKind(of peer: HostEngine.Peer) -> DeviceKind? { peer.device == Stand.device ? .iPad : nil }
@@ -562,9 +597,18 @@ import Testing
         let session = TerminalSessionID(rawValue: Stand.pane)
         var terminal: FakeTerminal { terminals.terminal }
 
-        init() async {
+        init(starts: Bool = true) async {
             engine = TerminalsEngine(terminals: terminals, clock: clock)
-            await start(in: .direct(Self.launch))
+            if starts { await start(in: .direct(Self.launch)) }
+        }
+
+        static func agent(session: String?) -> TerminalAgent {
+            TerminalAgent(agentID: pane, kind: .impliedAgent, sessionID: session, workspace: nil)
+        }
+
+        func resume(_ agent: TerminalAgent) async -> Bool {
+            let session = session
+            return await engine.isolated { $0.agentTerminals.resumes(agent, in: session, on: $0) }
         }
 
         func start(in launch: TerminalLaunch) async {
@@ -594,18 +638,18 @@ import Testing
 
         func leave(_ caller: Caller) async { await engine.ended(caller.client.connection) }
 
-        func params(for session: TerminalSessionID) -> TerminalAttachParams {
+        func params(for session: TerminalSessionID, input: UInt32) -> TerminalAttachParams {
             TerminalAttachParams(
                 sessionId: session,
                 resume: TerminalPosition(epoch: 1, offset: 7),
                 size: TerminalSize(cols: 30, rows: 10),
-                inputStream: Caller.inputStream
+                inputStream: input
             )
         }
 
         func look(as given: Caller? = nil, at session: TerminalSessionID? = nil) async throws -> CopyScreen {
             let caller = if let given { given } else { await caller() }
-            let params = params(for: session ?? self.session)
+            let params = params(for: session ?? self.session, input: caller.nextInput())
             let input = await caller.host.inboundStream(params.inputStream)
             let feed = try await engine.attachTerminal(params, input: input, by: caller.client)
             return CopyScreen(try #require(feed as? TerminalCopyFeed), of: terminal, for: caller)
@@ -669,12 +713,11 @@ import Testing
     }
 
     private final class Caller: Sendable {
-        static let inputStream: UInt32 = 1
-
         let host: FrameConnection
         let client: TerminalClient
         let control = Mutex<UInt32?>(nil)
         private let own: FrameConnection
+        private let input = Mutex<UInt32>(0)
 
         init(_ peer: HostEngine.Peer) async {
             let (clientEnd, hostEnd) = InMemoryTransport.pair()
@@ -685,9 +728,16 @@ import Testing
             await own.start()
         }
 
+        func nextInput() -> UInt32 {
+            input.withLock { input in
+                input += 1
+                return input
+            }
+        }
+
         func type(_ text: String, under control: UInt32) throws {
-            let bytes = Array(text.utf8)
-            try own.send(DataChunk(stream: Self.inputStream, epoch: control, offset: 0, flags: .input, bytes: bytes))
+            let (stream, bytes) = (input.withLock { $0 }, Array(text.utf8))
+            try own.send(DataChunk(stream: stream, epoch: control, offset: 0, flags: .input, bytes: bytes))
         }
     }
 

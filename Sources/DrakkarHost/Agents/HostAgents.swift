@@ -169,6 +169,11 @@ struct HostAgents {
         }
     }
 
+    mutating func resume(_ agent: TerminalAgent, at now: Date) {
+        guard records[agent.agentID] == nil, let session = agent.sessionID else { return }
+        _ = keep(record(agentID: agent.agentID, sessionID: session, at: now))
+    }
+
     private mutating func keepRecord(of event: AgentEvent, at now: Date) -> [String] {
         var record = record(agentID: event.paneID, sessionID: event.sessionID, at: now)
         if event.subagentID == nil, let status = event.status { record.status = status }

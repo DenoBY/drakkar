@@ -6,6 +6,7 @@ protocol AgentTerminalsEngine: AreaEngine {
     nonisolated var terminals: any HostTerminals { get }
 
     func turnEntry(of agentID: String) -> AgentTurns.Entry?
+    func workspace(ofAgent agentID: String) -> AgentWorkspace?
     func isOpen(_ connection: ObjectIdentifier) -> Bool
     func deviceKind(of peer: HostEngine.Peer) -> DeviceKind?
     func terminalChanged(_ session: TerminalSessionID, to state: AgentTerminalState?)
@@ -35,6 +36,26 @@ extension AgentTerminalsEngine {
 extension HostEngine: AgentTerminalsEngine {
     func followTerminal(_ event: AgentEvent, of agentID: String) {
         agentTerminals.take(event, of: agentID, on: self)
+    }
+
+    package nonisolated func queueTerminalNews(_ news: TerminalSessionNews) {
+        _ = hooks.order.enqueue {
+            await self.isolated {
+                switch news {
+                case .leftByLastRun(let session, let agent): $0.resume(agent, in: session)
+                case .ended(let session): $0.agentTerminals.sessionEnded(session, on: $0)
+                }
+            }
+        }
+    }
+
+    private func resume(_ agent: TerminalAgent, in session: TerminalSessionID) {
+        guard agentTerminals.resumes(agent, in: session, on: self) else { return }
+        if !places.isPlaced(agent.agentID) {
+            places.place(AgentPlacement(agentID: agent.agentID, workspace: agent.workspace))
+        }
+        turns.agents.resume(agent, at: turnNow())
+        followAgentsLeft([agent.agentID])
     }
 
     func deviceKind(of peer: Peer) -> DeviceKind? {

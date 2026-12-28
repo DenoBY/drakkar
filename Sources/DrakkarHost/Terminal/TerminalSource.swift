@@ -17,6 +17,12 @@ package protocol TerminalSource: Sendable {
     /// Keeps the terminal at `size`, whatever its window or the clients attached to it ask meanwhile, until `nil`
     /// gives the size back to them.
     func hold(_ size: TerminalSize?)
+
+    func keepForNextRun(_ agent: TerminalAgent?)
+}
+
+extension TerminalSource {
+    package func keepForNextRun(_ agent: TerminalAgent?) {}
 }
 
 /// What a terminal shows, for one reader: a snapshot of its screen first and, from exactly that point on, every byte
