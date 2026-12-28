@@ -119,12 +119,6 @@ package final class PaneModel: Identifiable {
     /// it: only then can their reports wake it, and only then, or while ``awaitedReportWake``, do they
     /// hold it.
     package var reportWakeOpen: Bool { shownWakeOpen }
-    /// Set when the user prompts the agent while workspaces it created hold it, until that turn ends: its
-    /// answer is news though they still hold it, unlike the turns their reports wake it for.
-    @ObservationIgnored var answersUserWhileHeld = false
-    /// Set when reports of the workspaces the agent created woke it, until that turn ends: its answer is seen by
-    /// its ring, with no notice, as each workspace told of its own end.
-    @ObservationIgnored var wokenByReports = false
     /// True when the agent ended a turn out of the user's sight since they last looked at its tab: a ring from
     /// then marks an answer to read, not only a wait that ended.
     @ObservationIgnored var answeredSinceSeen = false
@@ -178,12 +172,6 @@ package final class PaneModel: Identifiable {
     var subagents: AgentBackground {
         get { turn.background }
         set { if turn.background != newValue { turn.background = newValue } }
-    }
-    /// Set when the agent's own turn ended at the usage limit, until its status is reported: only that limit is
-    /// notified, not one the workspaces it created brought it.
-    var reachedLimit: Bool {
-        get { turn.reachedLimit }
-        set { if turn.reachedLimit != newValue { turn.reachedLimit = newValue } }
     }
     /// Set when the agent went idle because its usage limit started over, until its next event.
     var limitEnded: Bool { turn.limitEnded }

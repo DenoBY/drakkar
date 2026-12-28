@@ -391,7 +391,7 @@ package final class HostNoticeRelay {
     static func shows(_ kind: AgentStateNotice.Kind, _ pane: PaneModel) -> Bool {
         switch kind {
         case .needsYou: pane.displayStatus == .needsYou
-        case .finished: pane.ownDisplayStatus == .done
+        case .finished: pane.ownDisplayStatus == .done || pane.ownDisplayStatus.isWaiting
         case .failed: pane.displayStatus == .error
         case .limit: pane.displayStatus.isLimit
         case .workspacesCreated: true

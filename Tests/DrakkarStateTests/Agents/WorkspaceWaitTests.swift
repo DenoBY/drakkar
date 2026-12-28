@@ -110,7 +110,9 @@ struct WorkspaceWaitTests {
         return pane
     }
 
-    @Test("The creator's Stop while its child works waits for it; the child's end makes it done with a ring only")
+    @Test(
+        "The creator's answer while its child works is Finished, and it waits; the child's end makes it done with a ring only"
+    )
     func waitsForChild() async throws {
         let creator = try await creator()
         let child = try await child(of: creator)
@@ -120,7 +122,8 @@ struct WorkspaceWaitTests {
         creator.send(.stop)
         #expect(creator.pane.displayStatus == .waiting(agents: 0, workspaces: 1))
         #expect(creator.pane.statusWord == "waiting · 1 workspace")
-        #expect(creator.project.unseenEvent(of: creator.tab) == nil)
+        #expect(creator.project.unseenEvent(of: creator.tab) == .done)
+        #expect(await eventually { creator.notifiedOwn == [.finished] })
         // Quit stops nothing of its own: its child works in a tab of its own. Closing its tab asks, as the
         // child's report would miss it.
         #expect(!creator.tab.closingInterrupts)
@@ -132,9 +135,9 @@ struct WorkspaceWaitTests {
         #expect(await eventually { creator.pane.displayStatus == .done })
         #expect(creator.project.unseenEvent(of: creator.tab) == .done)
         let childTab = try #require(creator.project.tabs.first { $0.panes[child.id] != nil })
-        #expect(await eventually { creator.notified == [childTab.id.uuidString] })
+        #expect(await eventually { creator.notified == [creator.tab.id.uuidString, childTab.id.uuidString] })
         try await Task.sleep(for: .milliseconds(100))
-        #expect(creator.notified == [childTab.id.uuidString])
+        #expect(creator.notified == [creator.tab.id.uuidString, childTab.id.uuidString])
     }
 
     @Test(
@@ -145,6 +148,7 @@ struct WorkspaceWaitTests {
         let child = try await child(of: creator)
         creator.send(.stop)
         #expect(await eventually { creator.pane.statusWord == "waiting · 1 workspace" })
+        #expect(await eventually { creator.notifiedOwn == [.finished] })
 
         creator.send(.stopFailure, error: "server_error", to: child)
         #expect(child.displayStatus == .error)
@@ -153,9 +157,9 @@ struct WorkspaceWaitTests {
         #expect(creator.pane.activity == nil)
         #expect(creator.project.unseenEvent(of: creator.tab) == .error)
         let childTab = try #require(creator.project.tabs.first { $0.panes[child.id] != nil })
-        #expect(await eventually { creator.notified == [childTab.id.uuidString] })
+        #expect(await eventually { creator.notified == [creator.tab.id.uuidString, childTab.id.uuidString] })
         try await Task.sleep(for: .milliseconds(100))
-        #expect(creator.notified == [childTab.id.uuidString])
+        #expect(creator.notified == [creator.tab.id.uuidString, childTab.id.uuidString])
 
         creator.send(.userPromptSubmit, source: "user")
         #expect(creator.pane.displayStatus == .working)
@@ -176,6 +180,7 @@ struct WorkspaceWaitTests {
         let child = try await child(of: creator)
         creator.send(.stop)
         #expect(await eventually { creator.pane.statusWord == "waiting · 1 workspace" })
+        #expect(await eventually { creator.notifiedOwn == [.finished] })
 
         let reset = clock.date.addingTimeInterval(3600)
         limit(creator, resetsAt: reset, to: child)
@@ -183,17 +188,19 @@ struct WorkspaceWaitTests {
         #expect(await eventually { creator.pane.displayStatus == .limit(resetsAt: reset) })
         #expect(creator.project.unseenEvent(of: creator.tab) == .limit(resetsAt: nil))
         let childTab = try #require(creator.project.tabs.first { $0.panes[child.id] != nil })
-        #expect(await eventually { creator.notified == [childTab.id.uuidString] })
-        #expect(creator.notifiedOwn.isEmpty)
+        #expect(await eventually { creator.notified == [creator.tab.id.uuidString, childTab.id.uuidString] })
+        #expect(creator.notifiedOwn == [.finished])
 
         // Both go idle as the limit starts over, with no notice.
         clock.date = reset
         #expect(await eventually { creator.pane.displayStatus == .idle && child.displayStatus == .idle })
         try await Task.sleep(for: .milliseconds(60))
-        #expect(creator.notified == [childTab.id.uuidString])
+        #expect(creator.notified == [creator.tab.id.uuidString, childTab.id.uuidString])
     }
 
-    @Test("A creator still working when its child hits the usage limit is at that limit on its Stop, with no notice")
+    @Test(
+        "A creator still working when its child hits the usage limit is at that limit on its Stop, its answer Finished"
+    )
     func childLimitWhileCreatorWorks() async throws {
         let creator = try await creator()
         let child = try await child(of: creator)
@@ -205,8 +212,7 @@ struct WorkspaceWaitTests {
         creator.send(.stop)
         #expect(creator.pane.displayStatus == .limit(resetsAt: reset))
         #expect(creator.project.unseenEvent(of: creator.tab) == .limit(resetsAt: nil))
-        try await Task.sleep(for: .milliseconds(60))
-        #expect(creator.notifiedOwn.isEmpty)
+        #expect(await eventually { creator.notifiedOwn == [.finished] })
         // The user's next prompt and turn forget it.
         creator.send(.userPromptSubmit, source: "user")
         creator.send(.stop)
@@ -219,12 +225,13 @@ struct WorkspaceWaitTests {
         let child = try await child(of: creator)
         creator.send(.stop)
         #expect(await eventually { creator.pane.statusWord == "waiting · 1 workspace" })
+        #expect(await eventually { creator.notifiedOwn == [.finished] })
         creator.send(.userPromptSubmit, source: "user")
         limit(creator, resetsAt: Date().addingTimeInterval(3600), to: child)
         #expect(await eventually { creator.pane.holdingWorkspaces == 0 })
         creator.send(.stop)
         #expect(creator.pane.displayStatus.isLimit)
-        #expect(await eventually { creator.notifiedOwn == [.finished] })
+        #expect(await eventually { creator.notifiedOwn == [.finished, .finished] })
     }
 
     @Test("Of two children one at the usage limit and one in error: the creator's release is an error")
@@ -330,6 +337,7 @@ struct WorkspaceWaitTests {
         creator.sendSubagent(.subagentStart, "a1")
         let child = try await child(of: creator)
         creator.send(.stop)
+        #expect(await eventually { creator.notifiedOwn == [.finished] })
         #expect(await eventually { creator.pane.statusWord == "waiting · 1 agent · 1 workspace" })
         creator.send(.stopFailure, error: "server_error", to: child)
         #expect(await eventually { creator.pane.statusWord == "waiting · 1 agent" })
@@ -337,8 +345,8 @@ struct WorkspaceWaitTests {
         creator.sendSubagent(.subagentStop, "a1")
         #expect(await eventually { creator.pane.displayStatus == .error })
         #expect(creator.project.unseenEvent(of: creator.tab) == .error)
-        // Its turn's own end is told as a failure, not "Finished".
-        #expect(await eventually { creator.notifiedOwn == [.failed] })
+        // The answer was told as it came; the end of the wait is a failure, not a second "Finished".
+        #expect(await eventually { creator.notifiedOwn == [.finished, .failed] })
     }
 
     @Test("A creator woken by its subagent's result ends its next Stop in error after a failed child released it")
@@ -347,6 +355,7 @@ struct WorkspaceWaitTests {
         creator.sendSubagent(.subagentStart, "a1")
         let child = try await child(of: creator)
         creator.send(.stop)
+        #expect(await eventually { creator.notifiedOwn == [.finished] })
         creator.send(.stopFailure, error: "server_error", to: child)
         #expect(await eventually { creator.pane.statusWord == "waiting · 1 agent" })
         creator.sendSubagent(.subagentStop, "a1")
@@ -354,7 +363,7 @@ struct WorkspaceWaitTests {
         #expect(creator.pane.displayStatus == .working)
         creator.send(.stop)
         #expect(creator.pane.displayStatus == .error)
-        #expect(await eventually { creator.notifiedOwn == [.failed] })
+        #expect(await eventually { creator.notifiedOwn == [.finished, .failed] })
     }
 
     @Test("A creator still waiting for a shell when a failed child releases it is an error once the shell serves")
@@ -510,12 +519,13 @@ struct WorkspaceWaitTests {
         let creator = try await creator()
         let child = try await child(of: creator)
         creator.send(.stop)
+        #expect(await eventually { creator.notifiedOwn == [.finished] })
         creator.send(.stop, to: child)
         #expect(await eventually { creator.pane.displayStatus == .done })
         let childTab = try #require(creator.project.tabs.first { $0.panes[child.id] != nil })
         // The host tells the child's notice after the event: once the child works again, the host takes back one the
         // window has not shown yet, and it never shows.
-        #expect(await eventually { creator.notified == [childTab.id.uuidString] })
+        #expect(await eventually { creator.notified == [creator.tab.id.uuidString, childTab.id.uuidString] })
         creator.project.markSeen(creator.tab)
         #expect(creator.project.unseenEvent(of: creator.tab) == nil)
 
@@ -526,8 +536,8 @@ struct WorkspaceWaitTests {
         creator.send(.stop, to: child)
         #expect(await eventually { creator.pane.displayStatus == .done })
         #expect(creator.project.unseenEvent(of: creator.tab) == .done)
-        #expect(await eventually { creator.notified.count == 2 })
-        #expect(creator.notified == [childTab.id.uuidString, childTab.id.uuidString])
+        #expect(await eventually { creator.notified.count == 3 })
+        #expect(creator.notified == [creator.tab.id.uuidString, childTab.id.uuidString, childTab.id.uuidString])
     }
 
     @Test("A creator that wrote nothing since its tab was seen loses the ring of a release once it is held again")
@@ -565,6 +575,7 @@ struct WorkspaceWaitTests {
         let creator = try await creator(turns: .harness(wakeGrace: .seconds(60)))
         let child = try await child(of: creator)
         creator.send(.stop)
+        #expect(await eventually { creator.notifiedOwn == [.finished] })
         let wait = Task { await creator.harness.hooks.waitForReports(ofAgent: creator.pane.agentID) }
         #expect(await eventually { creator.store.agentRuns.waitsForReports(creator.pane) })
         creator.send(.stop, to: child)
@@ -578,11 +589,11 @@ struct WorkspaceWaitTests {
         #expect(creator.pane.displayStatus == .done)
         #expect(creator.project.unseenEvent(of: creator.tab) == .done)
         let childTab = try #require(creator.project.tabs.first { $0.panes[child.id] != nil })
-        #expect(await eventually { creator.notified == [childTab.id.uuidString] })
+        #expect(await eventually { creator.notified == [creator.tab.id.uuidString, childTab.id.uuidString] })
 
         creator.send(.userPromptSubmit, source: "user")
         creator.send(.stop)
-        #expect(await eventually { creator.notifiedOwn == [.finished] })
+        #expect(await eventually { creator.notifiedOwn == [.finished, .finished] })
     }
 
     @Test("Children follow their creator's /clear: after a relaunch the pane that resumes the new session waits")
