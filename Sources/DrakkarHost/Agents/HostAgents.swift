@@ -170,7 +170,7 @@ struct HostAgents {
     }
 
     private mutating func keepRecord(of event: AgentEvent, at now: Date) -> [String] {
-        var record = record(agentID: event.paneID, sessionID: event.sessionID, at: now)
+        var record = record(of: event.agent, agentID: event.paneID, sessionID: event.sessionID, at: now)
         if event.subagentID == nil, let status = event.status { record.status = status }
         // A claude started again in a shell pane may never have ended the last: its first status line is told even
         // when it reports what the last one did.
@@ -195,7 +195,7 @@ struct HostAgents {
         guard let session = usage.sessionID else {
             return Reading(notices: [.usage(agentID: agentID, agent: kind, usage)], answer: .empty)
         }
-        var record = record(agentID: agentID, sessionID: session, at: now)
+        var record = record(of: kind, agentID: agentID, sessionID: session, at: now)
         let changed = record.usage != usage
         record.usage = usage
         if let dropped = keep(record) { reader.forget(session: dropped.sessionID) }
@@ -221,10 +221,11 @@ struct HostAgents {
         return oldest
     }
 
-    private func record(agentID: String?, sessionID: String, at now: Date) -> AgentRecord {
+    private func record(of agent: AgentKind, agentID: String?, sessionID: String, at now: Date) -> AgentRecord {
         var record =
             records[agentID ?? sessionID]
             ?? AgentRecord(agentID: agentID, sessionID: sessionID, status: nil, usage: nil, at: now)
+        record.agent = agent
         record.sessionID = sessionID
         record.at = now
         return record

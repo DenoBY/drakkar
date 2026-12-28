@@ -31,6 +31,7 @@ package enum AgentNotice: Codable, Hashable, Sendable {
 package struct AgentRecord: Codable, Hashable, Sendable {
     /// The agent's pane, `nil` for an agent outside one.
     package var agentID: String?
+    package var agent: AgentKind?
     /// Its session.
     package var sessionID: String
     /// The status of its turn as the host follows it (``AgentTurn/status``, not as it shows) for an agent in a pane,
@@ -48,6 +49,7 @@ package struct AgentRecord: Codable, Hashable, Sendable {
 
     package init(
         agentID: String?,
+        agent: AgentKind? = nil,
         sessionID: String,
         status: AgentStatus?,
         hold: AgentHold? = nil,
@@ -56,6 +58,7 @@ package struct AgentRecord: Codable, Hashable, Sendable {
         workspace: AgentWorkspace? = nil
     ) {
         self.agentID = agentID
+        self.agent = agent
         self.sessionID = sessionID
         self.status = status
         self.hold = hold
