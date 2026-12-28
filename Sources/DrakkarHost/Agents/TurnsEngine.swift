@@ -19,6 +19,7 @@ protocol TurnsEngine: AreaEngine {
     func notifyTurn(of agentID: String, from before: AgentStatus, event: AgentEvent?)
 
     func followAnswer(_ event: AgentEvent, of agentID: String, hold: AgentHold)
+    func worksInAgentsWorkspace(_ agentID: String) -> Bool
     func endReportWait(of agentID: String)
     func scheduleWorkCount()
 
@@ -44,6 +45,10 @@ extension HostEngine: TurnsEngine {
 
     func followAnswer(_ event: AgentEvent, of agentID: String, hold: AgentHold) {
         work.followAnswer(event, of: agentID, hold: hold)
+    }
+
+    func worksInAgentsWorkspace(_ agentID: String) -> Bool {
+        places.workspace(of: agentID).map { work.isMadeByAgent(workspaceAt: $0.folder) } ?? false
     }
 
     func endReportWait(of agentID: String) {

@@ -104,7 +104,7 @@ struct BackgroundTasksTests {
         #expect(try ClaudeHookEvent(json: Data(Payload.stop(nil).utf8)).backgroundTasks == nil)
     }
 
-    @Test("A Stop with a running shell waits for it, busy and with no notice; its wake-up ends with one Finished")
+    @Test("A Stop with a running shell waits for it, busy, its answer Finished; its wake-up ends with another")
     func shellWaits() async throws {
         let agent = try await agent()
         try agent.post(Payload.prompt())
@@ -118,19 +118,19 @@ struct BackgroundTasksTests {
         // No hook tells of the shell's end: past the wake grace the agent still waits.
         try await Task.sleep(for: .milliseconds(150))
         #expect(agent.pane.statusWord == "waiting · 1 shell")
-        #expect(agent.posted.isEmpty)
-        #expect(agent.project.unseenEvent(of: agent.tab) == nil)
+        #expect(agent.posted == ["Finished"])
+        #expect(agent.project.unseenEvent(of: agent.tab) == .done)
 
         // Claude Code wakes the agent with the shell's result; its turn ends with nothing in flight.
         try agent.post(Payload.wakeUp("b1"))
         #expect(agent.pane.status == .working)
         try agent.post(Payload.stop("[]"))
         #expect(agent.pane.status == .done)
-        #expect(await eventually { agent.posted == ["Finished"] })
+        #expect(await eventually { agent.posted == ["Finished", "Finished"] })
         #expect(await eventually { await agent.harness.hostAwake()?.agents == 0 })
     }
 
-    @Test("A Stop with a session cron waits for it, with no notice; it fires, and a Stop without it is one Finished")
+    @Test("A Stop with a session cron waits for it, its answer Finished; it fires, and a Stop without it is another")
     func cronWaits() async throws {
         let agent = try await agent()
         try agent.post(Payload.prompt("Say bye at 22:59"))
@@ -140,15 +140,15 @@ struct BackgroundTasksTests {
         #expect(agent.pane.displayStatus.isBusy)
         try await Task.sleep(for: .milliseconds(150))
         #expect(agent.pane.statusWord == "waiting · 1 cron")
-        #expect(agent.posted.isEmpty)
-        #expect(agent.project.unseenEvent(of: agent.tab) == nil)
+        #expect(agent.posted == ["Finished"])
+        #expect(agent.project.unseenEvent(of: agent.tab) == .done)
 
         // Claude Code submits the cron's prompt as if typed; the one-shot cron is gone from the next list.
         try agent.post(Payload.prompt("say bye"))
         #expect(agent.pane.status == .working)
         try agent.post(Payload.stop("[]"))
         #expect(agent.pane.status == .done)
-        #expect(await eventually { agent.posted == ["Finished"] })
+        #expect(await eventually { agent.posted == ["Finished", "Finished"] })
     }
 
     @Test("Crons count with the shells; a recurring one holds after each fire; the user's prompt keeps them")
@@ -157,10 +157,12 @@ struct BackgroundTasksTests {
         try agent.post(Payload.prompt("/loop 30m say hi"))
         try agent.post(Payload.stop(Payload.shells(["b1"]), crons: [("c1", "say hi"), ("c2", "say bye")]))
         #expect(agent.pane.statusWord == "waiting · 1 shell · 2 crons")
+        #expect(await eventually { agent.posted == ["Finished"] })
         try agent.post(Payload.prompt("say hi"))
         try agent.post(Payload.stop("[]", crons: [("c1", "say hi")]))
         #expect(agent.pane.statusWord == "waiting · 1 cron")
-        #expect(agent.posted.isEmpty)
+        await agent.harness.noticesTold()
+        #expect(agent.posted == ["Finished"])
         // The user's prompt leaves the cron due; the next list tells.
         try agent.post(Payload.prompt("Anything new?"))
         #expect(agent.pane.subagents.taskCounts == BackgroundTaskCounts(crons: 1))
@@ -186,7 +188,7 @@ struct BackgroundTasksTests {
         // The shell still runs: the subagent's end does not end the turn.
         try await Task.sleep(for: .milliseconds(150))
         #expect(agent.pane.statusWord == "waiting · 1 shell")
-        #expect(agent.posted.isEmpty)
+        #expect(await eventually { agent.posted == ["Finished"] })
 
         try agent.post(Payload.wakeUp("a1"))
         try agent.post(Payload.stop("[\(shell)]"))
@@ -194,7 +196,7 @@ struct BackgroundTasksTests {
         try agent.post(Payload.wakeUp("b1"))
         try agent.post(Payload.stop("[]"))
         #expect(agent.pane.status == .done)
-        #expect(await eventually { agent.posted == ["Finished"] })
+        #expect(await eventually { agent.posted == ["Finished", "Finished"] })
     }
 
     @Test("A Monitor call's task, listed as a shell, counts as a monitor; words go agents, shells, monitors")
@@ -215,7 +217,7 @@ struct BackgroundTasksTests {
         #expect(agent.pane.statusWord == "waiting · 1 monitor")
     }
 
-    @Test("The agent's monitor with a time limit holds it until its deadline: then done with one Finished")
+    @Test("The agent's monitor with a time limit holds it until its deadline: then done with no second Finished")
     func monitorDeadline() async throws {
         let agent = try await agent()
         let clock = agent.moveTime()
@@ -230,16 +232,17 @@ struct BackgroundTasksTests {
         clock.date += 601
         try await Task.sleep(for: .milliseconds(100))
         #expect(agent.pane.statusWord == "waiting · 1 monitor")
-        #expect(agent.posted.isEmpty)
+        #expect(await eventually { agent.posted == ["Finished"] })
 
         clock.date += 60
         #expect(await eventually { agent.pane.status == .done })
-        #expect(await eventually { agent.posted == ["Finished"] })
+        await agent.harness.noticesTold()
+        #expect(agent.posted == ["Finished"])
         #expect(await eventually { await agent.harness.hostAwake()?.agents == 0 })
     }
 
     @Test(
-        "The agent's own monitor past its deadline waits for the wake; woken, its Stop ends the turn with one Finished"
+        "The agent's own monitor past its deadline waits for the wake; woken, its Stop ends the turn with a Finished"
     )
     func monitorDeadlineWakes() async throws {
         // The wake comes as soon as the test sees the wait; a loaded run may take a minute to look.
@@ -252,15 +255,15 @@ struct BackgroundTasksTests {
 
         clock.date += 700
         #expect(await eventually { agent.pane.status == .waiting(agents: 0) })
-        #expect(agent.posted.isEmpty)
+        #expect(await eventually { agent.posted == ["Finished"] })
         // Claude Code wakes the agent with the monitor's end.
         try agent.post(Payload.wakeUp("m1"))
         #expect(agent.pane.status == .working)
         try agent.post(Payload.stop("[]"))
         #expect(agent.pane.status == .done)
-        #expect(await eventually { agent.posted == ["Finished"] })
+        #expect(await eventually { agent.posted == ["Finished", "Finished"] })
         try await Task.sleep(for: .milliseconds(100))
-        #expect(agent.posted == ["Finished"])
+        #expect(agent.posted == ["Finished", "Finished"])
     }
 
     @Test("A task with no time limit waits as before however long it runs; one with a limit waits for the rest")
@@ -277,7 +280,7 @@ struct BackgroundTasksTests {
         #expect(await eventually { agent.pane.statusWord == "waiting · 1 shell · 1 monitor" })
         try await Task.sleep(for: .milliseconds(100))
         #expect(agent.pane.statusWord == "waiting · 1 shell · 1 monitor")
-        #expect(agent.posted.isEmpty)
+        #expect(await eventually { agent.posted == ["Finished"] })
     }
 
     @Test("A Stop before the deadline goes as before: the wake ends the turn, and the deadline adds no notice")
@@ -287,18 +290,19 @@ struct BackgroundTasksTests {
         try agent.post(Payload.prompt())
         try agent.post(Payload.monitor("m1", timeoutMs: 600_000), at: clock.date)
         try agent.post(Payload.stop(Payload.shells(["m1"])))
+        #expect(await eventually { agent.posted == ["Finished"] })
         try agent.post(Payload.wakeUp("m1"))
         try agent.post(Payload.stop(Payload.shells(["m1"])))
         #expect(agent.pane.statusWord == "waiting · 1 monitor")
         try agent.post(Payload.wakeUp("m1"))
         try agent.post(Payload.stop("[]"))
         #expect(agent.pane.status == .done)
-        #expect(await eventually { agent.posted == ["Finished"] })
+        #expect(await eventually { agent.posted == ["Finished", "Finished"] })
 
         clock.date += 3600
         try await Task.sleep(for: .milliseconds(100))
         #expect(agent.pane.status == .done)
-        #expect(agent.posted == ["Finished"])
+        #expect(agent.posted == ["Finished", "Finished"])
     }
 
     @Test("Claude Code's own housekeeping in the list is not waited for: the agent is done")
@@ -343,11 +347,12 @@ struct BackgroundTasksTests {
         let agent = try await agent()
         try agent.post(Payload.prompt())
         try agent.post(Payload.stop(Payload.shells(["b1"])))
+        #expect(await eventually { agent.posted == ["Finished"] })
         try agent.post(Payload.prompt("and also this"))
         #expect(agent.pane.subagents.tasks.isEmpty)
         try agent.post(Payload.stop(Payload.shells(["b1"])))
         #expect(agent.pane.statusWord == "waiting · 1 shell")
-        #expect(agent.posted.isEmpty)
+        #expect(await eventually { agent.posted == ["Finished", "Finished"] })
     }
 
     @Test("A shell that serves is not waited for: the agent is done with one Finished, and so is its next turn")
@@ -392,7 +397,7 @@ struct BackgroundTasksTests {
         let before = checks()
         #expect(await eventually { checks() >= before + 2 })
         #expect(agent.pane.statusWord == "waiting · 1 shell")
-        #expect(agent.posted.isEmpty)
+        #expect(await eventually { agent.posted == ["Finished"] })
 
         probe.serving.withLock { $0 = ["Scripts/check.sh"] }
         #expect(await eventually { await agent.hostBackground()?.listeningSince["b1"] != nil })
@@ -421,7 +426,7 @@ struct BackgroundTasksTests {
         #expect(await eventually { checks() >= before + 2 })
         #expect(await agent.hostBackground()?.servers == [])
         #expect(agent.pane.statusWord == "waiting · 1 shell")
-        #expect(agent.posted.isEmpty)
+        #expect(await eventually { agent.posted == ["Finished"] })
 
         // It idles, listening: a server once a check found it quiet and serverSettle passed.
         probe.working.withLock { $0 = [] }
@@ -444,15 +449,15 @@ struct BackgroundTasksTests {
         #expect(agent.pane.statusWord == "waiting · 1 shell")
         try await Task.sleep(for: .milliseconds(150))
         #expect(agent.pane.statusWord == "waiting · 1 shell")
-        #expect(agent.posted.isEmpty)
+        #expect(await eventually { agent.posted == ["Finished"] })
 
         try agent.post(Payload.wakeUp("b2"))
         try agent.post(Payload.stop("[\(server)]"))
         #expect(agent.pane.status == .done)
-        #expect(await eventually { agent.posted == ["Finished"] })
+        #expect(await eventually { agent.posted == ["Finished", "Finished"] })
     }
 
-    @Test("Tests that listen on a port the system gave them are no server: waiting · 1 shell, no Finished")
+    @Test("Tests that listen on a port the system gave them are no server: waiting · 1 shell")
     func testsListeningAreNoServer() async throws {
         let probe = CountedProbe(DarwinServerProbe())
         let agent = try await agent(probe: probe)
@@ -472,7 +477,7 @@ struct BackgroundTasksTests {
         #expect(await agent.hostBackground()?.servers == [])
         #expect(agent.pane.statusWord == "waiting · 1 shell")
         #expect(agent.pane.subagents.servers.isEmpty)
-        #expect(agent.posted.isEmpty)
+        #expect(await eventually { agent.posted == ["Finished"] })
     }
 
     @Test("A server on a port of its own, under the agent's process, is no wait: done with one Finished")

@@ -64,6 +64,7 @@ struct WaitingSubagentTests {
         try agent.post(Hook.subagentStart("a1"))
         try agent.post(Hook.stop("[\(Hook.subagent("a1"))]"))
         #expect(agent.pane.statusWord == "waiting · 1 agent")
+        #expect(await eventually { agent.posted == ["Finished"] })
 
         try agent.post(Hook.backgroundShell(by: "a1", id: "b1", command: "Scripts/check.sh"))
         try agent.post(Hook.subagentStop("a1", tasks: "[\(Hook.subagent("a1")),\(shell)]"))
@@ -75,7 +76,7 @@ struct WaitingSubagentTests {
         #expect(agent.pane.statusWord == "waiting · 1 agent")
         try await Task.sleep(for: .milliseconds(150))
         #expect(agent.pane.statusWord == "waiting · 1 agent")
-        #expect(agent.posted.isEmpty)
+        #expect(agent.posted == ["Finished"])
 
         // The shell is done: Claude Code starts the subagent again, it reports, the agent ends its turn.
         try agent.post(Hook.subagentStart("a1"))
@@ -83,7 +84,7 @@ struct WaitingSubagentTests {
         try agent.post(Hook.wakeUp("a1"))
         try agent.post(Hook.stop("[]"))
         #expect(agent.pane.status == .done)
-        #expect(await eventually { agent.posted == ["Finished"] })
+        #expect(await eventually { agent.posted == ["Finished", "Finished"] })
     }
 
     @Test("A subagent waiting for its own shell that listens like a server holds the agent; the shell is not checked")
@@ -103,7 +104,7 @@ struct WaitingSubagentTests {
         #expect(agent.pane.statusWord == "waiting · 1 agent")
         #expect(agent.harness.serverProbe.asked.withLock { $0.isEmpty })
         #expect(agent.pane.subagents.servers.isEmpty)
-        #expect(agent.posted.isEmpty)
+        #expect(await eventually { agent.posted == ["Finished"] })
 
         // The shell ends: Claude Code starts the subagent again, it reports, the agent ends its turn.
         try agent.post(Hook.subagentStart("a1"))
@@ -111,7 +112,7 @@ struct WaitingSubagentTests {
         try agent.post(Hook.wakeUp("a1"))
         try agent.post(Hook.stop("[]"))
         #expect(agent.pane.status == .done)
-        #expect(await eventually { agent.posted == ["Finished"] })
+        #expect(await eventually { agent.posted == ["Finished", "Finished"] })
     }
 
     @Test("A subagent waiting for a monitor it started is a working agent; the monitor is not checked for a server")
@@ -132,7 +133,9 @@ struct WaitingSubagentTests {
         #expect(agent.harness.serverProbe.asked.withLock { $0.isEmpty })
     }
 
-    @Test("A subagent's monitor with a time limit holds waiting · 1 agent until its deadline, then done with Finished")
+    @Test(
+        "A subagent's monitor with a time limit holds waiting · 1 agent until its deadline, then done with no second Finished"
+    )
     func subagentMonitorDeadline() async throws {
         // Nothing wakes the agent for a subagent's task: it is done at once, not past a wake grace.
         let agent = try await agent(wakeGrace: .seconds(60))
@@ -150,11 +153,12 @@ struct WaitingSubagentTests {
         #expect(agent.pane.statusWord == "waiting · 1 agent")
         try await Task.sleep(for: .milliseconds(100))
         #expect(agent.pane.statusWord == "waiting · 1 agent")
-        #expect(agent.posted.isEmpty)
+        #expect(await eventually { agent.posted == ["Finished"] })
 
         clock.date += 1900
         #expect(await eventually { agent.pane.status == .done })
-        #expect(await eventually { agent.posted == ["Finished"] })
+        await agent.harness.noticesTold()
+        #expect(agent.posted == ["Finished"])
         #expect(agent.pane.subagents.tasks.isEmpty)
     }
 

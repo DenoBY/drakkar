@@ -142,6 +142,9 @@ final class EngineTurns {
         guard let agentID = event.paneID else { return nil }
         if event.subagentID == nil, let entry = kept[agentID], entry.turn.owns(event) {
             engine.followAnswer(event, of: agentID, hold: entry.turn.hold)
+            if event.isUserPrompt, entry.turn.startsWithPrompt, engine.worksInAgentsWorkspace(agentID) {
+                _ = kept.update(agentID) { $0.turn.isLaunchedByAgent = true }
+            }
         }
         if event.subagentID == nil, kept[agentID]?.turn.owns(event) ?? true {
             engine.followIdleEnd(event, of: agentID)
