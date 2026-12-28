@@ -17,6 +17,7 @@ enum ServerConnectScenario {
         block: .machines,
         covers: ScenarioPaths(
             "Sources/Drakkar/ServerWiring.swift",
+            "Sources/Drakkar/MacName.swift",
             "Sources/Drakkar/MachineLinkWindows.swift",
             "Sources/Drakkar/Debug/Scenarios/ServerProbes.swift",
             "Sources/DrakkarCore/Machines/",
