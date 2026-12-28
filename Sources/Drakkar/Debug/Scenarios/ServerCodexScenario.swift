@@ -31,6 +31,7 @@ enum ServerCodexScenario {
             "Sources/DrakkarState/Project/Places/ProjectMachineAgents.swift",
             "Sources/Drakkar/MacAgentPrograms.swift",
             "Scripts/fake-codex.py",
+            "Tests/DrakkarHostTests/Fixtures/linux-host/scenario.Dockerfile",
         ),
         summary:
             "Codex and Claude on a Docker server: Requirements offers both, each has its sign-in; OpenAI refuses the "

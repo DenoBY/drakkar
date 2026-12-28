@@ -14,3 +14,5 @@ ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
 # The server of a scenario whose agents work there: what Codex's tabs run with, and python3 for its stand-in.
 FROM server AS agents
 RUN apk add --no-cache bash bubblewrap curl python3 socat
+# With curl the host would download the newest Claude Code, signed out, over the stand-in the scenario planted.
+RUN echo 'SetEnv DRAKKAR_HOST_NO_AGENT_UPDATES=1' >>/etc/ssh/sshd_config
