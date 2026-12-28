@@ -107,8 +107,9 @@ package final class ServerDevicesRunner {
         for lane in lanes.values { lane.delivered?.rooms.formIntersection(rooms(of: lane.id)) }
         guard delivery != nil else { return }
         tellServers()
+        let known = lanes
         reachChanged()
-        for lane in lanes.values { schedule(lane) }
+        for (name, lane) in known where lanes[name] === lane { schedule(lane) }
     }
 
     package func reachChanged() {

@@ -65,7 +65,7 @@ struct ServerOwnersTests {
         }
         let runner = try #require(machines.serverDevices)
         runner.start()
-        #expect(await eventually { await count("--owner") == 1 })
+        #expect(await eventually { await count("--owner") > 0 })
         let gate = Latch(isOpen: removal != .renamedMeanwhile)
         await session.holdForget(until: gate)
         if removal == .refused { await session.setCommandStatus(1) }

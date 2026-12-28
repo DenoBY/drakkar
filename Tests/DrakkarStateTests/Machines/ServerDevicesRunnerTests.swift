@@ -218,6 +218,22 @@ struct ServerDevicesRunnerTests {
         await mac.stop()
     }
 
+    @Test func serverConnectedBeforeTheListCameIsAskedOnce() async throws {
+        let mac = try DevicesStand()
+        let server = try await mac.add("dev-1")
+        let paired = try await mac.pair()
+        #expect(await mac.isEventuallyIn(server, paired))
+        _ = try await mac.settledCalls(of: server)
+        mac.runner.stop()
+        mac.owners.failing = ["dev-1"]
+        let before = mac.owners.commands
+        mac.runner.start()
+        #expect(await eventually { !mac.pauses.durations.isEmpty })
+        #expect(mac.pauses.durations == [.seconds(30)])
+        #expect(mac.owners.commands == before + ["dev-1 --owner"])
+        await mac.stop()
+    }
+
     @Test func serverBeingRemovedIsNotToldOfTheDevicesAgain() async throws {
         let mac = try DevicesStand()
         let server = try await mac.add("dev-1")
