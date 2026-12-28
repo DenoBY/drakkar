@@ -46,7 +46,10 @@ struct MacWithDevices {
             storage: folder.map { .inFolder($0, log: .silent) } ?? .inMemory,
             agent: agent,
             liveSessions: { AsyncStream { _ in } },
-            devices: DeviceParts(own: OwnDevices(keys: keys, machineName: { name }), proxy: { nil }),
+            devices: DeviceParts(
+                own: OwnDevices(keys: keys, machine: keys.machine, machineName: { name }),
+                proxy: { nil }
+            ),
             deviceSeams: seams
         )
         window = try await Self.client(of: host, as: .window)
@@ -120,8 +123,8 @@ struct MacWithDevices {
         return await eventuallyRead { await connection.end }
     }
 
-    func restarted(in folder: URL) async throws -> MacWithDevices {
-        try await MacWithDevices(folder: folder, network: network, keys: keys)
+    func restarted(in folder: URL, keys other: FakeDeviceKeys? = nil) async throws -> MacWithDevices {
+        try await MacWithDevices(folder: folder, network: network, keys: other ?? keys)
     }
 }
 

@@ -89,6 +89,7 @@ struct LivePairingTests {
 
     private static func engine() -> HostEngine {
         let missing = FileManager.default.temporaryDirectory.appending(path: "no-claude-\(UUID().uuidString)")
+        let keys = FakeDeviceKeys()
         return HostEngine.userMacForTests(
             identity: HostEngine.Identity(hostId: HostID(rawValue: "live"), build: "live"),
             platform: DarwinPlatform(
@@ -103,7 +104,7 @@ struct LivePairingTests {
                 registry: AgentRegistry([])
             ),
             devices: DeviceParts(
-                own: OwnDevices(keys: FakeDeviceKeys(), machineName: { "Live Mac" }),
+                own: OwnDevices(keys: keys, machine: keys.machine, machineName: { "Live Mac" }),
                 proxy: { nil }
             ),
             seams: HostEngine.TestSeams(liveSessions: { AsyncStream { _ in } })

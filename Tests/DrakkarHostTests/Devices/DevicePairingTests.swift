@@ -383,6 +383,77 @@ struct DeviceKeysTests {
         #expect(mac.keys.writes == 2 && new.mac.owner != paired.mac.owner)
     }
 
+    @Test func copyOfTheMacNeitherUsesItsKeysNorReplacesThem() async throws {
+        let folder = try TempFolder()
+        let first = try await MacWithDevices(folder: folder.url)
+        let paired = try await first.pair(try first.phone())
+        await first.host.engine.stop()
+        let dials = first.network.dials.count
+
+        let copied = FakeDeviceKeys(copiedFrom: first.keys, to: "another Mac")
+        let copy = try await first.restarted(in: folder.url, keys: copied)
+        #expect(await copy.isState { $0.trouble == .keysLost && $0.devices.count == 1 && $0.delivery == nil })
+        await #expect(throws: HostError.refused(.deviceKeysLost)) { _ = try await copy.begin() }
+        #expect(copied.writes == 0 && copied.kept?.revealed == first.keys.kept?.revealed)
+        #expect(copy.network.dials.count == dials)
+        await copy.host.engine.stop()
+
+        let again = try await first.restarted(in: folder.url)
+        let (_, client) = try await again.client(of: paired)
+        _ = try await HostPower(client: client).status()
+        #expect(try await again.state.trouble == nil && again.keys.writes == 1)
+    }
+
+    @Test func copyOfAMacWithoutDevicesMakesKeysOfItsOwn() async throws {
+        let first = try await MacWithDevices()
+        _ = try await first.begin()
+        try await first.call(.cancel)
+        let copied = FakeDeviceKeys(copiedFrom: first.keys, to: "another Mac")
+        let copy = try await MacWithDevices(keys: copied)
+        let paired = try await copy.pair(try copy.phone())
+        #expect(copied.writes == 1 && copied.kept?.revealed != first.keys.kept?.revealed)
+        let own = try await first.pair(try first.phone())
+        #expect(first.keys.writes == 1)
+        #expect(own.mac.owner != paired.mac.owner && own.mac.relay != paired.mac.relay)
+    }
+
+    @Test func macThatCannotBeToldFromOthersWaitsAndReplacesNothing() async throws {
+        let folder = try TempFolder()
+        let first = try await MacWithDevices(folder: folder.url)
+        first.keys.hardware = nil
+        await #expect(throws: HostError.refused(.deviceKeysRefused)) { _ = try await first.begin() }
+        #expect(first.keys.writes == 0 && first.keys.kept == nil)
+        first.keys.hardware = "this Mac"
+        let paired = try await first.pair(try first.phone())
+        await first.host.engine.stop()
+
+        first.keys.hardware = nil
+        let kept = first.keys.kept?.revealed
+        let dials = first.network.dials.count
+        let mac = try await first.restarted(in: folder.url)
+        #expect(await mac.isState { $0.trouble == .keysRefused(reason: "Which Mac?") })
+        await #expect(throws: HostError.refused(.deviceKeysRefused)) { _ = try await mac.begin() }
+        #expect(mac.keys.kept?.revealed == kept && mac.network.dials.count == dials)
+        mac.keys.hardware = "this Mac"
+        #expect(await eventually { !mac.pauses.durations.isEmpty })
+        mac.pauses.endLast()
+        #expect(await mac.isState { $0.trouble == nil })
+        let (_, client) = try await mac.client(of: paired)
+        _ = try await HostPower(client: client).status()
+        #expect(mac.keys.writes == 1)
+    }
+
+    @Test func keysAndTheListHoldNoNumberOfTheHardware() async throws {
+        let folder = try TempFolder()
+        let mac = try await MacWithDevices(folder: folder.url)
+        let paired = try await mac.pair(try mac.phone())
+        try await mac.call(.remove(device: paired.id))
+        let fingerprint = MachineFingerprint(ofHardware: "this Mac").rawValue
+        let kept = try #require(mac.keys.kept).revealed
+        let list = try String(contentsOf: folder.url.appending(path: "devices.json"), encoding: .utf8)
+        for text in [kept, list] { #expect(text.contains(fingerprint) && !text.contains("this Mac")) }
+    }
+
     @Test func removalWithoutKeysIsSignedOnceTheyCome() async throws {
         let folder = try TempFolder()
         let first = try await MacWithDevices(folder: folder.url)

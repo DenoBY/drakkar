@@ -10,7 +10,7 @@ import DrakkarProtocol
 #endif
 
 struct DeviceBook: Codable, Sendable {
-    struct Pair: Codable, Sendable {
+    struct Pair: Codable, Hashable, Sendable {
         let name: PlainLine
         let kind: DeviceKind
         let room: RoomNumber
@@ -32,9 +32,11 @@ struct DeviceBook: Codable, Sendable {
         let relay: SigningPublicKey
     }
 
-    struct Removed: Codable, Sendable {
+    struct Removed: Codable, Hashable, Sendable {
         let pair: Pair
         let at: Timestamp
+        /// The Mac it was removed on: a copy of its list on another Mac finishes nothing for it.
+        var machine: MachineFingerprint?
         var signature: Signature?
         let servers: [SigningPublicKey]
         var isRelayTold = false

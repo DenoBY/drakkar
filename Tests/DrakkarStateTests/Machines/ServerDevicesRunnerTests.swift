@@ -236,6 +236,33 @@ struct ServerDevicesRunnerTests {
         await mac.stop()
     }
 
+    @Test func copyOfTheMacForgetsTheOldOneOnlyWhenTheUserRemovesItsDevice() async throws {
+        let first = try DevicesStand()
+        let (one, two) = (try await first.add("dev-1"), try await first.add("dev-2"))
+        let (gone, stays) = (try await first.pair(), try await first.pair())
+        for server in [one, two] {
+            #expect(await first.isEventuallyIn(server, gone))
+            #expect(await first.isEventuallyIn(server, stays))
+        }
+        await first.disconnect(one)
+        _ = try await first.call(.remove(device: gone.id))
+        #expect(await first.isState { $0.leaving.first?.untoldServers == ["dev-1"] })
+        await first.disconnect(two)
+
+        let copied = FakeDeviceKeys(copiedFrom: first.keys, to: "another Mac")
+        let copy = try await first.restarted(keys: copied)
+        #expect(await copy.isState { $0.trouble == .keysLost && $0.delivery == nil })
+        for server in [one, two] { try await copy.connect(server) }
+        for server in [one, two] { _ = try await copy.settledCalls(of: server) }
+        #expect(copy.owners.commands.isEmpty)
+        #expect(try two.kept() == [stays.keys.phone.hex])
+
+        _ = try await copy.call(.remove(device: stays.id))
+        #expect(await eventually { copy.owners.commands.sorted() == ["dev-1 --forget", "dev-2 --forget"] })
+        #expect(try two.kept().isEmpty)
+        await copy.stop()
+    }
+
     @Test func appBringsItsServersTheDevicesAndTheDevicesItsServers() async throws {
         let harness = Harness()
         let mac = try DevicesStand { host in

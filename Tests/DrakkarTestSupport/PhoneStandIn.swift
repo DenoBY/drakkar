@@ -156,13 +156,30 @@ package final class FakeDeviceKeys: DeviceKeyStore {
         var failure: DeviceKeyFailure?
         var reads: [Bool] = []
         var writes = 0
+        var hardware: String?
     }
 
-    private let state = Mutex(State())
+    private let state: Mutex<State>
     private let gate: Latch
 
     package init(gate: Latch = Latch(isOpen: true)) {
         self.gate = gate
+        state = Mutex(State(hardware: "this Mac"))
+    }
+
+    package init(copiedFrom other: FakeDeviceKeys, to hardware: String) {
+        gate = Latch(isOpen: true)
+        state = Mutex(State(kept: other.kept, hardware: hardware))
+    }
+
+    package func machine() throws(DeviceKeyFailure) -> MachineFingerprint {
+        guard let hardware else { throw DeviceKeyFailure(sentence: "Which Mac?") }
+        return MachineFingerprint(ofHardware: hardware)
+    }
+
+    package var hardware: String? {
+        get { state.withLock { $0.hardware } }
+        set { state.withLock { $0.hardware = newValue } }
     }
 
     package func keys(mayAsk: Bool) async throws(DeviceKeyFailure) -> SecretValue? {

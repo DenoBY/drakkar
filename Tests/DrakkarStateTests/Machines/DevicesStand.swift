@@ -138,7 +138,10 @@ final class DevicesStand {
             platform: RelayedPlatform(relay: network),
             storage: .inFolder(folder.url, log: .silent),
             adapters: Self.adapters,
-            devices: DeviceParts(own: OwnDevices(keys: keys, machineName: { "Mac" }), proxy: { nil }),
+            devices: DeviceParts(
+                own: OwnDevices(keys: keys, machine: keys.machine, machineName: { "Mac" }),
+                proxy: { nil }
+            ),
             seams: Self.seams
         )
         self.engine = engine
@@ -158,9 +161,9 @@ final class DevicesStand {
         runner.start()
     }
 
-    func restarted(reads: Bool = true) async throws -> DevicesStand {
+    func restarted(reads: Bool = true, keys other: FakeDeviceKeys? = nil) async throws -> DevicesStand {
         await stop()
-        let again = try DevicesStand(network: network, keys: keys, folder: folder)
+        let again = try DevicesStand(network: network, keys: other ?? keys, folder: folder)
         for server in owners.servers.values.sorted(by: { $0.name < $1.name }) {
             again.owners.servers[server.name] = server
             if reads { again.save(server) }

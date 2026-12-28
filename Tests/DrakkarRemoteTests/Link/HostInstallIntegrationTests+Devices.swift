@@ -21,6 +21,7 @@ extension HostInstallIntegrationTests {
 
         init(relay: any RelayNetwork, address: RelayAddress) async throws {
             let missing = FileManager.default.temporaryDirectory.appending(path: "no-claude-\(UUID().uuidString)")
+            let keys = FakeDeviceKeys()
             var links = DeviceLinkSeams()
             links.address = address
             engine = HostEngine.userMacForTests(
@@ -32,7 +33,7 @@ extension HostInstallIntegrationTests {
                     registry: AgentRegistry([])
                 ),
                 devices: DeviceParts(
-                    own: OwnDevices(keys: FakeDeviceKeys(), machineName: { "Mac" }),
+                    own: OwnDevices(keys: keys, machine: keys.machine, machineName: { "Mac" }),
                     proxy: { nil }
                 ),
                 seams: HostEngine.TestSeams(liveSessions: { AsyncStream { _ in } }, devices: links)

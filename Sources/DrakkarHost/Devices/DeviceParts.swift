@@ -21,10 +21,16 @@ package struct NoDevicePairs: DevicePairSource {
 
 package struct OwnDevices: Sendable {
     package var keys: any DeviceKeyStore
+    package var machine: MachineFingerprintSource
     package var machineName: @Sendable () -> String
 
-    package init(keys: any DeviceKeyStore, machineName: @escaping @Sendable () -> String) {
+    package init(
+        keys: any DeviceKeyStore,
+        machine: @escaping MachineFingerprintSource,
+        machineName: @escaping @Sendable () -> String
+    ) {
         self.keys = keys
+        self.machine = machine
         self.machineName = machineName
     }
 }

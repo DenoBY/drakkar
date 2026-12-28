@@ -38,10 +38,11 @@ final class DeviceRegistry {
     private let source: OwnDevicePairs
     private let file: DeviceBookFile
     private let keyring: DeviceKeyring
+    private let fingerprint: MachineFingerprintSource
     private let isUnreadable: Bool
     private(set) var book: DeviceBook
     private(set) var keys: DeviceKeys?
-    private var areKeysRead = false
+    private var machine: MachineFingerprint?
     private var letIn: [HostEngine.DeviceID: Set<SigningPublicKey>] = [:]
     private var trouble: DevicesTrouble?
     private var told: DevicesState?
@@ -57,7 +58,8 @@ final class DeviceRegistry {
         machineName = own.machineName
         self.source = source
         file = DeviceBookFile(folder: folder, log: seams.log)
-        keyring = DeviceKeyring(own.keys, cryptography: cryptography)
+        fingerprint = own.machine
+        keyring = DeviceKeyring(own.keys, machine: own.machine, cryptography: cryptography)
         let found = file.read()
         isUnreadable = found == nil
         book = found ?? DeviceBook()
@@ -122,10 +124,9 @@ final class DeviceRegistry {
         refresh(on: engine)
     }
 
-    private func take(_ found: DeviceKeys?, on engine: isolated some DevicesEngine) {
+    private func take(_ found: DeviceKeyring.Found, on engine: isolated some DevicesEngine) {
         guard keys == nil else { return }
-        keys = found
-        areKeysRead = true
+        (keys, machine) = (found.keys, found.machine)
         let areLost = book.pairs.contains { !isOurs($0) }
         trouble = areLost ? .keysLost : nil
         if areLost { seams.log.error("The keys for devices are not those the devices were paired with") }
@@ -139,10 +140,12 @@ final class DeviceRegistry {
 
     private func signRemovals() {
         var changed = book
-        for index in changed.removed.indices where changed.removed[index].signature == nil {
-            changed.removed[index].signature = removal(of: changed.removed[index].pair)
+        for index in changed.removed.indices {
+            let removed = changed.removed[index]
+            changed.removed[index].machine = removed.machine ?? machine
+            changed.removed[index].signature = removed.signature ?? removal(of: removed.pair)
         }
-        guard changed.removed.map(\.signature) != book.removed.map(\.signature) else { return }
+        guard changed.removed != book.removed else { return }
         keep(changed)
     }
 
@@ -187,6 +190,7 @@ final class DeviceRegistry {
             DeviceBook.Removed(
                 pair: pair,
                 at: Timestamp(Date()),
+                machine: machine ?? (try? fingerprint()),
                 signature: removal(of: pair),
                 servers: servers(of: pair.keys).map(\.relay),
                 untold: changed.servers.map(\.id)
@@ -318,6 +322,7 @@ final class DeviceRegistry {
                 DeviceBook.Removed(
                     pair: pair,
                     at: Timestamp(Date()),
+                    machine: machine,
                     signature: closure.way == .removed ? closure.signature : removal(of: pair),
                     servers: servers(of: pair.keys).map(\.relay),
                     isRelayTold: true,
@@ -423,7 +428,8 @@ final class DeviceRegistry {
         let untold = book.removed.filter { !$0.untold.isEmpty }.map(\.pair)
         let owner = (book.pairs + untold).contains(where: isOurs) ? keys?.ownerPublic : nil
         // This Mac can sign no removal of theirs: without this the servers would let them in for ever.
-        let lost = areKeysRead ? Set(untold.map(\.keys.owner)).filter { $0 != keys?.ownerPublic } : []
+        let removedHere = book.removed.filter { !$0.untold.isEmpty && $0.machine != nil && $0.machine == machine }
+        let lost = Set(removedHere.map(\.pair.keys.owner)).filter { $0 != keys?.ownerPublic }
         guard owner != nil || !lost.isEmpty else { return nil }
         return DeviceDelivery(
             owner: owner?.hex,
