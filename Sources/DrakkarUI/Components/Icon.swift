@@ -26,6 +26,7 @@ package enum Icon: Sendable, CaseIterable {
     case arrowUp, arrowDown
     /// Machines: a server rack and this Mac.
     case server, mac
+    case phone
     /// A key: the key a server signs in to its hostings with.
     case key
     /// What Drakkar keeps of a project: its tabs, Backlog, notes and settings.
@@ -196,6 +197,8 @@ package enum Icon: Sendable, CaseIterable {
         case .server:
             "M5 4h14a2 2 0 0 1 2 2v2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM5 14h14a2 2 0 0 1 2 2v2a2 2 0 0 1-2 2H5"
                 + "a2 2 0 0 1-2-2v-2a2 2 0 0 1 2-2zM7 7h2M7 17h2"
+        case .phone:
+            "M8.5 3h7A1.5 1.5 0 0 1 17 4.5v15a1.5 1.5 0 0 1-1.5 1.5h-7A1.5 1.5 0 0 1 7 19.5v-15A1.5 1.5 0 0 1 8.5 3zM11 18h2"
         case .mac: "M6 5h12a2 2 0 0 1 2 2v9H4V7a2 2 0 0 1 2-2zM2 19h20"
         case .key: "M12 15a4 4 0 1 1-8 0 4 4 0 0 1 8 0zm-1-3 9-9M17 6l3 3M14 9l2 2"
         case .database:

@@ -75,7 +75,8 @@ enum ThisMacEngine {
             ),
             // From the start: this Mac's agents keep it awake before the windows send the setting.
             keepAwake: keepAwake,
-            turnTimings: environment.turnTimings
+            turnTimings: environment.turnTimings,
+            relay: environment.relay
         )
     }
 
@@ -92,6 +93,7 @@ enum ThisMacEngine {
     ///   - parts: What this Mac has beyond every host.
     ///   - keepAwake: The user's setting: keep this Mac awake while its agents and automation runs work.
     ///   - turnTimings: How long the host waits, and how often it checks, for the turns of its agents.
+    ///   - relay: Where its paired devices reach it; `nil` for the real one.
     /// - Returns: The host, for ``AppStore``, and the receiver of its agents' hooks, for the hook server.
     static func make(
         hostId: HostID = HostID(rawValue: UUID().uuidString),
@@ -102,7 +104,8 @@ enum ThisMacEngine {
         home: URL,
         parts: MacEngineParts,
         keepAwake: Bool = false,
-        turnTimings: AgentTurnTimings = AgentTurnTimings()
+        turnTimings: AgentTurnTimings = AgentTurnTimings(),
+        relay: (any RelayNetwork)? = nil
     ) -> (host: LocalHost, hooks: EngineHooks) {
         let identity = HostEngine.Identity(hostId: hostId, build: build, version: AppBuild.version)
         let engine = HostEngine.userMac(
@@ -111,7 +114,8 @@ enum ThisMacEngine {
                 processes: SystemProcessRunner(),
                 trash: trash,
                 lid: MacLidState(),
-                networkChanges: networkChanges
+                networkChanges: networkChanges,
+                relay: relay
             ),
             storage: storage,
             adapters: adapters,

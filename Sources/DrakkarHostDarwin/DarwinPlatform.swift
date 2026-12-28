@@ -39,6 +39,7 @@ package struct DarwinPlatform: HostPlatform {
     ///   - sleepHold: Keeps the Mac awake while it works; a power assertion unless a test passes its own.
     ///   - lid: Tells what closing the lid does; none unless given, as the app's own host's ``MacLidState``.
     ///   - networkChanges: Yields when another network came or the Mac woke; nothing unless given.
+    ///   - relay: Where paired devices reach it; the relay's own address unless a scenario passes its own.
     ///   - removesWhatTrashRefuses: Whether what `trash` does not take is removed: for a test's trash that takes
     ///     nothing; never for the user's, whose user takes back from it what went there.
     package init(
@@ -50,6 +51,7 @@ package struct DarwinPlatform: HostPlatform {
         sleepHold: (any SleepHold)? = nil,
         lid: (any LidState)? = nil,
         networkChanges: @escaping @Sendable () -> AsyncStream<Void> = { AsyncStream { $0.finish() } },
+        relay: (any RelayNetwork)? = nil,
         removesWhatTrashRefuses: Bool = false
     ) {
         self.shell = shell
@@ -61,7 +63,7 @@ package struct DarwinPlatform: HostPlatform {
         self.follower = follower ?? WatchedFileFollower(watcher: watcher)
         self.sleepHold = sleepHold ?? PowerAssertionHold(log: { log.error($0) })
         self.lid = lid
-        relay = DarwinRelayNetwork(networkChanges: networkChanges)
+        self.relay = relay ?? DarwinRelayNetwork(networkChanges: networkChanges)
         moveToTrash = trash
         self.removesWhatTrashRefuses = removesWhatTrashRefuses
     }

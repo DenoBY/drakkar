@@ -18,7 +18,7 @@ enum SettingsScenario {
         ["Terminal", "Scratch", "Files", "Languages"],
         ["Agents", "Flows", "Automations", "Connections"],
         ["Workspaces & Git"],
-        ["Machines", "Proxy"],
+        ["Machines", "Devices", "Proxy"],
     ]
     /// General › CLOSING › Close pane.
     static let closePane = "Ask before closing a pane or tab with a running program"

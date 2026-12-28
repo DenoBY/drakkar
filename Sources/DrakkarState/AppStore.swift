@@ -50,6 +50,7 @@ package final class AppStore {
     /// The proxy each machine's agents start with, Settings › Proxy; `nil` without its services.
     package let agentProxy: AgentProxyStore?
     package let serverDevices: ServerDevicesRunner
+    package let devices: DevicesStore
     /// Keeps the files every machine of a project shares the same on each.
     package let sharedFiles = SharedFilesRunner()
     /// The stores of the projects' places on servers and of the projects that live only there, and what follows the
@@ -136,6 +137,7 @@ package final class AppStore {
         appWindows = parts.appWindows
         agentProxy = parts.agentProxy
         serverDevices = parts.serverDevices
+        devices = DevicesStore(host: HostDevices(client: machines.thisMac.client))
         appSettings = parts.appSettings
         agentPrograms = parts.agentPrograms
         agentModels = parts.agentModels
@@ -316,6 +318,7 @@ package final class AppStore {
         // After the connections took their folders into their names: the servers get the names that stay.
         connectionsSync?.start()
         serverDevices.start()
+        devices.start()
         serverPlaces.serverCalls.start()
         await automations.startProgram()
         await inbox.start()
@@ -337,6 +340,7 @@ package final class AppStore {
         connectionsSync?.stop()
         agentProxy?.stop()
         serverDevices.stop()
+        devices.stop()
         serverPlaces.serverCalls.stop()
         serverPlaces.replicas.stop()
         inbox.stop()
