@@ -74,6 +74,8 @@ final class InboxScreen: FlippedView, InboxCardActions {
     // MARK: - Render
 
     private func render() {
+        // Another project's screen may have the terminal by now: this one, about to go, would take it back.
+        guard project.viewState.isInboxOpen else { return }
         let inbox = store.inbox
         let panes = store.inboxPanes
         list.render()
