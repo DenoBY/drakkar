@@ -22,7 +22,7 @@ enum ServerInboxScenario {
             "Sources/DrakkarState/Automations/InboxStore+Machines.swift",
             "Sources/DrakkarState/Automations/InboxStore+Delete.swift",
             "Sources/DrakkarState/Agents/ServerAgents+Inbox.swift",
-            "Sources/DrakkarState/Notices/NoticeLedger.swift",
+            "Sources/DrakkarProtocol/Client/MachineMerge.swift",
             "Sources/DrakkarUI/Inbox/InboxCard.swift",
             "Sources/DrakkarUI/Inbox/InboxCardHead.swift",
             "Sources/DrakkarUI/Inbox/InboxScreen.swift",
