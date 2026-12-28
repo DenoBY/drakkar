@@ -82,7 +82,9 @@ package enum DeviceRights {
         case .delete, .trashPurged: false
         case .flowsSynced, .flowProposed, .flowProposalsTaken, .agentStarted, .agentForgotten, .setupWaiting,
             .setupSettled, .setupRunning, .setupEnded, .settingsSave, .connectionCall, .connectionSignIn,
-            .connectionsChanged, .connectionDeleted, .connectionDeleteEnded, .devices, .unknown:
+            .connectionsChanged, .connectionDeleted, .connectionDeleteEnded, .devices, .terminalChanged,
+            .terminalClosed,
+            .unknown:
             false
         }
     }

@@ -25,6 +25,7 @@ struct TerminalService: CallService {
             let attachments = attachments
             let connection = ObjectIdentifier(call.connection)
             return .live { stream in
+                feed.goes(on: stream.id)
                 await stream.dropsWhenLagging()
                 let work = Task { await Self.forward(feed, to: stream) }
                 await attachments.add(Attachments.Key(connection: connection, stream: stream.id), work)
@@ -42,10 +43,8 @@ struct TerminalService: CallService {
                 Attachments.Key(connection: ObjectIdentifier(call.connection), stream: params.streamId)
             )
             return .value(Empty())
-        case RPCMethod.terminalResize.name:
-            let params = try call.params(TerminalResizeParams.self)
-            try await (try engine()).resizeTerminal(params, control: nil, by: TerminalClient(call))
-            return .value(Empty())
+        case RPCMethod.terminalResize.name, RPCMethod.terminalControlTake.name, RPCMethod.terminalSnapshot.name:
+            return .value(try await controlled(call))
         case RPCMethod.terminalClose.name:
             try await terminals.close(try call.params(TerminalCloseParams.self).sessionId)
             return .value(Empty())
@@ -64,6 +63,20 @@ struct TerminalService: CallService {
         default:
             throw RPCErrorObject(code: RPCErrorObject.methodNotFound, message: call.method)
         }
+    }
+
+    private func controlled(_ call: HostCall) async throws -> any Codable & Sendable {
+        let (engine, client) = (try engine(), TerminalClient(call))
+        switch call.method {
+        case RPCMethod.terminalControlTake.name:
+            let params = try call.params(TerminalControlTakeParams.self)
+            return TakenTerminalControl(control: try await engine.takeControl(params, by: client))
+        case RPCMethod.terminalSnapshot.name:
+            try await engine.requestHistory(try call.params(TerminalSnapshotParams.self), by: client)
+        default:
+            try await engine.resizeTerminal(try call.params(TerminalResizeParams.self), by: client)
+        }
+        return Empty()
     }
 
     /// Opens a terminal, its pane placed first: the agent its shell runs may send a hook before the answer goes.

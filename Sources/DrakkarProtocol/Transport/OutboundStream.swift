@@ -17,8 +17,16 @@ package struct OutboundStream: Sendable {
     ///   - flags: The chunk's flags, such as `input`.
     /// - Throws: `HostError.offline` once the connection ended, `HostError.internal` for a chunk over the limit.
     package func send(_ bytes: [UInt8], at offset: UInt64, flags: DataFlags) throws(HostError) {
+        try send(DataChunk(stream: id, offset: offset, flags: flags, bytes: bytes))
+    }
+
+    package func type(_ bytes: [UInt8], at offset: UInt64, under control: UInt32) throws(HostError) {
+        try send(DataChunk(stream: id, epoch: control, offset: offset, flags: .input, bytes: bytes))
+    }
+
+    private func send(_ chunk: DataChunk) throws(HostError) {
         do {
-            try connection.send(DataChunk(stream: id, offset: offset, flags: flags, bytes: bytes))
+            try connection.send(chunk)
         } catch is FrameError {
             throw .internal
         } catch {

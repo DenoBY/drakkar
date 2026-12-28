@@ -70,6 +70,8 @@ package protocol TerminalFeed: Sendable {
     /// meanwhile; `nil` for one whose chunks go out as they come.
     var partBytes: Int? { get }
 
+    func goes(on stream: UInt32)
+
     /// Asks for a snapshot of a new epoch: the client's queue dropped output it was behind on.
     func resync() async
 
@@ -79,6 +81,8 @@ package protocol TerminalFeed: Sendable {
 
 extension TerminalFeed {
     package var partBytes: Int? { nil }
+
+    package func goes(on stream: UInt32) {}
 }
 
 /// The terminals of a host whose surfaces run their programs themselves, as this Mac's do: `terminal.open`

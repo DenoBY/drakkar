@@ -51,6 +51,7 @@ package struct EventTopic: RawRepresentable, Codable, Hashable, Sendable {
     package static let devices = EventTopic(rawValue: "devices")
     /// The servers of the user's Mac, for its devices: a list of ``ServerOfMac``; `null` on a server.
     package static let servers = EventTopic(rawValue: "servers")
+    package static let terminals = EventTopic(rawValue: "terminals")
 }
 
 /// One entry of a host's event journal.

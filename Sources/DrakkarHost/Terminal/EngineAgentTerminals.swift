@@ -41,8 +41,10 @@ final class EngineAgentTerminals {
         let agentID: String
         let source: any TerminalSource
         var controller: TerminalClient?
+        var shownController: TerminalController?
         var control: UInt32
         var size: TerminalSize?
+        var told: AgentTerminalState?
 
         var wantedSize: TerminalSize?
         var heldSize: TerminalSize?
@@ -62,9 +64,9 @@ final class EngineAgentTerminals {
 
         var state: AgentTerminalState {
             AgentTerminalState(
-                session: key.session,
+                sessionId: key.session,
                 agentID: agentID,
-                controller: controller?.origin,
+                controller: shownController,
                 control: control,
                 size: size
             )
@@ -83,7 +85,15 @@ final class EngineAgentTerminals {
         self.clock = clock
     }
 
-    var states: [AgentTerminalState] { sessions.values.map(\.state) }
+    var states: [AgentTerminalState] {
+        sessions.values.map(\.state).sorted { $0.sessionId.rawValue < $1.sessionId.rawValue }
+    }
+
+    var snapshot: JSONValue { (try? JSONValue(encoding: states)) ?? .array([]) }
+
+    var sessionsByAgent: [String: TerminalSessionID] {
+        Dictionary(sessions.values.map { ($0.agentID, $0.key.session) }) { first, _ in first }
+    }
 
     private func newNumber() -> UInt32 {
         lastNumber += 1
@@ -110,7 +120,7 @@ final class EngineAgentTerminals {
         else { return }
         let session = Session(key: Key(session: id, run: newNumber()), agentID: agentID, source: source)
         sessions[id] = session
-        engine.terminalChanged(id, to: session.state)
+        tell(session, on: engine)
     }
 
     func take(_ event: AgentEvent, of agentID: String, on engine: isolated some AgentTerminalsEngine) {
@@ -138,21 +148,27 @@ final class EngineAgentTerminals {
         engine.terminalChanged(session.key.session, to: nil)
     }
 
+    private func tell(_ session: Session, on engine: isolated some AgentTerminalsEngine) {
+        let state = session.state
+        guard session.told != state else { return }
+        session.told = state
+        engine.terminalChanged(state.sessionId, to: state)
+    }
+
     // MARK: - Control
 
     /// The owner gets the size of its window back, whatever `size` says.
     func takeControl(
-        of id: TerminalSessionID,
-        size: TerminalSize,
+        _ params: TerminalControlTakeParams,
         by client: TerminalClient,
         on engine: isolated some AgentTerminalsEngine
     ) throws(HostError) -> UInt32 {
-        guard let session = sessions[id], engine.isOpen(client.connection) else { throw .notFound }
-        guard !client.ownsTerminals else {
+        guard let session = sessions[params.sessionId], engine.isOpen(client.connection) else { throw .notFound }
+        guard !client.hasTabs else {
             giveBack(session, on: engine)
             return session.control
         }
-        want(size, for: session, on: engine)
+        want(params.size, for: session, on: engine)
         if session.controller != client { change(session, to: client, on: engine) }
         return session.control
     }
@@ -160,13 +176,12 @@ final class EngineAgentTerminals {
     /// A client with tabs that sends no number is one that attached to the session itself.
     func resize(
         _ params: TerminalResizeParams,
-        control: UInt32?,
         by client: TerminalClient,
         on engine: isolated some AgentTerminalsEngine
     ) async throws(HostError) {
-        if control == nil, client.hasTabs { return try await engine.terminals.resize(params) }
+        if params.control == nil, client.hasTabs { return try await engine.terminals.resize(params) }
         guard let session = sessions[params.sessionId] else { throw .notFound }
-        guard session.isControlled(by: client, under: control) else { throw .refused(.notInControl) }
+        guard session.isControlled(by: client, under: params.control) else { throw .refused(.notInControl) }
         want(params.size, for: session, on: engine)
     }
 
@@ -203,8 +218,9 @@ final class EngineAgentTerminals {
         on engine: isolated some AgentTerminalsEngine
     ) {
         session.controller = controller
+        session.shownController = controller.map { TerminalController(device: engine.deviceKind(of: $0.peer)) }
         session.control = newNumber()
-        engine.terminalChanged(session.key.session, to: session.state)
+        tell(session, on: engine)
     }
 
     // MARK: - Size
@@ -295,6 +311,15 @@ final class EngineAgentTerminals {
         if gone.client == session.controller, !session.clients.contains(where: { $0.client == gone.client }) {
             giveBack(session, on: engine)
         }
+        tell(session, on: engine)
+    }
+
+    func feed(_ params: TerminalSnapshotParams, of client: TerminalClient) throws(HostError) -> TerminalCopyFeed {
+        let feeds = sessions[params.sessionId]?.clients.filter { $0.client == client }.map(\.feed) ?? []
+        let named = feeds.first { $0.stream == params.streamId }
+        let justAnswered = feeds.last { $0.stream == nil }
+        guard let feed = named ?? justAnswered else { throw .notFound }
+        return feed
     }
 
     // MARK: - The copy
@@ -353,9 +378,8 @@ final class EngineAgentTerminals {
     }
 
     private func take(_ size: TerminalSize, of session: Session, on engine: isolated some AgentTerminalsEngine) {
-        guard session.size != size else { return }
         session.size = size
-        engine.terminalChanged(session.key.session, to: session.state)
+        tell(session, on: engine)
     }
 
     private func askSnapshot(of key: Key, on engine: isolated some AgentTerminalsEngine) {
@@ -381,7 +405,8 @@ final class EngineAgentTerminals {
     private func copyEnded(_ id: UInt32, of key: Key, on engine: isolated some AgentTerminalsEngine) {
         guard let session = self[key], session.copy?.id == id else { return }
         endCopy(of: session)
-        if let controller = session.controller, !controller.hasTabs { giveBack(session, on: engine) }
+        giveBack(session, on: engine)
+        tell(session, on: engine)
     }
 
     private func endCopy(of session: Session) {

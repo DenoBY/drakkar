@@ -23,6 +23,7 @@ final class TerminalCopyFeed: TerminalFeed {
         var isBehind = true
         var isOpen = false
         var hasEnded = false
+        var stream: UInt32?
         var waiting: [CheckedContinuation<Void, Never>] = []
     }
 
@@ -47,6 +48,8 @@ final class TerminalCopyFeed: TerminalFeed {
     var chunks: AsyncStream<DataChunk> { AsyncStream { await self.next() } }
 
     var partBytes: Int? { TerminalLimits.partBytes }
+
+    func goes(on stream: UInt32) { state.withLock { $0.stream = stream } }
 
     func resync() async {
         let missed = state.withLock { state in
@@ -105,6 +108,8 @@ final class TerminalCopyFeed: TerminalFeed {
     }
 
     // MARK: - The terminal
+
+    var stream: UInt32? { state.withLock { $0.stream } }
 
     var wanted: TerminalSnapshotScope? { state.withLock { $0.wanted } }
 

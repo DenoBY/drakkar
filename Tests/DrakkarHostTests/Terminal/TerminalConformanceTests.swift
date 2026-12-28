@@ -366,12 +366,14 @@ extension HostSuites {
 
 /// What a client attached to a session sees: the bytes, the epochs and snapshots, and where its screen is.
 final class TerminalScreen: Sendable {
+    let streamId: UInt32
     private let seen: Seen
     private let input: OutboundStream
     private let typed = Mutex<UInt64>(0)
     private let reading: Task<Void, Never>
 
-    private init(stream: InboundStream, input: OutboundStream) {
+    private init(stream: InboundStream, input: OutboundStream, streamId: UInt32) {
+        self.streamId = streamId
         let seen = Seen()
         self.seen = seen
         self.input = input
@@ -393,13 +395,13 @@ final class TerminalScreen: Sendable {
         size: TerminalSize,
         on client: HostClient
     ) async throws -> TerminalScreen {
-        let (_, streams) = try await client.open { inputStream in
+        let (attachment, streams) = try await client.open { inputStream in
             (
                 RPCMethod.terminalAttach,
                 TerminalAttachParams(sessionId: id, resume: resume, size: size, inputStream: inputStream)
             )
         }
-        return TerminalScreen(stream: streams.inbound, input: streams.outbound)
+        return TerminalScreen(stream: streams.inbound, input: streams.outbound, streamId: attachment.streamId)
     }
 
     deinit {
@@ -416,13 +418,14 @@ final class TerminalScreen: Sendable {
     /// The bytes of output that came, snapshots included.
     var received: Int { seen.state.withLock { $0.bytes.count } }
 
-    func type(_ text: String) throws {
+    func type(_ text: String, under control: UInt32? = nil) throws {
         let bytes = Array(text.utf8)
         let offset = typed.withLock { offset in
             defer { offset += UInt64(bytes.count) }
             return offset
         }
-        try input.send(bytes, at: offset, flags: .input)
+        guard let control else { return try input.send(bytes, at: offset, flags: .input) }
+        try input.type(bytes, at: offset, under: control)
     }
 }
 

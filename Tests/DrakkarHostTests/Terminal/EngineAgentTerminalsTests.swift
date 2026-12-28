@@ -312,16 +312,46 @@ import Testing
             #expect(stand.terminal.holds == [size, nil, size])
         }
 
+        @Test func whatIsToldIsTheStateAndNeverTheSameTwice() async throws {
+            let stand = await Stand()
+            let (first, second) = (await stand.caller(), await stand.caller())
+            let screen = try await stand.look(as: first)
+            #expect(await eventually { screen.snapshots.count == 1 })
+            #expect(await stand.state?.size == FakeTerminal.windowSize)
+            let other = try await stand.lookAfterASecond(as: second)
+            #expect(await eventually { other.snapshots.count == 1 })
+            let control = try await stand.takeControl(second, size)
+            #expect(try await stand.takeControl(second, size) == control)
+            #expect(await stand.engine.told.last?.state == stand.state)
+            await other.leave()
+            await screen.leave()
+            #expect(await stand.state?.size == nil)
+            let told = await stand.engine.told.map(\.state)
+            #expect(await told.last == stand.state)
+            #expect(zip(told, told.dropFirst()).allSatisfy { $0 != $1 })
+        }
+
+        @Test(arguments: [HostEngine.Peer.window, .socket])
+        func clientWithTabsGivesTheTerminalBackToItsTabs(peer: HostEngine.Peer) async throws {
+            let stand = await Stand()
+            let (caller, tabs) = (await stand.caller(), await stand.caller(peer))
+            let taken = try await stand.takeControl(caller, size)
+            let given = try await stand.takeControl(tabs, TerminalSize(cols: 80, rows: 24))
+            #expect(given > taken)
+            #expect(await stand.state?.controller == nil)
+            #expect(stand.terminal.holds == [size, nil])
+        }
+
         enum Leaving: CaseIterable { case connection, stream, agent, terminal, owner }
 
         @Test(arguments: Leaving.allCases)
         func whoeverLeavesGivesTheTerminalBack(how: Leaving) async throws {
             let stand = await Stand()
-            let (caller, window) = (await stand.caller(), await stand.caller(.window))
+            let (caller, window) = (await stand.caller(.device(Stand.device)), await stand.caller(.window))
             let screen = try await stand.look(as: caller)
             #expect(await eventually { screen.snapshots.count == 1 })
             let control = try await stand.takeControl(caller, size)
-            #expect(await stand.state?.controller == caller.client.origin)
+            #expect(await stand.state?.controller == TerminalController(device: .iPad))
             switch how {
             case .connection: await stand.leave(caller)
             case .stream: await screen.leave()
@@ -417,10 +447,10 @@ import Testing
 
         @Test func sessionIsTheOneTheAgentRunsIn() async throws {
             let stand = await Stand()
-            #expect(await stand.state?.session.rawValue == Stand.pane)
+            #expect(await stand.state?.sessionId.rawValue == Stand.pane)
             let session = TerminalSessionID(rawValue: "of-the-machine")
             await stand.start(in: .session(session))
-            #expect(await stand.engine.isolated { $0.agentTerminals.states.map(\.session) } == [session])
+            #expect(await stand.engine.isolated { $0.agentTerminals.states.map(\.sessionId) } == [session])
         }
 
         @Test func terminalThatDoesNotRunIsNotFound() async throws {
@@ -496,6 +526,8 @@ import Testing
 
         func isOpen(_ connection: ObjectIdentifier) -> Bool { open.contains(connection) }
 
+        func deviceKind(of peer: HostEngine.Peer) -> DeviceKind? { peer.device == Stand.device ? .iPad : nil }
+
         func terminalChanged(_ session: TerminalSessionID, to state: AgentTerminalState?) {
             told.append(Told(session: session, state: state))
         }
@@ -504,6 +536,7 @@ import Testing
     private struct Stand {
         static let pane = "5f0c2a8e-9a3c-4f5e-8b1d-2c7e6a4b9d10"
         static let launch = DirectLaunch(command: nil, environment: [:], cwd: nil)
+        static let device = HostEngine.DeviceID(rawValue: "tablet")
 
         let terminals = PlayedAgentTerminals()
         let clock = HandClock()
@@ -524,7 +557,7 @@ import Testing
         var state: AgentTerminalState? {
             get async {
                 let session = session
-                return await engine.isolated { $0.agentTerminals.states.first { $0.session == session } }
+                return await engine.isolated { $0.agentTerminals.states.first { $0.sessionId == session } }
             }
         }
 
@@ -566,7 +599,10 @@ import Testing
         }
 
         func takeControl(_ caller: Caller, _ size: TerminalSize) async throws -> UInt32 {
-            let control = try await engine.takeControl(of: session, size: size, by: caller.client)
+            let control = try await engine.takeControl(
+                TerminalControlTakeParams(sessionId: session, size: size),
+                by: caller.client
+            )
             caller.control.withLock { $0 = control }
             return control
         }
@@ -576,8 +612,8 @@ import Testing
         }
 
         func resize(_ caller: Caller, _ size: TerminalSize, under control: UInt32?) async throws {
-            let params = TerminalResizeParams(sessionId: session, size: size)
-            try await engine.resizeTerminal(params, control: control, by: caller.client)
+            let params = TerminalResizeParams(sessionId: session, size: size, control: control)
+            try await engine.resizeTerminal(params, by: caller.client)
         }
     }
 

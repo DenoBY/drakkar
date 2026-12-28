@@ -80,10 +80,11 @@ extension EngineTurns {
     }
 
     /// The last of each agent, the `agents` topic's snapshot: each with the workspace its pane was placed in.
-    var snapshot: JSONValue {
+    func snapshot(terminals: [String: TerminalSessionID]) -> JSONValue {
         let records = agents.snapshot.map { record in
             var placed = record
             placed.workspace = record.agentID.flatMap(places.workspace(of:))
+            placed.terminal = record.agentID.flatMap { terminals[$0] }
             // The turn the engine follows knows what the last event does not: a wake that lapsed, a deadline.
             if let turn = record.agentID.flatMap({ kept[$0]?.turn }), turn.sessionID == record.sessionID {
                 placed.status = turn.status
