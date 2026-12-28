@@ -78,6 +78,7 @@ struct ServerWiring {
         }
         var kit = ServerKit(
             build: build,
+            macName: MacName.current,
             makeSession: { target, keyFile, prompts throws(SSHTargetError) in
                 SSHConnection(
                     target: try SSHTarget(target, keyFile: keyFile),

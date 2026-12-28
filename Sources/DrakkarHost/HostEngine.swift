@@ -748,6 +748,10 @@ package actor HostEngine {
         clients.values.contains { $0.origin == origin && $0.peer.appliesWindowActions }
     }
 
+    func nameGiven(at origin: String) -> String? {
+        clients.values.first { $0.origin == origin }?.info.map { PlainLine($0.name).text }
+    }
+
     /// A paired device counts while it is away too: its user is told by a notification.
     var hasResponder: Bool {
         pairedDevices.areThere || clients.values.contains { $0.isIntroduced && $0.peer.holdsAsks }
