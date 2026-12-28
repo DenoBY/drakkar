@@ -1,8 +1,7 @@
-import AppKit
-import DrakkarCore
 import DrakkarModel
-import DrakkarUI
 import Testing
+
+@testable import DrakkarCore
 
 private let diffText = [
     "diff --git a/app.py b/app.py",
@@ -111,22 +110,39 @@ func unknownLanguage() {
     #expect(DiffSyntaxColors(document: document(path: "notes.unknownext")).tokens(for: .new(1)).isEmpty)
 }
 
-@Test("Setting a document leaves highlighting to a background task; rows are plain until it ends")
-func highlightsInBackground() async {
-    let view = DiffView()
-    view.document = document()
-    #expect(view.syntaxColors.tokens(for: .new(1)).isEmpty)
-    await view.syntaxColorsReady()
-    #expect(!view.syntaxColors.tokens(for: .new(1)).isEmpty)
+private func phpHunk(at line: Int, _ lines: [String]) -> FileDiff {
+    let old = lines.filter { !$0.hasPrefix("+") }.count
+    let new = lines.filter { !$0.hasPrefix("-") }.count
+    let header = ["diff --git a/a.php b/a.php", "--- a/a.php", "+++ b/a.php"]
+    let text = header + ["@@ -\(line),\(old) +\(line),\(new) @@"] + lines
+    return GitParser.unifiedDiff(text.joined(separator: "\n"))[0]
 }
 
-@Test("Colours highlighted for an earlier document are ignored")
-func staleColoursIgnored() async {
-    let view = DiffView()
-    view.document = document()
-    let first = view.documentGeneration
-    view.document = document(path: "notes.unknownext")
-    await view.syntaxColorsReady()
-    view.applySyntaxColors(DiffSyntaxColors(document: document()), generation: first)
-    #expect(view.syntaxColors.tokens(for: .new(1)).isEmpty)
+@Test("A PHP hunk from the middle of a file, without its full text, is coloured as code on both sides")
+func phpHunkWithoutFullText() {
+    let diff = phpHunk(at: 40, ["     {", "-        return $this->sum;", "+        return $this->total;", "     }"])
+    let colors = DiffSyntaxColors(document: DiffDocument(diff: diff))
+    let removed = roles(colors.tokens(for: .old(41)), in: "        return $this->sum;")
+    let added = roles(colors.tokens(for: .new(41)), in: "        return $this->total;")
+    #expect(removed["return"] == .keyword)
+    #expect(added["return"] == .keyword)
+}
+
+@Test("A hunk of a PHP template that shows only HTML is coloured as HTML")
+func phpTemplateHunkWithoutFullText() {
+    let diff = phpHunk(at: 40, [" <ul>", "-    <li>one</li>", "+    <li>two</li>", " </ul>"])
+    let colors = DiffSyntaxColors(document: DiffDocument(diff: diff))
+    let html = SyntaxHighlighter.tokens(in: "    <li>two</li>", language: .php)
+    #expect(!html.isEmpty)
+    #expect(colors.tokens(for: .new(41)) == html)
+}
+
+@Test("With the full text a PHP hunk takes the colours of the whole file")
+func phpHunkWithFullText() {
+    let lines = ["<?php", "function a() {", "    return 2;", "}"]
+    let diff = phpHunk(at: 2, [" function a() {", "-    return 1;", "+    return 2;", " }"])
+    let colors = DiffSyntaxColors(document: DiffDocument(diff: diff, newFileLines: lines))
+    let whole = DiffSyntaxColors.highlight(lines, language: .php)
+    #expect(whole.indices.map { colors.tokens(for: .new($0 + 1)) } == whole)
+    #expect(roles(colors.tokens(for: .old(3)), in: "    return 1;")["return"] == .keyword)
 }

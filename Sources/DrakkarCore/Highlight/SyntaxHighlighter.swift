@@ -43,6 +43,21 @@ package enum SyntaxHighlighter {
         }
     }
 
+    /// Returns the coloured spans of lines that may be cut from a PHP template: unlike
+    /// ``tokens(inFragment:language:)``, HTML around the code stays HTML.
+    package static func tokens(inExcerpt text: String, language: SyntaxLanguage) -> [SyntaxToken] {
+        language == .php && startsInsidePHPTags(text)
+            ? tokens(inFragment: text, language: language) : tokens(in: text, language: language)
+    }
+
+    private static func startsInsidePHPTags(_ text: String) -> Bool {
+        if let firstPHPTag = text.firstMatch(of: /<\?(?!xml)|\?>/) {
+            return firstPHPTag.output == "?>"
+        }
+        let lineOpeningWithHTML = /(?m)^[ \t]*<[A-Za-z\/!]/
+        return text.firstMatch(of: lineOpeningWithHTML) == nil
+    }
+
     /// Returns the coloured spans of each line of `lines` from line `first` (one-based) on, each
     /// counted from its line's start.
     ///

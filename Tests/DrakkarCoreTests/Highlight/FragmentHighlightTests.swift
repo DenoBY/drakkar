@@ -34,6 +34,46 @@ import Testing
         )
     }
 
+    @Test(
+        "An excerpt that starts inside PHP tags is code from its first line",
+        arguments: [
+            "    return $this->sum;\n}",
+            "    return $this->sum;\n?>\n<p><?= $title ?></p>",
+            "    return $this->sum . '<?xml version=\"1.0\"?>';",
+            "    return $this->sum <\n        $limit;",
+        ]
+    )
+    func excerptOfCode(text: String) {
+        let spans = texts(SyntaxHighlighter.tokens(inExcerpt: text, language: php), in: text)
+        #expect(spans.first == "keyword:return")
+        #expect(spans.contains("selfReference:$this"))
+    }
+
+    @Test(
+        "An excerpt with its opening tag, or of a template's HTML, is coloured as a file is",
+        arguments: [
+            "<?php\nreturn $this->sum;",
+            "<ul>\n    <?php foreach ($rows as $row): ?>\n    <li><?= $row ?></li>",
+            "    text\n    <li class=\"row\">one</li>\n</ul>",
+            "<!-- rows -->\n@foreach ($rows as $row)",
+        ]
+    )
+    func excerptOfTemplate(text: String) {
+        let whole = SyntaxHighlighter.tokens(in: text, language: php)
+        #expect(!whole.isEmpty)
+        #expect(SyntaxHighlighter.tokens(inExcerpt: text, language: php) == whole)
+    }
+
+    @Test("An excerpt in another language is coloured as it is", arguments: ["a.py", "a.swift", "a.html", "a.ts"])
+    func excerptOfOtherLanguage(path: String) throws {
+        let language = try #require(SyntaxLanguage.forPath(path))
+        let text = "return <b>x</b> ?> \"y\" 12"
+        #expect(
+            SyntaxHighlighter.tokens(inExcerpt: text, language: language)
+                == SyntaxHighlighter.tokens(in: text, language: language)
+        )
+    }
+
     @Test("Lines from the middle of a file keep a doc comment opened above them and the opening tag")
     func linesOfFile() {
         let lines = ["<?php", "class A {", "    /**", "     * @return bool", "     */", "    function a() {}", "}"]
