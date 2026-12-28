@@ -66,19 +66,16 @@ struct UnseenEventsTests {
         #expect(events.isEmpty)
     }
 
-    @Test("Clearing only a needs you leaves another event of the pane")
-    func clearOnlyNeedsYou() {
-        let tab = UUID()
-        let pane = UUID()
-        var events = UnseenEvents()
-        events.note(.done, ofTab: tab, pane: pane)
-        let done = events.clear(tab: tab, from: pane, only: .needsYou)
-        #expect(!done)
-        #expect(events.event(ofTab: tab) == .done)
-        events.note(.needsYou, ofTab: tab, pane: pane)
-        let asked = events.clear(tab: tab, from: pane, only: .needsYou)
-        #expect(asked)
-        #expect(events.isEmpty)
+    @Test("Work takes a ring off, but not an answer to the user that stands; a needs you goes with the question")
+    func over() {
+        for event in [AgentStatus.done, .needsYou, .error, .limit(resetsAt: nil)] {
+            #expect(UnseenEvents.isOver(event, at: .working, answerMayBeUnseen: false))
+            #expect(UnseenEvents.isOver(event, at: .working, answerMayBeUnseen: true) == (event != .done))
+            #expect(
+                UnseenEvents.isOver(event, at: .waiting(agents: 1), answerMayBeUnseen: false) == (event == .needsYou)
+            )
+            #expect(!UnseenEvents.isOver(event, at: .needsYou, answerMayBeUnseen: false))
+        }
     }
 
     @Test("The top event is the most important of the listed tabs: error, then needs you, then done")

@@ -131,6 +131,8 @@ package struct AgentTurn: Sendable, Hashable {
     package var hold = AgentHold()
     /// Set when the agent's own turn ended at the usage limit, until its status is reported.
     package var reachedLimit = false
+    package internal(set) var userAnswer = UserAnswer.none
+    package var isLaunchedByAgent = false
     /// Set when the agent went idle because its usage limit started over, until its next event: that idle is no
     /// Esc, and the work it stopped is not over.
     package var limitEnded = false
@@ -255,6 +257,8 @@ package struct AgentTurn: Sendable, Hashable {
         isStarting = true
         askAtStart(nil)
         startsWithPrompt = withPrompt
+        isLaunchedByAgent = false
+        userAnswer = .none
         status = .idle
         background = AgentBackground()
         exit = nil
@@ -281,6 +285,7 @@ package struct AgentTurn: Sendable, Hashable {
         // An event says what the registry's idle only guessed.
         idleSettle = nil
         limitEnded = false
+        if event.subagentID == nil { followAnswer(event) }
         askAtStart(nil)
         // Idle between its session's start and its prompt, a workspace's agent would release the agent that
         // created the workspace for a moment, and that agent's wait for the report would end with nothing.
@@ -482,6 +487,7 @@ package struct AgentTurn: Sendable, Hashable {
         background = AgentBackground()
         statusDetail = nil
         ask = nil
+        userAnswer = .none
         leaveSession()
     }
 

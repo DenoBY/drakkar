@@ -1206,7 +1206,7 @@ struct WorkspaceReportsTests {
         #expect(context == report("Workspace \(child.name) finished:\nForm built."))
     }
 
-    @Test("Sent its last child's report, the creator waits until the wake makes it working, with no ring")
+    @Test("Sent its last child's report, the creator waits until the wake makes it working, its answer still ringed")
     func waitsForWake() async throws {
         let creator = try await creator(turns: .harness(wakeGrace: .seconds(60)))
         let child = try await child(of: creator)
@@ -1216,12 +1216,12 @@ struct WorkspaceReportsTests {
         #expect(creator.sent(await wait.value) != nil)
         // The count that answered the wait kept the release from making it done.
         #expect(creator.pane.displayStatus == .waiting(agents: 0, workspaces: 1))
-        #expect(creator.project.unseenEvent(of: creator.tab) == nil)
+        #expect(creator.project.unseenEvent(of: creator.tab) == .done)
 
         await creator.wake()
         #expect(await eventually { creator.pane.holdingWorkspaces == 0 })
         #expect(creator.pane.displayStatus == .working)
-        #expect(creator.project.unseenEvent(of: creator.tab) == nil)
+        #expect(creator.project.unseenEvent(of: creator.tab) == .done)
     }
 
     @Test("A wake that does not come leaves the creator done with a ring after the grace; one never sent at once")

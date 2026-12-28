@@ -10,10 +10,11 @@ import Foundation
 
 /// What a claude out of sight shows in its tab row, the dots and the notices.
 ///
-/// An agent that ends its turn while its background subagents run waits for them: `N agents ● waiting`
-/// with a blue ring, no notice; a subagent's question needs the user at once and its notice tells the
+/// An agent that answers the user while its background subagents run waits for them: `N agents ● waiting`
+/// with a blue ring, one "Finished" for the answer and an unseen ring; the turns its subagents' reports wake it for
+/// leave both and end with no notice until the last. A subagent's question needs the user at once and its notice tells the
 /// question; a subagent waiting for its own background shell still counts as an agent, though only the shell
-/// is listed; a background shell keeps it waiting the same way (`1 shell ● waiting`); one "Finished" when
+/// is listed; a background shell keeps it waiting the same way (`1 shell ● waiting`); another "Finished" when
 /// the last is done. That finish rings the status dot of its tab in the
 /// strip and of its row, not of the Workspaces item or the shown project's tab, until a click opens the tab; a failure does the same, and Go
 /// to tab takes its ring off. An agent in sight that asks to run a command shows only `needs you` in its
@@ -23,8 +24,8 @@ import Foundation
 /// A background shell that listens on a TCP port of its own, outside the temporary ports tests get, is a
 /// server, which nobody waits for, once it has listened for a while: the turn that ends with only a server
 /// running is done then, with one "Finished". A monitor with a time limit that a subagent armed before it
-/// finished wakes nobody once it is stopped: the agent waits for it until its deadline, then is done with one
-/// "Finished". A claude that ends with `/exit` out of sight takes the idle ring, not the red dot: no unseen ring and
+/// finished wakes nobody once it is stopped: the agent, whose answer is told, waits for it until its deadline, then
+/// is done with no second "Finished". A claude that ends with `/exit` out of sight takes the idle ring, not the red dot: no unseen ring and
 /// no failure in the status bar; its pane says exited over the strip with Restart, without a code.
 ///
 /// The stand-in claude sends no hooks: its agents' events are sent as the hook server hands them over.
@@ -52,8 +53,9 @@ enum AgentStatusScenario {
             "Sources/DrakkarState/Agents/AgentRuns+UsageLimit.swift",
         ).adding(Scenarios.tabs, Scenarios.agentNotices),
         summary:
-            "A claude tab out of sight stops with two background agents: 2 agents ● waiting, a blue ring, "
-            + "no notice; one agent asks three questions — needs you at once, the notice says Claude asks you · the first +2; "
+            "The user asks the claude of a tab, goes to another one, and it answers with three background agents running: "
+            + "3 agents ● waiting, a blue ring, one Finished, an unseen ring; one hands back its report — claude works, still "
+            + "ringed, and stops with no second Finished, 2 agents ● waiting; one agent asks three questions — needs you at once, the notice says Claude asks you · the first +2; "
             + "it ends its turn waiting for its own tests in a background shell, and the agent stops with only that shell "
             + "listed — 1 agent ● waiting, no Finished; "
             + "the last one done, the agent stops with a background shell — 1 shell ● waiting, a blue ring, "
@@ -68,9 +70,9 @@ enum AgentStatusScenario {
             + "resets at HH:mm, grey rings, which its next work takes off; a limit that starts over in 3 s turns "
             + "its dot idle on time, with no notice of that; ⇧⌘[ "
             + "goes back to tab 1; tab 2 stops with only a dev server running in the background, a real process "
-            + "that listens on a port — done, one Finished, nothing waits; ⇧⌘] goes to tab 2, and tab 1 stops waiting "
-            + "for the 3 s monitor its finished background agent a3 armed — 1 agent ● waiting, no Finished; past its "
-            + "deadline — done, one Finished; tab 1's background agent a4 asks to run a command — a yellow dot in a "
+            + "that listens on a port — done, one Finished, nothing waits; ⇧⌘] goes to tab 2, and tab 1 answers waiting "
+            + "for the 3 s monitor its finished background agent a3 armed — 1 agent ● waiting, one Finished; past its "
+            + "deadline — done, no second Finished; tab 1's background agent a4 asks to run a command — a yellow dot in a "
             + "yellow ring, needs you · not seen: needs you — and the session ends with the question open: the ring "
             + "goes though nobody answered or looked; ⇧⌘[ back to tab 1, and the claude of tab 2 ends with /exit out "
             + "of sight — "
@@ -89,24 +91,63 @@ enum AgentStatusScenario {
         try await s.prepare("The claude of tab 2 is up and idle (SessionStart)") {
             send(.sessionStart, from: claudes[1], s: s)
         }
-        try await s.prepare("The claude of tab 1 starts two background agents and stops (SubagentStart ×2, Stop)") {
+        try await s.prepare(
+            "The user asked the claude of tab 1 and went to tab 2; it starts three background agents and answers "
+                + "(UserPromptSubmit, SubagentStart ×3, Stop)"
+        ) {
             send(.userPromptSubmit, from: agent, s: s)
-            send(.subagentStart, subagent: "a1", from: agent, s: s)
-            send(.subagentStart, subagent: "a2", from: agent, s: s)
-            send(.stop, running: ["a1", "a2"], from: agent, s: s)
+            for id in ["a0", "a1", "a2"] { send(.subagentStart, subagent: id, from: agent, s: s) }
+            send(.stop, running: ["a0", "a1", "a2"], from: agent, s: s)
         }
-        try await s.step("Look at the tab row and the dots") {
+        var sawAnswer = false
+        try await s.step("Look at the notice, the tab row and the dots") {
         } expect: {
-            try tabRow(says: "2 agents", in: window, s: s)
+            if !sawAnswer {
+                _ = try s.notice("Claude finished", saying: "backend · main · tab 1", in: window)
+                sawAnswer = true
+            }
+            try ScenarioCheckFailure.requireEqual(agent.status, AgentStatus.waiting(agents: 3), "the agent's status")
+            try tabRow(says: "3 agents", in: window, s: s)
             let rings = s.ui.views(in: window).compactMap { $0 as? StatusDotView }.filter { $0.style == .workingRing }
             // The tab in the strip, its row, the YOUR BRANCH row and the project tab; the rail's Workspaces has
             // no dot while the list of workspaces is on screen.
             try ScenarioCheckFailure.requireEqual(rings.count, 4, "blue rings")
-            try s.check(s.app.store.notices.isEmpty, "no notice", got: "\(s.app.store.notices.map(\.body))")
-            let unseen = project.unseenEvent(of: first)
-            try s.check(unseen == nil, "no unseen event", got: "\(String(describing: unseen))")
+            try ScenarioCheckFailure.requireEqual(
+                project.unseenEvent(of: first),
+                AgentStatus.done,
+                "the event of tab 1"
+            )
+            let dot = try stripTab(first, of: project, in: window, s: s)
+            try requireDot(on: dot, .workingRing, ringed: true, s: s)
         }
-        await s.shot("waiting-two", of: window)
+        await s.shot("waiting-three", of: window)
+
+        try await s.prepare("a0 finishes; Claude Code wakes claude with its report (SubagentStop, UserPromptSubmit)") {
+            send(.subagentStop, subagent: "a0", running: ["a0", "a1", "a2"], from: agent, s: s)
+            send(.userPromptSubmit, prompt: wakeUp("a0"), from: agent, s: s)
+        }
+        try await s.step("Look at the dot of tab 1: claude works, ringed for the answer the user has not seen") {
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(agent.status, AgentStatus.working, "the agent's status")
+            try ScenarioCheckFailure.requireEqual(
+                project.unseenEvent(of: first),
+                AgentStatus.done,
+                "the event of tab 1"
+            )
+            try requireDot(on: stripTab(first, of: project, in: window, s: s), .working, ringed: true, s: s)
+        }
+        await s.shot("woken-unseen", of: window)
+        try await s.prepare("claude takes up the report and stops with a1 and a2 running (Stop)") {
+            send(.stop, running: ["a1", "a2"], from: agent, s: s)
+        }
+        try await s.step("Look at the tab row, the dot and the notices") {
+            await hostTookEvents(s)
+        } expect: {
+            try tabRow(says: "2 agents", in: window, s: s)
+            try requireDot(on: stripTab(first, of: project, in: window, s: s), .workingRing, ringed: true, s: s)
+            let told = shownAndPastNotices(.finished, s)
+            try ScenarioCheckFailure.requireEqual(told.count, 1, "Finished notices: \(told)")
+        }
 
         try await s.prepare("Background agent a2 asks three questions (PreToolUse AskUserQuestion)") {
             let questions = ["Which port should the dev server use?", "Keep the old config?", "Run the migrations?"]
@@ -447,6 +488,7 @@ enum AgentStatusScenario {
                 got: project.activeTab.map { project.tabState.title(of: $0) } ?? "none"
             )
         }
+        let before = shownAndPastNotices(.finished, s).count
         try await s.prepare(
             "The claude of tab 1 starts background agent a3, which arms a monitor with a 3 s limit and finishes; "
                 + "Claude Code wakes claude, which stops with only the monitor listed (SubagentStart, PostToolUse "
@@ -468,23 +510,19 @@ enum AgentStatusScenario {
             send(.userPromptSubmit, prompt: wakeUp("a3"), from: agent, s: s)
             send(.stop, running: [], tasks: ["m3": .shell], from: agent, s: s)
         }
-        try await s.step("Look at tab 1's row while a3's monitor runs") {
+        var told: [String] = []
+        try await s.step("Look at the notice and tab 1's row while a3's monitor runs") {
         } expect: {
             try tabRow(says: "1 agent", in: window, s: s)
             try ScenarioCheckFailure.requireEqual(agent.status, AgentStatus.waiting(agents: 1), "the agent's status")
-            let notices = s.app.store.notices.filter { $0.tabID == first.id }
-            try s.check(notices.isEmpty, "no notice of tab 1", got: "\(notices.map(\.body))")
+            told = shownAndPastNotices(.finished, s)
+            try ScenarioCheckFailure.requireEqual(told.count, before + 1, "Finished notices: \(told)")
         }
-        var sawDeadlineFinished = false
-        try await s.step("Look at the notice and tab 1 past the monitor's deadline", within: .seconds(20)) {
+        try await s.step("Look at the notices and tab 1 past the monitor's deadline", within: .seconds(20)) {
         } expect: {
-            if !sawDeadlineFinished {
-                _ = try s.notice("Claude finished", saying: "backend · main · tab 1", in: window)
-                let finished = s.app.store.notices.filter { $0.tabID == first.id && $0.body == "Finished" }
-                try ScenarioCheckFailure.requireEqual(finished.count, 1, "Finished notices of tab 1")
-                sawDeadlineFinished = true
-            }
             try ScenarioCheckFailure.requireEqual(agent.displayStatus, AgentStatus.done, "the status of tab 1")
+            await hostTookEvents(s)
+            try ScenarioCheckFailure.requireEqual(shownAndPastNotices(.finished, s), told, "the Finished notices")
             let waiting = tabRowLabels("1 agent", in: window, s: s)
             try s.check(waiting.isEmpty, "nothing waits for the monitor", got: "\(waiting.count) labels")
         }
@@ -642,7 +680,7 @@ enum AgentStatusScenario {
             try requireRings(0, in: window, s: s)
         }
         let soon = Date().addingTimeInterval(3)
-        let before = limitNotices(s).count
+        let before = shownAndPastNotices(.limit, s).count
         try await s.prepare(
             "The status line shows the limit used up for 3 s more; tab 1's claude runs into it again (status line, "
                 + "StopFailure rate_limit)"
@@ -656,14 +694,14 @@ enum AgentStatusScenario {
         } expect: {
             try ScenarioCheckFailure.requireEqual(agent.displayStatus, AgentStatus.limit(resetsAt: soon), "tab 1")
             // The notice comes after the status, from the host: the count is read once it is in.
-            told = limitNotices(s)
+            told = shownAndPastNotices(.limit, s)
             try ScenarioCheckFailure.requireEqual(told.count, before + 1, "the notices of the limit: \(told)")
         }
         try await s.step("Wait until the limit starts over: tab 1's dot is idle, with no notice of that") {
         } expect: {
             try ScenarioCheckFailure.requireEqual(agent.displayStatus, AgentStatus.idle, "the status of tab 1")
             try requireDot(on: stripTab(tab, of: project, in: window, s: s), .idle, ringed: true, s: s)
-            try ScenarioCheckFailure.requireEqual(limitNotices(s), told, "the notices of the limit")
+            try ScenarioCheckFailure.requireEqual(shownAndPastNotices(.limit, s), told, "the notices of the limit")
         }
         await s.shot("limit-over", of: window)
         try await s.prepare("The user continues tab 1's claude (UserPromptSubmit)") {
@@ -676,12 +714,11 @@ enum AgentStatusScenario {
         }
     }
 
-    /// The notices of the usage limit the stacks and the history hold, by what each says, sorted.
     @MainActor
-    private static func limitNotices(_ s: ScenarioContext) -> [String] {
+    private static func shownAndPastNotices(_ kind: AgentStateNotice.Kind, _ s: ScenarioContext) -> [String] {
         let center = s.app.store.noticeCenter
         return (Array(center.stacks.values.joined()) + center.history).compactMap { notice in
-            guard case .agent(let state) = notice.content, state.kind == .limit else { return nil }
+            guard case .agent(let state) = notice.content, state.kind == kind else { return nil }
             return "\(notice.id): \(state.body)"
         }
         .sorted()

@@ -10,7 +10,6 @@ import Testing
 /// The session Drakkar launches the agent with, which the hook inputs carry.
 private let session = "7b1d9eb5-6f8a-4dae-9fc2-4a5b6c7d8e9f"
 
-/// An agent's turn while its background subagents run: `waiting · N agents`, and one "Finished" at the end.
 @MainActor
 @Suite("Background agents")
 struct BackgroundAgentsTests {
@@ -63,41 +62,113 @@ struct BackgroundAgentsTests {
         agent.send(.stop)
     }
 
-    @Test("The agent's Stop with two background subagents running waits for them; one Finished after its last turn")
-    func oneFinished() async throws {
+    @Test(
+        "The answer while two background subagents run is Finished with a ring; their reports tell nothing till the last"
+    )
+    func answerThenLastTurn() async throws {
         let agent = try await agent()
         stopWithTwoRunning(agent)
         #expect(agent.pane.status == .waiting(agents: 2))
         #expect(agent.pane.statusWord == "waiting · 2 agents")
+        #expect(agent.project.unseenEvent(of: agent.tab) == .done)
+        #expect(await eventually { agent.posted == ["Finished"] })
 
         agent.send(.subagentStop, subagent: "a1")
         #expect(agent.pane.statusWord == "waiting · 1 agent")
+        #expect(agent.project.unseenEvent(of: agent.tab) == .done)
         // Claude Code wakes the agent with the subagent's result; its next Stop still waits for a2.
         agent.send(.userPromptSubmit, source: "system")
         #expect(agent.pane.status == .working)
+        #expect(agent.project.unseenEvent(of: agent.tab) == .done)
         agent.send(.stop)
         #expect(agent.pane.status == .waiting(agents: 1))
+        #expect(agent.project.unseenEvent(of: agent.tab) == .done)
+        await agent.harness.noticesTold()
+        #expect(agent.posted == ["Finished"])
 
         agent.send(.subagentStop, subagent: "a2")
         agent.send(.userPromptSubmit, source: "system")
         agent.send(.stop)
         #expect(agent.pane.status == .done)
-        #expect(await eventually { agent.posted == ["Finished"] })
-        try await Task.sleep(for: .milliseconds(150))
-        #expect(agent.posted == ["Finished"])
+        #expect(await eventually { agent.posted == ["Finished", "Finished"] })
         #expect(agent.project.unseenEvent(of: agent.tab) == .done)
     }
 
-    @Test("When the agent does not take up its last subagent's result, the tab is done with one Finished")
+    @Test(
+        "An answer not seen stays in the window through a wake and the last turn, one notice; the next prompt takes it"
+    )
+    func unseenAnswerStays() async throws {
+        let agent = try await agent()
+        let store = agent.harness.store
+        store.appWindows.isActive = true
+        store.appWindows.keyWindowID = store.appWindows.window(of: agent.project)?.id
+        func shown() async -> [DrakkarStateTests.AgentNotice.Kind] {
+            await agent.harness.noticesTold()
+            return store.notices.map(\.kind)
+        }
+        stopWithTwoRunning(agent)
+        #expect(await shown() == [.finished])
+        agent.send(.subagentStop, subagent: "a1")
+        agent.send(.userPromptSubmit, source: "system")
+        #expect(await shown() == [.finished])
+        #expect(agent.project.unseenEvent(of: agent.tab) == .done)
+        agent.send(.stop)
+        agent.send(.subagentStop, subagent: "a2")
+        agent.send(.userPromptSubmit, source: "system")
+        agent.send(.stop)
+        #expect(agent.pane.status == .done)
+        #expect(await shown() == [.finished])
+
+        agent.send(.userPromptSubmit, source: "user")
+        #expect(await shown().isEmpty)
+        #expect(agent.project.unseenEvent(of: agent.tab) == nil)
+    }
+
+    @Test("A question takes the ring of an answer not seen; answered, neither is left")
+    func questionOverAnswer() async throws {
+        let agent = try await agent()
+        stopWithTwoRunning(agent)
+        #expect(agent.project.unseenEvent(of: agent.tab) == .done)
+        agent.send(.permissionRequest, subagent: "a1", tool: "Bash")
+        #expect(agent.project.unseenEvent(of: agent.tab) == .needsYou)
+        agent.send(.postToolUse, subagent: "a1", tool: "Bash")
+        #expect(agent.pane.status == .waiting(agents: 2))
+        #expect(agent.project.unseenEvent(of: agent.tab) == nil)
+    }
+
+    @Test("An answer in the tab in front tells and rings nothing though subagents run; nor does their end after it")
+    func answerInSight() async throws {
+        let agent = try await agent()
+        agent.harness.store.appWindows.isActive = true
+        agent.harness.store.appWindows.keyWindowID = agent.harness.store.appWindows.window(of: agent.project)?.id
+        agent.project.tabState.activate(agent.tab)
+        stopWithTwoRunning(agent)
+        await agent.harness.noticesTold()
+        #expect(agent.pane.status == .waiting(agents: 2))
+        #expect(agent.harness.store.notices.isEmpty)
+        #expect(agent.project.unseenEvent(of: agent.tab) == nil)
+
+        agent.harness.store.appWindows.isActive = false
+        agent.send(.subagentStop, subagent: "a1")
+        agent.send(.subagentStop, subagent: "a2")
+        #expect(await eventually { agent.pane.status == .done })
+        await agent.harness.noticesTold()
+        #expect(agent.posted.isEmpty)
+        #expect(agent.project.unseenEvent(of: agent.tab) == nil)
+    }
+
+    @Test("When the agent does not take up its last subagent's result, the tab is done with no second Finished")
     func finishedWithoutWake() async throws {
         let agent = try await agent()
         stopWithTwoRunning(agent)
+        #expect(await eventually { agent.posted == ["Finished"] })
         agent.send(.subagentStop, subagent: "a1")
         agent.send(.subagentStop, subagent: "a2")
         #expect(agent.pane.status == .waiting(agents: 0))
-        #expect(agent.posted.isEmpty)
         #expect(await eventually { agent.pane.status == .done })
-        #expect(await eventually { agent.posted == ["Finished"] })
+        await agent.harness.noticesTold()
+        #expect(agent.posted == ["Finished"])
+        #expect(agent.project.unseenEvent(of: agent.tab) == .done)
     }
 
     @Test("A wait the agent's wake ended does not end a later one early")
@@ -110,6 +181,7 @@ struct BackgroundAgentsTests {
         agent.send(.userPromptSubmit, source: "user")
         agent.send(.subagentStart, subagent: "a1")
         agent.send(.stop)
+        #expect(await eventually { agent.posted == ["Finished"] })
         agent.send(.subagentStop, subagent: "a1")
         #expect(await eventually { wakes.count == 1 })
         // Woken a moment later, it starts another background agent that is quick to finish.
@@ -124,9 +196,9 @@ struct BackgroundAgentsTests {
         await agent.harness.hooks.engine.withLock { $0 }?.waitForQueued()
         #expect(await agent.harness.hostTurn(of: agent.pane)?.status == .waiting(agents: 0))
         #expect(agent.pane.status == .waiting(agents: 0))
-        #expect(agent.posted.isEmpty)
+        #expect(agent.posted == ["Finished"])
         wakes.lapse(1)
-        #expect(await eventually { agent.posted == ["Finished"] })
+        #expect(await eventually { agent.posted == ["Finished", "Finished"] })
     }
 
     @Test("A subagent's question over the agent's own tells its own; answered, the agent's comes back")
@@ -175,13 +247,14 @@ struct BackgroundAgentsTests {
     func subagentQuestion() async throws {
         let agent = try await agent()
         stopWithTwoRunning(agent)
+        #expect(await eventually { agent.posted == ["Finished"] })
         agent.send(.preToolUse, subagent: "a1", tool: "Bash")
         agent.send(.postToolUse, subagent: "a1", tool: "Bash")
         #expect(agent.pane.status == .waiting(agents: 2))
 
         agent.send(.permissionRequest, subagent: "a2", tool: "Bash")
         #expect(agent.pane.status == .needsYou)
-        #expect(await eventually { agent.posted == ["Asks to use · Bash"] })
+        #expect(await eventually { agent.posted == ["Finished", "Asks to use · Bash"] })
         // a1 stops while a2 asks: the question stays up.
         agent.send(.subagentStop, subagent: "a1")
         #expect(agent.pane.status == .needsYou)
@@ -189,7 +262,7 @@ struct BackgroundAgentsTests {
         agent.send(.postToolUse, subagent: "a2", tool: "Bash")
         #expect(agent.pane.status == .waiting(agents: 1))
         try await Task.sleep(for: .milliseconds(100))
-        #expect(agent.posted == ["Asks to use · Bash"])
+        #expect(agent.posted == ["Finished", "Asks to use · Bash"])
     }
 
     @Test("While the agent works, a subagent's events change nothing; a foreground one leaves nothing to wait for")
@@ -220,20 +293,22 @@ struct BackgroundAgentsTests {
     func resets() async throws {
         let agent = try await agent()
         stopWithTwoRunning(agent)
+        #expect(await eventually { agent.posted.count == 1 })
         agent.send(.userPromptSubmit, source: "user")
         #expect(agent.pane.status == .working)
         agent.send(.stop)
         #expect(agent.pane.status == .done)
-        #expect(await eventually { agent.posted == ["Finished"] })
+        #expect(await eventually { agent.posted.count == 2 })
 
         stopWithTwoRunning(agent)
         #expect(agent.pane.status == .waiting(agents: 2))
+        #expect(await eventually { agent.posted.count == 3 })
         agent.send(.sessionEnd)
         #expect(agent.pane.status == .idle)
         agent.send(.userPromptSubmit)
         agent.send(.stop)
         #expect(agent.pane.status == .done)
-        #expect(await eventually { agent.posted == ["Finished", "Finished"] })
+        #expect(await eventually { agent.posted == Array(repeating: "Finished", count: 4) })
     }
 
     @Test("Rollups rank needs you over working over waiting over done; the dot word counts the agents")
@@ -301,7 +376,9 @@ struct BackgroundAgentsTests {
         #expect(await eventually { agent.posted == ["Finished"] })
     }
 
-    @Test("Real payloads: no source on prompts, background_tasks on stops; one Finished, the wake-ups keep the count")
+    @Test(
+        "Real payloads: no source on prompts, background_tasks on stops; the wake-ups keep the count and tell nothing till the last"
+    )
     func realPayloads() async throws {
         let agent = try await agent()
         try agent.post(Real.prompt())
@@ -309,6 +386,7 @@ struct BackgroundAgentsTests {
         try agent.post(Real.subagentStart("a2"))
         try agent.post(Real.stop(running: ["a1", "a2"]))
         #expect(agent.pane.status == .waiting(agents: 2))
+        #expect(await eventually { agent.posted == ["Finished"] })
 
         // At its SubagentStop the stopping agent is still in the list.
         try agent.post(Real.subagentStop("a1", running: ["a1", "a2"]))
@@ -323,9 +401,9 @@ struct BackgroundAgentsTests {
         try agent.post(Real.wakeUp("a2"))
         try agent.post(Real.stop(running: []))
         #expect(agent.pane.status == .done)
-        #expect(await eventually { agent.posted == ["Finished"] })
+        #expect(await eventually { agent.posted == ["Finished", "Finished"] })
         try await Task.sleep(for: .milliseconds(150))
-        #expect(agent.posted == ["Finished"])
+        #expect(agent.posted == ["Finished", "Finished"])
     }
 
     @Test("The user's prompt while the agent waits and nothing ended forgets the count; the next Stop's list tells")
@@ -334,12 +412,13 @@ struct BackgroundAgentsTests {
         try agent.post(Real.prompt())
         try agent.post(Real.subagentStart("a1"))
         try agent.post(Real.stop(running: ["a1"]))
+        #expect(await eventually { agent.posted == ["Finished"] })
         try agent.post(Real.prompt("and also this"))
         #expect(agent.pane.subagents.running.isEmpty)
         // a1 still runs: the list of the next Stop brings it back.
         try agent.post(Real.stop(running: ["a1"]))
         #expect(agent.pane.status == .waiting(agents: 1))
-        #expect(agent.posted.isEmpty)
+        #expect(await eventually { agent.posted == ["Finished", "Finished"] })
     }
 
     @Test("The user's prompt right after a subagent's end is the user's, not the wake-up: it forgets the count")

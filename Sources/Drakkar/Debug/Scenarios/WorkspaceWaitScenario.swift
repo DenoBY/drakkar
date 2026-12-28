@@ -10,11 +10,12 @@ import Foundation
 
 /// A claude that ends its turn while a workspace it created still works waits for it.
 ///
-/// After `create_workspaces` its row says `waiting · 1 workspace` with a blue ring, and no notice comes;
+/// After `create_workspaces` its answer is told with Finished, and its row says `waiting · 1 workspace` with a blue ring;
 /// its `Stop` hook waits in the background for the child's report. A `/clear` of the creator notes its new session
 /// in the child's marker as the stand-in, and the creator still waits. Once the child's claude is done, the
 /// creator's hook wakes it with the child's last message: it takes the report up as working, with no ring
-/// until that turn ends. The user's own prompt to the waiting creator ends with Finished though it still waits.
+/// until that turn ends, as the `/clear` ended the conversation of its answer. An answer the user has not seen keeps its
+/// ring when a message wakes the creator. The user's next prompt to the waiting creator ends with Finished too.
 /// Closing the waiting creator's tab asks with the close dialog, which names the workspace
 /// it waits for. When the child's claude ends in error instead, the creator is an error: a red ring, no
 /// notice of its own; its next `Stop` gets the error report at once, and `workspace_status` shows it as
@@ -55,12 +56,12 @@ enum WorkspaceWaitScenario {
         ).adding(Scenarios.agentNotices, Scenarios.tabs, Scenarios.newWorkspace),
         summary:
             "claude in a workspace calls create_workspaces for cart and ends its turn while cart's claude works: "
-            + "its Stop hook waits for cart's report, its row says waiting · 1 workspace, no notice; the creator's "
+            + "its Stop hook waits for cart's report, its row says waiting · 1 workspace, its answer is told with Finished; the creator's "
             + "/clear notes its new session in cart's marker and it still says waiting · 1 workspace, its hook "
             + "still waiting; cart's claude finishes — its hook wakes the creator with Workspace cart finished and "
-            + "cart's last message, the wake turns it working with no ring, and the end of that turn is done with a "
+            + "cart's last message, the wake turns it working, the ring of its answer gone with /clear, and the end of that turn is done with a "
             + "ring; next turn the user's question to the waiting creator is answered with Finished while it still "
-            + "says waiting · 1 workspace; Close tab "
+            + "says waiting · 1 workspace, and a message that wakes it leaves the ring of that answer; Close tab "
             + "on the waiting creator asks: Claude is waiting for 1 workspace (cart), Reports of its workspaces "
             + "still reach it; Cancel; cart's claude fails (StopFailure) — the creator says error with a ring and no "
             + "notice of its own; its next Stop hook wakes it at once with Workspace cart ended in error, and "
@@ -147,11 +148,15 @@ enum WorkspaceWaitScenario {
                 AgentStatus.waiting(agents: 0, workspaces: 1),
                 "the creator's status"
             )
-            try s.check(s.app.store.notices.isEmpty, "no notice", got: "\(s.app.store.notices.map(\.body))")
-            let unseen = project.unseenEvent(of: creatorTab)
-            try s.check(unseen == nil, "no unseen event", got: "\(String(describing: unseen))")
+            try ScenarioCheckFailure.requireEqual(
+                project.unseenEvent(of: creatorTab),
+                AgentStatus.done,
+                "the event of the creator's tab"
+            )
+            _ = try s.notice("Claude finished", saying: project.noticeTitle(of: creatorTab), in: window)
         }
         await s.shot("waiting-workspace", of: window)
+        try await closeAnswerNotice(of: creatorTab, in: project, window: window, s: s)
 
         let asked = creator.sessionID
         let cleared = UUID().uuidString.lowercased()
@@ -202,15 +207,18 @@ enum WorkspaceWaitScenario {
                 got: screen
             )
             try s.check(!s.app.store.agentRuns.waitsForReports(creator), "the hook answered", got: "still waiting")
-            // cart no longer holds it, but the report is about to wake it: no done, no ring, no Finished.
+            // cart no longer holds it, but the report is about to wake it: no done and no Finished, the ring its answer's.
             _ = try s.ui.label("waiting · 1 workspace", in: window)
             try ScenarioCheckFailure.requireEqual(
                 creator.displayStatus,
                 AgentStatus.waiting(agents: 0, workspaces: 1),
                 "the creator's status before the wake"
             )
-            let unseen = project.unseenEvent(of: creatorTab)
-            try s.check(unseen == nil, "no ring before the wake", got: "\(String(describing: unseen))")
+            try ScenarioCheckFailure.requireEqual(
+                project.unseenEvent(of: creatorTab),
+                AgentStatus.done,
+                "the event of the creator's tab before the wake"
+            )
             let own = s.app.store.notices.filter { $0.tabID == creatorTab.id }
             try s.check(own.isEmpty, "no notice of the creator before the wake", got: "\(own.map(\.body))")
         }
@@ -226,6 +234,7 @@ enum WorkspaceWaitScenario {
                 "no waiting word",
                 got: "still there"
             )
+            // /clear ended the conversation of the answer: its ring goes with the work.
             let unseen = project.unseenEvent(of: creatorTab)
             try s.check(unseen == nil, "no ring on the creator's row", got: "\(String(describing: unseen))")
             let own = s.app.store.notices.filter { $0.tabID == creatorTab.id }
@@ -653,6 +662,39 @@ enum WorkspaceWaitScenario {
             _ = try s.notice("Claude finished", saying: title, in: window)
         }
         await s.shot("answer-while-waiting", of: window)
+        try await closeAnswerNotice(of: tab, in: project, window: window, s: s)
+        try await s.prepare(
+            "Another agent's message wakes the waiting claude (UserPromptSubmit of a task notification)"
+        ) {
+            send(.userPromptSubmit, from: creator, prompt: wakePrompt, s: s)
+        }
+        try await s.step("Look at the creator's tab: it works, ringed for the answer the user has not seen") {
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(creator.displayStatus, AgentStatus.working, "the creator's status")
+            try requireDot(of: tab, (.working, .done), in: project, window: window, s: s)
+        }
+        try await s.prepare("claude ends that turn while cart's claude works (Stop)") {
+            send(.stop, from: creator, s: s)
+        }
+        try await s.step("Look at the creator's tab: it waits again, still ringed, with no notice of that turn") {
+            await s.app.launched.thisMac.engine.waitForQueued()
+        } expect: {
+            let waiting = AgentStatus.waiting(agents: 0, workspaces: 1)
+            try ScenarioCheckFailure.requireEqual(creator.displayStatus, waiting, "the creator's status")
+            try requireDot(of: tab, (waiting.dotStyle, .done), in: project, window: window, s: s)
+            let own = s.app.store.notices.filter { $0.tabID == tab.id }
+            try s.check(own.isEmpty, "no notice of the creator", got: "\(own.map(\.body))")
+        }
+    }
+
+    @MainActor
+    private static func closeAnswerNotice(
+        of tab: TabModel,
+        in project: ProjectStore,
+        window: NSWindow,
+        s: ScenarioContext
+    ) async throws {
+        let title = project.noticeTitle(of: tab)
         try await s.step("Click × on the notice") {
             try s.user.press(try s.noticeCloseButton(of: try s.notice("Claude finished", saying: title, in: window)))
         } expect: {
