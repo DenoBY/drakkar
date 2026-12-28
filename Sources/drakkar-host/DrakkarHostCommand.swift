@@ -197,6 +197,10 @@ enum DrakkarHostCommand {
                 ask: askParts(platform: platform, agents: agents),
                 daemon: SchedulingDaemon(daemon: daemon, scheduler: scheduler),
                 flowPlugins: flowPlugins(log: platform.log),
+                devices: DeviceParts(
+                    pairs: NoDevicePairs(),
+                    proxy: { AgentProxy.inEnvironment(agentProxy.ofPrograms()) }
+                ),
                 configuration: connectionConfiguration(),
                 retireWait: retireWait()
             )

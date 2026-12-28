@@ -18,6 +18,7 @@ package struct DarwinPlatform: HostPlatform {
     package let shell: String
     package let sleepHold: (any SleepHold)?
     package let lid: (any LidState)?
+    package let relay: any RelayNetwork
     private let moveToTrash: Trash
     package let removesWhatTrashRefuses: Bool
 
@@ -37,6 +38,7 @@ package struct DarwinPlatform: HostPlatform {
     ///   - shell: The login shell of setup and teardown: the one the app was started with, as its terminals use.
     ///   - sleepHold: Keeps the Mac awake while it works; a power assertion unless a test passes its own.
     ///   - lid: Tells what closing the lid does; none unless given, as the app's own host's ``MacLidState``.
+    ///   - networkChanges: Yields when another network came or the Mac woke; nothing unless given.
     ///   - removesWhatTrashRefuses: Whether what `trash` does not take is removed: for a test's trash that takes
     ///     nothing; never for the user's, whose user takes back from it what went there.
     package init(
@@ -47,6 +49,7 @@ package struct DarwinPlatform: HostPlatform {
         shell: String = ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh",
         sleepHold: (any SleepHold)? = nil,
         lid: (any LidState)? = nil,
+        networkChanges: @escaping @Sendable () -> AsyncStream<Void> = { AsyncStream { $0.finish() } },
         removesWhatTrashRefuses: Bool = false
     ) {
         self.shell = shell
@@ -58,6 +61,7 @@ package struct DarwinPlatform: HostPlatform {
         self.follower = follower ?? WatchedFileFollower(watcher: watcher)
         self.sleepHold = sleepHold ?? PowerAssertionHold(log: { log.error($0) })
         self.lid = lid
+        relay = DarwinRelayNetwork(networkChanges: networkChanges)
         moveToTrash = trash
         self.removesWhatTrashRefuses = removesWhatTrashRefuses
     }

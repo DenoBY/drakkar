@@ -64,6 +64,10 @@ extension AskParts {
     package static var unanswered: AskParts { AskParts(agents: [:], environment: { [:] }) }
 }
 
+extension DeviceParts {
+    package static var none: DeviceParts { DeviceParts(pairs: NoDevicePairs(), proxy: { nil }) }
+}
+
 extension FlowPluginSetup {
     package static var ofItsOwn: FlowPluginSetup {
         FlowPluginSetup(folder: EngineFolders.fresh())
@@ -103,6 +107,7 @@ extension HostEngine {
         ask: AskParts = .unanswered,
         flowPlugins: FlowPluginSetup = .ofItsOwn,
         flowFold: @escaping @Sendable (String) -> String = { $0.lowercased() },
+        devices: DeviceParts = .none,
         keepAwake: Bool = false,
         seams: TestSeams = TestSeams()
     ) -> HostEngine {
@@ -118,7 +123,8 @@ extension HostEngine {
                 automations: automations,
                 ask: ask,
                 flowPlugins: flowPlugins,
-                flowFold: flowFold
+                flowFold: flowFold,
+                devices: devices
             ),
             keepAwake: keepAwake,
             seams: seams
@@ -137,6 +143,7 @@ extension HostEngine {
         automations: AutomationRunnerParts = .idle(),
         ask: AskParts = .unanswered,
         flowPlugins: FlowPluginSetup = .ofItsOwn,
+        devices: DeviceParts = .none,
         refusesFolders: Bool = false,
         seams: TestSeams = TestSeams()
     ) -> HostEngine {
@@ -154,6 +161,7 @@ extension HostEngine {
                 ask: ask,
                 daemon: StayingDaemon(),
                 flowPlugins: refusesFolders ? .folderRefused : .kept(flowPlugins),
+                devices: devices,
                 configuration: FrameConnection.Configuration(),
                 retireWait: HostEngine.retireWait
             ),

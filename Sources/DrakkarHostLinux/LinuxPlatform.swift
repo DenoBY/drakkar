@@ -25,6 +25,7 @@ package struct LinuxPlatform: HostPlatform {
     package let watcher: (any FolderWatcher)?
     /// The daemon's sessions; a process that runs none refuses terminals.
     package private(set) var terminals: any HostTerminals = NoTerminals()
+    package let relay: any RelayNetwork = LinuxRelayNetwork()
     private let freedesktopTrash = FreedesktopTrash()
 
     /// The user's login shell from the password database, as `login` finds it: the daemon's own environment need

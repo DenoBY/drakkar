@@ -1,0 +1,39 @@
+import DrakkarLink
+import DrakkarModel
+
+package protocol DevicePairSource: Sendable {
+    /// Every pair at once, then again at each change.
+    func pairs() -> AsyncStream<[DevicePair]>
+
+    /// Must not wait for the pair to go: its connection ends only once this returned.
+    func heard(_ news: RelayNews, of pair: DevicePair) async
+}
+
+package struct NoDevicePairs: DevicePairSource {
+    package init() {}
+
+    package func pairs() -> AsyncStream<[DevicePair]> {
+        AsyncStream { $0.finish() }
+    }
+
+    package func heard(_ news: RelayNews, of pair: DevicePair) async {}
+}
+
+package struct DeviceParts: Sendable {
+    package var pairs: any DevicePairSource
+    package var proxy: ConnectionProxySource
+
+    package init(pairs: any DevicePairSource, proxy: @escaping ConnectionProxySource) {
+        self.pairs = pairs
+        self.proxy = proxy
+    }
+}
+
+package struct DeviceLinkSeams: Sendable {
+    package var address = RelayAddress.drakkar
+    package var now: @Sendable () -> ContinuousClock.Instant = { .now }
+    package var pause: @Sendable (Duration) async -> Void = { try? await Task.sleep(for: $0) }
+    package var random: @Sendable () -> Double = { .random(in: 0...1) }
+
+    package init() {}
+}

@@ -1,0 +1,187 @@
+import DrakkarHost
+import DrakkarLink
+import DrakkarModel
+import DrakkarProtocol
+import Synchronization
+
+package struct DeviceStand: Sendable {
+    package let phone: LinkIdentity
+    package let keys: PairKeys
+    package let owner: SigningKey
+    package let pair: DevicePair
+
+    package init(_ name: String = "one") throws {
+        let cryptography = SwiftCryptography()
+        func identity() throws -> LinkIdentity {
+            try LinkIdentity(
+                link: cryptography.newAgreementKey(),
+                relay: cryptography.newSigningKey(),
+                cryptography: cryptography
+            )
+        }
+        phone = try identity()
+        let machine = try identity()
+        owner = cryptography.newSigningKey()
+        keys = PairKeys(
+            phone: phone.publicKeys.relay,
+            mac: machine.publicKeys.relay,
+            owner: try cryptography.publicKey(of: owner)
+        )
+        pair = DevicePair(
+            device: HostEngine.DeviceID(rawValue: name),
+            room: keys.room(cryptography),
+            identity: machine,
+            peer: phone.publicKeys,
+            machine: .mac(creating: .pair(phone: keys.phone, owner: keys.owner))
+        )
+    }
+
+    package func phone(over socket: any RelaySocket, address: String) async -> PhoneRelayConnection {
+        let connection = PhoneRelayConnection(
+            socket: socket,
+            address: address,
+            room: pair.room,
+            identity: phone,
+            version: "1.0.0"
+        )
+        await connection.start()
+        return connection
+    }
+
+    package func openChannel(on phone: PhoneRelayConnection) async throws -> LinkTransport {
+        try await phone.openChannel(to: pair.identity.publicKeys)
+    }
+
+    package static func client() -> HostClient {
+        HostClient(
+            identity: HostClient.Identity(
+                build: "device",
+                client: ClientInfo(kind: .ios, id: "device", name: "Device"),
+                capabilities: Capability.ofHost,
+                requiresExactBuild: false
+            )
+        )
+    }
+}
+
+package final class FakeDevicePairs: DevicePairSource {
+    private struct State {
+        var pairs: [DevicePair]
+        var readers: [AsyncStream<[DevicePair]>.Continuation] = []
+        var news: [RelayNews] = []
+    }
+
+    private let state: Mutex<State>
+
+    package init(_ pairs: [DevicePair] = []) {
+        state = Mutex(State(pairs: pairs))
+    }
+
+    package func pairs() -> AsyncStream<[DevicePair]> {
+        let (stream, reader) = AsyncStream.makeStream(of: [DevicePair].self)
+        state.withLock { state in
+            reader.yield(state.pairs)
+            state.readers.append(reader)
+        }
+        return stream
+    }
+
+    package func heard(_ news: RelayNews, of pair: DevicePair) async {
+        state.withLock { $0.news.append(news) }
+    }
+
+    package func set(_ pairs: [DevicePair]) {
+        state.withLock { state in
+            state.pairs = pairs
+            for reader in state.readers { reader.yield(pairs) }
+        }
+    }
+
+    package var isRead: Bool { state.withLock { !$0.readers.isEmpty } }
+    package var news: [RelayNews] { state.withLock { $0.news } }
+}
+
+package final class FakeRelayNetwork: RelayNetwork {
+    package struct Dial: Sendable {
+        package let address: RelayAddress
+        package let room: RoomNumber
+        package let proxy: AgentProxy?
+    }
+
+    private struct State {
+        var relays: [RoomNumber: FakeRelay] = [:]
+        var failures: [RelayDialFailure] = []
+        var dials: [Dial] = []
+        var sockets: [RoomNumber: [FakeRelaySocket]] = [:]
+        var listeners: [AsyncStream<Void>.Continuation] = []
+    }
+
+    private let state = Mutex(State())
+    package let gate: Latch
+
+    package init(_ stands: DeviceStand..., gate: Latch = Latch(isOpen: true)) {
+        self.gate = gate
+        for stand in stands { add(stand) }
+    }
+
+    package func add(_ stand: DeviceStand) {
+        state.withLock { $0.relays[stand.pair.room] = FakeRelay(pair: stand.keys) }
+    }
+
+    package func fail(_ failures: RelayDialFailure...) {
+        state.withLock { $0.failures += failures }
+    }
+
+    package func open(
+        _ address: RelayAddress,
+        room: RoomNumber,
+        through proxy: AgentProxy?
+    ) async throws(RelayDialFailure) -> any RelaySocket {
+        state.withLock { $0.dials.append(Dial(address: address, room: room, proxy: proxy)) }
+        await gate.wait()
+        return try state.withLock { state throws(RelayDialFailure) in
+            guard state.failures.isEmpty else { throw state.failures.removeFirst() }
+            guard let relay = state.relays[room] else { throw .unreachable }
+            let socket = relay.connect()
+            state.sockets[room, default: []].append(socket)
+            return socket
+        }
+    }
+
+    package func changes() -> AsyncStream<Void> {
+        let (stream, listener) = AsyncStream.makeStream(of: Void.self)
+        state.withLock { $0.listeners.append(listener) }
+        return stream
+    }
+
+    package func change() {
+        for listener in state.withLock({ $0.listeners }) { listener.yield() }
+    }
+
+    package var dials: [Dial] { state.withLock { $0.dials } }
+    package var listenerCount: Int { state.withLock { $0.listeners.count } }
+
+    package func relay(of stand: DeviceStand) -> FakeRelay? { state.withLock { $0.relays[stand.pair.room] } }
+
+    package func sockets(of stand: DeviceStand) -> [FakeRelaySocket] {
+        state.withLock { $0.sockets[stand.pair.room] ?? [] }
+    }
+}
+
+package final class HeldPausesOfLinks: Sendable {
+    private let pauses = Mutex<[(duration: Duration, latch: Latch)]>([])
+
+    package init() {}
+
+    package func pause(_ duration: Duration) async {
+        let latch = Latch()
+        pauses.withLock { $0.append((duration, latch)) }
+        await latch.wait()
+    }
+
+    package var durations: [Duration] { pauses.withLock { $0.map(\.duration) } }
+
+    package func endLast() {
+        pauses.withLock { $0.last?.latch }?.open()
+    }
+}

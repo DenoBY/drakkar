@@ -1,5 +1,6 @@
 import DrakkarModel
 import DrakkarProtocol
+import DrakkarTestSupport
 import Foundation
 import Testing
 
@@ -42,7 +43,7 @@ struct LinkStand {
             room: relay.room,
             identity: mac,
             as: .mac(creating: .pair(phone: phone.publicKeys.relay, owner: relay.pair.owner)),
-            phone: phone.publicKeys
+            peer: phone.publicKeys
         )
         await connection.start()
         #expect(await isEntered(connection.news))

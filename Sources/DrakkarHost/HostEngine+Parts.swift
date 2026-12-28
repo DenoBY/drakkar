@@ -467,6 +467,17 @@ extension HostEngine {
             await self?.isolated { $0.work.status(ofProject: project) } ?? []
         }
         machine.engineLink.follow { [weak self] in self }
+        if let devices = given.devices {
+            let links = DeviceLinks(
+                parts: devices,
+                network: given.platform.relay,
+                seams: given.seams.devices,
+                background: background,
+                log: log,
+                engine: machine.engineLink.narrowed { $0 }
+            )
+            background.follow { await links.follow() }
+        }
     }
 
     /// Tells the subscribers of `workspaces` that a workspace of a project came, changed or went.

@@ -209,7 +209,19 @@ package actor HostEngine {
     var liveStreamCount: Int { clients.values.reduce(0) { $0 + $1.live.count } }
 
     package func accept(_ transport: any HostTransport, from peer: Peer) async {
+        var configuration = configuration
+        // The relay counts messages, and its own pings find a dead network.
+        if peer.device != nil { configuration.pingInterval = .seconds(30) }
         await accept(transport, from: peer, configuration: configuration)
+    }
+
+    func disconnect(_ device: DeviceID) async {
+        // All at once and first: a request already read, such as an Allow, would still run after the `await`.
+        let keys = clients.filter { $0.value.peer.device == device }.keys
+        for client in keys.compactMap({ clients.removeValue(forKey: $0) }) {
+            await client.connection.close()
+            await left(client)
+        }
     }
 
     private func accept(
@@ -761,6 +773,10 @@ package actor HostEngine {
 
     private func ended(_ key: ObjectIdentifier) async {
         guard let client = clients.removeValue(forKey: key) else { return }
+        await left(client)
+    }
+
+    private func left(_ client: Client) async {
         pendingAsks.respondersChanged(on: self)
         await lists.clientGone(client.origin)
         // Its dialogs are gone, and a Delete waits for its answer no more, once no other connection of it is left: the

@@ -1,54 +1,55 @@
+import DrakkarLink
 import DrakkarProtocol
 import Foundation
 import Synchronization
 
-@testable import DrakkarLink
+private let cryptography = SwiftCryptography()
 
 /// Keeps to `room.ts` of the real relay.
-final class FakeRelay: Sendable {
-    static let address = "relay.test"
+package final class FakeRelay: Sendable {
+    package static let address = "relay.test"
 
     private struct State {
         var members: [String: FakeRelaySocket] = [:]
         var held: [FakeRelaySocket: [RelaySocketEvent]] = [:]
     }
 
-    let pair: PairKeys
+    package let pair: PairKeys
     private let servers: [SigningPublicKey]
     private let state = Mutex(State())
 
-    init(pair: PairKeys, servers: [SigningPublicKey] = []) {
+    package init(pair: PairKeys, servers: [SigningPublicKey] = []) {
         self.pair = pair
         self.servers = servers
     }
 
-    var room: RoomNumber { pair.room(cryptography) }
+    package var room: RoomNumber { pair.room(cryptography) }
 
-    func connect() -> FakeRelaySocket {
+    package func connect() -> FakeRelaySocket {
         let socket = FakeRelaySocket(relay: self)
-        socket.deliver(.message(.text(#"{"type":"challenge","nonce":"\#(socket.challenge)"}"#)))
+        socket.deliver(.message(.text(#"{"type":"challenge","nonce":"\#(Self.hex(socket.nonce))"}"#)))
         return socket
     }
 
-    func hold(_ socket: FakeRelaySocket) {
+    package func hold(_ socket: FakeRelaySocket) {
         state.withLock { $0.held[socket] = [] }
     }
 
-    func heldBytes(for socket: FakeRelaySocket) -> Int {
+    package func heldBytes(for socket: FakeRelaySocket) -> Int {
         state.withLock { state in
             state.held[socket, default: []].reduce(0) { sum, event in
-                if case .message(let message) = event { sum + message.byteCount } else { sum }
+                if case .message(.bytes(let bytes)) = event { sum + bytes.count } else { sum }
             }
         }
     }
 
-    func release(_ socket: FakeRelaySocket) {
+    package func release(_ socket: FakeRelaySocket) {
         state.withLock { state in
             for event in state.held.removeValue(forKey: socket) ?? [] { socket.deliver(event) }
         }
     }
 
-    func drop(_ socket: FakeRelaySocket, code: UInt16?) {
+    package func drop(_ socket: FakeRelaySocket, code: UInt16?) {
         state.withLock { drop(socket, code: code, in: &$0) }
     }
 
@@ -63,9 +64,9 @@ final class FakeRelay: Sendable {
                 drop(socket, code: 4400, in: &state)
                 return
             }
-            let target = name == "phone" ? Hex.text(of: bytes[1..<17]) : "phone"
+            let target = name == "phone" ? Self.hex(bytes[1..<17]) : "phone"
             guard target != name, let receiver = state.members[target] else { return }
-            if name != "phone" { bytes.replaceSubrange(1..<17, with: Hex.bytes(of: name) ?? []) }
+            if name != "phone" { bytes.replaceSubrange(1..<17, with: MachineID(hex: name)?.bytes ?? []) }
             send(.message(.bytes(bytes)), to: receiver, in: &state)
         }
     }
@@ -83,7 +84,7 @@ final class FakeRelay: Sendable {
         guard let known = roles[role], known.keys.contains(key) else { return drop(socket, code: 4401, in: &state) }
         let signed =
             Array("drakkar-relay-auth/1".utf8) + cryptography.sha256(Array(Self.address.utf8)) + room.bytes
-            + [known.byte] + socket.challenge.bytes
+            + [known.byte] + socket.nonce
         guard cryptography.isValid(signature, of: signed, by: key) else { return drop(socket, code: 4401, in: &state) }
 
         let name = role == "phone" ? "phone" : MachineID(of: key, cryptography: cryptography).hex
@@ -91,7 +92,7 @@ final class FakeRelay: Sendable {
         if let previous { drop(previous, code: 4409, in: &state) }
         let visible = state.members.keys.filter { ($0 == "phone") != (name == "phone") }
         let online = visible.map { "\"\($0)\"" }.joined(separator: ",")
-        send(.message(.text(welcomeText(online: online))), to: socket, in: &state)
+        send(.message(.text(Self.welcome(online: online))), to: socket, in: &state)
         if previous == nil { announce(name, isOnline: true, in: &state) }
     }
 
@@ -102,6 +103,18 @@ final class FakeRelay: Sendable {
         }
         if let code { send(.closed(code: code), to: socket, in: &state) }
         socket.finish()
+    }
+
+    private static func welcome(online: String) -> String {
+        """
+        {"type":"welcome","id":"phone","created":true,"online":[\(online)],"minApp":"0.0.0","limits":{\
+        "messageBytes":65536,"bytesPerSecond":1048576,"burstBytes":8388608,"messagesPerSecond":200,\
+        "burstMessages":1600}}
+        """
+    }
+
+    private static func hex(_ bytes: some Sequence<UInt8>) -> String {
+        bytes.map { String(format: "%02x", $0) }.joined()
     }
 
     private func announce(_ name: String, isOnline: Bool, in state: inout State) {
@@ -116,22 +129,23 @@ final class FakeRelay: Sendable {
     }
 }
 
-final class FakeRelaySocket: RelaySocket, Hashable {
-    let incoming: AsyncStream<RelaySocketEvent>
-    let challenge = Challenge(leading: cryptography.randomBytes(32))
+package final class FakeRelaySocket: RelaySocket, Hashable {
+    package let incoming: AsyncStream<RelaySocketEvent>
+    fileprivate let nonce = cryptography.randomBytes(32)
     fileprivate let hasTried = Atomic(false)
-    let takes = Mutex(true)
+    package let takes = Mutex(true)
     private let isClosed = Atomic(false)
     private let continuation: AsyncStream<RelaySocketEvent>.Continuation
     private let stuck = Mutex<[CheckedContinuation<Void, Never>]>([])
     private let relay: FakeRelay
+    private let checks = Atomic(0)
 
     fileprivate init(relay: FakeRelay) {
         self.relay = relay
         (incoming, continuation) = AsyncStream.makeStream()
     }
 
-    func send(_ message: RelaySocketMessage) async throws(TransportClosed) {
+    package func send(_ message: RelaySocketMessage) async throws(TransportClosed) {
         if !takes.withLock({ $0 }) {
             await withCheckedContinuation { continuation in stuck.withLock { $0.append(continuation) } }
         }
@@ -139,11 +153,19 @@ final class FakeRelaySocket: RelaySocket, Hashable {
         relay.received(message, from: self)
     }
 
-    func close() async {
+    package func checkNow() async {
+        checks.add(1, ordering: .relaxed)
+    }
+
+    package var checkCount: Int { checks.load(ordering: .relaxed) }
+
+    package func close() async {
         relay.drop(self, code: nil)
     }
 
-    var isStuck: Bool { stuck.withLock { !$0.isEmpty } }
+    package var isOpen: Bool { !isClosed.load(ordering: .acquiring) }
+
+    package var isStuck: Bool { stuck.withLock { !$0.isEmpty } }
 
     fileprivate func deliver(_ event: RelaySocketEvent) {
         continuation.yield(event)
@@ -158,9 +180,9 @@ final class FakeRelaySocket: RelaySocket, Hashable {
         }) { waiting.resume() }
     }
 
-    static func == (one: FakeRelaySocket, other: FakeRelaySocket) -> Bool { one === other }
+    package static func == (one: FakeRelaySocket, other: FakeRelaySocket) -> Bool { one === other }
 
-    func hash(into hasher: inout Hasher) {
+    package func hash(into hasher: inout Hasher) {
         hasher.combine(ObjectIdentifier(self))
     }
 }

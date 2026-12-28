@@ -258,7 +258,7 @@ extension RelayConnection where Side == MachineSide {
         room: RoomNumber,
         identity: LinkIdentity,
         as machine: RelayMachine,
-        phone: LinkPeer,
+        peer: LinkPeer,
         cryptography: any LinkCryptography = SwiftCryptography()
     ) {
         let entry = RelayEntry(
@@ -269,7 +269,7 @@ extension RelayConnection where Side == MachineSide {
             cryptography: cryptography,
             at: .zero
         )
-        let side = MachineSide(room: room, identity: identity, phone: phone, cryptography: cryptography)
+        let side = MachineSide(room: room, identity: identity, phone: peer, cryptography: cryptography)
         self.init(socket: socket, core: RelayCore(entry: entry, side: side))
     }
 
