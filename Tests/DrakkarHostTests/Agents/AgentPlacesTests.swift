@@ -111,6 +111,23 @@ struct AgentPlacesTests {
         await client.disconnect()
     }
 
+    @Test func lastWordsOfAClosedPaneBringItBackNoMoreButItsPlaceDoes() async throws {
+        let host = InProcessHost()
+        let client = try await Self.client(of: host)
+        let placement = AgentPlacement(agentID: "pane-1", workspace: Self.workspace)
+        _ = try await client.call(.agentPlace, placement)
+        let prompt = HookRequest(route: .hook, agent: .claude, agentID: "pane-1", body: Self.hook("UserPromptSubmit"))
+        _ = await host.engine.receiveHook(prompt)
+        _ = try await client.call(.agentForget, AgentForgetParams(agentID: "pane-1"))
+        _ = await host.engine.receiveHook(prompt)
+        #expect(try await Self.records(from: client).isEmpty)
+        #expect(await host.engine.turn(ofAgent: "pane-1") == nil)
+        _ = try await client.call(.agentPlace, placement)
+        _ = await host.engine.receiveHook(prompt)
+        #expect(try await Self.records(from: client).map(\.agentID) == ["pane-1"])
+        await client.disconnect()
+    }
+
     @Test func snapshotTellsTheSessionOfAnInboxItemFromScratch() async throws {
         let host = InProcessHost()
         let client = try await Self.client(of: host)

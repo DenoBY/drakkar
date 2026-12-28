@@ -48,6 +48,9 @@ extension EngineTurns {
         engine.publish(.agentNotice(notice, source: source), key: Self.key(of: notice))
         // After the event: a client's pane has taken it when its notice comes.
         if case .event(let event) = notice { engine.notify(of: event, from: before) }
+        // The last words of a closed pane's agent, or those of a copy it forked, bring the pane back no more.
+        let pane = Self.key(of: notice)
+        if places.isClosed(pane) { engine.agentGone(pane) }
     }
 
     /// The key of an `agents` event: the agent's pane, else its session.
