@@ -89,6 +89,7 @@ struct RelayDialFailureTests {
     @Test func addressIsTheRelays() {
         let room = RoomNumber(leading: Array(repeating: 0xab, count: 16))
         let number = String(repeating: "ab", count: 16)
-        #expect(RelayAddress.drakkar.url(of: room) == "wss://relay.drakkar.run:443/v1/pair/\(number)")
+        #expect(RelayAddress.drakkar.url(of: .pair(room)) == "wss://relay.drakkar.run:443/v1/pair/\(number)")
+        #expect(RelayAddress.drakkar.url(of: .code(room)) == "wss://relay.drakkar.run:443/v1/code/\(number)")
     }
 }

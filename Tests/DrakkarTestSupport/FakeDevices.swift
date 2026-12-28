@@ -104,16 +104,17 @@ package final class FakeDevicePairs: DevicePairSource {
 package final class FakeRelayNetwork: RelayNetwork {
     package struct Dial: Sendable {
         package let address: RelayAddress
-        package let room: RoomNumber
+        package let room: RelayRoom
         package let proxy: AgentProxy?
     }
 
     private struct State {
-        var relays: [RoomNumber: FakeRelay] = [:]
+        var relays: [RelayRoom: FakeRelay] = [:]
         var failures: [RelayDialFailure] = []
         var dials: [Dial] = []
-        var sockets: [RoomNumber: [FakeRelaySocket]] = [:]
+        var sockets: [RelayRoom: [FakeRelaySocket]] = [:]
         var listeners: [AsyncStream<Void>.Continuation] = []
+        var isDown = false
     }
 
     private let state = Mutex(State())
@@ -125,7 +126,7 @@ package final class FakeRelayNetwork: RelayNetwork {
     }
 
     package func add(_ stand: DeviceStand) {
-        state.withLock { $0.relays[stand.pair.room] = FakeRelay(pair: stand.keys) }
+        state.withLock { $0.relays[.pair(stand.pair.room)] = FakeRelay(pair: stand.keys) }
     }
 
     package func fail(_ failures: RelayDialFailure...) {
@@ -134,14 +135,16 @@ package final class FakeRelayNetwork: RelayNetwork {
 
     package func open(
         _ address: RelayAddress,
-        room: RoomNumber,
+        room: RelayRoom,
         through proxy: AgentProxy?
     ) async throws(RelayDialFailure) -> any RelaySocket {
         state.withLock { $0.dials.append(Dial(address: address, room: room, proxy: proxy)) }
         await gate.wait()
         return try state.withLock { state throws(RelayDialFailure) in
             guard state.failures.isEmpty else { throw state.failures.removeFirst() }
-            guard let relay = state.relays[room] else { throw .unreachable }
+            guard !state.isDown else { throw .unreachable }
+            let relay = state.relays[room] ?? FakeRelay(room)
+            state.relays[room] = relay
             let socket = relay.connect()
             state.sockets[room, default: []].append(socket)
             return socket
@@ -161,10 +164,30 @@ package final class FakeRelayNetwork: RelayNetwork {
     package var dials: [Dial] { state.withLock { $0.dials } }
     package var listenerCount: Int { state.withLock { $0.listeners.count } }
 
-    package func relay(of stand: DeviceStand) -> FakeRelay? { state.withLock { $0.relays[stand.pair.room] } }
+    /// Cuts what is open and lets nothing open until ``comeBack()``.
+    package func goDown() {
+        let sockets = state.withLock { state in
+            state.isDown = true
+            return state.relays.values.flatMap { relay in
+                (state.sockets[relay.room] ?? []).map { (relay, $0) }
+            }
+        }
+        for (relay, socket) in sockets { relay.drop(socket, code: nil) }
+    }
+
+    package func comeBack() {
+        state.withLock { $0.isDown = false }
+        change()
+    }
+
+    package func relay(in room: RelayRoom) -> FakeRelay? { state.withLock { $0.relays[room] } }
+
+    package var rooms: [RelayRoom] { state.withLock { Array($0.relays.keys) } }
+
+    package func relay(of stand: DeviceStand) -> FakeRelay? { state.withLock { $0.relays[.pair(stand.pair.room)] } }
 
     package func sockets(of stand: DeviceStand) -> [FakeRelaySocket] {
-        state.withLock { $0.sockets[stand.pair.room] ?? [] }
+        state.withLock { $0.sockets[.pair(stand.pair.room)] ?? [] }
     }
 }
 

@@ -4,6 +4,7 @@ package enum RelayNews: Sendable, Hashable {
     case presence(RelayMember, isOnline: Bool)
     case servers([SigningPublicKey])
     case closed(PairClosure)
+    case arrived(Envelope)
 }
 
 struct RelayCore<Side: ChannelSide>: Sendable {

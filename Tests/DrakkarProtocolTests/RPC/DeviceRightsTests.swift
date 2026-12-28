@@ -29,7 +29,7 @@ struct DeviceRightsTests {
         #expect(
             DeviceRights.topics.map(\.rawValue).sorted() == [
                 "agents", "automations", "backlog", "git", "inbox", "machine", "notices", "pendingAsks", "reviewNotes",
-                "runs", "workspaces",
+                "runs", "servers", "workspaces",
             ]
         )
     }

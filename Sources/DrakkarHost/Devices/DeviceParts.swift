@@ -19,12 +19,32 @@ package struct NoDevicePairs: DevicePairSource {
     package func heard(_ news: RelayNews, of pair: DevicePair) async {}
 }
 
+package struct OwnDevices: Sendable {
+    package var keys: any DeviceKeyStore
+    package var machineName: @Sendable () -> String
+
+    package init(keys: any DeviceKeyStore, machineName: @escaping @Sendable () -> String) {
+        self.keys = keys
+        self.machineName = machineName
+    }
+}
+
 package struct DeviceParts: Sendable {
-    package var pairs: any DevicePairSource
+    package enum Pairs: Sendable {
+        case own(OwnDevices)
+        case given(any DevicePairSource)
+    }
+
+    package var pairs: Pairs
     package var proxy: ConnectionProxySource
 
     package init(pairs: any DevicePairSource, proxy: @escaping ConnectionProxySource) {
-        self.pairs = pairs
+        self.pairs = .given(pairs)
+        self.proxy = proxy
+    }
+
+    package init(own: OwnDevices, proxy: @escaping ConnectionProxySource) {
+        pairs = .own(own)
         self.proxy = proxy
     }
 }

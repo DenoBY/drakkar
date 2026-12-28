@@ -47,6 +47,10 @@ package struct EventTopic: RawRepresentable, Codable, Hashable, Sendable {
     /// What the machine's agents wait for an answer to, away from their terminals too; its state is a list of
     /// ``PendingAsk``, each as ``PendingAsk/listed(within:)``.
     package static let pendingAsks = EventTopic(rawValue: "pendingAsks")
+    /// The devices paired with the user's Mac (``DevicesState``), for its window alone.
+    package static let devices = EventTopic(rawValue: "devices")
+    /// The servers of the user's Mac, for its devices: a list of ``ServerOfMac``; `null` on a server.
+    package static let servers = EventTopic(rawValue: "servers")
 }
 
 /// One entry of a host's event journal.

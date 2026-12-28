@@ -6,7 +6,7 @@ package enum ChallengeUse: FixedLength { package static let byteCount = 32 }
 package typealias RoomNumber = FixedBytes<RoomUse>
 package typealias MachineID = FixedBytes<MachineUse>
 package typealias ChannelNumber = FixedBytes<ChannelUse>
-typealias Challenge = FixedBytes<ChallengeUse>
+package typealias Challenge = FixedBytes<ChallengeUse>
 
 extension MachineID {
     package init(of relayKey: SigningPublicKey, cryptography: any LinkCryptography) {

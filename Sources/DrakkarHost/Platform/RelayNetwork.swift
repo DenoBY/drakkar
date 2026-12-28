@@ -5,7 +5,7 @@ package protocol RelayNetwork: Sendable {
     /// Never goes around a proxy that fails. Cancelled, it ends soon and leaves no socket.
     func open(
         _ address: RelayAddress,
-        room: RoomNumber,
+        room: RelayRoom,
         through proxy: AgentProxy?
     ) async throws(RelayDialFailure) -> any RelaySocket
 
@@ -17,7 +17,7 @@ package struct NoRelayNetwork: RelayNetwork {
 
     package func open(
         _ address: RelayAddress,
-        room: RoomNumber,
+        room: RelayRoom,
         through proxy: AgentProxy?
     ) async throws(RelayDialFailure) -> any RelaySocket {
         throw .unreachable

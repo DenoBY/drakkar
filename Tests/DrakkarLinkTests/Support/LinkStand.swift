@@ -9,13 +9,15 @@ import Testing
 struct LinkStand {
     let phone: LinkIdentity
     let mac: LinkIdentity
+    let pair: PairKeys
     let relay: FakeRelay
 
     init() throws {
         phone = try newIdentity()
         mac = try newIdentity()
         let owner = try newIdentity().publicKeys.relay
-        relay = FakeRelay(pair: PairKeys(phone: phone.publicKeys.relay, mac: mac.publicKeys.relay, owner: owner))
+        pair = PairKeys(phone: phone.publicKeys.relay, mac: mac.publicKeys.relay, owner: owner)
+        relay = FakeRelay(pair: pair)
     }
 
     var machineID: MachineID { MachineID(of: mac.publicKeys.relay, cryptography: cryptography) }
@@ -27,7 +29,7 @@ struct LinkStand {
         let connection = PhoneRelayConnection(
             socket: socket,
             address: FakeRelay.address,
-            room: relay.room,
+            room: pair.room(cryptography),
             identity: identity ?? phone,
             version: "1.0.0"
         )
@@ -40,9 +42,9 @@ struct LinkStand {
         let connection = MachineRelayConnection(
             socket: socket,
             address: FakeRelay.address,
-            room: relay.room,
+            room: pair.room(cryptography),
             identity: mac,
-            as: .mac(creating: .pair(phone: phone.publicKeys.relay, owner: relay.pair.owner)),
+            as: .mac(creating: .pair(phone: phone.publicKeys.relay, owner: pair.owner)),
             peer: phone.publicKeys
         )
         await connection.start()

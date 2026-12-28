@@ -11,7 +11,7 @@ package enum DeviceRights {
 
     package static let topics: Set<EventTopic> = [
         .workspaces, .agents, .pendingAsks, .inbox, .notices, .automations, .runs, .backlog, .reviewNotes, .git,
-        .machine,
+        .machine, .servers,
     ]
 
     /// The most bytes of a request that did not fit a frame: all a device writes is text the user typed or pasted.
@@ -60,12 +60,12 @@ package enum DeviceRights {
 
     package static func mayHear(_ body: HostEventBody) -> Bool {
         switch body {
-        case .agentNotice, .notice, .awake, .askAppeared, .askClosed, .workspaceListed, .changed: true
+        case .agentNotice, .notice, .awake, .askAppeared, .askClosed, .workspaceListed, .changed, .servers: true
         // They carry the teardown's command, environment and output.
         case .delete, .trashPurged: false
         case .flowsSynced, .flowProposed, .flowProposalsTaken, .agentStarted, .agentForgotten, .setupWaiting,
             .setupSettled, .setupRunning, .setupEnded, .settingsSave, .connectionCall, .connectionSignIn,
-            .connectionsChanged, .connectionDeleted, .connectionDeleteEnded, .unknown:
+            .connectionsChanged, .connectionDeleted, .connectionDeleteEnded, .devices, .unknown:
             false
         }
     }

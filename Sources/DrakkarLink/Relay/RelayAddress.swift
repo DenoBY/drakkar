@@ -1,3 +1,8 @@
+package enum RelayRoom: Sendable, Hashable {
+    case pair(RoomNumber)
+    case code(RoomNumber)
+}
+
 package struct RelayAddress: Sendable, Hashable {
     package static let drakkar = RelayAddress(host: "relay.drakkar.run")
 
@@ -12,11 +17,14 @@ package struct RelayAddress: Sendable, Hashable {
         self.isSecure = isSecure
     }
 
-    package func path(to room: RoomNumber) -> String {
-        "/v1/pair/\(room.hex)"
+    package func path(to room: RelayRoom) -> String {
+        switch room {
+        case .pair(let number): "/v1/pair/\(number.hex)"
+        case .code(let number): "/v1/code/\(number.hex)"
+        }
     }
 
-    package func url(of room: RoomNumber) -> String {
+    package func url(of room: RelayRoom) -> String {
         "\(isSecure ? "wss" : "ws")://\(host):\(port)\(path(to: room))"
     }
 }

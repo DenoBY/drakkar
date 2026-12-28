@@ -79,6 +79,8 @@ package actor HostEngine {
     let turns: EngineTurns
     let idleEnds: EngineIdleEnds
     let pendingAsks: EnginePendingAsks
+    private let pairedDevices: PairedDevices
+    var devices: DeviceRegistry? { pairedDevices.registry }
     let work = EngineWork()
     /// Checks and runs the Deletes the machine's agents ask for of their own workspaces.
     let deleter: WorkspaceDeleter
@@ -177,6 +179,7 @@ package actor HostEngine {
         idleEnds = EngineIdleEnds(timings: turnTimings, role: role, records: launches.sessions)
         let askSources = PendingAskSources(adapters)
         pendingAsks = EnginePendingAsks(askSources)
+        pairedDevices = PairedDevices(registry: Self.deviceRegistry(given, machine))
         runLog = machine.runLog
         tools = serving.tools
         deleter = serving.deleter
@@ -217,11 +220,42 @@ package actor HostEngine {
 
     func disconnect(_ device: DeviceID) async {
         // All at once and first: a request already read, such as an Allow, would still run after the `await`.
-        let keys = clients.filter { $0.value.peer.device == device }.keys
-        for client in keys.compactMap({ clients.removeValue(forKey: $0) }) {
+        await close(forget(device))
+    }
+
+    func cut(_ device: DeviceID) {
+        let gone = forget(device)
+        background.run { await self.close(gone) }
+    }
+
+    private func forget(_ device: DeviceID) -> [Client] {
+        clients.filter { $0.value.peer.device == device }.keys.compactMap { clients.removeValue(forKey: $0) }
+    }
+
+    /// A channel of a device removed this moment may still be on its way here.
+    private func isRemoved(_ peer: Peer) -> Bool {
+        guard let device = peer.device, let devices else { return false }
+        return !devices.isPaired(device)
+    }
+
+    private func close(_ gone: [Client]) async {
+        for client in gone {
             await client.connection.close()
             await left(client)
         }
+    }
+
+    var connectedDevices: Set<DeviceID> {
+        Set(clients.values.filter(\.isIntroduced).compactMap(\.peer.device))
+    }
+
+    func sourceHasPairs(_ hasPairs: Bool) {
+        if devices == nil { pairedDevicesChanged(hasPairs) }
+    }
+
+    func pairedDevicesChanged(_ hasPairs: Bool) {
+        pairedDevices.areThere = hasPairs
+        pendingAsks.respondersChanged(on: self)
     }
 
     private func accept(
@@ -229,7 +263,7 @@ package actor HostEngine {
         from peer: Peer,
         configuration: FrameConnection.Configuration
     ) async {
-        guard stopping == nil else {
+        guard stopping == nil, !isRemoved(peer) else {
             await transport.close()
             return
         }
@@ -315,6 +349,7 @@ package actor HostEngine {
             client.isIntroduced = true
             clients[key] = client
             pendingAsks.respondersChanged(on: self)
+            if let device = client.peer.device { devices?.channelChanged(of: device, on: self) }
             reply(id, handshake(), on: client.connection)
             return
         }
@@ -366,6 +401,9 @@ package actor HostEngine {
         case "notices": notices.answer(id, method, incoming.message, on: client.connection, of: self)
         case "power": awake.answer(id, method, incoming.message, on: client.connection, of: self)
         case "flows": flows.answer(id, method, incoming.message, on: client.connection, of: self)
+        case DeviceCall.group[...] where devices != nil:
+            let caller = DeviceRegistry.Caller(id: id, window: client.origin, connection: client.connection)
+            devices?.answer(method, incoming.message, for: caller, on: self)
         default: run(id, method, incoming, of: client, from: key)
         }
     }
@@ -593,7 +631,7 @@ package actor HostEngine {
         case .connections: connections.callsSnapshot(on: self)
         case .connectionSignIns: connections.signInsSnapshot
         case .connectionBook: connections.bookSnapshot
-        default: .null
+        default: devices?.snapshot(of: topic, on: self) ?? .null
         }
     }
 
@@ -606,7 +644,10 @@ package actor HostEngine {
         clients.values.contains { $0.origin == origin && $0.peer.appliesWindowActions }
     }
 
-    var hasResponder: Bool { clients.values.contains { $0.isIntroduced && $0.peer.holdsAsks } }
+    /// A paired device counts while it is away too: its user is told by a notification.
+    var hasResponder: Bool {
+        pairedDevices.areThere || clients.values.contains { $0.isIntroduced && $0.peer.holdsAsks }
+    }
 
     func isConnected(_ origin: String) -> Bool {
         clients.values.contains { $0.origin == origin }
@@ -778,6 +819,7 @@ package actor HostEngine {
 
     private func left(_ client: Client) async {
         pendingAsks.respondersChanged(on: self)
+        if let device = client.peer.device { devices?.channelChanged(of: device, on: self) }
         await lists.clientGone(client.origin)
         // Its dialogs are gone, and a Delete waits for its answer no more, once no other connection of it is left: the
         // end of one it replaced may come after the next one's handshake.
@@ -786,6 +828,7 @@ package actor HostEngine {
             tools.settings.clientGone(client.origin, on: self)
             tools.applies.clientGone(client.origin, on: self)
             idleEnds.clientGone(client.origin, on: self)
+            devices?.windowGone(client.origin, on: self)
         }
         for task in client.running.values {
             task.cancel()

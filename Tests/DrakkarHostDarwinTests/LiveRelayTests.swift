@@ -56,7 +56,7 @@ struct LiveRelayTests {
         }
 
         func connectPhone() async throws -> PhoneRelayConnection {
-            let socket = try await URLSessionRelaySocket.open(.drakkar, room: device.pair.room)
+            let socket = try await URLSessionRelaySocket.open(.drakkar, room: .pair(device.pair.room))
             return await device.phone(over: socket, address: RelayAddress.drakkar.host)
         }
 
@@ -70,7 +70,7 @@ struct LiveRelayTests {
         /// Takes the engine's place at the relay, so the engine's own connection ends with `replaced`.
         func remove() async throws {
             let machine = MachineRelayConnection(
-                socket: try await URLSessionRelaySocket.open(.drakkar, room: device.pair.room),
+                socket: try await URLSessionRelaySocket.open(.drakkar, room: .pair(device.pair.room)),
                 address: RelayAddress.drakkar.host,
                 room: device.pair.room,
                 identity: device.pair.identity,

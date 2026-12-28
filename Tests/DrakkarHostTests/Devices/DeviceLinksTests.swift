@@ -232,7 +232,7 @@ struct DeviceLinksTests {
         stand.pairs.set([new.pair])
         #expect(await eventually { await client.state == .disconnected })
         #expect(await stand.isEntered(2))
-        #expect(network.dials.map(\.room) == [old.pair.room, new.pair.room])
+        #expect(network.dials.map(\.room) == [.pair(old.pair.room), .pair(new.pair.room)])
         #expect(network.sockets(of: old).allSatisfy { !$0.isOpen })
     }
 

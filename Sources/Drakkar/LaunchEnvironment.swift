@@ -41,6 +41,7 @@ struct LaunchEnvironment {
     var connectionsKeychain: any KeychainStore = SystemKeychain.connections(interaction: .allowed)
     /// Where the passwords of the agents' proxies go: the user's Keychain, or a scenario's memory.
     var proxyKeychain: any KeychainStore = SystemKeychain.proxies(interaction: .allowed)
+    var devicesKeychain: any KeychainStore = SystemKeychain.devices(interaction: .allowed)
     /// How long a dialog that reads what it shows, such as Push, waits for it before it opens still reading.
     var dialogGrace = DialogOpening.grace
     var turnTimings = AgentTurnTimings()
@@ -97,6 +98,7 @@ struct LaunchEnvironment {
                 gitTrash: { _ = try trash($0) },
                 connectionsKeychain: ThrowawayKeychain(),
                 proxyKeychain: ThrowawayKeychain(),
+                devicesKeychain: ThrowawayKeychain(),
                 // A dialog opens once read even on a Mac under load, as a scenario checks it never grows; the grace
                 // itself is a unit test's.
                 dialogGrace: .seconds(10),

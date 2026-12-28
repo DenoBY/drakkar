@@ -18,7 +18,7 @@ struct RelayDial: Sendable {
     private static let mostFragments = 1024
 
     let address: RelayAddress
-    let room: RoomNumber
+    let room: RelayRoom
     let proxy: AgentProxy?
     let roots: String?
     /// Of each step: one that connects and then says nothing would otherwise hold the dial for good.

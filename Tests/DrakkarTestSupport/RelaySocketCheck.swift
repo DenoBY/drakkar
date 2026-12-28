@@ -25,7 +25,8 @@ package struct RelaySocketCheck: Sendable {
 
     package typealias Open = @Sendable (Request) async throws(RelayDialFailure) -> any RelaySocket
 
-    package static let room = RoomNumber(Array(repeating: 9, count: 16)).unsafelyUnwrapped
+    package static let number = RoomNumber(Array(repeating: 9, count: 16)).unsafelyUnwrapped
+    package static let room = RelayRoom.pair(number)
 
     /// A name only a proxy knows: a loopback address goes around every proxy.
     package static let farHost = "relay.test"
@@ -78,7 +79,7 @@ package struct RelaySocketCheck: Sendable {
         await socket.close()
         let first = heads.withLock(\.first)
         let head = try #require(first)
-        #expect(head.hasPrefix("GET /v1/pair/\(Self.room.hex) HTTP/1.1\r\n"))
+        #expect(head.hasPrefix("GET /v1/pair/\(Self.number.hex) HTTP/1.1\r\n"))
     }
 
     package func piecesMakeOneMessageAndControlFramesComeBetweenThem() async throws {

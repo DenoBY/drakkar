@@ -60,7 +60,10 @@ enum ThisMacEngine {
                 // The ids of the lines and sets its windows' agents add, as the windows name them.
                 flowFold: FlowSlug.folded,
                 devices: DeviceParts(
-                    pairs: NoDevicePairs(),
+                    own: OwnDevices(
+                        keys: MacDeviceKeys(keychain: environment.devicesKeychain),
+                        machineName: { Host.current().localizedName ?? "Mac" }
+                    ),
                     proxy: {
                         await MacAgentProxy.proxy(
                             settings: settingsStore.load(),

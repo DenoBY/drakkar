@@ -306,7 +306,10 @@ let appTargets: [Target] = [
     // What lives in the app itself and no scenario reaches: Sparkle.
     .testTarget(
         name: "DrakkarTests",
-        dependencies: ["Drakkar", "DrakkarState", .product(name: "Sparkle", package: "Sparkle")],
+        dependencies: [
+            "Drakkar", "DrakkarHost", "DrakkarModel", "DrakkarServices", "DrakkarState",
+            .product(name: "Sparkle", package: "Sparkle"),
+        ],
         swiftSettings: mainActor
     ),
 ]

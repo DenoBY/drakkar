@@ -10,7 +10,7 @@ struct DarwinRelayNetwork: RelayNetwork {
 
     func open(
         _ address: RelayAddress,
-        room: RoomNumber,
+        room: RelayRoom,
         through proxy: AgentProxy?
     ) async throws(RelayDialFailure) -> any RelaySocket {
         try await URLSessionRelaySocket.open(address, room: room, by: Self.route(to: address.url(of: room), proxy))

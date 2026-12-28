@@ -1,4 +1,10 @@
-package struct PairKeys: Sendable, Hashable {
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
+
+package struct PairKeys: Sendable, Hashable, Codable {
     package let phone: SigningPublicKey
     package let mac: SigningPublicKey
     package let owner: SigningPublicKey
@@ -9,8 +15,17 @@ package struct PairKeys: Sendable, Hashable {
         self.owner = owner
     }
 
+    package var areDistinct: Bool { Set([phone, mac, owner]).count == 3 }
+
     package func room(_ cryptography: any LinkCryptography) -> RoomNumber {
         RoomNumber(leading: cryptography.sha256(phone.bytes + mac.bytes + owner.bytes))
+    }
+
+    package func removal(
+        by owner: SigningKey,
+        cryptography: any LinkCryptography
+    ) throws(CryptographyFailure) -> Signature {
+        try cryptography.sign(SignedStatement.remove(self, room: room(cryptography)), with: owner)
     }
 }
 
@@ -34,6 +49,15 @@ enum SignedStatement {
 
     static func close(room: RoomNumber) -> [UInt8] {
         Array("drakkar-pair-close/1".utf8) + room.bytes
+    }
+
+    static func windowProof(_ proof: WindowProof, cryptography: any LinkCryptography) -> [UInt8] {
+        Array("drakkar-window-proof/1".utf8) + cryptography.sha256(Array(proof.hostId.utf8)) + bytes(of: proof.run)
+            + bytes(of: proof.connection) + proof.challenge.bytes
+    }
+
+    private static func bytes(of id: UUID) -> [UInt8] {
+        withUnsafeBytes(of: id.uuid) { Array($0) }
     }
 }
 

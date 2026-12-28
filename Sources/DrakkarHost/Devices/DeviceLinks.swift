@@ -3,10 +3,12 @@ import DrakkarModel
 struct DeviceLinks: Sendable {
     private struct Open {
         let pair: DevicePair
+        let link: DeviceLink
         let task: Task<Void, Never>
     }
 
-    let parts: DeviceParts
+    let source: any DevicePairSource
+    let proxy: ConnectionProxySource
     let network: any RelayNetwork
     let seams: DeviceLinkSeams
     let background: TaskBag
@@ -15,9 +17,10 @@ struct DeviceLinks: Sendable {
 
     func follow() async {
         var open: [HostEngine.DeviceID: Open] = [:]
-        for await pairs in parts.pairs.pairs() {
+        for await pairs in source.pairs() {
+            await (try? engine())?.sourceHasPairs(pairs.contains { $0.removal == nil })
             let wanted = Dictionary(pairs.map { ($0.device, $0) }) { _, last in last }
-            let gone = open.filter { wanted[$0.key] != $0.value.pair }
+            let gone = open.filter { wanted[$0.key]?.keepsConnection(of: $0.value.pair) != true }
             for link in gone.values { link.task.cancel() }
             for (device, link) in gone {
                 // Only then can no channel of the device reach the engine any more.
@@ -25,17 +28,21 @@ struct DeviceLinks: Sendable {
                 await (try? engine())?.disconnect(device)
                 open[device] = nil
             }
-            for (device, pair) in wanted where open[device] == nil {
-                let link = DeviceLink(
-                    pair: pair,
-                    parts: parts,
-                    network: network,
-                    seams: seams,
-                    log: log,
-                    engine: engine
-                )
-                open[device] = background.follow { await link.run() }.map { Open(pair: pair, task: $0) }
+            for (device, pair) in wanted {
+                if let link = open[device]?.link { await link.letIn(pair.servers) } else { open[device] = start(pair) }
             }
         }
+    }
+
+    private func start(_ pair: DevicePair) -> Open? {
+        let link = DeviceLink(
+            pair: pair,
+            source: source,
+            line: RelayLine(to: .pair(pair.room), over: network, proxy: proxy, seams: seams, log: log),
+            address: seams.address.host,
+            log: log,
+            engine: engine
+        )
+        return background.follow { await link.run() }.map { Open(pair: pair, link: link, task: $0) }
     }
 }

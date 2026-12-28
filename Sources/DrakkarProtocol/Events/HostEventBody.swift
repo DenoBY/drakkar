@@ -63,6 +63,8 @@ package enum HostEventBody: Hashable, Sendable {
     case connectionDeleted(ConnectionDeletion)
     /// `connectionBook`, key the connection: the Undo of its deletion ended.
     case connectionDeleteEnded(ConnectionDeleteEnd)
+    case devices(DevicesState)
+    case servers([ServerOfMac])
     /// A kind this build does not know, or a payload it cannot read, as it came.
     case unknown(EventTopic, kind: String, payload: JSONValue)
 
@@ -91,6 +93,8 @@ package enum HostEventBody: Hashable, Sendable {
         case .connectionCall: .connections
         case .connectionSignIn: .connectionSignIns
         case .connectionsChanged, .connectionDeleted, .connectionDeleteEnded: .connectionBook
+        case .devices: .devices
+        case .servers: .servers
         }
     }
 
@@ -123,6 +127,7 @@ package enum HostEventBody: Hashable, Sendable {
         case .connectionsChanged: Kinds.connectionsChanged
         case .connectionDeleted: Kinds.connectionDeleted
         case .connectionDeleteEnded: Kinds.connectionDeleteEnded
+        case .devices, .servers: Kinds.state
         case .unknown(_, let kind, _): kind
         }
     }
@@ -161,6 +166,8 @@ package enum HostEventBody: Hashable, Sendable {
         case .connectionsChanged(let change): change
         case .connectionDeleted(let deletion): deletion
         case .connectionDeleteEnded(let end): end
+        case .devices(let state): state
+        case .servers(let servers): servers
         case .flowsSynced, .agentForgotten, .setupSettled, .setupEnded, .askClosed, .changed, .unknown: nil
         }
     }
@@ -191,7 +198,15 @@ package enum HostEventBody: Hashable, Sendable {
         case _ where changeTopics.contains(topic):
             return change(topic, kind: kind, payload: payload)
         default:
-            return nil
+            return state(of: topic, kind: kind, payload: payload)
+        }
+    }
+
+    private static func state(of topic: EventTopic, kind: String, payload: JSONValue) -> Self? {
+        switch (topic, kind) {
+        case (.devices, Kinds.state): (try? payload.decode(DevicesState.self)).map(Self.devices)
+        case (.servers, Kinds.state): (try? payload.decode([ServerOfMac].self)).map(Self.servers)
+        default: nil
         }
     }
 
@@ -278,6 +293,7 @@ package enum HostEventBody: Hashable, Sendable {
         static let settingsSave = "settingsSave"
         static let appeared = "appeared"
         static let closed = "closed"
+        static let state = "state"
         static let deleteRetiring = "workspace.delete.retiring"
         static let deleteEnded = "workspace.delete.ended"
         static let trashPurged = "workspace.trash.purged"

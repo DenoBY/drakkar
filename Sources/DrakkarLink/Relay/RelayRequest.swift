@@ -15,9 +15,7 @@ package enum RelayRequest: Sendable, Hashable {
         owner: SigningKey,
         cryptography: any LinkCryptography
     ) throws(CryptographyFailure) -> Self {
-        .remove(
-            try cryptography.sign(SignedStatement.remove(keys, room: keys.room(cryptography)), with: owner)
-        )
+        .remove(try keys.removal(by: owner, cryptography: cryptography))
     }
 
     package static func close(
@@ -49,7 +47,7 @@ package enum RelayMachine: Sendable, Hashable {
     case server
 }
 
-enum RelayEntrant: Sendable, Hashable {
+package enum RelayEntrant: Sendable, Hashable {
     case phone(version: String)
     case machine(RelayMachine)
 

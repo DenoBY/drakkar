@@ -67,11 +67,14 @@ extension HostEngine {
         }
 
         func mayCall(_ method: String) -> Bool {
-            device == nil || DeviceRights.calls.contains(method)
+            // Whoever may pair a device may answer the agents: an agent on a socket never.
+            if method.prefix(while: { $0 != "." }) == DeviceCall.group { return self == .window }
+            return device == nil || DeviceRights.calls.contains(method)
         }
 
         func mayFollow(_ topics: Set<EventTopic>) -> Bool {
-            device == nil || topics.isSubset(of: DeviceRights.topics)
+            if topics.contains(.devices), self != .window { return false }
+            return device == nil || topics.isSubset(of: DeviceRights.topics)
         }
 
         func mayHear(_ body: HostEventBody) -> Bool {

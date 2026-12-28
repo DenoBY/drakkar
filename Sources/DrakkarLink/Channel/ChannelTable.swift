@@ -2,6 +2,7 @@ enum ChannelEvent: Sendable, Hashable {
     case opened(ChannelNumber)
     case received(ChannelNumber, [UInt8])
     case ended(ChannelNumber, ChannelEnd)
+    case arrived(Envelope)
 }
 
 package struct ChannelTable: Sendable {
@@ -42,6 +43,10 @@ package struct ChannelTable: Sendable {
         } catch {
             end(number, error)
         }
+    }
+
+    mutating func pass(_ envelope: Envelope) {
+        events.append(.arrived(envelope))
     }
 
     mutating func deliver(_ bytes: [UInt8], of number: ChannelNumber) {

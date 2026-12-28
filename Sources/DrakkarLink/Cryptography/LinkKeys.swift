@@ -52,6 +52,14 @@ package struct LinkIdentity: Sendable {
             relay: try cryptography.publicKey(of: relay)
         )
     }
+
+    package static func new(_ cryptography: any LinkCryptography) throws(CryptographyFailure) -> Self {
+        try LinkIdentity(
+            link: cryptography.newAgreementKey(),
+            relay: cryptography.newSigningKey(),
+            cryptography: cryptography
+        )
+    }
 }
 
 package struct LinkPeer: Sendable, Hashable, Codable {

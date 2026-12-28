@@ -5,7 +5,7 @@ import DrakkarModel
 struct LinuxRelayNetwork: RelayNetwork {
     func open(
         _ address: RelayAddress,
-        room: RoomNumber,
+        room: RelayRoom,
         through proxy: AgentProxy?
     ) async throws(RelayDialFailure) -> any RelaySocket {
         try await RelayDial(

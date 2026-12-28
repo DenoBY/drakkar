@@ -130,6 +130,7 @@ extension HostEngine {
         let workTold: AsyncStream<ToldWork>.Continuation
         let workSource: WorkspaceWorkSource
         let engineLink: EngineLink
+        let ownDevicePairs: OwnDevicePairs
         let runLog: WorkspaceRunFile
         let mergeStops = MergeStops()
         let backlogFiles: ProjectFileStore<BacklogFile>
@@ -198,6 +199,7 @@ extension HostEngine {
             (toldWork, workTold) = AsyncStream.makeStream(of: ToldWork.self)
             workSource = WorkspaceWorkSource()
             engineLink = EngineLink()
+            ownDevicePairs = OwnDevicePairs(engine: engineLink.narrowed { $0 })
             runLog = WorkspaceRunFile(folder: storage.folder, log: platform.log)
             backlogFiles = ProjectFileStore<BacklogFile>(
                 folder: storage.folder(named: BacklogFile.folderName),
@@ -291,6 +293,22 @@ extension HostEngine {
                 workspaces: { await projectPlaces.workspaces(of: $0) }
             )
         }
+    }
+
+    static func deviceRegistry(_ given: Given, _ machine: SessionParts) -> DeviceRegistry? {
+        guard let parts = given.devices, case .own(let own) = parts.pairs else { return nil }
+        return DeviceRegistry(
+            own,
+            source: machine.ownDevicePairs,
+            folder: given.storage.folder,
+            seams: DeviceRegistry.Seams(
+                network: given.platform.relay,
+                proxy: parts.proxy,
+                links: given.seams.devices,
+                log: given.platform.log,
+                engine: machine.engineLink.narrowed { $0 }
+            )
+        )
     }
 
     /// The services of the engine's calls, by group.
@@ -467,9 +485,15 @@ extension HostEngine {
             await self?.isolated { $0.work.status(ofProject: project) } ?? []
         }
         machine.engineLink.follow { [weak self] in self }
-        if let devices = given.devices {
+        if let parts = given.devices {
+            let source: any DevicePairSource =
+                switch parts.pairs {
+                case .own: machine.ownDevicePairs
+                case .given(let source): source
+                }
             let links = DeviceLinks(
-                parts: devices,
+                source: source,
+                proxy: parts.proxy,
                 network: given.platform.relay,
                 seams: given.seams.devices,
                 background: background,
@@ -477,6 +501,7 @@ extension HostEngine {
                 engine: machine.engineLink.narrowed { $0 }
             )
             background.follow { await links.follow() }
+            DeviceRegistry.follow(for: self)
         }
     }
 

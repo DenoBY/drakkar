@@ -3,6 +3,7 @@ import DrakkarProtocol
 
 package typealias PhoneRelayConnection = RelayConnection<PhoneSide>
 package typealias MachineRelayConnection = RelayConnection<MachineSide>
+package typealias PlainRelayConnection = RelayConnection<PlainSide>
 
 package actor RelayConnection<Side: ChannelSide> {
     private let socket: any RelaySocket
@@ -118,6 +119,7 @@ package actor RelayConnection<Side: ChannelSide> {
             case .opened(let number): opened(number)
             case .received(let number, let bytes): inlets[number]?.received(bytes)
             case .ended(let number, let reason): channelEnded(number, reason)
+            case .arrived(let envelope): newsContinuation.yield(.arrived(envelope))
             }
         }
         resumeSenders()
@@ -274,6 +276,33 @@ extension RelayConnection where Side == MachineSide {
     }
 
     package nonisolated var transports: AsyncStream<LinkTransport> { arrivals }
+}
+
+extension RelayConnection where Side == PlainSide {
+    package init(
+        socket: any RelaySocket,
+        address: String,
+        room: RoomNumber,
+        identity: LinkIdentity,
+        as entrant: RelayEntrant,
+        cryptography: any LinkCryptography = SwiftCryptography()
+    ) {
+        let entry = RelayEntry(
+            address: address,
+            room: room,
+            entrant: entrant,
+            identity: identity,
+            cryptography: cryptography,
+            at: .zero
+        )
+        self.init(socket: socket, core: RelayCore(entry: entry, side: PlainSide()))
+    }
+
+    package func send(_ envelope: Envelope) {
+        guard end == nil else { return }
+        core.side.table.reply(envelope)
+        settle()
+    }
 }
 
 extension RelayConnection: ChannelCarrier {

@@ -306,7 +306,9 @@ final class RecordingPlatform: HostPlatform {
     #endif
 
     /// The errors logged so far.
-    var errors: [String] { lines.errors.withLock { $0 } }
+    var errors: [String] { records.filter { $0.level >= .error }.map(\.message) }
+
+    var records: [LogRecord] { lines.records.withLock { $0 } }
 
     func trash(_ item: URL) throws {
         throw CocoaError(.featureUnsupported)
@@ -317,13 +319,11 @@ final class RecordingPlatform: HostPlatform {
 }
 
 private final class Lines: LogBackend {
-    let errors = Mutex<[String]>([])
+    let records = Mutex<[LogRecord]>([])
 
-    func accepts(_ level: LogLevel, in category: LogCategory) -> Bool {
-        level >= .error
-    }
+    func accepts(_ level: LogLevel, in category: LogCategory) -> Bool { true }
 
     func write(_ record: LogRecord) {
-        errors.withLock { $0.append(record.message) }
+        records.withLock { $0.append(record) }
     }
 }

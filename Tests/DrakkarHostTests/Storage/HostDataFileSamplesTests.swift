@@ -159,6 +159,7 @@ struct HostDataFileSamplesTests {
         },
         .of("workspace-runs.json") { try await some(WorkspaceRunFile(folder: $0, log: .silent).file) },
         .of("agent-starts.json") { try state(EngineChildStarts.File.self, EngineChildStarts.fileName, in: $0) },
+        .of("devices.json") { try some(DeviceBookFile(folder: $0, log: .silent).stored) },
     ]
 
     private static let workspacesSamples: [DataFileSamples] = [

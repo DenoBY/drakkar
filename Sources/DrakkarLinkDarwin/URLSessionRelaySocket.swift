@@ -36,7 +36,7 @@ package final class URLSessionRelaySocket: NSObject, RelaySocket {
 
     package static func open(
         _ address: RelayAddress,
-        room: RoomNumber,
+        room: RelayRoom,
         by route: Route = .ofTheSystem,
         within limit: Duration = .seconds(20),
         pulse: RelayPulse.Timing = RelayPulse.Timing()
