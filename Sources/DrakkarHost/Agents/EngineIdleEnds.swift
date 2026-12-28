@@ -148,6 +148,15 @@ final class EngineIdleEnds {
         return nil
     }
 
+    /// Ends an agent at rest without its wait; one in a client's sight waits from when it leaves it.
+    func endNow(_ agentID: String, on engine: isolated some IdleEndsEngine) {
+        guard var agent = followed[agentID], agent.restsSince != nil else { return }
+        agent.restsSince = .distantPast
+        agent.leftSightAt = nil
+        followed[agentID] = agent
+        engine.queueIdleEnd(of: agentID)
+    }
+
     func endIfOverdue(_ agentID: String, on engine: isolated some IdleEndsEngine) {
         guard var agent = followed[agentID] else { return }
         let now = engine.turnNow()

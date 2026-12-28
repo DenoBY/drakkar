@@ -310,11 +310,12 @@ struct DevicesStoreOnTheHostTests {
         let paired = try await answer.get()
         #expect(await eventually { store.pairing == nil && store.hasDevices })
         let connection = try await phone.enter(paired)
-        _ = try await phone.call(paired, link.revealed, on: connection)
+        let client = try await phone.call(paired, link.revealed, on: connection)
         #expect(await eventually { store.devices.first?.line(now: Date()) == "Connected" })
         store.askToRemove(try #require(store.devices.first))
         store.confirmRemove()
         #expect(await eventually { !store.hasDevices })
+        await client.disconnect()
         // Without a device the open page shows the next code by itself.
         #expect(await eventually { if case .waiting = store.pairing { true } else { false } })
         store.leave()

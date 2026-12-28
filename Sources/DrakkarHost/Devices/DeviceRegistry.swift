@@ -69,6 +69,10 @@ final class DeviceRegistry {
 
     var hasPairs: Bool { !book.pairs.isEmpty }
 
+    func name(of device: HostEngine.DeviceID) -> PlainLine? {
+        book.pairs.first { $0.device == device }?.name
+    }
+
     func isPaired(_ device: HostEngine.DeviceID) -> Bool {
         book.pairs.contains { $0.device == device }
     }

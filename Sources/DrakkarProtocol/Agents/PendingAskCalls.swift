@@ -39,6 +39,19 @@ package struct PendingAskOutcome: RawRepresentable, Codable, Hashable, Sendable 
     package static let agentGone = PendingAskOutcome(rawValue: "agentGone")
 }
 
+/// How an ask ended, as far as its host knows.
+package struct PendingAskEnd: Codable, Hashable, Sendable {
+    /// The name of the device or Mac it was answered on; without `answer`, of the Mac in whose terminal the agent went
+    /// past it, answered or not.
+    package var place: String?
+    package var answer: PendingAskAnswer.Kind?
+
+    package init(place: String? = nil, answer: PendingAskAnswer.Kind? = nil) {
+        self.place = place
+        self.answer = answer
+    }
+}
+
 extension HostError.RefusalReason {
     /// The client approves an ask it has only a part of: it takes the whole with `agent.pendingAsk` first.
     package static let askNotReadWhole = HostError.RefusalReason(rawValue: "askNotReadWhole")

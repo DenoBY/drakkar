@@ -217,6 +217,39 @@ struct HostClientTests {
         #expect(seqs == Array(1...UInt64(count)))
     }
 
+    @Test func followerOfAClosedTopicEndsAndAsksOnce() async throws {
+        let host = TestHost()
+        let client = try await connected(to: host)
+        await host.setSubscribeError(.unauthorized)
+        var deliveries = client.follow([.flows], afterLag: .whereItStopped, retryDelay: .milliseconds(1))
+            .makeAsyncIterator()
+        #expect(await deliveries.next() == nil)
+        #expect(await host.methods.filter { $0 == RPCMethod.eventsSubscribe.name }.count == 1)
+    }
+
+    @Test func followerStartsWhereAnEarlierOneStopped() async throws {
+        let host = TestHost()
+        let client = try await connected(to: host)
+        for _ in 1...3 { try await host.publish(.agents) }
+        let taken = EventPosition(hostId: host.hostId, runId: await host.runId, seq: 2)
+        var deliveries = client.follow([.agents], after: taken, afterLag: .whereItStopped).makeAsyncIterator()
+        guard case .event(let next)? = await deliveries.next() else {
+            Issue.record("expected the event after the place, not a snapshot")
+            return
+        }
+        #expect(next.seq == 3)
+        await host.restart()
+        let another = HostClient(identity: Self.identity)
+        let (clientEnd, hostEnd) = InMemoryTransport.pair()
+        await host.accept(hostEnd)
+        try await another.connect(over: clientEnd)
+        var afresh = another.follow([.agents], after: taken, afterLag: .whereItStopped).makeAsyncIterator()
+        guard case .snapshot? = await afresh.next() else {
+            Issue.record("expected the snapshot of the host's new run")
+            return
+        }
+    }
+
     @Test func readInFlightIsRepeatedAfterReconnect() async throws {
         let host = TestHost()
         let client = try await connected(to: host)

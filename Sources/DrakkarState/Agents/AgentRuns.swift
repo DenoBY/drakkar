@@ -156,6 +156,7 @@ extension AgentRuns {
         case .turn: break
         case .caution(let agentID, let caution): runningAgent(agentID)?.pane.launch.caution = caution
         case .flowRefusals(let agentID, let refusals): noteFlowRefusals(refusals, ofAgent: agentID)
+        case .gone: break
         }
     }
 
@@ -379,7 +380,7 @@ extension AgentRuns {
                 return tab.orderedPanes.map { AgentPlacement(agentID: $0.agentID, workspace: workspace) }
             }
         }
-        let outside = panesOutsideTabs.map { AgentPlacement(agentID: $0.agentID, workspace: nil) }
+        let outside = panesOutsideTabs.map(agentPlacement(of:))
         agentPlacements.update(inProjects + outside)
         serverAgents.placeServerAgents()
     }
@@ -409,7 +410,8 @@ extension AgentRuns {
     func agentPlacement(of pane: PaneModel) -> AgentPlacement {
         AgentPlacement(
             agentID: pane.agentID,
-            workspace: delegate?.owner(of: pane).map { project, tab in project.agentWorkspace(of: tab) }
+            workspace: delegate?.owner(of: pane).map { project, tab in project.agentWorkspace(of: tab) },
+            inboxItem: inboxPanes.item(of: pane)
         )
     }
 }
@@ -456,7 +458,8 @@ extension AgentNotice {
         switch self {
         case .event(let event): event.paneID
         case .usage(let agentID, _, _): agentID
-        case .turn(let agentID, _, _), .caution(let agentID, _), .flowRefusals(let agentID, _): agentID
+        case .turn(let agentID, _, _), .caution(let agentID, _), .flowRefusals(let agentID, _), .gone(let agentID):
+            agentID
         }
     }
 }

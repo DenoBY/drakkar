@@ -63,7 +63,7 @@ enum ThisMacEngine {
                     own: OwnDevices(
                         keys: MacDeviceKeys(keychain: environment.devicesKeychain),
                         machine: MacFingerprint.current,
-                        machineName: { Host.current().localizedName ?? "Mac" }
+                        machineName: { MacName.current }
                     ),
                     proxy: {
                         await MacAgentProxy.proxy(

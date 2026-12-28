@@ -128,8 +128,11 @@ final class EngineTurns {
         waits.probing.contains(agentID)
     }
 
+    func knows(pane agentID: String) -> Bool { kept[agentID] != nil || agents.records[agentID]?.agentID != nil }
+
     func forget(_ agentID: String) {
         kept.forget(agentID)
+        agents.forget(pane: agentID)
         scratchFolders.removeValue(forKey: agentID)
         waits.paneSources.removeValue(forKey: agentID)?.cancel()
     }

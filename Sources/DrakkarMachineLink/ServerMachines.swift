@@ -22,7 +22,7 @@ package struct ServerKit {
     /// This build: the one the servers' hosts run.
     package var build: String
     /// The name of this Mac on the servers' hosts.
-    package var macName = "This Mac"
+    package var macName: String
     /// Makes the ssh of a server, its questions going to the handler.
     package var makeSession: ServerSessionMaker
     /// Makes the first look at a server and the install of this build's host, over its ssh.
@@ -68,6 +68,7 @@ package struct ServerKit {
 
     package init(
         build: String,
+        macName: String,
         makeSession: @escaping ServerSessionMaker,
         makeInstaller: @escaping (any RemoteShell) -> any HostInstalling & ServerChecking,
         systemEvents: any SystemEventSource,
@@ -87,6 +88,7 @@ package struct ServerKit {
         timeZone: @escaping () -> TimeZone = { .autoupdatingCurrent }
     ) {
         self.build = build
+        self.macName = macName
         self.makeSession = makeSession
         self.makeInstaller = makeInstaller
         self.systemEvents = systemEvents

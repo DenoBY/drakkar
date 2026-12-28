@@ -45,10 +45,13 @@ package struct AgentPlacement: Codable, Hashable, Sendable {
     package var agentID: String
     /// The workspace, `nil` for a pane outside every project, such as Scratch's.
     package var workspace: AgentWorkspace?
+    /// The Inbox item whose session goes on in the pane; a pane with neither is Scratch's.
+    package var inboxItem: UUID?
 
-    package init(agentID: String, workspace: AgentWorkspace?) {
+    package init(agentID: String, workspace: AgentWorkspace?, inboxItem: UUID? = nil) {
         self.agentID = agentID
         self.workspace = workspace
+        self.inboxItem = inboxItem
     }
 }
 

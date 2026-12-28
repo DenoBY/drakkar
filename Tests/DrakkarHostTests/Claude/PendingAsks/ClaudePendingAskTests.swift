@@ -264,7 +264,7 @@ struct ClaudePendingAskTests {
         #expect(ask.subagentID == "a1" && ask.receivedAt == Self.came && ask.agent == .claude && !ask.isCut)
         #expect(ask.isHiddenInTerminal)
         #expect(await pending("Bash", bash)?.isHiddenInTerminal == false)
-        #expect(ask.offers == [.allow, .deny])
+        #expect(ask.offers == [.allow, .deny, .denySaying])
         #expect(
             ask.content
                 == .permission(
@@ -447,6 +447,13 @@ struct ClaudePendingAskTests {
         #expect(try await decision(.deny, of: "sub-1") == ["behavior": "deny", "message": .string(words)])
     }
 
+    @Test(arguments: [nil, "sub-1"])
+    func aDenialThatSaysWhatToDoLetsTheAgentGoOn(subagent: String?) async throws {
+        #expect(
+            try await decision(.denySaying("Use make"), of: subagent) == ["behavior": "deny", "message": "Use make"]
+        )
+    }
+
     @Test func aSuggestionGoesBackAsItCame() async throws {
         let rule: JSONValue = [
             "type": "addRules", "behavior": "allow", "destination": "localSettings",
@@ -472,7 +479,7 @@ struct ClaudePendingAskTests {
                 PendingAsk.Suggestion(id: "4", title: "Allow access to /a, /b in this session"),
             ]
         )
-        #expect(ask.offers == [.allow, .allowSuggested, .deny])
+        #expect(ask.offers == [.allow, .allowSuggested, .deny, .denySaying])
         #expect(!ask.takes(.allowSuggested(id: "0")))
         #expect(
             try await decision(.allowSuggested(id: "3"), suggestions: suggestions)
@@ -516,20 +523,23 @@ struct ClaudePendingAskTests {
         )
     }
 
-    @Test func aPlanStartsInAModeThatStillAsks() async throws {
+    @Test func aPlanStartsInTheModesClaudeCodesWindowOffers() async throws {
         let input: [String: JSONValue] = ["plan": "1. Do it", "planFilePath": "/p/plan.md"]
         #expect(await pending("ExitPlanMode", input)?.content == .plan(PendingAsk.Text("1. Do it")))
         #expect(await pending("ExitPlanMode", input)?.offers == [.startPlan, .changePlan])
         for (mode, told) in [
-            (nil, "default"), ("manual", "default"), ("acceptEdits", "acceptEdits"), ("bypassPermissions", "default"),
-        ] as [(String?, String)] {
-            let update: JSONValue = ["type": "setMode", "mode": .string(told), "destination": "session"]
+            (nil, ["default"]), ("manual", ["default"]), ("acceptEdits", ["acceptEdits"]),
+            ("auto", ["acceptEdits", "auto"]), ("bypassPermissions", ["default"]), ("dontAsk", ["default"]),
+        ] as [(String?, [String])] {
+            let updates = told.map { mode -> JSONValue in
+                ["type": "setMode", "mode": .string(mode), "destination": "session"]
+            }
             #expect(
                 try await decision(
                     .startPlan(mode: mode.map(AgentPermissionMode.Name.init(rawValue:))),
                     to: "ExitPlanMode",
                     input
-                ) == ["behavior": "allow", "updatedInput": .object(input), "updatedPermissions": [update]]
+                ) == ["behavior": "allow", "updatedInput": .object(input), "updatedPermissions": .array(updates)]
             )
         }
         #expect(

@@ -221,15 +221,42 @@ struct InboxService: CallService {
     let parts: AutomationRunnerParts
     /// What this host moved to the trash, which only a restore may bring back.
     let trashed: TrashedFiles
+    let engine: EngineReach<any InboxSessionsEngine>
 
     var group: String { "inbox" }
 
-    // swiftlint:disable cyclomatic_complexity
     func answer(_ call: HostCall) async throws -> CallReply {
         let request = try call.params(InboxCall.self)
         guard request.method == call.method else {
             throw RPCErrorObject(code: RPCErrorObject.invalidParams, message: "params of another method")
         }
+        switch request {
+        case .archive(let id, let isArchived):
+            if isArchived { try await (try engine()).leaveInboxSession(of: id) }
+            try await change(id) { item in
+                item.archivedAt = isArchived ? item.archivedAt ?? Date() : nil
+            }
+            return .value(Empty())
+        case .markSeen(let id):
+            try await change(id) { $0.isSeen = true }
+            return .value(Empty())
+        default:
+            return try await stored(request)
+        }
+    }
+
+    private func change(_ id: UUID, _ change: @Sendable (inout InboxItem) -> Void) async throws(HostError) {
+        let written: InboxItem?
+        do throws(AutomationStoreError) {
+            written = try await InboxFolder(places: parts.places).update(id, change)
+        } catch {
+            throw .automation(error)
+        }
+        guard written != nil else { throw .notFound }
+    }
+
+    // swiftlint:disable cyclomatic_complexity
+    private func stored(_ request: InboxCall) async throws -> CallReply {
         let inbox = InboxFolder(places: parts.places)
         do throws(AutomationStoreError) {
             switch request {
@@ -266,6 +293,8 @@ struct InboxService: CallService {
                     trashed.keep(file, as: key)
                     throw error
                 }
+            case .archive, .markSeen:
+                break
             }
         } catch {
             throw HostError.automation(error)

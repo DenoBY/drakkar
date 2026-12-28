@@ -18,6 +18,7 @@ final class EnginePendingAsks {
         /// The connections of those who may answer it and took it whole.
         var readers: Set<String> = []
         var answering: Task<Bool, Never>?
+        var isPastInTerminal = false
     }
 
     private var kept: [PendingAsk.ID: Kept] = [:]
@@ -56,8 +57,16 @@ final class EnginePendingAsks {
     private func take(_ news: PendingAskNews, on engine: isolated some PendingAsksEngine) {
         switch news {
         case .appeared(let ask, let delivery): add(ask, delivery, on: engine)
-        case .closed(let id): close(id, as: .alreadyAnswered, on: engine)
+        case .closed(let id) where kept[id]?.answering != nil:
+            // The agent may go on by the very answer under way: whose it was is told once its delivery ends.
+            remember(id, as: .alreadyAnswered)
+            kept[id]?.isPastInTerminal = true
+        case .closed(let id): close(id, as: .alreadyAnswered, end: Self.endInTerminal(on: engine), on: engine)
         }
+    }
+
+    private static func endInTerminal(on engine: isolated some PendingAsksEngine) -> PendingAskEnd? {
+        engine.nameOfThisMac.map { PendingAskEnd(place: $0) }
     }
 
     private func add(_ ask: PendingAsk, _ delivery: PendingAskDelivery, on engine: isolated some PendingAsksEngine) {
@@ -69,15 +78,23 @@ final class EnginePendingAsks {
         engine.publish(.askAppeared(listed), key: ask.id.uuidString)
     }
 
-    func close(_ id: PendingAsk.ID, as outcome: PendingAskOutcome, on engine: isolated some PendingAsksEngine) {
-        if over[id] == nil {
-            over[id] = outcome
-            overInOrder.append(id)
-            if overInOrder.count > Self.overLimit { over[overInOrder.removeFirst()] = nil }
-        }
+    func close(
+        _ id: PendingAsk.ID,
+        as outcome: PendingAskOutcome,
+        end: PendingAskEnd? = nil,
+        on engine: isolated some PendingAsksEngine
+    ) {
+        remember(id, as: outcome)
         guard let ask = kept.removeValue(forKey: id) else { return }
         if ask.answering == nil { ask.delivery.release() }
-        engine.publish(.askClosed, key: id.uuidString)
+        engine.publish(.askClosed(end), key: id.uuidString)
+    }
+
+    private func remember(_ id: PendingAsk.ID, as outcome: PendingAskOutcome) {
+        guard over[id] == nil else { return }
+        over[id] = outcome
+        overInOrder.append(id)
+        if overInOrder.count > Self.overLimit { over[overInOrder.removeFirst()] = nil }
     }
 
     func respondersChanged(on engine: isolated some PendingAsksEngine) {
@@ -137,25 +154,43 @@ final class EnginePendingAsks {
         guard peer.mayAnswerAsks else { throw .unauthorized }
         let (id, answer) = (params.id, params.answer)
         guard let ask = kept[id] else { return over[id] ?? .agentGone }
-        if let first = ask.answering { return await first.value ? .alreadyAnswered : .agentGone }
+        if let first = ask.answering { return await first.value ? .alreadyAnswered : over[id] ?? .agentGone }
         guard ask.ask.takes(answer) else { throw .refused(.answerNotTaken) }
         if answer.kind.approves, ask.wasCut, !ask.readers.contains(origin) { throw .refused(.askNotReadWhole) }
         let deliver = ask.delivery.answer
+        let answeredAt = engine.turnNow()
         let delivery = Task { await deliver(answer) }
         kept[id]?.answering = delivery
         let isTaken = await delivery.value
         // Closed meanwhile, such as answered in the terminal: that is why the agent took nothing.
         let outcome = isTaken ? .accepted : over[id] ?? .agentGone
-        close(id, as: isTaken ? .alreadyAnswered : .agentGone, on: engine)
-        if isTaken { tellAnswered(ask.ask, on: engine) }
+        let end =
+            if isTaken {
+                PendingAskEnd(place: engine.name(of: peer, at: origin), answer: answer.kind)
+            } else {
+                kept[id]?.isPastInTerminal == true ? Self.endInTerminal(on: engine) : nil
+            }
+        close(id, as: isTaken ? .alreadyAnswered : .agentGone, end: end, on: engine)
+        if isTaken { tellAnswered(ask, with: answer.kind, at: answeredAt, on: engine) }
         return outcome
     }
 
-    private func tellAnswered(_ ask: PendingAsk, on engine: isolated some PendingAsksEngine) {
-        guard let subagent = ask.subagentID,
-            !kept.values.contains(where: { $0.ask.seat == ask.seat && $0.ask.subagentID == subagent })
-        else { return }
-        engine.answered(subagent: subagent, of: ask.seat.pane)
+    private func tellAnswered(
+        _ answered: Kept,
+        with answer: PendingAskAnswer.Kind,
+        at date: Date,
+        on engine: isolated some PendingAsksEngine
+    ) {
+        let ask = answered.ask
+        guard !kept.values.contains(where: { $0.ask.seat == ask.seat && $0.ask.subagentID == ask.subagentID }) else {
+            return
+        }
+        if let subagent = ask.subagentID {
+            engine.answered(subagent: subagent, of: ask.seat.pane)
+        } else if answered.delivery.goesOnInSilence, answer != .deny {
+            // A bare denial ends the turn, and what the agent does then its own word tells.
+            engine.answered(agent: ask.seat.pane, at: date)
+        }
     }
 
     // MARK: - Hooks
@@ -176,7 +211,7 @@ final class EnginePendingAsks {
             // swiftlint:disable:next unowned_task - a hop into the actor
             Task { await engine?.isolated { $0.pendingAsks.close(id, as: .agentGone, on: $0) } }
         }
-        let delivery = PendingAskDelivery { answer in
+        let delivery = PendingAskDelivery(goesOnInSilence: true) { answer in
             await held.give { settle in
                 var output = HookAnswer.json(hook.output(answer))
                 output.settle = settle

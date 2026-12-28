@@ -74,6 +74,7 @@ struct ServerMachinesTests {
         )
         var kit = ServerKit(
             build: build,
+            macName: "Mac",
             makeSession: { _, _, prompts in
                 let session = FakeSession(
                     prompts: prompts,

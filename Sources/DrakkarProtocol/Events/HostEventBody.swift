@@ -39,8 +39,9 @@ package enum HostEventBody: Hashable, Sendable {
     case settingsSave(AgentSettingsSave)
     /// `pendingAsks`, key the ask's id.
     case askAppeared(PendingAsk)
-    /// `pendingAsks`, key the ask's id: it was answered, or takes no answer any more.
-    case askClosed
+    /// `pendingAsks`, key the ask's id: it was answered, or takes no answer any more; `nil` when the host does
+    /// not know where.
+    case askClosed(PendingAskEnd?)
     /// `workspaces`, key the workspace's path: a workspace of a project came, changed or went.
     case workspaceListed(WorkspaceListEvent.Kind, WorkspaceListEvent)
     /// `workspaces`, key the workspace's path: a Delete the host runs is about to remove the folders, or ended.
@@ -158,6 +159,7 @@ package enum HostEventBody: Hashable, Sendable {
         case .setupRunning(let running): running
         case .settingsSave(let save): save
         case .askAppeared(let ask): ask
+        case .askClosed(let end): end
         case .workspaceListed(_, let event): event
         case .delete(let news): news
         case .trashPurged(let purge): purge
@@ -168,7 +170,7 @@ package enum HostEventBody: Hashable, Sendable {
         case .connectionDeleteEnded(let end): end
         case .devices(let state): state
         case .servers(let servers): servers
-        case .flowsSynced, .agentForgotten, .setupSettled, .setupEnded, .askClosed, .changed, .unknown: nil
+        case .flowsSynced, .agentForgotten, .setupSettled, .setupEnded, .changed, .unknown: nil
         }
     }
 
@@ -235,7 +237,7 @@ package enum HostEventBody: Hashable, Sendable {
     private static func pendingAsk(kind: String, payload: JSONValue) -> Self? {
         switch kind {
         case Kinds.appeared: (try? payload.decode(PendingAsk.self)).map(Self.askAppeared)
-        case Kinds.closed: .askClosed
+        case Kinds.closed: .askClosed(try? payload.decode(PendingAskEnd.self))
         default: nil
         }
     }

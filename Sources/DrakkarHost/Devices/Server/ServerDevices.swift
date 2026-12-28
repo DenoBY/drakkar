@@ -31,6 +31,10 @@ final class ServerDevices {
         self.log = log
     }
 
+    func name(of device: HostEngine.DeviceID) -> PlainLine? {
+        macs.lazy.flatMap { mac in mac.devices.filter { self.id(of: $0, of: mac) == device } }.first?.name
+    }
+
     func isPaired(_ device: HostEngine.DeviceID) -> Bool {
         macs.contains { mac in mac.devices.contains { id(of: $0, of: mac) == device } }
     }

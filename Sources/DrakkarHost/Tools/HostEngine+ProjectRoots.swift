@@ -24,7 +24,11 @@ extension HostEngine {
             inRepositoryFolder: folder.inRepositoryFolder,
             isRepository: true
         )
-        await lists.laidOut(root, as: layout)
+        if await lists.laidOut(root, as: layout) {
+            let method = WorkspaceCall.layout(project: root, root: nil, inRepositoryFolder: "", isRepository: true)
+                .method
+            publish(.changed(.workspaces, kind: method, origin: nil), key: root.path(percentEncoded: false))
+        }
         return layout
     }
 }
