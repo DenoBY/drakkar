@@ -84,6 +84,7 @@ struct InboxSessionEndTests {
     func closesAndResumes() async throws {
         let mac = try await Mac()
         let pane = try await mac.goOn()
+        #expect(mac.app.agentRuns.agentPlacement(of: pane).inboxItem == mac.item.id)
         #expect(pane.command?.command?.contains("--resume \(mac.session)") == true)
         await mac.turn(of: pane)
         mac.panes.showCard(ofItem: mac.item.id)

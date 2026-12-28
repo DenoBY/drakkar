@@ -1,13 +1,19 @@
 import DrakkarProtocol
 import Synchronization
 
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
+
 /// The workspace of each agent pane of the host's machine, as its clients placed it: from the agent's start, the
 /// open of its terminal or `agent.place`, until `agent.forget`.
 ///
 /// It is the host's answer to which workspace an agent works in: a hook's `cwd` is only where the agent stands, and
 /// the agent may leave its folder.
 final class AgentPlaces: Sendable {
-    private let placements = Mutex<[String: AgentWorkspace?]>([:])
+    private let placements = Mutex<[String: AgentPlacement]>([:])
 
     /// How many panes it keeps: a client that dies without forgetting its panes would otherwise grow it for ever.
     static let limit = 1024
@@ -20,7 +26,7 @@ final class AgentPlaces: Sendable {
             {
                 placements[any] = nil
             }
-            placements[placement.agentID] = .some(placement.workspace)
+            placements[placement.agentID] = placement
         }
     }
 
@@ -36,11 +42,20 @@ final class AgentPlaces: Sendable {
 
     /// The workspace of each pane placed in one, by pane.
     func all() -> [String: AgentWorkspace] {
-        placements.withLock { $0.compactMapValues(\.self) }
+        placements.withLock { $0.compactMapValues(\.workspace) }
     }
 
     /// The workspace of the pane `agentID`, `nil` for one placed in none or not placed.
     func workspace(of agentID: String) -> AgentWorkspace? {
-        placements.withLock { $0[agentID] ?? nil }
+        placements.withLock { $0[agentID]?.workspace }
+    }
+
+    func inboxItem(of agentID: String) -> UUID? {
+        placements.withLock { $0[agentID]?.inboxItem }
+    }
+
+    /// Several when two clients go on with it, or one left without a word.
+    func agents(ofInboxItem id: UUID) -> [String] {
+        placements.withLock { $0.values.filter { $0.inboxItem == id }.map(\.agentID) }
     }
 }

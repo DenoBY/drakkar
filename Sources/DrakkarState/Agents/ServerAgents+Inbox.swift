@@ -23,7 +23,7 @@ extension ServerAgents {
         let attempt = UUID()
         pane.launch.attempt = attempt
         followServerAgents(of: host, client: client)
-        let server = InboxServerPane(pane: pane, host: host, client: client)
+        let server = InboxServerPane(pane: pane, item: item, host: host, client: client)
         Task { [weak self] in
             await self?.startInboxServerAgent(on: server, item: item, session: session, attempt: attempt)
         }
@@ -39,7 +39,7 @@ extension ServerAgents {
             return
         }
         let size = TerminalSize(grid: pane.terminalGrid)
-        let placement = AgentPlacement(agentID: pane.agentID, workspace: nil)
+        let placement = AgentPlacement(agentID: pane.agentID, workspace: nil, inboxItem: item)
         serverPlacements(of: host, client: client).started(placement)
         let params = AgentRunParams(
             agent: pane.kind,

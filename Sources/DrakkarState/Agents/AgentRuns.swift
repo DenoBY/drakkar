@@ -380,7 +380,7 @@ extension AgentRuns {
                 return tab.orderedPanes.map { AgentPlacement(agentID: $0.agentID, workspace: workspace) }
             }
         }
-        let outside = panesOutsideTabs.map { AgentPlacement(agentID: $0.agentID, workspace: nil) }
+        let outside = panesOutsideTabs.map(agentPlacement(of:))
         agentPlacements.update(inProjects + outside)
         serverAgents.placeServerAgents()
     }
@@ -410,7 +410,8 @@ extension AgentRuns {
     func agentPlacement(of pane: PaneModel) -> AgentPlacement {
         AgentPlacement(
             agentID: pane.agentID,
-            workspace: delegate?.owner(of: pane).map { project, tab in project.agentWorkspace(of: tab) }
+            workspace: delegate?.owner(of: pane).map { project, tab in project.agentWorkspace(of: tab) },
+            inboxItem: inboxPanes.item(of: pane)
         )
     }
 }

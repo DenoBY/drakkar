@@ -84,6 +84,7 @@ extension EngineTurns {
     var snapshot: JSONValue {
         let records = agents.snapshot.map { record in
             var placed = record
+            placed.inboxItem = record.agentID.flatMap(places.inboxItem(of:))
             placed.workspace = record.agentID.flatMap(places.workspace(of:))
             // The turn the engine follows knows what the last event does not: a wake that lapsed, a deadline.
             if let turn = record.agentID.flatMap({ kept[$0]?.turn }), turn.sessionID == record.sessionID {
