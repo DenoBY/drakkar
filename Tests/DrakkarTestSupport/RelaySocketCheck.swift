@@ -302,16 +302,16 @@ package struct RelaySocketCheck: Sendable {
         request.proxy = AgentProxy(address: "http://127.0.0.1:\(proxy.port)")
         request.pulse = RelayPulse.Timing(
             interval: byCheck ? .seconds(3600) : .milliseconds(1500),
-            patience: .seconds(1)
+            patience: byCheck ? .seconds(1800) : .seconds(1)
         )
         let socket = try await open(request)
         var events = socket.incoming.makeAsyncIterator()
         #expect(await events.next() == .message(.bytes([1])))
-        if byCheck { await socket.checkNow() }
+        if byCheck { await socket.checkNow(within: .seconds(1)) }
         #expect(await eventually { pings.withLock(\.self) >= (byCheck ? 1 : 2) })
         try await socket.send(.text("still here"))
         proxy.cut()
-        if byCheck { await socket.checkNow() }
+        if byCheck { await socket.checkNow(within: .seconds(1)) }
         #expect(await events.next() == nil)
         await #expect(throws: TransportClosed.self) { try await socket.send(.text("late")) }
     }

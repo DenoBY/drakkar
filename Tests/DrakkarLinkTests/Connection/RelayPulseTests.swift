@@ -39,14 +39,14 @@ struct RelayPulseTests {
         await pulse.beating.withLock(\.self)?.value
     }
 
-    @Test func checkDoesNotWaitForTheTurn() async throws {
-        let line = Line(RelayPulse.Timing(interval: .seconds(3600), patience: .milliseconds(10)))
+    @Test func checkWaitsNeitherForTheTurnNorForTheUsualPatience() async throws {
+        let line = Line(RelayPulse.Timing(interval: .seconds(3600), patience: .seconds(1800)))
         let pulse = try #require(line.kept)
         pulse.start()
-        await pulse.beatNow().value
+        await pulse.beatNow(within: .milliseconds(10)).value
         #expect(line.pingCount == 1 && !line.gaveUp)
         line.answers.withLock { $0 = false }
-        await pulse.beatNow().value
+        await pulse.beatNow(within: .milliseconds(10)).value
         #expect(line.pingCount == 2 && line.gaveUp)
     }
 

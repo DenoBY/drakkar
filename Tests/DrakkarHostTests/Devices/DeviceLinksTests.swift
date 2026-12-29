@@ -170,6 +170,45 @@ struct DeviceLinksTests {
         #expect(socket.isOpen && stand.network.dials.count == 1)
     }
 
+    @Test func connectionThatDiesOfACheckIsOpenedAgainWithoutAPause() async throws {
+        let device = try DeviceStand()
+        let stand = Stand([device.pair], on: FakeRelayNetwork(device))
+        #expect(await stand.isEntered())
+        let socket = try #require(stand.network.sockets(of: device).first)
+        stand.network.change()
+        #expect(await eventually { socket.patienceOfChecks == [.seconds(3)] })
+        stand.clock.advance(by: .seconds(3))
+        try #require(stand.network.relay(of: device)).drop(socket, code: nil)
+        #expect(await stand.isEntered(2))
+        #expect(stand.pauses.durations.isEmpty)
+    }
+
+    enum LaterEnd: CaseIterable, Sendable {
+        case longAfterTheCheck, refusal, secondAfterOneCheck
+    }
+
+    @Test(arguments: LaterEnd.allCases)
+    func otherEndsWaitTheirTurnAfterACheck(end: LaterEnd) async throws {
+        let device = try DeviceStand()
+        let stand = Stand([device.pair], on: FakeRelayNetwork(device))
+        #expect(await stand.isEntered())
+        let relay = try #require(stand.network.relay(of: device))
+        let socket = try #require(stand.network.sockets(of: device).first)
+        stand.network.change()
+        #expect(await eventually { socket.checkCount == 1 })
+        switch end {
+        case .longAfterTheCheck:
+            stand.clock.advance(by: .seconds(6))
+            relay.drop(socket, code: nil)
+        case .refusal: relay.drop(socket, code: 4503)
+        case .secondAfterOneCheck:
+            relay.drop(socket, code: nil)
+            #expect(await stand.isEntered(2))
+            relay.drop(try #require(stand.network.sockets(of: device).last), code: nil)
+        }
+        #expect(await eventually { stand.pauses.durations.count == 1 })
+    }
+
     enum Moment: CaseIterable, Sendable {
         case dial, lateDial, pause, handshake, channel
     }
