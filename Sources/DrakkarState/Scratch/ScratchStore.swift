@@ -246,6 +246,8 @@ package final class ScratchStore {
         if changed { app?.scheduleSave() }
     }
 
+    var sessionsOfThisMac: [ScratchSessionRecord] { sessions.filter { $0.machine == nil } }
+
     func record(ofSession id: String) -> ScratchSessionRecord? {
         sessions.first { $0.id == id }
     }

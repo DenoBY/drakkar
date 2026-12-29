@@ -74,6 +74,7 @@ package final class AppStore {
     @ObservationIgnored var tasks: [Task<Void, Never>] = []
     /// This Mac's host keeping the Mac awake while its own agents and automation runs work.
     @ObservationIgnored package let thisMacAwake: ThisMacAwake
+    @ObservationIgnored private var projectsTelling: ProjectsTelling?
     package let screenAwake: ScreenAwake
     /// Deleted workspaces waiting in this Mac's trash, and those whose teardown failed.
     package let workspaceTrash: WorkspaceTrash
@@ -290,6 +291,15 @@ package final class AppStore {
         let ranBeforeThereWasAChoice = !knownProjects.all.isEmpty
         if ranBeforeThereWasAChoice { await agentPrograms.keepDefaultMainAgent() }
         tasks.append(Task { [weak self] in await self?.agentPrograms.refresh(.start) })
+        let telling = ProjectsTelling(
+            client: machines.thisMac.client,
+            knownProjects: knownProjects,
+            appWindows: appWindows,
+            agentPrograms: agentPrograms,
+            scratch: scratch
+        )
+        projectsTelling = telling
+        tasks.append(telling.start())
         serverPlaces.syncAllPlaces()
         serverPlaces.replicas.start()
         if appWindows.windows.isEmpty, let launchDirectory, launchDirectory.path(percentEncoded: false) != "/" {
