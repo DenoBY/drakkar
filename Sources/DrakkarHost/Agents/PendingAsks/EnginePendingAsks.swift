@@ -25,6 +25,7 @@ final class EnginePendingAsks {
     /// What became of the last asks, for an answer that comes late.
     private var over: [PendingAsk.ID: PendingAskOutcome] = [:]
     private var overInOrder: [PendingAsk.ID] = []
+    private var lastAnswers: [String: ContinuousClock.Instant] = [:]
     private var isAnswerable = false
     private let sources: PendingAskSources
 
@@ -179,7 +180,10 @@ final class EnginePendingAsks {
                 kept[id]?.isPastInTerminal == true ? Self.endInTerminal(on: engine) : nil
             }
         close(id, as: isTaken ? .alreadyAnswered : .agentGone, end: end, on: engine)
-        if isTaken { tellAnswered(ask, with: answer.kind, at: answeredAt, on: engine) }
+        if isTaken {
+            lastAnswers[ask.ask.seat.pane] = .now
+            tellAnswered(ask, with: answer.kind, at: answeredAt, on: engine)
+        }
         return outcome
     }
 
@@ -199,6 +203,13 @@ final class EnginePendingAsks {
             // A bare denial ends the turn, and what the agent does then its own word tells.
             engine.answered(agent: ask.seat.pane, at: date)
         }
+    }
+
+    func hasAsk(of agentID: String) -> Bool { kept.values.contains { $0.ask.seat.pane == agentID } }
+
+    func wasJustAnswered(_ agentID: String, within limit: Duration) -> Bool {
+        lastAnswers = lastAnswers.filter { .now - $0.value < limit }
+        return lastAnswers[agentID] != nil
     }
 
     // MARK: - Hooks

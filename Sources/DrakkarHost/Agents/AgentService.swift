@@ -155,9 +155,6 @@ struct AgentService: CallService {
         case RPCMethod.agentModels.name:
             let agent = try call.params(AgentModelsParams.self).agent
             return .value(AgentModelsAnswer(await (try engine()).adapters[agent]?.modelsToldByProgram()))
-        case RPCMethod.agentHand.name:
-            let params = try call.params(AgentHandParams.self)
-            return .value(AgentHandAnswer(isTaken: await (try engine()).hand(params.text, to: params.agentID)))
         case RPCMethod.agentView.name:
             (try engine()).queueView(try call.params(AgentViewParams.self), from: call.origin)
             return .value(Empty())
@@ -167,6 +164,22 @@ struct AgentService: CallService {
         case RPCMethod.agentSetupStop.name:
             await (try engine()).stopSetup(at: try call.params(AgentSetupStopParams.self).workspace)
             return .value(Empty())
+        default:
+            return try await answerAction(call)
+        }
+    }
+
+    private func answerAction(_ call: HostCall) async throws -> CallReply {
+        switch call.method {
+        case RPCMethod.agentHand.name:
+            let params = try call.params(AgentHandParams.self)
+            return .value(AgentHandAnswer(isTaken: await (try engine()).hand(params.text, to: params.agentID)))
+        case RPCMethod.agentSay.name:
+            let params = try call.params(AgentSayParams.self)
+            return .value(AgentHandAnswer(isTaken: try await (try engine()).say(params.text, to: params.agentID)))
+        case RPCMethod.agentInterrupt.name:
+            let agentID = try call.params(AgentInterruptParams.self).agentID
+            return .value(AgentInterruptAnswer(wasWorking: try await (try engine()).interrupt(agentID)))
         default:
             return try await answerAboutAsk(call)
         }

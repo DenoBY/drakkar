@@ -1,0 +1,149 @@
+import DrakkarModel
+import DrakkarProtocol
+import DrakkarTestSupport
+import Foundation
+import Testing
+
+@testable import DrakkarHost
+
+#if DEBUG
+    @Suite(.hangGuard)
+    struct AgentActionsTests {
+        private static let pane = "5f0c2a8e-9a3c-4f5e-8b1d-2c7e6a4b9d10"
+        private static let escape = "\u{1B}"
+
+        private static func prompted(_ text: String) -> String { "\u{13}\u{1B}[200~\(text)\u{1B}[201~\r" }
+
+        private final class Seat: Sendable {
+            let terminals = PlayedAgentTerminals()
+            let source = FakeAskSource()
+            let inbox = FakeInbox()
+            let agent: AgentUnderTest
+            let host: InProcessHost
+            let window: HostClient
+            let away: HostClient
+
+            init(_ agent: AgentUnderTest) async throws {
+                self.agent = agent
+                host = InProcessHost(
+                    platform: RecordingPlatform(terminals: terminals),
+                    agent: agent.kind == .fake
+                        ? .fake.beside(FakeHostAdapter(inbox: inbox, asks: source)) : agent,
+                    liveSessions: { AsyncStream { _ in } }
+                )
+                window = try await host.client(as: .window)
+                away = try await host.client(as: .responder)
+                try await window.startAgent(agent.kind, in: pane)
+                await tell(.sessionStarted)
+                await host.engine.waitForQueued()
+            }
+
+            func tell(_ moment: AgentUnderTest.Moment) async {
+                _ = await host.engine.receiveHook(agent.request(moment, session: pane, pane: pane))
+            }
+
+            func say(_ text: String, to agentID: String = pane) async throws -> Bool {
+                try await away.call(.agentSay, AgentSayParams(agentID: agentID, text: text)).isTaken
+            }
+
+            func interrupt(_ agentID: String = pane) async throws -> Bool {
+                try await away.call(.agentInterrupt, AgentInterruptParams(agentID: agentID)).wasWorking
+            }
+
+            var typed: String { terminals.terminal.typed }
+
+            func ask(_ delivery: FakeAskDelivery = FakeAskDelivery()) async throws -> PendingAsk.ID {
+                let plan = PendingAsk(
+                    agent: .fake,
+                    seat: AgentSeat(pane: pane, session: pane),
+                    closingKeys: [.escape],
+                    receivedAt: Date(timeIntervalSince1970: 0),
+                    content: .plan(PendingAsk.Text("plan")),
+                    offers: [.startPlan]
+                )
+                source.tell(plan, to: delivery)
+                #expect(
+                    await eventually {
+                        try await self.window.snapshot(of: .pendingAsks, as: [PendingAsk].self).map(\.id) == [plan.id]
+                    }
+                )
+                return plan.id
+            }
+        }
+
+        @Test func claudeGetsAMessageAsAPasteAndReturnWhateverItsTurnDoes() async throws {
+            let seat = try await Seat(.claude)
+            #expect(try await seat.say("Fix\nit"))
+            #expect(seat.typed == Self.prompted("Fix\nit"))
+            await seat.tell(.prompt("Fix\nit"))
+            async let first = seat.say("one")
+            async let second = seat.say("two")
+            #expect(try await [first, second] == [true, true])
+            let two = seat.typed.dropFirst(Self.prompted("Fix\nit").count)
+            let either = [["one", "two"], ["two", "one"]].map { $0.map(Self.prompted).joined() }
+            #expect(either.contains(String(two)))
+            #expect(try await !seat.say(" \n"))
+        }
+
+        @Test func anAgentWithItsOwnQueueIsTypedNothing() async throws {
+            let seat = try await Seat(.fake)
+            #expect(try await seat.say("Fix it"))
+            #expect(seat.inbox.texts(of: Self.pane) == ["Fix it"])
+            #expect(seat.typed.isEmpty)
+        }
+
+        @Test func aMessageNeverAnswersWhatTheAgentAsks() async throws {
+            let seat = try await Seat(.claude)
+            await seat.tell(.prompt("Go"))
+            await seat.tell(.asksUser)
+            await #expect(throws: HostError.refused(.agentAsks)) { try await seat.say("1") }
+            #expect(seat.typed.isEmpty)
+
+            let own = try await Seat(.fake)
+            _ = try await own.ask()
+            await #expect(throws: HostError.refused(.agentAsks)) { try await own.say("1") }
+            #expect(own.inbox.texts(of: Self.pane).isEmpty)
+        }
+
+        @Test func aMessageAfterADenialWaitsUntilTheAgentRests() async throws {
+            let seat = try await Seat(.fake)
+            await seat.tell(.prompt("Go"))
+            await seat.tell(.asksUser)
+            let ask = try await seat.ask()
+            let answer = PendingAskAnswerParams(id: ask, answer: .startPlan(mode: nil))
+            #expect(try await seat.away.call(.agentAnswerAsk, answer) == .accepted)
+            async let isTaken = seat.say("Do that instead")
+            try await Task.sleep(for: .milliseconds(200))
+            #expect(seat.inbox.texts(of: Self.pane).isEmpty)
+            await seat.tell(.turnEnded("Ok"))
+            #expect(try await isTaken)
+            #expect(seat.inbox.texts(of: Self.pane) == ["Do that instead"])
+        }
+
+        @Test func anAgentThatIsNotThereIsNotFound() async throws {
+            let seat = try await Seat(.claude)
+            await #expect(throws: HostError.notFound) { try await seat.say("x", to: "gone") }
+            await #expect(throws: HostError.notFound) { try await seat.interrupt("gone") }
+            _ = try await seat.window.call(.agentTurn, AgentTurnParams(agentID: Self.pane, fact: .exited(code: 0)))
+            await #expect(throws: HostError.notFound) { try await seat.say("x") }
+            #expect(seat.typed.isEmpty)
+        }
+
+        @Test func aTurnIsStoppedByEscapeOnlyWhileItRuns() async throws {
+            let seat = try await Seat(.claude)
+            #expect(try await !seat.interrupt())
+            #expect(seat.typed.isEmpty)
+            await seat.tell(.prompt("Go"))
+            #expect(try await seat.interrupt())
+            #expect(seat.typed == Self.escape)
+        }
+
+        @Test func stoppingAnAgentThatAsksClosesItsQuestionAsItsTerminalDoes() async throws {
+            let seat = try await Seat(.fake)
+            let delivery = FakeAskDelivery()
+            _ = try await seat.ask(delivery)
+            #expect(try await seat.interrupt())
+            #expect(seat.typed == Self.escape && delivery.releases == 1)
+        }
+    }
+#endif

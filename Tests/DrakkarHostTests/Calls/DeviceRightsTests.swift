@@ -122,7 +122,8 @@ struct DeviceCallsTests {
             RPCMethod.agentPendingAsk.name: RPCMethod.agentPendingAsk.changesState,
             RPCMethod.agentAnswerAsk.name: RPCMethod.agentAnswerAsk.changesState,
             RPCMethod.agentReturnAsk.name: RPCMethod.agentReturnAsk.changesState,
-            RPCMethod.agentHand.name: RPCMethod.agentHand.changesState,
+            RPCMethod.agentSay.name: RPCMethod.agentSay.changesState,
+            RPCMethod.agentInterrupt.name: RPCMethod.agentInterrupt.changesState,
             RPCMethod.agentModels.name: RPCMethod.agentModels.changesState,
             // `StoreChanges` sends them so: the calls themselves do not say.
             "backlog.load": false, "backlog.change": true, "review.notes.load": false, "review.notes.change": true,
@@ -666,7 +667,7 @@ extension HostClient {
 }
 
 extension InProcessHost {
-    fileprivate func client(as peer: HostEngine.Peer) async throws -> HostClient {
+    func client(as peer: HostEngine.Peer) async throws -> HostClient {
         let client = HostClient(
             identity: HostClient.Identity(
                 build: identity.build,

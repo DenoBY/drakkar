@@ -11,6 +11,8 @@ protocol AgentServiceEngine: AreaEngine {
     func keepMacSettings(_ settings: MacAgentSettings)
     func settingsSaved(_ saved: AgentSettingsSaved, by origin: String)
     func hand(_ text: String, to agentID: String) async -> Bool
+    func say(_ text: String, to agentID: String) async throws(HostError) -> Bool
+    func interrupt(_ agentID: String) throws(HostError) -> Bool
     func stopSetup(at key: String)
     func countWorkNow() async
     nonisolated func queueView(_ view: AgentViewParams, from origin: String)

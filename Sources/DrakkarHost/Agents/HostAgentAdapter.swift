@@ -102,16 +102,26 @@ package protocol HostAgentAdapter: Sendable {
 /// Hands an agent a text; true once the agent has it, false when it never got it.
 package typealias AgentCourier = @Sendable (_ text: String) async -> Bool
 
+/// False when the agent has no terminal, or asks something there that the keys would answer.
+package typealias AgentTyping = @Sendable (_ bytes: [UInt8]) async -> Bool
+
 package struct AgentRecipient: Sendable {
     package var seat: AgentSeat
     /// Answers the hook of its end of turn that waits for a text (`/reports`); `nil` while none waits.
     package var endOfTurn: AgentCourier?
+    package var type: AgentTyping?
     /// Whether the user sends the text, as the notes of a review: the turn it starts is the user's, not a wake.
     package var isFromUser: Bool
 
-    package init(seat: AgentSeat, endOfTurn: AgentCourier? = nil, isFromUser: Bool = false) {
+    package init(
+        seat: AgentSeat,
+        endOfTurn: AgentCourier? = nil,
+        type: AgentTyping? = nil,
+        isFromUser: Bool = false
+    ) {
         self.seat = seat
         self.endOfTurn = endOfTurn
+        self.type = type
         self.isFromUser = isFromUser
     }
 }
