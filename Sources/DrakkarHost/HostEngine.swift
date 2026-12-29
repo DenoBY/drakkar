@@ -86,6 +86,7 @@ package actor HostEngine {
     var agentActions: EngineAgentActions { awayFromTabs.agentActions }
     var deviceDeletes: EngineDeviceDeletes { awayFromTabs.deviceDeletes }
     var openTabs: EngineOpenTabs { awayFromTabs.openTabs }
+    var setups: EngineSetups { awayFromTabs.setups }
     private let pairedDevices: PairedDevices
     var devices: DeviceRegistry? { pairedDevices.registry }
     var serverDevices: ServerDevices? { pairedDevices.ofServer }
@@ -188,7 +189,10 @@ package actor HostEngine {
         )
         idleEnds = EngineIdleEnds(timings: turnTimings, role: role, records: launches.sessions)
         let askSources = PendingAskSources(adapters)
-        awayFromTabs = AwayFromTabs(pendingAsks: EnginePendingAsks(askSources))
+        awayFromTabs = AwayFromTabs(
+            pendingAsks: EnginePendingAsks(askSources),
+            setups: EngineSetups(projects: serving.projects)
+        )
         pairedDevices = Self.pairedDevices(given, machine)
         runLog = machine.runLog
         tools = serving.tools
@@ -738,7 +742,7 @@ package actor HostEngine {
     /// says only that the client knows nothing older.
     private func snapshot(of topic: EventTopic) -> JSONValue {
         switch topic {
-        case .agents, .agentStarts, .pendingAsks, .terminals, .limits, .openTabs: agentsSnapshot(of: topic)
+        case .agents, .agentStarts, .pendingAsks, .terminals, .limits, .openTabs, .setups: agentsSnapshot(of: topic)
         case .notices: (try? JSONValue(encoding: notices.page(after: nil))) ?? .null
         case .machine: .object([AwakeStatus.eventKey: (try? JSONValue(encoding: awakeStatus)) ?? .null])
         case .flows: flows.snapshot
@@ -945,6 +949,7 @@ package actor HostEngine {
     private func left(_ client: Client) async {
         agentTerminals.connectionGone(ObjectIdentifier(client.connection), on: self)
         openTabs.connectionGone(ObjectIdentifier(client.connection), on: self)
+        setups.connectionGone(ObjectIdentifier(client.connection), on: self)
         pendingAsks.respondersChanged(on: self)
         if let device = client.peer.device { devices?.channelChanged(of: device, on: self) }
         await lists.clientGone(client.origin)

@@ -25,6 +25,7 @@ struct DeviceRightsTests {
                 "notices.dismiss", "notices.list",
                 "places.list",
                 "power.status",
+                "projects.actOnSetup",
                 "projects.agentWorktrees", "projects.deleteFacts", "projects.deleteWorkspace", "projects.list",
                 "projects.renameWorkspace",
                 "projects.undoDelete", "projects.workspaces",
@@ -36,11 +37,21 @@ struct DeviceRightsTests {
         )
     }
 
+    @Test func noCallThatAllowsASetupOrRunsACommandIsOpen() {
+        let closed = [
+            "preferences.change", "preferences.apply", "agent.settings", "agent.applied", "agent.tool",
+            "workspace.settings.save", "workspace.create", "workspace.createGroup", "workspace.script.run",
+            "projects.tellSetups",
+        ]
+        for method in closed { #expect(!DeviceRights.calls.contains(method), "\(method)") }
+        #expect(!DeviceRights.topics.contains(.agentStarts) && !DeviceRights.topics.contains(.preferences))
+    }
+
     @Test func openTopicsAreExactlyThese() {
         #expect(
             DeviceRights.topics.map(\.rawValue).sorted() == [
                 "agents", "automations", "backlog", "git", "inbox", "limits", "machine", "notices", "openTabs",
-                "pendingAsks", "reviewNotes", "runs", "servers", "terminals", "workspaces",
+                "pendingAsks", "reviewNotes", "runs", "servers", "setups", "terminals", "workspaces",
             ]
         )
     }

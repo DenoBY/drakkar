@@ -226,7 +226,7 @@ extension WorkspaceSetups {
 
     /// The projects of the workspace `group` with their setups, the root's own left out: its setup is its
     /// window's.
-    private func groupSetupProjects(of group: WorkspaceGroup) -> [(project: RootProject, setups: WorkspaceSetups)] {
+    func groupSetupProjects(of group: WorkspaceGroup) -> [(project: RootProject, setups: WorkspaceSetups)] {
         model.repository.projects.compactMap { project in
             guard !project.isRoot, group.member(of: project.path) != nil,
                 let setups = delegate?.setups(at: project.path)
@@ -254,7 +254,7 @@ extension WorkspaceSetups {
     ///
     /// A failed setup holds the agent: the Setup failed strip names the projects
     /// (``runGroupSetup(at:projects:waiter:)``). Setups that could not start fail the same way.
-    private func runNewGroupSetup(at folder: URL, only names: Set<String>? = nil, waiter: GroupSetupWaiter) async {
+    func runNewGroupSetup(at folder: URL, only names: Set<String>? = nil, waiter: GroupSetupWaiter) async {
         let key = PathKey.normalized(folder)
         guard let model = delegate?.workspace(at: folder), let group = multiRepo.workspaceGroup(of: model) else {
             groups[key] = nil

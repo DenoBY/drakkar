@@ -294,6 +294,7 @@ package final class AppStore {
         tasks.append(WindowApplies(client: machines.thisMac.client, app: self).start())
         tasks.append(stateKeeper.tellProjects(agents: agentPrograms))
         tasks.append(OpenTabsTelling(app: self).start())
+        tasks += SetupsTelling(client: machines.thisMac.client, app: self).start()
         serverPlaces.syncAllPlaces()
         serverPlaces.replicas.start()
         if appWindows.windows.isEmpty, let launchDirectory, launchDirectory.path(percentEncoded: false) != "/" {

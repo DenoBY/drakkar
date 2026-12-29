@@ -628,6 +628,22 @@ final class WorkspaceCreations {
             starts.reserved.remove(rootKey + "\n" + plan.name.lowercased())
             starts.reserved.remove(rootKey + "\n" + plan.branch)
         }
+        let agent = agent(of: plan.agent, askedBy: creation.requester, on: engine)
+        let startOf: @Sendable (Workspace, PortBlock?, UUID?) -> ChildStart = { workspace, ports, markerID in
+            ChildStart(
+                project: creation.project,
+                projectName: creation.projectName,
+                layout: creation.layout,
+                workspace: workspace,
+                name: plan.name,
+                ports: ports,
+                markerID: markerID,
+                task: plan.task,
+                agent: agent,
+                requester: creation.requester,
+                model: plan.model
+            )
+        }
         let options = WorkspaceOptions(
             base: plan.base,
             branch: plan.branch,
@@ -663,6 +679,16 @@ final class WorkspaceCreations {
                 waits: creation.waits
             )
             added(entry)
+            engine?.background.run { [weak engine] in
+                let markerID = await engine?.maker.markerID(of: workspace.path)
+                await engine?.isolated {
+                    $0.creations.noteAdded(
+                        startOf(workspace, nil, markerID),
+                        reserved: rootKey + "\n" + plan.branch,
+                        on: $0
+                    )
+                }
+            }
         }
         let prepared: PreparedWorkspace
         do {
@@ -687,19 +713,8 @@ final class WorkspaceCreations {
             await engine.record(.taken(task: number, link: link), inBacklogOf: rootKey) { listed.contains($0) }
         }
         let markerID = await engine.maker.markerID(of: prepared.workspace.path)
-        let start = ChildStart(
-            project: creation.project,
-            projectName: creation.projectName,
-            layout: creation.layout,
-            workspace: prepared.workspace,
-            name: plan.name,
-            ports: prepared.ports,
-            markerID: markerID,
-            task: plan.task,
-            agent: agent(of: plan.agent, askedBy: creation.requester, on: engine),
-            requester: creation.requester,
-            model: plan.model
-        )
+        let start = startOf(prepared.workspace, prepared.ports, markerID)
+        note(WorkspaceSetup(.preparing, agent: .comes), of: start, on: engine)
         await setUp(start, on: engine)
     }
 
@@ -740,6 +755,7 @@ final class WorkspaceCreations {
                 duration: .zero
             )
             await engine.runLog.change(.record(skipped, as: .setup, workspace: key))
+            note(WorkspaceSetup(.skipped, agent: .comes), of: start, on: engine)
             await startAgent(start, on: engine)
             return
         }
@@ -752,13 +768,15 @@ final class WorkspaceCreations {
         )
         // Running from now on for the settings tools: no second setup starts there meanwhile.
         engine.markRunning(key, RunningSetup(isFull: false, command: setup?.text ?? ""))
+        if setup != nil { note(WorkspaceSetup(.running, agent: .comes, actions: [.stop]), of: start, on: engine) }
         let ran = await engine.runStoppable(as: [key]) { [maker = engine.maker] in
             await maker.run(request, started: { _ in })
         }
         engine.markRunning(key, nil)
         // Re-check after await: the workspace may have been deleted while its setup ran.
-        guard Self.isThere(start) else { return }
+        guard Self.isThere(start) else { return forgetSetup(at: key, on: engine) }
         guard let ran else {
+            note(WorkspaceSetup(.preparing, agent: .comes), of: start, on: engine)
             await startAgent(start, on: engine)
             return
         }
@@ -769,8 +787,10 @@ final class WorkspaceCreations {
             guard engine.macSettings == told else { return await setUp(start, on: engine) }
             wait(start, commands: commands, origin: origin, preferences, on: engine)
         case let outcome where outcome.succeeded:
+            note(WorkspaceSetup(.succeeded, agent: .comes), of: start, on: engine)
             await startAgent(start, on: engine)
         default:
+            note(WorkspaceSetup(endedWith: ran.run.result, holdsAgent: true), of: start, on: engine)
             // Its agent does not start: the failed setup is the child's report to its creator.
             let output = WorkspaceToolFacts.lastLines(of: ran.run.failureText)
             engine.queueWork(
@@ -798,6 +818,7 @@ final class WorkspaceCreations {
             request: Self.request(adding: commands, origin, preferences)
         )
         starts.waiting[key] = WaitingChild(wait: wait, start: start)
+        note(WorkspaceSetup(.waitsForApproval, agent: .comes), of: start, on: engine)
         engine.publish(.setupWaiting(wait), key: wait.workspace)
     }
 
@@ -862,6 +883,7 @@ final class WorkspaceCreations {
             PathKey.normalized($0.workspace.folder) == key
         }
         for agent in started { forgetStartedAgent(agent.agentID, on: engine) }
+        forgetSetup(at: key, on: engine)
         // The projects of a workspace of several repositories wait by their worktrees.
         let gone = starts.waiting.filter { waiting, child in
             waiting == key || PathKey.normalized(child.start.workspace.path) == key
@@ -908,12 +930,15 @@ final class WorkspaceCreations {
         let session: TerminalSessionID
         do {
             // Re-check after await: the workspace may have been deleted meanwhile.
-            guard let opened = try await launch(params, while: { Self.isThere(start) }, on: engine) else { return }
+            guard let opened = try await launch(params, while: { Self.isThere(start) }, on: engine) else {
+                return forgetSetup(at: PathKey.normalized(start.workspace.path), on: engine)
+            }
             session = opened
         } catch {
             engine.log.error("The agent of a new workspace did not start", error: error)
+            noteAgentNotStarted(start, on: engine)
             engine.queueWork(
-                ToldWork(change: .setup(workspace: folder, .failed(output: "Its agent did not start."))) {}
+                ToldWork(change: .setup(workspace: folder, .failed(output: WorkspaceCommandRun.agentDidNotStart))) {}
             )
             return
         }
@@ -930,6 +955,7 @@ final class WorkspaceCreations {
             ),
             on: engine
         )
+        noteAgentStarted(start, on: engine)
     }
 
     static func added(_ folders: [URL]?) -> [String]? {

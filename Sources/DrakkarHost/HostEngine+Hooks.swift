@@ -118,6 +118,7 @@ extension HostEngine {
         case .terminals: agentTerminals.snapshot
         case .limits: (try? JSONValue(encoding: turns.accountLimits)) ?? .null
         case .openTabs: openTabs.snapshot
+        case .setups: setups.snapshot
         default: .null
         }
     }

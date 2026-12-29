@@ -41,7 +41,7 @@ protocol WorkspaceSetupsTabs: AnyObject {
     /// - Returns: The shell's pane.
     func openShell(inPlaceOfAgentIn path: URL) -> UUID?
     /// Starts the agent in the shell pane that waited for it, or in a new tab.
-    func startAgent(at path: URL, agent: AgentKind, replacing shellPaneID: UUID?)
+    func startAgent(at path: URL, agent: AgentKind, replacing shellPaneID: UUID?, inFront: Bool)
 }
 
 extension ProjectStore: WorkspaceSetupsDelegate {
@@ -91,6 +91,7 @@ package final class WorkspaceSetups {
     /// Each running setup or full setup of a listed workspace, by normalized path; Stop setup and
     /// Delete cancel it.
     @ObservationIgnored var tasks: [String: Task<WorkspaceCommandRun?, Never>] = [:]
+    @ObservationIgnored var agentsToStart: Set<String> = []
     /// The run of the setups of the projects of each workspace of several repositories, by the normalized
     /// path of the workspace's folder; Stop setup cancels it.
     @ObservationIgnored var groupTasks: [String: Task<[GroupSetupRun], Never>] = [:]
@@ -184,6 +185,7 @@ package final class WorkspaceSetups {
         if runningFull[key] != nil { runningFull[key] = nil }
         tasks[key] = nil
         groupTasks[key] = nil
+        agentsToStart.remove(key)
         if groups[key] != nil { groups[key] = nil }
         leaveQuestions(key)
     }
@@ -239,6 +241,20 @@ package final class WorkspaceSetups {
         return approvals.contains {
             $0.waiting.contains { $0.runs == .setup && PathKey.normalized($0.workspace) == key }
         }
+    }
+
+    func startsAgent(at path: URL) -> Bool {
+        let key = PathKey.normalized(path)
+        if agentsToStart.contains(key) { return true }
+        if groupApprovals.contains(where: { !$0.agentRuns && PathKey.normalized($0.workspace) == key }) { return true }
+        return approvals.contains { question in
+            question.waiting.contains { $0.startsAgent && PathKey.normalized($0.workspace) == key }
+        }
+    }
+
+    func runsSetup(at path: URL) -> Bool {
+        let key = PathKey.normalized(path)
+        return running[key] != nil || groups[key]?.phase == .running
     }
 
     /// Takes the question of the workspace of several repositories at `folder` out of line, `nil` when none waits.

@@ -210,6 +210,7 @@ struct MachineSetupModelTests {
         #expect(signIn.failure == .words("Invalid token"))
         #expect(!signIn.isSigningIn && model.canConfirm && signIn.secret == " sk-ant-oat01-x ")
         model.syncConnections = false
+        model.confirm()
         model.signedIn(.claude, AgentSignedIn(account: "me@example.com", method: .token))
         #expect(signIn.failure == nil && signIn.secret.isEmpty && !signIn.isSigningIn)
         #expect(setting.calls.suffix(2) == ["sync claude true false", "prepare claude none"])

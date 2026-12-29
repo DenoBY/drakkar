@@ -582,9 +582,19 @@ final class FakeWorktrees: WorktreeManager, Sendable {
         if let endless = setupRunsUntilStopped.withLock({ $0 }) {
             reports.setupStarted?(endless.command)
             let setup = await Self.runUntilStopped(endless.output)
-            return CreatedWorkspace(workspace: workspace(name, in: project), setup: setup)
+            return created(workspace(name, in: project), setup)
         }
-        return CreatedWorkspace(workspace: workspace(name, in: project), setup: createSetup.withLock { $0 })
+        return created(workspace(name, in: project), createSetup.withLock { $0 })
+    }
+
+    private func created(_ workspace: Workspace, _ setup: SetupOutcome?) -> CreatedWorkspace {
+        var created = CreatedWorkspace(workspace: workspace, setup: setup)
+        let isMachineUnreached = if case .couldNotStart = setup { true } else { false }
+        guard !isMachineUnreached else { return created }
+        created.setupRun = setup.map {
+            WorkspaceCommandRun($0, command: "setup", started: Date(), duration: .zero)
+        }
+        return created
     }
 
     /// Who reads the list: the window runs ``beforeList``, this Mac's host does not.

@@ -249,6 +249,7 @@ struct AgentBeginnings: Sendable {
             let engine = try? engine()
         else { return nil }
         if PathKey.normalized(folder) == project.key { return .main(project: id) }
+        if let group = begun.groupID { return .workspace(project: id, id: group) }
         if let known = project.workspace(holding: folder).id { return .workspace(project: id, id: known) }
         if let made = await engine.workspaceID(at: folder) { return .workspace(project: id, id: made) }
         return begun.agentID.map(WorkspaceAddress.agent)

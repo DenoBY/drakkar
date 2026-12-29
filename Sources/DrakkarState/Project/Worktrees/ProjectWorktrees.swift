@@ -204,6 +204,7 @@ extension ProjectWorktrees {
         agentCopies.recheckCopiesHolding(goneFrom: before, listed: listed)
         agentCopies.forgetMakers(ofCopiesNotIn: listed)
         tabState.placeUnplacedLayouts(listed: listed)
+        creations.holdRestored()
         forgetGoneNames(savedNames, keeping: Set(model.workspaces.map { PathKey.normalized($0.path) }))
     }
 

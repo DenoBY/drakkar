@@ -523,6 +523,7 @@ package final class ProjectStore: Identifiable {
     func layout() -> ProjectLayout {
         if let saved = tabState.layoutToRestore { return saved }
         let diffs = tabState.diffLayouts
+        let awaited = creations.awaitedAgents
         return ProjectLayout(
             root: project.root,
             workspaces: tabState.workspaceLayouts(),
@@ -534,7 +535,8 @@ package final class ProjectStore: Identifiable {
             places: places.savedLayouts(),
             shownPlace: places.savedShown?.rawValue,
             diffs: diffs.tabs.isEmpty ? nil : diffs.tabs,
-            selectedDiff: diffs.selected
+            selectedDiff: diffs.selected,
+            awaitedAgents: awaited.isEmpty ? nil : awaited
         )
     }
 
@@ -549,6 +551,7 @@ package final class ProjectStore: Identifiable {
         tabState.layoutToRestore = nil
         places.restore(layout)
         tabState.restoreTabs(layout, startingPanes: startingPanes)
+        creations.restore(layout.awaitedAgents ?? [])
         viewState.reviewPosition = layout.review
         let isServerPlaceOfATab = places.home != nil
         if !isServerPlaceOfATab { viewState.restoreRightPanels(layout.rightPanels) }

@@ -205,7 +205,7 @@ extension KnownProjects {
     func keepLayout(of project: ProjectStore) {
         let layout = project.layout()
         _ = takeSavedLayout(for: layout.root)
-        guard !layout.workspaces.isEmpty else { return }
+        guard layout.bringsBack else { return }
         savedLayouts[layout.root] = layout
     }
 
@@ -216,7 +216,7 @@ extension KnownProjects {
 
     /// Keeps the saved tabs of closed projects, as read from the saved state.
     func keepLayouts(_ layouts: [ProjectLayout]) {
-        for layout in layouts where !layout.workspaces.isEmpty {
+        for layout in layouts where layout.bringsBack {
             _ = takeSavedLayout(for: layout.root)
             savedLayouts[layout.root] = layout
         }

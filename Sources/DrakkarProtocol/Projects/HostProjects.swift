@@ -31,6 +31,16 @@ package struct HostProjects: Sendable {
         let _: Empty = try await client.call(RPCMethod(call.method, changesState: call.changesState), call)
     }
 
+    package func tell(_ setups: [ToldSetup]) async throws(HostError) {
+        let call = ProjectsCall.tellSetups(setups)
+        let _: Empty = try await client.call(RPCMethod(call.method, changesState: call.changesState), call)
+    }
+
+    package func act(_ action: WorkspaceSetup.Action, onSetupOf workspace: WorkspaceAddress) async throws(HostError) {
+        let call = ProjectsCall.actOnSetup(workspace, action)
+        let _: Empty = try await client.call(RPCMethod(call.method, changesState: call.changesState), call)
+    }
+
     package func agentWorktrees(under workspace: WorkspaceAddress) async throws(HostError) -> [AgentWorktree] {
         try await read(.agentWorktrees(under: workspace))
     }

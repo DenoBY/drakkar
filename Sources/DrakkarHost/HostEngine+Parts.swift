@@ -592,6 +592,7 @@ extension HostEngine {
                 queueTold(told)
             }
         }
+        background.run { [weak self] in await self?.setupsChanged() }
         EngineWork.follow(told: machine.toldWork, creations: folders.creationNews, for: self)
         machine.workSource.follow { [weak self] project in
             await self?.isolated { $0.work.status(ofProject: project) } ?? []

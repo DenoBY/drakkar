@@ -75,14 +75,18 @@ extension WorkspaceCreation {
         guard let name = reservedName else { return .failure(.unavailable("No free workspace name.")) }
         options.name = name
         nameRow(pending.id, as: name)
-        groups.noteUnsaved(options.id)
+        let groupID = options.id
+        groups.noteUnsaved(groupID)
         do {
             let created = try await services.worktrees.createGroup(
                 options,
                 progress: { [weak self] copied in
                     Task { @MainActor in self?.noteCopyProgress(copied, of: pending.id) }
                 },
-                added: Self.hop(onAdded)
+                added: Self.hop { [weak self] folder in
+                    self?.noteAdded(at: folder, group: groupID, of: pending.id, for: request)
+                    onAdded?(folder)
+                }
             )
             let workspace = await adoptGroup(created, options: options, request: request, pending: pending.id)
             // Listed now: the projects' stores list a worktree only once its name is no longer held, and its

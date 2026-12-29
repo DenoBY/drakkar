@@ -39,6 +39,8 @@ protocol CreationsEngine: ToolProjectEngine {
     func runningSetups() -> [String: RunningSetup]
     func markRunning(_ key: String, _ setup: RunningSetup?)
     func isSetupStopped(_ key: String) -> Bool
+    func stopSetup(at key: String)
+    func setupsChanged()
     func runStoppable(as keys: [String], _ body: @escaping @Sendable () async -> RanScript?) async -> RanScript?
 
     var pendingApplies: [UUID: PendingApply] { get }

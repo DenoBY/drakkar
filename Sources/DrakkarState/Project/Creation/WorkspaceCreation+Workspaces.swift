@@ -154,7 +154,10 @@ extension WorkspaceCreation {
             progress: { [weak self] copied in
                 Task { @MainActor in self?.noteCopyProgress(copied, of: pending.id) }
             },
-            added: Self.hop(onAdded),
+            added: Self.hop { [weak self] workspace in
+                self?.noteAdded(at: workspace.path, of: pending.id, for: request)
+                onAdded?(workspace)
+            },
             setupStarted: { [weak self] command in
                 Task { @MainActor in self?.noteSetupStarted(command, of: pending.id) }
             }
