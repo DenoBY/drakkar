@@ -20,6 +20,7 @@ protocol CreationsEngine: ToolProjectEngine {
     func sessionID(ofPane agentID: String) -> String?
     func followedAgent(of agentID: String) -> AgentKind
     func followLiveSource(at address: String?, ofPane agentID: String, kind: AgentKind)
+    func inboxSession(ofItem id: UUID) throws(HostError) -> AgentSession
     func agentTerminal(for params: AgentRunParams) async throws(HostError) -> AgentTerminal
     nonisolated func queueTold(_ told: ToldTurnFact)
     nonisolated func queueWork(_ told: ToldWork)

@@ -13,7 +13,8 @@ package enum DeviceRights {
 
     package static let changes: Set<String> = [
         RPCMethod.agentAnswerAsk.name, RPCMethod.agentReturnAsk.name, RPCMethod.agentSay.name,
-        RPCMethod.agentInterrupt.name, RPCMethod.terminalSignal.name, RPCMethod.terminalPasteUpload.name,
+        RPCMethod.agentBegin.name, RPCMethod.agentInterrupt.name, RPCMethod.terminalSignal.name,
+        RPCMethod.terminalPasteUpload.name,
         BacklogCall.change(project: "", changes: BacklogChanges(tasks: [], nextNumber: 0)).method,
         ReviewNotesCall.change(project: "", changes: ReviewNotesChanges(from: [:], to: [:])).method,
         InboxCall.delete(id: anyID).method, InboxCall.restore(id: anyID, trashed: "").method,
@@ -52,7 +53,7 @@ package enum DeviceRights {
 
     private static let agents = [
         RPCMethod.agentPendingAsk.name, RPCMethod.agentAnswerAsk.name, RPCMethod.agentReturnAsk.name,
-        RPCMethod.agentSay.name, RPCMethod.agentInterrupt.name, RPCMethod.agentModels.name,
+        RPCMethod.agentBegin.name, RPCMethod.agentSay.name, RPCMethod.agentInterrupt.name, RPCMethod.agentModels.name,
         AgentSetupCall.authStatus.method,
     ]
 

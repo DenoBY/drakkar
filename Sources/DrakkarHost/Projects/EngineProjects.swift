@@ -45,33 +45,38 @@ final class EngineProjects: Sendable {
         return project
     }
 
-    func name(ofProjectAt path: String) async -> String? {
+    func project(at path: URL) async -> WindowProjects.Entry? {
         let key = PathKey.normalized(path)
-        return await known().first { PathKey.normalized($0.path) == key }?.name
+        return await known().first { PathKey.normalized($0.path) == key }
+    }
+
+    func name(ofProjectAt path: String) async -> String? {
+        await project(at: URL(filePath: path, directoryHint: .isDirectory))?.name
+    }
+
+    static func obstacle(of project: WindowProjects.Entry) -> HostProject.Obstacle? {
+        guard DiskFiles.kind(of: project.path) == .folder else { return .folderMissing }
+        return project.isOpen ? nil : .closedOnMac
+    }
+
+    func startableAgents() async -> [AgentKind] {
+        await startable() ?? told.withLock { $0?.agents } ?? []
     }
 
     func list() async -> HostProjectList {
-        async let agents = startable()
+        async let agents = startableAgents()
         let known = await known()
-        let startable = await agents ?? told.withLock { $0?.agents } ?? []
-        let there = known.filter { DiskFiles.kind(of: $0.path) == .folder }.map(\.path)
-        let origins = await origins(of: there)
-        let projects = known.map { project in
-            let obstacle: HostProject.Obstacle? =
-                if !there.contains(project.path) {
-                    .folderMissing
-                } else if !project.isOpen {
-                    .closedOnMac
-                } else {
-                    startable.isEmpty ? .noAgent : nil
-                }
-            return HostProject(
+        let startable = await agents
+        let obstacles = known.map(Self.obstacle)
+        let origins = await origins(of: zip(known, obstacles).filter { $1 != .folderMissing }.map(\.0.path))
+        let projects = zip(known, obstacles).map { project, obstacle in
+            HostProject(
                 id: project.id,
                 name: project.name,
                 path: project.path,
                 origin: origins[project.path],
                 lastOpened: project.lastOpened,
-                obstacle: obstacle
+                obstacle: obstacle ?? (startable.isEmpty ? .noAgent : nil)
             )
         }
         return HostProjectList(projects: projects, agents: startable)

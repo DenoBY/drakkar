@@ -26,8 +26,8 @@ final class ChildStart: Sendable, Codable {
     /// The agent's first prompt.
     let task: String
     let agent: AgentKind
-    /// The pane of the agent that created it.
-    let requester: String
+    let requester: String?
+    let model: String?
     /// The projects of a workspace of several repositories, whose setups run before its agent starts; `nil` for a
     /// workspace of one.
     let group: ChildGroup?
@@ -42,7 +42,8 @@ final class ChildStart: Sendable, Codable {
         markerID: UUID?,
         task: String,
         agent: AgentKind,
-        requester: String,
+        requester: String?,
+        model: String? = nil,
         group: ChildGroup? = nil
     ) {
         self.group = group
@@ -56,6 +57,7 @@ final class ChildStart: Sendable, Codable {
         self.task = task
         self.agent = agent
         self.requester = requester
+        self.model = model
     }
 }
 

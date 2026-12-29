@@ -760,6 +760,10 @@ package actor HostEngine {
         Set(clients.values.filter { $0.topics.contains(topic) && $0.peer.appliesWindowActions }.map(\.origin))
     }
 
+    var windowClient: String? {
+        clients.values.first { $0.peer == .window && $0.topics.contains(.agentStarts) }?.origin
+    }
+
     func appliesWindowActions(_ origin: String) -> Bool {
         clients.values.contains { $0.origin == origin && $0.peer.appliesWindowActions }
     }

@@ -47,6 +47,7 @@ struct AgentService: CallService {
     let work: AsyncStream<ToldWork>.Continuation
     /// Reaches the engine, which answers the agents' tools.
     let engine: EngineReach<any AgentServiceEngine>
+    let beginnings: AgentBeginnings
 
     var group: String { "agent" }
 
@@ -177,6 +178,11 @@ struct AgentService: CallService {
         case RPCMethod.agentSay.name:
             let params = try call.params(AgentSayParams.self)
             return .value(AgentHandAnswer(isTaken: try await (try engine()).say(params.text, to: params.agentID)))
+        case RPCMethod.agentBegin.name:
+            return .value(try await beginnings.begin(try call.params(AgentBeginParams.self)))
+        case RPCMethod.agentApplied.name:
+            await (try engine()).windowApplied(try call.params(WorkspaceToolApplied.self), by: call.origin)
+            return .value(Empty())
         case RPCMethod.agentInterrupt.name:
             let agentID = try call.params(AgentInterruptParams.self).agentID
             return .value(AgentInterruptAnswer(wasWorking: try await (try engine()).interrupt(agentID)))

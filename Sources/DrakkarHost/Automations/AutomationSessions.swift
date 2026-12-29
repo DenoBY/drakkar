@@ -155,6 +155,18 @@ struct AutomationSessions: Sendable {
 
     /// The item `id` whose session `start` resumes, when nothing else holds that session: a run, or an answer on
     /// its way to the agent.
+    func session(ofItem id: UUID) throws(HostError) -> AgentSession {
+        guard let parts else { throw .refused(.notOnThisMachine) }
+        guard let item = InboxFolder(places: parts.places).item(id) else { throw .notFound }
+        guard let session = Self.session(of: item, parts: parts) else { throw Self.sessionRefusal(.noSession) }
+        return AgentSession(agent: item.agent, id: session)
+    }
+
+    private static func session(of item: InboxItem, parts: AutomationRunnerParts) -> String? {
+        let runs = AutomationRunStore(places: parts.places, log: parts.log)
+        return item.sessionID ?? item.runID.flatMap { runs.find($0)?.sessionID }
+    }
+
     private static func freeSession(
         of id: UUID,
         start: AgentStart,
@@ -163,8 +175,7 @@ struct AutomationSessions: Sendable {
         let places = parts.places
         guard let item = InboxFolder(places: places).item(id) else { throw .notFound }
         let runs = AutomationRunStore(places: places, log: parts.log)
-        let session = item.sessionID ?? item.runID.flatMap { runs.find($0)?.sessionID }
-        guard case .resume(let asked) = start, let session, asked == session else {
+        guard case .resume(let asked) = start, let session = session(of: item, parts: parts), asked == session else {
             throw sessionRefusal(.noSession)
         }
         let answers = AutomationRequestFolder(places: places, log: parts.log).pending { request in

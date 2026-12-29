@@ -17,6 +17,7 @@ struct ChildPlan: Sendable {
     var base = ""
     var backlogTask: Int?
     var agent: AgentKind?
+    var model: String?
     /// Why its name is refused, `nil` when it goes on.
     var refusal: String?
 }
@@ -119,7 +120,7 @@ final class WorkspaceCreations {
                     from: caller,
                     in: project,
                     at: place,
-                    agentID: agentID,
+                    askedBy: agentID,
                     on: engine
                 )
             }
@@ -135,7 +136,7 @@ final class WorkspaceCreations {
     private func taskRefusal(
         of tasks: [WorkspaceTaskArguments],
         in project: ToolProject,
-        askedBy agentID: String,
+        askedBy agentID: String?,
         on engine: isolated some CreationsEngine
     ) async -> String? {
         if let refusal = await backlogRefusal(of: tasks, in: project, on: engine) { return refusal }
@@ -145,10 +146,10 @@ final class WorkspaceCreations {
     /// Why an agent `tasks` name cannot start on this server, `nil` when each can; the caller's own runs here.
     func agentRefusal(
         of tasks: [WorkspaceTaskArguments],
-        askedBy agentID: String,
+        askedBy agentID: String?,
         on engine: isolated some CreationsEngine
     ) async -> String? {
-        let named = Set(tasks.compactMap(\.agent)).subtracting([engine.followedAgent(of: agentID)])
+        let named = Set(tasks.compactMap(\.agent)).subtracting(agentID.map { [engine.followedAgent(of: $0)] } ?? [])
         for adapter in engine.adapters.all where named.contains(adapter.kind) {
             guard let setup = adapter.setup, setup.program() != nil else {
                 return WorkspaceCreationWords.unavailable(adapter.agent, .notInstalled)
@@ -161,18 +162,20 @@ final class WorkspaceCreations {
     }
 
     /// Makes the children `tasks` ask for, once the call's checks pass.
-    private func create(  // swiftlint:disable:this function_parameter_count
+    func create(  // swiftlint:disable:this function_parameter_count
         _ tasks: [WorkspaceTaskArguments],
         from caller: ToolWorkspace,
         in project: ToolProject,
-        at place: AgentWorkspace,
-        agentID: String,
+        at place: AgentWorkspace?,
+        askedBy agentID: String?,
         on engine: isolated some CreationsEngine
     ) async -> CreationMade {
         let refuse = { (text: String) in CreationMade(answer: AgentToolAnswer(text: text, isError: true)) }
         guard let settings = engine.macSettings else { return refuse(WorkspaceCreationWords.settingsNotTold) }
         // Re-check after the call joined: the Mac may have told settings that forbid it or leave the project out.
-        if let refusal = Self.creationRefusal(by: settings, from: caller, in: project) { return refuse(refusal) }
+        if agentID != nil, let refusal = Self.creationRefusal(by: settings, from: caller, in: project) {
+            return refuse(refusal)
+        }
         guard let preferences = settings.preferences(of: project.root) else {
             return refuse(WorkspaceCreationWords.projectSettingsNotTold(project.name))
         }
@@ -187,7 +190,7 @@ final class WorkspaceCreations {
                 in: project,
                 at: place,
                 layout: layout,
-                agentID: agentID,
+                askedBy: agentID,
                 on: engine
             )
         }
@@ -201,13 +204,14 @@ final class WorkspaceCreations {
             trashed: await trashedHolders(of: [project.root], in: project.root, on: engine)
         )
         // Re-check after await: the pane may have been forgotten, retired or moved meanwhile.
-        guard engine.toolPlace(of: agentID) == place else { return refuse(DrakkarMCPTools.noPane(agentID)) }
+        if let agentID, engine.toolPlace(of: agentID) != place { return refuse(DrakkarMCPTools.noPane(agentID)) }
         let plans = plan(
             tasks,
             from: caller,
             in: project,
             branchTypes: settings.branchTypes,
-            taken: taken
+            taken: taken,
+            numbersTakenNames: agentID == nil
         )
         let rootKey = PathKey.normalized(project.root)
         let reserved = plans.filter { $0.refusal == nil }
@@ -223,7 +227,7 @@ final class WorkspaceCreations {
             parent: caller.isMain ? nil : caller.path,
             parentBranch: caller.isMain ? project.main.branch : caller.branch,
             requester: agentID,
-            session: engine.sessionID(ofPane: agentID),
+            session: agentID.flatMap { engine.sessionID(ofPane: $0) },
             preferences: preferences,
             waits: waits
         )
@@ -422,12 +426,13 @@ final class WorkspaceCreations {
 
     /// Each task's creation, or why its name is refused: taken in the project, by a creation under way, by the call
     /// itself, or a name Drakkar gives itself.
-    private func plan(
+    private func plan(  // swiftlint:disable:this function_parameter_count
         _ tasks: [WorkspaceTaskArguments],
         from caller: ToolWorkspace,
         in project: ToolProject,
         branchTypes: [String],
-        taken: TakenBranches
+        taken: TakenBranches,
+        numbersTakenNames: Bool
     ) -> [ChildPlan] {
         let rootKey = PathKey.normalized(project.root)
         let names = Set(([project.main] + project.workspaces + project.others).map { $0.name.lowercased() })
@@ -443,10 +448,15 @@ final class WorkspaceCreations {
         let parentBase = caller.isMain ? mainBase : caller.branch ?? caller.entry?.worktree.head ?? "HEAD"
         var chosen: Set<String> = []
         return tasks.map { task in
-            let name = ChildWorkspaceNaming.name(task.name, task: task.task, slug: BranchName.asciiSlug(of:maxLength:))
+            var name = ChildWorkspaceNaming.name(task.name, task: task.task, slug: BranchName.asciiSlug(of:maxLength:))
             let type = ChildWorkspaceNaming.branchType(task.type, offered: branchTypes)
-            let branch = type.map { "\($0)/\(name)" } ?? name
-            if let conflict = ChildWorkspaceNaming.conflict(name, branch: branch, chosen: chosen, in: [holders]) {
+            let branchOf = { (name: String) in type.map { "\($0)/\(name)" } ?? name }
+            let conflictOf = { (name: String) in
+                ChildWorkspaceNaming.conflict(name, branch: branchOf(name), chosen: chosen, in: [holders])
+            }
+            if numbersTakenNames { name = ChildWorkspaceNaming.numbered(name) { conflictOf($0) == nil } }
+            let branch = branchOf(name)
+            if let conflict = conflictOf(name) {
                 return ChildPlan(task: task.task, name: name, branch: branch, refusal: conflict.message(for: name))
             }
             chosen.insert(name.lowercased())
@@ -464,7 +474,8 @@ final class WorkspaceCreations {
                 branch: branch,
                 base: base,
                 backlogTask: task.backlogTask,
-                agent: task.agent
+                agent: task.agent,
+                model: task.model
             )
         }
     }
@@ -550,7 +561,7 @@ final class WorkspaceCreations {
         let parent: URL?
         let parentBranch: String?
         /// The caller's pane and session.
-        let requester: String
+        let requester: String?
         let session: String?
         let preferences: ProjectPreferences
         /// True when the children's setup waits for "Run this setup?".
@@ -565,7 +576,7 @@ final class WorkspaceCreations {
             layout: WorktreeLayout,
             parent: URL?,
             parentBranch: String?,
-            requester: String,
+            requester: String?,
             session: String?,
             preferences: ProjectPreferences,
             waits: Bool
@@ -685,10 +696,15 @@ final class WorkspaceCreations {
             ports: prepared.ports,
             markerID: markerID,
             task: plan.task,
-            agent: plan.agent ?? engine.followedAgent(of: creation.requester),
-            requester: creation.requester
+            agent: agent(of: plan.agent, askedBy: creation.requester, on: engine),
+            requester: creation.requester,
+            model: plan.model
         )
         await setUp(start, on: engine)
+    }
+
+    func agent(of plan: AgentKind?, askedBy requester: String?, on engine: isolated some CreationsEngine) -> AgentKind {
+        plan ?? engine.followedAgent(of: requester ?? "")
     }
 
     /// The agent's words for a creation that failed, as the Mac's window words its own.
@@ -878,23 +894,16 @@ final class WorkspaceCreations {
             cwd: folder,
             environment: Self.environment(of: start),
             size: Self.backgroundSize,
-            placement: placement
+            placement: placement,
+            model: start.model
         )
         let session: TerminalSessionID
         do {
-            let launch = try await engine.agentTerminal(for: params)
             // Re-check after await: the workspace may have been deleted meanwhile.
-            guard Self.isThere(start) else { return }
-            engine.places.place(placement)
-            engine.followLiveSource(at: launch.liveSourceAddress, ofPane: agentID, kind: start.agent)
-            await queueLaunch(of: agentID, agent: start.agent, session: sessionID, on: engine)
-            let opened = try await engine.terminals.open(launch.terminal)
-            guard case .session(let id) = opened else { throw HostError.refused(.notOnThisMachine) }
-            engine.queueTerminal(opened, ofAgent: agentID)
-            session = id
+            guard let opened = try await launch(params, while: { Self.isThere(start) }, on: engine) else { return }
+            session = opened
         } catch {
             engine.log.error("The agent of a new workspace did not start", error: error)
-            engine.places.forget(agentID)
             engine.queueWork(
                 ToldWork(change: .setup(workspace: folder, .failed(output: "Its agent did not start."))) {}
             )
@@ -902,29 +911,64 @@ final class WorkspaceCreations {
         }
         // Ready: its agent runs, and holds its creator from now on as any agent does.
         engine.queueWork(ToldWork(change: .setup(workspace: folder, nil)) {})
-        let started = HostStartedAgent(
-            agentID: agentID,
-            agent: start.agent,
-            workspace: placement.workspace ?? AgentWorkspace(project: "", folder: folder),
-            session: session,
-            sessionID: sessionID,
-            requester: start.requester
+        show(
+            HostStartedAgent(
+                agentID: agentID,
+                agent: start.agent,
+                workspace: placement.workspace ?? AgentWorkspace(project: "", folder: folder),
+                session: session,
+                sessionID: sessionID,
+                requester: start.requester
+            ),
+            on: engine
         )
-        starts.started[agentID] = started
-        engine.publish(.agentStarted(started), key: agentID)
+    }
+
+    func show(_ started: HostStartedAgent, on engine: isolated some CreationsEngine) {
+        starts.started[started.agentID] = started
+        engine.publish(.agentStarted(started), key: started.agentID)
+    }
+
+    func launch(
+        _ params: AgentRunParams,
+        while isThere: () -> Bool = { true },
+        on engine: isolated some CreationsEngine
+    ) async throws -> TerminalSessionID? {
+        let agentID = params.placement.agentID
+        let launch = try await engine.agentTerminal(for: params)
+        guard isThere() else { return nil }
+        engine.places.place(params.placement)
+        engine.followLiveSource(at: launch.liveSourceAddress, ofPane: agentID, kind: params.agent)
+        await queueLaunch(of: params, endsWhenIdle: launch.endsWhenIdle, on: engine)
+        do {
+            let opened = try await engine.terminals.open(launch.terminal)
+            guard case .session(let id) = opened else { throw HostError.refused(.notOnThisMachine) }
+            engine.queueTerminal(opened, ofAgent: agentID)
+            return id
+        } catch {
+            engine.places.forget(agentID)
+            throw error
+        }
     }
 
     /// Hands the launch of the agent of `agentID` to its turn, and waits until it is queued after the hooks read so
     /// far: its first hook comes after it.
     private func queueLaunch(
-        of agentID: String,
-        agent: AgentKind,
-        session: String?,
+        of params: AgentRunParams,
+        endsWhenIdle: Bool,
         on engine: isolated some CreationsEngine
     ) async {
-        let told = AgentTurnParams(agentID: agentID, fact: .launched(withPrompt: true, session: session))
+        let launched = AgentTurnFact.launched(
+            withPrompt: params.session.prompt != nil,
+            session: params.session.runningSession
+        )
+        let told = AgentTurnParams(agentID: params.placement.agentID, fact: launched)
         await withCheckedContinuation { (queued: CheckedContinuation<Void, Never>) in
-            engine.queueTold(ToldTurnFact(told: told, agent: agent, origin: "") { queued.resume() })
+            engine.queueTold(
+                ToldTurnFact(told: told, agent: params.agent, endsWhenIdle: endsWhenIdle, origin: "") {
+                    queued.resume()
+                }
+            )
         }
     }
 
@@ -965,7 +1009,7 @@ final class WorkspaceCreations {
     }
 
     /// The size the session of an agent no surface shows yet starts at; a client that shows it sets its own.
-    private static let backgroundSize = TerminalSize(cols: 120, rows: 40)
+    static let backgroundSize = TerminalSize(cols: 120, rows: 40)
 
     private static func json(_ value: some Encodable) -> JSONValue {
         (try? JSONValue(encoding: value)) ?? .null

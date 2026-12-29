@@ -1,0 +1,350 @@
+import DrakkarModel
+import DrakkarProtocol
+import DrakkarTestSupport
+import Foundation
+import Synchronization
+import Testing
+
+@testable import DrakkarHost
+
+#if DEBUG
+    @Suite(.hangGuard)
+    struct AgentBeginningsTests {
+        fileprivate static let device = HostEngine.Peer.device(HostEngine.DeviceID(rawValue: "one"))
+
+        private final class Mac: @unchecked Sendable {
+            let repository: TempRepository
+            let inbox = FakeInbox()
+            let host: InProcessHost
+            let window: HostClient
+            let phone: HostClient
+            let shop: WindowProjects.Entry
+            private let asked = Mutex<[WorkspaceToolApply.BeginAgent]>([])
+            private let following = Mutex<Task<Void, Never>?>(nil)
+
+            init(
+                isOpen: Bool = true,
+                session: String? = nil,
+                follows: Bool = true,
+                outcome: @escaping @Sendable (WorkspaceToolApply.BeginAgent) -> WorkspaceToolApplied.Outcome? = { _ in
+                    nil
+                }
+            ) async throws {
+                repository = try await TempRepository()
+                let folder = repository.url
+                shop = WindowProjects.Entry(
+                    id: ProjectID(),
+                    name: "Shop",
+                    path: folder,
+                    lastOpened: nil,
+                    isOpen: isOpen
+                )
+                let summaries = session.map { [Self.summary(of: $0, in: folder)] } ?? []
+                host = InProcessHost(
+                    platform: RecordingPlatform(terminals: PlayedAgentTerminals()),
+                    agent: .fake.beside(FakeHostAdapter(summaries: summaries, inbox: inbox)),
+                    liveSessions: { AsyncStream { _ in } }
+                )
+                window = try await host.client(as: .window)
+                phone = try await host.client(as: AgentBeginningsTests.device)
+                try await HostProjects(client: window).tell(
+                    WindowProjects(projects: [shop], agents: [.fake])
+                )
+                guard follows else { return }
+                let (ready, isReady) = AsyncStream<Void>.makeStream()
+                let task = Task { [weak self, window] in
+                    for await delivery in window.follow([.agentStarts], afterLag: .fromSnapshots) {
+                        isReady.yield()
+                        guard case .event(let event) = delivery, case .windowApply(let apply) = event.body,
+                            apply.client == window.connectionID.uuidString, case .beginAgent(let begin) = apply.apply
+                        else { continue }
+                        self?.asked.withLock { $0.append(begin) }
+                        guard let told = outcome(begin) else { continue }
+                        _ = try? await window.call(.agentApplied, WorkspaceToolApplied(id: begin.id, outcome: told))
+                    }
+                }
+                following.withLock { $0 = task }
+                for await _ in ready { break }
+            }
+
+            private static func summary(of session: String, in folder: URL) -> SessionSummary {
+                SessionSummary(
+                    id: session,
+                    agent: .fake,
+                    cwd: folder,
+                    title: "Cart",
+                    titleSource: .custom,
+                    branch: nil,
+                    messageCount: nil,
+                    startedAt: nil,
+                    updatedAt: Date(timeIntervalSince1970: 0),
+                    isHeadless: false,
+                    transcript: folder
+                )
+            }
+
+            deinit { following.withLock { $0?.cancel() } }
+
+            var begun: [WorkspaceToolApply.BeginAgent] { asked.withLock { $0 } }
+
+            func begin(_ what: AgentBeginning, _ text: String? = nil, model: String? = nil) async throws
+                -> AgentBeginAnswer
+            {
+                try await phone.call(.agentBegin, AgentBeginParams(what: what, model: model, text: text))
+            }
+
+            func refusal(_ what: AgentBeginning, _ text: String? = nil, model: String? = nil) async throws
+                -> AgentBeginRefusal.Reason?
+            {
+                guard case .refused(let refusal) = try await begin(what, text, model: model) else { return nil }
+                #expect(refusal.message.hasSuffix("."))
+                return refusal.reason
+            }
+
+            func tell(_ moment: AgentUnderTest.Moment, of pane: String, session: String) async {
+                _ = await host.engine.receiveHook(
+                    AgentUnderTest.fake.request(moment, session: session, pane: pane)
+                )
+            }
+        }
+
+        private static func told(_ agentID: String?, _ folder: URL?) -> WorkspaceToolApplied.Outcome {
+            .agentBegun(.init(agentID: agentID, folder: folder, name: "fix-it", waitsForSetup: agentID == nil))
+        }
+
+        // MARK: - This Mac
+
+        @Test func theWindowOfThisMacMakesWhatADeviceNamesById() async throws {
+            let mac = try await Mac { begin in
+                if case .folder(let folder, _) = begin.place { Self.told("p1", folder) } else { Self.told(nil, nil) }
+            }
+            let made = try await mac.begin(.newWorkspace(project: mac.shop.id), " Fix it ", model: "m1")
+            #expect(made == .begun(BegunAgent(agentID: nil, name: "fix-it", waitsForSetup: true)))
+            let main = WorkspaceAddress.main(project: mac.shop.id)
+            let chat = try await mac.begin(.chat(in: main))
+            #expect(chat == .begun(BegunAgent(agentID: "p1", workspace: main, name: "fix-it")))
+            #expect(try await mac.refusal(.scratch, "Hi") == nil)
+            let (workspace, folder, scratch) = (mac.begun[0], mac.begun[1], mac.begun[2])
+            guard case .newWorkspace(let root, let name, nil) = workspace.place else {
+                Issue.record("\(workspace)")
+                return
+            }
+            #expect(PathKey.normalized(root) == PathKey.normalized(mac.repository.url))
+            #expect(name == " Fix it " && workspace.text == name && workspace.model == "m1" && workspace.agent == nil)
+            #expect(folder.text == nil && scratch.place == .scratch && scratch.text == "Hi")
+        }
+
+        @Test func whatCannotBeginIsRefusedInWords() async throws {
+            let mac = try await Mac { _ in .agentNotBegun(AgentBeginRefusal(.notStarted, "No room.")) }
+            let project = mac.shop.id
+            #expect(try await mac.refusal(.newWorkspace(project: project), " \n") == .nothingToDo)
+            #expect(try await mac.refusal(.newWorkspace(project: project), "x", model: "--bare") == .notStarted)
+            #expect(mac.begun.isEmpty)
+            #expect(try await mac.refusal(.newWorkspace(project: project), "x") == .notStarted)
+            #expect(mac.begun.count == 1)
+
+            let unknown = ProjectID()
+            let absent = AgentSession(agent: .fake, id: "gone")
+            let strangers: [AgentBeginning] = [
+                .newWorkspace(project: unknown), .chat(in: .main(project: unknown)), .chat(in: .agent("gone")),
+                .chat(in: .workspace(project: project, id: UUID())), .backlogTask(project: project, number: 7),
+                .session(absent, in: .project(project)), .session(absent, in: .scratch),
+                .session(absent, in: .running),
+            ]
+            for what in strangers {
+                await #expect(throws: HostError.notFound, "\(what)") { try await mac.begin(what, "x") }
+            }
+            #expect(mac.begun.count == 1)
+        }
+
+        @Test func aClosedProjectOrAWindowThatIsNotThereBeginsNothing() async throws {
+            let closed = try await Mac(isOpen: false)
+            #expect(try await closed.refusal(.newWorkspace(project: closed.shop.id), "x") == .projectClosed)
+            #expect(try await closed.refusal(.chat(in: .main(project: closed.shop.id))) == .projectClosed)
+            #expect(closed.begun.isEmpty)
+
+            let early = try await Mac(follows: false)
+            #expect(try await early.refusal(.scratch) == .windowGone)
+
+            let leaving = try await Mac()
+            async let refused = leaving.refusal(.scratch)
+            #expect(await eventually { leaving.begun.count == 1 })
+            await leaving.window.disconnect()
+            #expect(try await refused == .notStarted)
+        }
+
+        @Test func onlyTheWindowAskedTellsWhatCameOfIt() async throws {
+            let mac = try await Mac()
+            let other = try await mac.host.client(as: .socket)
+            async let answer = mac.begin(.scratch)
+            #expect(await eventually { mac.begun.count == 1 })
+            let id = mac.begun[0].id
+            let told = WorkspaceToolApplied(id: id, outcome: Self.told("false", nil))
+            _ = try await other.call(.agentApplied, told)
+            await #expect(throws: HostError.unauthorized) { try await mac.phone.call(.agentApplied, told) }
+            _ = try await mac.window.call(
+                .agentApplied,
+                WorkspaceToolApplied(id: id, outcome: .agentBegun(.init(agentID: "p1", folder: nil, name: nil)))
+            )
+            #expect(try await answer == .begun(BegunAgent(agentID: "p1")))
+        }
+
+        @Test func aTaskInAWorkspaceIsNotGivenTwice() async throws {
+            let mac = try await Mac { _ in Self.told(nil, nil) }
+            let what = AgentBeginning.backlogTask(project: mac.shop.id, number: 1)
+            let method = RPCMethod<BacklogCall, BacklogChangeAnswer>("backlog.change", changesState: true)
+            let task = BacklogTask(
+                number: 1,
+                title: "Cart",
+                body: "Empty it",
+                createdAt: Date(timeIntervalSince1970: 0)
+            )
+            let changes = BacklogChanges(tasks: [.added(task, after: nil)], nextNumber: 2)
+            _ = try await mac.window.call(
+                method,
+                .change(project: PathKey.normalized(mac.repository.url), changes: changes)
+            )
+            #expect(try await mac.refusal(what, "Today") == nil)
+            let root = mac.repository.url
+            guard case .newWorkspace(let project, let name, let number) = mac.begun[0].place else { return }
+            #expect(PathKey.normalized(project) == PathKey.normalized(root) && name == "Cart" && number == 1)
+            #expect(mac.begun[0].text == "Do task #1 of the backlog: Cart\n\nEmpty it\n\nToday")
+        }
+
+        @Test(.timeLimit(.minutes(1)))
+        func aSessionGoesOnAndHearsTheTextOnceItsAgentRuns() async throws {
+            let pane = UUID().uuidString.lowercased()
+            let started = try #require(HostSuites.TerminalConformanceTests.agent([]).sessionID)
+            let mac = try await Mac(session: started) { _ in Self.told(pane, nil) }
+            let session = AgentSession(agent: .fake, id: started)
+            let what = AgentBeginning.session(session, in: .project(mac.shop.id))
+            async let begun = mac.begin(what, "Go on")
+            #expect(await eventually { mac.begun.count == 1 })
+            #expect(mac.begun[0].text == nil && mac.begun[0].agent == .fake)
+            #expect(mac.inbox.texts(of: pane).isEmpty)
+            try await mac.window.startAgent(.fake, in: pane)
+            await mac.tell(.sessionStarted, of: pane, session: started)
+            guard case .begun(let agent) = try await begun else { return }
+            #expect(agent.isTextTaken && mac.inbox.texts(of: pane) == ["Go on"])
+
+            guard case .begun(let same) = try await mac.begin(what, "And this") else { return }
+            #expect(same.agentID == pane && same.isTextTaken && mac.begun.count == 1)
+            #expect(mac.inbox.texts(of: pane) == ["Go on", "And this"])
+            mac.inbox.refuse(true)
+            guard case .begun(let deaf) = try await mac.begin(what, "Lost") else { return }
+            #expect(!deaf.isTextTaken)
+        }
+    }
+
+    // MARK: - A server
+
+    @Suite(.hangGuard)
+    struct ServerAgentBeginningsTests {
+        private func device(of server: ToolServer) async throws -> (HostClient, ProjectID) {
+            let place = try await HostPlaces(client: server.client).open(
+                ProjectID(),
+                at: PathKey.plain(server.repository)
+            )
+            let phone = HostClient(
+                identity: HostClient.Identity(
+                    build: "test-build",
+                    client: ClientInfo(kind: .ios, id: "phone", name: "Phone"),
+                    requiresExactBuild: false
+                )
+            )
+            _ = try await phone.connect(
+                over: await server.engine.connectInMemory(as: AgentBeginningsTests.device)
+            )
+            return (phone, place.project)
+        }
+
+        private func begin(
+            _ what: AgentBeginning,
+            _ text: String? = nil,
+            name: String? = nil,
+            model: String? = nil,
+            by phone: HostClient
+        ) async throws -> BegunAgent {
+            let answer = try await phone.call(
+                .agentBegin,
+                AgentBeginParams(what: what, model: model, text: text, name: name)
+            )
+            guard case .begun(let begun) = answer else {
+                Issue.record("\(answer)")
+                throw HostError.internal
+            }
+            return begun
+        }
+
+        @Test func aServerMakesTheWorkspaceItselfAndNumbersATakenName() async throws {
+            let server = try await ToolServer()
+            let (phone, project) = try await device(of: server)
+            let what = AgentBeginning.newWorkspace(project: project)
+            let early = try await phone.call(.agentBegin, AgentBeginParams(what: what, text: "Почини"))
+            guard case .refused(let refusal) = early else {
+                Issue.record("\(early)")
+                return
+            }
+            #expect(refusal.reason == .notStarted && refusal.message.contains("Open it in Drakkar on your Mac"))
+
+            try await server.tell(canCreate: false)
+            let first = try await begin(what, "Почини корзину", model: "haiku", by: phone)
+            let second = try await begin(what, "Почини корзину", by: phone)
+            let third = try await begin(what, "Почини корзину", name: "Fix the cart", by: phone)
+            #expect([first, second, third].map(\.name) == ["task", "task-2", "fix-the-cart"])
+            #expect([first, second, third].allSatisfy { $0.agentID == nil && !$0.waitsForSetup })
+            #expect(await eventually { server.terminals.opened.withLock { $0.count } == 3 })
+            let opened = server.terminals.opened.withLock { $0 }
+            #expect(opened.allSatisfy { $0.commandLine?.contains("Почини корзину") == true })
+            #expect(opened.count { $0.command?.contains("haiku") == true } == 1)
+
+            let listed = try await HostProjects(client: phone).workspaces(of: project)
+            for begun in [first, second, third] {
+                let id = listed.first { $0.name == begun.name }?.id
+                #expect(id.map { .workspace(project: project, id: $0) } == begun.workspace)
+            }
+            await server.finish()
+        }
+
+        @Test func aServerStartsChatsInItsFoldersAndInScratch() async throws {
+            let server = try await ToolServer()
+            let (phone, project) = try await device(of: server)
+            try await server.tell()
+            let settings = server.root.appending(path: "support/claude-hooks.json")
+            await server.engine.useAgentFiles(
+                .claude(
+                    hookURL: "http://127.0.0.1:4100/hook",
+                    token: "t",
+                    settings: settings,
+                    mcpConfig: nil,
+                    cleanSettings: settings
+                ),
+                for: .claude
+            )
+            let main = WorkspaceAddress.main(project: project)
+            let chat = try await begin(.chat(in: main), "Hi", by: phone)
+            #expect(chat.workspace == main && chat.agentID != nil)
+            let empty = try await begin(.chat(in: main), by: phone)
+            let made = try await begin(.newWorkspace(project: project), "Do it", by: phone)
+            #expect(await eventually { server.terminals.opened.withLock { $0.count } == 3 })
+            let address = try #require(made.workspace)
+            let beside = try await begin(.chat(in: address), by: phone)
+            #expect(beside.workspace == address)
+            let scratch = try await begin(.scratch, "Think", by: phone)
+            #expect(scratch.workspace == nil)
+
+            let opened = server.terminals.opened.withLock { $0 }
+            #expect(opened[0].command?.last == "Hi" && opened[1].command?.contains("--") == false)
+            #expect(opened[3].cwd == opened[2].cwd && opened[3].environment["DRAKKAR_WORKSPACE"] != nil)
+            #expect(opened[0].environment["DRAKKAR_WORKSPACE"] == nil)
+            #expect(opened[4].placement?.workspace == nil && opened[4].command?.contains("--permission-mode") == true)
+
+            let started = await server.engine.isolated { $0.creations.starts.started }
+            #expect(started.values.allSatisfy { $0.requester == nil })
+            let ids = [chat, empty, beside].compactMap(\.agentID)
+            #expect(ids.allSatisfy { started[$0]?.outside == nil })
+            #expect(started[scratch.agentID ?? ""]?.outside == .scratch)
+            await server.finish()
+        }
+    }
+#endif

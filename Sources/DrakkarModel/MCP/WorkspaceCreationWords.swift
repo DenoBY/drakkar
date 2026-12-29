@@ -40,6 +40,13 @@ package enum ChildWorkspaceNaming {
         return fallbackName
     }
 
+    private static let mostNumbers = 20
+
+    package static func numbered(_ name: String, isFree: (String) -> Bool) -> String {
+        let base = String(name.prefix(maxNameLength - 3))
+        return isFree(name) ? name : (2...mostNumbers).lazy.map { "\(base)-\($0)" }.first(where: isFree) ?? name
+    }
+
     /// True for `ws-4` and the like: the names Drakkar gives workspaces made without one, which a later
     /// one may take, so an agent's workspace never goes by one.
     package static func isNumbered(_ name: String) -> Bool {

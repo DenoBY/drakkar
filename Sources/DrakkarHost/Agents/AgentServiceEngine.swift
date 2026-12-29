@@ -21,6 +21,7 @@ protocol AgentServiceEngine: AreaEngine {
     func wholeAsk(_ id: PendingAsk.ID, for origin: String, as peer: HostEngine.Peer) throws(HostError) -> PendingAsk
     func answerAsk(_ params: PendingAskAnswerParams, by origin: String, as peer: HostEngine.Peer)
         async throws(HostError) -> PendingAskOutcome
+    func windowApplied(_ applied: WorkspaceToolApplied, by origin: String)
     func returnAsk(_ id: PendingAsk.ID)
 }
 
