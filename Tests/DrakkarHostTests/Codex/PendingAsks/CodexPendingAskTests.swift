@@ -59,7 +59,8 @@ struct CodexPendingAskTests {
                     suggestions: [
                         PendingAsk.Suggestion(
                             id: "1",
-                            title: "Always allow commands that start with echo one in all projects"
+                            title: "Yes, and don't ask again for commands that start with `echo one`",
+                            note: "In all projects"
                         )
                     ]
                 )
@@ -95,14 +96,19 @@ struct CodexPendingAskTests {
 
     @Test(
         arguments: [
-            (["git", "push it"], "Always allow commands that start with git 'push it' in all projects"),
-            (["/bin/zsh", "-lc", "echo hi > a"], "Always allow echo hi > a in all projects"),
-            (["/tmp/sh", "-lc", "a b"], "Always allow commands that start with /tmp/sh -lc 'a b' in all projects"),
+            (["git", "push it"], "commands that start with `git 'push it'`"),
+            (["/bin/zsh", "-lc", "echo hi > a"], "`echo hi > a`"),
+            (["/tmp/sh", "-lc", "a b"], "commands that start with `/tmp/sh -lc 'a b'`"),
         ] as [([JSONValue], String)]
     )
     func aRuleSaysWhatItAllows(_ rule: [JSONValue], title: String) {
         let value: JSONValue = ["acceptWithExecpolicyAmendment": ["execpolicy_amendment": .array(rule)]]
-        #expect(CodexDecision(id: "1", value).shown?.title == title)
+        let shown = PendingAsk.Suggestion(
+            id: "1",
+            title: "Yes, and don't ask again for \(title)",
+            note: "In all projects"
+        )
+        #expect(CodexDecision(id: "1", value).shown == shown)
     }
 
     @Test func theAnswerIsADecisionOfCodexItself() throws {
@@ -162,7 +168,13 @@ struct CodexPendingAskTests {
                 ["", ""], ["Move to /p/moved.txt", ""], [""], ["Delete the file", ""],
             ]
         )
-        #expect(asked?.offers == [.allow, .deny])
+        #expect(asked?.offers == [.allow, .allowSuggested, .deny])
+        let kept = try #require(permission(asked).suggestions.first)
+        #expect(
+            kept == .init(id: "session", title: "Yes, and don't ask again for these files", note: "For this session")
+        )
+        #expect(asked?.result(of: .allowSuggested(id: kept.id)) == ["decision": "acceptForSession"])
+        #expect(asked?.result(of: .allowSuggested(id: "0")) == nil)
         #expect(
             asked?.result(of: .allow) == ["decision": "accept"] && asked?.result(of: .deny) == ["decision": "cancel"]
         )

@@ -101,10 +101,12 @@ package struct PendingAsk: Codable, Hashable, Sendable, Identifiable {
     package struct Suggestion: Codable, Hashable, Sendable, Identifiable {
         package var id: String
         package var title: String
+        package var note: String?
 
-        package init(id: String, title: String) {
+        package init(id: String, title: String, note: String? = nil) {
             self.id = id
             self.title = title
+            self.note = note
         }
     }
 

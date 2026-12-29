@@ -264,14 +264,15 @@ struct ClaudePendingAskTests {
         #expect(ask.subagentID == "a1" && ask.receivedAt == Self.came && ask.agent == .claude && !ask.isCut)
         #expect(ask.isHiddenInTerminal)
         #expect(await pending("Bash", bash)?.isHiddenInTerminal == false)
-        #expect(ask.offers == [.allow, .deny, .denySaying])
+        #expect(ask.offers == [.allow, .allowSuggested, .deny, .denySaying])
         #expect(
             ask.content
                 == .permission(
                     PendingAsk.Permission(
                         tool: "Bash",
                         purpose: "Build it",
-                        subject: .command(PendingAsk.Text("make"))
+                        subject: .command(PendingAsk.Text("make")),
+                        suggestions: [Self.toAuto]
                     )
                 )
         )
@@ -454,37 +455,132 @@ struct ClaudePendingAskTests {
         )
     }
 
-    @Test func aSuggestionGoesBackAsItCame() async throws {
-        let rule: JSONValue = [
-            "type": "addRules", "behavior": "allow", "destination": "localSettings",
-            "rules": [
-                ["toolName": "Bash", "ruleContent": "make:*"], ["toolName": "WebFetch", "ruleContent": "domain:a.dev"],
+    struct Widened: Sendable {
+        var tool = "Bash"
+        var given: [JSONValue]
+        var title: String?
+        var note: String?
+        var placesGivenBack: [Int]?
+    }
+
+    private static func rules(_ rules: [(String, String?)], in place: String = "localSettings") -> JSONValue {
+        let rules = rules.map { tool, content -> JSONValue in
+            content.map { ["toolName": .string(tool), "ruleContent": .string($0)] } ?? ["toolName": .string(tool)]
+        }
+        return ["type": "addRules", "behavior": "allow", "destination": .string(place), "rules": .array(rules)]
+    }
+
+    private static func folders(_ folders: String...) -> JSONValue {
+        ["type": "addDirectories", "directories": .array(folders.map(JSONValue.string)), "destination": "session"]
+    }
+
+    private static let acceptEdits: JSONValue = ["type": "setMode", "mode": "acceptEdits", "destination": "session"]
+    private static let switched =
+        "Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session"
+
+    private static let widenedInTheWindow = [
+        Widened(
+            given: [rules([("Bash", "git push *")])],
+            title: "Yes, and don't ask again for: git push *",
+            note: "In this project"
+        ),
+        Widened(
+            given: [rules([("Bash", "set -o noclobber"), ("Bash", #"echo "hi""#), ("Bash", "ls *")])],
+            title: #"Yes, and don't ask again for set -o noclobber, "echo \"hi\"", and ls * commands"#,
+            note: "in /p"
+        ),
+        Widened(
+            given: [rules([("Bash", "set -o noclobber"), ("Bash", "ls *"), ("Read", "//private/tmp/**")])],
+            title: "Yes, and allow /private/tmp access and set -o noclobber and ls * commands",
+            note: "In this project"
+        ),
+        Widened(
+            given: [rules([("Read", "//private/etc/**"), ("Bash", "git push *")])],
+            title: "Yes, and allow access to /private/etc and git push * commands",
+            note: "In this project"
+        ),
+        Widened(
+            given: [rules([("Read", "//private/etc/**")], in: "session")],
+            title: "Yes, allow reading from /private/etc from this project"
+        ),
+        Widened(
+            given: [folders("/tmp"), acceptEdits],
+            title: "Yes, and always allow access to /tmp from this project",
+            placesGivenBack: [0]
+        ),
+        Widened(tool: "Write", given: [acceptEdits], title: switched),
+        Widened(
+            tool: "Write",
+            given: [acceptEdits, folders("/tmp", "/private/tmp")],
+            title: switched + "; Yes, and always allow access to /tmp and /private/tmp for this session"
+        ),
+        Widened(
+            tool: "Read",
+            given: [
+                rules([("Read", "//etc/**")], in: "session"), rules([("Read", "//private/etc/**")], in: "session"),
             ],
-        ]
-        let suggestions: JSONValue = [
-            ["type": "setMode", "mode": "bypassPermissions", "destination": "session"],
-            ["type": "setMode", "mode": "acceptEdits", "destination": "session"],
-            ["type": "addRules", "behavior": "deny", "destination": "session", "rules": [["toolName": "Bash"]]],
-            rule,
-            ["type": "addDirectories", "directories": ["/a", "/b"], "destination": "session"],
-            ["type": "addRules", "behavior": "allow", "destination": "elsewhere", "rules": [["toolName": "Bash"]]],
-            ["type": "somethingNew"],
-        ]
-        let ask = try #require(await pending("Bash", bash, suggestions: suggestions))
+            title: "Yes, allow reading from /etc and /private/etc during this session"
+        ),
+        Widened(
+            tool: "WebFetch",
+            given: [rules([("WebFetch", "domain:a.dev")])],
+            title: "Yes, and don't ask again for a.dev in this project"
+        ),
+        Widened(
+            tool: "mcp__probe__touch",
+            given: [rules([("mcp__probe__touch", nil)])],
+            title: "Yes, and don't ask again for this tool in this project"
+        ),
+        Widened(given: [acceptEdits]),
+        Widened(given: [rules([("Bash", "ls *")]), ["type": "somethingNew"]]),
+        Widened(given: [rules([("Bash", "ls *")]), folders("/tmp")]),
+        Widened(given: [rules([("Bash", "ls *")], in: "elsewhere")]),
+        Widened(given: [["type": "addRules", "behavior": "deny", "destination": "session", "rules": []]]),
+        Widened(tool: "Write", given: [["type": "setMode", "mode": "bypassPermissions", "destination": "session"]]),
+        Widened(tool: "Write", given: [acceptEdits, rules([])]),
+    ]
+
+    @Test(arguments: widenedInTheWindow)
+    func aWiderYesIsOneWordedAsInTheWindow(_ asked: Widened) async throws {
+        let input: [String: JSONValue] =
+            switch asked.tool {
+            case "Bash": bash
+            case "Write": ["file_path": "/p/a", "content": "x"]
+            default: ["name": "x"]
+            }
+        let given = JSONValue.array(asked.given)
+        let ask = try #require(await pending(asked.tool, input, suggestions: given))
+        guard case .permission(let permission) = ask.content else { return }
+        let wider = permission.suggestions.filter { $0.id != "auto" }
+        #expect(wider == asked.title.map { [.init(id: "0", title: $0, note: asked.note)] } ?? [])
+        #expect(permission.suggestions.contains { $0.id == "auto" } == (asked.tool == "Bash"))
+        guard asked.title != nil else { return }
+        let updates = JSONValue.array(asked.placesGivenBack.map { $0.map { asked.given[$0] } } ?? asked.given)
+        #expect(
+            try await decision(.allowSuggested(id: "0"), to: asked.tool, input, suggestions: given)
+                == ["behavior": "allow", "updatedPermissions": updates]
+        )
+    }
+
+    private static let toAuto = PendingAsk.Suggestion(
+        id: "auto",
+        title: "Yes, and switch to auto mode",
+        note: "auto mode handles these prompts for you"
+    )
+
+    @Test func autoModeIsOfferedForACommandOnlyWhereItIsNotOn() async throws {
+        let ask = try #require(await pending("Bash", bash))
         guard case .permission(let permission) = ask.content else { return }
         #expect(
-            permission.suggestions == [
-                PendingAsk.Suggestion(id: "1", title: "Allow all edits in this session"),
-                PendingAsk.Suggestion(id: "3", title: "Always allow make:*, WebFetch(domain:a.dev) in this project"),
-                PendingAsk.Suggestion(id: "4", title: "Allow access to /a, /b in this session"),
-            ]
+            permission.suggestions == [Self.toAuto]
         )
         #expect(ask.offers == [.allow, .allowSuggested, .deny, .denySaying])
-        #expect(!ask.takes(.allowSuggested(id: "0")))
+        let toAuto: JSONValue = ["type": "setMode", "mode": "auto", "destination": "session"]
         #expect(
-            try await decision(.allowSuggested(id: "3"), suggestions: suggestions)
-                == ["behavior": "allow", "updatedPermissions": [rule]]
+            try await decision(.allowSuggested(id: "auto"))
+                == ["behavior": "allow", "updatedPermissions": [toAuto]]
         )
+        #expect(ClaudeSuggestion.all([], for: "Bash", in: nil, mode: "auto").isEmpty)
     }
 
     @Test func questionsAreAnsweredByTheirOwnWords() async throws {
