@@ -543,6 +543,7 @@ struct CodexPendingAskTests {
                 ],
             ]
         )
+        tab.server.set(FakeCodexServer.active, of: session)
         #expect(await eventually { tab.server.openConnections == 0 })
     }
 
