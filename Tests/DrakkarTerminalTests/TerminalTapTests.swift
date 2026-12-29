@@ -61,7 +61,7 @@ struct TerminalTapTests {
         rig.tap.give(.output, "b")
         rig.tap.give(.resized, "", TerminalGridSize(columns: 50, rows: 24))
         rig.tap.give(.resized, "", TerminalGridSize(columns: 40, rows: 24))
-        rig.tap.give(.output, "c")
+        rig.tap.give(.output, "c", TerminalGridSize(columns: 40, rows: 24))
         #expect(Self.isSnapshot(await first.value, .screen))
         #expect(await rig.tap.next() == .output(Array("ab".utf8)))
         #expect(await rig.tap.next() == .resized(TerminalGridSize(columns: 40, rows: 24)))
@@ -79,14 +79,39 @@ struct TerminalTapTests {
         rig.tap.give(.snapshot(.screen), "screen")
         rig.tap.give(.output, "before")
         rig.tap.give(.resized, "", size)
-        #expect(await eventually { rig.scopes == [.screen, .screen] })
+        #expect(await eventually { rig.scopes.count > 1 })
         rig.tap.give(.snapshot(.screen), "screen", size)
         guard case .snapshot(.screen, _, size) = await first.value else {
             Issue.record("no snapshot of the new size")
             return
         }
+        rig.tap.give(.output, "after", size)
+        #expect(await rig.tap.next() == .output(Array("after".utf8)))
+    }
+
+    @Test("A size that never comes is waited for a few times, then the snapshot is taken as it is")
+    func snapshotWithoutTheNewSize() async {
+        let rig = Rig()
+        rig.tap.expectNewSize(TerminalGridSize(columns: 40, rows: 24))
+        #expect(Self.isSnapshot(await rig.tap.next(), .screen))
+        #expect(rig.scopes.count == TerminalTap.newSizeWaitLimit + 1)
         rig.tap.give(.output, "after")
         #expect(await rig.tap.next() == .output(Array("after".utf8)))
+        rig.tap.requestSnapshot(.screen)
+        #expect(Self.isSnapshot(await rig.tap.next(), .screen))
+        #expect(rig.scopes.count == TerminalTap.newSizeWaitLimit + 2)
+    }
+
+    @Test("Output that changes the size of the terminal is followed by the new size")
+    func sizeFromTheProgram() async {
+        let rig = Rig()
+        let size = TerminalGridSize(columns: 132, rows: 24)
+        #expect(Self.isSnapshot(await rig.tap.next(), .screen))
+        rig.tap.give(.output, "wide", size)
+        rig.tap.give(.output, "still", size)
+        #expect(await rig.tap.next() == .output(Array("wide".utf8)))
+        #expect(await rig.tap.next() == .resized(size))
+        #expect(await rig.tap.next() == .output(Array("still".utf8)))
     }
 
     @Test("Output a reader does not take is dropped past the limit, and a snapshot is made once it reads again")

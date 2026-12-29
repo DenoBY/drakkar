@@ -65,6 +65,7 @@ struct TerminalScrollbackTapTests {
             let first = try #require(await tap.next())
             let rest = try await tap.pieces(through: original.settle())
             original.view.closeTap(tap)
+            #expect(rest.allSatisfy { if case .output = $0 { true } else { false } }, "\(change)")
             try await copy.replay([first] + rest)
             _ = try await copy.settle()
             try await compare(original, copy, change)
@@ -153,8 +154,7 @@ struct TerminalScrollbackTapTests {
         let tap = try #require(view.openTap(from: .scrollback))
         await tap.readFirstPart()
         view.write([0x0D])
-        #expect(await eventually { view.processExited })
-        try await Task.sleep(for: TerminalView.tapExitGrace * 2)
+        #expect(await eventually { tap.hasEnded })
         guard case .snapshot(.scrollback, let bytes, _) = await tap.next() else {
             Issue.record("no snapshot")
             return
@@ -192,28 +192,6 @@ extension TerminalTap {
         first.cancel()
         #expect(await first.value == nil)
         #expect(isGathering)
-    }
-}
-
-extension TerminalSurfaceRig.Screen {
-    fileprivate func replay(_ pieces: [TerminalTap.Piece]) async throws {
-        for piece in pieces {
-            switch piece {
-            case .snapshot(_, let bytes, let size):
-                try await take(size)
-                try show(bytes)
-            case .output(let bytes): try show(bytes)
-            case .resized: Issue.record("a size came after the snapshot")
-            }
-        }
-    }
-
-    /// libghostty changes the size on a thread of its own, but a snapshot comes only once it has.
-    private func take(_ size: TerminalGridSize) async throws {
-        view.holdGrid(size)
-        let tap = try #require(view.openTap())
-        #expect(await tap.next() != nil)
-        view.closeTap(tap)
     }
 }
 

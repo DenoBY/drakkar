@@ -17,6 +17,11 @@ struct TerminalViewTapTests {
         await #expect(processExitsWith: .success) { try await Self.checkFlood() }
     }
 
+    @Test("A program that changes the width itself neither holds up a copy nor ends its output")
+    func widthFromTheProgram() async {
+        await #expect(processExitsWith: .success) { try await Self.checkWidthFromTheProgram() }
+    }
+
     @Test("A held grid is exact at any size and stays through layout, font and window until it is given back")
     func heldGrid() async {
         await #expect(processExitsWith: .success) { try await Self.checkHeldGrid() }
@@ -108,6 +113,38 @@ extension TerminalViewTapTests {
                 }
             }
         }
+    }
+
+    @MainActor
+    private static func checkWidthFromTheProgram() async throws {
+        let rig = try TerminalSurfaceRig()
+        let grid = TerminalGridSize(columns: 90, rows: 30)
+        let original = try await rig.screen(grid)
+        let copy = try await rig.screen(grid)
+        let wideRow = String(repeating: "wide ", count: 24)
+        try original.show("\u{1B}[?40h\u{1B}[?3h\(wideRow)\r\n")
+        _ = try await original.settle()
+
+        let tap = try #require(original.view.openTap())
+        let first = try #require(await tap.next())
+        guard case .snapshot(.screen, _, TerminalGridSize(columns: 132, rows: 30)) = first else {
+            Issue.record("a snapshot of another size")
+            return
+        }
+        var rest: [TerminalTap.Piece] = []
+        for (mode, columns) in [("l", 80), ("h", 132)] {
+            try original.show("\u{1B}[?3\(mode)\(wideRow)\r\n")
+            _ = try await original.settle()
+            try original.show("after")
+            let pieces = try await tap.pieces(through: original.settle())
+            #expect(pieces.contains(.resized(TerminalGridSize(columns: columns, rows: 30))))
+            rest += pieces
+        }
+        try await copy.replay([first] + rest)
+        _ = try await copy.settle()
+        let shown = try #require(original.view.readVisibleText())
+        #expect(shown.contains("after"))
+        #expect(copy.view.readVisibleText() == shown)
     }
 
     @MainActor

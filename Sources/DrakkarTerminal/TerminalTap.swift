@@ -19,8 +19,8 @@ package nonisolated final class TerminalTap: Sendable {
         case snapshot(Scope, [UInt8], TerminalGridSize)
         /// Bytes the program wrote, cut anywhere: inside an escape sequence or a character too.
         case output([UInt8])
-        /// The terminal has a new size. One that grew fills up from its scrollback: a reader without the same one takes
-        /// a new snapshot.
+        /// The terminal has a new size, from its window or, right after the output that did it, from its program. One
+        /// that grew fills up from its scrollback: a reader without the same one takes a new snapshot.
         case resized(TerminalGridSize)
     }
 
@@ -32,6 +32,8 @@ package nonisolated final class TerminalTap: Sendable {
 
     static let gatherPause = Duration.milliseconds(8)
     static let gatherRestartLimit = 3
+    static let newSizePause = Duration.milliseconds(50)
+    static let newSizeWaitLimit = 4
 
     fileprivate struct Gathering {
         var start: [UInt8]
@@ -62,6 +64,8 @@ package nonisolated final class TerminalTap: Sendable {
         var isBehind = false
         var nextAsk = ContinuousClock.now
         var comingSize: TerminalGridSize?
+        var newSizeWaits = 0
+        var lastSize: TerminalGridSize?
         var failed = false
         var ended = false
         var waiting: [CheckedContinuation<Void, Never>] = []
@@ -124,6 +128,7 @@ package nonisolated final class TerminalTap: Sendable {
     }
 
     var isGathering: Bool { state.withLock { $0.gathering?.isWhole == false } }
+    var hasEnded: Bool { state.withLock { $0.ended } }
 
     // MARK: - Reader
 
@@ -220,7 +225,11 @@ package nonisolated final class TerminalTap: Sendable {
     // MARK: - Terminal
 
     func expectNewSize(_ size: TerminalGridSize?) {
-        change { $0.comingSize = size }
+        change { state in
+            guard state.comingSize != size else { return }
+            state.comingSize = size
+            state.newSizeWaits = 0
+        }
     }
 
     func finish() {
@@ -240,11 +249,15 @@ package nonisolated final class TerminalTap: Sendable {
     /// Runs with the terminal locked: it must never wait.
     func receive(_ event: Event, _ bytes: UnsafeBufferPointer<UInt8>, _ size: TerminalGridSize) {
         change { state in
+            let sizeBefore = state.lastSize
+            state.lastSize = size
             switch event {
             case .partBeforeScrollback: state.start = Array(bytes)
             case .snapshot(let scope): state.add(scope, bytes, size)
             case .olderScrollback: state.gather(bytes)
-            case .output: state.add(bytes)
+            case .output:
+                state.add(bytes)
+                if let sizeBefore, sizeBefore != size { state.add(size) }
             case .resized: state.add(size)
             }
         }
@@ -259,7 +272,7 @@ nonisolated extension TerminalTap.State {
     ) {
         // The reader may have asked for the scrollback since: that snapshot is still to come.
         guard let owed, asked, owed == scope || scope == .scrollback else { return }
-        guard bytes.isEmpty || comingSize == nil || comingSize == size else { return }
+        guard bytes.isEmpty || !asksAgain(insteadOf: size) else { return }
         // libghostty hands over an empty one when it failed to make it.
         guard !bytes.isEmpty else {
             failed = true
@@ -273,6 +286,14 @@ nonisolated extension TerminalTap.State {
             start = []
             nextAsk = .now + TerminalTap.gatherPause
         }
+    }
+
+    private mutating func asksAgain(insteadOf size: TerminalGridSize) -> Bool {
+        guard let comingSize, comingSize != size, newSizeWaits < TerminalTap.newSizeWaitLimit else { return false }
+        newSizeWaits += 1
+        asked = false
+        nextAsk = .now + TerminalTap.newSizePause
+        return true
     }
 
     fileprivate mutating func gather(_ rows: UnsafeBufferPointer<UInt8>) {
@@ -318,6 +339,7 @@ nonisolated extension TerminalTap.State {
         guard !ended else { return }
         guard owed == nil else {
             asked = false
+            nextAsk = .now
             return
         }
         if gathering?.isWhole == false, gatherAgainWithinLimit() { return }

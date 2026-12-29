@@ -53,6 +53,28 @@ package final class TerminalSurfaceRig {
             }
         }
 
+        package func replay(_ pieces: [TerminalTap.Piece]) async throws {
+            for piece in pieces {
+                switch piece {
+                case .snapshot(_, let bytes, let size):
+                    try await take(size)
+                    try show(bytes)
+                case .output(let bytes): try show(bytes)
+                case .resized(let size):
+                    _ = try await settle()
+                    try await take(size)
+                }
+            }
+        }
+
+        /// libghostty changes the size on a thread of its own, but a snapshot comes only once it has.
+        private func take(_ size: TerminalGridSize) async throws {
+            view.holdGrid(size)
+            let tap = try #require(view.openTap())
+            #expect(await tap.next() != nil)
+            view.closeTap(tap)
+        }
+
         package func settle() async throws -> [UInt8] {
             marks += 1
             let title = "mark \(marks)"
