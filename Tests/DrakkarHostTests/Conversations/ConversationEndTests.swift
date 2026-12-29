@@ -79,10 +79,11 @@ struct ConversationEndTests {
             var copy = ConversationCopy()
             for line in feed.lines(to: end, of: Self.session) { laid(line, on: &copy) }
             #expect(copy.hasEarlier)
-            let (first, whole) = (copy.items.first, Self.whole(Self.eventful, endBegan: cut))
+            #expect(copy.items.first?.item != nil || copy.items.isEmpty)
+            let whole = Self.whole(Self.eventful, endBegan: cut)
             let lines = feed.lines(to: whole, of: Self.session)
             let isRewritten = lines.contains { if case .start = $0 { true } else { false } }
-            #expect(!isRewritten || mostBytes < ConversationLine.mostBytes || first?.item == nil)
+            #expect(!isRewritten || mostBytes < ConversationLine.mostBytes || copy.items.isEmpty)
             for line in lines { laid(line, on: &copy) }
             while copy.hasEarlier { laid(feed.earlier(), on: &copy) }
             #expect(copy.items == whole.items.map { ConversationItem($0) })
@@ -100,7 +101,9 @@ struct ConversationEndTests {
         #expect(feed.knowsEarlier)
         laid(feed.earlier(), on: &copy)
         #expect(copy.first > 0 && !copy.hasEarlier)
-        #expect(throws: HostError.notFound) { try feed.item(0, of: copy.revision) }
+        for number in [Int.min, -1, 0, copy.first + copy.items.count, Int.max] {
+            #expect(throws: HostError.notFound) { try feed.item(number, of: copy.revision) }
+        }
         #expect(try feed.item(copy.first, of: copy.revision) == copy.items.first)
     }
 
@@ -159,6 +162,29 @@ struct ConversationEndTests {
         #expect(start.from == 0 && start.items.isEmpty)
     }
 
+    @Test func fileGoneWhileTheWholeIsReadIsStillToldWhole() async throws {
+        let temp = try TempFolder()
+        let file = temp.url.appending(path: "long.jsonl")
+        var talk = Talk()
+        for number in 0..<1000 { talk.answer("\(number) " + String(repeating: "x", count: 3000)) }
+        try talk.data().write(to: file)
+        var last: TranscriptReading?
+        for try await reading in LongTranscriptFollow(file: file, follower: GoneFile()).readings() { last = reading }
+        #expect(last?.mostBefore == nil && last?.items.count == 1000)
+    }
+
+    @Test func endOfHugeRecordsIsToldByTheFewItHas() async throws {
+        let temp = try TempFolder()
+        let file = temp.url.appending(path: "huge.jsonl")
+        var talk = Talk()
+        for number in 0..<12 { talk.answer("\(number) " + String(repeating: "x", count: 2 << 20)) }
+        try talk.data().write(to: file)
+        let follow = LongTranscriptFollow(file: file, follower: InProcessHost.systemPlatform.follower)
+        var readings = follow.readings().makeAsyncIterator()
+        let end = try #require(try await readings.next())
+        #expect((1...4).contains(end.items.count) && end.mostBefore != nil)
+    }
+
     private static func change(_ file: URL, _ change: (FileHandle) throws -> Void) throws {
         let handle = try FileHandle(forWritingTo: file)
         defer { try? handle.close() }
@@ -172,6 +198,12 @@ struct ConversationEndTests {
         let follow = LongTranscriptFollow(file: file, follower: InProcessHost.systemPlatform.follower)
         var readings = follow.readings().makeAsyncIterator()
         #expect(try await readings.next()?.mostBefore == nil)
+    }
+}
+
+private struct GoneFile: FileFollower {
+    func appends(to file: URL, from offset: UInt64) -> AsyncThrowingStream<FileAppend, any Error> {
+        AsyncThrowingStream { $0.finish() }
     }
 }
 

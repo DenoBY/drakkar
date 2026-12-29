@@ -50,11 +50,13 @@ struct LongTranscriptFollow: Sendable {
 
     private enum News: Sendable {
         case file(FileAppend)
+        case fileGone
         case whole(TranscriptParser)
     }
 
     static let shortestReadFromItsEnd: UInt64 = 2 << 20
     static let firstBytes: UInt64 = 1 << 20
+    static let mostBytes: UInt64 = 8 << 20
     static let fewestItems = 20
 
     let file: URL
@@ -94,7 +96,7 @@ struct LongTranscriptFollow: Sendable {
         let appends = Task {
             do {
                 for try await append in follower.appends(to: file, from: first.end) { told.yield(.file(append)) }
-                told.finish()
+                told.yield(.fileGone)
             } catch {
                 told.finish(throwing: error)
             }
@@ -111,13 +113,16 @@ struct LongTranscriptFollow: Sendable {
             whole.cancel()
         }
         var progress = Progress(end: first)
+        var isFileGone = false
         for try await each in news {
             switch each {
+            case .fileGone: isFileGone = true
             case .file(let append): progress.take(append)
             case .whole(let parser): progress.take(whole: parser)
             }
             if progress.isWhole { whole.cancel() }
             tell(progress.reading())
+            if isFileGone, progress.isWhole { return }
         }
     }
 
@@ -136,14 +141,15 @@ struct LongTranscriptFollow: Sendable {
             let transcript = try TranscriptFile(file)
             let size = try transcript.size()
             var bytes = Self.firstBytes
-            while size > max(Self.shortestReadFromItsEnd, bytes * 2) {
+            while bytes <= Self.mostBytes, size > max(Self.shortestReadFromItsEnd, bytes * 2) {
                 guard !Task.isCancelled else { throw TranscriptFile.Failure(reason: "cancelled") }
                 let data = try transcript.read(at: size - bytes, count: Int(bytes))
                 if let newline = data.firstIndex(of: UInt8(ascii: "\n")) {
                     let skipped = data.distance(from: data.startIndex, to: newline) + 1
                     var parser = TranscriptParser(from: .midway)
                     parser.append(data[(newline + 1)...])
-                    if parser.items().count >= Self.fewestItems {
+                    let known = parser.items().count
+                    if known >= Self.fewestItems || (known > 0 && bytes == Self.mostBytes) {
                         let start = size - bytes + UInt64(skipped)
                         return End(parser: parser, start: start, end: size - bytes + UInt64(data.count))
                     }

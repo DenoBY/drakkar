@@ -53,12 +53,14 @@ struct ConversationFeed {
 
     func item(_ number: Int, of revision: Int) throws(HostError) -> ConversationItem {
         guard revision == self.revision else { throw .conflict }
-        guard items.indices.contains(number - numberOfFirstRead) else { throw .notFound }
+        guard number >= numberOfFirstRead, items.indices.contains(number - numberOfFirstRead) else { throw .notFound }
         return ConversationItem(items[number - numberOfFirstRead], within: .ofOneItem)
     }
 
     private mutating func start(with latest: TranscriptReading, of session: AgentSession?) -> ConversationLine {
-        let end = lastItems(of: latest.items[...], within: mostBytesAtStart)
+        let last = lastItems(of: latest.items[...], within: mostBytesAtStart)
+        let mayBeMissingInTheWhole = latest.mostBefore == nil ? 0 : last.prefix { $0.item == nil }.count
+        let end = Array(last.dropFirst(mayBeMissingInTheWhole))
         self.session = session
         revision += 1
         hasBegun = true
