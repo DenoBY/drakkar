@@ -155,7 +155,8 @@ struct DeviceCallsTests {
         for call in [ProjectsCall.list, .workspaces(project: ProjectID())] { changes[call.method] = call.changesState }
         for call in [
             InboxCall.list, .get(id: id), .delete(id: id), .restore(id: id, trashed: ""),
-            .archive(id: id, isArchived: true), .markSeen(id: id),
+            .archive(id: id, isArchived: true), .markSeen(id: id), .rows(list: .inbox, after: nil),
+            .takePoint(id: id, point: 0, by: .agent(at: .agent(""))), .freePoint(id: id, point: 0, backlogTask: 0),
         ] { changes[call.method] = call.changesState }
         for call in [NoticesCall.list(after: nil), .dismiss(ids: [])] { changes[call.method] = call.changesState }
         for call in [PowerCall.status] { changes[call.method] = call.changesState }

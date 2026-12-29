@@ -115,7 +115,7 @@ extension InboxStore {
             let path = taken.projectPath
         else { throw .noSuchPoint }
         try await takingPoint(index, of: id) { () async throws(InboxActionError) in
-            let backlog = app.backlogsOfInbox.backlog(atRoot: URL(filePath: path, directoryHint: .isDirectory))
+            let backlog = app.backlogsOfInbox.backlog(atRoot: backlogRoot(at: path, of: item, in: app))
             await backlog.load()
             do throws(BacklogError) {
                 _ = try backlog.delete(number)
@@ -124,6 +124,12 @@ extension InboxStore {
                 throw .refused(reason: "Couldn't take it out of the backlog: \(ErrorText.of(error))")
             }
         }
+    }
+
+    /// A point taken on the item's server names the project by its place there.
+    private func backlogRoot(at path: String, of item: InboxItem, in app: any InboxApp) -> URL {
+        itemMachines[item.id].flatMap { app.knownProjectsList.projectRoot(ofPlaceAt: path, on: $0) }
+            ?? URL(filePath: path, directoryHint: .isDirectory)
     }
 
     /// `Start agent`: an agent on the point at once, in `place`.

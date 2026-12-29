@@ -390,6 +390,11 @@ package struct InboxStartedTask: Sendable, Hashable, Codable {
         self.path = path
         self.status = status
     }
+
+    /// True while the task holds a place of its automation's Tasks at once: working, or waiting for the user.
+    package var holdsPlace: Bool {
+        status == .working || status == .needsYou
+    }
 }
 
 /// What an automation asked to start, kept with the task's item so that `Run again` can start it anew.

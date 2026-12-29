@@ -457,7 +457,12 @@ extension HostEngine {
                 )
             )
             services.append(
-                InboxService(parts: automations, trashed: trashed, engine: machine.engineLink.narrowed { $0 })
+                InboxService(
+                    parts: automations,
+                    trashed: trashed,
+                    addresses: serving.addresses,
+                    engine: machine.engineLink.narrowed { $0 }
+                )
             )
         }
         services += askServices(given.ask, storage: storage, log: platform.log)
