@@ -311,7 +311,14 @@ package struct RelaySocketCheck: Sendable {
         #expect(await eventually { pings.withLock(\.self) >= (byCheck ? 1 : 2) })
         try await socket.send(.text("still here"))
         proxy.cut()
-        if byCheck { await socket.checkNow(within: .seconds(1)) }
+        // The pong of the check before may come this late and pass for an answer to the next one.
+        let checksUntilTheEnd = Task {
+            while byCheck, !Task.isCancelled {
+                await socket.checkNow(within: .seconds(1))
+                try? await Task.sleep(for: .seconds(2))
+            }
+        }
+        defer { checksUntilTheEnd.cancel() }
         #expect(await events.next() == nil)
         await #expect(throws: TransportClosed.self) { try await socket.send(.text("late")) }
     }
