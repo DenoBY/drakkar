@@ -218,7 +218,7 @@ struct ServerDevicesTests {
         try await server.prove(window, by: mac)
         network.fail(.unreachable)
         try await server.sync(known, of: mac, over: window)
-        #expect(await eventually { server.pauses.durations == [.seconds(1)] })
+        #expect(await eventually { server.pauses.durations == [.seconds(2)] })
         let tries = network.dials.count
         try await server.sync(known, of: mac, over: window)
         for _ in 0..<50 { _ = try await mac.state }
