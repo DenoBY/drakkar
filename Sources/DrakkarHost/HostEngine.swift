@@ -68,7 +68,6 @@ package actor HostEngine {
     let flows: EngineFlows
     nonisolated let hooks: HookReading
     nonisolated let window: WindowAnswers
-    private let agentBeats: AgentBeats
     /// The projects' lists of workspaces, which the engine follows for the clients that listed them.
     nonisolated let lists: WorkspaceLists
     /// Where each agent may edit files.
@@ -180,14 +179,14 @@ package actor HostEngine {
             places: folders.places,
             timings: turnTimings,
             serverProbe: platform.serverProbe,
-            liveSources: machine.liveSources
+            liveSources: machine.liveSources,
+            beats: machine.agentBeats
         )
         idleEnds = EngineIdleEnds(timings: turnTimings, role: role, records: launches.sessions)
         let askSources = PendingAskSources(adapters)
         awayFromTabs = AwayFromTabs(pendingAsks: EnginePendingAsks(askSources))
         pairedDevices = Self.pairedDevices(given, machine)
         runLog = machine.runLog
-        agentBeats = machine.agentBeats
         tools = serving.tools
         deleter = serving.deleter
         deviceParams = serving.deviceParams
@@ -784,7 +783,7 @@ package actor HostEngine {
         let topic = body.topic
         // A project's preferences name the flow its plugin folder points at; their key is the project's root.
         if topic == .preferences { flows.preferencesChanged(ofProject: key, on: self) }
-        if topic == .agents { agentBeats.told(of: key) }
+        if topic == .agents { turns.beats.told(of: key) }
         guard let event = try? journal.append(key: key, body: body, at: Timestamp(Date())),
             let json = try? RPCCoding.encode(RPCNotification(method: RPCNotificationMethod.event.name, params: event))
         else { return }
