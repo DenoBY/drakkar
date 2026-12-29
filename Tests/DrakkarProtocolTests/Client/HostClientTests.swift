@@ -523,6 +523,23 @@ struct HostClientTests {
         withExtendedLifetime(hostEnd) {}
     }
 
+    @Test func handshakeAnsweredAsItsTimeRunsOutKeepsItsConnection() async throws {
+        let dropped = await withTaskGroup(of: Bool.self) { group in
+            for index in 0..<400 {
+                group.addTask {
+                    var configuration = HostClient.Configuration()
+                    configuration.handshakeTimeout = .microseconds(index * 250)
+                    guard let client = try? await connected(to: TestHost(), configuration: configuration)
+                    else { return false }
+                    try? await Task.sleep(for: .milliseconds(200))
+                    return await client.state == .disconnected
+                }
+            }
+            return await group.reduce(0) { $0 + ($1 ? 1 : 0) }
+        }
+        #expect(dropped == 0)
+    }
+
     @Test func silentHostEndsTheConnection() async throws {
         let host = TestHost()
         var configuration = HostClient.Configuration()

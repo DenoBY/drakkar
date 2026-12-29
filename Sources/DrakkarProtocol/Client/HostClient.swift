@@ -208,12 +208,6 @@ package actor HostClient {
                 await self?.measured(roundTrip, on: connection)
             }
         }
-        let timeout = configuration.handshakeTimeout
-        let timer = Task {
-            try await Task.sleep(for: timeout)
-            await connection.close()
-        }
-        defer { timer.cancel() }
         let params = InitializeParams(
             protocolVersion: ProtocolVersion.current,
             build: identity.build,
@@ -223,7 +217,14 @@ package actor HostClient {
         )
         let result: InitializeResult
         do {
-            result = try await perform(.initialize, params, boundTo: connection)
+            let call = try register(.initialize, params, boundTo: connection)
+            let timeout = configuration.handshakeTimeout
+            let timer = Task {
+                try await Task.sleep(for: timeout)
+                resolve(call, with: .failure(.offline))
+            }
+            defer { timer.cancel() }
+            result = try await reply(to: call, as: InitializeResult.self)
         } catch {
             await connection.close()
             ended(connection)
@@ -305,7 +306,7 @@ package actor HostClient {
         case .connected(_, let compatibility) where !compatibility.allows(group: method.group): throw .versionMismatch
         case .connecting, .connected: break
         }
-        return try await perform(method, params, requestKey: requestKey, boundTo: nil)
+        return try await perform(method, params, requestKey: requestKey)
     }
 
     /// The run of the host a change sent under the caller's own `requestKey` last went out to: what a repeat must
@@ -445,13 +446,9 @@ package actor HostClient {
     private func perform<Params, Result>(
         _ method: RPCMethod<Params, Result>,
         _ params: Params,
-        requestKey: UUID? = nil,
-        boundTo bound: FrameConnection?
+        requestKey: UUID? = nil
     ) async throws(HostError) -> Result {
-        let id =
-            if let bound { try register(method, params, boundTo: bound) } else {
-                try await registerAllowingLargeParams(method, params, requestKey: requestKey)
-            }
+        let id = try await registerAllowingLargeParams(method, params, requestKey: requestKey)
         return try await reply(to: id, as: Result.self)
     }
 
