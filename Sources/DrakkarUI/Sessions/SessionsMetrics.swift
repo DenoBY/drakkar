@@ -19,6 +19,7 @@ enum SessionListMetrics {
     /// The Branch menu under its chip: `width: 300px`.
     static let branchMenuWidth = Scale.length(300)
     static let agentMenuWidth = Scale.length(200)
+    static let sdkMenuWidth = Scale.length(200)
     static let toggleHeight: CGFloat = DesignTokens.Size.s28
     static let togglePadding: CGFloat = DesignTokens.Space.s10
     static let toggleGap: CGFloat = DesignTokens.Space.s6

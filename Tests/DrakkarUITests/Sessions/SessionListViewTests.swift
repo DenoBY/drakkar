@@ -99,7 +99,7 @@ struct SessionListViewTests {
         screen.frame = host.bounds
         store.resume()
         defer { store.pause() }
-        #expect(await eventually { store.listed?.total == 60 })
+        #expect(await eventually { store.listed?.searched == 60 })
         // Far below the 600-point window.
         let id = try #require(store.listed?.rows[40].id)
         let scroll = try #require(findScroll(in: screen))

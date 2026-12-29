@@ -4,6 +4,13 @@
     import Foundation
 #endif
 
+/// Which sessions the Sessions filter of the Sessions list keeps, by whether a tool started them through the agent's SDK.
+package enum SDKSessionsFilter: String, Codable, Sendable, Hashable {
+    case all
+    case without
+    case only
+}
+
 /// An agent session as listed in Sessions mode.
 package struct SessionSummary: Codable, Sendable, Hashable, Identifiable {
     /// Where the title of a session comes from.

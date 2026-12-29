@@ -72,6 +72,8 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
     package var favouriteSessions: [String]
     /// Whether the Sessions list shows only the favourites.
     package var favouritesOnly: Bool
+    /// Which sessions started through the SDK the Sessions list keeps, `nil` for all of them.
+    package var sdkSessions: SDKSessionsFilter?
     /// Full names of the branches starred in the branch menu and the Git log, sorted.
     ///
     /// Drakkar keeps them itself: nothing is written into git.
@@ -111,7 +113,7 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
             flow
         case languageServersAllowed, favouriteBranches, unstarredBranches
         case pendingCommands, commandsCheckScripts, workspaceSetupAnswered, drakkarFolderKeptLocal
-        case excludedFolders, includedFolders
+        case excludedFolders, includedFolders, sdkSessions
         case commandsRequest, fullSetupCommand, sharedCopyList, sharedFilesBaselines, pendingSharedList
         // The key saved preferences already use.
         case pendingLines = "pendingSyncPaths"
@@ -139,6 +141,7 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
         copySessions: [String: String]? = nil,
         favouriteSessions: [String] = [],
         favouritesOnly: Bool = false,
+        sdkSessions: SDKSessionsFilter? = nil,
         lastBranchType: String? = nil,
         hideSharedDatabaseWarning: Bool = false,
         flow: String? = nil,
@@ -170,6 +173,7 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
         self.copySessions = copySessions
         self.favouriteSessions = favouriteSessions
         self.favouritesOnly = favouritesOnly
+        self.sdkSessions = sdkSessions
         self.lastBranchType = lastBranchType
         self.hideSharedDatabaseWarning = hideSharedDatabaseWarning
         self.flow = flow
@@ -218,6 +222,7 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
         // Stars are a convenience: a value this Drakkar cannot read drops them, not the project's entry.
         favouriteSessions = (try? container.decodeIfPresent([String].self, forKey: .favouriteSessions)) ?? []
         favouritesOnly = (try? container.decodeIfPresent(Bool.self, forKey: .favouritesOnly)) ?? false
+        sdkSessions = try? container.decodeIfPresent(SDKSessionsFilter.self, forKey: .sdkSessions)
         lastBranchType = try? container.decodeIfPresent(String.self, forKey: .lastBranchType)
         hideSharedDatabaseWarning =
             (try? container.decodeIfPresent(Bool.self, forKey: .hideSharedDatabaseWarning)) ?? false
@@ -243,7 +248,7 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
             && pendingCommands == nil && commandsRequest == nil && pendingLines.isEmpty && pendingSharedList == nil
             && !commandsCheckScripts && !workspaceSetupAnswered && approvedCommands.isEmpty
             && skippedCommands.isEmpty && workspaceNames.isEmpty && copySessions == nil && favouriteSessions.isEmpty
-            && !favouritesOnly
+            && !favouritesOnly && sdkSessions == nil
             && lastBranchType == nil && !hideSharedDatabaseWarning && flow == nil && !languageServersAllowed
             && favouriteBranches.isEmpty && unstarredBranches.isEmpty && !drakkarFolderKeptLocal
             && excludedFolders.isEmpty && includedFolders.isEmpty

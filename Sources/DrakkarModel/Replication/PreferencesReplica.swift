@@ -8,7 +8,7 @@
 /// others are the machine's own.
 ///
 /// Shared: the lines of the copy list kept the same on every machine (`sharedCopyList`), the names of workspaces, the
-/// starred sessions and branches, the Sessions list's filter, the last branch type, the database warning put away and
+/// starred sessions and branches, the Sessions list's filters, the last branch type, the database warning put away and
 /// the flow. The machine's own: its copy list (`copyPaths`, `syncPaths`, `removedPresets`: `vendor/` and `.env` differ
 /// between machines), setup, full setup and teardown with what waits for Allow and what was allowed or skipped
 /// (`approvedCommands`, `skippedCommands`: Allow is given where a command runs), the copy lines waiting for Allow,
@@ -32,6 +32,7 @@ package enum SharedPreferences {
         "workspaceNames": .map,
         "favouriteSessions": .set,
         "favouritesOnly": .whole,
+        "sdkSessions": .whole,
         "favouriteBranches": .set,
         "unstarredBranches": .set,
         "lastBranchType": .whole,
