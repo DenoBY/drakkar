@@ -115,6 +115,8 @@ package final class AgentSignInModel {
     /// Whether the ways to sign in show rather than the sign-in found.
     package var choosesWay: Bool { signedIn == nil || isChanging || keepsChoosing }
 
+    var isBeingSignedInByUser: Bool { way?.paste == nil ? code != nil : isSigningIn }
+
     private var trimmedSecret: String { secret.trimmingCharacters(in: .whitespaces) }
 
     /// Whether the button signs in: a secret is pasted, or a sign-in that shows a code failed and can be tried again.

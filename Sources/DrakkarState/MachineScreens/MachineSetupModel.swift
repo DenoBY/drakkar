@@ -335,6 +335,7 @@ package final class MachineSetupModel {
     /// The requirement whose fix asks for the sudo password.
     package var sudoPassword = ""
     package var installItems: [InstallItem] = []
+    package var isLookingAtSignIns = false
     /// The server's proxy: Use This Mac's proxy on Requirements, Change… of a failed download; `nil` without the
     /// proxy's settings.
     package var proxy: SetupProxy?
@@ -555,7 +556,7 @@ package final class MachineSetupModel {
         switch step {
         // A fix still running on the server, such as apt-get, would race the install.
         case .requirements: !isBlocked && !requirements.contains { $0.fix == .running }
-        case .install: isInstalled
+        case .install: isInstalled && !isLookingAtSignIns
         case .signIn: shownSignIn.map { !$0.choosesWay || $0.canSignIn } ?? true
         case .git, .done: true
         case .project: pickedProject != nil
@@ -740,8 +741,10 @@ package final class MachineSetupModel {
 
     /// The server signed `agent` in: its step can move on; the card of its sign-in stays, saying so.
     package func signedIn(_ agent: AgentKind, _ signIn: AgentSignedIn) {
+        let isUsersDoing = self.signIn(of: agent)?.isBeingSignedInByUser == true
         self.signIn(of: agent)?.took(signIn)
-        if task == nil, step == .signIn(agent) { leaveSignIn() }
+        // A sign-in the server had already is found at once: the user has not read what the step asks to sync.
+        if task == nil, step == .signIn(agent), isUsersDoing { leaveSignIn() }
     }
 
     package func signInFailed(_ agent: AgentKind, _ failure: AgentSignInFailure) {

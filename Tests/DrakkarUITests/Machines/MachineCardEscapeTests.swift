@@ -49,6 +49,7 @@ struct MachineCardEscapeTests {
         model.confirm()
         model.confirm()
         model.signedIn(.claude, AgentSignedIn(account: "me@example.com", method: .account))
+        model.confirm()
         return model
     }
 

@@ -501,6 +501,7 @@ enum MachinesHarnessFixture {
         let account = AgentSignedIn(account: "deno@example.com", method: .account)
         if step.hasPrefix("signin-codex") {
             model.signedIn(.claude, account)
+            model.confirm()
             signInCodex(model, isRefused: step == "signin-codex-refused")
             return
         }
@@ -516,6 +517,7 @@ enum MachinesHarnessFixture {
             return
         }
         model.signedIn(.claude, account)
+        model.confirm()
         model.accessChecked("github.com", .fetchAndPush)
         model.accessChecked("gitlab.com", .denied("Permission denied (publickey)"))
         guard step != "git" else { return }
