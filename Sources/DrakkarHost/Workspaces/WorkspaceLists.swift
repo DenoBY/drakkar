@@ -273,12 +273,9 @@ actor WorkspaceLists {
     /// its root was given.
     private static func folders(commonDir: URL, workspaces: URL, linked: [URL]) -> [String: WatchDepth] {
         let worktrees = commonDir.appending(path: "worktrees", directoryHint: .isDirectory)
-        var wanted: [String: WatchDepth] = [:]
-        if isFolder(worktrees) {
-            wanted[PathKey.real(standardizing: worktrees)] = .levels(2)
-        } else {
-            wanted[PathKey.real(standardizing: commonDir)] = .levels(1)
-        }
+        // The main checkout's `HEAD`, and git's folder of worktrees as it comes.
+        var wanted: [String: WatchDepth] = [PathKey.real(standardizing: commonDir): .levels(1)]
+        if isFolder(worktrees) { wanted[PathKey.real(standardizing: worktrees)] = .levels(2) }
         let folder = PathKey.real(standardizing: workspaces)
         let followsFolder = isFolder(workspaces)
         if followsFolder { wanted[folder] = .levels(2) }
@@ -372,7 +369,8 @@ struct ListEventFilter: Sendable {
             let path = Self.plain(event.path)
             if let inside = PathKey.relative(path, to: commonDir) {
                 let parts = inside.split(separator: "/").map(String.init)
-                guard parts.first == "worktrees" else { return false }
+                let tellsMainBranch = parts == ["HEAD"]
+                guard parts.first == "worktrees" else { return tellsMainBranch }
                 // The folder, a worktree's gitdir, or one of the gitdir's records.
                 return parts.count <= 2 || (parts.count == 3 && records.contains(parts[2]))
             }
