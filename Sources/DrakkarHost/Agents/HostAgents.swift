@@ -172,6 +172,7 @@ struct HostAgents {
     private mutating func keepRecord(of event: AgentEvent, at now: Date) -> [String] {
         var record = record(of: event.agent, agentID: event.paneID, sessionID: event.sessionID, at: now)
         if event.subagentID == nil, let status = event.status { record.status = status }
+        if event.subagentID == nil, let name = event.sessionName { record.title = name }
         // A claude started again in a shell pane may never have ended the last: its first status line is told even
         // when it reports what the last one did.
         if event.startsSession, event.subagentID == nil { record.usage = nil }
@@ -228,6 +229,7 @@ struct HostAgents {
             records[agentID ?? sessionID]
             ?? AgentRecord(agentID: agentID, sessionID: sessionID, status: nil, usage: nil, at: now)
         record.agent = agent
+        if record.sessionID != sessionID { record.title = nil }
         record.sessionID = sessionID
         record.at = now
         return record

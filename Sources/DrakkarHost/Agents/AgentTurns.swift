@@ -21,6 +21,7 @@ struct AgentTurns {
         var launches = 0
         /// The process of its session, once its registry lists it, for the check of its shells.
         var processID: Int32?
+        fileprivate(set) var statusSince: Date?
 
         /// True for the pane of an agent a client launched, and for a shell pane while the agent the user typed in it
         /// is there, as the window counts them: a shell pane before its agent's first event or after it left holds
@@ -56,14 +57,14 @@ struct AgentTurns {
             // The window keeps what the reports know of the turn after the exit too: both turns stay one.
             guard event.subagentID == nil, entries[agentID] != nil else { return nil }
             entry.turn.followHold(event, now: now)
-            keep(agentID, entry)
+            keep(agentID, entry, at: now)
             return nil
         }
         let reset = limits.limitReset(of: event.agent, reporting: entry.usage, at: now)
         entry.turn.apply(event, ask: nil, limitResetsAt: reset, now: now)
         if event.subagentID == nil { entry.turn.followHold(event, now: now) }
         entry.kind = event.agent
-        keep(agentID, entry)
+        keep(agentID, entry, at: now)
         return (before, entry.turn)
     }
 
@@ -92,7 +93,7 @@ struct AgentTurns {
         default:
             break
         }
-        keep(agentID, entry)
+        keep(agentID, entry, at: now)
         return (before, entry.turn, taken.hold)
     }
 
@@ -104,7 +105,7 @@ struct AgentTurns {
     mutating func endTurn(of agentID: String, now: Date) -> (turn: AgentTurn, outcome: TurnOutcome)? {
         guard var entry = entries[agentID] else { return nil }
         let outcome = entry.turn.endTurn(now: now)
-        entries[agentID] = entry
+        keep(agentID, entry, at: now)
         return (entry.turn, outcome)
     }
 
@@ -129,7 +130,9 @@ struct AgentTurns {
         entries[agentID] = nil
     }
 
-    private mutating func keep(_ agentID: String, _ entry: Entry) {
+    private mutating func keep(_ agentID: String, _ entry: Entry, at now: Date) {
+        var entry = entry
+        if entries[agentID]?.turn.displayStatus != entry.turn.displayStatus { entry.statusSince = now }
         if entries[agentID] == nil, entries.count >= Self.limit, let any = entries.keys.first {
             entries[any] = nil
         }

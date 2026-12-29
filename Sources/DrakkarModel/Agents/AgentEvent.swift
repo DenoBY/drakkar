@@ -156,6 +156,12 @@ package struct AgentEvent: Sendable, Hashable, Codable {
         default: nil
         }
     }
+
+    package var sessionName: String? {
+        if let sessionTitle { return sessionTitle }
+        if case .promptSubmitted(by: .user, _, let line) = kind { return line }
+        return nil
+    }
 }
 
 /// Why a session started.

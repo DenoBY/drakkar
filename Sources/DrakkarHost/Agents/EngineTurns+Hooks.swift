@@ -84,18 +84,22 @@ extension EngineTurns {
     }
 
     /// The last of each agent, the `agents` topic's snapshot: each with the workspace its pane was placed in.
-    var snapshot: JSONValue {
-        let records = agents.snapshot.map { record in
+    var snapshot: JSONValue { (try? JSONValue(encoding: placedRecords)) ?? .array([]) }
+
+    var placedRecords: [AgentRecord] {
+        agents.snapshot.map { record in
             var placed = record
             placed.inboxItem = record.agentID.flatMap(places.inboxItem(of:))
             placed.workspace = record.agentID.flatMap(places.workspace(of:))
             // The turn the engine follows knows what the last event does not: a wake that lapsed, a deadline.
-            if let turn = record.agentID.flatMap({ kept[$0]?.turn }), turn.sessionID == record.sessionID {
-                placed.status = turn.status
-                placed.hold = turn.hold
+            if let entry = record.agentID.flatMap({ kept[$0] }), entry.turn.sessionID == record.sessionID {
+                placed.status = entry.turn.status
+                placed.hold = entry.turn.hold
+                placed.statusSince = entry.statusSince
+                placed.isStarting = entry.turn.isStarting
+                placed.lastLine = entry.turn.lastLine
             }
             return placed
         }
-        return (try? JSONValue(encoding: records)) ?? .array([])
     }
 }
