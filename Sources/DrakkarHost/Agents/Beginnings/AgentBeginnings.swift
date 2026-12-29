@@ -83,7 +83,9 @@ struct AgentBeginnings: Sendable {
         if let model = params.model, model.isEmpty || model.hasPrefix("-") {
             throw .refused(AgentBeginRefusal(.notStarted, "This model's name can't be used."))
         }
-        let text = params.text.flatMap { $0.trimming(.whitespacesAndNewlines).isEmpty ? nil : $0 }
+        let text = params.text.map(BracketedPaste.withoutKeys).flatMap {
+            $0.trimming(.whitespacesAndNewlines).isEmpty ? nil : $0
+        }
         var plan = Plan(place: .scratch, agent: params.agent, model: params.model, text: text)
         switch params.what {
         case .newWorkspace(let id):

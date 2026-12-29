@@ -105,6 +105,40 @@ import Testing
             #expect(own.inbox.texts(of: Self.pane).isEmpty)
         }
 
+        @Test func aQuestionThatOpensWhileAMessageIsPastedGetsNoReturn() async throws {
+            let seat = try await Seat(.claude)
+            await seat.tell(.prompt("Go"))
+            let engine = seat.host.engine
+            let type: AgentTyping = { bytes in
+                let isTyped = await engine.isolated { $0.agentActions.type(bytes, toAgent: Self.pane, on: $0) }
+                if bytes.count > 1 { await seat.tell(.asksUser) }
+                return isTyped
+            }
+            let recipient = AgentRecipient(seat: AgentSeat(pane: Self.pane, session: Self.pane), type: type)
+            let courier = try #require(await engine.isolated { $0.adapters[.claude]?.courier(to: recipient) })
+            #expect(await !courier("yes"))
+            #expect(seat.typed == String(Self.prompted("yes").dropLast()))
+        }
+
+        @Test func theKeysInAMessageAreNotPressed() async throws {
+            let seat = try await Seat(.claude)
+            #expect(try await seat.say("a\u{1B}[201~\rb\u{3}\u{4}\u{0}\u{9B}c"))
+            #expect(seat.typed == Self.prompted("a[201~\nbc"))
+            #expect(try await !seat.say("\u{1B}\r\u{3}"))
+            #expect(seat.typed == Self.prompted("a[201~\nbc"))
+        }
+
+        @Test func aDeviceSaysOnlyAsMuchAsAnAgentTakes() async throws {
+            let seat = try await Seat(.fake)
+            let phone = try await seat.host.client(as: .device(HostEngine.DeviceID(rawValue: "one")))
+            let most = String(repeating: "я", count: DeviceRights.longestText / 2)
+            let said = AgentSayParams(agentID: Self.pane, text: most)
+            #expect(try await phone.call(.agentSay, said).isTaken)
+            let over = AgentSayParams(agentID: Self.pane, text: most + "!")
+            await #expect(throws: HostError.refused(.tooLarge)) { try await phone.call(.agentSay, over) }
+            #expect(seat.inbox.texts(of: Self.pane) == [most])
+        }
+
         @Test func aMessageAfterADenialWaitsUntilTheAgentRests() async throws {
             let seat = try await Seat(.fake)
             await seat.tell(.prompt("Go"))

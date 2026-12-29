@@ -62,6 +62,7 @@ final class EngineAgentActions {
         on engine: isolated some AgentActionsEngine
     ) async -> Result<Bool, HostError> {
         do throws(HostError) {
+            let text = BracketedPaste.withoutKeys(text)
             guard !text.trimming(.whitespacesAndNewlines).isEmpty else { return .success(false) }
             try await waitUntilReady(agentID, isStarting: isStarting, on: engine)
             return .success(await engine.hand(text, to: agentID))

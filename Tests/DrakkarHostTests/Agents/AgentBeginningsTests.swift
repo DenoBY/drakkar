@@ -157,6 +157,48 @@ import Testing
             #expect(mac.begun.count == 1)
         }
 
+        @Test func aConversationIsFoundOnlyInTheListItWasNamedIn() async throws {
+            let session = UUID().uuidString.lowercased()
+            let mac = try await Mac(session: session) { _ in Self.told("p1", nil) }
+            let named = AgentSession(agent: .fake, id: session)
+            for scope in [ConversationScope.scratch, .project(ProjectID()), .running] {
+                await #expect(throws: HostError.notFound, "\(scope)") {
+                    try await mac.begin(.session(named, in: scope))
+                }
+            }
+            #expect(mac.begun.isEmpty)
+            #expect(try await mac.refusal(.session(named, in: .project(mac.shop.id))) == nil)
+            #expect(mac.begun.count == 1)
+        }
+
+        @Test func aRepeatOfOneAskBeginsNothingMore() async throws {
+            let mac = try await Mac { _ in Self.told("p1", nil) }
+            let params = AgentBeginParams(what: .newWorkspace(project: mac.shop.id), text: "Fix it")
+            let key = UUID()
+            let first = try await mac.phone.call(.agentBegin, params, requestKey: key)
+            let reconnected = try await mac.host.client(as: Self.device)
+            #expect(try await reconnected.call(.agentBegin, params, requestKey: key) == first)
+            #expect(mac.begun.count == 1)
+            _ = try await mac.phone.call(.agentBegin, params)
+            #expect(mac.begun.count == 2)
+        }
+
+        @Test func aDeviceBeginsOnlySoManyAtOnceAndNoEndlessText() async throws {
+            let mac = try await Mac()
+            let long = String(repeating: "x", count: DeviceRights.longestText + 1)
+            await #expect(throws: HostError.refused(.tooLarge)) { try await mac.begin(.scratch, long) }
+            #expect(try await mac.refusal(.newWorkspace(project: mac.shop.id), "\u{0}\u{1B}") == .nothingToDo)
+            let asked = (0..<DeviceRights.mostBeginnings).map { _ in Task { try await mac.begin(.scratch) } }
+            #expect(await eventually { mac.begun.count == DeviceRights.mostBeginnings })
+            await #expect(throws: HostError.refused(.tooMuchAtOnce)) { try await mac.begin(.scratch) }
+            for begin in mac.begun {
+                let told = WorkspaceToolApplied(id: begin.id, outcome: Self.told("p1", nil))
+                _ = try await mac.window.call(.agentApplied, told)
+            }
+            for ask in asked { _ = try await ask.value }
+            #expect(mac.begun.count == DeviceRights.mostBeginnings)
+        }
+
         @Test func aClosedProjectOrAWindowThatIsNotThereBeginsNothing() async throws {
             let closed = try await Mac(isOpen: false)
             #expect(try await closed.refusal(.newWorkspace(project: closed.shop.id), "x") == .projectClosed)
@@ -297,6 +339,13 @@ import Testing
             let opened = server.terminals.opened.withLock { $0 }
             #expect(opened.allSatisfy { $0.commandLine?.contains("Почини корзину") == true })
             #expect(opened.count { $0.command?.contains("haiku") == true } == 1)
+
+            let again = AgentBeginParams(what: what, text: "Ещё раз", name: "again")
+            let key = UUID()
+            async let once = phone.call(.agentBegin, again, requestKey: key)
+            async let repeated = phone.call(.agentBegin, again, requestKey: key)
+            #expect(try await once == repeated)
+            #expect(await eventually { server.terminals.opened.withLock { $0.count } == 4 })
 
             let listed = try await HostProjects(client: phone).workspaces(of: project)
             for begun in [first, second, third] {
