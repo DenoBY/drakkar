@@ -84,11 +84,13 @@ extension EngineTurns {
     }
 
     /// The last of each agent, the `agents` topic's snapshot: each with the workspace its pane was placed in.
-    var snapshot: JSONValue { (try? JSONValue(encoding: placedRecords)) ?? .array([]) }
+    func snapshot(terminals: [String: TerminalSessionID]) -> JSONValue {
+        (try? JSONValue(encoding: placedRecords(terminals: terminals))) ?? .array([])
+    }
 
     /// The agents in panes, each in the session its turn goes by: a copy it forked tells of itself under the same pane.
     var agentsInPanes: [AgentRecord] {
-        let records = Dictionary(placedRecords.map { ($0.key, $0) }) { first, _ in first }
+        let records = Dictionary(placedRecords(terminals: [:]).map { ($0.key, $0) }) { first, _ in first }
         return kept.entries.compactMap { agentID, entry in
             guard places.isPlaced(agentID), let session = entry.turn.sessionID else { return nil }
             if let record = records[agentID], record.sessionID == session { return record }
@@ -108,11 +110,12 @@ extension EngineTurns {
         }
     }
 
-    private var placedRecords: [AgentRecord] {
+    private func placedRecords(terminals: [String: TerminalSessionID]) -> [AgentRecord] {
         agents.snapshot.map { record in
             var placed = record
             placed.inboxItem = record.agentID.flatMap(places.inboxItem(of:))
             placed.workspace = record.agentID.flatMap(places.workspace(of:))
+            placed.terminal = record.agentID.flatMap { terminals[$0] }
             // The turn the engine follows knows what the last event does not: a wake that lapsed, a deadline.
             if let entry = record.agentID.flatMap({ kept[$0] }), entry.turn.sessionID == record.sessionID {
                 placed.status = entry.turn.status

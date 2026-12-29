@@ -21,6 +21,7 @@ enum Harnesses {
             spike.show()
             return spike
         },
+        "terminal-bench": { app in TerminalBench(app: app)?.start() },
         "window": { app in
             let window = WindowHarness(terminalApp: app)
             window.show()

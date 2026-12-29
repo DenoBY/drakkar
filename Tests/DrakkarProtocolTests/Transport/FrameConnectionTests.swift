@@ -327,6 +327,23 @@ struct FrameConnectionTests {
         try await writing.value
     }
 
+    @Test func flushWaitsUntilNothingOfTheStreamIsQueued() async throws {
+        let (host, client) = await connectionPair()
+        let stream = await client.inboundStream(1)
+        // A window in flight, and less than another one queued.
+        for index in 0..<3 { try host.send(chunk(1, index, flags: index == 2 ? .end : [])) }
+        let flushed = Taken()
+        let flushing = Task {
+            try await host.flush(1)
+            await flushed.add()
+        }
+        #expect(await !eventually(looks: 20) { await flushed.count == 1 })
+        #expect(try await readAll(stream) == 3 * 32 * 1024)
+        try await flushing.value
+        await host.close()
+        await #expect(throws: FrameConnection.End.closed) { try await host.flush(1) }
+    }
+
     @Test func terminalStreamNobodyConfirmsAsksForASnapshot() async throws {
         let (host, client) = await connectionPair()
         await host.open(1, policy: .dropsWhenLagging)

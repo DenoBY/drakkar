@@ -196,21 +196,32 @@ final class ScenarioContext {
     /// The app saves and stops everything as ever, and `Scripts/scenarios.sh` launches it again on the same root. The
     /// process does not end with the quit: the scenario ends it once the report is written.
     ///
-    /// - Throws: ``ScenarioStepFailed`` when the quit asks something or does not finish.
-    func quitForNextLaunch(from window: NSWindow) async throws {
+    /// - Parameters:
+    ///   - window: The window in front.
+    ///   - agentsPlace: The project whose working agent the quit stops, as its question names it; `nil` for a quit
+    ///     that asks nothing.
+    /// - Throws: ``ScenarioStepFailed`` when the quit asks something else or does not finish.
+    func quitForNextLaunch(from window: NSWindow, stoppingAgentOf agentsPlace: String? = nil) async throws {
         var finished = false
         app.delegate.quitFinished = { finished = true }
-        var pressed: (any Error)?
-        try await step("Press ⌘Q", within: .seconds(30)) {
-            // After the action returns: the quit waits for its reply in a run loop of its own.
-            RunLoop.main.perform(inModes: [.default]) {
-                MainActor.assumeIsolated {
-                    do { try self.user.press("q", .command, in: window) } catch { pressed = error }
-                }
-            }
-        } expect: {
-            if let pressed { throw pressed }
+        func requireFinished() throws {
             try check(finished, "Drakkar saved its state and stopped its machines", got: "still quitting")
+        }
+        if let agentsPlace {
+            try await QuitBusyScenario.pressQuit("Press ⌘Q", in: window, s: self) {
+                let dialog = try ui.requireDialog(QuitBusyScenario.question, in: window)
+                _ = try ui.label(agentsPlace.uppercased(), in: window, inside: dialog)
+            }
+            try await step("Click Quit", within: .seconds(30)) {
+                let dialog = try ui.requireDialog(QuitBusyScenario.question, in: window)
+                try user.press(try ui.button("Quit", in: window, inside: dialog))
+            } expect: {
+                try requireFinished()
+            }
+        } else {
+            try await QuitBusyScenario.pressQuit("Press ⌘Q", in: window, s: self, within: .seconds(30)) {
+                try requireFinished()
+            }
         }
         hasQuit = true
     }

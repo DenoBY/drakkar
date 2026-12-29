@@ -229,8 +229,9 @@ struct FlowPluginBuilderTests {
         let (writer, temp) = try Self.builder()
         defer { try? FileManager.default.removeItem(at: temp) }
         let folder = try await writer.build(Self.flow)
+        let shellThatNeverExecsItselfAgain = URL(filePath: "/bin/bash")
         let session = Process()
-        session.executableURL = URL(filePath: "/bin/sh")
+        session.executableURL = shellThatNeverExecsItselfAgain
         session.arguments = ["-c", "sleep 60; :", "claude", "--plugin-dir", folder.path(percentEncoded: false)]
         try session.run()
         defer { session.terminate() }

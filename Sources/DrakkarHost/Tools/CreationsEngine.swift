@@ -23,6 +23,7 @@ protocol CreationsEngine: ToolProjectEngine {
     func agentTerminal(for params: AgentRunParams) async throws(HostError) -> AgentTerminal
     nonisolated func queueTold(_ told: ToldTurnFact)
     nonisolated func queueWork(_ told: ToldWork)
+    nonisolated func queueTerminal(_ launch: TerminalLaunch, ofAgent agentID: String)
 
     func mainBranch(of root: URL) async -> String
     func memberLayout(of root: URL, folder: WorktreeLayout) async throws -> WorktreeLayout

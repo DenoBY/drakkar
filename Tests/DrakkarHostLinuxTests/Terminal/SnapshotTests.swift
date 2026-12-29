@@ -144,6 +144,35 @@ struct SnapshotTests {
     }
 
     @Test
+    func partsOfAnEmojiShareItsCellsAsInTheAppAlsoAfterAReset() throws {
+        let host = try HeadlessTerminal(size: Self.narrow)
+        for reset in ["", "\u{1B}[?2027l\u{1B}c"] {
+            host.feed(Array("\(reset)\r\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}".utf8))
+            #expect(Grid(host).cursor == [2, 0])
+        }
+        #expect(!host.snapshot().containsText("?2027"))
+    }
+
+    @Test
+    func screensUnderAProgramComeBackOnceItLeaves() throws {
+        let host = try HeadlessTerminal(size: Self.narrow)
+        host.feed((1...60).flatMap { Array("row \($0)\r\n".utf8) })
+        host.feed(Array("\u{1B}[3m$ vim\u{1B}[?1049h\u{1B}[2J\u{1B}[0m\u{1B}[9;9Hinside".utf8))
+        let (whole, behind) = (try HeadlessTerminal(size: Self.narrow), try HeadlessTerminal(size: Self.narrow))
+        whole.feed(host.snapshot())
+        behind.feed(Array("\u{1B}[?1049h\u{1B}[>31u\u{1B}[41mstale".utf8))
+        behind.feed(host.snapshot(.screen))
+        for terminal in [host, whole, behind] {
+            #expect(Grid(terminal).screen == GHOSTTY_TERMINAL_SCREEN_ALTERNATE)
+            terminal.feed(Array("\u{1B}[?1049lleft".utf8))
+        }
+        #expect(Grid(whole) == Grid(host))
+        #expect(whole.snapshot() == host.snapshot())
+        #expect(behind.snapshot(.screen) == host.snapshot(.screen))
+        #expect(screenText(host).hasSuffix("$ vimleft"))
+    }
+
+    @Test
     func writeUntilGroundStopsRightAfterTheSequence() throws {
         let host = try HeadlessTerminal(size: Self.narrow)
         host.feed(Array("text\u{1B}[3".utf8))
@@ -238,6 +267,8 @@ extension HeadlessTerminal {
 }
 
 extension Array where Element == UInt8 {
+    func containsText(_ text: String) -> Bool { firstRange(of: Array(text.utf8)) != nil }
+
     func ends(with suffix: [UInt8]) -> Bool {
         count >= suffix.count && Array(self[(count - suffix.count)...]) == suffix
     }

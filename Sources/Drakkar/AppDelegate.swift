@@ -267,6 +267,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         self.git = git
         let pool = TerminalPool(app: terminalApp, store: store, files: LocalMacFiles())
+        mac.paneTerminals.panes = pool
         let sessions = SessionsMode()
         let welcome = StoreAssembly.projectList(of: mac, environment: environment)
         let coordinator = WindowCoordinator(store: store, pool: pool, hooks: hooks, projectList: welcome)

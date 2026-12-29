@@ -244,7 +244,9 @@ package actor HostDaemon: HostDaemonControl {
         let folder = folder
         let log = log
         await sessions.onEnd { _ = VersionCleanup.run(in: folder, log: log) }
+        await sessions.onNews { engine.queueTerminalNews($0) }
         await sessions.refresh()
+        await engine.waitForQueued()
         VersionCleanup.mark(in: folder, log: log)
         VersionCleanup.run(in: folder, log: log)
         // Marks the versions in use again while the daemon lives, and removes those other machines let go.

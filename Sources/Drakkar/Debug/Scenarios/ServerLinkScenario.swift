@@ -135,7 +135,7 @@ enum ServerLinkScenario {
         try await s.prepare("\(server.name) refuses the app's key again") {
             try await server.goOffline()
         }
-        try await s.quitForNextLaunch(from: window)
+        try await s.quitForNextLaunch(from: window, stoppingAgentOf: "sundial · \(server.name)")
     }
 
     /// The server does not answer from the start: the place's tab of the last launch shows the strip until Reconnect.

@@ -92,6 +92,7 @@ extension HostEngine {
             await self.isolated {
                 $0.turns.takeTold(told, on: $0)
                 $0.idleEnds.take(told, on: $0)
+                $0.agentTerminals.take(told.told.fact, of: told.told.agentID, on: $0)
             }
         }
         told.queued()

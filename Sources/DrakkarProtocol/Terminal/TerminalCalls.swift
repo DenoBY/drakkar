@@ -146,10 +146,12 @@ package struct TerminalDetachParams: Codable, Hashable, Sendable {
 package struct TerminalResizeParams: Codable, Hashable, Sendable {
     package var sessionId: TerminalSessionID
     package var size: TerminalSize
+    package var control: UInt32?
 
-    package init(sessionId: TerminalSessionID, size: TerminalSize) {
+    package init(sessionId: TerminalSessionID, size: TerminalSize, control: UInt32? = nil) {
         self.sessionId = sessionId
         self.size = size
+        self.control = control
     }
 }
 

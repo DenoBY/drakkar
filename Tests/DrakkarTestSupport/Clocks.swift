@@ -8,19 +8,54 @@ import Synchronization
 
 /// A clock the test moves by hand.
 package final class HandClock: Sendable {
-    private let current: Mutex<ContinuousClock.Instant>
+    private struct Sleeper {
+        let until: ContinuousClock.Instant
+        let continuation: CheckedContinuation<Void, Never>
+    }
+
+    private struct State {
+        var now: ContinuousClock.Instant
+        var sleepers: [UUID: Sleeper] = [:]
+    }
+
+    private let state: Mutex<State>
 
     /// Creates the clock at `start`.
     package init(_ start: ContinuousClock.Instant = .now) {
-        current = Mutex(start)
+        state = Mutex(State(now: start))
     }
 
     /// The clock's moment.
-    package var now: ContinuousClock.Instant { current.withLock { $0 } }
+    package var now: ContinuousClock.Instant { state.withLock { $0.now } }
 
     /// Moves the clock on by `duration`.
     package func advance(by duration: Duration) {
-        current.withLock { $0 += duration }
+        let due = state.withLock { state in
+            state.now += duration
+            let due = state.sleepers.filter { $0.value.until <= state.now }
+            for id in due.keys { state.sleepers[id] = nil }
+            return due.values.map(\.continuation)
+        }
+        for continuation in due { continuation.resume() }
+    }
+
+    package var sleeping: Int { state.withLock { $0.sleepers.count } }
+
+    package func sleep(for duration: Duration) async throws {
+        let id = UUID()
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                let passes = state.withLock { state in
+                    guard duration > .zero, !Task.isCancelled else { return true }
+                    state.sleepers[id] = Sleeper(until: state.now + duration, continuation: continuation)
+                    return false
+                }
+                if passes { continuation.resume() }
+            }
+        } onCancel: {
+            state.withLock { $0.sleepers.removeValue(forKey: id) }?.continuation.resume()
+        }
+        try Task.checkCancellation()
     }
 }
 

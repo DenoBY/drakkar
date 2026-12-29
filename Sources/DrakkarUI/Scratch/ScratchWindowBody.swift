@@ -27,6 +27,7 @@ final class ScratchWindowBody: FlippedView {
 
     private let caret = Surface(background: Theme.Color.termForeground)
     private let scroller = TerminalScroller()
+    private let cover = TerminalCoverView()
     private var messageView: EmptyStateView?
     private var messageID: AnyHashable?
     private weak var terminal: TerminalView?
@@ -41,7 +42,7 @@ final class ScratchWindowBody: FlippedView {
         lostStrip.isHidden = true
         updateStrip.isHidden = true
         linkStrip.isHidden = true
-        [caret, scroller, exitStrip, lostStrip, updateStrip, linkStrip].forEach(addSubview)
+        [caret, scroller, cover, exitStrip, lostStrip, updateStrip, linkStrip].forEach(addSubview)
         scroller.onScrollToRow = { [weak self] row in self?.terminal?.scroll(toRow: row) }
         scroller.onWheel = { [weak self] event in self?.terminal?.scrollWheel(with: event) }
     }
@@ -60,6 +61,7 @@ final class ScratchWindowBody: FlippedView {
     func show(_ shown: Shown) {
         var showsCaret = false
         var strip: ExitStrip?
+        if case .terminal = shown {} else { cover.show(nil) }
         switch shown {
         case .caret:
             showMessage(nil, make: nil)
@@ -91,6 +93,15 @@ final class ScratchWindowBody: FlippedView {
         for view in [exitStrip, lostStrip, updateStrip, linkStrip] { view.isHidden = view !== strip }
         shownStrip = strip
         needsLayout = true
+    }
+
+    func showCover(of pane: PaneModel, in pool: TerminalPool) {
+        cover.show(shownTerminal == nil ? nil : pool.cover(of: pane))
+        cover.onPress = { [weak self, weak pool, weak pane] in
+            guard let self, let pool, let pane else { return }
+            window?.makeFirstResponder(shownTerminal)
+            pool.takeBack(pane)
+        }
     }
 
     /// Takes `view` in as the terminal shown, or lets go of the one shown.
@@ -137,5 +148,6 @@ final class ScratchWindowBody: FlippedView {
         if ownsTerminal { terminal?.frame = NSRect(x: 0, y: 0, width: bounds.width, height: height) }
         let width = TerminalScrollerMetrics.width
         scroller.frame = NSRect(x: bounds.maxX - width, y: 0, width: width, height: height)
+        cover.frame = NSRect(x: 0, y: 0, width: bounds.width, height: height)
     }
 }
