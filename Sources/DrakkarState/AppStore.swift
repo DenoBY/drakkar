@@ -290,6 +290,7 @@ package final class AppStore {
         let ranBeforeThereWasAChoice = !knownProjects.all.isEmpty
         if ranBeforeThereWasAChoice { await agentPrograms.keepDefaultMainAgent() }
         tasks.append(Task { [weak self] in await self?.agentPrograms.refresh(.start) })
+        tasks.append(stateKeeper.tellProjects(agents: agentPrograms))
         serverPlaces.syncAllPlaces()
         serverPlaces.replicas.start()
         if appWindows.windows.isEmpty, let launchDirectory, launchDirectory.path(percentEncoded: false) != "/" {

@@ -143,6 +143,15 @@ struct DeviceCallsTests {
         for call in [WorkspaceCall.list(project: URL(filePath: "/"))] { changes[call.method] = call.changesState }
         for call in [PlaceCall.list] { changes[call.method] = call.changesState }
         for call in [
+            ConversationsCall.list(.running), .follow(.agent(""), id: id), .earlier(id: id),
+            .item(id: id, revision: 0, number: 0), .stop(id: id),
+        ] { changes[call.method] = false }
+        for call in [
+            ChangesCall.summary(address: .agent("")), .list(address: .agent("")),
+            .diff(address: .agent(""), path: ""), .content(address: .agent(""), path: ""),
+        ] { changes[call.method] = call.changesState }
+        for call in [ProjectsCall.list, .workspaces(project: ProjectID())] { changes[call.method] = call.changesState }
+        for call in [
             InboxCall.list, .get(id: id), .delete(id: id), .restore(id: id, trashed: ""),
             .archive(id: id, isArchived: true), .markSeen(id: id),
         ] { changes[call.method] = call.changesState }

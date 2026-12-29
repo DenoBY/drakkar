@@ -7,7 +7,9 @@ import DrakkarModel
 #endif
 
 package enum DeviceRights {
-    package static let calls = Set(connection + agents + terminals + data + automations)
+    package static let calls = Set(
+        connection + agents + terminals + data + conversations + changed + automations
+    )
 
     package static let changes: Set<String> = [
         RPCMethod.agentAnswerAsk.name, RPCMethod.agentReturnAsk.name, RPCMethod.agentHand.name,
@@ -33,6 +35,11 @@ package enum DeviceRights {
     package static let mostTerminals = 4
     package static let mostFilesOnTheirWay = 2
 
+    /// A phone shows one conversation; the others are of screens it has not let go yet.
+    package static let mostConversations = 4
+
+    package static let mostChangeReads = 4
+
     package static let mostKeptChanges = 2 * mostWork
     /// More than the relay lets through in one burst: only a device that floods the host gets here.
     package static let mostUnreadMessages = 2048
@@ -57,6 +64,8 @@ package enum DeviceRights {
     private static let data = [
         WorkspaceCall.list(project: URL(filePath: "/")).method,
         PlaceCall.list.method,
+        ProjectsCall.list.method,
+        ProjectsCall.workspaces(project: ProjectID()).method,
         BacklogCall.load(project: "").method,
         BacklogCall.change(project: "", changes: BacklogChanges(tasks: [], nextNumber: 0)).method,
         ReviewNotesCall.load(project: "").method,
@@ -71,6 +80,16 @@ package enum DeviceRights {
         NoticesCall.dismiss(ids: []).method,
         PowerCall.status.method,
     ]
+
+    private static let conversations = [
+        ConversationsCall.list(.running), .follow(.agent(""), id: anyID), .earlier(id: anyID),
+        .item(id: anyID, revision: 0, number: 0), .stop(id: anyID),
+    ].map(\.method)
+
+    private static let changed = [
+        ChangesCall.summary(address: .agent("")), .list(address: .agent("")), .diff(address: .agent(""), path: ""),
+        .content(address: .agent(""), path: ""),
+    ].map(\.method)
 
     private static let automations = [
         AutomationCall.list, .read(slug: "", path: ""), .runs(id: anyID), .running, .find(run: anyID),

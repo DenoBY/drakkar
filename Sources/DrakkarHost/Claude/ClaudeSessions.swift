@@ -822,6 +822,22 @@ package actor ClaudeSessions: SessionStore {
         }
     }
 
+    /// The newest where a moved or copied session left it in several folders.
+    @concurrent
+    nonisolated func transcript(ofSession sessionID: String) async -> URL? {
+        // The id names a file: anything but a UUID could reach outside the transcript folders.
+        guard UUID(uuidString: sessionID) != nil else { return nil }
+        let root = home.projects.path(percentEncoded: false)
+        let folders = (try? FileManager.default.contentsOfDirectory(atPath: root)) ?? []
+        return folders.compactMap { folder in
+            let path = root + "/" + folder + "/\(sessionID).jsonl"
+            let attributes = try? FileManager.default.attributesOfItem(atPath: path)
+            guard let written = attributes?[.modificationDate] as? Date else { return nil }
+            return (URL(filePath: path, directoryHint: .notDirectory), written)
+        }
+        .max { (one: (URL, Date), other) in one.1 < other.1 }?.0
+    }
+
     package nonisolated func title(of session: AgentSession, in directory: URL) async -> SessionTitle? {
         await Self.title(ofSession: session.id, in: directory, projects: home.projects)
     }

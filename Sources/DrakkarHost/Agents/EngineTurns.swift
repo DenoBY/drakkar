@@ -85,6 +85,7 @@ final class EngineTurns {
     /// Tells which background shells of an agent serve, `nil` on a machine that cannot.
     private let serverProbe: (any ServerProbe)?
     private let liveSources: AgentLiveSources
+    let beats: AgentBeats
     /// The panes of the agents of Scratch this host launched, each with the folder it started in: no project, every
     /// connection this host keeps.
     private(set) var scratchFolders: [String: String] = [:]
@@ -98,7 +99,8 @@ final class EngineTurns {
         places: AgentPlaces,
         timings: AgentTurnTimings,
         serverProbe: (any ServerProbe)?,
-        liveSources: AgentLiveSources
+        liveSources: AgentLiveSources,
+        beats: AgentBeats
     ) {
         agents = HostAgents(adapters: adapters)
         self.adapters = adapters
@@ -106,6 +108,7 @@ final class EngineTurns {
         self.timings = timings
         self.serverProbe = serverProbe
         self.liveSources = liveSources
+        self.beats = beats
     }
 
     subscript(agentID: String) -> AgentTurns.Entry? { kept[agentID] }

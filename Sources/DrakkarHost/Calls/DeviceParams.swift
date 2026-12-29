@@ -13,7 +13,7 @@ struct DeviceParams: Sendable {
 
     func check(_ call: HostCall) async throws {
         switch call.method.prefix(while: { $0 != "." }) {
-        case "agent", AgentSetupCall.group[...], "places", "terminal":
+        case "agent", AgentSetupCall.group[...], "places", "terminal", "projects", "conversations", "changes":
             break
         case "workspace":
             guard case .list(let project) = try call.params(WorkspaceCall.self) else { throw HostError.unauthorized }

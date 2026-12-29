@@ -179,7 +179,8 @@ package actor HostEngine {
             places: folders.places,
             timings: turnTimings,
             serverProbe: platform.serverProbe,
-            liveSources: machine.liveSources
+            liveSources: machine.liveSources,
+            beats: machine.agentBeats
         )
         idleEnds = EngineIdleEnds(timings: turnTimings, role: role, records: launches.sessions)
         let askSources = PendingAskSources(adapters)
@@ -268,6 +269,7 @@ package actor HostEngine {
         let gone = clients.filter { isGone($0.value.peer) }.keys.compactMap { clients.removeValue(forKey: $0) }
         for client in gone {
             client.standing.end()
+            for stream in client.live.values { stream.cancel() }
             agentTerminals.connectionGone(ObjectIdentifier(client.connection), on: self)
         }
         return gone
@@ -781,6 +783,7 @@ package actor HostEngine {
         let topic = body.topic
         // A project's preferences name the flow its plugin folder points at; their key is the project's root.
         if topic == .preferences { flows.preferencesChanged(ofProject: key, on: self) }
+        if topic == .agents { turns.beats.told(of: key) }
         guard let event = try? journal.append(key: key, body: body, at: Timestamp(Date())),
             let json = try? RPCCoding.encode(RPCNotification(method: RPCNotificationMethod.event.name, params: event))
         else { return }

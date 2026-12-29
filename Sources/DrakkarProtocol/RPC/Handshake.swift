@@ -29,13 +29,18 @@ package struct Capability: RawRepresentable, Codable, Hashable, Sendable {
     ///
     /// What only a host can do a client reads in its handshake, not in ``Compatibility``, which keeps what both
     /// announce.
-    package static let ofHost: Set<Capability> = [.pendingAsks, .terminalControl]
+    package static let ofHost: Set<Capability> = [
+        .pendingAsks, .terminalControl, .projects, .conversations, .changes,
+    ]
 
     /// The host tells what its agents ask on the topic `pendingAsks` and takes answers.
     ///
     /// No client announces it: whose answers a host takes goes by the connection, never by a client's word.
     package static let pendingAsks = Capability(rawValue: "pendingAsks")
     package static let terminalControl = Capability(rawValue: "terminalControl")
+    package static let projects = Capability(rawValue: "projects")
+    package static let conversations = Capability(rawValue: "conversations")
+    package static let changes = Capability(rawValue: "changes")
 }
 
 /// Wall-clock time on the wire: whole milliseconds since 1970, the same on every platform.

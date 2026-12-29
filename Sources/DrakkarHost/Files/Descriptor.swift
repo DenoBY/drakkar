@@ -52,6 +52,17 @@ final class Descriptor {
         }
     }
 
+    /// Reads the rest of the file; `nil` when it is larger than `limit`.
+    func rest(atMost limit: Int) throws -> Data? {
+        var data = Data()
+        while data.count <= limit {
+            let piece = try piece(upTo: min(1 << 16, limit + 1 - data.count))
+            if piece.isEmpty { return data }
+            data.append(piece)
+        }
+        return nil
+    }
+
     /// Writes all of `data`.
     func writeAll(_ data: Data) throws {
         var offset = 0

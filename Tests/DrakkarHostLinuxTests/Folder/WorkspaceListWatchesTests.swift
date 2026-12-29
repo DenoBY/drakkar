@@ -85,13 +85,13 @@ struct WorkspaceListWatchesTests {
 
         let listed = try await lists.list(repo, origin: "test")
         #expect(listed.entries.count == 4)
-        // Per workspace: its gitdir in git's worktrees folder and its own folder for its .git; then that folder
-        // and the workspaces folder.
-        #expect(watcher.watchCount == 2 * 3 + 2)
+        // Per workspace: its gitdir in git's worktrees folder and its own folder for its .git; then that folder,
+        // the workspaces folder and the common dir for the main checkout's HEAD.
+        #expect(watcher.watchCount == 2 * 3 + 3)
 
         try await addWorkspace("ws-4")
         #expect(await eventually { told.names.withLock { $0.contains("created ws-4") } })
-        #expect(await eventually { watcher.watchCount == 2 * 4 + 2 })
+        #expect(await eventually { watcher.watchCount == 2 * 4 + 3 })
         withExtendedLifetime(lists) {}
     }
 
@@ -122,7 +122,7 @@ struct WorkspaceListWatchesTests {
         // The common dir alone, not its objects and refs.
         #expect(watcher.watchCount == 1)
         try await addWorkspace("ws-1")
-        #expect(await eventually { watcher.watchCount == 2 * 1 + 2 })
+        #expect(await eventually { watcher.watchCount == 2 * 1 + 3 })
         withExtendedLifetime(lists) {}
     }
 }

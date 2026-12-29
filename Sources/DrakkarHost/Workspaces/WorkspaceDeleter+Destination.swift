@@ -36,6 +36,35 @@ extension WorkspaceDeleter {
         guard let own = entries.first(where: { PathKey.normalized($0.worktree.path) == key }) else {
             throw RemovalReadError.notListed
         }
+        let isWorkspace = own.kind.isWorkspace
+        let (target, isParentThere) = try await mergeTarget(
+            of: own,
+            in: entries,
+            project: request.project,
+            names: names
+        )
+        guard !own.worktree.isPrunable else { return Destination(target: target, agentFilesBase: nil) }
+        guard isWorkspace else {
+            return Destination(
+                target: target,
+                agentFilesBase: Self.copyBase(of: own, in: entries, root: request.project)
+            )
+        }
+        var gone: URL?
+        if !isParentThere, !Self.listsParent(of: own, in: entries) {
+            gone = await goneParent(of: own)
+        }
+        return Destination(target: target, agentFilesBase: target.agentFilesBase(replacing: gone))
+    }
+
+    /// Where the work of `own` goes, by its repository's list `entries`, and whether the workspace it was made from is
+    /// there.
+    func mergeTarget(
+        of own: ClassifiedWorktree,
+        in entries: [ClassifiedWorktree],
+        project: URL,
+        names: [String: String] = [:]
+    ) async throws -> (target: MergeTarget, isParentThere: Bool) {
         let marker = own.marker
         let main = entries.first { $0.kind == .main }
         let mainBranch = main?.worktree.branch
@@ -55,10 +84,10 @@ extension WorkspaceDeleter {
         var localBranches: Set<String>?
         // Only a base checked out nowhere is merged into without a folder: read the branches only then.
         if let recordedBase, recordedBase != mainBranch, recordedBase != mainWorkingBranch {
-            localBranches = Set(try await git.refs(in: request.project).filter { $0.kind == .local }.map(\.name))
+            localBranches = Set(try await git.refs(in: project).filter { $0.kind == .local }.map(\.name))
         }
         let facts = MergeTargetFacts(
-            root: request.project,
+            root: project,
             mainBranch: mainBranch,
             mainWorkingBranch: mainWorkingBranch,
             parent: parentFacts,
@@ -73,19 +102,7 @@ extension WorkspaceDeleter {
             let own = entry.kind.isWorkspace ? path.lastPathComponent : path.path(percentEncoded: false)
             held.append((branch, names[PathKey.normalized(path)] ?? own))
         }
-        let target = MergeTarget.of(facts) { base in held.first { $0.branch == base }?.place }
-        guard !own.worktree.isPrunable else { return Destination(target: target, agentFilesBase: nil) }
-        guard isWorkspace else {
-            return Destination(
-                target: target,
-                agentFilesBase: Self.copyBase(of: own, in: entries, root: request.project)
-            )
-        }
-        var gone: URL?
-        if parentFacts == nil, !Self.listsParent(of: own, in: entries) {
-            gone = await goneParent(of: own)
-        }
-        return Destination(target: target, agentFilesBase: target.agentFilesBase(replacing: gone))
+        return (MergeTarget.of(facts) { base in held.first { $0.branch == base }?.place }, parentFacts != nil)
     }
 
     /// Where the synced agent files of an agent's copy go back to: the workspace it was made from, or the main

@@ -1,25 +1,12 @@
 extension PendingAsk {
-    package struct ListLimits: Hashable, Sendable {
-        package private(set) var lines = ToolOutput.maxLines
-        package private(set) var characters = ToolOutput.maxCharacters
-
-        package init() {}
-
-        package var halved: ListLimits? {
-            guard lines > 1 else { return nil }
-            var half = self
-            half.lines /= 2
-            half.characters /= 2
-            return half
-        }
-    }
+    package typealias ListLimits = DrakkarModel.ListLimits
 
     /// The ask as a list carries it, ``isCut`` when that is not all of it.
     ///
     /// Everything in it shares the limits, not each text of its own: an ask of any number of files and options fits an
     /// RPC frame.
     package func listed(within limits: ListLimits = ListLimits()) -> PendingAsk {
-        var room = Room(lines: limits.lines, scalars: limits.characters)
+        var room = ListRoom(within: limits)
         var ask = self
         switch content {
         case .permission(var permission):
@@ -48,43 +35,10 @@ extension PendingAsk {
         ask.isCut = isCut || room.leftSomethingOut
         return ask
     }
-
-    fileprivate struct Room {
-        var lines: Int
-        /// Scalars, not characters: one character may be of any length.
-        var scalars: Int
-        var leftSomethingOut = false
-
-        mutating func take(_ text: String) -> String {
-            let all = text.unicodeScalars
-            var end = all.startIndex
-            while end < all.endIndex, lines > 0, scalars > 0 {
-                scalars -= 1
-                if all[end] == "\n" { lines -= 1 }
-                end = all.index(after: end)
-            }
-            lines = max(0, lines - 1)
-            if end < all.endIndex { leftSomethingOut = true }
-            return String(all[..<end])
-        }
-
-        mutating func take<Item>(_ items: [Item], _ cut: (inout Item, inout Room) -> Void) -> [Item] {
-            var taken: [Item] = []
-            for var item in items {
-                guard lines > 0, scalars > 0 else {
-                    leftSomethingOut = true
-                    break
-                }
-                cut(&item, &self)
-                taken.append(item)
-            }
-            return taken
-        }
-    }
 }
 
 extension PendingAsk.Subject {
-    fileprivate func listed(in room: inout PendingAsk.Room) -> PendingAsk.Subject {
+    fileprivate func listed(in room: inout ListRoom) -> PendingAsk.Subject {
         switch self {
         case .command(var command):
             command.text = room.take(command.text)

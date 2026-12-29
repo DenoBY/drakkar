@@ -22,14 +22,12 @@ extension ProjectStore {
     /// `links` folder, the in-repository workspaces folder, and the folders where the agents make their
     /// own copies in the main checkout, which belong to the project.
     var copyFolders: [URL] {
-        var folders = workspacesFolders
-        if let root = watch.worktreeLayout?.root {
-            folders.insert(root.appending(path: "links", directoryHint: .isDirectory), at: 1)
-        }
-        folders += services.agents.copyFolders.map {
-            project.root.appending(path: $0, directoryHint: .isDirectory)
-        }
-        return folders
+        SessionScope.copyFolders(
+            of: project.root,
+            layout: watch.worktreeLayout,
+            workspaces: workspacesFolders,
+            agents: services.agents
+        )
     }
 
     /// The folders that hold the project's workspaces: its folder under the workspace root, and the in-repository
@@ -39,8 +37,7 @@ extension ProjectStore {
             watch.worktreeLayout?.inRepositoryFolder
             ?? app?.settings.inRepositoryWorktreesFolder ?? Settings.inRepositoryDefaultWorktreesFolder
         let inRepository = project.root.appending(path: folder, directoryHint: .isDirectory)
-        guard let layout = watch.worktreeLayout, layout.root != nil else { return [inRepository] }
-        return [layout.workspacesFolder(project: project.root), inRepository]
+        return watch.worktreeLayout?.workspacesFolders(ofProject: project.root) ?? [inRepository]
     }
 
     /// Where a session ran, from its working directory.

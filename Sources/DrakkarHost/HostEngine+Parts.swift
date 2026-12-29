@@ -130,6 +130,7 @@ extension HostEngine {
         let workTold: AsyncStream<ToldWork>.Continuation
         let workSource: WorkspaceWorkSource
         let engineLink: EngineLink
+        let agentBeats = AgentBeats()
         let ownDevicePairs: OwnDevicePairs
         let runLog: WorkspaceRunFile
         let mergeStops = MergeStops()
@@ -217,6 +218,8 @@ extension HostEngine {
         let deleter: WorkspaceDeleter
         let placeKeeper: PlaceKeeper
         let projectPlaces: ProjectPlaces
+        let projects: EngineProjects
+        let addresses: WorkspaceAddresses
         let deviceParams: DeviceParams
 
         init(_ given: Given, _ folders: WorkspaceParts, _ machine: SessionParts) {
@@ -270,7 +273,20 @@ extension HostEngine {
                 log: platform.log
             )
             let (gitAccess, home, storage) = (given.gitAccess, given.home, given.storage)
-            let placeKeeper = PlaceKeeper(git: git, platform: platform, home: home, folder: storage.folder) {
+            let background = given.background
+            let placesChanged: @Sendable () -> Void = {
+                background.run {
+                    guard let engine = try? engineLink.narrowed({ $0 })() else { return }
+                    await engine.publish(.changed(.workspaces, kind: "places.changed", origin: nil), key: "")
+                }
+            }
+            let placeKeeper = PlaceKeeper(
+                git: git,
+                platform: platform,
+                home: home,
+                folder: storage.folder,
+                changed: placesChanged
+            ) {
                 // A Mac's git reaches origin the user's way, asking nothing of a terminal it has not got.
                 await gitAccess?.remoteEnvironment(in: nil) ?? ["GIT_TERMINAL_PROMPT": "0"]
             }
@@ -286,9 +302,17 @@ extension HostEngine {
                 }
             )
             self.projectPlaces = projectPlaces
+            let adapters = given.adapters
+            let projects = EngineProjects(places: placeKeeper, git: git) { await adapters.startable(for: .servers) }
+            self.projects = projects
+            addresses = WorkspaceAddresses(
+                projects: projects,
+                places: folders.places,
+                engine: engineLink.narrowed { $0 }
+            )
             deviceParams = DeviceParams(
                 projects: { [lists, scopes] in
-                    await lists.laidOutProjects + scopes.laidOutFolders + placeKeeper.list().map(\.path)
+                    await lists.laidOutProjects + scopes.laidOutFolders + projects.roots()
                 },
                 workspaces: { await projectPlaces.workspaces(of: $0) }
             )
@@ -398,6 +422,7 @@ extension HostEngine {
             HostCheckService(platform: platform, started: Date()),
             PlaceService(keeper: serving.placeKeeper),
         ]
+        services += addressedServices(given, folders, machine, serving)
         let setups = Dictionary(
             uniqueKeysWithValues: given.adapters.all.compactMap { adapter in
                 adapter.setup.map { (adapter.kind, $0.service()) }
@@ -442,6 +467,41 @@ extension HostEngine {
             )
         }
         return Dictionary(uniqueKeysWithValues: services.map { ($0.group, $0) })
+    }
+
+    private static func addressedServices(
+        _ given: Given,
+        _ folders: WorkspaceParts,
+        _ machine: SessionParts,
+        _ serving: ServiceParts
+    ) -> [any CallService] {
+        [
+            ProjectsService(projects: serving.projects, addresses: serving.addresses),
+            ChangesService(
+                reader: ChangesReader(
+                    addresses: serving.addresses,
+                    git: CLIGitClient(
+                        runner: ConfinedGitRunner(base: given.platform.processes),
+                        log: given.platform.log
+                    ),
+                    deleter: serving.deleter
+                ),
+                log: given.platform.log
+            ),
+            ConversationsService(
+                lists: ConversationLists(
+                    addresses: serving.addresses,
+                    sessions: machine.sessions,
+                    agents: given.adapters.registry,
+                    scratch: given.adapters.scratch,
+                    engine: machine.engineLink.narrowed { $0 },
+                    log: given.platform.log
+                ),
+                sessions: machine.sessions,
+                beats: machine.agentBeats,
+                watcher: given.platform.watcher
+            ),
+        ]
     }
 
     /// The service of `ask.*` with `parts`, none without them.

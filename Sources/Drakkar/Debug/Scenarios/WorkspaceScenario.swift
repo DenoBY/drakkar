@@ -26,6 +26,7 @@ enum WorkspaceScenario {
         covers: ScenarioPaths(
             "Sources/DrakkarState/Agents/AgentLaunchers.swift",
             "Sources/DrakkarState/App/ProjectPicker.swift",
+            "Sources/DrakkarState/App/ProjectsTelling.swift",
             "Sources/DrakkarModel/Worktrees/",
             // A new workspace waits for the host's worktree add to its end.
             "Sources/DrakkarModel/Process/ChangeToItsEnd.swift",
@@ -60,7 +61,7 @@ enum WorkspaceScenario {
             "Sources/DrakkarModel/Hosts/",
         ).adding(Scenarios.tabs, Scenarios.newWorkspace, Scenarios.deleteWorkspace),
         summary:
-            "Open a repository: this Mac online; + lists it in OPEN PROJECTS, a search shows Esc clear, Esc "
+            "Open a repository: this Mac online, its host names the project to a paired device; + lists it in OPEN PROJECTS, a search shows Esc clear, Esc "
             + "clears it and Esc again closes; New Claude tab runs the stand-in claude, branch main; New workspace "
             + "fix-login from the form, ↵ in its name field: Set up workspaces for shop? answered Nothing to set up; worktree, branch, "
             + "row, tab; the lit row, no tooltip; an agent's workspace listed in WORKSPACES; claude deletes another "
@@ -82,6 +83,11 @@ enum WorkspaceScenario {
             var online = false
             if case .connected(_, .compatible) = state { online = true }
             try s.check(online, "this Mac online", got: "\(state)")
+        }
+
+        try await s.step("Ask this Mac's host for the projects, as a paired device does") {
+        } expect: {
+            try await hostTellsTheProject("shop", s: s)
         }
 
         await s.shot("opened", of: window)
@@ -737,6 +743,13 @@ enum WorkspaceScenario {
         try s.requireInsideRoot(folder, "the trash folder")
         let branches = try await s.disk.branches(of: repo)
         try s.check(branches.contains(branch), "\(branch) kept until the purge", got: branches.joined(separator: ", "))
+    }
+
+    private static func hostTellsTheProject(_ name: String, s: ScenarioContext) async throws {
+        let told = try await HostProjects(client: s.app.store.machines.thisMac.client).list().projects
+        try ScenarioCheckFailure.requireEqual(told.map(\.name), [name], "the projects of this Mac")
+        let obstacle = told.first?.obstacle?.rawValue ?? "none"
+        try ScenarioCheckFailure.requireEqual(obstacle, "none", "what keeps work from starting there")
     }
 
     /// "+" in the title bar opens the project picker with shop in OPEN PROJECTS; a search shows `Esc clear`,

@@ -1,3 +1,4 @@
+import DrakkarModel
 import DrakkarProtocol
 import DrakkarState
 import Foundation
@@ -50,32 +51,7 @@ package enum GitHostings {
         }
     }
 
-    /// The other ssh hosts of a hosting, such as its ssh over port 443, by the hosting they reach: the same key and
-    /// the same repositories, so one hosting.
-    static let sshAliases = [
-        "ssh.github.com": "github.com",
-        "altssh.gitlab.com": "gitlab.com",
-        "ssh.bitbucket.org": "bitbucket.org",
-    ]
-
-    /// The hosting of an origin: `github.com` of `git@github.com:o/r.git`, `https://github.com/o/r` and
-    /// `ssh://git@ssh.github.com:443/o/r`, `git.home.lan:2222` of `ssh://git@git.home.lan:2222/o/r`; `nil` for a path or
-    /// a file URL.
-    package static func host(of origin: String) -> String? {
-        if let scheme = origin.firstRange(of: "://") {
-            guard origin[..<scheme.lowerBound] != "file", let url = URL(string: origin), let host = url.host() else {
-                return nil
-            }
-            if let hosting = sshAliases[host.lowercased()] { return hosting }
-            let standard = ["ssh": 22, "git": 9418, "https": 443, "http": 80][url.scheme ?? ""]
-            guard let port = url.port, port != standard else { return host.lowercased() }
-            return "\(host.lowercased()):\(port)"
-        }
-        // scp-like: `[user@]host:path`, the host without a slash before the colon.
-        guard let colon = origin.firstIndex(of: ":"), !origin[..<colon].contains("/") else { return nil }
-        let host = (origin[..<colon].split(separator: "@").last.map(String.init) ?? "").lowercased()
-        return host.isEmpty ? nil : sshAliases[host] ?? host
-    }
+    package static func host(of origin: String) -> String? { RepositoryAddress.host(of: origin) }
 
     /// What Check access shows of the server's `git ls-remote`.
     package static func access(_ remote: GitRemoteAccess?) -> GitHosting.Access {

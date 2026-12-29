@@ -15,15 +15,18 @@ package struct AgentSessions: Sendable {
     /// more than once.
     let folders: @Sendable () async -> [AgentProject]
     let mover: any AgentSessionMoving
+    let transcript: @Sendable (_ sessionID: String) async -> URL?
 
     package init(
         store: any SessionStore,
         folders: @escaping @Sendable () async -> [AgentProject],
-        mover: any AgentSessionMoving
+        mover: any AgentSessionMoving,
+        transcript: @escaping @Sendable (_ sessionID: String) async -> URL? = { _ in nil }
     ) {
         self.store = store
         self.folders = folders
         self.mover = mover
+        self.transcript = transcript
     }
 }
 

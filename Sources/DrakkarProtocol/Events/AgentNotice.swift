@@ -52,6 +52,12 @@ package struct AgentRecord: Codable, Hashable, Sendable {
     /// The workspace of its pane as the pane was placed (``AgentPlacement``), `nil` for one placed in none.
     package var workspace: AgentWorkspace?
     package var terminal: TerminalSessionID?
+    /// When the status it shows last changed; `nil` for an agent the host follows no turn of.
+    package var statusSince: Date?
+    package var isStarting: Bool?
+    package var title: String?
+    /// ``AgentTurn/lastLine``.
+    package var lastLine: String?
 
     package init(
         agentID: String?,

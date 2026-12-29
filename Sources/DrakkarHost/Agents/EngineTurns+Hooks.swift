@@ -85,18 +85,46 @@ extension EngineTurns {
 
     /// The last of each agent, the `agents` topic's snapshot: each with the workspace its pane was placed in.
     func snapshot(terminals: [String: TerminalSessionID]) -> JSONValue {
-        let records = agents.snapshot.map { record in
+        (try? JSONValue(encoding: placedRecords(terminals: terminals))) ?? .array([])
+    }
+
+    /// The agents in panes, each in the session its turn goes by: a copy it forked tells of itself under the same pane.
+    var agentsInPanes: [AgentRecord] {
+        let records = Dictionary(placedRecords(terminals: [:]).map { ($0.key, $0) }) { first, _ in first }
+        return kept.entries.compactMap { agentID, entry in
+            guard places.isPlaced(agentID), let session = entry.turn.sessionID else { return nil }
+            if let record = records[agentID], record.sessionID == session { return record }
+            var record = AgentRecord(
+                agentID: agentID,
+                agent: entry.kind,
+                inboxItem: places.inboxItem(of: agentID),
+                sessionID: session,
+                status: entry.turn.status,
+                usage: entry.usage,
+                at: entry.statusSince ?? timings.now(),
+                workspace: places.workspace(of: agentID)
+            )
+            record.statusSince = entry.statusSince
+            record.lastLine = entry.turn.lastLine
+            return record
+        }
+    }
+
+    private func placedRecords(terminals: [String: TerminalSessionID]) -> [AgentRecord] {
+        agents.snapshot.map { record in
             var placed = record
             placed.inboxItem = record.agentID.flatMap(places.inboxItem(of:))
             placed.workspace = record.agentID.flatMap(places.workspace(of:))
             placed.terminal = record.agentID.flatMap { terminals[$0] }
             // The turn the engine follows knows what the last event does not: a wake that lapsed, a deadline.
-            if let turn = record.agentID.flatMap({ kept[$0]?.turn }), turn.sessionID == record.sessionID {
-                placed.status = turn.status
-                placed.hold = turn.hold
+            if let entry = record.agentID.flatMap({ kept[$0] }), entry.turn.sessionID == record.sessionID {
+                placed.status = entry.turn.status
+                placed.hold = entry.turn.hold
+                placed.statusSince = entry.statusSince
+                placed.isStarting = entry.turn.isStarting
+                placed.lastLine = entry.turn.lastLine
             }
             return placed
         }
-        return (try? JSONValue(encoding: records)) ?? .array([])
     }
 }
