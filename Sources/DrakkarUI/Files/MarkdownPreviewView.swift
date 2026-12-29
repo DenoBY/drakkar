@@ -136,6 +136,8 @@ package final class MarkdownPreviewView: FlippedView, EditorMenuCommands, NSMenu
     }
 
     private func placeWebView() {
+        // The page loads and takes its place back at this size: a layout pass may come after both.
+        webView.frame = Self.wholePoints(bounds, of: self)
         webView.underPageBackgroundColor = background.nsColor
         // Workaround: the page draws its own background; the view's, near black in Dark, would show as a dark line
         // along the edge a widening preview gains before the page draws it. WebKit's setter is the private

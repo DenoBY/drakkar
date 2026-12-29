@@ -30,7 +30,7 @@ struct AgentTurns {
     }
 
     private(set) var entries: [String: Entry] = [:]
-    private var limits = AccountLimits()
+    private(set) var limits = AccountLimits()
 
     /// How many panes it keeps: a client that dies without forgetting its panes would otherwise grow it for ever.
     static let limit = 1024

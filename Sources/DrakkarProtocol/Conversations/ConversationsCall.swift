@@ -77,14 +77,15 @@ package struct Conversation: Codable, Hashable, Sendable {
 }
 
 package struct ConversationItem: Codable, Hashable, Sendable {
-    /// `nil` for a kind of a newer host this client does not know.
+    /// `nil` for a kind of a newer host this client does not know, and for one the host cannot tell before it read the
+    /// whole conversation: it comes in a change.
     package var item: TranscriptItem?
     package var isCut: Bool
 
-    package init(_ item: TranscriptItem, within limits: ListLimits = ListLimits()) {
-        let listed = item.listed(within: limits)
-        self.item = listed.item
-        isCut = listed.isCut
+    package init(_ item: TranscriptItem?, within limits: ListLimits = ListLimits()) {
+        let listed = item?.listed(within: limits)
+        self.item = listed?.item
+        isCut = listed?.isCut ?? false
     }
 
     package init(from decoder: any Decoder) throws {
@@ -94,17 +95,24 @@ package struct ConversationItem: Codable, Hashable, Sendable {
     }
 }
 
-/// A line of `conversations.follow`: an item's number is its place in the conversation, counted from 0.
+/// A line of `conversations.follow`.
+///
+/// The numbers of the items go in their order without gaps, from 0 for the first of the conversation, or from more when
+/// the host told the end before it counted what came before.
 package enum ConversationLine: Codable, Hashable, Sendable {
     /// The end of the conversation, in place of all that came before.
     case start(ConversationStart)
     case changed(ConversationChange)
-    /// The items right before those the client has, the first the number `from`.
-    case earlier(from: Int, items: [ConversationItem])
+    /// The items right before those the client has, the first the number `from`; `isBeginning` when none are before
+    /// them, `nil` from an older host, whose conversations begin with 0.
+    case earlier(from: Int, items: [ConversationItem], isBeginning: Bool? = nil)
     case failed(String)
 
     /// About the most bytes of items one line carries: a line of one item may outgrow it.
     package static let mostBytes = 256 << 10
+    /// About the most of the first one, for a client on a slow way: under the least window of a stream, so it goes
+    /// without a wait for credits.
+    package static let mostBytesAtStart = 48 << 10
 }
 
 package struct ConversationStart: Codable, Hashable, Sendable {
@@ -137,7 +145,7 @@ package struct ConversationChange: Codable, Hashable, Sendable {
     /// The number of the first of ``items``, each in place of the one of its number or after the last.
     package var from: Int
     package var items: [ConversationItem]
-    /// How many items the conversation has after the line: those past it are gone.
+    /// The number after the last item of the conversation: those the client has from it on are gone.
     package var count: Int
 
     package init(revision: Int, from: Int, items: [ConversationItem], count: Int) {

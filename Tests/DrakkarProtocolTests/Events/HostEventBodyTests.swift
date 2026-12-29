@@ -405,6 +405,13 @@ struct HostEventBodyTests {
                 #"{"at":1700000000123,"hostId":"h1","key":"k","kind":"state","payload":[{"link":"ab","name":"dev-1","relay":"cd"}],"runId":"11111111-1111-1111-1111-111111111111","seq":7,"topic":"servers"}"#
         ),
         Sample(
+            name: "limits",
+            topic: .limits,
+            body: .limits([AgentLimits(agent: .codex, fiveHour: nil, week: AgentUsage.Limit(percent: 7))]),
+            json:
+                #"{"at":1700000000123,"hostId":"h1","key":"k","kind":"state","payload":[{"agent":"codex","week":{"percent":7}}],"runId":"11111111-1111-1111-1111-111111111111","seq":7,"topic":"limits"}"#
+        ),
+        Sample(
             name: "terminal of a device",
             topic: .terminals,
             body: .terminalChanged(

@@ -12,6 +12,8 @@ package struct AccountLimits: Sendable, Hashable {
 
     package subscript(agent: AgentKind) -> AgentUsage? { reported[agent] }
 
+    package var agents: [AgentKind] { AgentKind.agents.filter { reported[$0] != nil } }
+
     package mutating func note(_ report: AgentUsage, by agent: AgentKind, now: Date) {
         guard report.hasLimits else { return }
         reported[agent] = (reported[agent] ?? AgentUsage()).limits(updatedBy: report, now: now)

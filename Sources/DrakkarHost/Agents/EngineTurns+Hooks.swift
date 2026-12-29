@@ -41,7 +41,7 @@ extension EngineTurns {
             engine.followWork(of: event)
             before = followTurn(of: event, on: engine)
         case .usage(let agentID, let agent, let usage):
-            kept.noteUsage(usage, by: agent, of: agentID, now: timings.now())
+            note(usage, by: agent, of: agentID, on: engine)
         case .turn, .caution, .flowRefusals, .gone:
             break
         }
@@ -51,6 +51,23 @@ extension EngineTurns {
         // The last words of a closed pane's agent, or those of a copy it forked, bring the pane back no more.
         let pane = Self.key(of: notice)
         if places.isClosed(pane) { engine.agentGone(pane) }
+    }
+
+    private func note(
+        _ usage: AgentUsage,
+        by agent: AgentKind,
+        of agentID: String?,
+        on engine: isolated some TurnsEngine
+    ) {
+        let before = kept.limits
+        kept.noteUsage(usage, by: agent, of: agentID, now: timings.now())
+        if kept.limits != before { engine.publish(.limits(accountLimits), key: "") }
+    }
+
+    var accountLimits: [AgentLimits] {
+        kept.limits.agents.map { agent in
+            AgentLimits(agent: agent, fiveHour: kept.limits[agent]?.fiveHour, week: kept.limits[agent]?.week)
+        }
     }
 
     /// The key of an `agents` event: the agent's pane, else its session.
@@ -70,7 +87,7 @@ extension EngineTurns {
             // The client has the event, not its notice.
             engine.notify(of: event, from: followTurn(of: event, on: engine))
         case .usage(let agentID, let agent, let usage):
-            kept.noteUsage(usage, by: agent, of: agentID, now: timings.now())
+            note(usage, by: agent, of: agentID, on: engine)
         case .turn, .caution, .flowRefusals, .gone: break
         }
     }

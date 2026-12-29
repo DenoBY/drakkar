@@ -36,7 +36,7 @@ extension InboxScenario {
             _ = try s.ui.label(severalHints, in: window)
         }
         try await s.step(
-            "⇧-click the last of them: the three rows from the failed run, what they are and their buttons"
+            "⇧-click the last of them: the three rows from the failed run over the headings between, their buttons"
         ) {
             try click(try run.row(InboxSample.Title.repositories), holding: .shift, run)
         } expect: {

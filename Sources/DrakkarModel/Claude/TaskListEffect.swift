@@ -73,8 +73,13 @@ enum TaskListEffect: Sendable, Hashable {
 /// Claude's task list as the transcript builds it up, call by call.
 struct TaskListState {
     private(set) var entries: [TaskListEntry] = []
+    private(set) var isKnown: Bool
     /// Tasks created before their result came, which carries the id.
     private var unnamed = 0
+
+    init(isKnown: Bool = true) {
+        self.isKnown = isKnown
+    }
 
     /// Applies `effect`; returns the ids of the tasks it touched.
     mutating func apply(_ effect: TaskListEffect) -> [String] {
@@ -109,6 +114,7 @@ struct TaskListState {
             return [id]
         case .replace(let list):
             entries = list
+            isKnown = true
             return list.map(\.id)
         case .list:
             return entries.map(\.id)

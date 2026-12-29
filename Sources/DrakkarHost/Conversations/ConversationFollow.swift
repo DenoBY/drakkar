@@ -13,7 +13,7 @@ import Synchronization
 final class ConversationFollow: Sendable {
     private struct Reading {
         var session: AgentSession?
-        var items: [TranscriptItem]
+        var transcript: TranscriptReading
     }
 
     private struct State {
@@ -39,8 +39,8 @@ final class ConversationFollow: Sendable {
 
     deinit { told.finish() }
 
-    func offer(_ items: [TranscriptItem], of session: AgentSession?) {
-        state.withLock { $0.latest = Reading(session: session, items: items) }
+    func offer(_ transcript: TranscriptReading, of session: AgentSession?) {
+        state.withLock { $0.latest = Reading(session: session, transcript: transcript) }
         told.yield()
     }
 
@@ -48,7 +48,7 @@ final class ConversationFollow: Sendable {
         state.withLock { state in
             let shown = state.latest.map(\.session) ?? (state.feed.hasBegun ? .some(state.feed.session) : nil)
             if let shown, shown == session { return }
-            state.latest = Reading(session: session, items: [])
+            state.latest = Reading(session: session, transcript: TranscriptReading(items: []))
         }
         told.yield()
     }
@@ -104,9 +104,9 @@ final class ConversationFollow: Sendable {
             var lines: [ConversationLine] = []
             if let latest = state.latest {
                 state.latest = nil
-                lines = state.feed.lines(to: latest.items, of: latest.session)
+                lines = state.feed.lines(to: latest.transcript, of: latest.session)
             }
-            while state.pagesAsked > 0, state.feed.hasBegun {
+            while state.pagesAsked > 0, state.feed.knowsEarlier {
                 state.pagesAsked -= 1
                 lines.append(state.feed.earlier())
             }

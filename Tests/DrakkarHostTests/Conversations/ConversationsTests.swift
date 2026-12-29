@@ -163,16 +163,17 @@ struct ConversationsTests {
         )
         var lines = ByteLines(opened.stream)
         let begun = try #require(try await lines.next())
-        #expect(begun.count <= ConversationLine.mostBytes + 1024)
+        #expect(begun.count <= ConversationLine.mostBytesAtStart + 1024)
         var copy = ConversationCopy()
         laid(try RPCCoding.decode(ConversationLine.self, from: begun), on: &copy)
-        #expect(copy.first > 0 && copy.first + copy.items.count == 1001)
+        #expect(copy.hasEarlier)
+        let end = copy.first + copy.items.count
 
         try session.append(1001..<1002)
         let grown = try #require(try await lines.next())
         #expect(grown.count < 1024)
         laid(try RPCCoding.decode(ConversationLine.self, from: grown), on: &copy)
-        #expect(copy.first + copy.items.count == 1002)
+        #expect(copy.first + copy.items.count == end + 1)
 
         let first = copy.first
         let earlier = ConversationsCall.earlier(id: id)

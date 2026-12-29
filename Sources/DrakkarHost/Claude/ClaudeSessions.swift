@@ -614,17 +614,26 @@ package actor ClaudeSessions: SessionStore {
         }
     }
 
-    /// Feeds the whole file to `parser`, leaving a last line without `\n` pending.
-    ///
-    /// - Returns: The number of bytes read.
-    private static func feed(_ parser: inout TranscriptParser, from file: URL) throws(SessionStoreError) -> UInt64 {
+    package nonisolated func followFromEnd(at file: URL, of agent: AgentKind) -> AsyncThrowingStream<
+        TranscriptReading, any Error
+    > {
+        LongTranscriptFollow(file: file, follower: follower).readings()
+    }
+
+    @discardableResult
+    static func feed(
+        _ parser: inout TranscriptParser,
+        from file: URL,
+        start: UInt64 = 0,
+        end: UInt64 = .max
+    ) throws(SessionStoreError) -> UInt64 {
         let path = file.path(percentEncoded: false)
         do throws(TranscriptFile.Failure) {
             let transcript = try TranscriptFile(file)
-            var offset: UInt64 = 0
+            var offset = start
             while true {
                 guard !Task.isCancelled else { throw TranscriptFile.Failure(reason: "cancelled") }
-                let chunk = try transcript.read(at: offset, count: 1 << 20)
+                let chunk = try transcript.read(at: offset, count: Int(min(1 << 20, end - offset)))
                 guard !chunk.isEmpty else { return offset }
                 parser.append(chunk)
                 offset += UInt64(chunk.count)
@@ -893,6 +902,12 @@ struct TranscriptFile {
         let descriptor = open(url.path(percentEncoded: false), O_RDONLY | O_CLOEXEC)
         guard descriptor >= 0 else { throw Failure(reason: ErrorText.of(errno: errno)) }
         file = Descriptor(descriptor)
+    }
+
+    func size() throws(Failure) -> UInt64 {
+        var info = stat()
+        guard fstat(file.descriptor, &info) == 0 else { throw Failure(reason: ErrorText.of(errno: errno)) }
+        return UInt64(info.st_size)
     }
 
     /// Reads up to `count` bytes at `offset`; fewer at the end of the file.

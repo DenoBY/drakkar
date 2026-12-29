@@ -110,6 +110,17 @@ extension HostEngine {
         told.queued()
     }
 
+    func agentsSnapshot(of topic: EventTopic) -> JSONValue {
+        switch topic {
+        case .agents: turns.snapshot(terminals: agentTerminals.sessionsByAgent)
+        case .agentStarts: creations.agentStartsSnapshot(on: self)
+        case .pendingAsks: pendingAsks.snapshot
+        case .terminals: agentTerminals.snapshot
+        case .limits: (try? JSONValue(encoding: turns.accountLimits)) ?? .null
+        default: .null
+        }
+    }
+
     nonisolated func queueLive(_ notice: AgentNotice) {
         _ = hooks.order.enqueue { await self.isolated { $0.turns.takeLive(notice, on: $0) } }
     }
