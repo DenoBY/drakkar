@@ -8,7 +8,7 @@ extension ClaudeAgent {
     /// `claude` with every start's `--settings`, resumes and forks included: the hooks live only in that file, never
     /// in the user's `~/.claude/settings.json`.
     ///
-    /// The order is fixed: the session, `--add-dir` for each folder, then the tools (a regular start's
+    /// The order is fixed: the session, `--model`, `--add-dir` for each folder, then the tools (a regular start's
     /// `--plugin-dir` for each plugin and `--mcp-config`; a clean start's `--permission-mode` and the MCP config with Drakkar's tools
     /// allowed; a session of an automation's own), then `--settings`, and last `-- <prompt>`.
     package func command(for request: AgentCommandRequest) throws(AgentLaunchError) -> AgentCommand {
@@ -23,6 +23,7 @@ extension ClaudeAgent {
         if case .clean = request.profile { folders = [] }
         // `--add-dir` takes several values: each goes before another option, never before a prompt.
         var arguments = ClaudeCommandLine.sessionArguments(for: request.session)
+        arguments += request.modelArgument.map { [ClaudeCommandLine.modelOption, $0] } ?? []
         arguments += folders.flatMap { [ClaudeCommandLine.addDirOption, $0] }
         tools += [ClaudeCommandLine.settingsOption, settings.path(percentEncoded: false)]
         arguments += tools

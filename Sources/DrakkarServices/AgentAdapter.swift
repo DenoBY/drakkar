@@ -204,6 +204,7 @@ package struct AgentLaunchPlace: Sendable, Hashable {
     /// The plain secrets bound to its project, all of them for Scratch, or those turned on for its automation, by
     /// variable: under everything Drakkar sets.
     package var secrets: [String: String]
+    package var model: String?
 
     package init(
         directory: URL,
@@ -211,8 +212,10 @@ package struct AgentLaunchPlace: Sendable, Hashable {
         flowFolders: [URL] = [],
         profile: AgentLaunchProfile = .regular,
         asksTrust: Bool = false,
-        secrets: [String: String] = [:]
+        secrets: [String: String] = [:],
+        model: String? = nil
     ) {
+        self.model = model
         self.asksTrust = asksTrust
         self.secrets = secrets
         self.directory = directory

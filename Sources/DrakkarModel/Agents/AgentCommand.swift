@@ -38,6 +38,8 @@ package struct AgentCommandRequest: Sendable, Hashable {
     /// The folders the agent's flow packaging built from the project's flow, which only a regular start gets.
     package var flowFolders: [String]
     package var asksTrust: Bool
+    /// `nil` for the agent's own choice; a session of an automation has the model of its profile.
+    package var model: String?
     package var files: AgentOwnValue
     /// The workspace whose id names the folder of the session to resume, where a move put it; `nil` for a session that
     /// lies where the agent itself looks for it.
@@ -49,6 +51,9 @@ package struct AgentCommandRequest: Sendable, Hashable {
     /// The token every hook and tool call carries.
     package var token: String
 
+    /// A name that would read as an option of the program is none.
+    var modelArgument: String? { model.flatMap { $0.isEmpty || $0.hasPrefix("-") ? nil : $0 } }
+
     package init(
         session: AgentStart,
         addedFolders: [String],
@@ -56,6 +61,7 @@ package struct AgentCommandRequest: Sendable, Hashable {
         folder: String? = nil,
         flowFolders: [String],
         asksTrust: Bool = false,
+        model: String? = nil,
         files: AgentOwnValue,
         movedWorkspace: UUID? = nil,
         agentID: String,
@@ -63,6 +69,7 @@ package struct AgentCommandRequest: Sendable, Hashable {
         token: String
     ) {
         self.session = session
+        self.model = model
         self.addedFolders = addedFolders
         self.profile = profile
         self.folder = folder

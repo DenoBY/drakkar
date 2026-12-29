@@ -231,6 +231,7 @@ package struct AgentRunParams: Codable, Hashable, Sendable {
     /// Whether a person is there to answer the agent's question about trusting the folder; `nil`, from a client that
     /// does not tell, is no.
     package var asksTrust: Bool?
+    package var model: String?
 
     package init(
         agent: AgentKind,
@@ -240,8 +241,10 @@ package struct AgentRunParams: Codable, Hashable, Sendable {
         size: TerminalSize,
         placement: AgentPlacement,
         profile: AgentRunProfile? = nil,
-        asksTrust: Bool? = nil
+        asksTrust: Bool? = nil,
+        model: String? = nil
     ) {
+        self.model = model
         self.agent = agent
         self.session = session
         self.cwd = cwd

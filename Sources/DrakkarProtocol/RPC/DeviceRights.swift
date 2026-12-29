@@ -116,7 +116,7 @@ package enum DeviceRights {
         // They carry the teardown's command, environment and output.
         case .delete, .trashPurged: false
         case .flowsSynced, .flowProposed, .flowProposalsTaken, .agentStarted, .agentForgotten, .setupWaiting,
-            .setupSettled, .setupRunning, .setupEnded, .settingsSave, .connectionCall, .connectionSignIn,
+            .setupSettled, .setupRunning, .setupEnded, .settingsSave, .windowApply, .connectionCall, .connectionSignIn,
             .connectionsChanged, .connectionDeleted, .connectionDeleteEnded, .devices, .unknown:
             false
         }
