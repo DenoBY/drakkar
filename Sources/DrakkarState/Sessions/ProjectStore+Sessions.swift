@@ -107,6 +107,10 @@ extension ProjectStore {
             case .continuing: .resume(sessionID: session.id)
             case .fork: .fork(sessionID: session.id)
             }
+        guard start.namesOnlyUUIDs else {
+            notice = .failure(title: "Session not opened", detail: InboxResumeRefusal.unusableID.sentence)
+            return nil
+        }
         // The agent finds a session by the folder it was started in, so the pane starts there;
         // the copy's own folder only when that one is gone, or its machine cannot tell.
         let isThere = await services.files.isFolder(session.cwd) == true

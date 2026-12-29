@@ -271,18 +271,20 @@ struct WindowAppliesTests {
         mac.harness.files.add(workspace.path, .folder)
         mac.project.tabState.open(workspace)
         let shown = try #require(mac.project.activeTab)
-        let session = Begin.Place.session(Self.summary("a", in: workspace.path), project: mac.harness.root)
+        let id = UUID().uuidString.lowercased()
+        let session = Begin.Place.session(Self.summary(id, in: workspace.path), project: mac.harness.root)
         let begun = try await mac.begin(session)
         let pane = try mac.pane(begun.agentID)
         #expect(begun.folder == workspace.path)
         #expect(mac.project.activeTabID == shown.id && shown.orderedPanes.count == 1)
         #expect(mac.project.tabs(for: workspace).count == 2)
-        #expect(await eventually { pane.command?.command?.contains("--resume a") == true })
+        #expect(await eventually { pane.command?.command?.contains("--resume \(id)") == true })
         #expect(try await mac.begin(session).agentID == begun.agentID)
         #expect(mac.project.tabs(for: workspace).count == 2)
 
         let removed = mac.harness.root.appending(path: ".worktrees/ws-9", directoryHint: .isDirectory)
-        let inMain = try await mac.begin(.session(Self.summary("d", in: removed), project: mac.harness.root))
+        let gone = Self.summary(UUID().uuidString.lowercased(), in: removed)
+        let inMain = try await mac.begin(.session(gone, project: mac.harness.root))
         #expect(inMain.name == "main")
     }
 
