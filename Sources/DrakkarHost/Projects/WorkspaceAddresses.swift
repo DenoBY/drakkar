@@ -35,6 +35,12 @@ struct WorkspaceAddresses: Sendable {
         return await Self.read(AgentWorkspace(project: root, folder: root, projectName: project.name), on: try engine())
     }
 
+    func read(_ place: AgentWorkspace) async throws(HostError) -> ToolProject {
+        var place = place
+        if place.projectName == nil { place.projectName = await projects.name(ofProjectAt: place.project) }
+        return await Self.read(place, on: try engine())
+    }
+
     private func main(of id: ProjectID) async throws(HostError) -> Found {
         let project = try await read(id)
         return Found(project: project, workspace: project.main)
@@ -47,15 +53,14 @@ struct WorkspaceAddresses: Sendable {
     }
 
     private func workspace(ofAgent agentID: String) async throws(HostError) -> Found {
-        guard var place = places.workspace(of: agentID) else { throw .notFound }
-        if place.projectName == nil { place.projectName = await projects.name(ofProjectAt: place.project) }
-        let project = await Self.read(place, on: try engine())
+        guard let place = places.workspace(of: agentID) else { throw .notFound }
+        let project = try await read(place)
         let folder = URL(filePath: place.folder, directoryHint: .isDirectory)
         return Found(project: project, workspace: project.workspace(holding: folder))
     }
 
     private static func read(_ place: AgentWorkspace, on engine: some ToolProjectEngine) async -> ToolProject {
-        await engine.isolated { await ToolProject.read(of: place, on: $0) }
+        await engine.isolated { await ToolProject.read(of: place, listsUnlaidOut: true, on: $0) }
     }
 }
 

@@ -176,6 +176,19 @@ actor WorkspaceLists {
         )
     }
 
+    /// The list of a project no client laid out since the host started: Drakkar's marks tell its workspaces wherever they
+    /// are.
+    func marked(of project: URL) async -> Inventory? {
+        guard projects[PathKey.normalized(project)] == nil, NestedRepositories.holdsRepository(project) else {
+            return nil
+        }
+        return try? await inventory.inventory(
+            of: project,
+            inRepositoryFolder: WorktreeLocation.inRepositoryDefaultFolder,
+            drakkarRoot: nil
+        )
+    }
+
     /// Reads a project's list, tells how it differs from the last, and follows the folders it now has.
     private func read(_ key: String, origin: String?) async throws -> Inventory {
         guard let project = projects[key] else { throw HostError.refused(.notLaidOut) }

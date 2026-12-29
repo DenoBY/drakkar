@@ -19,7 +19,10 @@ struct RepositoryAddressTests {
         #expect(RepositoryAddress(origin: "git@git.home.lan:Team/App.git")?.rawValue == "git.home.lan/Team/App")
     }
 
-    @Test(arguments: ["/srv/repos/x.git", "file:///srv/repos/x.git", "../x", "", "https://github.com/", "git@host:"])
+    @Test(arguments: [
+        "/srv/repos/x.git", "file:///srv/repos/x.git", "../x", "", "https://github.com/", "git@host:",
+        "user:token@github.com/o/r", "ext::ssh -i /k git@host %S /o/r",
+    ])
     func pathOfAMachineIsNoAddress(origin: String) {
         #expect(RepositoryAddress(origin: origin) == nil)
     }

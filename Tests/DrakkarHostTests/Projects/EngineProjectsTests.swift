@@ -172,7 +172,7 @@ struct EngineProjectsTests {
         _ = try await deliveries.next()
         let place = try await places.open(ProjectID(), at: PathKey.plain(repository.url))
         guard case .event(let event) = try await deliveries.next() else { return }
-        #expect(event.body.kind == "places.open")
+        #expect(event.body.kind == "places.changed")
         let listed = try await HostProjects(client: device).list().projects
         #expect(listed.map(\.id) == [place.project])
         #expect(listed.map(\.name) == [repository.url.lastPathComponent])

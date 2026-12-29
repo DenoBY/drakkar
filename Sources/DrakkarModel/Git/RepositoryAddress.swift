@@ -13,7 +13,10 @@ package struct RepositoryAddress: RawRepresentable, Codable, Hashable, Sendable 
     }
 
     package init?(origin: String) {
-        guard let host = Self.host(of: origin), var path = Self.path(of: origin) else { return nil }
+        // `ext::<command>` runs a program, and `user:token@host/path` reads as a path of the host `user`.
+        guard !origin.contains("::"), let host = Self.host(of: origin), var path = Self.path(of: origin),
+            !path.contains(where: { $0 == "@" || $0.isWhitespace })
+        else { return nil }
         path = path.split(separator: "/").joined(separator: "/")
         if path.hasSuffix(".git") { path.removeLast(4) }
         guard !path.isEmpty else { return nil }

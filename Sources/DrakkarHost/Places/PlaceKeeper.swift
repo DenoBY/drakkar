@@ -28,6 +28,7 @@ package actor PlaceKeeper {
     /// The data folder `places.json` is in; `nil` keeps the list in memory.
     private let folder: URL?
     private let bundles: URL
+    private let changed: @Sendable () -> Void
     /// What git runs with to reach an origin: on a server, its own key and no prompt.
     private let remoteEnvironment: @Sendable () async -> [String: String]
     private var book: PlaceBookFile?
@@ -61,6 +62,7 @@ package actor PlaceKeeper {
         platform: any HostPlatform,
         home: URL,
         folder: URL?,
+        changed: @escaping @Sendable () -> Void = {},
         remoteEnvironment: @escaping @Sendable () async -> [String: String]
     ) {
         self.git = git
@@ -73,6 +75,7 @@ package actor PlaceKeeper {
                 path: "drakkar-place-bundles-\(UUID().uuidString.lowercased())",
                 directoryHint: .isDirectory
             )
+        self.changed = changed
         self.remoteEnvironment = remoteEnvironment
         // A bundle outlives only the send it was packed for: what an earlier run of the host left is no one's.
         try? FileManager.default.removeItem(at: bundles)
@@ -645,12 +648,14 @@ package actor PlaceKeeper {
     private func save(_ book: PlaceBookFile) throws {
         guard let file else {
             self.book = book
+            changed()
             return
         }
         guard !keepsFile else { throw PlaceRefusal.failed("places.json is kept as it is: it does not read here") }
         do throws(VersionedFileError) {
             try file.write(book)
             self.book = book
+            changed()
         } catch {
             platform.log.error("places.json not written", error: error)
             throw PlaceRefusal.failed(ErrorText.of(error))

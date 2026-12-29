@@ -184,11 +184,16 @@ extension ToolProject {
     }
 
     /// What `engine` knows now of the project of the pane placed in `place`.
-    static func read(of place: AgentWorkspace, on engine: isolated some ToolProjectEngine) async -> ToolProject {
+    static func read(
+        of place: AgentWorkspace,
+        listsUnlaidOut: Bool = false,
+        on engine: isolated some ToolProjectEngine
+    ) async -> ToolProject {
         let root = URL(filePath: place.project, directoryHint: .isDirectory)
         let rootKey = PathKey.normalized(root)
         let names = await engine.preferences.entry(for: root).workspaceNames
-        let listed = await engine.lists.current(of: root)
+        var listed = await engine.lists.current(of: root)
+        if listed == nil, listsUnlaidOut { listed = await engine.lists.marked(of: root) }
         var workspaces: [ToolWorkspace] = []
         var otherEntries: [ClassifiedWorktree] = []
         var main = ToolWorkspace(name: EditScopeFacts.mainToolName, path: root, isMain: true)
