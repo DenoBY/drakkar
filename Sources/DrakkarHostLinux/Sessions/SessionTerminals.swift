@@ -19,6 +19,7 @@ struct SessionTerminals: HostTerminals {
     let folder: HostFolder
     let sessions: SessionSupervisor
     let log: DrakkarLog
+    var hostProgram = Spawn.ownProgram
 
     func open(_ params: TerminalOpenParams) async throws(HostError) -> TerminalLaunch {
         // A daemon that stops with its sessions starts none: one would outlive it.
@@ -31,7 +32,7 @@ struct SessionTerminals: HostTerminals {
         let environment = TerminalEnvironment.make(adding: params.environment, folder: folder)
         let started: SessionLauncher.Started
         do {
-            started = try await SessionLauncher.start(command, environment: environment, log: log)
+            started = try await SessionLauncher.start(command, by: hostProgram, environment: environment, log: log)
         } catch {
             log.error("Session \(id) cannot be started", error: error)
             throw .internal
@@ -120,6 +121,10 @@ struct SessionTerminals: HostTerminals {
             log.error("A paste into session \(id) cannot be kept", error: error)
             throw .internal
         }
+    }
+
+    func source(of session: TerminalSessionID) -> (any TerminalSource)? {
+        SessionID(session.rawValue).flatMap(sessions.source(of:))
     }
 
     /// Makes the next numbered folder in `folder`, `1`, `2` and on.

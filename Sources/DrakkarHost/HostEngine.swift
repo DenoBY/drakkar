@@ -80,7 +80,9 @@ package actor HostEngine {
     let awake: AwakeKeeper
     let turns: EngineTurns
     let idleEnds: EngineIdleEnds
-    let pendingAsks: EnginePendingAsks
+    private let awayFromTabs: AwayFromTabs
+    var pendingAsks: EnginePendingAsks { awayFromTabs.pendingAsks }
+    var agentTerminals: EngineAgentTerminals { awayFromTabs.agentTerminals }
     private let pairedDevices: PairedDevices
     var devices: DeviceRegistry? { pairedDevices.registry }
     var serverDevices: ServerDevices? { pairedDevices.ofServer }
@@ -181,7 +183,7 @@ package actor HostEngine {
         )
         idleEnds = EngineIdleEnds(timings: turnTimings, role: role, records: launches.sessions)
         let askSources = PendingAskSources(adapters)
-        pendingAsks = EnginePendingAsks(askSources)
+        awayFromTabs = AwayFromTabs(pendingAsks: EnginePendingAsks(askSources))
         pairedDevices = Self.pairedDevices(given, machine)
         runLog = machine.runLog
         tools = serving.tools
@@ -264,7 +266,10 @@ package actor HostEngine {
 
     private func forget(_ isGone: (Peer) -> Bool) -> [Client] {
         let gone = clients.filter { isGone($0.value.peer) }.keys.compactMap { clients.removeValue(forKey: $0) }
-        for client in gone { client.standing.end() }
+        for client in gone {
+            client.standing.end()
+            agentTerminals.connectionGone(ObjectIdentifier(client.connection), on: self)
+        }
         return gone
     }
 
@@ -726,16 +731,24 @@ package actor HostEngine {
     /// says only that the client knows nothing older.
     private func snapshot(of topic: EventTopic) -> JSONValue {
         switch topic {
-        case .agents: turns.snapshot
+        case .agents, .agentStarts, .pendingAsks, .terminals: agentsSnapshot(of: topic)
         case .notices: (try? JSONValue(encoding: notices.page(after: nil))) ?? .null
         case .machine: .object([AwakeStatus.eventKey: (try? JSONValue(encoding: awakeStatus)) ?? .null])
         case .flows: flows.snapshot
-        case .agentStarts: creations.agentStartsSnapshot(on: self)
-        case .pendingAsks: pendingAsks.snapshot
         case .connections: connections.callsSnapshot(on: self)
         case .connectionSignIns: connections.signInsSnapshot
         case .connectionBook: connections.bookSnapshot
         default: devices?.snapshot(of: topic, on: self) ?? .null
+        }
+    }
+
+    private func agentsSnapshot(of topic: EventTopic) -> JSONValue {
+        switch topic {
+        case .agents: turns.snapshot(terminals: agentTerminals.sessionsByAgent)
+        case .agentStarts: creations.agentStartsSnapshot(on: self)
+        case .pendingAsks: pendingAsks.snapshot
+        case .terminals: agentTerminals.snapshot
+        default: .null
         }
     }
 
@@ -760,6 +773,8 @@ package actor HostEngine {
     func isConnected(_ origin: String) -> Bool {
         clients.values.contains { $0.origin == origin }
     }
+
+    func isOpen(_ connection: ObjectIdentifier) -> Bool { clients[connection] != nil }
 
     /// Adds an event to the journal and sends it to every client subscribed to its body's topic.
     func publish(_ body: HostEventBody, key: String) {
@@ -926,6 +941,7 @@ package actor HostEngine {
     }
 
     private func left(_ client: Client) async {
+        agentTerminals.connectionGone(ObjectIdentifier(client.connection), on: self)
         pendingAsks.respondersChanged(on: self)
         if let device = client.peer.device { devices?.channelChanged(of: device, on: self) }
         await lists.clientGone(client.origin)

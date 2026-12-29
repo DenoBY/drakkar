@@ -10,6 +10,7 @@ struct TerminalService: CallService {
     /// Where the agents of the panes whose terminals it opens work.
     let places: AgentPlaces
     let scratch: ScratchFolder?
+    let engine: EngineReach<any AgentTerminalsEngine>
 
     var group: String { "terminal" }
 
@@ -20,10 +21,11 @@ struct TerminalService: CallService {
         case RPCMethod.terminalAttach.name:
             let params = try call.params(TerminalAttachParams.self)
             let input = await call.connection.inboundStream(params.inputStream)
-            let feed = try await terminals.attach(params, input: input)
+            let feed = try await (try engine()).attachTerminal(params, input: input, by: TerminalClient(call))
             let attachments = attachments
             let connection = ObjectIdentifier(call.connection)
             return .live { stream in
+                feed.goes(on: stream.id)
                 await stream.dropsWhenLagging()
                 let work = Task { await Self.forward(feed, to: stream) }
                 await attachments.add(Attachments.Key(connection: connection, stream: stream.id), work)
@@ -41,26 +43,52 @@ struct TerminalService: CallService {
                 Attachments.Key(connection: ObjectIdentifier(call.connection), stream: params.streamId)
             )
             return .value(Empty())
-        case RPCMethod.terminalResize.name:
-            try await terminals.resize(try call.params(TerminalResizeParams.self))
-            return .value(Empty())
+        case RPCMethod.terminalResize.name, RPCMethod.terminalControlTake.name, RPCMethod.terminalSnapshot.name:
+            return .value(try await controlled(call))
         case RPCMethod.terminalClose.name:
             try await terminals.close(try call.params(TerminalCloseParams.self).sessionId)
             return .value(Empty())
         case RPCMethod.terminalList.name:
-            return .value(await terminals.list())
+            return .value(await (try engine()).listTerminals(for: TerminalClient(call)))
         case RPCMethod.terminalSignal.name:
-            try await terminals.signal(try call.params(TerminalSignalParams.self))
+            let params = try call.params(TerminalSignalParams.self)
+            try await (try engine()).signalTerminal(params, by: TerminalClient(call))
             return .value(Empty())
         case RPCMethod.terminalForeground.name:
             return .value(try await terminals.foreground(of: try call.params(TerminalForegroundParams.self).sessionId))
         case RPCMethod.terminalPasteUpload.name:
-            let params = try call.params(TerminalPasteParams.self)
-            let bytes = try await call.upload(params.upload, atMost: TerminalPaste.limit)
-            let path = try await terminals.paste(bytes, named: params.name, into: params.sessionId)
-            return .value(TerminalPaste(path: path))
+            return .value(TerminalPaste(path: try await paste(try call.params(TerminalPasteParams.self), of: call)))
         default:
             throw RPCErrorObject(code: RPCErrorObject.methodNotFound, message: call.method)
+        }
+    }
+
+    private func controlled(_ call: HostCall) async throws -> any Codable & Sendable {
+        let (engine, client) = (try engine(), TerminalClient(call))
+        switch call.method {
+        case RPCMethod.terminalControlTake.name:
+            let params = try call.params(TerminalControlTakeParams.self)
+            return TakenTerminalControl(control: try await engine.takeControl(params, by: client))
+        case RPCMethod.terminalSnapshot.name:
+            try await engine.requestHistory(try call.params(TerminalSnapshotParams.self), by: client)
+        default:
+            try await engine.resizeTerminal(try call.params(TerminalResizeParams.self), by: client)
+        }
+        return Empty()
+    }
+
+    private func paste(_ params: TerminalPasteParams, of call: HostCall) async throws -> String {
+        do {
+            return try await (try engine()).paste(params, by: TerminalClient(call)) {
+                try await call.upload(
+                    params.upload,
+                    atMost: TerminalPaste.limit,
+                    patience: call.peer.uploadPatience
+                )
+            }
+        } catch {
+            await call.connection.discard(params.upload)
+            throw error
         }
     }
 
@@ -73,7 +101,7 @@ struct TerminalService: CallService {
 
     /// Sends the feed's chunks on the stream until the session ends or the attachment stops; a stop sends the
     /// stream's `end` itself, so the client's iteration ends too.
-    private static func forward(_ feed: any TerminalFeed, to stream: LiveStream) async {
+    static func forward(_ feed: any TerminalFeed, to stream: LiveStream) async {
         let resyncs = Task {
             for await _ in stream.lags {
                 await feed.resync()
@@ -81,7 +109,16 @@ struct TerminalService: CallService {
         }
         defer { resyncs.cancel() }
         var last: DataChunk?
+        var part = 0
         for await chunk in feed.chunks {
+            let isSnapshot = chunk.flags.contains(.snapshot)
+            if let limit = feed.partBytes, part > 0,
+                !isSnapshot || chunk.epoch != last?.epoch || part + chunk.bytes.count > limit
+            {
+                await stream.flush()
+                part = 0
+            }
+            if isSnapshot { part += chunk.bytes.count }
             // A last screen goes to the stream's queue, which holds it for a drop.
             stream.send(chunk)
             if chunk.flags.contains(.end) { return }

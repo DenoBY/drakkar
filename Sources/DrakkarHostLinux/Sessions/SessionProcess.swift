@@ -1,3 +1,4 @@
+import DrakkarHost
 import DrakkarModel
 import DrakkarProtocol
 import Synchronization
@@ -107,7 +108,8 @@ package enum SessionProcess {
             build: build,
             pid: getpid(),
             programPid: programPid,
-            startedAt: Timestamp(Date())
+            startedAt: Timestamp(Date()),
+            servesCopies: true
         )
         let answers = SessionAnswers(hello: hello, session: session, pty: pty, programPid: programPid)
         Task {
@@ -165,8 +167,8 @@ private final class Flag: Sendable {
 }
 
 /// Answers the daemons that connect to a session: the handshake and the calls of its terminal.
-private actor SessionAnswers {
-    let hello: SessionHello
+actor SessionAnswers {
+    private var hello: SessionHello
     let session: TerminalSession
     let pty: PseudoTerminal
     let programPid: pid_t
@@ -204,7 +206,10 @@ private actor SessionAnswers {
         let reply: [UInt8]?
         do {
             // The program ended: the session only lets its last output go out before it leaves.
-            if method != RPCMethod.sessionHello.name, await session.hasEnded { throw HostError.notFound }
+            let isAnsweredWhileOutputIsParsed = [RPCMethod.sessionHello.name, RPCMethod.sessionType.name].contains(
+                method
+            )
+            if !isAnsweredWhileOutputIsParsed, await session.hasEnded { throw HostError.notFound }
             if let result = try await answer(method, message, on: connection) {
                 reply = try Self.success(id, result)
             } else {
@@ -248,8 +253,35 @@ private actor SessionAnswers {
         case RPCMethod.terminalForeground.name:
             return foreground
         default:
+            return try await answerCopies(method, message, on: connection)
+        }
+    }
+
+    private func answerCopies(_ method: String, _ message: [UInt8], on connection: FrameConnection) async throws
+        -> (any Codable & Sendable)?
+    {
+        switch method {
+        case RPCMethod.sessionType.name:
+            session.type(Array(try params(SessionTypeParams.self, message).bytes))
+        case RPCMethod.sessionHold.name:
+            if let size = try params(SessionHoldParams.self, message).size {
+                await session.hold(size, for: connection)
+            } else {
+                await session.release(from: connection)
+            }
+        case RPCMethod.sessionCopy.name:
+            return try await session.copy(on: connection)
+        case RPCMethod.sessionCopySnapshot.name:
+            let asked = try params(SessionCopySnapshotParams.self, message)
+            let scope = asked.withScrollback ? TerminalSnapshotScope.scrollback : .screen
+            let epoch = try await session.requestSnapshot(scope, of: asked.streamId, on: connection)
+            return SessionCopySnapshotAsked(epochBefore: epoch)
+        case RPCMethod.sessionAgent.name:
+            hello.agent = try params(SessionAgentParams.self, message).agent
+        default:
             return nil
         }
+        return Empty()
     }
 
     /// Meets a daemon: the session's streams to it get their last screen if it holds it for its clients.

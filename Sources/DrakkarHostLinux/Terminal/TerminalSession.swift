@@ -1,3 +1,4 @@
+import DrakkarHost
 import DrakkarProtocol
 
 /// The terminal of a session: every byte the program writes goes into the headless terminal and the ring, and on
@@ -16,9 +17,10 @@ actor TerminalSession {
         let stream: UInt32
         var epoch: UInt32
         /// The snapshot it waits for the stream to reach ground for; it gets no live bytes until then.
-        var awaits: HeadlessTerminal.SnapshotScope?
+        var awaits: TerminalSnapshotScope?
         /// Passes the client's input on; it ends with the attachment.
         var input: Task<Void, Never>?
+        var isCopy = false
 
         var awaitsSnapshot: Bool { awaits != nil }
     }
@@ -35,6 +37,8 @@ actor TerminalSession {
     private var ended = false
     /// The connections whose daemon holds a stream's last screen for its client.
     private var lastScreenTakers: Set<ObjectIdentifier> = []
+    private var sizeAskedByClients: TerminalSize
+    private var holder: ObjectIdentifier?
 
     /// - Parameters:
     ///   - size: The terminal's size when the program starts.
@@ -43,6 +47,7 @@ actor TerminalSession {
     init(size: TerminalSize, pty: PseudoTerminal) throws(SystemError) {
         terminal = try HeadlessTerminal(size: size)
         self.pty = pty
+        sizeAskedByClients = size
         (writes, writer) = AsyncStream.makeStream(of: [UInt8].self)
     }
 
@@ -104,18 +109,11 @@ actor TerminalSession {
         takeAwaitedSnapshots()
         lastEpoch += 1
         let anyTaker = attachments.values.contains { lastScreenTakers.contains(ObjectIdentifier($0.connection)) }
-        let screen = anyTaker ? Self.pieces(of: terminal.snapshot(.screen)) : []
+        let screen = anyTaker ? terminal.snapshot(.screen) : []
         for attachment in attachments.values {
             attachment.input?.cancel()
-            for piece in screen where lastScreenTakers.contains(ObjectIdentifier(attachment.connection)) {
-                let chunk = DataChunk(
-                    stream: attachment.stream,
-                    epoch: lastEpoch,
-                    offset: ring.end,
-                    flags: [.snapshot, .lastScreen],
-                    bytes: piece
-                )
-                guard (try? attachment.connection.send(chunk)) != nil else { break }
+            if lastScreenTakers.contains(ObjectIdentifier(attachment.connection)) {
+                send(screen, .screen, epoch: lastEpoch, flags: [.snapshot, .lastScreen], to: attachment)
             }
             try? attachment.connection.send(
                 DataChunk(stream: attachment.stream, epoch: attachment.epoch, offset: ring.end, flags: .end, bytes: [])
@@ -150,7 +148,7 @@ actor TerminalSession {
             attachments[key] = attachment
             send(missed, from: resume.offset, to: attachment)
         } else {
-            attachments[key] = Attachment(connection: connection, stream: stream, epoch: 0, awaits: .everything)
+            attachments[key] = Attachment(connection: connection, stream: stream, epoch: 0, awaits: .scrollback)
             if terminal.isAtGround { takeAwaitedSnapshots() }
         }
         terminal.answersQueries = false
@@ -159,6 +157,28 @@ actor TerminalSession {
         // Off the actor: input never waits behind the output the terminal is parsing.
         attachments[key]?.input = Task { await Self.forward(inbound, to: writer) }
         return TerminalAttachment(streamId: stream)
+    }
+
+    func copy(on connection: FrameConnection) async throws(HostError) -> TerminalAttachment {
+        let stream = nextStream
+        nextStream += 1
+        await connection.open(stream, policy: .dropsWhenLaggingToRelay)
+        guard !ended else { throw .notFound }
+        let key = AttachmentKey(connection: ObjectIdentifier(connection), stream: stream)
+        attachments[key] = Attachment(connection: connection, stream: stream, epoch: 0, awaits: .screen, isCopy: true)
+        if terminal.isAtGround { takeAwaitedSnapshots() }
+        return TerminalAttachment(streamId: stream)
+    }
+
+    func requestSnapshot(_ scope: TerminalSnapshotScope, of stream: UInt32, on connection: FrameConnection)
+        throws(HostError) -> UInt32
+    {
+        let key = AttachmentKey(connection: ObjectIdentifier(connection), stream: stream)
+        guard let copy = attachments[key], copy.isCopy else { throw .notFound }
+        let epochBefore = lastEpoch
+        attachments[key]?.awaits = copy.awaits == .scrollback ? .scrollback : scope
+        if terminal.isAtGround { takeAwaitedSnapshots() }
+        return epochBefore
     }
 
     /// Stops a client's stream; its `end` goes out at once.
@@ -180,6 +200,7 @@ actor TerminalSession {
         }
         attachments = attachments.filter { $0.key.connection != ObjectIdentifier(connection) }
         answerQueriesIfAlone()
+        release(from: connection)
     }
 
     /// Gives a client whose stream fell behind a snapshot of a new epoch.
@@ -193,9 +214,43 @@ actor TerminalSession {
 
     /// Takes the client's size: the headless terminal's and the program's.
     func resize(_ size: TerminalSize) {
-        guard size != terminal.size, size.cols > 0, size.rows > 0 else { return }
+        guard size.cols > 0, size.rows > 0 else { return }
+        sizeAskedByClients = size
+        if holder == nil { apply(size) }
+    }
+
+    func hold(_ size: TerminalSize, for connection: FrameConnection) {
+        guard size.cols > 0, size.rows > 0 else { return }
+        holder = ObjectIdentifier(connection)
+        apply(size)
+    }
+
+    func release(from connection: FrameConnection) {
+        guard holder == ObjectIdentifier(connection) else { return }
+        holder = nil
+        guard sizeAskedByClients != terminal.size else { return }
+        apply(sizeAskedByClients)
+        replaceScreensLaidOutForTheHeldSize()
+    }
+
+    private func replaceScreensLaidOutForTheHeldSize() {
+        for (key, attachment) in attachments where !attachment.isCopy && !attachment.awaitsSnapshot {
+            attachments[key]?.awaits = .screen
+        }
+        if terminal.isAtGround { takeAwaitedSnapshots() }
+    }
+
+    private func apply(_ size: TerminalSize) {
+        guard size != terminal.size else { return }
         terminal.resize(size)
         pty.resize(size)
+        for copy in attachments.values where copy.isCopy && !copy.awaitsSnapshot {
+            send([], from: ring.end, to: copy)
+        }
+    }
+
+    nonisolated func type(_ bytes: [UInt8]) {
+        writer.yield(bytes)
     }
 
     private static func forward(_ inbound: InboundStream, to writer: AsyncStream<[UInt8]>.Continuation) async {
@@ -209,7 +264,7 @@ actor TerminalSession {
     }
 
     private func answerQueriesIfAlone() {
-        if attachments.isEmpty { terminal.answersQueries = true }
+        if attachments.values.allSatisfy(\.isCopy) { terminal.answersQueries = true }
     }
 
     private func emit(_ bytes: UnsafeBufferPointer<UInt8>) {
@@ -225,15 +280,43 @@ actor TerminalSession {
     }
 
     private func send(_ bytes: [UInt8], from offset: UInt64, to attachment: Attachment) {
-        for start in stride(from: 0, to: bytes.count, by: DataChunk.maximumBytes) {
-            let piece = Array(bytes[start..<min(start + DataChunk.maximumBytes, bytes.count)])
+        let most = attachment.isCopy ? SessionCopyChunk.mostContent : DataChunk.maximumBytes
+        let isSizeAlone = attachment.isCopy && bytes.isEmpty
+        for start in stride(from: 0, to: isSizeAlone ? 1 : bytes.count, by: most) {
+            let piece = Array(bytes[start..<min(start + most, bytes.count)])
             let chunk = DataChunk(
                 stream: attachment.stream,
                 epoch: attachment.epoch,
                 offset: offset + UInt64(start),
-                bytes: piece
+                bytes: attachment.isCopy ? SessionCopyChunk(size: terminal.size, content: piece).bytes : piece
             )
             // A connection that ended forgets its attachments.
+            guard (try? attachment.connection.send(chunk)) != nil else { return }
+        }
+    }
+
+    private func send(
+        _ snapshot: [UInt8],
+        _ scope: TerminalSnapshotScope,
+        epoch: UInt32,
+        flags: DataFlags,
+        to attachment: Attachment
+    ) {
+        let most = attachment.isCopy ? SessionCopyChunk.mostContent : DataChunk.maximumBytes
+        for start in stride(from: 0, to: max(snapshot.count, 1), by: most) {
+            let end = min(start + most, snapshot.count)
+            var piece = Array(snapshot[start..<end])
+            if attachment.isCopy {
+                let isLast = end == snapshot.count
+                piece = SessionCopyChunk(size: terminal.size, scope: scope, isLastPart: isLast, content: piece).bytes
+            }
+            let chunk = DataChunk(
+                stream: attachment.stream,
+                epoch: epoch,
+                offset: ring.end,
+                flags: flags,
+                bytes: piece
+            )
             guard (try? attachment.connection.send(chunk)) != nil else { return }
         }
     }
@@ -242,34 +325,16 @@ actor TerminalSession {
     private func takeAwaitedSnapshots() {
         let waiting = attachments.filter(\.value.awaitsSnapshot)
         guard !waiting.isEmpty else { return }
-        var snapshots: [HeadlessTerminal.SnapshotScope: [[UInt8]]] = [:]
+        var snapshots: [TerminalSnapshotScope: [UInt8]] = [:]
         for (key, var attachment) in waiting {
             guard let scope = attachment.awaits else { continue }
-            let pieces = snapshots[scope] ?? Self.pieces(of: terminal.snapshot(scope))
-            snapshots[scope] = pieces
+            let snapshot = snapshots[scope] ?? terminal.snapshot(scope)
+            snapshots[scope] = snapshot
             lastEpoch += 1
             attachment.epoch = lastEpoch
             attachment.awaits = nil
             attachments[key] = attachment
-            for piece in pieces {
-                let chunk = DataChunk(
-                    stream: attachment.stream,
-                    epoch: attachment.epoch,
-                    offset: ring.end,
-                    flags: .snapshot,
-                    bytes: piece
-                )
-                guard (try? attachment.connection.send(chunk)) != nil else { break }
-            }
-        }
-    }
-}
-
-extension TerminalSession {
-    /// A snapshot cut to chunks: at least one, so even an empty snapshot starts its epoch.
-    fileprivate static func pieces(of snapshot: [UInt8]) -> [[UInt8]] {
-        stride(from: 0, to: max(snapshot.count, 1), by: DataChunk.maximumBytes).map {
-            Array(snapshot[$0..<min($0 + DataChunk.maximumBytes, snapshot.count)])
+            send(snapshot, scope, epoch: lastEpoch, flags: .snapshot, to: attachment)
         }
     }
 }

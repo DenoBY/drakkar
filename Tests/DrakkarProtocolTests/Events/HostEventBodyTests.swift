@@ -404,6 +404,51 @@ struct HostEventBodyTests {
             json:
                 #"{"at":1700000000123,"hostId":"h1","key":"k","kind":"state","payload":[{"link":"ab","name":"dev-1","relay":"cd"}],"runId":"11111111-1111-1111-1111-111111111111","seq":7,"topic":"servers"}"#
         ),
+        Sample(
+            name: "terminal of a device",
+            topic: .terminals,
+            body: .terminalChanged(
+                AgentTerminalState(
+                    sessionId: TerminalSessionID(rawValue: "t-1"),
+                    agentID: "pane-1",
+                    controller: TerminalController(device: .iPhone),
+                    control: 7,
+                    size: TerminalSize(cols: 49, rows: 40)
+                )
+            ),
+            json:
+                #"{"at":1700000000123,"hostId":"h1","key":"k","kind":"changed","payload":{"agentID":"pane-1","control":7,"controller":{"device":"iPhone"},"sessionId":"t-1","size":{"cols":49,"rows":40}},"runId":"11111111-1111-1111-1111-111111111111","seq":7,"topic":"terminals"}"#
+        ),
+        Sample(
+            name: "terminal of a device of no known kind",
+            topic: .terminals,
+            body: .terminalChanged(
+                AgentTerminalState(
+                    sessionId: TerminalSessionID(rawValue: "t-1"),
+                    agentID: "pane-1",
+                    controller: TerminalController(),
+                    control: 7
+                )
+            ),
+            json:
+                #"{"at":1700000000123,"hostId":"h1","key":"k","kind":"changed","payload":{"agentID":"pane-1","control":7,"controller":{},"sessionId":"t-1"},"runId":"11111111-1111-1111-1111-111111111111","seq":7,"topic":"terminals"}"#
+        ),
+        Sample(
+            name: "terminal of its owner",
+            topic: .terminals,
+            body: .terminalChanged(
+                AgentTerminalState(sessionId: TerminalSessionID(rawValue: "t-1"), agentID: "pane-1", control: 8)
+            ),
+            json:
+                #"{"at":1700000000123,"hostId":"h1","key":"k","kind":"changed","payload":{"agentID":"pane-1","control":8,"sessionId":"t-1"},"runId":"11111111-1111-1111-1111-111111111111","seq":7,"topic":"terminals"}"#
+        ),
+        Sample(
+            name: "terminal closed",
+            topic: .terminals,
+            body: .terminalClosed,
+            json:
+                #"{"at":1700000000123,"hostId":"h1","key":"k","kind":"closed","payload":null,"runId":"11111111-1111-1111-1111-111111111111","seq":7,"topic":"terminals"}"#
+        ),
     ]
 
     static let devices = DevicesState(

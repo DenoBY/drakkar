@@ -19,13 +19,14 @@ struct ServerWithDevices {
     init(
         folder: TempFolder? = nil,
         network: FakeRelayNetwork = FakeRelayNetwork(),
-        agent: AgentUnderTest = .claude
+        agent: AgentUnderTest = .claude,
+        terminals: any HostTerminals = DirectTerminals()
     ) throws {
         let folder = try folder ?? TempFolder()
         self.folder = folder
         files = ServerDeviceFiles(folder: folder.url)
         self.network = network
-        platform = RecordingPlatform(relay: network)
+        platform = RecordingPlatform(terminals: terminals, relay: network)
         var seams = DeviceLinkSeams()
         seams.address = RelayAddress(host: FakeRelay.address)
         seams.random = { 1 }

@@ -888,10 +888,10 @@ final class WorkspaceCreations {
             engine.places.place(placement)
             engine.followLiveSource(at: launch.liveSourceAddress, ofPane: agentID, kind: start.agent)
             await queueLaunch(of: agentID, agent: start.agent, session: sessionID, on: engine)
-            guard case .session(let opened) = try await engine.terminals.open(launch.terminal) else {
-                throw HostError.refused(.notOnThisMachine)
-            }
-            session = opened
+            let opened = try await engine.terminals.open(launch.terminal)
+            guard case .session(let id) = opened else { throw HostError.refused(.notOnThisMachine) }
+            engine.queueTerminal(opened, ofAgent: agentID)
+            session = id
         } catch {
             engine.log.error("The agent of a new workspace did not start", error: error)
             engine.places.forget(agentID)

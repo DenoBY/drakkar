@@ -346,7 +346,8 @@ extension HostEngine {
                 terminals: platform.terminals,
                 attachments: Attachments(),
                 places: folders.places,
-                scratch: given.adapters.scratch.map(ScratchFolder.init(url:))
+                scratch: given.adapters.scratch.map(ScratchFolder.init(url:)),
+                engine: machine.engineLink.narrowed { $0 }
             ),
             AgentService(
                 terminals: platform.terminals,

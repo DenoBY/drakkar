@@ -83,12 +83,14 @@ package struct TerminalConfiguration: Sendable, Hashable {
         ] + palette.enumerated().map { "palette = \($0.offset)=\($0.element.hexString)" }
     }
 
+    static let padding = CGSize(width: DesignTokens.Space.Base.s12, height: DesignTokens.Space.Base.s8)
+
     /// Behaviour Drakkar owns instead of Ghostty: windows, tabs, splits, closing and
     /// prompts belong to the app, so Ghostty must never ask or act on its own.
     private static var behaviorLines: [String] {
         [
-            "window-padding-x = \(Int(DesignTokens.Space.Base.s12))",
-            "window-padding-y = \(Int(DesignTokens.Space.Base.s8))",
+            "window-padding-x = \(Int(padding.width))",
+            "window-padding-y = \(Int(padding.height))",
             "window-padding-balance = true",
             // Only makes `ghostty_surface_needs_confirm_quit` tell whether a program runs in front
             // of the shell, for "Close the pane?"; Ghostty itself shows no dialog, and the app

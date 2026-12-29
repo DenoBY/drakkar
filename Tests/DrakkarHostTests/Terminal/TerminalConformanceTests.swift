@@ -113,6 +113,37 @@ extension HostSuites {
         }
 
         @Test(arguments: HostKind.runningSessions)
+        func nextDaemonKnowsWhoseTerminalASessionIs(kind: HostKind) async throws {
+            guard case .linuxStdio(let name) = kind else { return }
+            let home = FreshHome(on: try LinuxMachines.require(name))
+            let host = FreshLinuxHost(home: home, hostId: HostID(rawValue: UUID().uuidString.lowercased()))
+            do {
+                try await host.keepHostId()
+                let client = try await connectedClient(of: host)
+                var start = Self.agent(["sleep", "600"])
+                start.placement = AgentPlacement(agentID: "pane-1", workspace: nil)
+                guard case .session(let id) = try await client.call(.agentStart, start) else {
+                    throw FixtureError(description: "A server's agent.start gave no session.")
+                }
+                let daemons = try await home.processes(of: nil, running: "daemon")
+                try await home.signal("KILL", to: daemons)
+                await client.disconnect()
+                let next = try await connectedClient(of: host)
+                let left = try await next.snapshot(of: .terminals, as: [AgentTerminalState].self)
+                #expect(left.map { [$0.sessionId.rawValue, $0.agentID] } == [[id.rawValue, "pane-1"]])
+                _ = try await next.call(.terminalClose, TerminalCloseParams(sessionId: id))
+                #expect(
+                    await eventually { try await next.snapshot(of: .terminals, as: [AgentTerminalState].self).isEmpty }
+                )
+                await next.disconnect()
+            } catch {
+                await home.remove()
+                throw error
+            }
+            await home.remove()
+        }
+
+        @Test(arguments: HostKind.runningSessions)
         func attachedClientSeesTheProgramAndTypesIntoIt(kind: HostKind) async throws {
             let client = try await connectedClient(of: try kind.start())
             let id = try await open(["sh", "-c", "printf 'ready\\n'; exec cat"], on: client)
@@ -364,14 +395,24 @@ extension HostSuites {
     }
 }
 
+extension HostClient {
+    func snapshot<Value: Decodable & Sendable>(of topic: EventTopic, as type: Value.Type) async throws -> Value {
+        var deliveries = events([topic]).makeAsyncIterator()
+        guard case .snapshot(_, let snapshots) = try await deliveries.next() else { throw HostError.internal }
+        return try #require(snapshots.first?.payload).decode(type)
+    }
+}
+
 /// What a client attached to a session sees: the bytes, the epochs and snapshots, and where its screen is.
 final class TerminalScreen: Sendable {
+    let streamId: UInt32
     private let seen: Seen
     private let input: OutboundStream
     private let typed = Mutex<UInt64>(0)
     private let reading: Task<Void, Never>
 
-    private init(stream: InboundStream, input: OutboundStream) {
+    private init(stream: InboundStream, input: OutboundStream, streamId: UInt32) {
+        self.streamId = streamId
         let seen = Seen()
         self.seen = seen
         self.input = input
@@ -393,13 +434,13 @@ final class TerminalScreen: Sendable {
         size: TerminalSize,
         on client: HostClient
     ) async throws -> TerminalScreen {
-        let (_, streams) = try await client.open { inputStream in
+        let (attachment, streams) = try await client.open { inputStream in
             (
                 RPCMethod.terminalAttach,
                 TerminalAttachParams(sessionId: id, resume: resume, size: size, inputStream: inputStream)
             )
         }
-        return TerminalScreen(stream: streams.inbound, input: streams.outbound)
+        return TerminalScreen(stream: streams.inbound, input: streams.outbound, streamId: attachment.streamId)
     }
 
     deinit {
@@ -416,13 +457,14 @@ final class TerminalScreen: Sendable {
     /// The bytes of output that came, snapshots included.
     var received: Int { seen.state.withLock { $0.bytes.count } }
 
-    func type(_ text: String) throws {
+    func type(_ text: String, under control: UInt32? = nil) throws {
         let bytes = Array(text.utf8)
         let offset = typed.withLock { offset in
             defer { offset += UInt64(bytes.count) }
             return offset
         }
-        try input.send(bytes, at: offset, flags: .input)
+        guard let control else { return try input.send(bytes, at: offset, flags: .input) }
+        try input.type(bytes, at: offset, under: control)
     }
 }
 

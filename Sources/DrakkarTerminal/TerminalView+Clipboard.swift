@@ -12,7 +12,7 @@ extension TerminalView: NSMenuItemValidation {
 
     /// Pastes the clipboard as the user would type it (Edit ▸ Paste, ⌘V).
     @IBAction package func paste(_ sender: Any?) {
-        if pasteBeyondText() { return }
+        if isCovered || pasteBeyondText() { return }
         performBinding("paste_from_clipboard")
     }
 
@@ -60,6 +60,8 @@ extension TerminalView: NSMenuItemValidation {
         case #selector(copy(_:)):
             guard let surface else { return false }
             return ghostty_surface_has_selection(surface)
+        case #selector(paste(_:)):
+            return !isCovered
         default:
             return true
         }

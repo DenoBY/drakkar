@@ -32,6 +32,8 @@ protocol TurnsEngine: AreaEngine {
 
     func followAsks(_ event: AgentEvent, of agentID: String)
     func followAsks(ofTurnOf agentID: String)
+
+    func followTerminal(_ event: AgentEvent, of agentID: String)
 }
 
 extension HostEngine: TurnsEngine {

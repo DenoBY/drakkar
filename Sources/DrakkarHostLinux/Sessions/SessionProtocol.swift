@@ -1,4 +1,11 @@
+import DrakkarModel
 import DrakkarProtocol
+
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
 /// What the daemon and a session say on the session's socket: frames and JSON-RPC, as between a client and the
 /// host.
@@ -49,6 +56,8 @@ struct SessionHello: Codable, Hashable, Sendable {
     /// The program the session runs.
     var programPid: Int32
     var startedAt: Timestamp
+    var servesCopies: Bool?
+    var agent: JSONValue?
 }
 
 extension RPCMethod where Params == SessionHelloParams, Result == SessionHello {
@@ -68,4 +77,46 @@ struct SessionResyncParams: Codable, Sendable {
 extension RPCMethod where Params == SessionResyncParams, Result == Empty {
     /// Sends a stream a snapshot of a new epoch: its client's queue on the daemon's connection dropped output.
     static var sessionResync: Self { Self("session.resync", changesState: false) }
+}
+
+struct SessionAgentParams: Codable, Sendable {
+    var agent: JSONValue?
+}
+
+struct SessionTypeParams: Codable, Sendable {
+    var bytes: Data
+}
+
+struct SessionHoldParams: Codable, Sendable {
+    var size: TerminalSize?
+}
+
+struct SessionCopySnapshotParams: Codable, Sendable {
+    var streamId: UInt32
+    var withScrollback: Bool
+}
+
+struct SessionCopySnapshotAsked: Codable, Sendable {
+    var epochBefore: UInt32
+}
+
+extension RPCMethod where Params == SessionAgentParams, Result == Empty {
+    static var sessionAgent: Self { Self("session.agent", changesState: false) }
+}
+
+extension RPCMethod where Params == SessionTypeParams, Result == Empty {
+    /// Types into the terminal: a call and not a stream, whose chunks would overtake `session.hold`.
+    static var sessionType: Self { Self("session.type", changesState: false) }
+}
+
+extension RPCMethod where Params == SessionHoldParams, Result == Empty {
+    static var sessionHold: Self { Self("session.hold", changesState: false) }
+}
+
+extension RPCMethod where Params == Empty, Result == TerminalAttachment {
+    static var sessionCopy: Self { Self("session.copy", changesState: false) }
+}
+
+extension RPCMethod where Params == SessionCopySnapshotParams, Result == SessionCopySnapshotAsked {
+    static var sessionCopySnapshot: Self { Self("session.copy.snapshot", changesState: false) }
 }

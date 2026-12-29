@@ -87,6 +87,7 @@ final class InboxTerminalPane: Surface {
         } else if let terminal = pool.inboxTerminal(for: pane) {
             terminal.takesKey = { [weak self] event in self?.takeEscape(event) ?? false }
             body.show(.terminal(terminal))
+            body.showCover(of: pane, in: pool)
         } else {
             body.show(.caret)
         }
