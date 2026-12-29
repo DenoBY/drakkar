@@ -308,7 +308,12 @@ extension HostEngine {
             )
             self.projectPlaces = projectPlaces
             let adapters = given.adapters
-            let projects = EngineProjects(places: placeKeeper, git: git) { await adapters.startable(for: .servers) }
+            let settings = engineLink.narrowed { $0 as any BeginningsEngine }
+            let projects = EngineProjects(places: placeKeeper, git: git) {
+                guard let startable = await adapters.startable(for: .servers) else { return nil }
+                let main = await (try? settings())?.isolated { $0.mainAgentOfMac }
+                return main.map(startable.leading(with:)) ?? startable
+            }
             self.projects = projects
             addresses = WorkspaceAddresses(
                 projects: projects,

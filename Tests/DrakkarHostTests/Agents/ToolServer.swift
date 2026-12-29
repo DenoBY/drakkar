@@ -74,6 +74,7 @@ struct ToolServer {
         var automations: AutomationRunnerParts
         /// Reads its projects' workspace settings for its engine's maker in place of the disk, `nil` for the disk.
         var settingsFiles: (any WorkspaceSettingsReading)?
+        var otherAgents: @Sendable (ClaudeSetup) -> [any HostAgentAdapter]
     }
 
     /// Makes the server.
@@ -90,6 +91,7 @@ struct ToolServer {
     ///   - automations: The machine's automations; none yet by default.
     ///   - settingsFiles: Reads the projects' workspace settings for the engine's maker in place of the disk, such as a
     ///     test's gate over it.
+    ///   - otherAgents: The adapters the machine holds besides Claude Code's, over its setup.
     /// - Throws: What making its folders, its repository or its engine's layout threw.
     init(
         setupFile: String? = nil,
@@ -100,14 +102,16 @@ struct ToolServer {
         role: HostEngine.Role = .server,
         book: (any ConnectionsBook & ConnectionsBookEdits)? = nil,
         automations: AutomationRunnerParts = .idle(),
-        settingsFiles: (any WorkspaceSettingsReading)? = nil
+        settingsFiles: (any WorkspaceSettingsReading)? = nil,
+        otherAgents: @escaping @Sendable (ClaudeSetup) -> [any HostAgentAdapter] = { _ in [] }
     ) async throws {
         let machine = Machine(
             role: role,
             connections: connections,
             book: book,
             automations: automations,
-            settingsFiles: settingsFiles
+            settingsFiles: settingsFiles,
+            otherAgents: otherAgents
         )
         self.machine = machine
         root = try LocalDisk().makeFolder(named: "drakkar-create-tool")
@@ -222,7 +226,7 @@ struct ToolServer {
     ) -> HostEngine {
         let identity = HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test-build")
         let storage = dataFolder.map { HostStorage.inFolder($0, log: platform.log) } ?? .inMemory
-        let adapters = HostAgentAdapters([ClaudeHostAdapter(setup: setup)])
+        let adapters = HostAgentAdapters([ClaudeHostAdapter(setup: setup)] + machine.otherAgents(setup))
         let seams = HostEngine.TestSeams(
             settingsFiles: machine.settingsFiles,
             connectionsCopy: machine.role == .server ? machine.book : nil
@@ -282,15 +286,19 @@ struct ToolServer {
     }
 
     /// Tells the engine the Mac's settings, as a client of the Mac does.
-    func tell(canCreate: Bool = true, preferences: ProjectPreferences? = nil, also: [ProjectPreferences] = [])
-        async throws
-    {
+    func tell(
+        canCreate: Bool = true,
+        preferences: ProjectPreferences? = nil,
+        also: [ProjectPreferences] = [],
+        mainAgent: AgentKind? = nil
+    ) async throws {
         _ = try await client.call(
             .agentSettings,
             MacAgentSettings(
                 canCreateWorkspaces: canCreate,
                 branchTypes: ["feature", "fix"],
-                projects: [preferences ?? ProjectPreferences(root: repository)] + also
+                projects: [preferences ?? ProjectPreferences(root: repository)] + also,
+                mainAgent: mainAgent
             )
         )
     }
