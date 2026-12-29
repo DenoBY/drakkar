@@ -13,13 +13,19 @@ package enum DeviceRights {
 
     package static let changes: Set<String> = [
         RPCMethod.agentAnswerAsk.name, RPCMethod.agentReturnAsk.name, RPCMethod.agentSay.name,
-        RPCMethod.agentBegin.name, RPCMethod.agentInterrupt.name, RPCMethod.terminalSignal.name,
+        RPCMethod.agentBegin.name, RPCMethod.agentInterrupt.name, RPCMethod.agentClose.name,
+        RPCMethod.terminalSignal.name,
         RPCMethod.terminalPasteUpload.name,
         BacklogCall.change(project: "", changes: BacklogChanges(tasks: [], nextNumber: 0)).method,
         ReviewNotesCall.change(project: "", changes: ReviewNotesChanges(from: [:], to: [:])).method,
         InboxCall.delete(id: anyID).method, InboxCall.restore(id: anyID, trashed: "").method,
         InboxCall.archive(id: anyID, isArchived: true).method, InboxCall.markSeen(id: anyID).method,
+        InboxCall.takePoint(id: anyID, point: 0, by: .agent(at: .agent(""))).method,
+        InboxCall.freePoint(id: anyID, point: 0, backlogTask: 0).method,
         NoticesCall.dismiss(ids: []).method, AutomationCall.request(.stopAll).method,
+        ConversationsCall.rename(.agent(""), title: "").method,
+        ProjectsCall.deleteWorkspace(.agent(""), agreed: WorkspaceDeleteAgreement(key: "")).method,
+        ProjectsCall.undoDelete(id: anyID).method, ProjectsCall.renameWorkspace(.agent(""), name: "").method,
     ]
 
     package static let topics: Set<EventTopic> = [
@@ -45,6 +51,7 @@ package enum DeviceRights {
 
     /// Linux takes no argument of a program past 128 KiB, and an agent gets its first prompt as one.
     package static let longestText = 100_000
+    package static let longestName = 1000
 
     package static let mostKeptChanges = 2 * mostWork
     /// More than the relay lets through in one burst: only a device that floods the host gets here.
@@ -58,7 +65,8 @@ package enum DeviceRights {
 
     private static let agents = [
         RPCMethod.agentPendingAsk.name, RPCMethod.agentAnswerAsk.name, RPCMethod.agentReturnAsk.name,
-        RPCMethod.agentBegin.name, RPCMethod.agentSay.name, RPCMethod.agentInterrupt.name, RPCMethod.agentModels.name,
+        RPCMethod.agentBegin.name, RPCMethod.agentSay.name, RPCMethod.agentInterrupt.name, RPCMethod.agentClose.name,
+        RPCMethod.agentModels.name,
         AgentSetupCall.authStatus.method,
     ]
 
@@ -73,6 +81,11 @@ package enum DeviceRights {
         PlaceCall.list.method,
         ProjectsCall.list.method,
         ProjectsCall.workspaces(project: ProjectID()).method,
+        ProjectsCall.agentWorktrees(under: .agent("")).method,
+        ProjectsCall.deleteFacts(.agent("")).method,
+        ProjectsCall.deleteWorkspace(.agent(""), agreed: WorkspaceDeleteAgreement(key: "")).method,
+        ProjectsCall.undoDelete(id: anyID).method,
+        ProjectsCall.renameWorkspace(.agent(""), name: "").method,
         BacklogCall.load(project: "").method,
         BacklogCall.change(project: "", changes: BacklogChanges(tasks: [], nextNumber: 0)).method,
         ReviewNotesCall.load(project: "").method,
@@ -83,6 +96,9 @@ package enum DeviceRights {
         InboxCall.restore(id: anyID, trashed: "").method,
         InboxCall.archive(id: anyID, isArchived: true).method,
         InboxCall.markSeen(id: anyID).method,
+        InboxCall.rows(list: .inbox, after: nil).method,
+        InboxCall.takePoint(id: anyID, point: 0, by: .agent(at: .agent(""))).method,
+        InboxCall.freePoint(id: anyID, point: 0, backlogTask: 0).method,
         NoticesCall.list(after: nil).method,
         NoticesCall.dismiss(ids: []).method,
         PowerCall.status.method,
@@ -90,7 +106,7 @@ package enum DeviceRights {
 
     private static let conversations = [
         ConversationsCall.list(.running), .follow(.agent(""), id: anyID), .earlier(id: anyID),
-        .item(id: anyID, revision: 0, number: 0), .stop(id: anyID),
+        .item(id: anyID, revision: 0, number: 0), .stop(id: anyID), .rename(.agent(""), title: ""),
     ].map(\.method)
 
     private static let changed = [
@@ -120,7 +136,7 @@ package enum DeviceRights {
             .terminalChanged, .terminalClosed, .limits:
             true
         // They carry the teardown's command, environment and output.
-        case .delete, .trashPurged: false
+        case .delete, .trashPurged, .trashRestored: false
         case .flowsSynced, .flowProposed, .flowProposalsTaken, .agentStarted, .agentForgotten, .setupWaiting,
             .setupSettled, .setupRunning, .setupEnded, .settingsSave, .windowApply, .connectionCall, .connectionSignIn,
             .connectionsChanged, .connectionDeleted, .connectionDeleteEnded, .devices, .unknown:

@@ -362,6 +362,8 @@ class Server:
             client.send({"id": message["id"], "error": {"code": error.code, "message": str(error)}})
 
     def answer(self, client, method, params):
+        if method == os.environ.get("FAKE_CODEX_WITHOUT"):
+            raise Refused(-32600, "Invalid request: unknown variant `%s`" % method)
         if method == "initialize":
             if client.name is not None:
                 raise Refused(-32600, "Already initialized")
@@ -420,8 +422,7 @@ class Server:
         if method == "thread/resume" and params["threadId"] in self.threads:
             return self.subscribe(client, params)
         if method == "thread/turns/list":
-            turns = self.told_thread(params["threadId"])["turns"]
-            return {"data": turns[-1:], "nextCursor": None}
+            return self.page_of_turns(params)
         if method == "turn/steer":
             session = self.sessions.get(params["threadId"])
             if session is None or not session.steer(params["expectedTurnId"], params["input"][0]["text"]):
@@ -482,7 +483,7 @@ class Server:
             return {}
         if method == "fake/open":
             client.session = self.open(client, params)
-            return {"thread": client.session.thread}
+            return {"thread": client.session.thread, "isShownAgain": client.session.client is not client}
         if method == "fake/line" and client.session:
             client.session.type(params["text"])
             return {}
@@ -610,6 +611,25 @@ class Server:
         with self.lock:
             for client in self.clients:
                 client.send(message)
+
+    def page_of_turns(self, params):
+        identifier = params["threadId"]
+        kept = None if identifier in self.threads else self.kept(identifier)
+        turns = (kept or self.told_thread(identifier))["turns"]
+        if params.get("itemsView") != "full":
+            raise Refused(-32600, "the stand-in knows only full items")
+        if params.get("sortDirection") != "asc":
+            turns = turns[::-1]
+        if params.get("cursor"):
+            anchor = json.loads(params["cursor"])
+            places = [place for place, turn in enumerate(turns) if turn["id"] == anchor["turnId"]]
+            if not places:
+                raise Refused(-32600, "invalid cursor: anchor turn is no longer present")
+            turns = turns[places[0] + (0 if anchor["includeAnchor"] else 1):]
+        page = turns[:max(1, min(params.get("limit") or 25, 100))]
+        cursor = lambda turn, included: compact({"turnId": turn["id"], "includeAnchor": included})
+        return {"data": page, "nextCursor": cursor(page[-1], False) if len(page) < len(turns) else None,
+                "backwardsCursor": cursor(page[0], True) if page else None}
 
     def told_thread(self, identifier):
         """The loaded conversation; one without a prompt has no file yet, and codex finds none."""
@@ -772,6 +792,7 @@ class Session:
         self.child = None
         self.mode = "default"
         self.unfinished = []
+        self.said = []
         self.questions = []
         self.is_child_heard = True
         self.steers_into = None
@@ -799,6 +820,7 @@ class Session:
             self.client = client
             self.questions = [asked for asked in self.questions if asked.is_open and not asked.is_childs]
             self.is_child_heard = self.child is None
+            self.print("".join(self.said) + ("" if self.is_busy else PROMPT))
             for asked in self.questions:
                 self.print(asked.text + " (y)\n")
 
@@ -824,12 +846,12 @@ class Session:
                 return True
             self.questions.pop(0)
         if not asked.is_open:
-            self.print("Closed an old question: %s\n" % asked.text)
+            self.print("Closed an old question: %s\n%s" % (asked.text, PROMPT))
         elif text in ("", "1"):
             self.mode = "default"
             self.start("Implement the plan.")
         else:
-            self.print("Stays in Plan mode.\n")
+            self.print("Stays in Plan mode.\n" + PROMPT)
         return True
 
     def type(self, text):
@@ -950,6 +972,11 @@ class Session:
     def print(self, text):
         self.client.send({"method": "fake/print", "params": {"text": text}})
 
+    def say(self, text):
+        with self.changed:
+            self.said.append(text)
+            self.print(text)
+
 
     def hook(self, event, subjects=(), child=None, **fields):
         thread = self.thread
@@ -1046,7 +1073,9 @@ class Session:
                 self.hook("SessionEnd", reason="other")
                 self.client.send({"method": "fake/exit", "params": {}})
                 return
-            self.print(PROMPT)
+            with self.changed:
+                self.is_busy = False
+                self.print(PROMPT)
 
     def take(self, text):
         word, _, rest = text.partition(" ")
@@ -1088,6 +1117,7 @@ class Session:
         self.turn = str(uuid.uuid4())
         with self.changed:
             self.is_busy = True
+            self.said = []
             self.is_queue_held = False
             for asked in self.questions:
                 asked.is_open = asked.is_open and asked.request is not None
@@ -1122,7 +1152,7 @@ class Session:
             self.server.set_status(self.thread, "idle")
             self.print("Compacted.\n")
         elif text == "work":
-            self.print("Working.\n")
+            self.say("Working.\n")
             message = self.wait_for("done")
             self.finish("Done." if message is None else "Heard: " + message)
         elif text == "fail":
@@ -1152,7 +1182,7 @@ class Session:
             command, _, then = rest.partition(" then ")
             text = self.subagent(command)
             if then == "work":
-                self.print(text + "\nWorking.\n")
+                self.say(text + "\nWorking.\n")
                 message = self.wait_for("done")
                 text = "Done." if message is None else "Heard: " + message
             self.finish(text)
@@ -1173,7 +1203,7 @@ class Session:
     def finish(self, text):
         is_again = False
         while True:
-            self.print(text + "\n")
+            self.say(text + "\n")
             self.note("agentMessage", text=text, phase="final_answer")
             self.requested(REQUEST_TOKENS)
             reason = self.hook("Stop", stop_hook_active=is_again, last_assistant_message=text).refusal
@@ -1218,7 +1248,7 @@ class Session:
         with self.changed:
             self.is_queue_held = True
         self.server.set_status(self.thread, "idle")
-        self.print("Interrupted.\n")
+        self.say("Interrupted.\n")
 
     def commands(self, commands, thread):
         """Asks for the commands in the thread, all at once; the text that ends the turn when one is refused."""
@@ -1526,8 +1556,10 @@ def run_window(options, words):
     def send(text):
         remote.request("fake/line", {"text": text})
 
-    banner(remote.call("fake/open", opening)["thread"]["id"])
-    show(PROMPT)
+    opened = remote.call("fake/open", opening)
+    banner(opened["thread"]["id"])
+    if not opened["isShownAgain"]:
+        show(PROMPT)
     if words:
         show(words[0] + "\n")
         send(words[0])

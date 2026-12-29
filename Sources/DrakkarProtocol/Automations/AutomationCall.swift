@@ -192,7 +192,8 @@ package enum InboxCall: Codable, Hashable, Sendable {
     case add(InboxItem)
     /// Writes `item` over `expected`: `InboxReplacement`.
     case replace(expected: InboxItem, item: InboxItem)
-    /// Moves an item's file to the machine's trash: `InboxTrashedItem`.
+    /// Moves an item's file to the machine's trash: `InboxTrashedItem`. A device is refused as for `archive`, and while
+    /// the agent of the item's task works: a window asks the user and ends them itself.
     case delete(id: UUID)
     /// Puts a deleted item back from where `delete` left it; the host takes back only a path it gave.
     case restore(id: UUID, trashed: String)
@@ -200,6 +201,13 @@ package enum InboxCall: Codable, Hashable, Sendable {
     /// works or waits for the user, which the window would ask about first.
     case archive(id: UUID, isArchived: Bool)
     case markSeen(id: UUID)
+    /// A page of a list without the items' texts, on a stream: `InboxPage`.
+    case rows(list: InboxList, after: InboxPlace?)
+    /// Notes who took a point of a report, by its place in the plan: `Empty`; `conflict` when it is taken already.
+    case takePoint(id: UUID, point: Int, by: InboxTaker)
+    /// Frees a point that went to the Backlog as task `backlogTask`, which its client removed: `Empty`; `conflict` when
+    /// something else holds the point.
+    case freePoint(id: UUID, point: Int, backlogTask: Int)
 
     /// The method's name.
     package var method: String {
@@ -212,22 +220,25 @@ package enum InboxCall: Codable, Hashable, Sendable {
         case .restore: "inbox.restore"
         case .archive: "inbox.archive"
         case .markSeen: "inbox.markSeen"
+        case .rows: "inbox.rows"
+        case .takePoint: "inbox.takePoint"
+        case .freePoint: "inbox.freePoint"
         }
     }
 
     /// True for a call that changes what the host keeps: it carries a `requestKey`.
     package var changesState: Bool {
         switch self {
-        case .list, .get: false
-        case .add, .replace, .delete, .restore, .archive, .markSeen: true
+        case .list, .get, .rows: false
+        case .add, .replace, .delete, .restore, .archive, .markSeen, .takePoint, .freePoint: true
         }
     }
 
     /// True for a call answered on a stream: an item can outgrow a frame.
     package var streamsAnswer: Bool {
         switch self {
-        case .list, .get, .replace: true
-        case .add, .delete, .restore, .archive, .markSeen: false
+        case .list, .get, .replace, .rows: true
+        case .add, .delete, .restore, .archive, .markSeen, .takePoint, .freePoint: false
         }
     }
 }

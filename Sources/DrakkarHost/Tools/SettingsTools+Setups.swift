@@ -240,7 +240,7 @@ extension SettingsTools {
                 text: WorkspaceSettingsWords.stillRuns(subject, seconds: seconds, onRow: words.onRow)
             )
         case .projectAdded, .addFailed, .trialMade, .trialFailed, .children, .childFailed, .agentBegun, .agentNotBegun,
-            .chatClosed:
+            .chatClosed, .deleteTold, .deleteNotTold:
             return AgentToolAnswer(text: WorkspaceToolAction.callForgotten, isError: true)
         }
         if words.full { object["full_setup"] = true }

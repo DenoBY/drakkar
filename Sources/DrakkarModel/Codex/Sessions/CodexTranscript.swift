@@ -4,34 +4,48 @@
     import Foundation
 #endif
 
+package struct CodexTurn: Sendable, Hashable {
+    package let id: String
+    /// Another server than the tab's own tells the turn that runs there as interrupted, without an end.
+    package let mayStillRun: Bool
+    private let work: [TranscriptItem]
+    private let interruption: [TranscriptItem]
+    private let end: [TranscriptItem]
+
+    package init(_ turn: JSONValue) {
+        let (status, hasEnded) = (turn["status"]?.stringValue, turn["completedAt"]?.doubleValue != nil)
+        id = turn["id"]?.stringValue ?? ""
+        mayStillRun = status == "inProgress" || status == "interrupted" && !hasEnded
+        work = (turn["items"]?.arrayValue ?? []).flatMap(CodexTranscript.items)
+        interruption = status == "interrupted" ? [.interruption] : []
+        end = CodexTranscript.failure(of: turn) + CodexTranscript.duration(of: turn)
+    }
+
+    package func items(isLast: Bool) -> [TranscriptItem] {
+        work + (isLast && mayStillRun ? [] : interruption) + end
+    }
+}
+
 package enum CodexTranscript {
     package static func items(ofTurns turns: [JSONValue]) -> [TranscriptItem] {
-        var items: [TranscriptItem] = []
-        for (index, turn) in turns.enumerated() {
-            for item in turn["items"]?.arrayValue ?? [] { items += Self.items(of: item) }
-            items += end(of: turn, isLast: index == turns.count - 1)
-            if let milliseconds = turn["durationMs"]?.doubleValue {
-                items.append(.turnEnd(took: .milliseconds(milliseconds)))
-            }
-        }
-        return items
+        items(ofEach: turns.map(CodexTurn.init)).flatMap(\.self)
     }
 
-    private static func end(of turn: JSONValue, isLast: Bool) -> [TranscriptItem] {
-        switch turn["status"]?.stringValue {
-        case "failed":
-            let reason = turn["error"]?["message"]?.stringValue ?? "The turn failed"
-            return [.notice(text: TranscriptText.sanitize(reason), isError: true)]
-        case "interrupted":
-            // Another server than the tab's own tells the turn that runs there as interrupted, without an end.
-            let mayStillRun = isLast && turn["completedAt"]?.doubleValue == nil
-            return mayStillRun ? [] : [.interruption]
-        default:
-            return []
-        }
+    package static func items(ofEach turns: [CodexTurn]) -> [[TranscriptItem]] {
+        turns.enumerated().map { $1.items(isLast: $0 == turns.count - 1) }
     }
 
-    private static func items(of item: JSONValue) -> [TranscriptItem] {
+    fileprivate static func failure(of turn: JSONValue) -> [TranscriptItem] {
+        guard turn["status"]?.stringValue == "failed" else { return [] }
+        let reason = turn["error"]?["message"]?.stringValue ?? "The turn failed"
+        return [.notice(text: TranscriptText.sanitize(reason), isError: true)]
+    }
+
+    fileprivate static func duration(of turn: JSONValue) -> [TranscriptItem] {
+        turn["durationMs"]?.doubleValue.map { [.turnEnd(took: .milliseconds($0))] } ?? []
+    }
+
+    fileprivate static func items(of item: JSONValue) -> [TranscriptItem] {
         guard let type = item["type"]?.stringValue, let id = item["id"]?.stringValue else { return [] }
         return said(item, ofType: type, id: id) ?? work(item, ofType: type, id: id)
     }

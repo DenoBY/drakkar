@@ -110,13 +110,8 @@ struct SessionTerminals: HostTerminals {
         // The folder the supervisor removes with the session: a file anywhere else would stay.
         guard let files = sessions.files else { throw .refused(.notOnThisMachine) }
         do {
-            let pastes = files + "/" + id.rawValue
-            try HostFolder.makeDirectory(pastes)
-            // A folder of its own for each paste: the names clients give repeat, image.png most of all.
-            let paste = try Self.newFolder(in: pastes)
-            let path = paste + "/" + PastedFileName.clean(name)
-            try HostFolder.replaceFile(path, with: bytes)
-            return path
+            return try PastedFiles(folder: URL(filePath: files, directoryHint: .isDirectory))
+                .keep(bytes, named: name, inFolderOfChecked: id.rawValue)
         } catch {
             log.error("A paste into session \(id) cannot be kept", error: error)
             throw .internal
@@ -125,17 +120,6 @@ struct SessionTerminals: HostTerminals {
 
     func source(of session: TerminalSessionID) -> (any TerminalSource)? {
         SessionID(session.rawValue).flatMap(sessions.source(of:))
-    }
-
-    /// Makes the next numbered folder in `folder`, `1`, `2` and on.
-    private static func newFolder(in folder: String) throws(HostFolderError) -> String {
-        var number = POSIX.names(in: folder).compactMap { Int($0) }.max() ?? 0
-        while true {
-            number += 1
-            let path = folder + "/\(number)"
-            if mkdir(path, 0o700) == 0 { return path }
-            guard errno == EEXIST else { throw .unwritable(SystemError("mkdir", path: path)) }
-        }
     }
 
     private func link(_ session: TerminalSessionID) async throws(HostError) -> SessionLink {

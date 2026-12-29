@@ -227,7 +227,11 @@ package final class PlayedAgentTerminals: HostTerminals {
         resized.withLock { $0.append(params.size) }
     }
 
-    package func close(_ session: TerminalSessionID) async throws(HostError) { throw .notFound }
+    package func close(_ session: TerminalSessionID) async throws(HostError) {
+        guard isRunning(session) else { throw .notFound }
+        running.withLock { $0.removeAll { $0.sessionId == session } }
+    }
+
     package func list() async -> [TerminalSessionInfo] { running.withLock { $0 } }
 
     package func signal(_ params: TerminalSignalParams) async throws(HostError) {

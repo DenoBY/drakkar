@@ -189,6 +189,7 @@ enum ServerCodexScenario {
             store.knownProjects.addPlace(place, toProjectAt: repo)
         }
         let project = try s.ui.project(at: repo)
+        try await CodexTabScenario.waitUntilFound(.codex, s: s)
         try await s.step("Click + of the tab strip", within: .seconds(30)) {
             try s.user.press(try s.ui.tabStrip(in: window).newTab)
         } expect: {

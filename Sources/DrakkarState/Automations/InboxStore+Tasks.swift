@@ -494,10 +494,3 @@ extension InboxProject {
         tabs(for: workspace).first { $0.agentPane != nil }
     }
 }
-
-extension InboxStartedTask {
-    /// True while the task holds a place of its automation's Tasks at once: working, or waiting for the user.
-    var holdsPlace: Bool {
-        status == .working || status == .needsYou
-    }
-}

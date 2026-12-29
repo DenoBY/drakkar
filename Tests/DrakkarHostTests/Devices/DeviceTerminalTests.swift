@@ -215,11 +215,15 @@ struct DeviceTerminalTests {
         #expect(await eventuallyRead { try? await attach(session, on: device) } != nil)
     }
 
-    @Test func machineThatRunsNoSessionsSaysSoOfItsAgentsAlone() async throws {
+    @Test func macKeepsTheFilesOfADeviceForItsAgentsAlone() async throws {
         let terminal = FakeTerminal()
         let session = session
+        let folder = try TempFolder()
+        let pastes = PastedFiles(folder: folder.url)
         let host = InProcessHost(
-            platform: RecordingPlatform(terminals: DirectTerminals { $0 == session ? terminal : nil }),
+            platform: RecordingPlatform(
+                terminals: DirectTerminals(pastes: pastes) { $0 == session ? terminal : nil }
+            ),
             liveSessions: { AsyncStream { _ in } }
         )
         try await start(on: try await MacWithDevices.client(of: host, as: .window), of: host)
@@ -228,7 +232,18 @@ struct DeviceTerminalTests {
         await #expect(throws: HostError.refused(.notOnThisMachine)) {
             try await device.call(.terminalSignal, TerminalSignalParams(sessionId: session, signal: .interrupt))
         }
-        await #expect(throws: HostError.refused(.notOnThisMachine)) { try await paste(into: session, by: device) }
+        let first = try await paste(into: session, by: device)
+        let second = try await paste(into: session, by: device)
+        #expect(first != second && [first, second].allSatisfy { $0.hasSuffix("/a.png") })
+        #expect(FileManager.default.contents(atPath: second) == Data([1]))
+        let attributes = try FileManager.default.attributesOfItem(atPath: second)
+        #expect(attributes[.posixPermissions] as? Int == 0o600)
+        #expect(terminal.typed.isEmpty)
+        await #expect(throws: HostError.refused(.tooLarge)) {
+            try await device.call(uploading: [UInt8](repeating: 0, count: TerminalPaste.limit + 1)) { stream in
+                (.terminalPasteUpload, TerminalPasteParams(sessionId: session, name: "a", upload: stream))
+            }
+        }
         await isNoTerminal(shell, to: device)
     }
 }

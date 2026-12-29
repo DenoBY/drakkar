@@ -1,3 +1,4 @@
+import DrakkarModel
 import DrakkarProtocol
 
 /// The terminals of the machine a host runs on: a Mac's surfaces run their programs themselves, a server runs
@@ -88,9 +89,14 @@ extension TerminalFeed {
 /// The terminals of a host whose surfaces run their programs themselves, as this Mac's do: `terminal.open`
 /// hands back the command, and there is no session to attach to.
 package struct DirectTerminals: HostTerminals {
+    private let pastes: PastedFiles
     private let sources: @Sendable (TerminalSessionID) -> (any TerminalSource)?
 
-    package init(source: @escaping @Sendable (TerminalSessionID) -> (any TerminalSource)? = { _ in nil }) {
+    package init(
+        pastes: PastedFiles = .ofThisMac,
+        source: @escaping @Sendable (TerminalSessionID) -> (any TerminalSource)? = { _ in nil }
+    ) {
+        self.pastes = pastes
         sources = source
     }
 
@@ -126,7 +132,7 @@ package struct DirectTerminals: HostTerminals {
     }
 
     package func signal(_ params: TerminalSignalParams) async throws(HostError) {
-        throw refusal(of: params.sessionId)
+        throw sources(params.sessionId) == nil ? .notFound : .refused(.notOnThisMachine)
     }
 
     package func foreground(of session: TerminalSessionID) async throws(HostError) -> TerminalForeground {
@@ -136,10 +142,12 @@ package struct DirectTerminals: HostTerminals {
     package func paste(_ bytes: [UInt8], named name: String, into session: TerminalSessionID) async throws(HostError)
         -> String
     {
-        throw refusal(of: session)
-    }
-
-    private func refusal(of session: TerminalSessionID) -> HostError {
-        sources(session) == nil ? .notFound : .refused(.notOnThisMachine)
+        guard sources(session) != nil else { throw .notFound }
+        do {
+            return try pastes.keep(bytes, named: name, inFolderOfChecked: session.rawValue)
+        } catch {
+            DrakkarLog(.terminal).error("A file pasted into a terminal cannot be kept", error: error)
+            throw .internal
+        }
     }
 }

@@ -46,6 +46,19 @@ struct CodexQuestion: Sendable {
         )
     }
 
+    static func turns(of thread: String, before cursor: String? = nil, atMost most: Int) -> CodexQuestion {
+        CodexQuestion(
+            method: "thread/turns/list",
+            parameters: [
+                "threadId": .string(thread),
+                "cursor": cursor.map(JSONValue.string) ?? .null,
+                "limit": .number(Double(most)),
+                "sortDirection": "desc",
+                "itemsView": "full",
+            ]
+        )
+    }
+
     static func startQueue(of thread: String) -> CodexQuestion {
         CodexQuestion(method: "thread/queue/start", parameters: ["threadId": .string(thread)])
     }

@@ -12,6 +12,9 @@ protocol InboxSessionsEngine: AreaEngine {
     ///
     /// - Throws: `HostError.busy` while its agent works or waits for the user.
     func leaveInboxSession(of item: UUID) throws(HostError)
+    func dismissNotice(subject: String)
+    func backlogTask(_ number: Int, of project: URL) async -> BacklogTask?
+    func session(ofAgent agentID: String) -> String?
 }
 
 extension HostEngine: InboxSessionsEngine {
@@ -25,4 +28,6 @@ extension HostEngine: InboxSessionsEngine {
         }
         for agentID in running { idleEnds.endNow(agentID, on: self) }
     }
+
+    func session(ofAgent agentID: String) -> String? { turnEntry(of: agentID)?.turn.sessionID }
 }

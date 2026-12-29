@@ -310,6 +310,9 @@ package struct DeleteRetiring: Codable, Hashable, Sendable {
     /// unless its tabs there hold only agents that neither work nor wait, and the strips name the target; `nil` for
     /// any other Delete.
     package var mergedInto: MergeTarget?
+    /// Whether the user agreed on a device to stop the agents there and to close their tabs; `nil` from a host that
+    /// takes no Delete from devices.
+    package var isAgreedOnDevice: Bool?
 
     package init(
         id: UUID,
@@ -321,8 +324,10 @@ package struct DeleteRetiring: Codable, Hashable, Sendable {
         batch: UUID,
         delete: UUID? = nil,
         group: UUID? = nil,
-        mergedInto: MergeTarget? = nil
+        mergedInto: MergeTarget? = nil,
+        isAgreedOnDevice: Bool? = nil
     ) {
+        self.isAgreedOnDevice = isAgreedOnDevice
         self.id = id
         self.project = project
         self.workspace = workspace
@@ -452,6 +457,23 @@ package struct TrashPurge: Codable, Hashable, Sendable {
     package init(batches: [UUID], result: PurgeResult) {
         self.batches = batches
         self.result = result
+    }
+}
+
+/// A Delete a device undid, told on the topic `workspaces` (``HostEventBody/trashRestored(_:)``).
+package struct TrashRestored: Codable, Hashable, Sendable {
+    package var batch: UUID
+    /// The main checkouts of the worktrees it had taken, and of a workspace of several repositories their folder's.
+    package var projects: [URL]
+    /// The folders it had taken, a workspace of several repositories' own too.
+    package var folders: [URL]
+    package var isWhole: Bool
+
+    package init(batch: UUID, projects: [URL], folders: [URL], isWhole: Bool) {
+        self.batch = batch
+        self.projects = projects
+        self.folders = folders
+        self.isWhole = isWhole
     }
 }
 

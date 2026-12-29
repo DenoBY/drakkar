@@ -84,6 +84,7 @@ package actor HostEngine {
     var pendingAsks: EnginePendingAsks { awayFromTabs.pendingAsks }
     var agentTerminals: EngineAgentTerminals { awayFromTabs.agentTerminals }
     var agentActions: EngineAgentActions { awayFromTabs.agentActions }
+    var deviceDeletes: EngineDeviceDeletes { awayFromTabs.deviceDeletes }
     private let pairedDevices: PairedDevices
     var devices: DeviceRegistry? { pairedDevices.registry }
     var serverDevices: ServerDevices? { pairedDevices.ofServer }

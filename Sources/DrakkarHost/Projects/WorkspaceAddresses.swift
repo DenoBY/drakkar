@@ -24,6 +24,7 @@ struct WorkspaceAddresses: Sendable {
             case .main(let id): try await main(of: id)
             case .workspace(let project, let id): try await workspace(id, of: project)
             case .agent(let agentID): try await workspace(ofAgent: agentID)
+            case .agentWorktree(let project, let id): try await agentWorktree(id, of: project)
             }
         guard DiskFiles.kind(of: found.workspace.path) == .folder else { throw .notFound }
         return found
@@ -57,6 +58,14 @@ struct WorkspaceAddresses: Sendable {
         let project = try await read(place)
         let folder = URL(filePath: place.folder, directoryHint: .isDirectory)
         return Found(project: project, workspace: project.workspace(holding: folder))
+    }
+
+    private func agentWorktree(_ id: String, of projectID: ProjectID) async throws(HostError) -> Found {
+        let project = try await read(projectID)
+        guard let copy = project.agentWorktrees.first(where: { AgentWorktrees.id(ofRow: $0.path) == id }),
+            copy.entry?.marker?.groupID == nil
+        else { throw .notFound }
+        return Found(project: project, workspace: copy)
     }
 
     private static func read(_ place: AgentWorkspace, on engine: some ToolProjectEngine) async -> ToolProject {

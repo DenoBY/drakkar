@@ -34,6 +34,19 @@ struct ConversationsService: CallService {
         case .stop(let id):
             (try? follows.find(id, of: call.connection))?.stop()
             return .value(Empty())
+        case .rename(let address, let title):
+            try await rename(address, to: try GivenName(title))
+            return .value(Empty())
+        }
+    }
+
+    private func rename(_ address: ConversationAddress, to name: GivenName) async throws(HostError) {
+        let summary = try await lists.summary(of: address)
+        do throws(SessionStoreError) {
+            try await sessions.rename(summary, to: name.text)
+        } catch {
+            log.error("A device's name of a conversation was not kept", error: error)
+            throw .internal
         }
     }
 

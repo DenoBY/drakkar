@@ -201,6 +201,10 @@ struct AgentService: CallService {
         case RPCMethod.agentInterrupt.name:
             let agentID = try call.params(AgentInterruptParams.self).agentID
             return .value(AgentInterruptAnswer(wasWorking: try await (try engine()).interrupt(agentID)))
+        case RPCMethod.agentClose.name:
+            let params = try call.params(AgentCloseParams.self)
+            try await (try engine()).close(params.agentID, stopsWork: params.stopsWork)
+            return .value(Empty())
         default:
             return try await answerAboutAsk(call)
         }

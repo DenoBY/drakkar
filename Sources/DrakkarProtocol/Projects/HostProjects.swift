@@ -26,6 +26,29 @@ package struct HostProjects: Sendable {
         let _: Empty = try await client.call(RPCMethod(call.method, changesState: call.changesState), call)
     }
 
+    package func agentWorktrees(under workspace: WorkspaceAddress) async throws(HostError) -> [AgentWorktree] {
+        try await read(.agentWorktrees(under: workspace))
+    }
+
+    package func deleteFacts(of workspace: WorkspaceAddress) async throws(HostError) -> WorkspaceDeleteFactsAnswer {
+        try await read(.deleteFacts(workspace))
+    }
+
+    package func delete(_ workspace: WorkspaceAddress, agreed: WorkspaceDeleteAgreement) async throws(HostError)
+        -> WorkspaceDeleteAnswer
+    {
+        try await read(.deleteWorkspace(workspace, agreed: agreed))
+    }
+
+    package func undoDelete(_ id: UUID) async throws(HostError) -> WorkspaceUndoAnswer {
+        try await read(.undoDelete(id: id))
+    }
+
+    package func rename(_ workspace: WorkspaceAddress, to name: String) async throws(HostError) {
+        let call = ProjectsCall.renameWorkspace(workspace, name: name)
+        let _: Empty = try await client.call(RPCMethod(call.method, changesState: call.changesState), call)
+    }
+
     private func read<Value: Decodable>(_ call: ProjectsCall) async throws(HostError) -> Value {
         let method = RPCMethod<ProjectsCall, StreamedAnswer>(call.method, changesState: call.changesState)
         let opened = try await client.open(method, call)

@@ -14,21 +14,36 @@ package enum ProjectsCall: Codable, Hashable, Sendable {
     case list
     /// The main checkout of a project, then its workspaces: ``ProjectWorkspace``s, on a stream.
     case workspaces(project: ProjectID)
+    /// The worktrees agents made under a workspace or the main checkout: ``AgentWorktree``s, on a stream.
+    case agentWorktrees(under: WorkspaceAddress)
     /// Gives this Mac's host the projects its window lists, in place of those it told before. Only the window may.
     case tell(WindowProjects)
+    /// ``WorkspaceDeleteFactsAnswer``, on a stream.
+    case deleteFacts(WorkspaceAddress)
+    /// ``WorkspaceDeleteAnswer``, on a stream; answered once the workspace is gone.
+    case deleteWorkspace(WorkspaceAddress, agreed: WorkspaceDeleteAgreement)
+    /// ``WorkspaceUndoAnswer``, on a stream, of a workspace a device deleted.
+    case undoDelete(id: UUID)
+    /// Gives a workspace a name of the user's; its folder's own name takes that back.
+    case renameWorkspace(WorkspaceAddress, name: String)
 
     package var method: String {
         switch self {
         case .list: "projects.list"
         case .workspaces: "projects.workspaces"
+        case .agentWorktrees: "projects.agentWorktrees"
         case .tell: "projects.tell"
+        case .deleteFacts: "projects.deleteFacts"
+        case .deleteWorkspace: "projects.deleteWorkspace"
+        case .undoDelete: "projects.undoDelete"
+        case .renameWorkspace: "projects.renameWorkspace"
         }
     }
 
     package var changesState: Bool {
         switch self {
-        case .tell: true
-        case .list, .workspaces: false
+        case .tell, .deleteWorkspace, .undoDelete, .renameWorkspace: true
+        case .list, .workspaces, .agentWorktrees, .deleteFacts: false
         }
     }
 }
@@ -102,8 +117,11 @@ package struct ProjectWorkspace: Codable, Hashable, Sendable {
     package var folder: URL
     package var name: String
     package var branch: String?
+    /// How many worktrees agents made under it; `nil` where the call does not count them.
+    package var agentWorktrees: Int?
 
-    package init(id: UUID?, folder: URL, name: String, branch: String?) {
+    package init(id: UUID?, folder: URL, name: String, branch: String?, agentWorktrees: Int? = nil) {
+        self.agentWorktrees = agentWorktrees
         self.id = id
         self.folder = folder
         self.name = name

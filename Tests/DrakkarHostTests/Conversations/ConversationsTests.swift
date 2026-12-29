@@ -208,6 +208,47 @@ struct ConversationsTests {
         await #expect(throws: HostError.conflict) { try await followed.item(0, of: revision) }
     }
 
+    @Test func deviceNamesAConversationKeptOrRunningAndNoOther() async throws {
+        let stand = try await Stand()
+        let kept = try stand.session(Self.first, in: stand.root, answers: 1)
+        let running = try stand.session(Self.second, in: stand.root, answers: 1)
+        try await stand.place("pane-1")
+        await stand.hook("SessionStart", session: Self.second, more: #","source":"startup""#)
+        await stand.hook("UserPromptSubmit", session: Self.second, more: #","prompt":"Fix the totals""#)
+        let conversations = HostConversations(client: stand.device)
+        let project = ConversationScope.project(stand.project)
+        try await conversations.rename(.session(kept.address, in: project), to: " Cart\ntotals ")
+        try await conversations.rename(.agent("pane-1"), to: "Totals")
+        let titles = try await conversations.list(project).reduce(into: [:]) { $0[$1.session.id] = $1.title }
+        #expect(titles == [Self.first: "Cart totals", Self.second: "Totals"])
+        #expect(try await conversations.list(.running).map(\.title) == ["Totals"])
+        try await conversations.rename(.session(running.address, in: .running), to: "Again")
+        #expect(try await conversations.list(.running).map(\.title) == ["Again"])
+
+        let key = UUID()
+        let call = ConversationsCall.rename(.agent("pane-1"), title: "Once")
+        for _ in 0..<2 {
+            let _: Empty = try await stand.device.call(
+                RPCMethod(call.method, changesState: true),
+                call,
+                requestKey: key
+            )
+        }
+        let named = try String(contentsOf: running.file, encoding: .utf8).components(separatedBy: "Once").count - 1
+        #expect(named == 1)
+
+        for address in [
+            ConversationAddress.agent("nobody"), .session(kept.address, in: .running),
+            .session(kept.address, in: .scratch), .session(kept.address, in: .project(ProjectID())),
+            .session(AgentSession(agent: .claude, id: "../../private"), in: project),
+        ] {
+            await #expect(throws: HostError.notFound) { try await conversations.rename(address, to: "x") }
+        }
+        await #expect(throws: HostError.refused(.emptyName)) {
+            try await conversations.rename(.agent("pane-1"), to: " ")
+        }
+    }
+
     @Test func anotherSessionUnderThePanesIdIsNotItsConversation() async throws {
         let stand = try await Stand()
         try await stand.place("pane-1")

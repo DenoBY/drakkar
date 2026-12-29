@@ -10,12 +10,7 @@ struct CodexPlan: Sendable, Hashable {
     let turn: String
     let text: String
 
-    static func question(of session: String) -> CodexQuestion {
-        CodexQuestion(
-            method: "thread/turns/list",
-            parameters: ["threadId": .string(session), "limit": 1, "sortDirection": "desc", "itemsView": "full"]
-        )
-    }
+    static func question(of session: String) -> CodexQuestion { .turns(of: session, atMost: 1) }
 
     init?(_ answer: JSONValue) {
         guard let last = answer["data"]?.arrayValue?.first, last["status"]?.stringValue == "completed",

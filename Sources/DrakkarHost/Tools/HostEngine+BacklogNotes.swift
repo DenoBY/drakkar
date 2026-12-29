@@ -12,6 +12,10 @@ extension HostEngine {
         tools.backlog.note(ended, trash: deleter.trash, in: background)
     }
 
+    func noteUndoneInBacklog(of project: URL, batch: UUID) async {
+        await tools.backlog.noteUndone(batch, project: project)
+    }
+
     func noteMergedInBacklog(of request: MergeRequest, into target: MergeTarget, commit: String?) async {
         await tools.backlog.noteMerged(request, into: target, commit: commit)
     }

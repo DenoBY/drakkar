@@ -14,6 +14,7 @@ package struct HostWorkspaceDeletes: Sendable {
     package enum News: Sendable, Hashable {
         case delete(DeleteNews)
         case purged(TrashPurge)
+        case restored(TrashRestored)
     }
 
     package init(client: HostClient) {
@@ -231,6 +232,7 @@ package struct HostWorkspaceDeletes: Sendable {
         switch event.body {
         case .delete(let news): .delete(news)
         case .trashPurged(let purge): .purged(purge)
+        case .trashRestored(let restored): .restored(restored)
         default: nil
         }
     }

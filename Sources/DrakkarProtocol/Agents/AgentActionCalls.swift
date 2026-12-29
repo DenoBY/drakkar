@@ -26,7 +26,21 @@ package struct AgentInterruptAnswer: Codable, Hashable, Sendable {
     }
 }
 
+package struct AgentCloseParams: Codable, Hashable, Sendable {
+    package var agentID: String
+    /// Whether the user agreed to stop an agent that works or waits; without it such a one stays, `busy(agentRunning)`.
+    package var stopsWork: Bool
+
+    package init(agentID: String, stopsWork: Bool) {
+        self.agentID = agentID
+        self.stopsWork = stopsWork
+    }
+}
+
 extension HostError.RefusalReason {
+    /// The window of this Mac, which alone does it, does not answer.
+    package static let windowGone = HostError.RefusalReason(rawValue: "windowGone")
+    package static let emptyName = HostError.RefusalReason(rawValue: "emptyName")
     package static let agentAsks = HostError.RefusalReason(rawValue: "agentAsks")
     package static let agentStarts = HostError.RefusalReason(rawValue: "agentStarts")
 }
@@ -37,4 +51,8 @@ extension RPCMethod where Params == AgentSayParams, Result == AgentHandAnswer {
 
 extension RPCMethod where Params == AgentInterruptParams, Result == AgentInterruptAnswer {
     package static var agentInterrupt: Self { Self("agent.interrupt", changesState: true) }
+}
+
+extension RPCMethod where Params == AgentCloseParams, Result == Empty {
+    package static var agentClose: Self { Self("agent.close", changesState: true) }
 }

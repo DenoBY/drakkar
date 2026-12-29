@@ -35,6 +35,10 @@ extension BacklogTools {
         }
     }
 
+    nonisolated(nonsending) func noteUndone(_ batch: UUID, project: URL) async {
+        await record(.deletionUndone(batch: batch), inBacklogOf: PathKey.normalized(project))
+    }
+
     /// Notes in the backlog of the project of `request` that its workspace's branch went into `target` at `commit`:
     /// into a parent workspace its tasks go on there, into the main checkout they are done.
     nonisolated(nonsending) func noteMerged(_ request: MergeRequest, into target: MergeTarget, commit: String?) async {

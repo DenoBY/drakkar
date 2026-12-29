@@ -133,7 +133,7 @@ extension AgentSession {
     ///   - open: Session ids of Drakkar's own panes, running or not.
     ///   - asked: Session ids of the conversations about the code, which are no copy's agent.
     ///   - agent: The agent whose session it is, `nil` for any.
-    /// - Returns: The session, `nil` when there is none. Headless sessions are skipped.
+    /// - Returns: The session, `nil` when there is none. Headless sessions and ids that are no UUID are skipped.
     package static func latestResumable(
         in directory: URL,
         sessions: [SessionSummary],
@@ -149,6 +149,7 @@ extension AgentSession {
                 && !paths.isDisjoint(with: [
                     PathKey.plain(session.cwd), PathKey.real(session.cwd),
                 ])
+                && AgentStart.resume(sessionID: session.id).namesOnlyUUIDs
         }
         return candidates.max { $0.updatedAt < $1.updatedAt }.map { AgentSession(agent: $0.agent, id: $0.id) }
     }

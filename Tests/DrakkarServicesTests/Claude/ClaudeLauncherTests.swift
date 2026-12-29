@@ -431,36 +431,39 @@ struct ClaudeLauncherTests {
     #if DEBUG
         @Test("In a folder two agents worked in, an agent goes on with its own session, not the other's newer one")
         func latestResumableOfTheAgent() {
-            var newer = summary("other", cwd: "/Users/dev/Projects/sundial", updated: 300)
+            let (own, other) = (UUID().uuidString, UUID().uuidString)
+            var newer = summary(other, cwd: "/Users/dev/Projects/sundial", updated: 300)
             newer.agent = .fake
-            let sessions = [summary("own", cwd: "/Users/dev/Projects/sundial", updated: 200), newer]
+            let sessions = [summary(own, cwd: "/Users/dev/Projects/sundial", updated: 200), newer]
             let latest = { (agent: AgentKind?) in
                 AgentSession.latestResumable(in: directory, sessions: sessions, live: [], open: [], of: agent)
             }
-            #expect(latest(.claude) == AgentSession(agent: .claude, id: "own"))
-            #expect(latest(nil) == AgentSession(agent: .fake, id: "other"))
+            #expect(latest(.claude) == AgentSession(agent: .claude, id: own))
+            #expect(latest(nil) == AgentSession(agent: .fake, id: other))
         }
     #endif
 
     @Test("Continue resumes the newest session of the folder that runs nowhere")
     func latestResumable() {
+        let (old, live, open, newer) = (UUID().uuidString, UUID().uuidString, UUID().uuidString, UUID().uuidString)
         let sessions = [
-            summary("old", cwd: "/Users/dev/Projects/sundial", updated: 100),
-            summary("live", cwd: "/Users/dev/Projects/sundial", updated: 400),
-            summary("open", cwd: "/Users/dev/Projects/sundial", updated: 300),
-            summary("sdk", cwd: "/Users/dev/Projects/sundial", updated: 500, isHeadless: true),
-            summary("newer", cwd: "/Users/dev/Projects/sundial", updated: 200),
-            summary("elsewhere", cwd: "/Users/dev/Projects/other", updated: 900),
+            summary(old, cwd: "/Users/dev/Projects/sundial", updated: 100),
+            summary(live, cwd: "/Users/dev/Projects/sundial", updated: 400),
+            summary(open, cwd: "/Users/dev/Projects/sundial", updated: 300),
+            summary(UUID().uuidString, cwd: "/Users/dev/Projects/sundial", updated: 500, isHeadless: true),
+            summary(newer, cwd: "/Users/dev/Projects/sundial", updated: 200),
+            summary(UUID().uuidString, cwd: "/Users/dev/Projects/other", updated: 900),
+            summary("--continue", cwd: "/Users/dev/Projects/sundial", updated: 600),
         ]
-        let live = [AgentPresence(pid: 10, sessionID: "live")]
-        let start = AgentSession.latestResumable(in: directory, sessions: sessions, live: live, open: ["open"])
-        #expect(start == AgentSession(agent: .claude, id: "newer"))
+        let running = [AgentPresence(pid: 10, sessionID: live)]
+        let start = AgentSession.latestResumable(in: directory, sessions: sessions, live: running, open: [open])
+        #expect(start == AgentSession(agent: .claude, id: newer))
         #expect(
             AgentSession.latestResumable(
                 in: directory,
                 sessions: Array(sessions.prefix(4)),
-                live: live,
-                open: ["open", "old"]
+                live: running,
+                open: [open, old]
             )
                 == nil
         )

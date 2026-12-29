@@ -223,6 +223,10 @@ package final class ProjectStore: Identifiable {
             unstarred: Set(preferences.unstarredBranches)
         )
         if gitState.branchFavourites != favourites { gitState.branchFavourites = favourites }
+        for workspace in model.workspaces where !workspace.isMain {
+            let name = preferences.workspaceNames[PathKey.normalized(workspace.path)]
+            if workspace.displayName != name { workspace.rename(name) }
+        }
     }
 
     /// Changes what is kept about the project, starting from the saved entry.
@@ -305,6 +309,12 @@ package final class ProjectStore: Identifiable {
     package func workspace(at path: URL) -> WorkspaceModel? {
         if path == main.path { return main }
         return copies.first { $0.path == path } ?? groups.groupWorkspace(withMemberAt: path)
+    }
+
+    /// The workspace at `path` as its machine spells it, which may be other than the lists do (`/private/var/…`).
+    func workspace(spelledAnyWay path: URL) -> WorkspaceModel? {
+        let key = PathKey.normalized(path)
+        return workspace(at: path) ?? copies.first { PathKey.normalized($0.path) == key }
     }
 
     /// See ``ProjectModel/copies``.

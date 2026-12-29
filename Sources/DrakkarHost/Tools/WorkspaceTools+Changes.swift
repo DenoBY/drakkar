@@ -14,7 +14,7 @@ import DrakkarProtocol
 // workspace of several repositories is merged and deleted as one.
 extension WorkspaceTools {
     /// The Delete of `workspace` as the engine tells it with no client: its name, the project's preferences.
-    private func deleteRequest(
+    func deleteRequest(
         of workspace: ToolWorkspace,
         in project: ToolProject,
         caller: String,
@@ -36,7 +36,7 @@ extension WorkspaceTools {
     }
 
     /// Why a workspace the engine cannot place in its project's layout stays.
-    private static func notLaidOut(_ project: ToolProject) -> String {
+    static func notLaidOut(_ project: ToolProject) -> String {
         "Drakkar has not read the workspaces of \(project.name) since its host started. Try again in a moment."
     }
 
