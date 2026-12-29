@@ -75,9 +75,15 @@
             private func seesNoShell(
                 _ device: HostClient,
                 besides agent: TerminalSessionID,
-                openedBy window: HostClient
+                openedBy window: HostClient,
+                home: URL
             ) async throws {
-                let params = TerminalOpenParams(cwd: "/tmp", command: ["cat"], environment: [:], size: Self.window)
+                let params = TerminalOpenParams(
+                    cwd: "/tmp",
+                    command: ["cat"],
+                    environment: ["HOME": home.path],
+                    size: Self.window
+                )
                 guard case .session(let shell) = try await window.call(.terminalOpen, params) else {
                     throw FixtureError(description: "A server's terminal.open gave no session.")
                 }
@@ -113,7 +119,7 @@
                 let id = try await start(on: window, home: home)
                 let tab = try await TerminalScreen.attach(id, resume: nil, size: Self.window, on: window)
                 #expect(await eventually { try await terminals(phone).map(\.sessionId) == [id] })
-                try await seesNoShell(phone, besides: id, openedBy: window)
+                try await seesNoShell(phone, besides: id, openedBy: window, home: home)
 
                 let control = try await take(id, by: phone)
                 let screen = try await TerminalScreen.attach(id, resume: nil, size: Self.window, on: phone)
