@@ -36,8 +36,8 @@ struct DeviceRightsTests {
     @Test func openTopicsAreExactlyThese() {
         #expect(
             DeviceRights.topics.map(\.rawValue).sorted() == [
-                "agents", "automations", "backlog", "git", "inbox", "machine", "notices", "pendingAsks", "reviewNotes",
-                "runs", "servers", "terminals", "workspaces",
+                "agents", "automations", "backlog", "git", "inbox", "limits", "machine", "notices", "pendingAsks",
+                "reviewNotes", "runs", "servers", "terminals", "workspaces",
             ]
         )
     }

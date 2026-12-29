@@ -735,7 +735,7 @@ package actor HostEngine {
     /// says only that the client knows nothing older.
     private func snapshot(of topic: EventTopic) -> JSONValue {
         switch topic {
-        case .agents, .agentStarts, .pendingAsks, .terminals: agentsSnapshot(of: topic)
+        case .agents, .agentStarts, .pendingAsks, .terminals, .limits: agentsSnapshot(of: topic)
         case .notices: (try? JSONValue(encoding: notices.page(after: nil))) ?? .null
         case .machine: .object([AwakeStatus.eventKey: (try? JSONValue(encoding: awakeStatus)) ?? .null])
         case .flows: flows.snapshot
@@ -743,16 +743,6 @@ package actor HostEngine {
         case .connectionSignIns: connections.signInsSnapshot
         case .connectionBook: connections.bookSnapshot
         default: devices?.snapshot(of: topic, on: self) ?? .null
-        }
-    }
-
-    private func agentsSnapshot(of topic: EventTopic) -> JSONValue {
-        switch topic {
-        case .agents: turns.snapshot(terminals: agentTerminals.sessionsByAgent)
-        case .agentStarts: creations.agentStartsSnapshot(on: self)
-        case .pendingAsks: pendingAsks.snapshot
-        case .terminals: agentTerminals.snapshot
-        default: .null
         }
     }
 
