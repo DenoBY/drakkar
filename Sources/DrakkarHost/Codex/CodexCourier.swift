@@ -65,7 +65,8 @@ struct CodexCourier: Sendable {
         let request = ProcessRequest(
             executable: program,
             arguments: [
-                "queue", "--remote", "unix://\(reach.sockets.path(forPane: pane))", "--thread", session, "--message=\(text)",
+                "queue", "--remote", "unix://\(reach.sockets.path(forPane: pane))", "--thread", session,
+                "--message=\(text)",
             ],
             timeout: Self.timeout
         )
