@@ -1,4 +1,5 @@
 import DrakkarHost
+import DrakkarModel
 import DrakkarProtocol
 import DrakkarTestSupport
 import Glibc
@@ -54,7 +55,7 @@ struct SessionTerminalSourceTests {
         let copy = try #require(await terminal.source.openCopy())
         let client = try await terminal.attach()
         let line = String(repeating: "a", count: 99) + "\n"
-        let lines = 3 * SessionTerminalCopy.queueLimit / line.utf8.count
+        let lines = 3 * TerminalCopyLimits.queuedOutput / line.utf8.count
         for _ in 0..<lines { await terminal.print(line) }
         await terminal.print("end")
         #expect(await eventually { client.lastWords.contains("end") })
@@ -72,7 +73,7 @@ struct SessionTerminalSourceTests {
             }
         }
         #expect(snapshots > 0)
-        #expect(bytes <= 2 * SessionTerminalCopy.queueLimit)
+        #expect(bytes <= 2 * TerminalCopyLimits.queuedOutput)
         await terminal.finish()
     }
 
@@ -93,7 +94,7 @@ struct SessionTerminalSourceTests {
         let session = try await AnsweringSession()
         let copy = try #require(await session.source.openCopy())
         try session.send(.screen, epoch: 1)
-        let count = SessionTerminalCopy.queueLimit / SessionCopyChunk.mostContent + 1
+        let count = TerminalCopyLimits.queuedOutput / SessionCopyChunk.mostContent + 1
         for number in 0..<count { try session.print(number, epoch: 1) }
         #expect(await eventually { session.asked == [false] })
         session.answer(after: 1)

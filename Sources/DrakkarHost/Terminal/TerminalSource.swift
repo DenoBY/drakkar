@@ -1,3 +1,4 @@
+import DrakkarModel
 import DrakkarProtocol
 
 /// A running terminal as the engine reaches it, whatever runs it: a window's surface or a session's process.
@@ -40,17 +41,5 @@ package protocol TerminalCopy: Sendable {
     func close()
 }
 
-package enum TerminalSnapshotScope: Sendable, Hashable {
-    /// The reader's scrollback stays.
-    case screen
-    case scrollback
-}
-
-package enum TerminalPiece: Sendable, Hashable {
-    /// The terminal at this point as VT, taken between escape sequences, which resets the reader's terminal itself. It
-    /// also comes unasked, in place of output a slow reader has not taken.
-    case snapshot(TerminalSnapshotScope, [UInt8], TerminalSize)
-    /// Bytes the program wrote, cut anywhere.
-    case output([UInt8])
-    case resized(TerminalSize)
-}
+package typealias TerminalSnapshotScope = TerminalCopyScope
+package typealias TerminalPiece = TerminalCopyPiece<TerminalSize>

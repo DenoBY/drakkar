@@ -1,30 +1,15 @@
 import DrakkarModel
-import Synchronization
 
 /// A copy of a terminal for a reader outside of it: a snapshot of its state and, from exactly that point on, every
 /// byte the terminal takes and every new size. ``TerminalView/openTap(from:)`` makes one.
 ///
-/// The reader takes pieces with ``next()`` at its own pace and holds nothing up by being slow. Past ``queueLimit``
-/// of output it has not taken, the queue is dropped, and a fresh snapshot of the screen is made once it reads again.
+/// The reader takes pieces with ``next()`` at its own pace and holds nothing up by being slow. Past
+/// ``TerminalCopyLimits/queuedOutput`` it has not taken, the queue is dropped, and a fresh snapshot of the screen is
+/// made once it reads again.
 package nonisolated final class TerminalTap: Sendable {
-    package enum Scope: Sendable {
-        /// Both screens while a program is on the alternate one; the reader's scrollback stays.
-        case screen
-        case scrollback
-    }
+    package typealias Scope = TerminalCopyScope
+    package typealias Piece = TerminalCopyPiece<TerminalGridSize>
 
-    package enum Piece: Sendable, Equatable {
-        /// The terminal at this point as VT, which resets the reader's terminal itself whatever state it is in. The
-        /// reader takes the size first.
-        case snapshot(Scope, [UInt8], TerminalGridSize)
-        /// Bytes the program wrote, cut anywhere: inside an escape sequence or a character too.
-        case output([UInt8])
-        /// The terminal has a new size, from its window or, right after the output that did it, from its program. One
-        /// that grew fills up from its scrollback: a reader without the same one takes a new snapshot.
-        case resized(TerminalGridSize)
-    }
-
-    package static let queueLimit = 1 << 20
     /// The most output handed out per ``paceInterval``: a reader that swallows a flood as fast as it comes would slow
     /// the terminal itself down.
     package static let paceBytes = 256 << 10
@@ -54,9 +39,7 @@ package nonisolated final class TerminalTap: Sendable {
     }
 
     fileprivate struct State {
-        var queue: [Piece] = []
-        var queuedOutput = 0
-        var owed: Scope?
+        var queue: TerminalCopyQueue<TerminalGridSize>
         var asked = false
         var start: [UInt8] = []
         var gathering: Gathering?
@@ -68,29 +51,17 @@ package nonisolated final class TerminalTap: Sendable {
         var lastSize: TerminalGridSize?
         var failed = false
         var ended = false
-        var waiting: [CheckedContinuation<Void, Never>] = []
         var pace = TerminalTapPace()
 
         var isIdle: Bool {
             guard !ended, !failed, gathering == nil else { return false }
-            return owed == nil ? queue.isEmpty : asked
+            return queue.owed == nil ? queue.pieces.isEmpty : asked
         }
 
         mutating func owe(_ scope: Scope) {
-            owed = scope
+            queue.owe(scope)
             asked = false
             gathering = nil
-            dropQueue()
-        }
-
-        mutating func dropQueue() {
-            queue = []
-            queuedOutput = 0
-        }
-
-        mutating func wake() -> [CheckedContinuation<Void, Never>] {
-            defer { waiting = [] }
-            return waiting
         }
     }
 
@@ -117,13 +88,11 @@ package nonisolated final class TerminalTap: Sendable {
     }
 
     private static let log = DrakkarLog(.terminal)
-    private let state: Mutex<State>
+    private let state: WaitableState<State>
     private let ask: @MainActor @Sendable (TerminalTap, Ask) -> Bool
 
     init(from scope: Scope, ask: @escaping @MainActor @Sendable (TerminalTap, Ask) -> Bool) {
-        var initial = State()
-        initial.owed = scope
-        state = Mutex(initial)
+        state = WaitableState(State(queue: TerminalCopyQueue(owed: scope)))
         self.ask = ask
     }
 
@@ -143,7 +112,7 @@ package nonisolated final class TerminalTap: Sendable {
             case .join(let gathering): return gathering.piece
             case .ask(let wanted): if await !ask(self, wanted), !endGatheringEarly() { return nil }
             case .pause(let instant): try? await Task.sleep(until: instant)
-            case .wait: await somethingNew()
+            case .wait: await state.changed { $0.isIdle }
             case .end(let failed):
                 if failed { Self.log.error("libghostty could not make a snapshot of a terminal") }
                 return nil
@@ -153,26 +122,25 @@ package nonisolated final class TerminalTap: Sendable {
     }
 
     package func requestSnapshot(_ scope: Scope) {
-        change { state in
+        state.change { state in
             guard state.gathering == nil else { return }
             state.restarts = 0
-            state.owe(state.queue.holdsScrollback || state.owed == .scrollback ? .scrollback : scope)
+            state.owe(scope)
         }
     }
 
     private static func step(_ state: inout State, at now: ContinuousClock.Instant) -> Step {
         if state.isIdle { return .wait }
-        if let scope = state.owed {
+        if let scope = state.queue.owed {
             guard !state.failed, !state.asked else { return .end(failed: state.failed) }
             guard now >= state.nextAsk else { return .pause(until: state.nextAsk) }
             state.asked = true
             return .ask(.snapshot(scope))
         }
         if let gathering = state.gathering { return step(&state, gathering, at: now) }
-        guard let piece = state.queue.first else { return .end(failed: false) }
+        guard let piece = state.queue.pieces.first else { return .end(failed: false) }
         if let pause = state.pace.take(piece.byteCount, at: now) { return .pause(until: pause) }
-        state.queue.removeFirst()
-        if case .output(let bytes) = piece { state.queuedOutput -= bytes.count }
+        _ = state.queue.takeFirst()
         return .take(piece)
     }
 
@@ -199,33 +167,10 @@ package nonisolated final class TerminalTap: Sendable {
         }
     }
 
-    private func somethingNew() async {
-        await withTaskCancellationHandler {
-            await withCheckedContinuation { continuation in
-                let goesOn = state.withLock { state in
-                    guard !Task.isCancelled, state.isIdle else { return true }
-                    state.waiting.append(continuation)
-                    return false
-                }
-                if goesOn { continuation.resume() }
-            }
-        } onCancel: {
-            change { _ in }
-        }
-    }
-
-    private func change(_ body: (inout State) -> Void) {
-        let waiting = state.withLock { state in
-            body(&state)
-            return state.wake()
-        }
-        for continuation in waiting { continuation.resume() }
-    }
-
     // MARK: - Terminal
 
     func expectNewSize(_ size: TerminalGridSize?) {
-        change { state in
+        state.change { state in
             guard state.comingSize != size else { return }
             state.comingSize = size
             state.newSizeWaits = 0
@@ -233,22 +178,21 @@ package nonisolated final class TerminalTap: Sendable {
     }
 
     func finish() {
-        change { $0.ended = true }
+        state.change { $0.ended = true }
     }
 
     func close() {
-        change { state in
+        state.change { state in
             state.ended = true
-            state.owed = nil
+            state.queue = TerminalCopyQueue()
             state.gathering = nil
             state.start = []
-            state.dropQueue()
         }
     }
 
     /// Runs with the terminal locked: it must never wait.
     func receive(_ event: Event, _ bytes: UnsafeBufferPointer<UInt8>, _ size: TerminalGridSize) {
-        change { state in
+        state.change { state in
             let sizeBefore = state.lastSize
             state.lastSize = size
             switch event {
@@ -271,17 +215,17 @@ nonisolated extension TerminalTap.State {
         _ size: TerminalGridSize
     ) {
         // The reader may have asked for the scrollback since: that snapshot is still to come.
-        guard let owed, asked, owed == scope || scope == .scrollback else { return }
+        guard let owed = queue.owed, asked, owed == scope || scope == .scrollback else { return }
         guard bytes.isEmpty || !asksAgain(insteadOf: size) else { return }
         // libghostty hands over an empty one when it failed to make it.
         guard !bytes.isEmpty else {
             failed = true
             return
         }
-        self.owed = nil
         switch scope {
-        case .screen: queue = [.snapshot(scope, scope.reset + bytes, size)]
+        case .screen: queue.add(snapshot: scope, scope.reset + bytes, size)
         case .scrollback:
+            queue.owed = nil
             gathering = TerminalTap.Gathering(start: start, screens: Array(bytes), size: size)
             start = []
             nextAsk = .now + TerminalTap.gatherPause
@@ -314,30 +258,19 @@ nonisolated extension TerminalTap.State {
     }
 
     fileprivate mutating func add(_ bytes: UnsafeBufferPointer<UInt8>) {
-        guard owed == nil, !ended, !isBehind, !bytes.isEmpty else { return }
-        guard queuedOutput + bytes.count <= TerminalTap.queueLimit else {
-            if gathering == nil {
-                owe(queue.holdsScrollback ? .scrollback : .screen)
-            } else if !gatherAgainWithinLimit() {
-                dropQueue()
-                isBehind = true
-            }
-            return
-        }
-        queuedOutput += bytes.count
-        if case .output(var last) = queue.last, last.count + bytes.count <= TerminalTap.paceBytes {
-            // Out of the queue first, so that the array grows in place.
-            queue.removeLast()
-            last.append(contentsOf: bytes)
-            queue.append(.output(last))
-        } else {
-            queue.append(.output(Array(bytes)))
+        guard queue.owed == nil, !ended, !isBehind, !bytes.isEmpty else { return }
+        guard !queue.add(output: bytes, joiningUpTo: TerminalTap.paceBytes) else { return }
+        if gathering == nil {
+            owe(.screen)
+        } else if !gatherAgainWithinLimit() {
+            queue.drop()
+            isBehind = true
         }
     }
 
     fileprivate mutating func add(_ size: TerminalGridSize) {
         guard !ended else { return }
-        guard owed == nil else {
+        guard queue.owed == nil else {
             asked = false
             nextAsk = .now
             return
@@ -345,8 +278,7 @@ nonisolated extension TerminalTap.State {
         if gathering?.isWhole == false, gatherAgainWithinLimit() { return }
         gathering?.isWhole = true
         guard !isBehind else { return }
-        if case .resized = queue.last { queue.removeLast() }
-        queue.append(.resized(size))
+        queue.add(size, replacingLastSize: true)
     }
 }
 
@@ -365,12 +297,6 @@ nonisolated struct TerminalTapPace {
         }
         taken += count
         return nil
-    }
-}
-
-nonisolated extension [TerminalTap.Piece] {
-    fileprivate var holdsScrollback: Bool {
-        contains { if case .snapshot(.scrollback, _, _) = $0 { true } else { false } }
     }
 }
 

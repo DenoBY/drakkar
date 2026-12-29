@@ -8,7 +8,6 @@ enum TerminalLimits {
     static let rows: ClosedRange<UInt16> = 5...200
     /// The most of a snapshot under way to a client at once: the connection's other streams go in between.
     static let partBytes = 256 << 10
-    static let queueBytes = 1 << 20
 
     static func clamped(_ size: TerminalSize) -> TerminalSize {
         TerminalSize(

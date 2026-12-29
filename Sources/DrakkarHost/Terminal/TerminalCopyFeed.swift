@@ -1,5 +1,5 @@
+import DrakkarModel
 import DrakkarProtocol
-import Synchronization
 
 /// One client's part of a terminal's copy: its own queue, so that a slow client holds up neither the terminal nor the
 /// other clients.
@@ -24,7 +24,6 @@ final class TerminalCopyFeed: TerminalFeed {
         var isOpen = false
         var hasEnded = false
         var stream: UInt32?
-        var waiting: [CheckedContinuation<Void, Never>] = []
     }
 
     fileprivate enum Step {
@@ -34,7 +33,7 @@ final class TerminalCopyFeed: TerminalFeed {
         case end
     }
 
-    private let state = Mutex(State())
+    private let state = WaitableState(State())
     private let ask: @Sendable () async -> Void
     private let leave: @Sendable (TerminalCopyFeed) async -> Void
 
@@ -76,7 +75,7 @@ final class TerminalCopyFeed: TerminalFeed {
             switch state.withLock({ $0.step() }) {
             case .take(let chunk): return chunk
             case .ask: await ask()
-            case .wait: await somethingNew { $0.isIdle }
+            case .wait: await state.changed { $0.isIdle }
             case .end: return nil
             }
         }
@@ -87,24 +86,9 @@ final class TerminalCopyFeed: TerminalFeed {
         while !Task.isCancelled {
             let (isOpen, hasEnded) = state.withLock { ($0.isOpen, $0.hasEnded) }
             if isOpen || hasEnded { return isOpen && !hasEnded }
-            await somethingNew { !$0.isOpen && !$0.hasEnded }
+            await state.changed { !$0.isOpen && !$0.hasEnded }
         }
         return false
-    }
-
-    private func somethingNew(while isWaiting: @Sendable (borrowing State) -> Bool) async {
-        await withTaskCancellationHandler {
-            await withCheckedContinuation { continuation in
-                let goesOn = state.withLock { state in
-                    guard !Task.isCancelled, isWaiting(state) else { return true }
-                    state.waiting.append(continuation)
-                    return false
-                }
-                if goesOn { continuation.resume() }
-            }
-        } onCancel: {
-            change { _ in }
-        }
     }
 
     // MARK: - The terminal
@@ -113,25 +97,16 @@ final class TerminalCopyFeed: TerminalFeed {
 
     var wanted: TerminalSnapshotScope? { state.withLock { $0.wanted } }
 
-    func open() { change { $0.isOpen = true } }
+    func open() { state.change { $0.isOpen = true } }
 
-    func end() { change { $0.hasEnded = true } }
+    func end() { state.change { $0.hasEnded = true } }
 
-    func wantScreen() { change { $0.wanted = $0.wanted ?? .screen } }
+    func wantScreen() { state.change { $0.wanted = $0.wanted ?? .screen } }
 
-    func take(output bytes: [UInt8], at offset: UInt64) { change { $0.add(bytes, at: offset) } }
+    func take(output bytes: [UInt8], at offset: UInt64) { state.change { $0.add(bytes, at: offset) } }
 
     func take(_ scope: TerminalSnapshotScope, _ bytes: [UInt8], at offset: UInt64) {
-        change { $0.add(scope, bytes, at: offset) }
-    }
-
-    private func change(_ body: (inout State) -> Void) {
-        let waiting = state.withLock { state in
-            body(&state)
-            defer { state.waiting = [] }
-            return state.waiting
-        }
-        for continuation in waiting { continuation.resume() }
+        state.change { $0.add(scope, bytes, at: offset) }
     }
 }
 
@@ -168,7 +143,7 @@ extension TerminalCopyFeed.State {
 
     fileprivate mutating func add(_ bytes: [UInt8], at offset: UInt64) {
         guard !isBehind, !hasEnded, !bytes.isEmpty else { return }
-        guard queuedOutput + bytes.count <= TerminalLimits.queueBytes else { return missOutput() }
+        guard queuedOutput + bytes.count <= TerminalCopyLimits.queuedOutput else { return missOutput() }
         queuedOutput += bytes.count
         if let last = items.indices.last, items[last].scope == nil,
             items[last].bytes.count + bytes.count <= DataChunk.maximumBytes

@@ -67,28 +67,20 @@ private nonisolated final class PaneTerminalCopy: TerminalCopy {
 
     func next() async -> TerminalPiece? {
         guard let piece = await tap.next(), !isClosed.load(ordering: .relaxed) else { return nil }
-        return TerminalPiece(piece)
+        switch piece {
+        case .snapshot(let scope, let bytes, let grid): return .snapshot(scope, bytes, TerminalSize(grid))
+        case .output(let bytes): return .output(bytes)
+        case .resized(let grid): return .resized(TerminalSize(grid))
+        }
     }
 
     func requestSnapshot(_ scope: TerminalSnapshotScope) {
-        tap.requestSnapshot(scope == .screen ? .screen : .scrollback)
+        tap.requestSnapshot(scope)
     }
 
     func close() {
         isClosed.store(true, ordering: .relaxed)
         Task { @MainActor [end] in end() }
-    }
-}
-
-nonisolated extension TerminalPiece {
-    fileprivate init(_ piece: TerminalTap.Piece) {
-        self =
-            switch piece {
-            case .snapshot(let scope, let bytes, let grid):
-                .snapshot(scope == .screen ? .screen : .scrollback, bytes, TerminalSize(grid))
-            case .output(let bytes): .output(bytes)
-            case .resized(let grid): .resized(TerminalSize(grid))
-            }
     }
 }
 

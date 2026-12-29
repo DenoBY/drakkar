@@ -57,7 +57,7 @@ import Testing
             slow.reading.open()
             #expect(await eventually { slow.isUpToDate })
             #expect(slow.snapshots.count == 3)
-            #expect(slow.received < TerminalLimits.queueBytes)
+            #expect(slow.received < TerminalCopyLimits.queuedOutput)
             #expect(slow.faults.isEmpty, "\(slow.faults)")
             stand.terminal.print("on")
             #expect(await eventually { slow.isUpToDate && quick.isUpToDate })

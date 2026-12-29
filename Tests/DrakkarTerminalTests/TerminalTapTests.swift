@@ -282,6 +282,6 @@ extension TerminalTap {
 
     fileprivate func flood() {
         let chunk = String(repeating: "x", count: 1 << 16)
-        for _ in 0...(TerminalTap.queueLimit >> 16) { give(.output, chunk) }
+        for _ in 0...(TerminalCopyLimits.queuedOutput >> 16) { give(.output, chunk) }
     }
 }

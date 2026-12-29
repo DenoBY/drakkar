@@ -1,4 +1,5 @@
 import AppKit
+import DrakkarModel
 import DrakkarTerminalRig
 import DrakkarTestSupport
 import Testing
@@ -157,7 +158,7 @@ extension TerminalViewTapTests {
         #expect(await tap.next() != nil)
         let line = "\u{1B}[32m\(words)\u{1B}[0m \(String(repeating: "y", count: 100))\r\n"
         let chunk = String(repeating: line, count: 80)
-        for _ in 0...(TerminalTap.queueLimit * 2 / chunk.utf8.count) {
+        for _ in 0...(TerminalCopyLimits.queuedOutput * 2 / chunk.utf8.count) {
             try original.show(chunk)
             await Task.yield()
         }
