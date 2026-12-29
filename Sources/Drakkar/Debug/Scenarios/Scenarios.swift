@@ -99,6 +99,7 @@ enum Scenarios {
         ("answer-elsewhere", AnswerElsewhereScenario.scenario),
         ("answer-elsewhere-codex", AnswerElsewhereCodexScenario.scenario),
         ("terminal-control", TerminalControlScenario.scenario),
+        ("begin-elsewhere", BeginElsewhereScenario.scenario),
         ("agent-waits-workspaces", WorkspaceWaitScenario.scenario),
         ("report-after-clear", ReportAfterClearScenario.scenario),
         ("tools-notice", ToolsNoticeScenario.scenario),
