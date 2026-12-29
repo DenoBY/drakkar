@@ -215,6 +215,14 @@ actor EngineTrash {
         return await restoring(records) { await remover.restore($0) }
     }
 
+    /// Brings back all a Delete put here.
+    ///
+    /// - Returns: What it had put here and what of that stays; `nil` once its Undo is over.
+    func undo(_ batch: UUID) async -> (records: [TrashedWorktree], failures: [RestoreFailure])? {
+        guard let kept = batches[batch], kept.timer != nil else { return nil }
+        return (kept.records, await restore(kept.records))
+    }
+
     /// Erases trashed worktrees as a client's purge does, its teardowns run where `runs` says.
     func purge(_ records: [TrashedWorktree], teardown: TeardownAtPurge, runs: TeardownRuns) async -> PurgeResult {
         let erase = erase

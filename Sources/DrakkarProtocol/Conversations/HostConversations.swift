@@ -51,6 +51,11 @@ package struct HostConversations: Sendable {
         return try await StreamedAnswer.readOutcome([Lossy<Conversation>].self, from: stream).compactMap(\.value)
     }
 
+    package func rename(_ address: ConversationAddress, to title: String) async throws(HostError) {
+        let call = ConversationsCall.rename(address, title: title)
+        let _: Empty = try await client.call(RPCMethod(call.method, changesState: call.changesState), call)
+    }
+
     package func follow(_ address: ConversationAddress) -> Followed {
         let id = UUID()
         let refusal = Refusal()

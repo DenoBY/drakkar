@@ -135,6 +135,7 @@ extension HostEngine {
         let runLog: WorkspaceRunFile
         let mergeStops = MergeStops()
         let backlogFiles: ProjectFileStore<BacklogFile>
+        let reviewNotes: ProjectFileStore<ReviewNotesFile>
 
         init(_ given: Given, _ folders: WorkspaceParts) {
             let platform = given.platform
@@ -204,6 +205,10 @@ extension HostEngine {
             runLog = WorkspaceRunFile(folder: storage.folder, log: platform.log)
             backlogFiles = ProjectFileStore<BacklogFile>(
                 folder: storage.folder(named: BacklogFile.folderName),
+                log: platform.log
+            )
+            reviewNotes = ProjectFileStore<ReviewNotesFile>(
+                folder: storage.folder(named: ReviewNotesFile.folderName),
                 log: platform.log
             )
         }
@@ -389,12 +394,7 @@ extension HostEngine {
             ),
             ReviewService(
                 rollbacker: BlockRollbacker(git: folders.git, files: files),
-                notes: ReviewNotesService(
-                    files: ProjectFileStore(
-                        folder: storage.folder(named: ReviewNotesFile.folderName),
-                        log: platform.log
-                    )
-                )
+                notes: ReviewNotesService(files: machine.reviewNotes)
             ),
             BacklogService(files: machine.backlogFiles),
             PreferencesService(store: folders.preferences) { [agents] in
@@ -502,7 +502,13 @@ extension HostEngine {
         _ serving: ServiceParts
     ) -> [any CallService] {
         [
-            ProjectsService(projects: serving.projects, addresses: serving.addresses),
+            ProjectsService(
+                projects: serving.projects,
+                addresses: serving.addresses,
+                preferences: folders.preferences,
+                notes: machine.reviewNotes,
+                engine: machine.engineLink.narrowed { $0 }
+            ),
             ChangesService(
                 reader: ChangesReader(
                     addresses: serving.addresses,

@@ -125,6 +125,7 @@ struct DeviceCallsTests {
             RPCMethod.agentBegin.name: RPCMethod.agentBegin.changesState,
             RPCMethod.agentSay.name: RPCMethod.agentSay.changesState,
             RPCMethod.agentInterrupt.name: RPCMethod.agentInterrupt.changesState,
+            RPCMethod.agentClose.name: RPCMethod.agentClose.changesState,
             RPCMethod.agentModels.name: RPCMethod.agentModels.changesState,
             // `StoreChanges` sends them so: the calls themselves do not say.
             "backlog.load": false, "backlog.change": true, "review.notes.load": false, "review.notes.change": true,
@@ -146,13 +147,17 @@ struct DeviceCallsTests {
         for call in [PlaceCall.list] { changes[call.method] = call.changesState }
         for call in [
             ConversationsCall.list(.running), .follow(.agent(""), id: id), .earlier(id: id),
-            .item(id: id, revision: 0, number: 0), .stop(id: id),
-        ] { changes[call.method] = false }
+            .item(id: id, revision: 0, number: 0), .stop(id: id), .rename(.agent(""), title: ""),
+        ] { changes[call.method] = call.changesState }
         for call in [
             ChangesCall.summary(address: .agent("")), .list(address: .agent("")),
             .diff(address: .agent(""), path: ""), .content(address: .agent(""), path: ""),
         ] { changes[call.method] = call.changesState }
-        for call in [ProjectsCall.list, .workspaces(project: ProjectID())] { changes[call.method] = call.changesState }
+        for call in [
+            ProjectsCall.list, .workspaces(project: ProjectID()), .deleteFacts(.agent("")),
+            .deleteWorkspace(.agent(""), agreed: WorkspaceDeleteAgreement(key: "")), .undoDelete(id: id),
+            .renameWorkspace(.agent(""), name: ""),
+        ] { changes[call.method] = call.changesState }
         for call in [
             InboxCall.list, .get(id: id), .delete(id: id), .restore(id: id, trashed: ""),
             .archive(id: id, isArchived: true), .markSeen(id: id), .rows(list: .inbox, after: nil),
@@ -577,8 +582,13 @@ struct DeviceEventsTests {
         let start = try #require(try await heard.next())
         _ = try await shown.next()
         let purge = HostEventBody.trashPurged(TrashPurge(batches: [UUID()], result: PurgeResult()))
+        let folder = URL(filePath: "/w/", directoryHint: .isDirectory)
+        let restored = HostEventBody.trashRestored(
+            TrashRestored(batch: UUID(), projects: [folder], folders: [folder], isWhole: true)
+        )
         let change = HostEventBody.changed(.workspaces, kind: "workspace.settings.save", origin: nil)
         await host.engine.publish(purge, key: "a")
+        await host.engine.publish(restored, key: "a")
         await host.engine.publish(change, key: "b")
         func next(_ deliveries: inout AsyncThrowingStream<EventDelivery, any Error>.AsyncIterator) async throws
             -> HostEventBody?
@@ -588,6 +598,7 @@ struct DeviceEventsTests {
         }
         #expect(try await next(&heard) == change)
         #expect(try await next(&shown) == purge)
+        #expect(try await next(&shown) == restored)
         let back = try await host.client(as: .oneDevice)
         var missed = await back.events([.workspaces], after: start.position).makeAsyncIterator()
         #expect(try await next(&missed) == change)

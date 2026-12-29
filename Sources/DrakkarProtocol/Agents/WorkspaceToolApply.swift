@@ -24,6 +24,7 @@ package enum WorkspaceToolApply: Codable, Hashable, Sendable {
     case createChildren(CreateChildren)
     case beginAgent(BeginAgent)
     case closeChat(CloseChat)
+    case tellDelete(TellDelete)
 
     /// What the window reports under.
     package var id: UUID {
@@ -34,6 +35,7 @@ package enum WorkspaceToolApply: Codable, Hashable, Sendable {
         case .createChildren(let create): create.id
         case .beginAgent(let begin): begin.id
         case .closeChat(let close): close.id
+        case .tellDelete(let tell): tell.id
         }
     }
 
@@ -71,6 +73,18 @@ package enum WorkspaceToolApply: Codable, Hashable, Sendable {
         package init(id: UUID, agentID: String) {
             self.id = id
             self.agentID = agentID
+        }
+    }
+
+    package struct TellDelete: Codable, Hashable, Sendable {
+        package var id: UUID
+        package var project: URL
+        package var workspace: URL
+
+        package init(id: UUID, project: URL, workspace: URL) {
+            self.id = id
+            self.project = project
+            self.workspace = workspace
         }
     }
 
@@ -219,6 +233,25 @@ package struct WorkspaceToolApplied: Codable, Hashable, Sendable {
         case agentNotBegun(AgentBeginRefusal)
         /// False when the window shows no such chat.
         case chatClosed(Bool)
+        /// `nil` when the window does not show the workspace.
+        case deleteTold(ToldDelete?)
+        /// The window shows the workspace and could not read what its Delete needs, for this reason.
+        case deleteNotTold(String)
+    }
+
+    package struct ToldDelete: Codable, Hashable, Sendable {
+        package enum Request: Codable, Hashable, Sendable {
+            case workspace(WorkspaceDeleteRequest)
+            case group(GroupDeleteRequest)
+        }
+
+        package var request: Request
+        package var hold: WorkspaceHold?
+
+        package init(request: Request, hold: WorkspaceHold?) {
+            self.request = request
+            self.hold = hold
+        }
     }
 
     package struct BegunInWindow: Codable, Hashable, Sendable {

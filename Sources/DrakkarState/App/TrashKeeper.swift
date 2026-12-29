@@ -383,33 +383,52 @@ extension AppStore {
             workspaceTrash.trash.giveBack(batch)
             return failures
         }
-        defer { workspaceTrash.trash.finishUndo(batch) }
         if let group = kept.group { await workspaceGroups.restoreGroup(group) }
-        // A workspace that stayed in the trash, such as when another took its folder, takes no task back.
-        if failures.isEmpty {
-            backlogs.noteDeletionUndone(batch)
-            inbox.record(.deletionUndone(batch: batch))
-        }
-        // A project of a folder of several repositories is read by a member store, which no window shows;
-        // the members go first, as the folder's own store reads its workspaces from them.
+        // A project of a folder of several repositories is read by a member store, which no window shows.
         let readers = Set(kept.records.map(\.projectRoot)).flatMap { root in
             appWindows.stores(at: URL(filePath: root, directoryHint: .isDirectory))
         }
-        // A list read before Undo was over names the workspace in the markers a partial Undo cleared since.
-        for store in readers { store.watch.noteWorkspacesChanged() }
-        for store in readers.sorted(by: { $0.owner != nil && $1.owner == nil }) { await store.refreshGit() }
-        if let group = kept.group {
+        await showRestored(batch, in: readers, folders: kept.folders, isWhole: failures.isEmpty) {
+            guard let group = kept.group else { return }
             workspaceGroups.endRestoring(group.id)
             let folder = appWindows.project(at: group.root)
             // The row of a root that is a repository stayed out of its list until now.
             await folder?.refreshGit()
             await folder?.groups.syncGroupModels()
         }
-        await deletes.restoreRetiredTabs(
-            batch: batch,
-            in: kept.records.map { URL(filePath: $0.originalPath, directoryHint: .isDirectory) }
-                + (kept.group.map { [$0.folder] } ?? [])
-        )
         return failures
+    }
+
+    /// Shows what a device brought back of a Delete on this Mac or on `server`, as this window's own Undo shows it.
+    func takeRestored(_ restored: TrashRestored, on server: HostID?) async {
+        _ = workspaceTrash.trash.takeForUndo(restored.batch)
+        if server == nil { await workspaceGroups.reload() }
+        let keys = Set(restored.projects.map(PathKey.normalized))
+        let stores = server == nil ? allStores : placeStores.filter { $0.services.server?.id == server }
+        let readers = stores.filter { keys.contains(PathKey.normalized($0.project.root)) }
+        await showRestored(restored.batch, in: readers, folders: restored.folders, isWhole: restored.isWhole) {
+            for store in readers { await store.groups.syncGroupModels() }
+        }
+    }
+
+    private func showRestored(
+        _ batch: UUID,
+        in readers: [ProjectStore],
+        folders: [URL],
+        isWhole: Bool,
+        syncingGroup: () async -> Void = {}
+    ) async {
+        defer { workspaceTrash.trash.finishUndo(batch) }
+        // A workspace that stayed in the trash, such as when another took its folder, takes no task back.
+        if isWhole {
+            backlogs.noteDeletionUndone(batch)
+            inbox.record(.deletionUndone(batch: batch))
+        }
+        // A list read before Undo was over names the workspace in the markers a partial Undo cleared since.
+        for store in readers { store.watch.noteWorkspacesChanged() }
+        // The members go first, as the folder's own store reads its workspaces from them.
+        for store in readers.sorted(by: { $0.owner != nil && $1.owner == nil }) { await store.refreshGit() }
+        await syncingGroup()
+        await deletes.restoreRetiredTabs(batch: batch, in: folders)
     }
 }

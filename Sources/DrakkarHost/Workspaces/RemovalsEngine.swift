@@ -30,6 +30,7 @@ protocol RemovalsEngine: AreaEngine {
     func followedAgent(of agentID: String) -> AgentKind
 
     var projectsBeingAdded: Set<String> { get }
+    func stopWork(in folders: [URL]) async -> WorkspaceHold?
     func tellRunning(_ running: [String: WorkspaceRunning]?, by origin: String)
 
     func noteInBacklog(_ ended: DeleteEnded)

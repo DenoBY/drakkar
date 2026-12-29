@@ -14,25 +14,33 @@ enum BeginElsewhereScenario {
         covers: ScenarioPaths(
             "Sources/DrakkarHost/Agents/Beginnings/",
             "Sources/DrakkarHost/Agents/EngineAgentActions.swift",
+            "Sources/DrakkarHost/Agents/HostEngine+AgentClose.swift",
+            "Sources/DrakkarHost/Projects/ProjectsService.swift",
             "Sources/DrakkarHost/Tools/ToolApplies.swift",
+            "Sources/DrakkarHost/Workspaces/EngineDeviceDeletes.swift",
+            "Sources/DrakkarHost/Workspaces/WorkspaceDeleter+Restore.swift",
             "Sources/DrakkarModel/Terminal/BracketedPaste.swift",
             "Sources/DrakkarProtocol/Agents/AgentActionCalls.swift",
             "Sources/DrakkarProtocol/Agents/AgentBeginCalls.swift",
             "Sources/DrakkarState/Agents/WindowApplies.swift",
             "Sources/DrakkarState/Agents/WindowApplies+Begin.swift",
+            "Sources/DrakkarState/Agents/WindowApplies+Delete.swift",
             "Sources/DrakkarState/Scratch/ScratchStore+Begin.swift"
         ),
         summary:
             "A second client of the app's engine begins a workspace with a task: its row and its agent's tab appear "
             + "behind what the user looks at. What it writes reaches claude as one message beside the text left at its "
-            + "prompt, Stop is Esc, and nothing is written while claude asks. A chat in Scratch begins behind too; "
+            + "prompt, Stop is Esc, and nothing is written while claude asks. Renamed, deleted and brought back "
+            + "elsewhere, the workspace's row and tab follow. A chat in Scratch begins behind and closes too; "
             + "a workspace of a closed project is refused in words"
     ) { s in
         let stage = try await stage(s)
         let agent = try await workspaceBegun(stage)
         try await writtenTo(agent, stage)
         try await stopped(agent, stage)
-        try await scratchBegun(stage)
+        try await deletedAndBroughtBack(agent, stage)
+        let chat = try await scratchBegun(stage)
+        try await closed(chat, stage)
         try await closedProjectRefused(stage)
     }
 
@@ -159,7 +167,57 @@ enum BeginElsewhereScenario {
         }
     }
 
-    private static func scratchBegun(_ stage: Stage) async throws {
+    private static func deletedAndBroughtBack(_ agent: PaneModel, _ stage: Stage) async throws {
+        let s = stage.s
+        let projects = HostProjects(client: stage.client)
+        let listed = try await projects.workspaces(of: stage.id)
+        let id = try s.found(listed.last?.id, "the id of the workspace")
+        let address = WorkspaceAddress.workspace(project: stage.id, id: id)
+        try await s.step("They rename the workspace to “Cart”") {
+            try await projects.rename(address, to: "Cart")
+        } expect: {
+            _ = try s.ui.workspaceRow("Cart", in: stage.window)
+        }
+        var gone: DeletedWorkspace?
+        try await s.step("They delete it, agreeing to what it loses", within: .seconds(40)) {
+            guard case .facts(let facts) = try await projects.deleteFacts(of: address) else { return }
+            try s.check(facts.agents.map(\.agentID) == [agent.agentID], "its agent told", got: "\(facts.agents)")
+            let agreed = WorkspaceDeleteAgreement(key: facts.key, losesWork: true)
+            if case .deleted(let workspace) = try await projects.delete(address, agreed: agreed) { gone = workspace }
+        } expect: {
+            try s.check(gone?.undoSeconds != nil, "deleted, with Undo", got: "\(String(describing: gone))")
+            try s.check((try? s.ui.workspaceRow("Cart", in: stage.window)) == nil, "no row", got: "a row")
+            try s.check(
+                !stage.project.tabs.contains { $0.orderedPanes.contains { $0.agentID == agent.agentID } },
+                "no tab",
+                got: "a tab"
+            )
+        }
+        let deleted = try s.found(gone, "the deleted workspace")
+        try await s.step("They take the Delete back", within: .seconds(40)) {
+            let answer = try await projects.undoDelete(deleted.id)
+            try s.check(answer == .restored, "restored", got: "\(answer)")
+        } expect: {
+            _ = try s.ui.workspaceRow("Cart", in: stage.window)
+            try s.check(
+                stage.project.tabs.contains { $0.orderedPanes.contains { $0.agentID == agent.agentID } },
+                "its tab",
+                got: "none"
+            )
+        }
+    }
+
+    private static func closed(_ agentID: String, _ stage: Stage) async throws {
+        let s = stage.s
+        let tabs = s.app.store.scratch.tabs.count
+        try await s.step("They close the chat") {
+            _ = try await stage.client.call(.agentClose, AgentCloseParams(agentID: agentID, stopsWork: true))
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(s.app.store.scratch.tabs.count, tabs - 1, "the tabs of Scratch")
+        }
+    }
+
+    private static func scratchBegun(_ stage: Stage) async throws -> String {
         let s = stage.s
         let scratch = s.app.store.scratch
         let tabs = scratch.tabs.count
@@ -174,6 +232,7 @@ enum BeginElsewhereScenario {
             try stage.requireScreen(FakeClaude.banner, of: pane)
             try s.check(!scratch.isShown, "the Scratch window hidden", got: "shown")
         }
+        return try s.found(agentID, "the agent of the chat")
     }
 
     private static func closedProjectRefused(_ stage: Stage) async throws {

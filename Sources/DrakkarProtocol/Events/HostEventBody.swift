@@ -50,6 +50,8 @@ package enum HostEventBody: Hashable, Sendable {
     case delete(DeleteNews)
     /// `workspaces`, key the purged batches: a purge the host's keeper of the trash started itself.
     case trashPurged(TrashPurge)
+    /// `workspaces`, key the batch: a device brought back what a Delete had taken.
+    case trashRestored(TrashRestored)
     /// What `key` names changed, on `backlog`, `reviewNotes`, `preferences`, `git`, the topics of automations and
     /// another kind of `workspaces`.
     ///
@@ -95,7 +97,7 @@ package enum HostEventBody: Hashable, Sendable {
             .windowApply:
             .agentStarts
         case .askAppeared, .askClosed: .pendingAsks
-        case .workspaceListed, .delete, .trashPurged: .workspaces
+        case .workspaceListed, .delete, .trashPurged, .trashRestored: .workspaces
         case .changed(let topic, _, _), .unknown(let topic, _, _): topic
         case .connectionCall: .connections
         case .connectionSignIn: .connectionSignIns
@@ -132,6 +134,7 @@ package enum HostEventBody: Hashable, Sendable {
         case .delete(.retiring): Kinds.deleteRetiring
         case .delete(.ended): Kinds.deleteEnded
         case .trashPurged: Kinds.trashPurged
+        case .trashRestored: Kinds.trashRestored
         case .changed(_, let kind, _): kind
         case .connectionCall: Kinds.connectionCall
         case .connectionSignIn: Kinds.connectionSignIn
@@ -174,6 +177,7 @@ package enum HostEventBody: Hashable, Sendable {
         case .workspaceListed(_, let event): event
         case .delete(let news): news
         case .trashPurged(let purge): purge
+        case .trashRestored(let restored): restored
         case .connectionCall(let news): news
         case .connectionSignIn(let state): state
         case .connectionsChanged(let change): change
@@ -285,6 +289,8 @@ package enum HostEventBody: Hashable, Sendable {
             return (try? payload.decode(DeleteNews.self)).map(Self.delete).flatMap { $0.kind == kind ? $0 : nil }
         case Kinds.trashPurged:
             return (try? payload.decode(TrashPurge.self)).map(Self.trashPurged)
+        case Kinds.trashRestored:
+            return (try? payload.decode(TrashRestored.self)).map(Self.trashRestored)
         default:
             return change(.workspaces, kind: kind, payload: payload)
         }
@@ -319,6 +325,7 @@ package enum HostEventBody: Hashable, Sendable {
         static let deleteRetiring = "workspace.delete.retiring"
         static let deleteEnded = "workspace.delete.ended"
         static let trashPurged = "workspace.trash.purged"
+        static let trashRestored = "workspace.trash.restored"
         static let connectionCall = "connection.call"
         static let connectionSignIn = "connection.signIn"
         static let connectionsChanged = "connection.changed"

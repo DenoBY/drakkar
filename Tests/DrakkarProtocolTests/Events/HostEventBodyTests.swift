@@ -263,6 +263,20 @@ struct HostEventBodyTests {
                 #"{"at":1700000000123,"hostId":"h1","key":"k","kind":"workspace.trash.purged","payload":{"batches":["22222222-2222-2222-2222-222222222222"],"result":{"erased":[],"failures":[],"teardowns":[]}},"runId":"11111111-1111-1111-1111-111111111111","seq":7,"topic":"workspaces"}"#
         ),
         Sample(
+            name: "restored",
+            topic: .workspaces,
+            body: .trashRestored(
+                TrashRestored(
+                    batch: Self.second,
+                    projects: [URL(filePath: "/p/", directoryHint: .isDirectory)],
+                    folders: [URL(filePath: "/p/w/", directoryHint: .isDirectory)],
+                    isWhole: true
+                )
+            ),
+            json:
+                #"{"at":1700000000123,"hostId":"h1","key":"k","kind":"workspace.trash.restored","payload":{"batch":"22222222-2222-2222-2222-222222222222","folders":["file:///p/w/"],"isWhole":true,"projects":["file:///p/"]},"runId":"11111111-1111-1111-1111-111111111111","seq":7,"topic":"workspaces"}"#
+        ),
+        Sample(
             name: "groups",
             topic: .workspaces,
             body: .changed(.workspaces, kind: "workspace.groups.change", origin: "conn-1"),

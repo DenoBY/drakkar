@@ -75,6 +75,35 @@ struct ConversationLists: Sendable {
         return Kept(summary: found, project: listed.project)
     }
 
+    func summary(of address: ConversationAddress) async throws(HostError) -> SessionSummary {
+        let record: AgentRecord?
+        switch address {
+        case .session(let session, let scope) where scope != .running:
+            return try await kept(session, in: scope).summary
+        case .session(let session, _):
+            record = try await running().first { $0.session == session }
+        case .agent(let agentID):
+            record = try await running().first { $0.agentID == agentID }
+        }
+        guard let record, let session = record.session, AgentStart.resume(sessionID: session.id).namesOnlyUUIDs,
+            let file = await sessions.transcript(of: session)
+        else { throw .notFound }
+        let folder = record.workspace?.folder ?? file.deletingLastPathComponent().path(percentEncoded: false)
+        return SessionSummary(
+            id: session.id,
+            agent: session.agent,
+            cwd: URL(filePath: folder, directoryHint: .isDirectory),
+            title: record.title ?? "",
+            titleSource: .custom,
+            branch: nil,
+            messageCount: nil,
+            startedAt: nil,
+            updatedAt: record.at,
+            isHeadless: false,
+            transcript: file
+        )
+    }
+
     func runningAgent(in session: AgentSession) async -> String? {
         try? await running().first { $0.session == session }?.agentID
     }

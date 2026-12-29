@@ -145,6 +145,10 @@ extension ReviewFinish {
         }
     }
 
+    func stopSetups(in folders: [URL]) async {
+        for folder in folders { await app?.stopSetup(at: folder) }
+    }
+
     /// The notice when a Merge or Delete finds the workspace already being merged or removed, by the
     /// user or by Drakkar's removal of a merged child.
     static func busyNotice(_ workspace: WorkspaceModel, _ outcome: String) -> ReviewNotice {

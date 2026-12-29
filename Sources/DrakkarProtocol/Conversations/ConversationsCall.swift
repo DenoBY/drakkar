@@ -20,6 +20,8 @@ package enum ConversationsCall: Codable, Hashable, Sendable {
     /// `conflict` once its number may be another's since `revision`.
     case item(id: UUID, revision: Int, number: Int)
     case stop(id: UUID)
+    /// Names a conversation, running or kept, as its agent keeps the name: `Empty`.
+    case rename(ConversationAddress, title: String)
 
     package var method: String {
         switch self {
@@ -28,6 +30,14 @@ package enum ConversationsCall: Codable, Hashable, Sendable {
         case .earlier: "conversations.earlier"
         case .item: "conversations.item"
         case .stop: "conversations.stop"
+        case .rename: "conversations.rename"
+        }
+    }
+
+    package var changesState: Bool {
+        switch self {
+        case .rename: true
+        case .list, .follow, .earlier, .item, .stop: false
         }
     }
 }

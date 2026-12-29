@@ -24,7 +24,7 @@ final class WindowApplies {
     private weak var app: (any WindowAppliesApp)?
     private var taken: Set<UUID> = []
 
-    private static let log = DrakkarLog(.agents)
+    static let log = DrakkarLog(.agents)
 
     init(client: HostClient, app: any WindowAppliesApp) {
         self.client = client
@@ -61,6 +61,7 @@ final class WindowApplies {
         switch apply {
         case .beginAgent(let begin): return await self.begin(begin, in: app)
         case .closeChat(let close): return .chatClosed(closeChat(of: close.agentID, in: app))
+        case .tellDelete(let tell): return await toldDelete(tell, in: app)
         case .runSetup, .addProject, .createTrial, .createChildren: return nil
         }
     }

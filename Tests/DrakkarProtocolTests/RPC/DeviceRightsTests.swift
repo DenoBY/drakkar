@@ -7,7 +7,7 @@ struct DeviceRightsTests {
     @Test func openCallsAreExactlyThese() {
         #expect(
             DeviceRights.calls.sorted() == [
-                "agent.answerAsk", "agent.begin", "agent.interrupt", "agent.models", "agent.pendingAsk",
+                "agent.answerAsk", "agent.begin", "agent.close", "agent.interrupt", "agent.models", "agent.pendingAsk",
                 "agent.returnAsk",
                 "agent.say",
                 "agentSetup.auth.status",
@@ -17,7 +17,7 @@ struct DeviceRightsTests {
                 "backlog.change", "backlog.load",
                 "changes.content", "changes.diff", "changes.list", "changes.summary",
                 "conversations.earlier", "conversations.follow", "conversations.item", "conversations.list",
-                "conversations.stop",
+                "conversations.rename", "conversations.stop",
                 "events.subscribe", "events.unsubscribe",
                 "host.initialize",
                 "inbox.archive", "inbox.delete", "inbox.freePoint", "inbox.get", "inbox.list", "inbox.markSeen",
@@ -25,7 +25,8 @@ struct DeviceRightsTests {
                 "notices.dismiss", "notices.list",
                 "places.list",
                 "power.status",
-                "projects.list", "projects.workspaces",
+                "projects.deleteFacts", "projects.deleteWorkspace", "projects.list", "projects.renameWorkspace",
+                "projects.undoDelete", "projects.workspaces",
                 "review.notes.change", "review.notes.load",
                 "terminal.attach", "terminal.control.take", "terminal.detach", "terminal.list",
                 "terminal.paste.upload", "terminal.resize", "terminal.signal", "terminal.snapshot",

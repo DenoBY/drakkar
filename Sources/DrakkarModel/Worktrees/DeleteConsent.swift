@@ -1,6 +1,3 @@
-import DrakkarModel
-import Foundation
-
 /// The ticks of every Delete dialog and what Delete does with them: nothing that loses work goes without a tick,
 /// and a branch `git branch -d` would keep goes only with its own.
 package struct DeleteConsent {
@@ -61,36 +58,44 @@ package struct DeleteConsent {
         }
     }
 
-    package init(_ facts: DeleteFacts) {
-        let copyBranches = facts.children.filter { child in
-            guard case .agent = child.kind else { return false }
-            return child.branch != nil
+    package init(of snapshot: RemovalSnapshot, defaultChoice: RemovalChoice, losesUnlistedWork: Bool) {
+        let copyBranches = snapshot.members.filter { member in
+            guard !snapshot.isTarget(member), case .agent = member.kind else { return false }
+            return member.branch != nil
         }.count
-        let tick =
-            facts.isBranchMerged
-            ? nil
-            : facts.removed.branch.map {
-                BranchTick(scope: .worktree(copyBranches: copyBranches), branch: $0, commits: facts.lostWithBranch)
-            }
+        let removed = snapshot.targetMember
+        let isMerged = removed?.mergedIntoBase == true || snapshot.squashedAtTip
         self.init(
-            defaultChoice: facts.defaultChoice,
-            losesUnlistedWork: !facts.lostAgentFiles.isEmpty || !facts.unsavedFiles.isEmpty,
-            branchTick: tick,
-            outcome: facts.outcome(for:)
+            defaultChoice: defaultChoice,
+            losesUnlistedWork: losesUnlistedWork,
+            branchTick: isMerged
+                ? nil
+                : removed?.branch.map {
+                    BranchTick(
+                        scope: .worktree(copyBranches: copyBranches),
+                        branch: $0,
+                        commits: snapshot.lostWithBranch
+                    )
+                },
+            outcome: snapshot.outcome
         )
     }
 
-    package init(_ facts: GroupDeleteFacts) {
-        let removals = facts.removals
-        let unmerged = removals.first { $0.removed.branch != nil && !$0.removed.mergedIntoBase }
-        let tick = unmerged?.removed.branch.map {
-            BranchTick(scope: .everyProject, branch: $0, commits: removals.reduce(0) { $0 + $1.lostWithBranch })
+    package init(of read: GroupRemovalRead, defaultChoice: RemovalChoice) {
+        let unmerged = read.removals.lazy.compactMap(\.snapshot.targetMember).first {
+            $0.branch != nil && !$0.mergedIntoBase
         }
         self.init(
-            defaultChoice: facts.defaultChoice,
+            defaultChoice: defaultChoice,
             losesUnlistedWork: false,
-            branchTick: tick,
-            outcome: facts.outcome(for:)
+            branchTick: unmerged?.branch.map {
+                BranchTick(
+                    scope: .everyProject,
+                    branch: $0,
+                    commits: read.removals.reduce(0) { $0 + $1.snapshot.lostWithBranch }
+                )
+            },
+            outcome: read.outcome
         )
     }
 
