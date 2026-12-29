@@ -32,7 +32,7 @@ struct ConversationsService: CallService {
         case .item(let id, let revision, let number):
             return .streamed(try follows.find(id, of: call.connection).item(number, of: revision))
         case .stop(let id):
-            follows.end(id, of: call.connection)
+            (try? follows.find(id, of: call.connection))?.stop()
             return .value(Empty())
         }
     }
@@ -47,18 +47,24 @@ struct ConversationsService: CallService {
         let follow = try follows.begin(id, of: call.connection, atMost: call.peer.mostConversations)
         let (follows, connection) = (follows, call.connection)
         return .live { stream in
-            let reading = Task { await read(source, for: follow) }
-            await withTaskCancellationHandler {
-                await follow.run { line in
-                    guard await stream.write(line: line) else { return false }
-                    try? await Task.sleep(for: ConversationFollow.pause)
-                    return !Task.isCancelled
+            let work = Task {
+                await withTaskGroup(of: Void.self) { group in
+                    group.addTask { await read(source, for: follow) }
+                    await follow.run { line in
+                        guard await stream.write(line: line) else { return false }
+                        try? await Task.sleep(for: ConversationFollow.pause)
+                        return !Task.isCancelled
+                    }
+                    group.cancelAll()
                 }
+            }
+            follow.ends(work)
+            await withTaskCancellationHandler {
+                await work.value
             } onCancel: {
                 follow.stop()
             }
-            reading.cancel()
-            follows.end(id, of: connection)
+            follows.ended(id, of: connection)
             stream.finish()
         }
     }
@@ -71,7 +77,7 @@ struct ConversationsService: CallService {
     private func source(of address: ConversationAddress) async throws(HostError) -> Source {
         switch address {
         case .agent(let agentID):
-            guard try await lists.knows(agentID) else { throw .notFound }
+            guard lists.knows(agentID) else { throw .notFound }
             return .agent(agentID)
         case .session(let session, let scope):
             return .file(try await lists.transcript(of: session, in: scope), session)
@@ -99,32 +105,40 @@ struct ConversationsService: CallService {
         }
     }
 
-    /// A session has no transcript before its first prompt, and one that ends may go on in another: every beat of the
-    /// agent looks again.
     private func readSessions(ofAgent agentID: String, for follow: ConversationFollow) async {
         var current: AgentSession?
         var reading: Task<Void, Never>?
-        defer { reading?.cancel() }
+        if await lists.session(ofAgent: agentID) == nil { follow.offerNothing(of: nil) }
         for await _ in beats.beats(of: agentID) {
-            guard let session = await lists.session(ofAgent: agentID) else { continue }
-            guard session != current || reading == nil else { continue }
-            if session != current {
-                reading?.cancel()
-                await reading?.value
-                reading = nil
-                current = session
-            }
-            guard let file = await sessions.transcript(of: session) else {
-                follow.offer([], of: session)
-                continue
-            }
-            reading = Task {
+            guard let session = await lists.session(ofAgent: agentID), session != current else { continue }
+            reading?.cancel()
+            await reading?.value
+            current = session
+            reading = Task { await keepReading(session, for: follow) }
+        }
+        reading?.cancel()
+        await reading?.value
+    }
+
+    private static let pauseBeforeAnotherTry: Duration = .seconds(2)
+
+    /// A session has no transcript before its first prompt, its file may be moved, and its agent's program may not
+    /// answer for a while: the client goes on seeing what it has.
+    private func keepReading(_ session: AgentSession, for follow: ConversationFollow) async {
+        var lastFailure: String?
+        while !Task.isCancelled {
+            if let file = await sessions.transcript(of: session) {
                 do {
                     try await read(file, of: session, for: follow)
                 } catch {
-                    log.error("An agent's conversation is read no more", error: error)
+                    let failure = ErrorText.of(error)
+                    if failure != lastFailure { log.error("An agent's conversation was not read", error: error) }
+                    lastFailure = failure
                 }
             }
+            guard !Task.isCancelled else { return }
+            follow.offerNothing(of: session)
+            try? await Task.sleep(for: Self.pauseBeforeAnotherTry)
         }
     }
 

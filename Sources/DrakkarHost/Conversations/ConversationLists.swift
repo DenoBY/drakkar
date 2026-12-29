@@ -8,11 +8,11 @@ import DrakkarProtocol
 #endif
 
 protocol ConversationsEngine: ToolProjectEngine {
-    var placedAgents: [AgentRecord] { get }
+    var agentsInPanes: [AgentRecord] { get }
 }
 
 extension HostEngine: ConversationsEngine {
-    var placedAgents: [AgentRecord] { turns.placedRecords }
+    var agentsInPanes: [AgentRecord] { turns.agentsInPanes }
 }
 
 /// Which sessions a client without the machine's paths may read: those of the machine's projects, of its Scratch and of
@@ -65,41 +65,43 @@ struct ConversationLists: Sendable {
         return found.transcript
     }
 
-    func knows(_ agentID: String) async throws(HostError) -> Bool {
-        if addresses.places.isPlaced(agentID) { return true }
-        return try await running().contains { $0.agentID == agentID }
-    }
+    func knows(_ agentID: String) -> Bool { addresses.places.isPlaced(agentID) }
 
     func session(ofAgent agentID: String) async -> AgentSession? {
-        (try? await running())?.first { $0.agentID == agentID }?.session
+        guard let engine = try? engine() else { return nil }
+        return await Self.records(on: engine).first { $0.agentID == agentID }?.session
     }
 
     private func running() async throws(HostError) -> [AgentRecord] {
-        let records = await Self.records(on: try engine())
-        return records.filter { $0.agentID != nil && $0.session != nil }
+        await Self.records(on: try engine()).filter { !($0.status?.isOver ?? false) }
     }
 
     private static func records(on engine: some ConversationsEngine) async -> [AgentRecord] {
-        await engine.placedAgents
+        await engine.agentsInPanes
     }
 
     private func conversations(of running: [AgentRecord]) async -> [Conversation] {
         var conversations: [Conversation] = []
+        var projects: [String: ToolProject] = [:]
         for record in running {
             guard let session = record.session, let agentID = record.agentID else { continue }
-            let found = record.workspace == nil ? nil : try? await addresses.find(.agent(agentID))
-            var title = record.title
-            if title == nil, let folder = record.workspace?.folder ?? scratch?.path(percentEncoded: false) {
-                let directory = URL(filePath: folder, directoryHint: .isDirectory)
-                title = await sessions.title(of: session, in: directory)?.text
+            var workspace: ProjectWorkspace?
+            if let place = record.workspace {
+                if projects[place.project] == nil { projects[place.project] = try? await addresses.read(place) }
+                workspace = projects[place.project].map { project in
+                    let folder = URL(filePath: place.folder, directoryHint: .isDirectory)
+                    return ProjectWorkspace(project.workspace(holding: folder), of: project)
+                }
             }
+            let folder = record.workspace?.folder ?? scratch?.path(percentEncoded: false) ?? "/"
+            let kept = await sessions.title(of: session, in: URL(filePath: folder, directoryHint: .isDirectory))
             conversations.append(
                 Conversation(
                     session: session,
                     agentID: agentID,
-                    title: title,
+                    title: kept?.text ?? record.title,
                     lastLine: record.lastLine,
-                    workspace: found.map { ProjectWorkspace($0.workspace, of: $0.project) },
+                    workspace: workspace,
                     updatedAt: record.statusSince ?? record.at
                 )
             )
@@ -150,4 +152,10 @@ struct ConversationLists: Sendable {
 
 extension AgentRecord {
     fileprivate var session: AgentSession? { agent.map { AgentSession(agent: $0, id: sessionID) } }
+}
+
+extension AgentStatus {
+    fileprivate var isOver: Bool {
+        if case .exited = self { true } else { false }
+    }
 }

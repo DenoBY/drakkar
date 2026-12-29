@@ -86,7 +86,29 @@ extension EngineTurns {
     /// The last of each agent, the `agents` topic's snapshot: each with the workspace its pane was placed in.
     var snapshot: JSONValue { (try? JSONValue(encoding: placedRecords)) ?? .array([]) }
 
-    var placedRecords: [AgentRecord] {
+    /// The agents in panes, each in the session its turn goes by: a copy it forked tells of itself under the same pane.
+    var agentsInPanes: [AgentRecord] {
+        let records = Dictionary(placedRecords.map { ($0.key, $0) }) { first, _ in first }
+        return kept.entries.compactMap { agentID, entry in
+            guard places.isPlaced(agentID), let session = entry.turn.sessionID else { return nil }
+            if let record = records[agentID], record.sessionID == session { return record }
+            var record = AgentRecord(
+                agentID: agentID,
+                agent: entry.kind,
+                inboxItem: places.inboxItem(of: agentID),
+                sessionID: session,
+                status: entry.turn.status,
+                usage: entry.usage,
+                at: entry.statusSince ?? timings.now(),
+                workspace: places.workspace(of: agentID)
+            )
+            record.statusSince = entry.statusSince
+            record.lastLine = entry.turn.lastLine
+            return record
+        }
+    }
+
+    private var placedRecords: [AgentRecord] {
         agents.snapshot.map { record in
             var placed = record
             placed.inboxItem = record.agentID.flatMap(places.inboxItem(of:))

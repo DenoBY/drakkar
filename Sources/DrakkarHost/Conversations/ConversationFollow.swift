@@ -21,6 +21,8 @@ final class ConversationFollow: Sendable {
         var latest: Reading?
         var failure: String?
         var pagesAsked = 0
+        var work: Task<Void, Never>?
+        var isStopped = false
     }
 
     /// An agent at work writes several times a second: each line of the stream is a message of the phone's network.
@@ -42,6 +44,15 @@ final class ConversationFollow: Sendable {
         told.yield()
     }
 
+    func offerNothing(of session: AgentSession?) {
+        state.withLock { state in
+            let shown = state.latest.map(\.session) ?? (state.feed.hasBegun ? .some(state.feed.session) : nil)
+            if let shown, shown == session { return }
+            state.latest = Reading(session: session, items: [])
+        }
+        told.yield()
+    }
+
     func fail(_ reason: String) {
         state.withLock { $0.failure = reason }
         told.yield()
@@ -57,11 +68,27 @@ final class ConversationFollow: Sendable {
         told.yield()
     }
 
-    func item(_ number: Int, of revision: Int) throws(HostError) -> TranscriptItem {
+    func item(_ number: Int, of revision: Int) throws(HostError) -> ConversationItem {
         try state.withLock { $0.feed }.item(number, of: revision)
     }
 
-    func stop() { told.finish() }
+    /// Cancels `work` once the follow stops, at once when it did already: `work` may wait for a client that reads nothing.
+    func ends(_ work: Task<Void, Never>) {
+        let isStopped = state.withLock { state in
+            state.work = work
+            return state.isStopped
+        }
+        if isStopped { work.cancel() }
+    }
+
+    func stop() {
+        let work = state.withLock { state in
+            state.isStopped = true
+            return state.work
+        }
+        work?.cancel()
+        told.finish()
+    }
 
     func run(_ write: (ConversationLine) async -> Bool) async {
         for await _ in news {
@@ -79,7 +106,7 @@ final class ConversationFollow: Sendable {
                 state.latest = nil
                 lines = state.feed.lines(to: latest.items, of: latest.session)
             }
-            while state.pagesAsked > 0, state.feed.revision > 0 {
+            while state.pagesAsked > 0, state.feed.hasBegun {
                 state.pagesAsked -= 1
                 lines.append(state.feed.earlier())
             }
@@ -126,8 +153,9 @@ final class ConversationFollows: Sendable {
         return follow
     }
 
-    func end(_ id: UUID, of connection: FrameConnection) {
+    /// Its place is free once its work ended, not as a client says stop: else one that reads nothing has any number.
+    func ended(_ id: UUID, of connection: FrameConnection) {
         let key = Key(connection: ObjectIdentifier(connection), id: id)
-        entries.withLock { $0.removeValue(forKey: key) }?.follow?.stop()
+        _ = entries.withLock { $0.removeValue(forKey: key) }
     }
 }

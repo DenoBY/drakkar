@@ -13,16 +13,19 @@ package struct ConversationCopy: Hashable, Sendable {
     /// - Returns: False for a line that does not go on from the ones before: the client follows anew.
     package mutating func take(_ line: ConversationLine) -> Bool {
         switch line {
-        case .start(let session, let revision, let from, let items):
+        case .start(let start):
             self = ConversationCopy()
-            self.session = session
-            self.revision = revision
-            first = from
-            self.items = items
-        case .changed(let from, let changed):
-            guard from >= first, from <= first + items.count else { return false }
-            let start = from - first
-            items.replaceSubrange(start..<min(start + changed.count, items.count), with: changed)
+            session = start.session
+            revision = start.revision
+            first = start.from
+            items = start.items
+        case .changed(let change):
+            guard change.from >= first, change.from <= first + items.count, change.count >= first else { return false }
+            let start = change.from - first
+            items.replaceSubrange(start..<min(start + change.items.count, items.count), with: change.items)
+            guard first + items.count >= change.count else { return false }
+            items.removeLast(first + items.count - change.count)
+            revision = change.revision
         case .earlier(let from, let earlier):
             guard from + earlier.count == first else { return false }
             first = from

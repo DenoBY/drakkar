@@ -207,6 +207,58 @@ struct ConversationsTests {
         await #expect(throws: HostError.conflict) { try await followed.item(0, of: revision) }
     }
 
+    @Test func anotherSessionUnderThePanesIdIsNotItsConversation() async throws {
+        let stand = try await Stand()
+        try await stand.place("pane-1")
+        let own = try stand.session(Self.first, in: stand.root, answers: 1)
+        let other = try stand.session(Self.second, in: try stand.temp.folder("private"), answers: 5)
+        await stand.hook("SessionStart", session: Self.first, more: #","source":"startup""#)
+        await stand.hook("UserPromptSubmit", session: Self.first, more: #","prompt":"Fix the totals""#)
+        await stand.hook("PreToolUse", session: other.id, more: #","tool_name":"Bash","tool_input":{"command":"ls"}"#)
+        let conversations = HostConversations(client: stand.device)
+        #expect(try await conversations.list(.running).map(\.session) == [own.address])
+        var updates = conversations.follow(.agent("pane-1")).updates.makeAsyncIterator()
+        var copy = await updates.next()
+        while let shown = copy, shown.items.isEmpty { copy = await updates.next() }
+        #expect(copy?.session == own.address && copy?.items.count == 2)
+    }
+
+    @Test func agentInNoPaneOfTheWindowHasNoConversation() async throws {
+        let stand = try await Stand()
+        _ = try stand.session(Self.first, in: stand.root, answers: 1)
+        await stand.hook("SessionStart", session: Self.first, more: #","source":"startup""#)
+        await stand.hook("UserPromptSubmit", session: Self.first, more: #","prompt":"Fix the totals""#)
+        #expect(try await HostConversations(client: stand.device).list(.running).isEmpty)
+    }
+
+    @Test func conversationShowsOnceItsFileComesWithoutAWordOfTheAgent() async throws {
+        let stand = try await Stand()
+        try await stand.place("pane-1")
+        await stand.hook("SessionStart", session: Self.first, more: #","source":"startup""#)
+        await stand.hook("UserPromptSubmit", session: Self.first, more: #","prompt":"Fix the totals""#)
+        var updates = HostConversations(client: stand.device).follow(.agent("pane-1")).updates.makeAsyncIterator()
+        #expect(await updates.next()?.items.isEmpty == true)
+        _ = try stand.session(Self.first, in: stand.root, answers: 1)
+        var copy = await updates.next()
+        while let shown = copy, shown.items.count < 2 { copy = await updates.next() }
+        #expect(copy?.items.count == 2)
+    }
+
+    @Test func stoppedFollowOfAClientThatReadsNothingFreesItsPlace() async throws {
+        let stand = try await Stand()
+        let session = try stand.session(Self.first, in: stand.root, answers: 200, bytes: 5000)
+        let address = ConversationAddress.session(session.address, in: .project(stand.project))
+        for _ in 0..<2 * DeviceRights.mostConversations {
+            let id = UUID()
+            let call = ConversationsCall.follow(address, id: id)
+            let method = RPCMethod<ConversationsCall, StreamedAnswer>(call.method, changesState: false)
+            let opened = await eventuallyRead { try? await stand.device.open(method, call) }
+            #expect(opened != nil)
+            let stop = ConversationsCall.stop(id: id)
+            let _: Empty = try await stand.device.call(RPCMethod(stop.method, changesState: false), stop)
+        }
+    }
+
     @Test func snapshotTellsWhatTheEventsBeforeItTold() async throws {
         let stand = try await Stand()
         try await stand.place("pane-1")
@@ -227,6 +279,9 @@ struct ConversationsTests {
         await stand.hook("Stop", session: Self.first, more: #","last_assistant_message":"\n Totals add up.\nMore""#)
         let done = try #require(try await Self.records(from: stand.device).first)
         #expect(done.lastLine == "Totals add up.")
+        await stand.hook("UserPromptSubmit", session: Self.first, more: #","prompt":"Yes, go on""#)
+        #expect(try await Self.records(from: stand.device).first?.title == "Fix the totals")
+        await stand.hook("Stop", session: Self.first, more: #","last_assistant_message":"Totals add up.""#)
         #expect(try #require(done.statusSince) > since)
 
         let listed = try await HostConversations(client: stand.device).list(.running)
@@ -254,6 +309,7 @@ struct ConversationsTests {
             streams.append(lines)
         }
         await #expect(throws: HostError.refused(.tooMuchAtOnce)) { _ = try await open(UUID()) }
+        await #expect(throws: HostError.conflict) { _ = try await open(ids[0]) }
         let stop = ConversationsCall.stop(id: ids[0])
         let _: Empty = try await stand.device.call(RPCMethod(stop.method, changesState: false), stop)
         #expect(try await streams[0].next() == nil)

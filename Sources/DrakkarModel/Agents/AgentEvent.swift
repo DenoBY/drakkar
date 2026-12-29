@@ -157,10 +157,8 @@ package struct AgentEvent: Sendable, Hashable, Codable {
         }
     }
 
-    package var sessionName: String? {
-        if let sessionTitle { return sessionTitle }
-        if case .promptSubmitted(by: .user, _, let line) = kind { return line }
-        return nil
+    package var userPromptLine: String? {
+        if case .promptSubmitted(by: .user, _, let line) = kind { line } else { nil }
     }
 }
 

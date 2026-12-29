@@ -4,6 +4,13 @@ package struct ListLimits: Hashable, Sendable {
 
     package init() {}
 
+    package static let ofOneItem = ListLimits(lines: 20_000, characters: 1_000_000)
+
+    private init(lines: Int, characters: Int) {
+        self.lines = lines
+        self.characters = characters
+    }
+
     package var halved: ListLimits? {
         guard lines > 1 else { return nil }
         var half = self

@@ -9,7 +9,9 @@ import DrakkarProtocol
 
 struct ConversationFeed {
     private(set) var session: AgentSession?
-    private(set) var revision = 0
+    /// Never one of an earlier stream: a client that comes back may still ask by it.
+    private(set) var revision = Int.random(in: 0..<1 << 40)
+    private(set) var hasBegun = false
     private(set) var items: [TranscriptItem] = []
     private(set) var first = 0
     private let mostBytes: Int
@@ -19,9 +21,14 @@ struct ConversationFeed {
     }
 
     mutating func lines(to latest: [TranscriptItem], of session: AgentSession?) -> [ConversationLine] {
-        guard revision > 0, session == self.session, goesOn(in: latest), let changes = changes(to: latest) else {
+        guard hasBegun, session == self.session, latest.count >= first, keepsWhatTheClientLacks(latest) else {
             return [start(with: latest, of: session)]
         }
+        let mayRenumber = !keepsPlaces(latest)
+        guard let changes = changes(to: latest, revision: mayRenumber ? revision + 1 : revision) else {
+            return [start(with: latest, of: session)]
+        }
+        if mayRenumber { revision += 1 }
         items = latest
         return changes
     }
@@ -33,34 +40,44 @@ struct ConversationFeed {
         return .earlier(from: first, items: page)
     }
 
-    func item(_ number: Int, of revision: Int) throws(HostError) -> TranscriptItem {
+    func item(_ number: Int, of revision: Int) throws(HostError) -> ConversationItem {
         guard revision == self.revision else { throw .conflict }
         guard items.indices.contains(number) else { throw .notFound }
-        return items[number]
+        return ConversationItem(items[number], within: .ofOneItem)
     }
 
     private mutating func start(with latest: [TranscriptItem], of session: AgentSession?) -> ConversationLine {
         let end = lastItems(of: latest[...])
         self.session = session
         revision += 1
+        hasBegun = true
         items = latest
         first = latest.count - end.count
-        return .start(session: session, revision: revision, from: first, items: end)
+        return .start(ConversationStart(session: session, revision: revision, from: first, items: end))
     }
 
-    private func goesOn(in latest: [TranscriptItem]) -> Bool {
+    private func keepsWhatTheClientLacks(_ latest: [TranscriptItem]) -> Bool {
+        zip(items[..<first], latest).allSatisfy { $0 == $1 || $0.isEarlierState(of: $1) }
+    }
+
+    /// False while a result of one of several calls at once hides the others (``TranscriptParser``) too.
+    private func keepsPlaces(_ latest: [TranscriptItem]) -> Bool {
         latest.count >= items.count && zip(items, latest).allSatisfy { $0 == $1 || $0.isEarlierState(of: $1) }
     }
 
     /// `nil` when they outgrow a line: their client is better off with the end of the conversation.
-    private func changes(to latest: [TranscriptItem]) -> [ConversationLine]? {
+    private func changes(to latest: [TranscriptItem], revision: Int) -> [ConversationLine]? {
         var lines: [ConversationLine] = []
         var run: [ConversationItem] = []
         var bytes = 0
-        for number in first..<max(first, latest.count) {
+        func endRun(before number: Int, count: Int) {
+            let change = ConversationChange(revision: revision, from: number - run.count, items: run, count: count)
+            lines.append(.changed(change))
+            run = []
+        }
+        for number in first..<latest.count {
             if number < items.count, items[number] == latest[number] {
-                if !run.isEmpty { lines.append(.changed(from: number - run.count, items: run)) }
-                run = []
+                if !run.isEmpty { endRun(before: number, count: min(items.count, latest.count)) }
                 continue
             }
             let item = ConversationItem(latest[number])
@@ -68,7 +85,9 @@ struct ConversationFeed {
             guard bytes <= mostBytes || (lines.isEmpty && run.isEmpty) else { return nil }
             run.append(item)
         }
-        if !run.isEmpty { lines.append(.changed(from: latest.count - run.count, items: run)) }
+        if !run.isEmpty || (lines.isEmpty && latest.count < items.count) {
+            endRun(before: latest.count, count: latest.count)
+        }
         return lines
     }
 

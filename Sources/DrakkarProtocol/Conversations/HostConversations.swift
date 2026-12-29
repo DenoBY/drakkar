@@ -20,14 +20,14 @@ package struct HostConversations: Sendable {
             let _: Empty = try await client.call(RPCMethod(call.method, changesState: false), call)
         }
 
-        /// All of an item that came cut.
+        /// All of an item that came cut, up to ``ListLimits/ofOneItem``.
         ///
-        /// - Throws: `HostError.conflict` once the conversation started over since `revision`.
-        package func item(_ number: Int, of revision: Int) async throws(HostError) -> TranscriptItem {
+        /// - Throws: `HostError.conflict` once its number may be another's since `revision`.
+        package func item(_ number: Int, of revision: Int) async throws(HostError) -> ConversationItem {
             let call = ConversationsCall.item(id: id, revision: revision, number: number)
             let method = RPCMethod<ConversationsCall, StreamedAnswer>(call.method, changesState: false)
             return try await StreamedAnswer.readOutcome(
-                TranscriptItem.self,
+                ConversationItem.self,
                 from: try await client.open(method, call).stream
             )
         }
@@ -47,7 +47,8 @@ package struct HostConversations: Sendable {
         let call = ConversationsCall.list(scope)
         let method = RPCMethod<ConversationsCall, StreamedAnswer>(call.method, changesState: false)
         let stream = try await client.open(method, call).stream
-        return try await StreamedAnswer.readOutcome([Conversation].self, from: stream)
+        // One of an agent of a newer host costs only itself.
+        return try await StreamedAnswer.readOutcome([Lossy<Conversation>].self, from: stream).compactMap(\.value)
     }
 
     package func follow(_ address: ConversationAddress) -> Followed {
