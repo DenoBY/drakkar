@@ -33,10 +33,7 @@ enum SessionListMetrics {
     /// `Loading sessions from dev-1…` over the rows: `padding: 6px 26px` under the list's top.
     static let loadingInset = Scale.length(26)
     static let loadingPadding: CGFloat = DesignTokens.Space.s6
-    /// Day heading: 30 tall, 8 above every heading but the first, `padding: 0 10px; gap: 8px`.
-    static let headingHeight: CGFloat = DesignTokens.Size.s30
     static let headingGap: CGFloat = DesignTokens.Space.s8
-    static let headingCountGap: CGFloat = DesignTokens.Space.s8
     /// Row: 32 tall, `padding: 0 10px; column-gap: 12px`.
     static let rowHeight: CGFloat = DesignTokens.Size.s32
     static let rowPadding: CGFloat = DesignTokens.Space.s10

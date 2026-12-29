@@ -58,7 +58,7 @@ final class SessionListView: NSView {
     /// Scrolls so the selected row is in view.
     func revealSelection() {
         guard let rect = canvas.selectedRect else { return }
-        canvas.scrollToVisible(rect.insetBy(dx: 0, dy: -SessionListMetrics.headingHeight))
+        canvas.scrollToVisible(rect.insetBy(dx: 0, dy: -ListHeading.height))
     }
 
     /// Gives the list the keyboard.
@@ -137,7 +137,7 @@ private final class SessionListCanvas: NSView, NSTextFieldDelegate, NSViewToolTi
         for (index, group) in groups.enumerated() {
             if index > 0 { y += Dims.headingGap }
             entries.append(.heading(group.day, count: group.rows.count, top: y))
-            y += Dims.headingHeight
+            y += ListHeading.height
             for row in group.rows {
                 entries.append(.row(row, top: y))
                 y += rowHeight(of: row.id)
@@ -439,35 +439,16 @@ private final class SessionListCanvas: NSView, NSTextFieldDelegate, NSViewToolTi
         for entry in entries {
             switch entry {
             case .heading(let day, let count, let top):
-                let rect = NSRect(x: 0, y: top, width: bounds.width, height: SessionListMetrics.headingHeight)
-                if rect.intersects(dirtyRect) { drawHeading(day, count: count, top: top) }
+                let rect = NSRect(x: 0, y: top, width: bounds.width, height: ListHeading.height)
+                if rect.intersects(dirtyRect) {
+                    let x = SessionListMetrics.listSide + SessionListMetrics.rowPadding
+                    ListHeading.draw(day.title, count: count, x: x, top: top)
+                }
             case .row(let row, let top):
                 let rect = rowRect(of: row.id, top: top)
                 if rect.intersects(dirtyRect) { drawRow(row, in: rect) }
             }
         }
-    }
-
-    private func drawHeading(_ day: SessionDay, count: Int, top: CGFloat) {
-        typealias Dims = SessionListMetrics
-        // The letter spacing follows every letter, the last one too, as in CSS.
-        let text = NSAttributedString(
-            string: day.title,
-            attributes: [
-                .font: DesignTokens.Text.labelCaps.nsFont,
-                .foregroundColor: Theme.Color.textMuted.nsColor,
-                .kern: DesignTokens.Text.labelCaps.kern,
-            ]
-        )
-        let size = text.size()
-        let x = Dims.listSide + Dims.rowPadding
-        text.draw(at: NSPoint(x: x, y: top + (Dims.headingHeight - size.height) / 2))
-        let countText = NSAttributedString(
-            string: "\(count)",
-            attributes: [.font: DesignTokens.Text.monoSmall.nsFont, .foregroundColor: Theme.Color.textMuted.nsColor]
-        )
-        let countX = x + ceil(size.width) + Dims.headingCountGap
-        countText.draw(at: NSPoint(x: countX, y: top + (Dims.headingHeight - countText.size().height) / 2))
     }
 
     private func drawRow(_ row: SessionRow, in rect: NSRect) {

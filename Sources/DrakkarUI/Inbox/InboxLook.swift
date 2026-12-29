@@ -71,8 +71,8 @@ enum InboxMetrics {
 /// How the Inbox writes moments and amounts.
 enum InboxFormat {
     /// The time on a row: `08:04` today, `Mon 18:20` this week, `Oct 26` before that.
-    static func rowTime(_ date: Date, now: Date, calendar: Calendar = .current) -> String {
-        if calendar.isDate(date, inSameDayAs: now) { return time(date) }
+    static func rowTime(_ date: Date, now: Date, isUnderDay: Bool = false, calendar: Calendar = .current) -> String {
+        if isUnderDay || calendar.isDate(date, inSameDayAs: now) { return time(date) }
         if isThisWeek(date, now: now, calendar: calendar) { return "\(weekday(date)) \(time(date))" }
         return day(date)
     }

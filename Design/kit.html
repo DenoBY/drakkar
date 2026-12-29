@@ -420,10 +420,11 @@
   .tr.ignored .nm { color: var(--ignored); }
   .tr.deleted .nm { color: var(--text-muted); text-decoration: line-through; }
 
-  /* ── List panel (Inbox): 360 wide on surface-sidebar, head 36, rows 50 inset 6 and 2 apart, padding 8 ── */
+  /* ── List panel (Inbox): 360 wide on surface-sidebar, head 36, headings 30 and rows 50 inset 6 and 2 apart, padding 8 ── */
   .lpanel { display: flex; flex-direction: column; width: 360px; background: var(--surface-sidebar); border-right: 1px solid var(--border-divider); }
   .lhead { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px 0 10px; border-bottom: 1px solid var(--border-divider); }
   .list { display: flex; flex-direction: column; gap: 2px; padding: 6px; }
+  .lheading { display: flex; align-items: center; height: 30px; padding: 0 8px; color: var(--text-muted); }
   .lrow { display: flex; align-items: center; gap: 10px; height: 50px; padding: 0 8px; border-radius: var(--radius-sm); }
   .lrow.sel { background: var(--surface-selected); }
   .lrow .t { font-size: var(--text-body-size); line-height: 18px; color: var(--text-body); }
@@ -1428,7 +1429,7 @@
   <!-- ═══════════════════════════════════════════════════════════════ -->
   <section class="kb" id="list">
     <div class="kb-label"><h2>List (Inbox)</h2><span class="id">KIT: list</span></div>
-    <ul class="kb-note"><li>List panel 360 on <code>surface-sidebar</code>: header 36 on the tab strip's line — 26 segments (<code>Inbox 4 | Archive</code>) and the <code>Project: Any ⌄</code> filter.</li><li>Rows 50, inset 6 from the edges and 2 apart, no lines; the selected row — a rounded <code>surface-selected</code> fill.</li><li>First line — title 13 and the time in mono on the right; second — the kind word in its colour (question yellow, report and digest green, failed red) · automation · project.</li><li>Dot centred on the row, 10 to the text. Unread — title 500 <code>text-primary</code> and a ringed dot; read — title <code>text-body</code> and a grey dot. <code>Project: Any</code> is the Git log's filter chip (12, value 500).</li><li>Key hints (<code>↑↓ select · Esc close</code>) go on the right of the window's status bar (block window), not in the list.</li><li>Row actions — on right-click.</li></ul>
+    <ul class="kb-note"><li>List panel 360 on <code>surface-sidebar</code>: header 36 on the tab strip's line — 26 segments (<code>Inbox 4 | Archive</code>) and the <code>Project: Any ⌄</code> filter.</li><li>Rows 50, inset 6 from the edges and 2 apart, no lines; the selected row — a rounded <code>surface-selected</code> fill.</li><li>Rows go under headings 30 tall, <code>label-caps</code> in <code>text-muted</code> from the dots' left edge, no counts: <code>NEEDS AN ANSWER</code> (questions still without an answer, always first, only when there are some), then the days — <code>TODAY</code>, <code>YESTERDAY</code>, <code>DEC 24</code>. A heading takes no selection and no click. Archive has no headings.</li><li>First line — title 13 and the time in mono on the right, the clock alone under a day, with the day for a question of another day (<code>Sat 18:00</code>) and in Archive; second — the kind word in its colour (question yellow, report and digest green, failed red) · automation · project.</li><li>Dot centred on the row, 10 to the text. Unread — title 500 <code>text-primary</code> and a ringed dot; read — title <code>text-body</code> and a grey dot. <code>Project: Any</code> is the Git log's filter chip (12, value 500).</li><li>Key hints (<code>↑↓ select · Esc close</code>) go on the right of the window's status bar (block window), not in the list.</li><li>Row actions — on right-click.</li></ul>
     <div class="spec">
 <!-- KIT: list -->
 <div class="k" style="display: flex; flex-direction: column; width: 360px; border-radius: 8px; overflow: hidden; border: 1px solid var(--border-divider)">
@@ -1439,10 +1440,14 @@
       <button class="pick">Project: <b>Any</b><svg class="ic ic-10" style="color: var(--text-muted)"><use href="#i-chevron-down"/></svg></button>
     </div>
     <div class="list">
+      <div class="lheading t-label-caps">NEEDS AN ANSWER</div>
       <div class="lrow"><span class="dot needs"></span><div class="grow"><div class="t ell">Which project is this task for?</div><div class="s ell"><span class="kind question">question</span> · Chat requests · no project</div></div><span class="meta">16:11</span></div>
+      <div class="lheading t-label-caps">TODAY</div>
       <div class="lrow sel"><span class="dot limit"></span><div class="grow"><div class="t ell">3 errors in the night logs</div><div class="s ell"><span class="kind report">report</span> · Morning logs · billing</div></div><span class="meta">16:09</span></div>
-      <div class="lrow unread"><span class="dot error unseen"></span><div class="grow"><div class="t ell">Run failed</div><div class="s ell"><span class="kind failed">failed</span> · Morning logs · billing</div></div><span class="meta">Thu 16:12</span></div>
-      <div class="lrow unread"><span class="dot done unseen"></span><div class="grow"><div class="t ell">Top 5 from Reddit</div><div class="s ell"><span class="kind report">digest</span> · Chat requests · no project</div></div><span class="meta">Thu 14:12</span></div>
+      <div class="lheading t-label-caps">YESTERDAY</div>
+      <div class="lrow unread"><span class="dot error unseen"></span><div class="grow"><div class="t ell">Run failed</div><div class="s ell"><span class="kind failed">failed</span> · Morning logs · billing</div></div><span class="meta">16:12</span></div>
+      <div class="lheading t-label-caps">DEC 24</div>
+      <div class="lrow unread"><span class="dot done unseen"></span><div class="grow"><div class="t ell">Top 5 from Reddit</div><div class="s ell"><span class="kind report">digest</span> · Chat requests · no project</div></div><span class="meta">14:12</span></div>
     </div>
   </div>
 </div>
