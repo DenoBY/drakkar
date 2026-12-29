@@ -19,7 +19,7 @@ nonisolated final class TerminalRedraw: Sendable {
             switch event {
             case .resized: seen = Seen(awaitsSize: false)
             case .output: if !seen.awaitsSize, seen.firstOutput == nil { seen.firstOutput = .now }
-            case .snapshot: break
+            case .partBeforeScrollback, .snapshot, .olderScrollback: break
             }
         }
     }

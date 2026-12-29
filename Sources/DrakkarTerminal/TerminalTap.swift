@@ -30,11 +30,37 @@ package nonisolated final class TerminalTap: Sendable {
     package static let paceBytes = 256 << 10
     package static let paceInterval = Duration.milliseconds(8)
 
+    static let gatherPause = Duration.milliseconds(8)
+    static let gatherRestartLimit = 3
+
+    fileprivate struct Gathering {
+        var start: [UInt8]
+        var partsFromNewest: [[UInt8]] = []
+        var screens: [UInt8]
+        var size: TerminalGridSize
+        var isWhole = false
+
+        var byteCount: Int { partsFromNewest.reduce(start.count + screens.count) { $0 + $1.count } }
+
+        var piece: Piece {
+            var bytes = Scope.scrollback.reset
+            bytes.reserveCapacity(bytes.count + byteCount)
+            bytes += start
+            for part in partsFromNewest.reversed() { bytes += part }
+            return .snapshot(.scrollback, bytes + screens, size)
+        }
+    }
+
     fileprivate struct State {
         var queue: [Piece] = []
         var queuedOutput = 0
         var owed: Scope?
         var asked = false
+        var start: [UInt8] = []
+        var gathering: Gathering?
+        var restarts = 0
+        var isBehind = false
+        var nextAsk = ContinuousClock.now
         var comingSize: TerminalGridSize?
         var failed = false
         var ended = false
@@ -42,13 +68,18 @@ package nonisolated final class TerminalTap: Sendable {
         var pace = TerminalTapPace()
 
         var isIdle: Bool {
-            guard !ended, !failed else { return false }
+            guard !ended, !failed, gathering == nil else { return false }
             return owed == nil ? queue.isEmpty : asked
         }
 
         mutating func owe(_ scope: Scope) {
             owed = scope
             asked = false
+            gathering = nil
+            dropQueue()
+        }
+
+        mutating func dropQueue() {
             queue = []
             queuedOutput = 0
         }
@@ -61,28 +92,38 @@ package nonisolated final class TerminalTap: Sendable {
 
     private enum Step {
         case take(Piece)
-        case ask(Scope)
+        case join(Gathering)
+        case ask(Ask)
         case pause(until: ContinuousClock.Instant)
         case wait
         case end(failed: Bool)
     }
 
-    enum Event {
+    enum Ask: Equatable, Sendable {
         case snapshot(Scope)
+        case moreScrollback
+    }
+
+    enum Event {
+        case partBeforeScrollback
+        case snapshot(Scope)
+        case olderScrollback
         case output
         case resized
     }
 
     private static let log = DrakkarLog(.terminal)
     private let state: Mutex<State>
-    private let askSnapshot: @MainActor @Sendable (TerminalTap, Scope) -> Bool
+    private let ask: @MainActor @Sendable (TerminalTap, Ask) -> Bool
 
-    init(from scope: Scope, askSnapshot: @escaping @MainActor @Sendable (TerminalTap, Scope) -> Bool) {
+    init(from scope: Scope, ask: @escaping @MainActor @Sendable (TerminalTap, Ask) -> Bool) {
         var initial = State()
         initial.owed = scope
         state = Mutex(initial)
-        self.askSnapshot = askSnapshot
+        self.ask = ask
     }
+
+    var isGathering: Bool { state.withLock { $0.gathering?.isWhole == false } }
 
     // MARK: - Reader
 
@@ -94,7 +135,8 @@ package nonisolated final class TerminalTap: Sendable {
         while !Task.isCancelled {
             switch state.withLock({ Self.step(&$0, at: .now) }) {
             case .take(let piece): return piece
-            case .ask(let scope): if await !askSnapshot(self, scope) { return nil }
+            case .join(let gathering): return gathering.piece
+            case .ask(let wanted): if await !ask(self, wanted), !endGatheringEarly() { return nil }
             case .pause(let instant): try? await Task.sleep(until: instant)
             case .wait: await somethingNew()
             case .end(let failed):
@@ -107,6 +149,8 @@ package nonisolated final class TerminalTap: Sendable {
 
     package func requestSnapshot(_ scope: Scope) {
         change { state in
+            guard state.gathering == nil else { return }
+            state.restarts = 0
             state.owe(state.queue.holdsScrollback || state.owed == .scrollback ? .scrollback : scope)
         }
     }
@@ -115,14 +159,39 @@ package nonisolated final class TerminalTap: Sendable {
         if state.isIdle { return .wait }
         if let scope = state.owed {
             guard !state.failed, !state.asked else { return .end(failed: state.failed) }
+            guard now >= state.nextAsk else { return .pause(until: state.nextAsk) }
             state.asked = true
-            return .ask(scope)
+            return .ask(.snapshot(scope))
         }
+        if let gathering = state.gathering { return step(&state, gathering, at: now) }
         guard let piece = state.queue.first else { return .end(failed: false) }
         if let pause = state.pace.take(piece.byteCount, at: now) { return .pause(until: pause) }
         state.queue.removeFirst()
         if case .output(let bytes) = piece { state.queuedOutput -= bytes.count }
         return .take(piece)
+    }
+
+    private static func step(
+        _ state: inout State,
+        _ gathering: Gathering,
+        at now: ContinuousClock.Instant
+    ) -> Step {
+        guard gathering.isWhole else {
+            return now < state.nextAsk ? .pause(until: state.nextAsk) : .ask(.moreScrollback)
+        }
+        if let pause = state.pace.take(gathering.byteCount, at: now) { return .pause(until: pause) }
+        state.gathering = nil
+        state.restarts = 0
+        if state.isBehind { state.owe(.screen) }
+        state.isBehind = false
+        return .join(gathering)
+    }
+
+    private func endGatheringEarly() -> Bool {
+        state.withLock { state in
+            state.gathering?.isWhole = true
+            return state.gathering != nil
+        }
     }
 
     private func somethingNew() async {
@@ -158,11 +227,23 @@ package nonisolated final class TerminalTap: Sendable {
         change { $0.ended = true }
     }
 
+    func close() {
+        change { state in
+            state.ended = true
+            state.owed = nil
+            state.gathering = nil
+            state.start = []
+            state.dropQueue()
+        }
+    }
+
     /// Runs with the terminal locked: it must never wait.
     func receive(_ event: Event, _ bytes: UnsafeBufferPointer<UInt8>, _ size: TerminalGridSize) {
         change { state in
             switch event {
+            case .partBeforeScrollback: state.start = Array(bytes)
             case .snapshot(let scope): state.add(scope, bytes, size)
+            case .olderScrollback: state.gather(bytes)
             case .output: state.add(bytes)
             case .resized: state.add(size)
             }
@@ -177,7 +258,7 @@ nonisolated extension TerminalTap.State {
         _ size: TerminalGridSize
     ) {
         // The reader may have asked for the scrollback since: that snapshot is still to come.
-        guard let owed, owed == scope || scope == .scrollback else { return }
+        guard let owed, asked, owed == scope || scope == .scrollback else { return }
         guard bytes.isEmpty || comingSize == nil || comingSize == size else { return }
         // libghostty hands over an empty one when it failed to make it.
         guard !bytes.isEmpty else {
@@ -185,13 +266,41 @@ nonisolated extension TerminalTap.State {
             return
         }
         self.owed = nil
-        queue = [.snapshot(scope, scope.reset + bytes, size)]
+        switch scope {
+        case .screen: queue = [.snapshot(scope, scope.reset + bytes, size)]
+        case .scrollback:
+            gathering = TerminalTap.Gathering(start: start, screens: Array(bytes), size: size)
+            start = []
+            nextAsk = .now + TerminalTap.gatherPause
+        }
+    }
+
+    fileprivate mutating func gather(_ rows: UnsafeBufferPointer<UInt8>) {
+        guard gathering?.isWhole == false else { return }
+        if rows.isEmpty {
+            gathering?.isWhole = true
+        } else {
+            gathering?.partsFromNewest.append(Array(rows))
+        }
+        nextAsk = .now + TerminalTap.gatherPause
+    }
+
+    private mutating func gatherAgainWithinLimit() -> Bool {
+        guard restarts < TerminalTap.gatherRestartLimit else { return false }
+        restarts += 1
+        owe(.scrollback)
+        return true
     }
 
     fileprivate mutating func add(_ bytes: UnsafeBufferPointer<UInt8>) {
-        guard owed == nil, !ended, !bytes.isEmpty else { return }
+        guard owed == nil, !ended, !isBehind, !bytes.isEmpty else { return }
         guard queuedOutput + bytes.count <= TerminalTap.queueLimit else {
-            owe(queue.holdsScrollback ? .scrollback : .screen)
+            if gathering == nil {
+                owe(queue.holdsScrollback ? .scrollback : .screen)
+            } else if !gatherAgainWithinLimit() {
+                dropQueue()
+                isBehind = true
+            }
             return
         }
         queuedOutput += bytes.count
@@ -211,6 +320,9 @@ nonisolated extension TerminalTap.State {
             asked = false
             return
         }
+        if gathering?.isWhole == false, gatherAgainWithinLimit() { return }
+        gathering?.isWhole = true
+        guard !isBehind else { return }
         if case .resized = queue.last { queue.removeLast() }
         queue.append(.resized(size))
     }

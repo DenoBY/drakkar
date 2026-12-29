@@ -20,8 +20,8 @@ extension TerminalView {
     /// - Returns: `nil` until the terminal has started.
     package func openTap(from scope: TerminalTap.Scope = .screen) -> TerminalTap? {
         guard let surface else { return nil }
-        let opened = TerminalTap(from: scope) { [weak self] tap, scope in
-            self?.makeSnapshot(scope, for: tap) ?? false
+        let opened = TerminalTap(from: scope) { [weak self] tap, ask in
+            self?.answer(ask, of: tap) ?? false
         }
         let previous = tap
         elsewhere.readers.change { $0.tap = opened }
@@ -36,7 +36,7 @@ extension TerminalView {
         guard self.tap === tap else { return }
         elsewhere.readers.change { $0.tap = nil }
         readCopies()
-        tap.finish()
+        tap.close()
     }
 
     var tap: TerminalTap? { elsewhere.readers.now.tap }
@@ -61,10 +61,14 @@ extension TerminalView {
         }
     }
 
-    private func makeSnapshot(_ scope: TerminalTap.Scope, for tap: TerminalTap) -> Bool {
+    private func answer(_ ask: TerminalTap.Ask, of tap: TerminalTap) -> Bool {
         guard let surface, self.tap === tap else { return false }
-        tap.expectNewSize(gridSize)
-        ghostty_surface_tap_snapshot(surface, scope == .screen ? GHOSTTY_TAP_SCOPE_SCREEN : GHOSTTY_TAP_SCOPE_ALL)
+        switch ask {
+        case .snapshot(let scope):
+            tap.expectNewSize(gridSize)
+            ghostty_surface_tap_snapshot(surface, scope == .screen ? GHOSTTY_TAP_SCOPE_SCREEN : GHOSTTY_TAP_SCOPE_ALL)
+        case .moreScrollback: ghostty_surface_tap_history(surface)
+        }
         return true
     }
 
@@ -110,6 +114,8 @@ nonisolated extension TerminalCopyReaders {
                 guard let userdata else { return }
                 let event: TerminalTap.Event
                 switch tag {
+                case GHOSTTY_TAP_SNAPSHOT_START: event = .partBeforeScrollback
+                case GHOSTTY_TAP_HISTORY: event = .olderScrollback
                 case GHOSTTY_TAP_SNAPSHOT_ALL: event = .snapshot(.scrollback)
                 case GHOSTTY_TAP_SNAPSHOT_SCREEN: event = .snapshot(.screen)
                 case GHOSTTY_TAP_RESIZE: event = .resized
