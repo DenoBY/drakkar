@@ -228,8 +228,8 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             mainTabs.count == 1 && activeTab === mainTabs.first
             || activeTab?.isDiff == true && activeTab?.workspacePath == main.path
         var content = WorkspaceRowContent(
-            name: project.mainName,
-            note: project.mainNote,
+            name: project.mainRowName,
+            note: project.mainRowNote,
             status: mainTabs.isEmpty ? .idle : mainStatus.dotStyle,
             agentStatus: mainTabs.isEmpty ? .idle : mainStatus,
             noteColor: mainStatus == .needsYou
@@ -240,8 +240,6 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             context: project.mainContextMeter
         )
         if let rootRow {
-            content.name = project.project.name
-            content.note = rootRow.note
             content.diff =
                 rootRow.additions != 0 || rootRow.deletions != 0 ? (rootRow.additions, rootRow.deletions) : nil
         }
@@ -507,17 +505,15 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             content.status = .waiting
             content.noteColor = Theme.Color.statusWaiting
         }
-        switch project.setups.status(at: workspace.path) {
-        // Running again it reads "setting up · …".
+        let setup = project.setups.status(at: workspace.path)
+        if let note = setup?.rowNote {
+            content.note = note
+            content.hint = nil
+        }
+        switch setup {
+        // Running again it reads "setting up · …"; the user's own stop is not an error.
         case .failed(let failure) where !failure.isRunning:
-            let projects = failure.projects.joined(separator: ", ")
-            content.note = projects.isEmpty ? "setup failed" : "setup failed · \(projects)"
             content.noteColor = Theme.Color.statusError
-            content.hint = nil
-        // The user's own stop, not an error; running again it reads "setting up · …".
-        case .stopped(let stop) where !stop.isRunning:
-            content.note = "setup stopped"
-            content.hint = nil
         // Its agent's "needs you" comes first; running again it reads "full setup…".
         case .fullSetupFailed(let failure) where !failure.isRunning && status != .needsYou:
             content.noteColor = Theme.Color.statusError

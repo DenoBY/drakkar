@@ -84,6 +84,7 @@ final class EngineTurns {
     let places: AgentPlaces
     /// Tells which background shells of an agent serve, `nil` on a machine that cannot.
     private let serverProbe: (any ServerProbe)?
+    private let sessions: any SessionStore
     private let liveSources: AgentLiveSources
     let beats: AgentBeats
     /// The panes of the agents of Scratch this host launched, each with the folder it started in: no project, every
@@ -99,6 +100,7 @@ final class EngineTurns {
         places: AgentPlaces,
         timings: AgentTurnTimings,
         serverProbe: (any ServerProbe)?,
+        sessions: any SessionStore,
         liveSources: AgentLiveSources,
         beats: AgentBeats
     ) {
@@ -107,11 +109,36 @@ final class EngineTurns {
         self.places = places
         self.timings = timings
         self.serverProbe = serverProbe
+        self.sessions = sessions
         self.liveSources = liveSources
         self.beats = beats
     }
 
     subscript(agentID: String) -> AgentTurns.Entry? { kept[agentID] }
+
+    func readTitle(of key: String, on engine: isolated some TurnsEngine) {
+        guard let session = agents.untitledSession(of: key) else { return }
+        let folder = URL(filePath: places.workspace(of: key)?.folder ?? "/", directoryHint: .isDirectory)
+        engine.background.run { [weak engine, sessions] in
+            guard let title = await sessions.title(of: session, in: folder) else { return }
+            await engine?.isolated {
+                // Re-check after await: it may have been renamed meanwhile, or gone on in another session.
+                guard $0.turns.agents.untitledSession(of: key) == session else { return }
+                $0.turns.take(title, of: session, by: key, on: $0)
+            }
+        }
+    }
+
+    func take(
+        _ title: SessionTitle,
+        of session: AgentSession,
+        by key: String,
+        on engine: isolated some TurnsEngine
+    ) {
+        guard agents.take(title, of: session, by: key), let agentID = agents.records[key]?.agentID else { return }
+        let notice = AgentNotice.titled(agentID: agentID, session: session.id, title)
+        engine.publish(.agentNotice(notice, source: "session.title"), key: agentID)
+    }
 
     var entries: [String: AgentTurns.Entry] { kept.entries }
 

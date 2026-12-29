@@ -77,8 +77,7 @@ extension AgentRuns {
         // Read the panes after the await: one may have started or exited meanwhile.
         let panes = appWindows.projects.flatMap(\.tabs).flatMap(\.orderedPanes) + panesOutsideTabs
         let inPane = panes.contains { other in
-            other !== pane && other.kind.isAgent && other.sessionID == session && other.exit == nil
-                && (other.command != nil || other.isStarting)
+            other !== pane && other.kind.isAgent && other.sessionID == session && other.hasProgram
         }
         // The agent of a pane Drakkar just closed may still be on its way out.
         let elsewhere = live.contains { $0.sessionID == session && stoppedAgents[$0.pid] != session }

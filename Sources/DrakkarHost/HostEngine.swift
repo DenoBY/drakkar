@@ -85,6 +85,7 @@ package actor HostEngine {
     var agentTerminals: EngineAgentTerminals { awayFromTabs.agentTerminals }
     var agentActions: EngineAgentActions { awayFromTabs.agentActions }
     var deviceDeletes: EngineDeviceDeletes { awayFromTabs.deviceDeletes }
+    var openTabs: EngineOpenTabs { awayFromTabs.openTabs }
     private let pairedDevices: PairedDevices
     var devices: DeviceRegistry? { pairedDevices.registry }
     var serverDevices: ServerDevices? { pairedDevices.ofServer }
@@ -181,6 +182,7 @@ package actor HostEngine {
             places: folders.places,
             timings: turnTimings,
             serverProbe: platform.serverProbe,
+            sessions: machine.sessions,
             liveSources: machine.liveSources,
             beats: machine.agentBeats
         )
@@ -736,7 +738,7 @@ package actor HostEngine {
     /// says only that the client knows nothing older.
     private func snapshot(of topic: EventTopic) -> JSONValue {
         switch topic {
-        case .agents, .agentStarts, .pendingAsks, .terminals, .limits: agentsSnapshot(of: topic)
+        case .agents, .agentStarts, .pendingAsks, .terminals, .limits, .openTabs: agentsSnapshot(of: topic)
         case .notices: (try? JSONValue(encoding: notices.page(after: nil))) ?? .null
         case .machine: .object([AwakeStatus.eventKey: (try? JSONValue(encoding: awakeStatus)) ?? .null])
         case .flows: flows.snapshot
@@ -942,6 +944,7 @@ package actor HostEngine {
 
     private func left(_ client: Client) async {
         agentTerminals.connectionGone(ObjectIdentifier(client.connection), on: self)
+        openTabs.connectionGone(ObjectIdentifier(client.connection), on: self)
         pendingAsks.respondersChanged(on: self)
         if let device = client.peer.device { devices?.channelChanged(of: device, on: self) }
         await lists.clientGone(client.origin)

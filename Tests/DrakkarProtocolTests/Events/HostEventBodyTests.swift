@@ -38,6 +38,19 @@ struct HostEventBodyTests {
         var testDescription: String { name }
     }
 
+    private static let scratch = OpenPlace(
+        address: nil,
+        name: "Scratch",
+        note: nil,
+        tabs: [
+            OpenTab(
+                id: UUID(uuidString: "11111111-1111-1111-1111-111111111111") ?? UUID(),
+                title: "Trip",
+                agents: [OpenTabAgent(agentID: nil, agent: .codex, session: "s-1", title: "Trip", isRunning: false)]
+            )
+        ]
+    )
+
     static let samples: [Sample] = [
         Sample(
             name: "hook",
@@ -424,6 +437,37 @@ struct HostEventBodyTests {
             body: .limits([AgentLimits(agent: .codex, fiveHour: nil, week: AgentUsage.Limit(percent: 7))]),
             json:
                 #"{"at":1700000000123,"hostId":"h1","key":"k","kind":"state","payload":[{"agent":"codex","week":{"percent":7}}],"runId":"11111111-1111-1111-1111-111111111111","seq":7,"topic":"limits"}"#
+        ),
+        Sample(
+            name: "titled",
+            topic: .agents,
+            body: .agentNotice(
+                .titled(agentID: "pane-1", session: "s-1", SessionTitle(text: "Cart", source: .custom)),
+                source: "session.title"
+            ),
+            json:
+                #"{"at":1700000000123,"hostId":"h1","key":"k","kind":"session.title","payload":{"titled":{"_2":{"source":{"custom":{}},"text":"Cart"},"agentID":"pane-1","session":"s-1"}},"runId":"11111111-1111-1111-1111-111111111111","seq":7,"topic":"agents"}"#
+        ),
+        Sample(
+            name: "no window",
+            topic: .openTabs,
+            body: .openTabs(nil),
+            json:
+                #"{"at":1700000000123,"hostId":"h1","key":"k","kind":"state","payload":null,"runId":"11111111-1111-1111-1111-111111111111","seq":7,"topic":"openTabs"}"#
+        ),
+        Sample(
+            name: "open tabs",
+            topic: .openTabs,
+            body: .openTabs(OpenTabs(places: [Self.scratch])),
+            json:
+                #"{"at":1700000000123,"hostId":"h1","key":"k","kind":"state","payload":{"places":[{"name":"Scratch","tabs":[{"agents":[{"agent":"codex","isRunning":false,"session":"s-1","title":"Trip"}],"id":"11111111-1111-1111-1111-111111111111","title":"Trip"}]}]},"runId":"11111111-1111-1111-1111-111111111111","seq":7,"topic":"openTabs"}"#
+        ),
+        Sample(
+            name: "open place",
+            topic: .openTabs,
+            body: .openPlace(Self.scratch),
+            json:
+                #"{"at":1700000000123,"hostId":"h1","key":"k","kind":"place","payload":{"name":"Scratch","tabs":[{"agents":[{"agent":"codex","isRunning":false,"session":"s-1","title":"Trip"}],"id":"11111111-1111-1111-1111-111111111111","title":"Trip"}]},"runId":"11111111-1111-1111-1111-111111111111","seq":7,"topic":"openTabs"}"#
         ),
         Sample(
             name: "terminal of a device",

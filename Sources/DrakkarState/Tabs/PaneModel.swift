@@ -238,6 +238,10 @@ package final class PaneModel: Identifiable {
         return turn.ownStatus
     }
 
+    var hasProgram: Bool { exit == nil && (command != nil || isStarting) }
+
+    var isUp: Bool { hasProgram && isRunning }
+
     /// True unless the terminal refused to start in the pane: such a pane runs nothing until Retry.
     package var isRunning: Bool { launch.failure == nil }
 

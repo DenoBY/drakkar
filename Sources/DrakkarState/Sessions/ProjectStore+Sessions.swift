@@ -68,7 +68,7 @@ extension ProjectStore {
     package func liveness(of sessionID: String, live: [AgentPresence]) -> SessionLiveness {
         for tab in tabs {
             for pane in tab.orderedPanes where pane.kind.isAgent && pane.sessionID == sessionID {
-                guard pane.exit == nil, pane.command != nil || pane.isStarting else { continue }
+                guard pane.hasProgram else { continue }
                 return .inTab(tabID: tab.id, paneID: pane.id, status: pane.displayStatus)
             }
         }
@@ -116,9 +116,7 @@ extension ProjectStore {
         let isThere = await services.files.isFolder(session.cwd) == true
         // Re-check after await: the project may have closed; what follows is read as it is now.
         guard !isClosed else { return nil }
-        if !opening.inFront, case .inTab(_, let paneID, _) = liveness(of: session.id, live: []) {
-            return tabs.lazy.compactMap { $0.panes[paneID] }.first
-        }
+        if !opening.inFront, let pane = goOnInOpenTab(with: session, model: opening.model) { return pane }
         func folder(or fallback: URL) -> URL {
             isThere ? session.cwd : fallback
         }
@@ -151,6 +149,18 @@ extension ProjectStore {
                 opening
             )
         }
+    }
+
+    private func goOnInOpenTab(with session: SessionSummary, model name: String?) -> PaneModel? {
+        guard let pane = model.openPane(in: AgentSession(agent: session.agent, id: session.id))?.pane else {
+            return nil
+        }
+        if !pane.isUp {
+            pane.launch.unlaunched = nil
+            pane.launch.model = name
+            panePrograms.launch(pane, start: .resume(sessionID: session.id))
+        }
+        return pane
     }
 
     /// Starts a session of `agent` in `directory` of `copy`: a split of the workspace's tab shown last, else a tab

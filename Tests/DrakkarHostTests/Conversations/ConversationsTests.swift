@@ -67,6 +67,10 @@ struct ConversationsTests {
             )
         }
 
+        func titleTold() async -> String? {
+            await host.engine.isolated { $0.turns.agents.records["pane-1"]?.title }
+        }
+
         func place(_ agentID: String) async throws {
             let folder = PathKey.plain(root)
             _ = try await window.call(
@@ -206,6 +210,55 @@ struct ConversationsTests {
         while let shown = copy, shown.session != after.address || shown.items.count < 2 { copy = await updates.next() }
         #expect(copy?.items.count == 2)
         await #expect(throws: HostError.conflict) { try await followed.item(0, of: revision) }
+    }
+
+    @Test func anOpenTabWithoutItsAgentIsReadByItsPaneAndItsNewNameIsTold() async throws {
+        let stand = try await Stand()
+        let kept = try stand.session(Self.first, in: stand.root, answers: 1)
+        try await stand.place("pane-1")
+        let agent = OpenTabAgent(
+            agentID: "pane-1",
+            agent: .claude,
+            session: Self.first,
+            title: "Totals",
+            isRunning: false
+        )
+        let tab = OpenTab(id: UUID(), title: "Totals", agents: [agent])
+        let place = OpenPlace(address: .main(project: stand.project), name: "main", note: nil, tabs: [tab])
+        try await HostProjects(client: stand.window).tell(OpenTabs(places: [place]))
+
+        let conversations = HostConversations(client: stand.device)
+        var updates = conversations.follow(.agent("pane-1")).updates.makeAsyncIterator()
+        var copy = await updates.next()
+        while let shown = copy, shown.session != kept.address || shown.items.count < 2 { copy = await updates.next() }
+        #expect(copy?.items.count == 2)
+
+        var news = await stand.window.events([.agents]).makeAsyncIterator()
+        _ = try await news.next()
+        try await conversations.rename(
+            .session(kept.address, in: .workspace(.main(project: stand.project))),
+            to: "Cart"
+        )
+        guard case .event(let event)? = try await news.next() else {
+            Issue.record("Not told")
+            return
+        }
+        let title = SessionTitle(text: "Cart", source: .custom)
+        #expect(
+            event.body == .agentNotice(.titled(agentID: "pane-1", session: Self.first, title), source: "session.title")
+        )
+    }
+
+    @Test func withoutAWindowAResumedAgentGoesByItsTranscriptNotByItsLastPrompt() async throws {
+        let stand = try await Stand()
+        _ = try stand.session(Self.first, in: stand.root, answers: 1)
+        try await stand.place("pane-1")
+        await stand.hook("UserPromptSubmit", session: Self.first, more: #","prompt":"And the tests""#)
+        #expect(await stand.titleTold() == "And the tests")
+        await stand.hook("Stop", session: Self.first)
+        #expect(await eventually { await stand.titleTold() == "Fix the totals" })
+        await stand.hook("UserPromptSubmit", session: Self.first, more: #","prompt":"Once more""#)
+        #expect(await stand.titleTold() == "Fix the totals")
     }
 
     @Test func deviceNamesAConversationKeptOrRunningAndNoOther() async throws {

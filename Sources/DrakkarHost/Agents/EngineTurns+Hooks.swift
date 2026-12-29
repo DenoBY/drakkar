@@ -42,14 +42,17 @@ extension EngineTurns {
             before = followTurn(of: event, on: engine)
         case .usage(let agentID, let agent, let usage):
             note(usage, by: agent, of: agentID, on: engine)
-        case .turn, .caution, .flowRefusals, .gone:
+        case .turn, .caution, .flowRefusals, .titled, .gone:
             break
         }
         engine.publish(.agentNotice(notice, source: source), key: Self.key(of: notice))
         // After the event: a client's pane has taken it when its notice comes.
-        if case .event(let event) = notice { engine.notify(of: event, from: before) }
-        // The last words of a closed pane's agent, or those of a copy it forked, bring the pane back no more.
         let pane = Self.key(of: notice)
+        if case .event(let event) = notice {
+            engine.notify(of: event, from: before)
+            if event.mayHaveTitled { readTitle(of: pane, on: engine) }
+        }
+        // The last words of a closed pane's agent, or those of a copy it forked, bring the pane back no more.
         if places.isClosed(pane) { engine.agentGone(pane) }
     }
 
@@ -75,7 +78,8 @@ extension EngineTurns {
         switch notice {
         case .event(let event): event.paneID ?? event.sessionID
         case .usage(let agentID, _, let usage): agentID ?? usage.sessionID ?? ""
-        case .turn(let agentID, _, _), .caution(let agentID, _), .flowRefusals(let agentID, _), .gone(let agentID):
+        case .turn(let agentID, _, _), .caution(let agentID, _), .flowRefusals(let agentID, _),
+            .titled(let agentID, _, _), .gone(let agentID):
             agentID
         }
     }
@@ -88,7 +92,7 @@ extension EngineTurns {
             engine.notify(of: event, from: followTurn(of: event, on: engine))
         case .usage(let agentID, let agent, let usage):
             note(usage, by: agent, of: agentID, on: engine)
-        case .turn, .caution, .flowRefusals, .gone: break
+        case .turn, .caution, .flowRefusals, .titled, .gone: break
         }
     }
 

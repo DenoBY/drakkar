@@ -12,8 +12,10 @@ extension HostEngine {
     ///
     /// - Throws: `busy(agentRunning)` while the agent works or waits for the user, unless `stopsWork`.
     func close(_ agentID: String, stopsWork: Bool) async throws(HostError) {
-        guard places.isPlaced(agentID), let turn = turnEntry(of: agentID)?.turn else { throw .notFound }
-        guard stopsWork || turn.exit != nil || !turn.displayStatus.isBusy else { throw .busy(.agentRunning) }
+        let turn = turnEntry(of: agentID)?.turn
+        guard places.isPlaced(agentID), turn != nil || openTabs.shown?.agent(agentID) != nil else { throw .notFound }
+        let isBusy = turn.map { $0.exit == nil && $0.displayStatus.isBusy } ?? false
+        guard stopsWork || !isBusy else { throw .busy(.agentRunning) }
         guard role == .userMac else { return try await endAgent(agentID) }
         let close = WorkspaceToolApply.CloseChat(id: UUID(), agentID: agentID)
         switch await toolApplies.ask(.closeChat(close), on: self) {

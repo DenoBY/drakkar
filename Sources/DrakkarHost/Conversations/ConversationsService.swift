@@ -48,6 +48,7 @@ struct ConversationsService: CallService {
             log.error("A device's name of a conversation was not kept", error: error)
             throw .internal
         }
+        await lists.renamed(AgentSession(agent: summary.agent, id: summary.id), to: name.text)
     }
 
     private func follow(

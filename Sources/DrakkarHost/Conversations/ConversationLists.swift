@@ -9,6 +9,8 @@ import DrakkarProtocol
 
 protocol ConversationsEngine: ToolProjectEngine {
     var agentsInPanes: [AgentRecord] { get }
+    func sessionOfOpenTab(_ agentID: String) -> AgentSession?
+    func sessionRenamed(_ session: AgentSession, to name: String)
 }
 
 extension HostEngine: ConversationsEngine {
@@ -112,7 +114,13 @@ struct ConversationLists: Sendable {
 
     func session(ofAgent agentID: String) async -> AgentSession? {
         guard let engine = try? engine() else { return nil }
-        return await Self.records(on: engine).first { $0.agentID == agentID }?.session
+        let running = await Self.records(on: engine).first { $0.agentID == agentID }?.session
+        if let running { return running }
+        return await engine.isolated { $0.sessionOfOpenTab(agentID) }
+    }
+
+    func renamed(_ session: AgentSession, to name: String) async {
+        await (try? engine())?.isolated { $0.sessionRenamed(session, to: name) }
     }
 
     private func running() async throws(HostError) -> [AgentRecord] {
