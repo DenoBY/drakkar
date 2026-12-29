@@ -14,7 +14,8 @@ package final class TerminalSurfaceRig {
     package let app: TerminalApp
     package let folder: TempFolder
 
-    package init() throws {
+    package init(for check: String = #function, limit: Duration = .seconds(90)) throws {
+        Self.endProcess(after: limit, of: check)
         _ = NSApplication.shared
         let resources = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -24,6 +25,14 @@ package final class TerminalSurfaceRig {
             resourcesDirectory: resources
         )
         folder = try TempFolder()
+    }
+
+    private nonisolated static func endProcess(after limit: Duration, of check: String) {
+        Thread.detachNewThread {
+            Thread.sleep(forTimeInterval: limit / .seconds(1))
+            Issue.record("\(check) did not end within \(limit): it waits for what never comes")
+            _exit(EXIT_FAILURE)
+        }
     }
 
     package final class Screen {

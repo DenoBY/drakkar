@@ -128,7 +128,9 @@ private final class StuckTestExit: Sendable {
             guard !ended.withLock({ $0 }) else { return }
             let line = "HangGuard: \(test) did not end within \(grace) of its cancellation; ending the test run.\n"
             FileHandle.standardError.write(Data(line.utf8))
-            fflush(nil)
+            // Aside: the parent of an exit test holds the lock of the pipe it reads until its child ends.
+            Thread.detachNewThread { fflush(nil) }
+            Thread.sleep(forTimeInterval: 2)
             _exit(1)
         }
     }
