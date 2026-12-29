@@ -75,6 +75,48 @@ struct CodexSessionsTests {
         #expect(try await fixture.sessions.transcript(at: file, of: .codex).last == .answer(markdown: "Done."))
     }
 
+    @Test("A long conversation is told by its last turns, then whole, and a turn at work does not read it again")
+    func followFromEnd() async throws {
+        let fixture = try Fixture()
+        var turns = (0..<120).map { Fixture.turn($0) }
+        let file = try fixture.add("a", in: fixture.project, updated: 10, turns: turns)
+        var readings = fixture.sessions.followFromEnd(at: file, of: .codex).makeAsyncIterator()
+        let end = try #require(try await readings.next())
+        #expect(end.items == (117..<120).map { .answer(markdown: "Answer \($0) of 1") })
+        #expect(end.records == [0, 1, 2])
+        #expect(try #require(end.mostBefore) >= 117)
+        let whole = try #require(try await readings.next())
+        #expect(whole.mostBefore == nil)
+        #expect(whole.items == (0..<120).map { .answer(markdown: "Answer \($0) of 1") })
+        #expect(whole.records == Array(-117..<3))
+
+        let bytesOfWhole = fixture.runner.bytes.withLock { $0 }
+        turns += [Fixture.turn(120, running: true)]
+        try fixture.add("a", in: fixture.project, updated: 20, turns: turns)
+        let grown = try #require(try await readings.next())
+        #expect(grown.mostBefore == nil)
+        #expect(grown.items == whole.items + [.answer(markdown: "Answer 120 of 1")])
+        #expect(fixture.runner.bytes.withLock { $0 } < bytesOfWhole + bytesOfWhole / 10)
+
+        turns[3] = Fixture.turn(3, answers: 2)
+        turns[120] = Fixture.turn(120)
+        try fixture.add("a", in: fixture.project, updated: 30, turns: turns)
+        while let reading = try await readings.next(), reading.items.count < 122 {}
+        #expect(try await fixture.sessions.transcript(at: file, of: .codex).count == 122)
+    }
+
+    @Test("A Codex that cannot tell a conversation by turns tells it whole")
+    func withoutTurns() async throws {
+        let fixture = try Fixture(without: "thread/turns/list")
+        let turns = (0..<9).map { Fixture.turn($0) }
+        let file = try fixture.add("a", in: fixture.project, updated: 10, turns: turns)
+        var readings = fixture.sessions.followFromEnd(at: file, of: .codex).makeAsyncIterator()
+        let whole = try #require(try await readings.next())
+        #expect(whole.mostBefore == nil && whole.items.count == 9)
+        try fixture.add("a", in: fixture.project, updated: 20, turns: turns + [Fixture.turn(9)])
+        #expect(try await readings.next()?.items.count == 10)
+    }
+
     @Test("The list follows new sessions")
     func updates() async throws {
         let fixture = try Fixture()
@@ -128,14 +170,15 @@ private struct Fixture {
     let project: URL
     let workspaces: URL
 
-    init(idle: Duration = .seconds(5), hasProgram: Bool = true) throws {
+    init(idle: Duration = .seconds(5), hasProgram: Bool = true, without method: String? = nil) throws {
         let folder = try TempFolder()
         self.folder = folder
         project = folder.url.appending(path: "shop", directoryHint: .isDirectory)
         workspaces = folder.url.appending(path: "copies", directoryHint: .isDirectory)
         let home = folder.url.appending(path: "codex", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
-        let environment = ProcessInfo.processInfo.environment.merging(["CODEX_HOME": PathKey.plain(home)]) { $1 }
+        var environment = ProcessInfo.processInfo.environment.merging(["CODEX_HOME": PathKey.plain(home)]) { $1 }
+        environment["FAKE_CODEX_WITHOUT"] = method
         let program = CodexProgram(
             executable: URL(filePath: #filePath, directoryHint: .notDirectory)
                 .appending(path: "../../../../Scripts/fake-codex.sh").standardizedFileURL,
@@ -160,6 +203,19 @@ private struct Fixture {
         "019b57a8-3c1d-7f02-9c55-" + String(repeating: "0", count: 12 - name.count) + name
     }
 
+    static func turn(_ number: Int, answers: Int = 1, running: Bool = false) -> JSONValue {
+        [
+            "id": .string("turn-\(number)"), "status": running ? "interrupted" : "completed",
+            "completedAt": running ? .null : 5,
+            "items": .array(
+                (1...answers).map { answer in
+                    let text = "Answer \(number) of \(answer)"
+                    return ["type": "agentMessage", "id": .string("\(number)-\(answer)"), "text": .string(text)]
+                }
+            ),
+        ]
+    }
+
     /// Writes a conversation the way the stand-in keeps one: the whole thread on a line, the last line counts.
     @discardableResult
     func add(
@@ -167,7 +223,8 @@ private struct Fixture {
         in cwd: URL,
         updated: Int,
         prompt: String? = nil,
-        answer: String? = nil
+        answer: String? = nil,
+        turns: [JSONValue]? = nil
     ) throws -> URL {
         try FileManager.default.createDirectory(at: cwd, withIntermediateDirectories: true)
         let id = Self.id(name)
@@ -184,7 +241,7 @@ private struct Fixture {
             "id": .string(id), "cwd": .string(PathKey.plain(cwd)), "preview": .string(prompt ?? "Prompt \(name)"),
             "name": .null, "ephemeral": false, "parentThreadId": .null, "source": "cli", "gitInfo": .null,
             "createdAt": 1, "updatedAt": .number(Double(updated)), "path": .string(PathKey.plain(file)),
-            "turns": [["id": "t", "status": "completed", "items": .array(items)]],
+            "turns": .array(turns ?? [["id": "t", "status": "completed", "items": .array(items)]]),
         ]
         let line = try JSONEncoder().encode(thread) + Data("\n".utf8)
         guard let known = try? FileHandle(forWritingTo: file) else {
@@ -201,6 +258,7 @@ private struct Fixture {
 private final class CountingStreams: ProcessRunner {
     let starts = Mutex(0)
     let ends = Mutex(0)
+    let bytes = Mutex(0)
     let isBroken = Mutex(false)
     private let system = SystemProcessRunner()
 
@@ -213,7 +271,10 @@ private final class CountingStreams: ProcessRunner {
         return AsyncThrowingStream { continuation in
             Task {
                 do {
-                    for try await event in events { continuation.yield(event) }
+                    for try await event in events {
+                        if case .stdout(let data) = event { bytes.withLock { $0 += data.count } }
+                        continuation.yield(event)
+                    }
                     ends.withLock { $0 += 1 }
                     continuation.finish()
                 } catch {

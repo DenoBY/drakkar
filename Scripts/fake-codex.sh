@@ -12,6 +12,7 @@
 # With FAKE_CODEX_REFUSES_HOOKS set no hook is trusted, whatever hashes it gets.
 # FAKE_CODEX_UNFINISHED=<name> is an under-development feature the user turned on.
 # With FAKE_CODEX_MOST_HOOKS=<n> it does not start with more hooks than that.
+# FAKE_CODEX_WITHOUT=<method> is a request it does not know, as an older codex.
 # Every folder is trusted, unless CODEX_HOME has a `fake-trust.json`: that holds the answers by folder, `{}` for none, and
 # takes those of `config/value/write` while it can be written. `config/read` fails for a trusted folder whose
 # `.codex/config.toml` has no `=`.
@@ -23,12 +24,12 @@
 # Conversations with a prompt are kept in `sessions/` of CODEX_HOME, else `$HOME/.codex`, never in the user's own
 # folder: `rollout-<time>-<id>.jsonl`, each line the whole thread as thread/read tells it, the last one counts;
 # a line without a `source`, such as the settings the real one keeps, is no thread.
-# thread/list, thread/read, thread/name/set, thread/resume with a `cwd`, thread/delete, thread/archive and
+# thread/list, thread/read, thread/turns/list (full items only), thread/name/set, thread/resume with a `cwd`, thread/delete, thread/archive and
 # thread/unarchive work on them. One whose prompt begins with `stays` cannot be resumed there.
 #
 # `[-c k=v]... app-server --listen unix://<path>` speaks the same over WebSocket to any number of clients:
 # thread/loaded/list, thread/read, thread/settings/update, skills/extraRoots/set, hooks/list, config/read (no server of
-# the user's), account/rateLimits/read, thread/turns/list (the last turn), turn/steer, turn/start, thread/queue/start.
+# the user's), account/rateLimits/read, thread/turns/list, turn/steer, turn/start, thread/queue/start.
 # An unknown method gets error -32601. Every client that sent `initialize` sees thread/started, thread/status/changed and the requests of
 # a subagent; those of a conversation reach who sent thread/resume, the open ones once more. The first answer counts,
 # and serverRequest/resolved tells of it. Hooks come as `-c hooks.<Event>=[...]` and run only with their hash in

@@ -362,6 +362,8 @@ class Server:
             client.send({"id": message["id"], "error": {"code": error.code, "message": str(error)}})
 
     def answer(self, client, method, params):
+        if method == os.environ.get("FAKE_CODEX_WITHOUT"):
+            raise Refused(-32600, "Invalid request: unknown variant `%s`" % method)
         if method == "initialize":
             if client.name is not None:
                 raise Refused(-32600, "Already initialized")
@@ -420,8 +422,7 @@ class Server:
         if method == "thread/resume" and params["threadId"] in self.threads:
             return self.subscribe(client, params)
         if method == "thread/turns/list":
-            turns = self.told_thread(params["threadId"])["turns"]
-            return {"data": turns[-1:], "nextCursor": None}
+            return self.page_of_turns(params)
         if method == "turn/steer":
             session = self.sessions.get(params["threadId"])
             if session is None or not session.steer(params["expectedTurnId"], params["input"][0]["text"]):
@@ -610,6 +611,25 @@ class Server:
         with self.lock:
             for client in self.clients:
                 client.send(message)
+
+    def page_of_turns(self, params):
+        identifier = params["threadId"]
+        kept = None if identifier in self.threads else self.kept(identifier)
+        turns = (kept or self.told_thread(identifier))["turns"]
+        if params.get("itemsView") != "full":
+            raise Refused(-32600, "the stand-in knows only full items")
+        if params.get("sortDirection") != "asc":
+            turns = turns[::-1]
+        if params.get("cursor"):
+            anchor = json.loads(params["cursor"])
+            places = [place for place, turn in enumerate(turns) if turn["id"] == anchor["turnId"]]
+            if not places:
+                raise Refused(-32600, "invalid cursor: anchor turn is no longer present")
+            turns = turns[places[0] + (0 if anchor["includeAnchor"] else 1):]
+        page = turns[:max(1, min(params.get("limit") or 25, 100))]
+        cursor = lambda turn, included: compact({"turnId": turn["id"], "includeAnchor": included})
+        return {"data": page, "nextCursor": cursor(page[-1], False) if len(page) < len(turns) else None,
+                "backwardsCursor": cursor(page[0], True) if page else None}
 
     def told_thread(self, identifier):
         """The loaded conversation; one without a prompt has no file yet, and codex finds none."""
